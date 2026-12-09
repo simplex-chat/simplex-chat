@@ -68,11 +68,14 @@ simplex-chat/simplex-chat#8505 (`ep/names-wording`) is merged first. Master is t
 - store service: the price reads' calldata with the selector `dabe67ab`; the page's cases against the service on the pinned contracts (`names-e2e`).
 - page: its browser tests on the pinned contracts.
 
+## Decisions
+
+- D1 (Q1). The upgrade test of the pre-upgrade checklist (docs/upgrades.md, item 2) is added to the contracts pull request once the batch of #56 fixes the deployed tag: SimplexController and SimplexSponsor at that tag, copied to `contracts/test/upgrades/` under other names, behind `TransparentUpgradeableProxy`; every stored variable written (`publicSalesOpen` through `setPublicSalesOpen`); upgraded through the ProxyAdmin; every value, `directRegistrationOpen()`, `publicSalesOpen()`, and `resolutionPriceUSD` equal to `rentPriceUSD` asserted.
+- D2 (Q2). `PublicSalesClosed()` is kept in this upgrade and renamed `DirectRegistrationClosed()` in the later one.
+
 ## Questions
 
-- Q1. The upgrade test of the pre-upgrade checklist (docs/upgrades.md, item 2) is absent from ens-contracts. It deploys SimplexController and SimplexSponsor at the deployed tag, copied to `contracts/test/upgrades/` under other names, behind `TransparentUpgradeableProxy`, writes every stored variable (`publicSalesOpen` through `setPublicSalesOpen`), upgrades through the ProxyAdmin, and asserts every value, `directRegistrationOpen()`, `publicSalesOpen()`, and `resolutionPriceUSD` equal to `rentPriceUSD`. Options: in this pull request, from the tag that the batch of #56 makes; or in brenzi/simplex-namespace-contract beside `scripts/prepare-upgrade.mjs`. Recommendation: in this pull request, once that tag exists.
-- Q2. `PublicSalesClosed()` is kept in this upgrade because the deployed dApp decodes it and shows its name. Option: renamed in this upgrade, after a dApp release that decodes `DirectRegistrationClosed()`. Recommendation: kept, so this batch depends on no client release.
 - Q4. The resolver service (`snrc-resolve.py`) is outside these repositories and was not searched for the old names.
 - Q5. `PublicSalesOpenChanged(bool)` is renamed in this upgrade; no listener was found in these repositories or the dApps, and the runbooks' repository was not searched. Option: both events emitted until the later upgrade, at the cost of one more log per switch. Recommendation: renamed, unless the runbooks name a listener.
-- Q6. The deployed dApp says "Public sales are not open yet" and "Names can't be registered here until public sales open." (`Pricing.tsx:781-782`), texts outside the wording decisions. Recommendation: "Direct registration is not open yet" and "Names can't be registered here until direct registration opens.", with the dApp's switch to the new names (step 5).
+- Q6. The deployed dApp says "Public sales are not open yet" and "Names can't be registered here until public sales open." (`Pricing.tsx:781-782`), texts outside the wording decisions. Recommendation: "Registration is not open yet." and "Names can't be registered here until registration opens.", with the dApp's switch to the new names (step 5).
 - Q7. The controller's deployed size against the 24,576-byte limit (`hardhat.config.ts:67`) is unknown until the contracts' CI runs: the change adds three external functions.
