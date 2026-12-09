@@ -16,7 +16,7 @@ import SimpleXChat
 struct ChatItemClipped: ViewModifier {
     @AppStorage(DEFAULT_CHAT_ITEM_ROUNDNESS) private var roundness = defaultChatItemRoundness
     @AppStorage(DEFAULT_CHAT_ITEM_TAIL) private var tailEnabled = true
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     private let chatItem: (content: CIContent, chatDir: CIDirection)?
     private let tailVisible: Bool
 
@@ -31,7 +31,7 @@ struct ChatItemClipped: ViewModifier {
     }
     
     private func shapeStyle() -> ChatItemShape.Style {
-        if let ci = chatItem, !terminal {
+        if let ci = chatItem, chatLayout != .terminal {
             switch ci.content {
             case
                     .sndMsgContent,

@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="857" viewBox="0 0 720 857" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs>
+<symbol id="person" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#cdd3da"/><circle cx="17" cy="13" r="5.6" fill="#fff"/><path d="M6.4 28.4 C8.4 23.4 12.3 20.8 17 20.8 C21.7 20.8 25.6 23.4 27.6 28.4 C24.8 31.1 21.1 32.6 17 32.6 C12.9 32.6 9.2 31.1 6.4 28.4 Z" fill="#fff"/></symbol>
+<symbol id="agent" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff"/><circle cx="17" cy="10.3" r="3.6" fill="#cdd3da"/><circle cx="9.4" cy="21.6" r="3.6" fill="#cdd3da"/><circle cx="24.6" cy="21.6" r="3.6" fill="#cdd3da"/></symbol>
+</defs>
+<rect width="720" height="857" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">Completed, and failed</text>
+<rect x="0" y="40" width="390" height="817" fill="#e8f5ff"/>
+<rect x="0" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="0" y1="92" x2="390" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="134" cy="63" r="3.6" fill="#fff"/><path d="M127.5 74 C127.5 70 130.3 68 134 68 C137.7 68 140.5 70 140.5 74 Z" fill="#fff"/>
+<circle cx="142.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="160" y="72" font-size="17" font-weight="600" fill="#000">1 · my-project</text>
+<use href="#agent" x="10" y="102.5" width="30" height="30"/>
+<text x="50.0" y="122.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="122.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="137.0" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="152.0" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="172.0" font-size="15" fill="rgba(0,0,0,0.7)">/goal Finish item 1 of program.md:</text>
+<text x="50.0" y="198.8" font-size="13" fill="#868b92" xml:space="preserve">↻ goal reminder</text>
+<text x="378.0" y="198.8" font-size="12" fill="#8b8786" text-anchor="end">12:44</text>
+<text x="50.0" y="225.6" font-size="13" fill="#868b92" xml:space="preserve">✏️ Edit program.md 2 ms</text>
+<text x="50.0" y="247.6" font-size="17" fill="#000" xml:space="preserve">All 7 steps are done. Each step is</text>
+<text x="50.0" y="271.0" font-size="17" fill="#000" xml:space="preserve">tested and marked ✅ in program.md.</text>
+<text x="50.0" y="291.4" font-size="13" fill="#868b92" xml:space="preserve">Done in 2 min 38 s · 6K output tokens · 302K</text>
+<text x="50.0" y="310.4" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · RAM 12 GB free · disk 210</text>
+<text x="50.0" y="329.4" font-size="13" fill="#868b92" xml:space="preserve">GB free</text>
+<text x="378.0" y="329.4" font-size="12" fill="#8b8786" text-anchor="end">12:47</text>
+<rect x="50" y="342.2" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="357.2" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="377.2" font-size="15" fill="rgba(0,0,0,0.7)">/goal Finish item 1 of program.md:</text>
+<text x="50.0" y="404.0" font-size="13" fill="#868b92" xml:space="preserve">goal completed: all 7 steps are done and</text>
+<text x="50.0" y="423.0" font-size="13" fill="#868b92" xml:space="preserve">tested</text>
+<text x="378.0" y="423.0" font-size="12" fill="#8b8786" text-anchor="end">12:47</text>
+<use href="#person" x="10" y="432.5" width="30" height="30"/>
+<text x="50.0" y="452.8" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="452.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="476.2" font-size="17" fill="#000" xml:space="preserve">/goal Move the hooks to the 2.2 API</text>
+<text x="378.0" y="494.6" font-size="12" fill="#8b8786" text-anchor="end">12:50</text>
+<rect x="50" y="501.6" width="45.3" height="22" rx="11" fill="#fff" stroke="rgba(0,0,0,0.14)" stroke-width="0.5"/>
+<text x="59.0" y="517.1" font-size="13" fill="#8b8786">✅ 1</text>
+<use href="#agent" x="10" y="530.1" width="30" height="30"/>
+<text x="50.0" y="550.4" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="550.4" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="570.8" font-size="13" fill="#868b92" xml:space="preserve">🌐 Fetch https://code.claude.com/docs/en/hooks</text>
+<text x="50.0" y="589.8" font-size="13" fill="#868b92" xml:space="preserve">1.2 s</text>
+<text x="50.0" y="611.8" font-size="17" fill="#000" xml:space="preserve">Claude Code 2.2 is not released,</text>
+<text x="50.0" y="635.2" font-size="17" fill="#000" xml:space="preserve">so its hook API is not published.</text>
+<text x="50.0" y="655.6" font-size="13" fill="#868b92" xml:space="preserve">Done in 1 min 50 s · 5K output tokens · 309K</text>
+<text x="50.0" y="674.6" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · RAM 12 GB free · disk 210</text>
+<text x="50.0" y="693.6" font-size="13" fill="#868b92" xml:space="preserve">GB free</text>
+<text x="378.0" y="693.6" font-size="12" fill="#8b8786" text-anchor="end">12:52</text>
+<rect x="50" y="706.4" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="721.4" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="741.4" font-size="15" fill="rgba(0,0,0,0.7)">/goal Move the hooks to the 2.2 API</text>
+<text x="50.0" y="768.2" font-size="13" fill="#868b92" xml:space="preserve">goal failed: Claude Code 2.2 is not released</text>
+<text x="378.0" y="785.2" font-size="12" fill="#8b8786" text-anchor="end">12:52</text>
+<rect x="0" y="803.2" width="390" height="54.0" fill="#e6eff5"/>
+<line x1="0" y1="803.2" x2="390" y2="803.2" stroke="rgba(0,0,0,0.12)" stroke-width="0.5"/>
+<rect x="50" y="811.2" width="328" height="38" rx="19" fill="#fff" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<text x="14" y="837.2" font-size="21" fill="#0088ff">//</text>
+<path d="M392 242.6 L404 242.6 L408 242.6" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="242.6" r="9" fill="#d9730d"/>
+<text x="418" y="246.6" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="434" y="247.1" font-size="13" fill="#3a3a3a">Claude reports completed with the goal</text>
+<text x="434" y="264.1" font-size="13" fill="#3a3a3a">tool (D12). The answer has an alert</text>
+<text x="434" y="281.1" font-size="13" fill="#3a3a3a">(D7).</text>
+<path d="M392 352.2 L404 352.2 L408 352.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="352.2" r="9" fill="#d9730d"/>
+<text x="418" y="356.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="434" y="356.7" font-size="13" fill="#3a3a3a">The plugin's line: small, with an alert</text>
+<text x="434" y="373.7" font-size="13" fill="#3a3a3a">(D16). The goal is ended (D5), and</text>
+<text x="434" y="390.7" font-size="13" fill="#3a3a3a">goal completed is shown on the board</text>
+<text x="434" y="407.7" font-size="13" fill="#3a3a3a">(D18).</text>
+<path d="M392 447.8 L404 447.8 L408 447.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="447.8" r="9" fill="#d9730d"/>
+<text x="418" y="451.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="434" y="452.3" font-size="13" fill="#3a3a3a">The next goal, confirmed by Claude's</text>
+<text x="434" y="469.3" font-size="13" fill="#3a3a3a">✅ (D23).</text>
+<path d="M392 606.8 L404 606.8 L408 606.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="606.8" r="9" fill="#d9730d"/>
+<text x="418" y="610.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="434" y="611.3" font-size="13" fill="#3a3a3a">Claude reports failed with the goal</text>
+<text x="434" y="628.3" font-size="13" fill="#3a3a3a">tool (D12).</text>
+<path d="M392 716.4 L404 716.4 L408 716.4" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="716.4" r="9" fill="#d9730d"/>
+<text x="418" y="720.4" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">5</text>
+<text x="434" y="720.9" font-size="13" fill="#3a3a3a">The plugin's line with Claude's reason;</text>
+<text x="434" y="737.9" font-size="13" fill="#3a3a3a">the goal is ended (D5, D16).</text>
+</svg>

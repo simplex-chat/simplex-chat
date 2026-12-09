@@ -13,6 +13,7 @@ import type { App, Method, OrderRecord, OrderStatus } from "./domain.js";
 import type { Store } from "./store.js";
 
 export const GIVE_UP_MS = 15 * 60 * 1000;
+export const SCREENING_POLL_MS = 5000;
 export const CODE_ATTEMPTS = 5;
 export const DEFAULT_RETRY_AFTER_SECONDS = 60;
 const HISTORY_REFRESH_LIMIT = 10;
@@ -186,6 +187,18 @@ class WatchLoop implements Watch {
     throw r.e;
   }
 
+  private async screened(): Promise<InvoiceView> {
+    for (;;) {
+      if (this.giveUpAt !== undefined && this.d.now() >= this.giveUpAt) throw new GaveUp();
+      await this.d.sleep(SCREENING_POLL_MS, this.ctl.signal);
+      try {
+        return await readInvoice(this.orderId, this.d.fetch, this.ctl.signal);
+      } catch (e) {
+        if (e instanceof AbortedError || this.isNotFound(e)) throw e;
+      }
+    }
+  }
+
   private isNotFound(e: unknown): boolean {
     return e instanceof ApiError && e.code === "not_found";
   }
@@ -196,7 +209,7 @@ class WatchLoop implements Watch {
 
   private async run(): Promise<void> {
     try {
-      if (this.record?.status === "paid") {
+      if (this.record?.status === "paid" && this.record.screening !== true) {
         this.savedLocally = this.d.store.holdsCode(this.orderId, this.record.code);
         this.show(this.record, this.opts.initial);
         return;
@@ -204,9 +217,14 @@ class WatchLoop implements Watch {
       let seen: "open" | "expired" = "open";
       let seenPayment: PaymentMark = NOTHING_RECEIVED;
       let painted = false;
+      let screening = false;
       const take = (view: InvoiceView): boolean => {
         this.receive(view);
-        if (view.status === "paid") return true;
+        if (view.status === "paid") {
+          screening = view.screening === true;
+          painted = true;
+          return !screening;
+        }
         seen = view.status;
         seenPayment = paymentMark(view);
         painted = true;
@@ -224,13 +242,15 @@ class WatchLoop implements Watch {
       if (first !== undefined) {
         if (take(first)) return;
       } else if (this.record !== undefined) {
-        seen = this.record.status;
+        if (this.record.status === "paid") screening = true;
+        else seen = this.record.status;
         const offline = offlineInvoice(this.record);
         if (offline !== undefined) {
           this.method = this.record.cryptoCurrency;
           this.show(this.record, offline);
           painted = true;
         } else if (this.record.status !== "open") {
+          this.method = this.method ?? this.record.method;
           this.show(this.record, closedInvoice(this.record));
           painted = true;
         }
@@ -257,7 +277,7 @@ class WatchLoop implements Watch {
         if (this.suspended) { await this.park(); continue; }
         let view: InvoiceView;
         try {
-          view = await this.pass(seen, seenPayment);
+          view = screening ? await this.screened() : await this.pass(seen, seenPayment);
         } catch (e) {
           if (e instanceof AbortedError) continue;
           if (e instanceof GaveUp) {
@@ -366,7 +386,7 @@ export class Flow {
   async refreshHistory(limit = HISTORY_REFRESH_LIMIT): Promise<OrderRecord[]> {
     const stale: OrderStatus[] = ["open", "expired"];
     const mine = this.epochCount;
-    const targets = this.d.store.orders().filter((o) => stale.includes(o.status)).slice(0, limit);
+    const targets = this.d.store.orders().filter((o) => stale.includes(o.status) || o.screening === true).slice(0, limit);
     for (const order of targets) {
       try {
         const view = await readInvoice(order.orderId, this.d.fetch);

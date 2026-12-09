@@ -35,6 +35,7 @@ import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
 import Simplex.Chat.Badges.Ledger (addMonths)
+import Simplex.Chat.PaymentService.Types (InvoiceId)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (strEncode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
@@ -51,10 +52,11 @@ import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Profiles (deadlineIn, withSlot)
 import StoreService.Names.Registration (DisputeDays, LinkKind)
 import StoreService.Names.Signatures (AgreedTerms (..))
-import StoreService.Names.Store (Balance (..), Commit (..), FailReason, InvoiceClose, LateWait, NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice)
+import StoreService.Names.Store (Balance (..), Commit (..), FailReason, InvoiceClose, LateWait, NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice, waitingPlace)
+import StoreService.Store.Invoices (invoiceScreening)
 
 data PaidWith
-  = PWInvoice {method :: Text}
+  = PWInvoice {method :: Text, invoiceId :: Maybe InvoiceId}
   | PWCode
   deriving (Eq, Show)
 
@@ -62,7 +64,8 @@ data BalanceView = BalanceView {amount :: USDCents, refunded :: USDCents}
   deriving (Eq, Show)
 
 data PhaseView
-  = PVUnpaid
+  = PVWaiting {place :: Int, waiting :: Int}
+  | PVUnpaid
   | PVClosed {closedBy :: InvoiceClose}
   | PVQueued
   | PVCommitting
@@ -72,6 +75,7 @@ data PhaseView
   | PVTaken
   | PVFailed {reason :: FailReason, heldUntil :: Maybe UTCTime}
   | PVEnded
+  | PVScreening
   deriving (Eq, Show)
 
 data Signing = SAwaiting {toSign :: ToSign} | SSigned | SLapsed
@@ -121,6 +125,7 @@ data NameRefusal
   | NRInvalidName
   | NRInvalidLink {kind :: Maybe LinkKind}
   | NRNotFound
+  | NRSessionExpired
   | NRInternal
   | NROrderExists
   | NRNameTaken
@@ -142,6 +147,7 @@ data NameRefusal
   | NRProviderUnavailable
   | NRTermsUnavailable {wait :: Maybe Int}
   | NREditPending
+  | NRAddressRefused
   deriving (Eq, Show)
 
 $(JQ.deriveToJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal)
@@ -149,15 +155,19 @@ $(JQ.deriveToJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitN
 -- | The balance, and what a closed order's late money waits on.
 registrationView :: DBStore -> NamesConfig -> Contracts -> UTCTime -> NameRegistrationOrder -> IO RegistrationView
 registrationView st cfg ct now r = do
-  (balance, late) <- withTransaction st $ \db -> do
+  (balance, late, screening) <- withTransaction st $ \db -> do
     balance <- getBalance db (nrId r)
     late <- maybe (pure Nothing) (lateWait db) (paymentInvoice $ nrPayment r)
-    pure (balance, late)
-  toRegistrationView cfg r balance late <$> phaseView ct now r
+    screening <- case (nrPhase r, paymentInvoice $ nrPayment r) of
+      (OTaken _, Just invId) -> invoiceScreening db invId
+      _ -> pure False
+    pure (balance, late, screening)
+  toRegistrationView cfg r balance late . (\shown -> if screening then PVScreening else shown) <$> phaseView st ct now r
 
 -- | The chain is read only while a committed order awaits its owner's signature.
-phaseView :: Contracts -> UTCTime -> NameRegistrationOrder -> IO PhaseView
-phaseView ct now r@NameRegistrationOrder {nrPhase, nrReveal} = case nrPhase of
+phaseView :: DBStore -> Contracts -> UTCTime -> NameRegistrationOrder -> IO PhaseView
+phaseView st ct now r@NameRegistrationOrder {nrPhase, nrReveal} = case nrPhase of
+  OWaiting -> uncurry PVWaiting <$> withTransaction st (`waitingPlace` nrId r)
   OUnpaid _ -> pure PVUnpaid
   OClosed by -> pure PVClosed {closedBy = by}
   OQueued -> pure PVQueued
@@ -168,6 +178,8 @@ phaseView ct now r@NameRegistrationOrder {nrPhase, nrReveal} = case nrPhase of
   OTaken _ -> pure PVTaken
   OFailed _ why -> pure PVFailed {reason = why, heldUntil = if orderLive r then addMonths 1 <$> nrSelectedAt r else Nothing}
   OEnded {} -> pure PVEnded
+  OScreening -> pure PVScreening
+  OHeld -> pure PVScreening
   where
     signing
       | isJust nrReveal = pure SSigned
@@ -214,7 +226,8 @@ toRegistrationView cfg r balance late phase =
 
 paidWith :: OrderPayment -> PaidWith
 paidWith = \case
-  OPInvoice m _ -> PWInvoice {method = textEncode m}
+  OPAwaiting m -> PWInvoice {method = textEncode m, invoiceId = Nothing}
+  OPInvoice m invId -> PWInvoice {method = textEncode m, invoiceId = Just invId}
   OPCode _ -> PWCode
 
 balanceView :: Balance -> BalanceView

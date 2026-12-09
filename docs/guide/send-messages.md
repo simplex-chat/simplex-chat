@@ -67,6 +67,8 @@ You can also tap and hold the microphone button to record a voice message. In th
 
 A voice message can be up to 5 minutes long.
 
+While a voice message plays, tap 1× by the message time to listen at 1.4× or 0.7×; tap and hold it for more speeds.
+
 **Please note**: if the microphone button is gray, that means voice messages are
 disabled in this conversation. Tap it to see why. Ask your contact or group
 owner to enable them (they are enabled by default).

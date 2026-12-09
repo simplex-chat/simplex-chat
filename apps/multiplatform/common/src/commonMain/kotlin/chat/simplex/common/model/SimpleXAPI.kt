@@ -1013,16 +1013,16 @@ object ChatController {
       val c = cmd.cmdString
       if (log) {
         chatModel.addTerminalItem(TerminalItem.cmd(rhId, cmd.obfuscated))
-        Log.d(TAG, "sendCmd: ${cmd.cmdType}")
+        Log.d(TAG) { "sendCmd: ${cmd.cmdType}" }
       }
       val rStr = if (rhId == null) chatSendCmdRetry(ctrl, c, retryNum) else chatSendRemoteCmdRetry(ctrl, rhId.toInt(), c, retryNum)
       // coroutine was cancelled already, no need to process response (helps with apiListMembers - very heavy query in large groups)
       interruptIfCancelled()
       val r = json.decodeFromString<API>(rStr)
       if (log) {
-        Log.d(TAG, "sendCmd response type ${r.responseType}")
+        Log.d(TAG) { "sendCmd response type ${r.responseType}" }
         if (r is API.Result && ((r.res is CR.Response && !r.res.type.startsWith("call")) || r.res is CR.Invalid)) {
-          Log.d(TAG, "sendCmd response json $rStr")
+          Log.d(TAG) { "sendCmd response json $rStr" }
         }
         chatModel.addTerminalItem(TerminalItem.resp(rhId, r))
       }
@@ -1038,8 +1038,8 @@ object ChatController {
       null
     } else {
       val r = json.decodeFromString<API>(rStr)
-      Log.d(TAG, "chatRecvMsg: ${r.responseType}")
-      if (r is API.Result && ((r.res is CR.Response && !r.res.type.startsWith("call")) || r.res is CR.Invalid)) Log.d(TAG, "chatRecvMsg json: $rStr")
+      Log.d(TAG) { "chatRecvMsg: ${r.responseType}" }
+      if (r is API.Result && ((r.res is CR.Response && !r.res.type.startsWith("call")) || r.res is CR.Invalid)) Log.d(TAG) { "chatRecvMsg json: $rStr" }
       r
     }
   }
@@ -1204,6 +1204,7 @@ object ChatController {
 
   suspend fun apiDeleteStorage() {
     val r = sendCmd(null, CC.ApiDeleteStorage())
+    clearImageCaches()
     if (r.result is CR.CmdOk) return
     throw Exception("failed to delete storage: ${r.responseType} ${r.details}")
   }
@@ -3160,7 +3161,7 @@ object ChatController {
               }
               chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, cItem)
             }
-          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem)) {
+          } else if (cInfo.ntfsEnabled(cItem) && cInfo.countedForUser(cItem)) {
             withContext(Dispatchers.Main) {
               chatModel.chatsContext.increaseUnreadCounter(rhId, r.user)
             }
@@ -3206,7 +3207,7 @@ object ChatController {
       is CR.ChatItemsDeleted -> {
         if (!active(r.user)) {
           r.chatItemDeletions.forEach { (deletedChatItem, toChatItem) ->
-            if (toChatItem == null && deletedChatItem.chatItem.isRcvNew && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem)) {
+            if (toChatItem == null && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem) && deletedChatItem.chatInfo.countedForUser(deletedChatItem.chatItem)) {
               withContext(Dispatchers.Main) {
                 chatModel.chatsContext.decreaseUnreadCounter(rhId, r.user)
               }
@@ -3738,7 +3739,7 @@ object ChatController {
       is CR.StorePurchaseRefused ->
         withLongRunningApi { BadgeStore.storePurchaseRefused(rhId, r.user, r.invoiceId, r.refusal) }
       else ->
-        Log.d(TAG , "unsupported event: ${msg.responseType}")
+        Log.d(TAG) { "unsupported event: ${msg.responseType}" }
     }
     val e = (msg as? API.Error)?.err
     when {
@@ -3747,7 +3748,7 @@ object ChatController {
       e is ChatError.ChatErrorAgent && e.agentError is AgentErrorType.INTERNAL && appPrefs.developerTools.get() && appPrefs.showInternalErrors.get() ->
         chatModel.processedInternalError.newError(e.agentError, false)
       else ->
-        Log.d(TAG , "unsupported event: ${msg.responseType}")
+        Log.d(TAG) { "unsupported event: ${msg.responseType}" }
     }
   }
 
@@ -3905,13 +3906,15 @@ object ChatController {
     val cInfo = update.chatInfo
     val cItem = update.chatItem
     val prevItem = update.prevChatItem
+    val notify = cItem.meta.highPriority && !prevItem.meta.highPriority || cItem.isAsNew(prevItem)
     if (!activeUser(rh, user)) {
-      val unreadChange = unreadCountChange(prevItem, cItem) { it.isRcvNew && cInfo.ntfsEnabled(it) }
+      val unreadChange = unreadCountChange(prevItem, cItem) { cInfo.ntfsEnabled(it) && cInfo.countedForUser(it) }
       if (unreadChange > 0) {
         withContext(Dispatchers.Main) { chatModel.chatsContext.increaseUnreadCounter(rh, user) }
       } else if (unreadChange < 0) {
         withContext(Dispatchers.Main) { chatModel.chatsContext.decreaseUnreadCounter(rh, user) }
       }
+      if (notify) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
     } else {
       val createdChat = withContext(Dispatchers.Main) {
         chatModel.chatsContext.applyChatItemUpdate(rh, cInfo, cItem, prevItem)
@@ -3919,7 +3922,7 @@ object ChatController {
       withContext(Dispatchers.Main) {
         chatModel.secondaryChatsContext.value?.applyChatItemUpdate(rh, cInfo, cItem, prevItem)
       }
-      if (createdChat) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
+      if (createdChat || notify) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
     }
   }
 
@@ -6561,6 +6564,7 @@ data class FullGroupPreferences(
   val history: GroupPreference,
   val support: GroupPreference,
   val signMessages: GroupPreference,
+  val msgPriority: RoleGroupPreference = RoleGroupPreference(GroupFeatureEnabled.ON, role = GroupMemberRole.Admin),
   val commands: List<ChatBotCommand>,
 ) {
   fun toGroupPreferences(): GroupPreferences =
@@ -6576,6 +6580,7 @@ data class FullGroupPreferences(
       history = history,
       support = support,
       signMessages = signMessages,
+      msgPriority = msgPriority,
       commands = commands,
     )
 
@@ -6610,6 +6615,7 @@ data class GroupPreferences(
   val history: GroupPreference? = null,
   val support: GroupPreference? = null,
   val signMessages: GroupPreference? = null,
+  val msgPriority: RoleGroupPreference? = null,
   val commands: List<ChatBotCommand>? = null
 ) {
   companion object {

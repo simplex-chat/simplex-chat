@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.ui.graphics.painter.Painter
 import dev.icerock.moko.resources.compose.painterResource
+import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.appPreferences
 import chat.simplex.common.ui.theme.isInDarkTheme
+import chat.simplex.common.views.helpers.generalGetString
 import chat.simplex.res.*
 
 @Composable
@@ -49,6 +51,8 @@ fun CIMetaView(
   showTimestamp: Boolean,
   showViaProxy: Boolean,
   lineHeightColor: Color = metaColor,
+  timestampReplaced: Boolean = false,
+  statusSpacer: Boolean = true,
 ) {
   val timeStyle = LocalTextStyle.current.merge(chatTextStyle(12.sp, lineHeightColor))
   Row(Modifier.padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -69,9 +73,11 @@ fun CIMetaView(
         paleMetaColor,
         timeStyle,
         showStatus = shownStatus(showStatus, chatItem.meta, showTimestamp),
+        statusSpacer = statusSpacer,
         showEdited = showEdited,
         showViaProxy = showViaProxy,
-        showTimestamp = showTimestamp,
+        showTimestamp = showTimestamp && !timestampReplaced,
+        layout = LocalChatLayout.current,
         signedFileVerified = chatItem.file?.loaded
       )
     }
@@ -88,8 +94,10 @@ private fun CIMetaText(
   paleColor: Color,
   timeStyle: TextStyle,
   showStatus: Boolean = true,
+  statusSpacer: Boolean = true,
   showEdited: Boolean = true,
   showTimestamp: Boolean,
+  layout: ChatLayoutMode,
   showViaProxy: Boolean,
   signedFileVerified: Boolean?,
 ) {
@@ -109,7 +117,7 @@ private fun CIMetaText(
     Spacer(Modifier.width(4.dp))
     Icon(painterResource(MR.images.ic_arrow_forward), null, Modifier.height(17.dp), tint = MaterialTheme.colors.secondary)
   }
-  if (showStatus) {
+  if (showStatus && (statusSpacer || meta.statusIcon(MaterialTheme.colors.primary, color, paleColor) != null)) {
     Spacer(Modifier.width(4.dp))
     val statusIcon = meta.statusIcon(MaterialTheme.colors.primary, color, paleColor)
     if (statusIcon != null) {
@@ -135,6 +143,10 @@ private fun CIMetaText(
     StatusIconText(painterResource(MR.images.ic_verified_missing), Color.Red)
   }
 
+  if (layout == ChatLayoutMode.Terminal && meta.isLive) {
+    Spacer(Modifier.width(4.dp))
+    Text(stringResource(MR.strings.live), color = color, fontSize = 12.sp, maxLines = 1, style = timeStyle)
+  }
   if (showTimestamp) {
     Spacer(Modifier.width(4.dp))
     Text(meta.timestampText, color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = timeStyle)
@@ -150,9 +162,10 @@ fun reserveSpaceForMeta(
   showEdited: Boolean = true,
   showViaProxy: Boolean = false,
   showTimestamp: Boolean,
+  layout: ChatLayoutMode = ChatLayoutMode.Classic,
   signedFileVerified: Boolean? = null
 ): String = buildString {
-  reserveSpaceForMeta(meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, signedFileVerified, tallIconSpace = "", spaces = { append(it) }, text = { append(it) })
+  reserveSpaceForMeta(meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, layout, signedFileVerified, tallIconSpace = "", spaces = { append(it) }, text = { append(it) })
 }
 
 // the conditions in this function should match CIMetaText
@@ -165,6 +178,7 @@ private fun reserveSpaceForMeta(
   showEdited: Boolean,
   showViaProxy: Boolean,
   showTimestamp: Boolean,
+  layout: ChatLayoutMode,
   signedFileVerified: Boolean?,
   tallIconSpace: String,
   spaces: (String) -> Unit,
@@ -217,6 +231,11 @@ private fun reserveSpaceForMeta(
     spaces(iconSpace)
     space = whiteSpace
   }
+  if (layout == ChatLayoutMode.Terminal && meta.isLive) {
+    appendSpace()
+    text(generalGetString(MR.strings.live))
+    space = whiteSpace
+  }
   if (showTimestamp) {
     appendSpace()
     text(meta.timestampText)
@@ -238,6 +257,7 @@ fun metaReserveCopy(
 ): AnnotatedString =
   metaReserveCopy(
     meta, chatTTL, encrypted, signedFileVerified, secondaryColor, shownStatus(showStatus, meta, showTimestamp), showEdited, showViaProxy, showTimestamp,
+    layout = LocalChatLayout.current,
     density = LocalDensity.current,
     bodyFontSize = MaterialTheme.typography.body1.fontSize,
     direction = LocalLayoutDirection.current,
@@ -254,6 +274,7 @@ fun metaReserveCopy(
   showEdited: Boolean,
   showViaProxy: Boolean,
   showTimestamp: Boolean,
+  layout: ChatLayoutMode = ChatLayoutMode.Classic,
   density: Density,
   bodyFontSize: TextUnit,
   direction: LayoutDirection,
@@ -264,7 +285,7 @@ fun metaReserveCopy(
   return buildAnnotatedString {
     append((if (breakBefore) " " else "\u2060") + if (direction == LayoutDirection.Ltr) "\u200E" else "\u200F")
     reserveSpaceForMeta(
-      meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, signedFileVerified, tallIconSpace = "\u00A0",
+      meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, layout, signedFileVerified, tallIconSpace = "\u00A0",
       spaces = { withStyle(spaceStyle) { append(it.replace(' ', '\u00A0')) } },
       text = { withStyle(textStyle) { append(it.replace(' ', '\u00A0')) } }
     )
@@ -273,7 +294,7 @@ fun metaReserveCopy(
 
 @Composable
 fun shownStatus(showStatus: Boolean, meta: CIMeta, showTimestamp: Boolean): Boolean =
-  showStatus && (!LocalTerminalLayout.current || terminalShowsStatus(meta.itemStatus, showTimestamp))
+  showStatus && (LocalChatLayout.current != ChatLayoutMode.Terminal || terminalShowsStatus(meta.itemStatus, showTimestamp))
 
 private val CIMeta.tallStatusIcon: Boolean get() =
   itemStatus is CIStatus.SndSent || itemStatus is CIStatus.SndRcvd

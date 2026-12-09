@@ -173,6 +173,7 @@ fakeConfig host =
       bExpiryMinutes = fakeExpiryMinutes,
       bSpeedPolicy = MediumSpeed,
       bPaymentTolerance = 0.5,
+      bNode = Nothing,
       bTimeoutMicros = providerTimeoutMicros,
       bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros
     }
