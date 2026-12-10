@@ -31,7 +31,7 @@ module Bots.StoreService.NamesOwnerTests
 where
 
 import Bots.StoreService.FakeEthNode
-import Bots.StoreService.NamesContractsTests (registrarOf, rentPriceAnswer, rentPriceCall, threeYearsOf11)
+import Bots.StoreService.NamesContractsTests (registrarOf, resolutionPriceAnswer, resolutionPriceCall, threeYearsOf11)
 import Bots.StoreService.NamesOrdersTests
 import Bots.StoreService.NamesStoreTests (hashFixture, order, ownerA, reveal, t0)
 import Bots.StoreService.NamesPhasesTests (held, registrationPath, seenVersion, woken)
@@ -553,7 +553,7 @@ testSelectCommunityPaidYears :: IO ()
 testSelectCommunityPaidYears = withOwnerAs (threeYears . listName "alicebakers") $ \ctx -> do
   listOnChain ctx "alicebakers"
   answerFree ctx "alicebakers"
-  answerCall (cNode ctx) fakeController threeYearsOf11 $ Returns $ rentPriceAnswer 15000
+  answerCall (cNode ctx) fakeController threeYearsOf11 $ Returns $ resolutionPriceAnswer 15000
   r <- takenIn ctx aliceOrder {oDuration = yearsDuration 3 orderTime, oPrice = 15000} id
   to <- (\o -> o {oTerms = communityTerms}) <$> selectionOf ctx "alicebakers" 10
   select ctx keyA r to `shouldReturn` (409, Just $ KM.fromList [("type", "catalog_changed"), ("price", J.Number 10000)])
@@ -632,7 +632,7 @@ testSelectPrice = withOwner $ \ctx@Ctx {cStore} -> do
   toCheaper <- selectionOf ctx "alicebakers" 11
   select ctx keyB dear toCheaper `shouldReturn` (409, Just $ KM.fromList [("type", "catalog_changed"), ("price", J.Number 10000)])
   toSame <- selectionOf ctx "alicebakers" 12
-  answerCallOnce (cNode ctx) fakeController (rentPriceCall 11) $ Returns $ rentPriceAnswer 9999
+  answerCallOnce (cNode ctx) fakeController (resolutionPriceCall 11) $ Returns $ resolutionPriceAnswer 9999
   select ctx keyA cheap toSame `shouldReturn` refusedWith 503 "name_check_unavailable"
   mapM_ (\r -> stored ctx r `shouldReturn` r) [cheap, dear]
   mapM (balanceOf ctx) [cheap, dear] `shouldReturn` [Just (10000, 10000), Just (20000, 20000)]
