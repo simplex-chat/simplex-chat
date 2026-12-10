@@ -100,7 +100,7 @@ sequenceDiagram
    - `apps/simplex-domains` is at f70ed96, the head of simplex.domains `names-launch`, with #59, #60, #55 and #56.
    - The README's Caddy policy has the first frame hash of #60.
    - The merge of simplex-chat `names-launch` into master happens only after two batches have executed: the batch of
-     #56 with the signed-off Names Conditions, and the batch of step 2.
+     #56 with the new Names Conditions, and the batch of step 2.
    - The store service is deployed from that master. At that merge, `apps/simplex-domains` follows simplex.domains
      `names-launch`.
 5. dApp, then deployed:
@@ -151,7 +151,7 @@ sequenceDiagram
 - D4. `setPublicSalesOpen` is removed in this upgrade. The owner's and the guardian's templates call
   `setDirectRegistrationOpen` from the batch. `rentPriceUSD` calls the public `resolutionPriceUSD`.
 - D5. simplex-chat/simplex.domains#59 and simplex-chat/simplex-chat#8506 are merged into the `names-launch` branches.
-  The merge of simplex-chat `names-launch` into master waits for two batches: the batch of #56 with the signed-off
+  The merge of simplex-chat `names-launch` into master waits for two batches: the batch of #56 with the new
   Names Conditions, and the batch of simplex-network/ens-contracts#59.
 
 ## Questions
