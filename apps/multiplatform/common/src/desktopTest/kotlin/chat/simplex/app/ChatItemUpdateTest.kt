@@ -284,11 +284,14 @@ class ChatItemUpdateTest {
     val hi = open(events)
     load(hi)
     showPreview(hi)
+    receive(newItemEvent(events, "later"))
+    assertEventually(listOf("hi", "later")) { loadedTexts() }
     receive(statusOf(events, "hello"))
+    assertTrue(sentHello().second.id in ChatModel.chatsContext.chatState.sndStatusesNotAdded)
     openLoaded(Chat(null, ChatInfo.Direct.sampleData, listOf()))
-    openLoaded(Chat(null, chatInfo(newItemEvent(events, "hi")), listOf(hi)))
+    openLoaded(Chat(null, chatInfo(newItemEvent(events, "hi")), listOf(hi, newItem(newItemEvent(events, "later")))))
     addSentHello()
-    assertEquals(listOf("hi", "hello"), loadedTexts())
+    assertEquals(listOf("hi", "later", "hello"), loadedTexts())
     assertEquals(sentHello().second.meta.itemStatus::class, loaded("hello").meta.itemStatus::class)
   }
 

@@ -269,6 +269,7 @@ final class ChatItemUpdateTests: XCTestCase {
         showPreview(hi)
         await processReceivedMsg(try newItemEvent(events, "later"))
         XCTAssertEqual(loadedTexts(), ["hi", "later"])
+        try await assertCounts(1, 0, 1)
         await processReceivedMsg(try statusOf(events, "hello"))
         try addSentHello()
         XCTAssertEqual(loadedTexts(), ["hi", "later", "hello"])
