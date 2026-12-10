@@ -68,7 +68,7 @@ import Network.Wai
 import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges (BadgeType)
 import Simplex.Chat.Badges.Types (BadgeOfferId (..), BadgePriceId (..))
-import Simplex.Chat.PaymentService.Types (InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
+import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (textDecode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
@@ -93,7 +93,8 @@ data NamesSite = NamesSite
     tld :: Text,
     termStart :: SystemSeconds,
     sale :: Maybe SaleView,
-    stripePublishableKey :: Maybe Text
+    stripePublishableKey :: Maybe Text,
+    methods :: [ServicePaymentMethod]
   }
 
 data SaleView = SaleView
@@ -208,9 +209,10 @@ siteConfig st orders_ ServiceConfig {names, stripe} = do
   names' <- mapM namesSite names
   pure SiteConfig {stripePublishableKey = sPublishableKey <$> stripe, names = names'}
   where
-    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nStripe, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
+    namesSite NamesConfig {nCodesOnly, nTLD, nTermStart, nSale, nStripe, nBTCPay, nChain = ChainConfig {cChainId, cResolver, cSponsor}} = do
       sale <- mapM saleView nSale
-      pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale, stripePublishableKey = sPublishableKey <$> nStripe}
+      let methods = [SPMCard CPStripe | isJust nStripe] <> [SPMCrypto c | isJust nBTCPay, c <- [CCBtc, CCXmr]]
+      pure NamesSite {codesOnly = nCodesOnly, chainId = cChainId, resolver = cResolver, sponsor = cSponsor, tld = tldLabel nTLD, termStart = seconds nTermStart, sale, stripePublishableKey = sPublishableKey <$> nStripe, methods}
     saleView sc@SaleConfig {scStart} = do
       now <- maybe getCurrentTime oeNow orders_
       kept <- maybe (pure Nothing) (readTVarIO . ssView . oeSale) orders_

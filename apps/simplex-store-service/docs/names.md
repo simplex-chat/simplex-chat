@@ -740,6 +740,7 @@ Notes:
 - `/unavailable <name>` closes at once the waiting orders of the names it matches, `closedBy` `unavailable`, and publishes their versions; its reply lists the sold names apart from the waiting orders it closed (`closeUnavailableWaiting` in [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs)).
 - The answer to a waiting order is `{"registrationId": ...}`, as to a code order, and an exact resend answers it again. Its view's phase is `{"type": "waiting", "place": n, "waiting": m}`, its place counted among all waiting orders in the order they were placed (`phaseView` in [`Names/View.hs`](../src/StoreService/Names/View.hs)). A view's `payment` gives `invoiceId` once the order has an invoice (`paidWith`).
 - `GET /api/config` answers `names.sale`: `presaleAt`, `opensAt`, `open`, and the count of waiting orders `waiting`, read from the queue's last pass with the orders placed since, under its own limit, 120 a minute per network (`siteConfig` in [`Web/Server.hs`](../src/StoreService/Web/Server.hs)).
+- `GET /api/config` answers `names.methods`, the payment methods whose provider is configured: `card` with `[names_stripe]`, `btc` and `xmr` with `[names_btcpay]` (`siteConfig` in [`Web/Server.hs`](../src/StoreService/Web/Server.hs)).
 
 ---
 
