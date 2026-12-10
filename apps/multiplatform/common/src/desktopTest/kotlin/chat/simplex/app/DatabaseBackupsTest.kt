@@ -32,17 +32,18 @@ class DatabaseBackupsTest : RecordedApiTest() {
   }
 
   @Test
-  fun startDeletesBackups() = recorded("database/start") {
+  fun startDeletesBackups() = recorded("database/start", ::netCfgPlaceholder) {
     runBlocking { ChatController.startChat(User.sampleData) }
     assertEquals(listOf(false, false), backups.map { it.exists() })
   }
 
   @Test
-  fun failedStartKeepsBackups() = recorded("database/start") {
-    commands.remove("/_start main=on")
+  fun failedStartKeepsBackups() = recorded("database/start", ::netCfgPlaceholder, unanswered = setOf("/_start main=on")) {
     assertFails { runBlocking { ChatController.startChat(User.sampleData) } }
     assertEquals(listOf("/_start main=on"), unrecorded.toList())
     unrecorded.clear()
     assertEquals(listOf(true, true), backups.map { it.exists() })
   }
 }
+
+private fun netCfgPlaceholder(cmd: String): String = if (cmd.startsWith("/_network ")) "/_network NET_CFG" else cmd

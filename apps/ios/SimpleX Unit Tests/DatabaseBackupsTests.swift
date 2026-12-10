@@ -22,7 +22,6 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
         for path in backups {
             XCTAssertTrue(FileManager.default.createFile(atPath: path, contents: Data("backup".utf8)))
         }
-        try recorded("database/start")
         recvSimpleXMsgData = { _, _ in nil }
     }
 
@@ -44,6 +43,7 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
 
     @MainActor
     func testStartDeletesBackups() async throws {
+        try recorded("database/start", recordedKey: netCfgPlaceholder)
         try SimpleX.startChat()
         XCTAssertEqual(backupsExist(), [false, false])
         try await waitFor { !BadgeStore.shared.checkingPurchases }
@@ -51,21 +51,22 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
 
     @MainActor
     func testFailedStartKeepsBackups() async throws {
-        commands["/users"] = nil
+        try recorded("database/start", recordedKey: netCfgPlaceholder, unanswered: ["/users"])
         XCTAssertThrowsError(try SimpleX.startChat())
         try await assertRequested(["/users"])
         XCTAssertEqual(backupsExist(), [true, true])
     }
 
     @MainActor
-    func testStartFromDatabaseViewDeletesBackups() {
+    func testStartFromDatabaseViewDeletesBackups() throws {
+        try recorded("database/start")
         XCTAssertEqual(startFromDatabaseView(), true)
         XCTAssertEqual(backupsExist(), [false, false])
     }
 
     @MainActor
     func testFailedStartFromDatabaseViewKeepsBackups() async throws {
-        commands["/_start main=on snd_files=on"] = nil
+        try recorded("database/start", unanswered: ["/_start main=on snd_files=on"])
         XCTAssertEqual(startFromDatabaseView(), false)
         try await assertRequested(["/_start main=on snd_files=on"])
         XCTAssertEqual(backupsExist(), [true, true])
@@ -81,4 +82,8 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     private func backupsExist() -> [Bool] {
         backups.map { FileManager.default.fileExists(atPath: $0) }
     }
+}
+
+private func netCfgPlaceholder(_ cmd: String) -> String {
+    cmd.hasPrefix("/_network ") ? "/_network NET_CFG" : cmd
 }

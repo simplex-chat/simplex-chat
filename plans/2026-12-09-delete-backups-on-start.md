@@ -42,7 +42,7 @@ The core test `start chat recorded for the apps` records the responses to the st
 in tests/fixtures/api/database/start.json.
 `/_network` is recorded under `/_network NET_CFG`, as each app sends its own configuration.
 The tests replay it with `recorded` of RecordedApiTest (Kotlin) and RecordedAPITestCase (iOS),
-which look up each `/_network` command there.
+passing the function that maps a `/_network` command to that key and the request left unanswered.
 
 | Test | Start | Copies |
 |---|---|---|
