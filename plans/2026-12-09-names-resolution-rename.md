@@ -114,13 +114,10 @@ sequenceDiagram
 
 ## Merge order
 
-- simplex-chat: #8497, then #8505 (`ep/names-wording`), then #8506, into the branch each targets.
-  Merging #8506 after both has two conflicts, resolved at that merge:
-  - `apps/simplex-store-service/README.md`, the first three lines of "Price floor" (1277-1279 on master today):
-    the first line from #8506 (`resolutionPriceUSD`), the next two from #8505.
-    The other changes of #8497 and #8505 to the README merge without conflict.
-  - `apps/simplex-domains`: the pin #8497 sets against #8506's f70ed96. It is resolved to a commit that contains
-    f70ed96.
+- simplex-chat: #8497 and #8505 (`ep/names-wording`) are merged into master, and master into `names-launch`.
+  Then #8506 is merged into `names-launch`. Merging `names-launch` into #8506 has no conflict:
+  - `apps/simplex-store-service/README.md`: #8505 changes the third line of "Price floor", #8506 its first.
+  - `apps/simplex-domains`: master pins a74d6e7; #8506 keeps f70ed96, which contains a74d6e7.
 - simplex.domains: #55, #58, #59 and #60 are independent and merge in any order.
   `names-launch` has #59 (4ec9057), #60, and #55 and #56 through master (f70ed96).
 
