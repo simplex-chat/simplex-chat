@@ -5,14 +5,14 @@ import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
 import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
-import {AccountReader, TranscriptReader, TranscriptState, lastApiError, lastUsage} from "./claude-code"
+import {AccountReader, QuotaLimit, TranscriptReader, TranscriptState, lastApiError, lastUsage, tailLines} from "./claude-code"
 import {Config} from "./config"
 import {Control, GoalCommand, canSend, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
 import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
-import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, followedByOthers, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, validName, viewName} from "./messages"
+import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, followedByOthers, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, utcMinutes, validName, viewName} from "./messages"
 import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, limitParts, machineParts, machineState} from "./status-line"
@@ -84,7 +84,18 @@ const claudeStates = new Map<string, [string, string]>([
 // spec: spec/api.md#session-board
 const workingStates = [claudeStates.get("busy"), claudeStates.get("agents")]
 // spec: spec/api.md#session-board
-const attentionEmoji = ["⛔️", "🟠", "🔴", "⚪"]
+const attentionEmoji = ["⛔️", "🟠", "⏱️", "🔴", "⚪"]
+// spec: spec/api.md#list-of-sessions
+const limitNames = new Map<string, string>([
+  ["five_hour", "session limit"],
+  ["seven_day", "weekly limit"],
+  ["seven_day_opus", "Opus limit"],
+  ["seven_day_sonnet", "Sonnet limit"],
+  ["seven_day_overage_included", "Fable limit"],
+  ["overage", "usage credit limit"],
+])
+// spec: spec/api.md#list-of-sessions
+const accountLimits = ["five_hour", "seven_day", "overage"]
 // spec: spec/api.md#list-of-sessions
 const unknownState: [string, string] = ["▶️", "running"]
 // spec: spec/api.md#session-board
@@ -161,6 +172,9 @@ interface RecordStatus {
   since?: number
 }
 
+// spec: spec/architecture.md#hub-session-readrecord
+type SessionLimit = QuotaLimit & ({of: "claude"} | {of: "agents"; count: number})
+
 interface Part {
   text: string
   priority?: number
@@ -229,6 +243,7 @@ export class Session {
   private statusLineReports = false
   private turns: {at: number; item: T.ChatItem | null; added?: true}[] = []
   private answeredAt = -Infinity
+  private answerRequestAt = -Infinity
   private steppedAt = -Infinity
   private requested?: Mode
   private hostDeclined: boolean
@@ -262,6 +277,7 @@ export class Session {
   private profileShown?: string
   private profileAt = -Infinity
   private profileTimer?: NodeJS.Timeout
+  private claudeLimit?: QuotaLimit
 
   constructor(
     private readonly hub: Hub,
@@ -341,7 +357,7 @@ export class Session {
       this.claudeStatus = undefined
       return
     }
-    this.recordRead ??= Promise.all([this.readStatus(), this.readClaudeCode(), this.readAgents()])
+    this.recordRead ??= Promise.all([this.readStatus(), this.readClaudeCode(), this.readAgents(), this.readLimit()])
       .then(() => this.followReminder())
       .finally(() => (this.recordRead = undefined))
     await withinTime(this.recordRead, recordReadMs)
@@ -361,6 +377,19 @@ export class Session {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") this.claudeStatus = undefined
       },
     )
+  }
+
+  // spec: spec/architecture.md#hub-session-readrecord
+  private async readLimit(): Promise<void> {
+    this.claudeLimit = this.transcript === undefined ? undefined : lastApiError(await tailLines(this.transcript))?.limit
+  }
+
+  // spec: spec/architecture.md#hub-session-readrecord
+  private get reachedLimit(): SessionLimit | undefined {
+    const agents = this.agents.live().flatMap(card =>
+      card.kind === "agent" ? [card.limit] : [...card.journal.values()].filter(({state}) => state === "started").map(({agentId}) => card.limits.get(agentId)),
+    )
+    return sessionLimit(this.claudeLimit, agents, Date.now(), this.answerRequestAt)
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
@@ -421,6 +450,9 @@ export class Session {
     if (waiting !== undefined) return ["🟠", `goal ${waiting.state}${cards > 0 ? `, ${approvals}` : ""}`]
     if (cards > 0) return ["🟠", `waiting for you, ${approvals}`]
     if (!this.attached) return undefined
+    const limit = this.reachedLimit
+    const limited = limit !== undefined && (limit.of === "claude" || status !== "waiting")
+    if (limited) return ["⏱️", limitText(limit, this.accountReader.organizationType)]
     return state ?? unknownState
   }
 
@@ -564,7 +596,7 @@ export class Session {
     const teammate = this.agents.named(name)
     if (teammate?.role !== "teammate") return undefined
     if (teammate.run.state === "ended" && teammate.run.end.status === "failed") return teammate
-    const error = await lastApiError(teammate.transcript)
+    const error = lastApiError(await tailLines(teammate.transcript))?.error
     if (error === usageLimit) {
       if (teammate.alerted === true) return teammate
       teammate.alerted = true
@@ -599,8 +631,10 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readagents
   private async readAgent(agent: Agent): Promise<void> {
-    const tokens = await lastUsage(agent.transcript)
+    const lines = await tailLines(agent.transcript)
+    const tokens = lastUsage(lines)
     if (tokens !== undefined) agent.tokens = tokens
+    agent.limit = lastApiError(lines)?.limit
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -608,8 +642,12 @@ export class Session {
     applyJournal(workflow, await workflow.lines.read(journalPath(workflow)))
     const reads = [...workflow.journal.values()].filter(({state, agentId}) => state === "started" || !workflow.counted.has(agentId))
     await Promise.all(reads.map(async ({state, agentId}) => {
-      const tokens = await lastUsage(workflowAgentTranscript(workflow, agentId))
+      const lines = await tailLines(workflowAgentTranscript(workflow, agentId))
+      const tokens = lastUsage(lines)
       if (tokens !== undefined) workflow.tokens.set(agentId, tokens)
+      const limit = lastApiError(lines)?.limit
+      if (limit === undefined) workflow.limits.delete(agentId)
+      else workflow.limits.set(agentId, limit)
       if (state !== "started") workflow.counted.add(agentId)
     }))
   }
@@ -858,6 +896,7 @@ export class Session {
     const started = answer === undefined ? undefined : this.turnStart(at ?? Infinity)
     const end = answer === undefined ? undefined : endLine(usage ?? (started === undefined ? undefined : duration((at ?? Date.now()) - started)), this.limits, this.hub.machine())
     const streamed = startsTurn || answer !== undefined ? this.endTexts(at ?? Infinity, answer, started, answer?.trim() === "" ? undefined : end) : undefined
+    if (answer !== undefined) this.answerRequestAt = Math.max(this.answerRequestAt, ...[this.steppedAt, ...this.turns.map(turn => turn.at)].filter(time => time <= (at ?? Date.now())))
     const quoted = answer === undefined ? undefined : this.turnQuote(at ?? Infinity)
     if (answer !== undefined) this.answeredAt = Math.max(this.answeredAt, at ?? Date.now())
     if (step !== undefined) this.steppedAt = Math.max(this.steppedAt, at ?? Date.now())
@@ -1965,6 +2004,28 @@ async function withinTime(work: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined
   await Promise.race([work, new Promise<void>(resolve => (timer = setTimeout(resolve, ms)))])
   clearTimeout(timer)
+}
+
+// spec: spec/architecture.md#hub-session-readrecord
+function sessionLimit(claude: QuotaLimit | undefined, agents: (QuotaLimit | undefined)[], now: number, answerRequestAt: number): SessionLimit | undefined {
+  if (claude !== undefined && claude.resetsAt > now) return {...claude, of: "claude"}
+  const answered = (limit: QuotaLimit): boolean => limit.kind !== undefined && accountLimits.includes(limit.kind) && limit.at < answerRequestAt
+  const limited = agents.filter((limit): limit is QuotaLimit => limit !== undefined && limit.resetsAt > now && !answered(limit))
+  if (limited.length === 0) return undefined
+  const earliest = limited.reduce((first, limit) => (limit.resetsAt < first.resetsAt ? limit : first))
+  return {...earliest, of: "agents", count: limited.length}
+}
+
+// spec: spec/api.md#list-of-sessions
+function limitText(limit: SessionLimit, organizationType: string | undefined): string {
+  const of = limit.of === "agents" ? ` of ${limit.count} agent${limit.count === 1 ? "" : "s"}` : ""
+  return `${limitName(limit.kind, organizationType)}${of} until ${utcMinutes(limit.resetsAt)}`
+}
+
+// spec: spec/api.md#list-of-sessions
+function limitName(kind: string | undefined, organizationType: string | undefined): string {
+  if (kind === "seven_day_sonnet" && (organizationType === "claude_pro" || organizationType === "claude_enterprise")) return "weekly limit"
+  return (kind === undefined ? undefined : limitNames.get(kind)) ?? "usage limit"
 }
 
 // spec: spec/api.md#list-of-sessions
