@@ -27,7 +27,7 @@ import StoreService.Store.Migrate (withInstanceLock)
 import Bots.StoreService.BotTests (badgeBotName, badgeCmdUsage, badgeProfile, consoleIssueUsage, badgeTypeOf, credentialOf, devKeysIni, entryOf, issueCode, issueRaw, mkStoreServiceOpts, newPurchaseKeys, operatorCmd, redeemWithQueue, requestObject, revokeNamed, revokeRaw, serviceDbPrefix, shouldAnswerError, statementOf, stopStoreService, testIssuerKeyIdx, withStoreService)
 import Bots.StoreService.ConfigTests (chainSection, controllerAddr, namesSection, registrarAddr, withChainId, withRpcUrl)
 import Bots.StoreService.FakeEthNode (CallAnswer (..), FakeEthNode (..), Fault (..), address, answerCall, awaitSent, fakeNamePolicy, linkTermsOnNode, mine, setFault, withFakeEthNode)
-import Bots.StoreService.NamesContractsTests (nameExpiresCall, rentPriceAnswer, rentPriceCall, reservedNamesCall)
+import Bots.StoreService.NamesContractsTests (nameExpiresCall, reservedNamesCall, resolutionPriceAnswer, resolutionPriceCall)
 import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, digestFixture, refusedWith, siteConfigJson, statusOf)
 import Bots.StoreService.NamesSearchTests (aliceHex)
 import qualified Bots.StoreService.NamesBalancesTests as Balances
@@ -364,7 +364,7 @@ testNamesBootPriceFloor ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
   answerCall node controller (selector "namePolicy()") $ Returns $ addressWord fakeNamePolicy
   answerCall node fakeNamePolicy reservedNamesCall $ Returns $ uint256 (0 :: Int)
   linkTermsOnNode node
-  answerCall node controller (rentPriceCall 11) $ Returns $ rentPriceAnswer 15000
+  answerCall node controller (resolutionPriceCall 11) $ Returns $ resolutionPriceAnswer 15000
   (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : namesSection <> ["min_price_cents_per_year = 7500"] <> withRpcUrl (T.pack fnUrl)} Nothing
   flip finally (stopGroupService t cc) $ do
     pollUntilTrue (listening port)
@@ -373,7 +373,7 @@ testNamesBootPriceFloor ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
           req <- parseRequest $ "http://127.0.0.1:" <> show port <> "/api/name/" <> T.unpack aliceHex <> "?length=11"
           statusOf <$> httpLbs req mgr
     searched `shouldReturn` 200
-    answerCall node controller (rentPriceCall 11) $ Returns $ rentPriceAnswer 14999
+    answerCall node controller (resolutionPriceCall 11) $ Returns $ resolutionPriceAnswer 14999
     searched `shouldReturn` 503
     poll t >>= (`shouldSatisfy` isNothing)
 

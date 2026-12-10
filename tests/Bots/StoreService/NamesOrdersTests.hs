@@ -69,7 +69,7 @@ where
 import Bots.StoreService.FakeBTCPay (FakeBTCPay (..), setInvoiceState, withFakeBTCPay)
 import Bots.StoreService.FakeEthNode
 import Bots.StoreService.FakeHttp (nextFakeId)
-import Bots.StoreService.NamesContractsTests (alice, answerRegistered, answerRegistrar, minPriceCentsPerYear, nameExpiresCall, noncesCall, registrarOf, rentPriceAnswer, rentPriceCall, reservedNamesCall)
+import Bots.StoreService.NamesContractsTests (alice, answerRegistered, answerRegistrar, minPriceCentsPerYear, nameExpiresCall, noncesCall, registrarOf, reservedNamesCall, resolutionPriceAnswer, resolutionPriceCall)
 import Bots.StoreService.NamesStoreTests (btc, codeReg, commitFixture, hashFixture, order, ownerA, ownerB, placeCode, placePaid, reveal, t0)
 import Bots.StoreService.WebTests
 import Control.Concurrent (ThreadId, myThreadId, threadDelay)
@@ -580,8 +580,8 @@ answerAvailable node = do
   setBlock node 100 (seconds orderTime)
   forM_ [nameExpiresCall, dynamisExpiresCall] $ \call -> answerCall node (registrarOf node) call $ Returns $ uint256 (0 :: Int)
   forM_ [reservedNamesCall, dynamisReservedCall] $ \call -> answerCall node fakeNamePolicy call $ Returns $ uint256 (0 :: Int)
-  answerCall node fakeController (rentPriceCall 11) $ Returns $ rentPriceAnswer 10000
-  answerCall node fakeController (rentPriceCall 7) $ Returns $ rentPriceAnswer 20000
+  answerCall node fakeController (resolutionPriceCall 11) $ Returns $ resolutionPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 7) $ Returns $ resolutionPriceAnswer 20000
 
 -- viem: nameExpires and reservedNames of labelhash("dynamis")
 dynamisExpiresCall, dynamisReservedCall :: ByteString
@@ -1143,9 +1143,9 @@ testNameCheckUnavailable = withOrders $ \ctx@Ctx {cNode = node} -> do
   setFault node "eth_getBlockByNumber" HttpFailure
   placeOrder ctx aliceOrder `shouldReturn` refusedWith 503 "name_check_unavailable"
   clearFault node "eth_getBlockByNumber"
-  answerCall node fakeController (rentPriceCall 11) $ Reverts ""
+  answerCall node fakeController (resolutionPriceCall 11) $ Reverts ""
   placeOrder ctx aliceOrder `shouldReturn` refusedWith 503 "name_check_unavailable"
-  answerCall node fakeController (rentPriceCall 11) $ Returns $ rentPriceAnswer 9999
+  answerCall node fakeController (resolutionPriceCall 11) $ Returns $ resolutionPriceAnswer 9999
   placeOrder ctx aliceOrder {oPrice = 9999} `shouldReturn` refusedWith 503 "name_check_unavailable"
   stubCalls (cStub ctx) `shouldReturn` []
   registrationsOf ctx ownerA `shouldReturn` []
