@@ -797,8 +797,9 @@ Posts:
   from the one last posted or edited in this run of the service,
   unless the two are `🟢` and `🤖`, which both mean working, and with -1 otherwise.
   Its edit is sent as new, so the message moves to the end of the group, unread:
-  - with priority 0, when the new emoji is `⛔️`, `🟠`, `🔴` or `⚪`:
-    Claude waits for a person, or the session stopped ([`attentionEmoji`](../src/hub.ts));
+  - with priority 0, when the new emoji is `⛔️`, `🟠`, `⏱️`, `🔴` or `⚪`:
+    Claude waits for a person or for the reset of a usage limit, or the session stopped
+    ([`attentionEmoji`](../src/hub.ts));
   - when a message that is not of the board follows it
     ([`MainGroup.mustMove`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts));
   - 23 hours after its post or last move, also without a change,
@@ -831,7 +832,9 @@ Posts:
 |---|---|---|
 | a running session | `🟠 N · NAME: goal blocked` or `goal paused`, with `, K approvals` for K pending cards | the group's goal is blocked or paused, and the session is attached ([Goals](#goals)) |
 | | `🟠 N · NAME: waiting for you, K approvals`, `1 approval` for one | K pending cards of the session, without those cancelled by a stop, whatever Claude Code's state: a subagent's tool-use card has no dialog in the terminal, so Claude Code's state stays `busy` while it waits |
+| | `⏱️ N · NAME: LIMIT until YYYY-MM-DD HH:MM UTC` | no card; attached; Claude's usage limit, below, whatever Claude Code's state: its `waiting` is Claude Code's usage menu |
 | | `⛔️ N · NAME: waiting for you in Claude Code` | no card; attached; state `waiting` |
+| | `⏱️ N · NAME: LIMIT of K agents until YYYY-MM-DD HH:MM UTC`, `1 agent` for one | no card; attached; the usage limits of K agents, below, with the earliest reset |
 | | `🟢 N · NAME: working` | no card; attached; state `busy` without the condition of the next row, or state `idle` while the reminder of an active goal is due, is being posted, or was sent and the record has not been read since, and Claude Code's own goal is not set and no monitor of a WebSocket that Claude started runs |
 | | `🤖 N · NAME: agents working` | no card; attached; state `busy` with a `statusUpdatedAt` before the latest answer's hook, no turn record at or after that hook, and no step of the main conversation whose hook started then or later: Claude Code's turn has ended, and its agents still work. A change of the status from `busy` to `waiting` and back, as at a dialog, keeps the earlier `statusUpdatedAt`. A turn that a teammate's message starts makes no turn record, so its first step ends this state. A record without `statusUpdatedAt`, or one that turned `busy` after the answer, as when an idle teammate starts working, gives `working` |
 | | `🔴 N · NAME: idle` | no card; attached; state `idle` while no monitor of a WebSocket that Claude started runs |
@@ -842,6 +845,33 @@ Posts:
 
 - A session is attached while its session server is attached and the service does not stop. Its state is the `status` of Claude Code's record of the session server's parent, `CLAUDE_CONFIG_DIR` or `~/.claude`, then `sessions/PID.json`, with the record's `statusUpdatedAt`, the time of the last change of `status`, read every 2 s for each attached session. A record that does not parse keeps the last state read; a path that is not a regular file, such as a FIFO, gives no state. A render waits at most 1 s for a read; a read that takes longer keeps the last state, and no new read of that record starts until it ends ([`Session.readRecord`, `recordStatus`](../src/hub.ts)). A status other than `busy`, `waiting`, `idle` and `shell` is unknown.
 - Claude Code writes `shell` in place of `idle` while a background shell task runs, a monitor of a command included, and `idle` while only a monitor of a WebSocket runs. So the hub reads `idle` as `shell` while a monitor of a WebSocket that Claude started with the `Monitor` tool runs: from the PostToolUse hook of that tool use, which sends the monitor's task ID, until a Stop hook of the lead that started no earlier than that PostToolUse hook lists the monitor no more among Claude Code's background tasks, in either order of their requests, or until another Claude Code process registers the session. Claude Code runs no Stop hook for a turn ended with Esc, and its StopFailure hook, for a turn ended by an API error, has no background tasks, so a monitor that ended in such a turn is counted until the next Stop hook. The monitors are kept in memory only, so they are lost at a restart of the service. The hub derives the state from the last status read and the current monitors at each use, so a monitor that a Stop hook dropped is not counted, also before the next read. An artifact's watch, which Claude Code also lists as a monitor, is never counted ([`Session.onMonitor`, `dropMonitors`, `status`, `readStatus`](../src/hub.ts), [`Service.onSession`](../src/service.ts), [`monitorStart`, `runningMonitors`](../src/hook.ts)).
+- A usage limit is read every 2 s, for each attached session, from the last 256 KiB of a transcript:
+  its last assistant entry, past entries of the model `<synthetic>` without an API error,
+  is an API error whose `quotaLimits` has `status` `rejected`, a finite `resetsAt` in Unix seconds,
+  and neither `isUsingOverage` nor `overageInUse`, as Claude Code counts a usage limit.
+  LIMIT comes from `rateLimitType`
+  ([`lastApiError`](../src/claude-code.ts),
+  [`Session.readLimit`, `reachedLimit`, `sessionLimit`, `limitText`](../src/hub.ts)).
+  - Claude's limit is read from the lead's transcript.
+  - The agents' limits are read from the transcripts of the agents with a live message
+    and of the started agents of a workflow with a live message ([4.3](#agent-messages)),
+    with their tokens ([`Session.readAgent`, `readWorkflow`](../src/hub.ts)).
+  - A limit whose reset has passed is not shown.
+  - An agent's limit of a type for the whole account, `five_hour`, `seven_day` or `overage`,
+    is not shown after an answer of Claude to a request sent after the entry's `timestamp`:
+    the answer shows that the account is no longer limited ([`accountLimits`](../src/hub.ts)).
+    The request's time is that of the lead's latest step or prompt hook before the answer's Stop hook,
+    as both hooks start before Claude's request is sent (`Session.answerRequestAt`).
+- LIMIT follows Claude Code's names ([`limitNames`, `limitName`](../src/hub.ts)):
+  - `session limit` for `five_hour`;
+  - `weekly limit` for `seven_day`;
+  - `Opus limit` for `seven_day_opus`;
+  - `Sonnet limit` for `seven_day_sonnet`, and `weekly limit` on the Pro and Enterprise plans,
+    `organizationType` `claude_pro` or `claude_enterprise` of `oauthAccount` in Claude Code's global config
+    ([`AccountReader`](../src/claude-code.ts));
+  - `Fable limit` for `seven_day_overage_included`;
+  - `usage credit limit` for `overage`;
+  - `usage limit` for another type or none.
 - The lines of running sessions come by number, then the line of the other sessions. Lines are joined by line breaks.
 - The text fits one message, by `fitsMessage`. The lines of running sessions are kept whole. The last line keeps the most names, newest first, for which the text, with `, K older sessions` for the K left out (`1 older session` for one), still fits. When no name fits, it is `⚪ Not running: K older sessions`.
 
