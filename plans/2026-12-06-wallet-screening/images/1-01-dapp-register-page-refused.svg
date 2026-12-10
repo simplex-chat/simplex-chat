@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="600" viewBox="0 0 640 600" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="640" height="600" fill="#f6f6f6"/>
+  <text x="40" y="44" font-size="24" font-weight="600" fill="#1e1e1e">alicebakery.simplex</text>
+  <rect x="30" y="64" width="580" height="516" rx="14" fill="#ffffff" stroke="#e4e4e4"/>
+  <text x="64" y="104" font-size="17" font-weight="600" fill="#1e1e1e">Register alicebakery.simplex</text>
+  <rect x="64" y="124" width="512" height="92" rx="10" fill="#eef4ff" stroke="#3889ff"/>
+  <text x="84" y="150" font-size="13" font-weight="600" fill="#1e1e1e">SimpleX general terms</text>
+  <text x="84" y="170" font-size="13" fill="#1e1e1e">Registering, receiving or renewing this name requires accepting them.</text>
+  <circle cx="96" cy="196" r="10" fill="#3889ff"/>
+  <path d="M91 196 l4 4 l7 -8" stroke="#ffffff" stroke-width="2" fill="none"/>
+  <text x="116" y="201" font-size="13" font-weight="600" fill="#1e1e1e">I accept the SimpleX general terms</text>
+  <rect x="64" y="272" width="512" height="56" rx="28" fill="#ffffff" stroke="#e4e4e4"/>
+  <circle cx="92" cy="300" r="16" fill="#9b9ba7"/>
+  <rect x="85" y="299" width="14" height="2" fill="#ffffff"/>
+  <text x="320" y="308" font-size="22" font-weight="600" fill="#3889ff" text-anchor="middle">2 years</text>
+  <circle cx="548" cy="300" r="16" fill="#9b9ba7"/>
+  <rect x="541" y="299" width="14" height="2" fill="#ffffff"/>
+  <rect x="547" y="293" width="2" height="14" fill="#ffffff"/>
+  <rect x="64" y="344" width="512" height="92" rx="8" fill="#f4f4f4"/>
+  <text x="80" y="370" font-size="13" fill="#9b9ba7">2 years registration</text>
+  <text x="560" y="370" font-size="13" fill="#9b9ba7" text-anchor="end">0.0601 ETH</text>
+  <text x="80" y="396" font-size="13" fill="#9b9ba7">Est. network fee</text>
+  <text x="560" y="396" font-size="13" fill="#9b9ba7" text-anchor="end">0.0006 ETH</text>
+  <text x="80" y="422" font-size="13" fill="#1e1e1e">Estimated total</text>
+  <text x="560" y="422" font-size="13" fill="#1e1e1e" text-anchor="end">0.0608 ETH</text>
+  <rect x="124" y="460" width="392" height="64" rx="8" fill="#f9e5e5" stroke="#c6301b"/>
+  <path d="M160 478 l12 22 h-24 z" fill="none" stroke="#c6301b" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="159" y="485" width="2" height="8" fill="#c6301b"/>
+  <rect x="159" y="495" width="2" height="2" fill="#c6301b"/>
+  <text x="186" y="487" font-size="13" font-weight="600" fill="#1e1e1e">We cannot register a name to this address.</text>
+  <text x="186" y="507" font-size="13" fill="#1e1e1e">Please contact support.</text>
+  <text x="320" y="560" font-size="12" fill="#9b9ba7" text-anchor="middle">Shown in place of the Next button</text>
+</svg>

@@ -928,7 +928,9 @@ register.simplex.domains {
 }
 ```
 
-- Both sites call `/api/*` on their own origin, so there is no CORS.
+- Both sites call `/api/*` on their own origin. The pages of app.simplex.domains call
+  `/api/name/check` on badges.simplex.chat, the only route whose answers have a CORS header (see
+  [Unavailable names](#unavailable-names)).
 - `/webhooks/*` is proxied on badges.simplex.chat, where the badges BTCPay store and Stripe account
   send their events. The names BTCPay store and Stripe account send theirs to
   `https://api.simplex.domains/webhooks/names/btcpay` and `/webhooks/names/stripe`, so the
@@ -1319,6 +1321,33 @@ rewrites the file without the entry. Both refuse an entry without letters or dig
 nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
 enabled.
 
+The pages of app.simplex.domains ask the service before they send a registration, at
+`https://badges.simplex.chat`, which their build sets:
+
+```
+POST /api/name/check
+Content-Type: text/plain
+
+{"label": "alicebakery", "wallet": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"}
+```
+
+`wallet` is the name's owner. It answers `200 {"unavailable": true, "walletRefused": false}`, with `unavailable` true
+for a label that an order would refuse by the list, for one that a paid order here holds, as an order's
+check and the search's `taken` find it, and for one over 63 characters. A paid order holds its label from
+its payment until it is registered, taken, ended or cancelled on a reversal of its payment, or its month
+ends. A name registered on chain is refused by the pages' own chain reads. `walletRefused` is true for an
+owner on the sanctions lists (see [Sanctioned addresses](#sanctioned-addresses)).
+A body that is not such an object, or with an owner that is not an address, answers `400 bad_request`. A request with an `Origin` other than
+`https://app.simplex.domains`, which browsers set for another site's page, answers `403 forbidden` and takes
+none of the checks of its network. Its answers have
+`Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
+without a preflight. A client's network has 60 checks a minute, and the label and the owner are not
+logged. Without `[names]`, the route is not found.
+
+The pages of app.simplex.domains begin no registration without its answer, also while the service is stopped
+for the console. A service with this route is deployed before them, and an earlier build is not
+deployed while they are in use.
+
 ### Sanctioned addresses
 
 `[sanctions] addresses_file` (none by default) holds the hashes of the wallet addresses on the SECO,
@@ -1332,6 +1361,11 @@ The owner address of a name order, paid or with a code, is matched by its key ha
 made: a listed owner is answered `403 address_refused` before any invoice or code reservation, and
 the group is told the owner and the list entries. Each order records the oldest read time of the
 list's sources it was screened against, `sanctions_read_at`.
+
+The owner of a name check from the pages of app.simplex.domains (see
+[Unavailable names](#unavailable-names)) is matched in the same way: a listed owner is answered
+`walletRefused: true`, and the check is neither logged nor told to the group. The pages refuse a listed
+owner on the register page and before the commit and the register.
 
 The payers of a name or badge invoice paid in Bitcoin are screened once the payment settles, when
 the BTCPay section sets `node_rpc_url`, `node_rpc_user` and `node_rpc_password` (a Bitcoin Core

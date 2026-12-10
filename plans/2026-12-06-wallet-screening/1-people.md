@@ -12,7 +12,7 @@ Names are paid for in Bitcoin and Monero at the store, by card, and from the buy
 |---|---|---|
 | U1 | A buyer paying in Bitcoin at the store | The order registers as before when none of the paying hashes is listed |
 | U2 | A buyer whose paying hash is listed | The order page stays at "payment received", as while the payment confirms; the name is not registered and nothing is returned |
-| U3 | A buyer registering from a wallet in the dApp | The dApp asks the service once the name is chosen, and before each transaction; a listed wallet sees "We cannot register a name to this address. Please contact support." |
+| U3 | A buyer registering from a wallet in the dApp | The dApp asks the service once the name is chosen, and before the commit and the register; a listed owner sees "We cannot register a name to this address. Please contact support." on the register page, in the commit dialog and in the register dialog |
 | U4 | The operators | Are told in their group of each held order, and of each name registered from a listed wallet in the last 14 days, with the list entries |
 | U5 | The operators | Are told when a list has not been read for more than 2 days; sales continue |
 | U6 | Support | Refunds crypto only to the paying address, after a new match against the lists |
@@ -23,9 +23,15 @@ Names are paid for in Bitcoin and Monero at the store, by card, and from the buy
 
 - The order page and the badge checkout: unchanged; a held payment stays at "payment received".
 - The store's order: a refusal, "Please contact support.", when the owner address is listed.
-- The dApp: the name check sends the wallet; a listed wallet sees "We cannot register a name to this address. Please contact support."
+- The dApp: the name check sends the name's owner; a listed owner sees "We cannot register a name to this address. Please contact support." in place of Next on the register page, and in the commit and register dialogs, whose button is disabled.
 - The operators' group: messages about held orders, names registered from listed wallets, and old lists.
 - The server: a timer refreshes the lists' hashes in a file that the service reads.
+
+The dApp's register page, commit dialog and register dialog of a listed owner:
+
+![The register page of a listed owner](images/1-01-dapp-register-page-refused.svg)
+![The commit dialog of a listed owner](images/1-02-dapp-commit-refused.svg)
+![The register dialog of a listed owner](images/1-03-dapp-register-refused.svg)
 
 ## 4. Flows
 
@@ -51,7 +57,7 @@ sequenceDiagram
   end
 ```
 
-A registration in the dApp, and the daily check:
+A registration in the dApp; the daily check comes after the launch (D19):
 
 ```mermaid
 sequenceDiagram
@@ -60,10 +66,19 @@ sequenceDiagram
   participant S as Store service
   participant C as Contracts
   participant O as Operators
-  D->>S: check: label, wallet
-  S-->>D: unavailable, or a refused wallet
-  B->>C: commit and register, only after an answer that it is available
-  loop daily
+  B->>D: terms accepted
+  D->>S: check on the register page: label, owner
+  S->>S: the owner matched against the lists
+  S-->>D: unavailable, walletRefused
+  alt the owner is listed
+    D-->>B: We cannot register a name to this address. Please contact support.
+  else not listed, name available
+    D->>S: check before the commit
+    B->>C: commit
+    D->>S: check before the register
+    B->>C: register
+  end
+  loop daily, after the launch
     S->>C: registrations from wallets in the last 14 days
     S->>O: a listed wallet, with the list entries
   end
@@ -75,12 +90,12 @@ sequenceDiagram
 |---|---|
 | R1 (U1, U2, U8) | A Bitcoin payment is screened before its name is registered or its badge code is shown: every input of the paying transaction, read from the Bitcoin node of the BTCPay that took it. |
 | R2 (U2, U4, U8) | The settlement is recorded; screening is a separate stage that releases the product. A match holds the payment: the buyer sees "payment received", as while it confirms; nothing is registered, credited or shown; its money stays; the hold is recorded on the invoice, and the operators are told. The operators act outside the service. |
-| R3 (U3) | The dApp's name check includes the wallet, which is also the owner; a listed wallet is refused before any transaction. Searches are not screened. |
+| R3 (U3) | The dApp's name check includes the name's owner: the wallet that registers and pays, or, with a registrar's allowance, the owner it registers for. A listed owner is refused on the register page, before the commit and before the register, also when the commit is on chain. Searches, renewals and subnames are not screened. |
 | R4 (U4) | Once a day, the names registered from wallets in the last 14 days are checked; a listed wallet is told to the operators, who can end the registration within its dispute period. |
 | R5 (U5) | The lists are refreshed every 6 hours outside the service; a list that cannot be read keeps its last hashes; the service tells the operators when one is more than 2 days old, and sales continue. |
 | R6 (U1–U4, U7) | Each listed address is reduced to the hash it encodes: the 20-byte key hash of EVM and TRON addresses, the key or script hash of Bitcoin-family addresses. A payer or owner matches when its hash equals a listed one, whichever chain the list names. |
 | R7 (U6) | A crypto refund goes only to the paying address, after a new match against the lists. |
-| R8 (U1–U3, U7) | Each sale records the time of the lists it was screened against. |
+| R8 (U1, U2, U7) | Each sale records the time of the lists it was screened against. |
 | R9 (U7) | A store order's owner address is checked once, when the order is made; a listed one is refused before any invoice. A Monero payer's address cannot be seen, and card and app store purchases have no wallet. |
 | R10 | The service keeps no client IP address, only salted hashes in memory. |
 
@@ -94,7 +109,7 @@ flowchart LR
   A --> OC["Order made: owner address"]
   A --> SB["Bitcoin payment settled: name or badge"]
   A --> DC["dApp name check"]
-  A --> RC["Daily check of wallet registrations"]
+  A --> RC["Daily check of wallet registrations, after the launch"]
   SB --> H["Held payment"]
   H --> G["Operators' group"]
   RC --> G
@@ -124,6 +139,7 @@ sanctioned-addresses.txt
 
 POST /api/name/check
   request   {"label": text, "wallet": address}
+    wallet        the name's owner
   answer    {"unavailable": bool, "walletRefused": bool}
 
 invoice
