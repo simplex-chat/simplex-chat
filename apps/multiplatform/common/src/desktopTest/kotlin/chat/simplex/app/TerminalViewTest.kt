@@ -15,6 +15,9 @@ import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -72,6 +75,7 @@ class TerminalViewTest {
     } finally {
       running.set(false)
       writers.forEach { it.join() }
+      runBlocking { withContext(Dispatchers.Main) {} }
     }
     assertEquals(listOf(), failures.map { it.stackTraceToString() })
   }
