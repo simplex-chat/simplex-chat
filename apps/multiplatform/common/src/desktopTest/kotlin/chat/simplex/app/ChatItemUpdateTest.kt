@@ -7,6 +7,7 @@ import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.platform.ntfManager
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.call.RcvCallInvitation
+import chat.simplex.common.views.chat.processLoadedChat
 import chat.simplex.common.views.helpers.withBGApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -279,6 +280,19 @@ class ChatItemUpdateTest {
   }
 
   @Test
+  fun statusKeptBeforeAChatSwitchIsNotApplied() = recorded("updates/group-statuses") { events ->
+    val hi = open(events)
+    load(hi)
+    showPreview(hi)
+    receive(statusOf(events, "hello"))
+    openLoaded(Chat(null, ChatInfo.Direct.sampleData, listOf()))
+    openLoaded(Chat(null, chatInfo(newItemEvent(events, "hi")), listOf(hi)))
+    addSentHello()
+    assertEquals(listOf("hi", "hello"), loadedTexts())
+    assertEquals(sentHello().second.meta.itemStatus::class, loaded("hello").meta.itemStatus::class)
+  }
+
+  @Test
   fun statusAddedBeforeTheLivePlaceholder() = recorded("updates/group-statuses") { events ->
     val hi = open(events)
     load(hi)
@@ -337,6 +351,9 @@ class ChatItemUpdateTest {
     ChatItem.getSampleData(100_000, CIDirection.GroupRcv(GroupMember.sampleData), Clock.System.now(), text, CIStatus.RcvRead())
 
   private fun load(vararg items: ChatItem) = ChatModel.chatsContext.chatItems.replaceAll(items.toList())
+
+  private suspend fun openLoaded(chat: Chat) =
+    processLoadedChat(ChatModel.chatsContext, chat, NavigationInfo(), ChatPagination.Initial(ChatPagination.INITIAL_COUNT), openAroundItemId = null)
 
   private suspend fun showPreview(item: ChatItem) = withContext(Dispatchers.Main) {
     ChatModel.chatsContext.chats.value[0] = chat().copy(chatItems = listOf(item))
