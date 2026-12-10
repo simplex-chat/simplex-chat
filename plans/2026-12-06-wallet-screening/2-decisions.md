@@ -1,6 +1,6 @@
 # Wallet screening: decisions
 
-The owner's decisions of 2026-12-06.
+The owner's decisions of 2026-12-06, of 2026-12-08 for D19 and D20, and of 2026-12-09 for D21.
 
 ## The lists
 
@@ -31,6 +31,10 @@ The owner's decisions of 2026-12-06.
 - Decision: each listed address is reduced to the hash it encodes and matched whichever chain the list names for it.
 - Shapes: R6
 
+### D21 (Q10). The dApp's checks
+- Decision: the dApp's name checks are not recorded.
+- Shapes: R8
+
 ## What is screened
 
 ### D7. Which wallets
@@ -45,8 +49,16 @@ The owner's decisions of 2026-12-06.
 - Decision: the dApp screens before a registration; registrations are also screened afterwards, within the dispute period.
 - Shapes: R3, R4
 
+### D19. The daily check at the launch
+- Decision: the daily check of wallet registrations is left out of the launch.
+- Shapes: R4
+
 ### D9. The dApp check waits for screening
 - Decision: the name check for the dApp (#8405) is merged together with the wallet in the check.
+- Shapes: R3
+
+### D20. The dApp check and the dApp's change
+- Decision: the dApp check with the wallet is implemented together with amending the dApp's change (simplex-domains-app-v3#46).
 - Shapes: R3
 
 ### D14 (Q2). The dApp's refusal
