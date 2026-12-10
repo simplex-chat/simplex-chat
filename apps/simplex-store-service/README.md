@@ -1275,7 +1275,7 @@ waiting order and every waiting order closed without an invoice.
 ### Price floor
 
 Prices come from the chain, as the controller's `rentPriceUSD` answers them, with one exception:
-`[names] min_price_cents_per_year` (default 5000, at least 1, read at startup) is the lowest resolution price, in
+`[names] min_price_cents_per_year` (default 5000, at least 1, read at startup) is the lowest price, in
 cents a year, that the service accepts for a name. A chain price under it for the name's paid years
 fails the price read, and the service logs a warning with the price:
 

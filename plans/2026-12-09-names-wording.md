@@ -25,7 +25,7 @@ Texts about SimpleX names call registration a sale and the registrant an owner. 
 - `:135`: "Only the registrant's wallet key can set this."
 - `:182`: "We plan to add name registration to the SimpleX apps…"
 - `:235`: "Compromise of the registrant's wallet key"
-- `:237`: "…the registrant's profile claim no longer matches the record, so clients verifying the registrant's profile see a failure…", "Protecting the registration key is the registrant's responsibility…", "A name whose resolution is not extended can also be registered by someone else, so the key must be backed up and resolution extended on time."
+- `:237`: "…the registrant's profile claim no longer matches the record, so clients verifying the registrant's profile see a failure…", "Protecting the registration key is the registrant's responsibility…", "A name that is not extended in time can also be registered by someone else, so the key must be backed up and the name extended on time."
 
 ## Store service docs
 
@@ -34,7 +34,7 @@ Texts about SimpleX names call registration a sale and the registrant an owner. 
   - `:1115`: "A listed name is registered under the community terms…"
   - `:1180`: "…which is registered as a plain name."
   - `:1262`, the quoted reply: "Only owners can show or switch registration."
-  - `:1277-1278`: "…is the lowest resolution price, in cents a year, that the service accepts for a name."
+  - `:1277-1278`: "…is the lowest price, in cents a year, that the service accepts for a name."
   - `:1290-1293`: "The default is the launch price of the service, $100 for 2 years, the same for every name. To lower the price on chain below the floor, lower the setting and restart first."
   - `:1314`: "…answers the registered names that match it…"
 
