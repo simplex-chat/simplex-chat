@@ -1,12 +1,18 @@
 package chat.simplex.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.item.showOpenWebLinkAlert
 import chat.simplex.common.views.helpers.AlertManager
@@ -30,14 +36,22 @@ class OpenLinkAlertTest {
   fun copyIconCopiesTheLinkAndKeepsTheAlert() = copiesLink(LINK, sanitizedUri = null)
 
   @Test
-  fun copyIconBesideCleanLinkCopiesTheFullLink() = copiesLink(TRACKED_LINK, sanitizedUri = LINK)
+  fun copyIconOfTrackedLinkCopiesTheFullLink() = copiesLink(TRACKED_LINK, sanitizedUri = LINK)
 
-  private fun copiesLink(uri: String, sanitizedUri: String?) = runComposeUiTest {
+  @Test
+  fun touchBelowCopyIconCopiesTheLink() = copiesLink(LINK, sanitizedUri = null) {
+    performTouchInput { click(Offset(centerX, bottom + 12.dp.toPx())) }
+  }
+
+  @Test
+  fun mouseClickOnCopyIconCopiesTheLink() = copiesLink(LINK, sanitizedUri = null) { performMouseInput { click() } }
+
+  private fun copiesLink(uri: String, sanitizedUri: String?, tap: SemanticsNodeInteraction.() -> Unit = { performClick() }) = runComposeUiTest {
     val clipboard = TestClipboard()
     val browser = TestBrowser()
     setContent { AlertManager.shared.showInView() }
     showOpenWebLinkAlert(uri, sanitizedUri, browser, clipboard)
-    onNodeWithContentDescription("Copy").performClick()
+    onNodeWithContentDescription("Copy").tap()
     waitForIdle()
     assertEquals(listOf(uri), clipboard.copied)
     assertEquals(listOf("Copied to clipboard"), simplexWindowState.toasts.map { it.first })
