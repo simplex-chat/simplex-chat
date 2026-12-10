@@ -3,7 +3,9 @@ package chat.simplex.app
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -20,6 +22,7 @@ import chat.simplex.common.views.helpers.AlertPreview
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 private const val LINK = "https://simplex.chat/blog"
 private const val TRACKED_LINK = "https://simplex.chat/blog?utm_source=newsletter"
@@ -51,6 +54,10 @@ class OpenLinkAlertTest {
     val browser = TestBrowser()
     setContent { AlertManager.shared.showInView() }
     showOpenWebLinkAlert(uri, sanitizedUri, browser, clipboard)
+    val texts = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+      .fetchSemanticsNodes()
+      .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
+    assertTrue(texts.none { '\uFFFD' in it }, texts.toString())
     onNodeWithContentDescription("Copy").tap()
     waitForIdle()
     assertEquals(listOf(uri), clipboard.copied)

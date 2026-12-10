@@ -559,7 +559,7 @@ private fun withCopyIcon(text: AnnotatedString, onCopy: (() -> Unit)?): Annotate
   if (onCopy == null) text else buildAnnotatedString {
     append(text)
     append("\u00A0")
-    appendInlineContent(id = "copyIcon")
+    appendInlineContent(id = "copyIcon", alternateText = generalGetString(MR.strings.copy_verb))
   }
 
 private fun copyIconContent(onCopy: (() -> Unit)?): Map<String, InlineTextContent> =
