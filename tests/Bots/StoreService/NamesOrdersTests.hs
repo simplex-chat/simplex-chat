@@ -2177,7 +2177,7 @@ testSaleCommand = withOrders $ \ctx -> withSettings (saleIn 3600) ctx $ \ctx'@Ct
   sale SCStatus >>= (`shouldSatisfy` ("Codes only: off. Waiting orders: 1, unpaid orders: 0." `T.isSuffixOf`))
   sale (SCSale True) >>= (`shouldSatisfy` ("Sale: open." `T.isPrefixOf`))
   withTransaction cStore getSaleOn `shouldReturn` True
-  runSaleCmd (Just $ testNamesConfig cNode) cStore SCStatus `shouldReturn` Left "The sale has no time: [names] sale_start is not set."
+  runSaleCmd (Just $ testNamesConfig cNode) cStore SCStatus `shouldReturn` Left "Registration has no start time: [names] sale_start is not set."
 
 testBadgeCodesOnly :: IO ()
 testBadgeCodesOnly = withOrders $ \open -> withSettings codesOnly open $ \ctx@Ctx {cStore} -> do
