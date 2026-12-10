@@ -82,7 +82,7 @@ class TerminalViewTest {
       val made = ArrayList<TerminalItem>(100_000)
       thread { repeat(100_000) { n -> made += TerminalItem.cmd(null, CC.Console("$w $n")) } } to made
     }.flatMap { (writer, made) -> writer.join(); made }
-    val keys = items.groupBy { it.id to it.createdAtNanos }.filterValues { it.size > 1 }
+    val keys = items.groupBy { it.key }.filterValues { it.size > 1 }
     assertEquals(0, keys.size, "keys shared by different items, first: ${keys.entries.take(3).map { (k, v) -> "$k ${v.map { it.label }}" }}")
   }
 
@@ -101,7 +101,7 @@ class TerminalViewTest {
           if (items.size > 500) throw AssertionError("size ${items.size}")
           val distinct = Collections.newSetFromMap(IdentityHashMap<TerminalItem, Boolean>()).apply { addAll(items) }
           if (distinct.size != items.size) throw AssertionError("an item twice in ${items.size}")
-          val keys = items.map { it.id to it.createdAtNanos }.toSet()
+          val keys = items.map { it.key }.toSet()
           if (keys.size != items.size) keyCollisions.incrementAndGet()
         }
       } catch (e: Throwable) {
