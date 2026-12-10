@@ -15,7 +15,7 @@ permalink: /privacy/index.html
 - [undelivered messages and files](#storage-of-messages-and-files-on-the-servers) stored on the servers.
 - [how users connect](#connections-with-other-users) without any user profile identifiers.
 - [iOS push notifications](#ios-push-notifications) privacy limitations.
-- [user support](#user-support), [SimpleX directory](#simplex-directory), [supporter badges](#supporter-badges) and [any other data](#another-information-stored-on-the-servers) that may be stored on the servers.
+- [user support](#user-support), [SimpleX directory](#simplex-directory), [supporter badges](#supporter-badges), [SimpleX names](#simplex-names) and [any other data](#another-information-stored-on-the-servers) that may be stored on the servers.
 - [preset server operators](#preset-server-operators) and the [information they may share](#information-preset-server-operators-may-share).
 - [source code license](#source-code-license) and [updates to this document](#updates).
 
@@ -157,6 +157,16 @@ The store service has no user accounts: purchases are identified by random keys 
 
 For tax purposes, the store service keeps for 6 years each order's keys, badge type, months, dates, credentials and payment: amount, currency, reference, code hash, cryptocurrency address or store transaction.
 
+#### SimpleX names
+
+SimpleX names are registered in a public registry on the Ethereum blockchain. Everything in the registry, including the links in name records and the addresses that control the names, is public with its history and cannot be removed, as described in the [Names Conditions](/docs/NAMES-CONDITIONS.md).
+
+The app resolves names via [private message delivery](#private-message-delivery), so the servers that resolve names do not receive your IP address. Preset servers only collect aggregate statistics about name resolution and log errors.
+
+You can pay SimpleX Chat Ltd for the resolution of a name in the app, or on the simplex.domains website and dApp. Payments are made as for [supporter badges](#supporter-badges); the store service does not receive your IP address from the app, and does not log or track it when you use the website. For tax purposes, SimpleX Chat Ltd keeps each paid order for 6 years: the name, its links, the address that controls it and the payment. SimpleX Chat Ltd never receives the keys that control your names.
+
+The simplex.domains website and the app.simplex.domains dApp are hosted on GitHub Pages and use third-party services: Ethereum node providers, WalletConnect and, if you subscribe to updates, Mailchimp. These services may link your IP address to the names you look up and to your wallet address, Mailchimp receives your email address, and their own privacy policies apply.
+
 ### Preset Server Operators
 
 Preset server operators will not share the information or any metadata on their servers with each other, other than aggregate usage statistics.
@@ -212,7 +222,7 @@ Client applications must not include any code that could compromise the security
 
 **Accessing the infrastructure**. For the efficiency of the network access, the client Software by default accesses all queues your app creates on any relay server within one user profile via the same network (TCP/IP) connection. At the cost of additional traffic this configuration can be changed to use different transport session for each connection. Relay servers do not collect information about which queues were created or accessed via the same connection, so the relay servers cannot establish which queues belong to the same user profile. Whoever might observe your network traffic would know which relay servers you use, and how much data you send, but not to whom it is sent - the data that leaves the servers is always different from the data they receive - there are no identifiers or ciphertext in common, even inside TLS encryption layer. Please refer to the [technical design document](https://github.com/simplex-chat/simplexmq/blob/master/protocol/overview-tjr.md) for more information about the privacy model and known security and privacy risks.
 
-**Privacy of user data**. Servers do not retain any data you transmit for any longer than necessary to deliver the messages between apps. Preset server operators collect aggregate statistics across all their servers, as supported by published code and can be enabled by any infrastructure operator, but not any statistics per-user, or per geographic location, or per IP address, or per transport session. SimpleX Chat Ltd does not have information about how many people use SimpleX Chat applications, it only knows an approximate number of app installations, the aggregate traffic through the preset servers and the number of issued supporter badges. In any case, preset server operators do not and will not sell or in any way monetize user data. The business model assumes charging for some optional Software features instead, such as supporter badges, in a transparent and fair way.
+**Privacy of user data**. Servers do not retain any data you transmit for any longer than necessary to deliver the messages between apps. Preset server operators collect aggregate statistics across all their servers, as supported by published code and can be enabled by any infrastructure operator, but not any statistics per-user, or per geographic location, or per IP address, or per transport session. SimpleX Chat Ltd does not have information about how many people use SimpleX Chat applications, it only knows an approximate number of app installations, the aggregate traffic through the preset servers, the number of issued supporter badges, and which names are registered via its store service. In any case, preset server operators do not and will not sell or in any way monetize user data. The business model assumes charging for some optional Software features instead, such as supporter badges and name resolution, in a transparent and fair way.
 
 **Operating Infrastructure**. For the purpose of using SimpleX Chat Software, if you continue using preset servers, you agree that your end-to-end encrypted messages are transferred via the preset servers in any countries where preset server operators have or use facilities and service providers or partners. The information about geographic location and hosting providers of the preset messaging servers is available on server pages.
 
@@ -265,4 +275,4 @@ Client applications must not include any code that could compromise the security
 
 **Ending these conditions**. You may end these Conditions with SimpleX Chat Ltd and preset server operators at any time by deleting the Applications from your devices and discontinuing use of the Infrastructure of SimpleX Chat Ltd and preset server operators. The provisions related to Licenses, Disclaimers, Limitation of Liability, Resolving dispute, Availability, Changes to the conditions, Enforcing the conditions, and Ending these conditions will survive termination of your relationship with SimpleX Chat Ltd and/or preset server operators.
 
-Updated November 1, 2026
+Updated December 10, 2026
