@@ -957,13 +957,13 @@ window.addEventListener('click',(e)=>{
 <p>The SimpleX network provides communication without user identifiers - people connect by exchanging links out of band. This protects private communication, but public entities - channels and businesses - need to be discoverable. Today this requires distributing a long link, which is impossible to remember and can be deleted by the router that hosts it. SimpleX public names provide memorability and ease of connection without adding user identifiers.</p>
 <h3 id="names" tabindex="-1">Names</h3>
 <p>A SimpleX name is a human-readable name, registered on a public blockchain, that resolves to SimpleX links: <code>#example.simplex</code> opens a channel (for the <code>.simplex</code> namespace, the short variant <code>#example</code> can also be used for channel names) and <code>@example.simplex</code> connects to a contact or business address. One name can include both links - a business can publish <code>@example.simplex</code> for customer conversations and <code>#example.simplex</code> for its announcement channel from a single registration. Names support subnames (<code>support.example.simplex</code>). A separate test namespace (<code>.testing</code>) is deployed for early adopters before the main namespace launches.</p>
-<p>A name is not an account and not an identity. It is a record that maps a human-readable string to the links a channel or business already has, controlled by a cryptographic key that only its owner holds. The network does not use or require names; they are a discovery layer on top of it, described in this document.</p>
+<p>A name is not an account and not an identity. It is a record that maps a human-readable string to the links a channel or business already has, controlled by a cryptographic key that only its registrant holds. The network does not use or require names; they are a discovery layer on top of it, described in this document.</p>
 <p>This document covers the naming layer built for <a href="/docs/protocol/channels-overview.html">SimpleX Channels</a> and the <a href="https://github.com/simplex-chat/simplexmq/blob/master/protocol/overview-tjr.md">SimpleX network</a>. For the user-facing registration steps see <a href="/docs/guide/register-simplex-name.html">Registering a SimpleX name</a>; for protocol-level details see the resolver commands in the <a href="https://github.com/simplex-chat/simplexmq/blob/stable/protocol/simplex-messaging.md">SMP protocol</a>.</p>
 <h3 id="use-cases" tabindex="-1">Use cases</h3>
 <p>Names are intended for entities that are already public:</p>
 <ul>
 <li>
-<p><strong>Channels.</strong> A channel reachable as <code>#example</code> can be easily shared in many ways - conversation, print, social media, and messages. If the channel's link is removed or blocked, the owner can point the name to a new link, and the channel remains reachable via the same name.</p>
+<p><strong>Channels.</strong> A channel reachable as <code>#example</code> can be easily shared in many ways - conversation, print, social media, and messages. If the channel's link is removed or blocked, the registrant can point the name to a new link, and the channel remains reachable via the same name.</p>
 </li>
 <li>
 <p><strong>Businesses and organizations.</strong> A business address reachable as <code>@example.simplex</code> gives customers a way to start a conversation without scanning a QR code or trusting a link from a search result.</p>
@@ -986,7 +986,7 @@ window.addEventListener('click',(e)=>{
 <p>A record on a public blockchain has no operator: only the holder of the registration key can change what a name points to, and no authority can delete it. This mitigates censorship at these levels:</p>
 <ul>
 <li>
-<p><strong>SMP routers.</strong> The router that hosts a link can delete it, and the link stops working for everyone who saved it. A name is not affected: the owner points it to a new link on a different router, and clients connect via the same name as before.</p>
+<p><strong>SMP routers.</strong> The router that hosts a link can delete it, and the link stops working for everyone who saved it. A name is not affected: the registrant points it to a new link on a different router, and clients connect via the same name as before.</p>
 </li>
 <li>
 <p><strong>Centralized registries.</strong> An on-chain record cannot be revoked, because there is no intermediary.</p>
@@ -1002,7 +1002,7 @@ window.addEventListener('click',(e)=>{
 <p><strong>Put communication on the chain.</strong> The blockchain stores only the mapping from a name to links and optional public profile fields. Messages, membership, and channel content are never stored on the blockchain.</p>
 </li>
 <li>
-<p><strong>Certify identity.</strong> A verified name proves that the name's owner controls the address it points to - not who the owner is. It is the same trust model as a domain name.</p>
+<p><strong>Certify identity.</strong> A verified name proves that the name's registrant controls the address it points to - not who the registrant is. It is the same trust model as a domain name.</p>
 </li>
 <li>
 <p><strong>Replace links.</strong> Links remain the primary and the more private connection mechanism, since resolving a name reveals interest in it to one resolver operator. Names are for public entities that choose to be contactable more easily.</p>
@@ -1017,7 +1017,7 @@ window.addEventListener('click',(e)=>{
 <li><strong>Optional profile fields</strong> - a display name, website, location.</li>
 <li><strong>Optional donation addresses</strong> (Monero, Bitcoin, Ethereum, etc.) that apps can show to channel subscribers.</li>
 </ul>
-<p>Registration is a two-transaction commit-reveal process from the owner's wallet: the first transaction records only a hash, so an observer of the pending registration cannot see the name and front-run it; the second transaction reveals the name and completes the registration. The name is held as an ordinary token in the owner's wallet and is renewable and transferable. Subnames are created by the name's owner, are transferred together with the name, and cannot be separately sold - the same ownership model as DNS subdomains.</p>
+<p>Registration is a two-transaction commit-reveal process from the registrant's wallet: the first transaction records only a hash, so an observer of the pending registration cannot see the name and front-run it; the second transaction reveals the name and completes the registration. The name is held as an ordinary token in the registrant's wallet and is renewable and transferable. Subnames are created by the name's registrant, are transferred together with the name, and cannot be separately sold - the same model as DNS subdomains.</p>
 <h3 id="resolution" tabindex="-1">Resolution</h3>
 <p>Connecting by name is two independent resolutions:</p>
 <ol>
@@ -1056,7 +1056,7 @@ window.addEventListener('click',(e)=>{
 <h3 id="claiming-and-verification" tabindex="-1">Claiming and verification</h3>
 <p>A name is trustworthy when:</p>
 <ol>
-<li><strong>The on-chain record points to the link.</strong> Only the name owner's wallet key can set this.</li>
+<li><strong>The on-chain record points to the link.</strong> Only the registrant's wallet key can set this.</li>
 <li><strong>The link's profile claims the name.</strong> Only the link owner's keys can publish this, and the claim is signed by the link's owner key, binding it to that specific link.</li>
 </ol>
 <p>For name resolution to succeed, SimpleX clients require both to be true. This mutual binding prevents abuse, such as:</p>
@@ -1097,7 +1097,7 @@ window.addEventListener('click',(e)=>{
 </ol>
 <p>Resolution also differs. ENS names are resolved by applications through their RPC providers, so lookups are as centralized and observable as the provider. SNS records are read through the private RPC layer described above: many independent operators hold the chain state, and no single party sees who resolves which name.</p>
 <p>The result is a naming system with no off-chain services: registration, ownership, enumeration, rendering, and resolution are all either on-chain or served by the SimpleX network itself.</p>
-<p>The current implementation uses a web app for registration, which accesses the chain via a centralized RPC provider. We plan to add name purchases to the SimpleX apps, using the same decentralized blockchain access that is already used for name resolution.</p>
+<p>The current implementation uses a web app for registration, which accesses the chain via a centralized RPC provider. We plan to add name registration to the SimpleX apps, using the same decentralized blockchain access that is already used for name resolution.</p>
 <h2 id="security" tabindex="-1">Security</h2>
 <h3 id="design-objectives" tabindex="-1">Design objectives</h3>
 <ol>
@@ -1142,8 +1142,8 @@ window.addEventListener('click',(e)=>{
 <li>Register a visually identical variant of an existing name using other scripts or invisible characters.</li>
 <li>Achieve verified status for a name pointing to someone else's address, or for an address whose name points elsewhere.</li>
 </ul>
-<p><strong>Compromise of the owner's wallet key</strong></p>
-<p>An attacker holding the registration key can repoint or transfer the name. New lookups then resolve to the attacker's links; the owner's profile claim no longer matches the record, so clients verifying the owner's profile see a failure. Existing connections are unaffected. Protecting the registration key is the owner's responsibility, the same as protecting the channel's own keys. An expired name that is not renewed can also be registered by someone else, so the key must be backed up and the name renewed on time.</p>
+<p><strong>Compromise of the registrant's wallet key</strong></p>
+<p>An attacker holding the registration key can repoint or transfer the name. New lookups then resolve to the attacker's links; the registrant's profile claim no longer matches the record, so clients verifying the registrant's profile see a failure. Existing connections are unaffected. Protecting the registration key is the registrant's responsibility, the same as protecting the channel's own keys. A name that is not extended in time can also be registered by someone else, so the key must be backed up and the name extended on time.</p>
 <p><strong>A passive network observer</strong></p>
 <p><em>can:</em></p>
 <ul>

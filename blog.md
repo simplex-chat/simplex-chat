@@ -46,7 +46,7 @@ Learn more and invest [on Wefunder](https://wefunder.com/simplex.chat?utm_source
 
 [Read More](https://simplex.chat/blog/20260819-simplex-chat-crowdfunding.html)
 
-## [SimpleX Public Names — a Name Nobody Can Take From You](https://simplex.chat/blog/20260722-simplex-public-names.html)
+## [SimpleX Public Names — a Name Only You Control](https://simplex.chat/blog/20260722-simplex-public-names.html)
 
 22 Jul 2026
 

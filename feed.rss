@@ -222,9 +222,9 @@
                 <guid>https://simplex.chat/blog/20260819-simplex-chat-crowdfunding.html</guid>
             </item>
             <item>
-                <title>SimpleX Public Names &amp;mdash; a Name Nobody Can Take From You</title>
+                <title>SimpleX Public Names &amp;mdash; a Name Only You Control</title>
                 <link>https://simplex.chat/blog/20260722-simplex-public-names.html</link>
-                <description>&lt;h1 id=&quot;simplex-public-names-a-name-nobody-can-take-from-you&quot; tabindex=&quot;-1&quot;&gt;SimpleX Public Names — a Name Nobody Can Take From You&lt;/h1&gt;
+                <description>&lt;h1 id=&quot;simplex-public-names-a-name-only-you-control&quot; tabindex=&quot;-1&quot;&gt;SimpleX Public Names — a Name Only You Control&lt;/h1&gt;
 &lt;p&gt;&lt;strong&gt;Published:&lt;/strong&gt; Jul 22, 2026&lt;/p&gt;
 &lt;p&gt;You can now give your channel or business a test SimpleX name that people can remember. Test names are available from v7-beta&lt;sup class=&quot;footnote-ref&quot;&gt;&lt;a href=&quot;https://simplex.chat/blog/20260722-simplex-public-names.html#note-testing&quot; id=&quot;ref-testing&quot;&gt;1&lt;/a&gt;&lt;/sup&gt;.&lt;/p&gt;
 &lt;h2 id=&quot;public-names-for-channels-and-businesses-without-user-ids&quot; tabindex=&quot;-1&quot;&gt;Public names for channels and businesses — without user IDs&lt;/h2&gt;
@@ -254,7 +254,7 @@
 &lt;hr class=&quot;footnotes-sep&quot; /&gt;
 &lt;section class=&quot;footnotes&quot;&gt;
 &lt;ol class=&quot;footnotes-list&quot;&gt;
-&lt;li id=&quot;note-testing&quot; class=&quot;footnote-item&quot;&gt;&lt;p&gt;Test names are free to register; you only need to pay the blockchain fee. The &lt;code&gt;.testing&lt;/code&gt; namespace is temporary — test names will stop working in the app one month after &lt;code&gt;.simplex&lt;/code&gt; name sales launch. &lt;a href=&quot;https://simplex.chat/blog/20260722-simplex-public-names.html#ref-testing&quot; class=&quot;footnote-backref&quot;&gt;↩︎&lt;/a&gt;&lt;/p&gt;
+&lt;li id=&quot;note-testing&quot; class=&quot;footnote-item&quot;&gt;&lt;p&gt;Test names are free to register; you only need to pay the blockchain fee. The &lt;code&gt;.testing&lt;/code&gt; namespace is temporary — test names will stop working in the app one month after &lt;code&gt;.simplex&lt;/code&gt; names launch. &lt;a href=&quot;https://simplex.chat/blog/20260722-simplex-public-names.html#ref-testing&quot; class=&quot;footnote-backref&quot;&gt;↩︎&lt;/a&gt;&lt;/p&gt;
 &lt;/li&gt;
 &lt;li id=&quot;note-ens&quot; class=&quot;footnote-item&quot;&gt;&lt;p&gt;SimpleX Name Service (SNS) is a fork of Ethereum Name Service (ENS), but without its centralized dependencies. ENS depends on an off-chain indexer and a hosted metadata service. SNS is fully decentralized — names are indexed and hosted on the blockchain. See &lt;a href=&quot;https://github.com/simplex-chat/simplex-chat/blob/master/docs/protocol/names-overview.md#differences-from-ens&quot;&gt;Differences from ENS&lt;/a&gt;. &lt;a href=&quot;https://simplex.chat/blog/20260722-simplex-public-names.html#ref-ens&quot; class=&quot;footnote-backref&quot;&gt;↩︎&lt;/a&gt;&lt;/p&gt;
 &lt;/li&gt;

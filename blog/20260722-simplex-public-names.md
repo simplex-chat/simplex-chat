@@ -1,4 +1,4 @@
-# SimpleX Public Names — a Name Nobody Can Take From You
+# SimpleX Public Names — a Name Only You Control
 
 **Published:** Jul 22, 2026
 
@@ -51,6 +51,6 @@ Aug 20, 2026: We now launched [equity crowdfunding on Wefunder](https://wefunder
 
 Join the channel for updates [simplex.chat/crowdfunding-news](https://simplex.chat/crowdfunding-news/).
 
-[^testing]: Test names are free to register; you only need to pay the blockchain fee. The `.testing` namespace is temporary — test names will stop working in the app one month after `.simplex` name sales launch.
+[^testing]: Test names are free to register; you only need to pay the blockchain fee. The `.testing` namespace is temporary — test names will stop working in the app one month after `.simplex` names launch.
 
 [^ens]: SimpleX Name Service (SNS) is a fork of Ethereum Name Service (ENS), but without its centralized dependencies. ENS depends on an off-chain indexer and a hosted metadata service. SNS is fully decentralized — names are indexed and hosted on the blockchain. See [Differences from ENS](https://github.com/simplex-chat/simplex-chat/blob/master/docs/protocol/names-overview.md#differences-from-ens).

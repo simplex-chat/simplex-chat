@@ -89,7 +89,7 @@ Every page of simplex.chat is also available as Markdown: replace `.html` with `
 - [SimpleX Supporter Badges — Send Larger Files That Stay Available Longer, Without Being Identified](https://simplex.chat/blog/20260919-simplex-supporter-badges.md) (2026-09-19)
 - [Nick Rogers: Why I Backed SimpleX Chat in 2022, and Why I Doubled Down](https://simplex.chat/blog/20260908-nick-rogers-why-i-backed-simplex-chat.md) (2026-09-08)
 - [Equity Crowdfunding Launched — You Can Get a Stake in SimpleX Chat](https://simplex.chat/blog/20260819-simplex-chat-crowdfunding.md) (2026-08-20)
-- [SimpleX Public Names — a Name Nobody Can Take From You](https://simplex.chat/blog/20260722-simplex-public-names.md) (2026-07-22)
+- [SimpleX Public Names — a Name Only You Control](https://simplex.chat/blog/20260722-simplex-public-names.md) (2026-07-22)
 - [SimpleX Channels, SimpleX Network Consortium and Community Crowdfunding — to Preserve Freedom of Speech](https://simplex.chat/blog/20260430-simplex-channels-v6-5-consortium-crowdfunding-freedom-of-speech.md) (2026-04-30)
 - [SimpleX Chat v6.4.1: welcome your contacts, review members to protect groups, and more.](https://simplex.chat/blog/20250729-simplex-chat-v6-4-1-welcome-contacts-protect-groups-app-security.md) (2025-07-29)
 - [SimpleX network: new experience of connecting with people — available in SimpleX Chat v6.4-beta.4](https://simplex.chat/blog/20250703-simplex-network-protocol-extension-for-securely-connecting-people.md) (2025-07-03)
