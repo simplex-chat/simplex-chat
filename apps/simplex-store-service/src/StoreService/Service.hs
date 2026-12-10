@@ -474,10 +474,10 @@ runNameListCmd chain_ unavailable turns phases cc@ChatController {chatStore} cmd
 
 runSaleCmd :: Maybe NamesConfig -> DBStore -> SaleCmd -> IO (Either T.Text T.Text)
 runSaleCmd names_ st cmd = case nSale =<< names_ of
-  Nothing -> pure $ Left "The sale has no time: [names] sale_start is not set."
+  Nothing -> pure $ Left "Registration has no start time: [names] sale_start is not set."
   Just sale -> do
     now <- currentSecond
-    withTransaction st (saleCmd sale now) `catchOwn'` \e -> Left "The sale could not be read." <$ logError ("names: a sale command failed: " <> tshow e)
+    withTransaction st (saleCmd sale now) `catchOwn'` \e -> Left "The registration state could not be read." <$ logError ("names: a sale command failed: " <> tshow e)
   where
     saleCmd sale now db = do
       saleOn <- getSaleOn db

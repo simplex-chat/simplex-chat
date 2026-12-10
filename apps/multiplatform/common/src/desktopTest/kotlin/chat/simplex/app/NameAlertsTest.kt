@@ -175,7 +175,7 @@ class NameAlertsTest : RecordedApiTest() {
   @Test
   fun knownNameExpired() = recordedAlerts("names/plan-known-expired") {
     connect("@alice.simplex")
-    assertTexts("Name expired", "alice.simplex expired on January 1, 2026. Its owner can renew it until January 1, 2099.", "Open chat", "OK")
+    assertTexts("Name expired", "alice.simplex expired on January 1, 2026. It can be renewed until January 1, 2099.", "Open chat", "OK")
     assertLocalChats("@2")
     press("Open chat")
     assertRequested("/_get chat @2 initial=100")

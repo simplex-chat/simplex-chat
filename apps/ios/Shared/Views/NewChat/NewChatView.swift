@@ -1376,7 +1376,7 @@ func showNameWarningAlert(
     switch warning {
     case let .expired(expiredAt, graceUntil) where !own:
         let message = if let graceUntil {
-            String.localizedStringWithFormat(NSLocalizedString("%1$@ expired on %2$@. Its owner can renew it until %3$@.", comment: "alert message"), nameStr, badgeDateText(expiredAt), badgeDateText(graceUntil))
+            String.localizedStringWithFormat(NSLocalizedString("%1$@ expired on %2$@. It can be renewed until %3$@.", comment: "alert message"), nameStr, badgeDateText(expiredAt), badgeDateText(graceUntil))
         } else {
             String.localizedStringWithFormat(NSLocalizedString("%1$@ expired on %2$@.", comment: "alert message"), nameStr, badgeDateText(expiredAt))
         }

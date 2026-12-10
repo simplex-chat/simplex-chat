@@ -1115,7 +1115,7 @@ logged, or on first use when that read fails or finds none, or after a register 
 `TermsNotAccepted`) holds the links of two sets of terms:
 `generalTermsLink()`, the general terms, and `communityTermsLink()`, the community terms. It keeps
 the list of community names, which the contracts' owner edits on chain and the guardian
-can add to. A listed name is sold under the community terms, which include the general terms that
+can add to. A listed name is registered under the community terms, which include the general terms that
 apply to it, and any other name under the general terms. A name is registered only after its owner
 accepts the current terms of its kind on chain, once.
 
@@ -1180,7 +1180,7 @@ bakers = bakers and bakeries in Portugal
 Search answers carry a listed name's text, and the registration view the text of an order that signed the community terms, which the page shows with the
 name as a community name. A name the policy lists without a line here shows as a community name
 without a text, and the service warns at startup, when it reads the policy, for each line naming a
-name the policy does not list, which is sold as a plain name. Each label must be a valid name in lower case and listed once; each text is
+name the policy does not list, which is registered as a plain name. Each label must be a valid name in lower case and listed once; each text is
 1 to 200 characters with no control, format or line separator characters, and should not end with a
 full stop, since the page adds one. The service refuses to start, naming the setting, on any other
 entry, on `[community]` without `[names]`, on a key written twice in a section and on a section
@@ -1262,7 +1262,7 @@ The group's owners show and switch the sale:
 ```
 
 `/sale` answers the sale's state, its presale and sale times, `codes_only` and the
-counts of waiting and unpaid orders. Other members get the reply "Only owners can show or switch the sale." `/sale off` is the stop: no invoice is made for a waiting order, the
+counts of waiting and unpaid orders. Other members get the reply "Only owners can show or switch registration." `/sale off` is the stop: no invoice is made for a waiting order, the
 waiting orders keep their places, and invoices already made stay payable. The switch is kept in the
 database, on at the start. Keep `sale_start` set after the sale.
 
@@ -1278,7 +1278,7 @@ waiting order and every waiting order closed without an invoice.
 
 Prices come from the chain, as the controller's `rentPriceUSD` answers them, with one exception:
 `[names] min_price_cents_per_year` (default 5000, at least 1, read at startup) is the lowest price, in
-cents a year, at which the service sells a name. A chain price under it for the name's paid years
+cents a year, that the service accepts for a name. A chain price under it for the name's paid years
 fails the price read, and the service logs a warning with the price:
 
 - a search answers `503 provider_unavailable`;
@@ -1291,9 +1291,8 @@ name's price. The price is spent from the order's balance, and a balance that no
 refunded or taken back at a dispute, answers `400 bad_request`.
 
 No price is read for a code order or for a name selected for one, so the floor does not apply to them. The default is the
-launch price of a name of 8 letters or more, $100 for 2 years. One floor bounds every length, so a
-node answering the floor price for a 6- or 7-letter name passes the check even when those names
-cost more on chain. To lower prices on chain below the floor, lower the setting and restart first.
+launch price of the service, $100 for 2 years, the same for every name. To lower the price on chain
+below the floor, lower the setting and restart first.
 
 ### Unavailable names
 
@@ -1314,7 +1313,7 @@ two slashes:
 ```
 
 `/unavailable` appends the entry to the file, closes at once the waiting orders of the names it matches,
-and answers the sold names that match it: each name, its order, its phase and its `disputeUntil`, for an
+and answers the registered names that match it: each name, its order, its phase and its `disputeUntil`, for an
 unregister within the dispute period, then the count of waiting orders it closed. At its turn, a waiting
 order whose name the list matches is closed too, also after an edit of the file and a restart. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that

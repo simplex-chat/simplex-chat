@@ -345,7 +345,7 @@ runCmd source cc turns namesOn runMoney runNameList = \case
   GCRevokeName code -> named (formatNameCode code) <$> revokeNameCode turns cc code
   GCMoney cmd -> runMoney cmd
   GCNameList cmd -> runNameList cmd
-  GCSale _ -> pure $ Left "The sale is shown and switched only in the service's group."
+  GCSale _ -> pure $ Left "Registration is shown and switched only in the service's group."
   where
     codeReply format = bimap (const issueFailedText) (("Code: " <>) . format)
     named shown = let prefixed = ((shown <> ": ") <>) in bimap prefixed prefixed
