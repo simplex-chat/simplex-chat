@@ -169,9 +169,6 @@
 /* badge alert */
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@ a soutenu SimpleX Chat. Le badge a expiré le %2$@.";
 
-/* countdown */
-"%02d hrs %02d min %02d sec" = "%1$02d h %2$02d min %3$02d s";
-
 /* time interval */
 "%d day" = "%d jour";
 
@@ -7172,9 +7169,6 @@ alert subtitle */
 /* conn error description */
 "Unsupported connection link" = "Lien de connexion non pris en charge";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "jusqu’à ce que vous puissiez enregistrer un domaine SimpleX";
-
 /* badge alert title */
 "Unverified badge" = "Badge non vérifié";
 
@@ -7198,9 +7192,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "Update the app to open this link." = "Mettez à jour l’application pour ouvrir ce lien.";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Mettez à jour l’application pour enregistrer un domaine SimpleX";
 
 /* alert message */
 "Update the app to use badges." = "Mettez à jour l’application pour utiliser les badges.";

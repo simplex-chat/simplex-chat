@@ -9571,11 +9571,6 @@ You will be prompted to complete authentication before this feature is enabled.<
         <target>Оновити налаштування?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Update the app to register a SimpleX domain" xml:space="preserve">
-        <source>Update the app to register a SimpleX domain</source>
-        <target>Оновіть додаток, щоб зареєструвати домен SimpleX</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Update the app to use badges." xml:space="preserve">
         <source>Update the app to use badges.</source>
         <target>Оновіть додаток, щоб використовувати значки.</target>
@@ -11560,11 +11555,6 @@ last received msg: %2$@</source>
       <trans-unit id="unprotected" xml:space="preserve">
         <source>unprotected</source>
         <target>незахищені</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="until you can register a SimpleX domain" xml:space="preserve">
-        <source>until you can register a SimpleX domain</source>
-        <target>до відкриття реєстрації доменів SimpleX</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="updated group profile" xml:space="preserve">

@@ -2440,9 +2440,6 @@
     <string name="get_simplex_name_beta">دریافت نام SimpleX (بتا)</string>
     <string name="channel_simplex_name">نام SimpleX کانال</string>
     <string name="register_test_name">روش ثبت یک نام آزمایشی</string>
-    <string name="until_register_simplex_domain">مانده تا امکان ثبت دامنه SimpleX</string>
-    <string name="update_app_register_simplex_domain">برای ثبت دامنه SimpleX، برنامه را به‌روزرسانی کنید</string>
-    <string name="countdown_hrs_min_sec">%1$02d ساعت %2$02d دقیقه %3$02d ثانیه</string>
     <string name="remove_name">حذف نام</string>
     <string name="supporter_badge">نشان حامی</string>
     <string name="legend_badge">نشان اسطوره</string>

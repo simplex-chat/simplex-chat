@@ -5965,9 +5965,6 @@ server test failure */
 /* conn error description */
 "Unsupported connection link" = "Niet-ondersteunde verbindingslink";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "tot u een SimpleX domein kunt registreren";
-
 /* badge alert title */
 "Unverified badge" = "Niet-geverifieerde badge";
 
@@ -5985,9 +5982,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "Update settings?" = "Instellingen actualiseren?";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Werk de app bij om een SimpleX domein te registreren";
 
 /* alert message */
 "Update the app to use badges." = "Werk de app bij om badges te gebruiken.";

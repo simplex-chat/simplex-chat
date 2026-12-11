@@ -6284,9 +6284,6 @@ server test failure */
 /* conn error description */
 "Unsupported connection link" = "Nieobsługiwane łącze połączenia";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "do możliwości rejestracji domeny SimpleX";
-
 /* badge alert title */
 "Unverified badge" = "Niezweryfikowana odznaka";
 
@@ -6304,9 +6301,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "Update settings?" = "Zaktualizować ustawienia?";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Zaktualizuj aplikację, aby zarejestrować domenę SimpleX";
 
 /* alert message */
 "Update the app to use badges." = "Zaktualizuj aplikację, aby korzystać z odznak.";

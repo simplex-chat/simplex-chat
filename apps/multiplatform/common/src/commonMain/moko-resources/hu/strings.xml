@@ -2814,9 +2814,6 @@
     <string name="share_text_file_servers">Fájlkiszolgálók: %s</string>
     <string name="group_invitations">Meghívások csoportokba</string>
     <string name="forwarded_from">továbbítva innen</string>
-    <string name="countdown_hrs_min_sec">%1$02d óra %2$02d perc %3$02d mp</string>
-    <string name="until_register_simplex_domain">egy SimpleX-domainnév regisztrációjáig</string>
-    <string name="update_app_register_simplex_domain">Frissítse az alkalmazást egy SimpleX-domainnév regisztrálásához</string>
     <string name="info_row_file_expires">Eddig érhető el a fájl</string>
     <string name="file_expired">Már nem érhető el a fájl</string>
     <string name="info_row_file_expired">Eddig volt elérhető a fájl</string>

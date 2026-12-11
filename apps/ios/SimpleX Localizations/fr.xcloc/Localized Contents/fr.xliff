@@ -40,11 +40,6 @@
         <target>%1$@ a soutenu SimpleX Chat. Le badge a expiré le %2$@.</target>
         <note>badge alert</note>
       </trans-unit>
-      <trans-unit id="%02d hrs %02d min %02d sec" xml:space="preserve">
-        <source>%1$02d hrs %2$02d min %3$02d sec</source>
-        <target>%1$02d h %2$02d min %3$02d s</target>
-        <note>countdown</note>
-      </trans-unit>
       <trans-unit id="%@" xml:space="preserve">
         <source>%@</source>
         <target>%@</target>
@@ -11022,11 +11017,6 @@ Une authentification vous sera demandée avant que cette fonctionnalité ne soit
         <target>Mettez à jour l’application pour ouvrir ce lien.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Update the app to register a SimpleX domain" xml:space="preserve">
-        <source>Update the app to register a SimpleX domain</source>
-        <target>Mettez à jour l’application pour enregistrer un domaine SimpleX</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Update the app to use badges." xml:space="preserve">
         <source>Update the app to use badges.</source>
         <target>Mettez à jour l’application pour utiliser les badges.</target>
@@ -13279,11 +13269,6 @@ dernier message reçu : %2$@</target>
       <trans-unit id="unprotected" xml:space="preserve">
         <source>unprotected</source>
         <target>non protégé</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="until you can register a SimpleX domain" xml:space="preserve">
-        <source>until you can register a SimpleX domain</source>
-        <target>jusqu’à ce que vous puissiez enregistrer un domaine SimpleX</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="updated channel profile" xml:space="preserve">

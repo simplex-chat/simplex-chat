@@ -9618,11 +9618,6 @@ Przed włączeniem tej funkcji zostanie wyświetlony monit uwierzytelniania.</ta
         <target>Zaktualizować ustawienia?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Update the app to register a SimpleX domain" xml:space="preserve">
-        <source>Update the app to register a SimpleX domain</source>
-        <target>Zaktualizuj aplikację, aby zarejestrować domenę SimpleX</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Update the app to use badges." xml:space="preserve">
         <source>Update the app to use badges.</source>
         <target>Zaktualizuj aplikację, aby korzystać z odznak.</target>
@@ -11647,11 +11642,6 @@ ostatnia otrzymana wiadomość: %2$@</target>
       <trans-unit id="unprotected" xml:space="preserve">
         <source>unprotected</source>
         <target>niezabezpieczony</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="until you can register a SimpleX domain" xml:space="preserve">
-        <source>until you can register a SimpleX domain</source>
-        <target>do możliwości rejestracji domeny SimpleX</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="updated group profile" xml:space="preserve">

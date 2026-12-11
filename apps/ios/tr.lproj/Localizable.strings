@@ -6231,9 +6231,6 @@ server test failure */
 /* conn error description */
 "Unsupported connection link" = "Desteklenmeyen bağlantı bağlantısı";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "sonra SimpleX alan adı kaydedebilirsiniz";
-
 /* badge alert title */
 "Unverified badge" = "Doğrulanmamış rozet";
 
@@ -6251,9 +6248,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "Update settings?" = "Ayarları güncelleyelim mi?";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "SimpleX alan adı kaydetmek için uygulamayı güncelleyin";
 
 /* alert message */
 "Update the app to use badges." = "Rozetleri kullanmak için uygulamayı güncelleyin.";

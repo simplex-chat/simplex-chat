@@ -7082,9 +7082,6 @@ alert subtitle */
 /* conn error description */
 "Unsupported connection link" = "Ссылка не поддерживается";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "до открытия регистрации SimpleX доменов";
-
 /* badge alert title */
 "Unverified badge" = "Неподтверждённый значок";
 
@@ -7105,9 +7102,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "Update settings?" = "Обновить настройки?";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Обновите приложение, чтобы зарегистрировать SimpleX домен";
 
 /* alert message */
 "Update the app to use badges." = "Обновите приложение, чтобы использовать значки.";

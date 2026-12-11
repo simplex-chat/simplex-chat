@@ -5967,10 +5967,6 @@ Bu, %@ qrupu üçün olan keçidinizdir!</target>
         <target state="translated">Miqrasiya tamamlandı</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="%02d hrs %02d min %02d sec" xml:space="preserve" approved="no">
-        <source>%1$02d hrs %2$02d min %3$02d sec</source>
-        <target state="translated">%1$02d saat %2$02d dəq %3$02d san</target>
-      </trans-unit>
       <trans-unit id="%d day" xml:space="preserve" approved="no">
         <source>%d day</source>
         <target state="translated">%d gün</target>

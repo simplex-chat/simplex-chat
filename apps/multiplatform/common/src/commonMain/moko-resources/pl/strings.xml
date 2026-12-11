@@ -2444,9 +2444,6 @@
     <string name="get_simplex_name_beta">Uzyskaj nazwę SimpleX (BETA)</string>
     <string name="channel_simplex_name">Nazwa SimpleX kanału</string>
     <string name="register_test_name">Jak zarejestrować nazwę testową</string>
-    <string name="until_register_simplex_domain">do możliwości rejestracji domeny SimpleX</string>
-    <string name="update_app_register_simplex_domain">Zaktualizuj aplikację, aby zarejestrować domenę SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d godz. %2$02d min %3$02d s</string>
     <string name="remove_name">Usuń nazwę</string>
     <string name="onboarding_network_operators_configure_via_settings">Serwery można skonfigurować w ustawieniach.</string>
     <string name="maximum_message_size_reached_forwarding">Możesz skopiować i zmniejszyć rozmiar wiadomości, aby ją wysłać.</string>

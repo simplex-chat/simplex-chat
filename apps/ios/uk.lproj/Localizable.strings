@@ -6246,9 +6246,6 @@ server test failure */
 /* conn error description */
 "Unsupported connection link" = "Несумісне посилання для підключення";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "до відкриття реєстрації доменів SimpleX";
-
 /* badge alert title */
 "Unverified badge" = "Неперевірений значок";
 
@@ -6266,9 +6263,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "Update settings?" = "Оновити налаштування?";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Оновіть додаток, щоб зареєструвати домен SimpleX";
 
 /* alert message */
 "Update the app to use badges." = "Оновіть додаток, щоб використовувати значки.";

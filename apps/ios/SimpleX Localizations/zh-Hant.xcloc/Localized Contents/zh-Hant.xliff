@@ -12454,11 +12454,6 @@ alert title</note>
         <target>未確認的名稱</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Update the app to register a SimpleX domain" xml:space="preserve">
-        <source>Update the app to register a SimpleX domain</source>
-        <target>更新應用程式以註冊 SimpleX 網域</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Update the app to use badges." xml:space="preserve">
         <source>Update the app to use badges.</source>
         <target>請更新應用程式以使用徽章。</target>
@@ -12592,11 +12587,6 @@ If you cancel, the channel will be deleted - you can create it again.</source>
         <source>supporter badge</source>
         <target>支持者徽章</target>
         <note>badge required to send a large file</note>
-      </trans-unit>
-      <trans-unit id="until you can register a SimpleX domain" xml:space="preserve">
-        <source>until you can register a SimpleX domain</source>
-        <target>後即可註冊 SimpleX 網域</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
     </body>
   </file>

@@ -175,9 +175,6 @@
 /* badge alert */
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@ támogatta a SimpleX Chatet. A kitűző lejárt ekkor: %2$@.";
 
-/* countdown */
-"%02d hrs %02d min %02d sec" = "%1$02d óra %2$02d perc %3$02d mp";
-
 /* time interval */
 "%d day" = "%d nap";
 
@@ -7205,9 +7202,6 @@ alert subtitle */
 /* conn error description */
 "Unsupported connection link" = "Nem támogatott kapcsolattartási hivatkozás";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "egy SimpleX-domainnév regisztrációjáig";
-
 /* badge alert title */
 "Unverified badge" = "Ellenőrizetlen kitűző";
 
@@ -7231,9 +7225,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "Update the app to open this link." = "Frissítse az alkalmazást a hivatkozás megnyitásához.";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Frissítse az alkalmazást egy SimpleX-domainnév regisztrálásához";
 
 /* alert message */
 "Update the app to use badges." = "Frissítse az alkalmazást a kitűzők használatához.";

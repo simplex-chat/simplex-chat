@@ -2442,9 +2442,6 @@
     <string name="get_simplex_name_beta">Obtenir un nom SimpleX (BETA)</string>
     <string name="channel_simplex_name">Nom SimpleX del canal</string>
     <string name="register_test_name">Com registrar un nom de prova</string>
-    <string name="until_register_simplex_domain">fins que pugueu registrar un domini SimpleX</string>
-    <string name="update_app_register_simplex_domain">Actualitzeu l\'aplicació per registrar un domini SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d h %2$02d min %3$02d s</string>
     <string name="remove_name">Eliminar el nom</string>
     <string name="supporter_badge">insígnia de mecenes</string>
     <string name="legend_badge">insígnia de llegenda</string>

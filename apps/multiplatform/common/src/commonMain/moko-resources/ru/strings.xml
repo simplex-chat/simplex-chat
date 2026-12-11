@@ -2846,9 +2846,6 @@
     <string name="simplex_name_unconfirmed_desc">SimpleX имя %1$s зарегистрировано, но не добавлено в профиль. Пожалуйста, добавьте его в профиль Вашего адреса или канала, если Вы владелец.</string>
     <string name="group_link_requires_newer_version">Эта группа требует более новой версии приложения. Пожалуйста, обновите приложение, чтобы вступить.</string>
     <string name="save_simplex_name_question">Сохранить SimpleX имя?</string>
-    <string name="until_register_simplex_domain">до открытия регистрации SimpleX доменов</string>
-    <string name="update_app_register_simplex_domain">Обновите приложение, чтобы зарегистрировать SimpleX домен</string>
-    <string name="countdown_hrs_min_sec">%1$02d ч %2$02d мин %3$02d сек</string>
     <string name="remove_name">Удалить имя</string>
     <string name="supporter_badge">значок «Сторонник»</string>
     <string name="legend_badge">значок «Легенда»</string>

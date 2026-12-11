@@ -6997,9 +6997,6 @@ alert subtitle */
 /* conn error description */
 "Unsupported connection link" = "不支持的连接链接";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "后即可注册 SimpleX 域名";
-
 /* badge alert title */
 "Unverified badge" = "未验证的徽章";
 
@@ -7020,9 +7017,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "Update settings?" = "更新设置？";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "更新应用来注册 SimpleX 域名";
 
 /* alert message */
 "Update the app to use badges." = "请更新应用以使用徽章。";

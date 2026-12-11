@@ -1087,7 +1087,6 @@
     <string name="attempts_label">tentativas</string>
     <string name="call_service_notification_audio_call">Chamada de voz</string>
     <string name="group_member_role_author">autor</string>
-    <string name="countdown_hrs_min_sec">%1$02d h %2$02d min %3$02d s</string>
     <string name="relay_bar_active">%1$d/%2$d servidores de retransmissão ativos</string>
     <string name="relay_bar_active_with_errors">%1$d/%2$d servidores de retransmissão ativos, %3$d erros</string>
     <string name="relay_bar_active_with_failures">%1$d/%2$d servidores de retransmissão ativos, %3$d falharam</string>
@@ -1371,8 +1370,6 @@
     <string name="get_simplex_name_beta">Obter nome SimpleX (BETA)</string>
     <string name="channel_simplex_name">Nome SimpleX do canal</string>
     <string name="register_test_name">Como registar um nome de teste</string>
-    <string name="until_register_simplex_domain">até poder registar um domínio SimpleX</string>
-    <string name="update_app_register_simplex_domain">Atualize a aplicação para registar um domínio SimpleX</string>
     <string name="placeholder_search_videos">Pesquisar vídeos</string>
     <string name="placeholder_search_voice_messages">Pesquisar mensagens de voz</string>
     <string name="placeholder_search_files">Pesquisar ficheiros</string>
