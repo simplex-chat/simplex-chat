@@ -40,7 +40,7 @@ final class NameAlertsTests: RecordedAPITestCase {
     func testKnownNameExpired() async throws {
         try recorded("names/plan-known-expired")
         connect("@alice.simplex")
-        try await assertTexts(["Name expired", "alice.simplex expired on January 1, 2026. Its owner can renew it until January 1, 2099.", "Open chat", "Ok"])
+        try await assertTexts(["Name expired", "alice.simplex expired on January 1, 2026. It can be renewed until January 1, 2099.", "Open chat", "Ok"])
         XCTAssertEqual(shownLocalChats, ["@2"])
         try await press("Open chat")
         try await waitFor { ChatModel.shared.chatId == "@2" }

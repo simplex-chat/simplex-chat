@@ -1,7 +1,7 @@
 import {appendFileSync, mkdtempSync, rmSync, utimesSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
-import {AccountReader, TranscriptReader, lastUsage} from "../../src/claude-code"
+import {AccountReader, TranscriptReader, lastApiError, lastUsage, tailLines} from "../../src/claude-code"
 
 let folder: string
 
@@ -34,7 +34,30 @@ describe("Claude Code agent transcript", () => {
     const transcript = join(folder, "agent-a1.jsonl")
     const assistant = (model: string, usage: object): string => `${JSON.stringify({type: "assistant", message: {model, usage}})}\n`
     writeFileSync(transcript, `${assistant("claude-opus-5", {input_tokens: 2, cache_creation_input_tokens: 700, cache_read_input_tokens: 110_000, output_tokens: 1_783})}${assistant("<synthetic>", {input_tokens: 0, output_tokens: 0})}{"type":"assistant","message":{"usage":`)
-    expect(await lastUsage(transcript)).toBe(112_485)
+    expect(lastUsage(await tailLines(transcript))).toBe(112_485)
+  })
+
+  it("gives the API error of the last assistant entry past a synthetic one, with the type, the finite reset and the time of a usage limit rejected without overage, and none after an answer", async () => {
+    const transcript = join(folder, "agent-a1.jsonl")
+    const timestamp = "2026-12-10T12:00:00.000Z"
+    const quotaLimits = {status: "rejected", resetsAt: 1796950800, rateLimitType: "seven_day"}
+    const assistant = (model: string, fields: object = {}): string => `${JSON.stringify({type: "assistant", timestamp, message: {model}, ...fields})}\n`
+    const failed = (limits: object, fields: object = {}): string => assistant("<synthetic>", {isApiErrorMessage: true, error: "rate_limit", quotaLimits: limits, ...fields})
+    const errors: unknown[] = []
+    for (const entries of [
+      [failed(quotaLimits), assistant("<synthetic>")],
+      [failed({...quotaLimits, status: "allowed"})],
+      [failed({...quotaLimits, isUsingOverage: true})],
+      [failed({...quotaLimits, overageInUse: true})],
+      [failed(quotaLimits).replace("1796950800", "1e400")],
+      [failed(quotaLimits, {timestamp: undefined})],
+      [failed(quotaLimits), assistant("claude-opus-5")],
+    ]) {
+      writeFileSync(transcript, entries.join(""))
+      errors.push(lastApiError(await tailLines(transcript)))
+    }
+    const error = {error: "rate_limit"}
+    expect(errors).toEqual([{...error, limit: {kind: "seven_day", resetsAt: 1796950800_000, at: Date.parse(timestamp)}}, error, error, error, error, error, undefined])
   })
 })
 

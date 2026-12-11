@@ -324,6 +324,7 @@ the names page's is `names.stripePublishableKey`, `[names_stripe]`'s, absent wit
 `null` and the page shows its development stand-in card form. The dev mock
 (`web/mock/server.py`) answers the same route from `$STRIPE_PUBLISHABLE_KEY`, since it runs
 without an ini.
+`names.methods` lists the payment methods whose provider is configured: `card` with `[names_stripe]`, `btc` and `xmr` with `[names_btcpay]`.
 
 `POST /webhooks/stripe` verifies `Stripe-Signature` against `webhook_secret` and queues a
 read, the same hint-only role as `POST /webhooks/btcpay`: the poller carries authority, so
@@ -898,7 +899,7 @@ badges.simplex.chat {
 register.simplex.domains {
 	encode zstd gzip
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-m/ILVqob3z47QfaZaFRDszpsELWxaqu2wVrO18P25+Y=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action https://chat.us2.list-manage.com"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-JBoZYwUwSpbUWhdYRqgZX6lBfXYjCGbiFhbuNk+tMkU=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action https://chat.us2.list-manage.com"
 		Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
@@ -927,7 +928,9 @@ register.simplex.domains {
 }
 ```
 
-- Both sites call `/api/*` on their own origin, so there is no CORS.
+- Both sites call `/api/*` on their own origin. The pages of app.simplex.domains call
+  `/api/name/check` on badges.simplex.chat, the only route whose answers have a CORS header (see
+  [Unavailable names](#unavailable-names)).
 - `/webhooks/*` is proxied on badges.simplex.chat, where the badges BTCPay store and Stripe account
   send their events. The names BTCPay store and Stripe account send theirs to
   `https://api.simplex.domains/webhooks/names/btcpay` and `/webhooks/names/stripe`, so the
@@ -1112,7 +1115,7 @@ logged, or on first use when that read fails or finds none, or after a register 
 `TermsNotAccepted`) holds the links of two sets of terms:
 `generalTermsLink()`, the general terms, and `communityTermsLink()`, the community terms. It keeps
 the list of community names, which the contracts' owner edits on chain and the guardian
-can add to. A listed name is sold under the community terms, which include the general terms that
+can add to. A listed name is registered under the community terms, which include the general terms that
 apply to it, and any other name under the general terms. A name is registered only after its owner
 accepts the current terms of its kind on chain, once.
 
@@ -1177,7 +1180,7 @@ bakers = bakers and bakeries in Portugal
 Search answers carry a listed name's text, and the registration view the text of an order that signed the community terms, which the page shows with the
 name as a community name. A name the policy lists without a line here shows as a community name
 without a text, and the service warns at startup, when it reads the policy, for each line naming a
-name the policy does not list, which is sold as a plain name. Each label must be a valid name in lower case and listed once; each text is
+name the policy does not list, which is registered as a plain name. Each label must be a valid name in lower case and listed once; each text is
 1 to 200 characters with no control, format or line separator characters, and should not end with a
 full stop, since the page adds one. The service refuses to start, naming the setting, on any other
 entry, on `[community]` without `[names]`, on a key written twice in a section and on a section
@@ -1259,7 +1262,7 @@ The group's owners show and switch the sale:
 ```
 
 `/sale` answers the sale's state, its presale and sale times, `codes_only` and the
-counts of waiting and unpaid orders. Other members get the reply "Only owners can show or switch the sale." `/sale off` is the stop: no invoice is made for a waiting order, the
+counts of waiting and unpaid orders. Other members get the reply "Only owners can show or switch registration." `/sale off` is the stop: no invoice is made for a waiting order, the
 waiting orders keep their places, and invoices already made stay payable. The switch is kept in the
 database, on at the start. Keep `sale_start` set after the sale.
 
@@ -1273,9 +1276,9 @@ waiting order and every waiting order closed without an invoice.
 
 ### Price floor
 
-Prices come from the chain, as the controller's `rentPriceUSD` answers them, with one exception:
+Prices come from the chain, as the controller's `resolutionPriceUSD` answers them, with one exception:
 `[names] min_price_cents_per_year` (default 5000, at least 1, read at startup) is the lowest price, in
-cents a year, at which the service sells a name. A chain price under it for the name's paid years
+cents a year, that the service accepts for a name. A chain price under it for the name's paid years
 fails the price read, and the service logs a warning with the price:
 
 - a search answers `503 provider_unavailable`;
@@ -1288,9 +1291,8 @@ name's price. The price is spent from the order's balance, and a balance that no
 refunded or taken back at a dispute, answers `400 bad_request`.
 
 No price is read for a code order or for a name selected for one, so the floor does not apply to them. The default is the
-launch price of a name of 8 letters or more, $100 for 2 years. One floor bounds every length, so a
-node answering the floor price for a 6- or 7-letter name passes the check even when those names
-cost more on chain. To lower prices on chain below the floor, lower the setting and restart first.
+launch price of the service, $100 for 2 years, the same for every name. To lower the price on chain
+below the floor, lower the setting and restart first.
 
 ### Unavailable names
 
@@ -1311,12 +1313,41 @@ two slashes:
 ```
 
 `/unavailable` appends the entry to the file, closes at once the waiting orders of the names it matches,
-and answers the sold names that match it: each name, its order, its phase and its `disputeUntil`, for an
+and answers the registered names that match it: each name, its order, its phase and its `disputeUntil`, for an
 unregister within the dispute period, then the count of waiting orders it closed. At its turn, a waiting
 order whose name the list matches is closed too, also after an edit of the file and a restart. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
 nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
 enabled.
+
+The pages of app.simplex.domains ask the service before they send a registration, at
+`https://badges.simplex.chat`, which their build sets:
+
+```
+POST /api/name/check
+Content-Type: text/plain
+
+{"label": "alicebakery", "wallet": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"}
+```
+
+`wallet` is the name's owner. It answers `200 {"unavailable": true, "walletRefused": false}`, with `unavailable` true
+for a label that an order would refuse by the list, for one that a paid order here holds, as an order's
+check and the search's `taken` find it, and for one over 63 characters. A paid order holds its label from
+its payment until it is registered, taken, ended or cancelled on a reversal of its payment, or its month
+ends. A name registered on chain is refused by the pages' own chain reads. `walletRefused` is true for an
+owner on the sanctions lists (see [Sanctioned addresses](#sanctioned-addresses)).
+A body that is not such an object, or with an owner that is not an address, answers `400 bad_request`. A request with an `Origin` that
+`[names] dapp_origins` does not list, which browsers set for another site's page, answers `403 forbidden` and takes
+none of the checks of its network. `dapp_origins` (default `https://app.simplex.domains`, read at startup) is a list of
+https origins without a path, separated by spaces, such as `https://app.simplex.domains https://snrc-simplex-staging.pages.dev`
+with the staging dApp. Its answers have `Access-Control-Allow-Origin` with the request's `Origin` when the list has it,
+else the list's first origin, and a `text/plain` request is sent by browsers
+without a preflight. A client's network has 60 checks a minute, and the label and the owner are not
+logged. Without `[names]`, the route is not found.
+
+The pages of app.simplex.domains begin no registration without its answer, also while the service is stopped
+for the console. A service with this route is deployed before them, and an earlier build is not
+deployed while they are in use.
 
 ### Sanctioned addresses
 
@@ -1331,6 +1362,11 @@ The owner address of a name order, paid or with a code, is matched by its key ha
 made: a listed owner is answered `403 address_refused` before any invoice or code reservation, and
 the group is told the owner and the list entries. Each order records the oldest read time of the
 list's sources it was screened against, `sanctions_read_at`.
+
+The owner of a name check from the pages of app.simplex.domains (see
+[Unavailable names](#unavailable-names)) is matched in the same way: a listed owner is answered
+`walletRefused: true`, and the check is neither logged nor told to the group. The pages refuse a listed
+owner on the register page and before the commit and the register.
 
 The payers of a name or badge invoice paid in Bitcoin are screened once the payment settles, when
 the BTCPay section sets `node_rpc_url`, `node_rpc_user` and `node_rpc_password` (a Bitcoin Core
@@ -1405,6 +1441,8 @@ recorded: the chain could not be read; run //close again.` The view's phase of a
 
 This version runs against the contracts with the dispute period (ens-contracts #51): the service
 calls the sponsor's `registerWithCredit` with `disputeDays` and the registrar's `disputeUntil`.
+It reads prices with the controller's `resolutionPriceUSD`, so it is deployed after the controller
+upgrade that adds this function.
 
 ### Link edits
 
@@ -1440,7 +1478,7 @@ relayed requests per name still applies.
 `[chain] service_key` is the registrar key: an Ethereum account (EOA) that sends every names
 transaction, `commit` to the controller, each name's terms acceptance (`commitUnderGeneralTermsWithSig` or `commitUnderCommunityTermsWithSig`) to the name policy, `registerWithCredit` to the sponsor, and the owners' record
 edits (`setTextWithSig`, or a `multicall` of two) to the resolver. It pays
-only their gas, in ETH. The names' rent is spent from its allowance on the sponsor, in USD, which the
+only their gas, in ETH. The names' resolution price is spent from its allowance on the sponsor, in USD, which the
 guardian sets. It holds no names.
 
 The commands run from `scripts/store-service/` on the service host, with Foundry's `cast`
@@ -1540,12 +1578,12 @@ cast call $SPONSOR 'registrarAllowance(address)(uint256)' $REGISTRAR
   new total.
 - Zero is the kill switch: `setRegistrarAllowance($REGISTRAR, 0)` stops every register from that
   key in one transaction. A sender that is not the guardian is refused with `NotBeneficiary`.
-- Each register spends the name's list price (`rentPriceUSD`, base plus premium) for its whole
+- Each register spends the name's list price (`resolutionPriceUSD`, base plus premium) for its whole
   duration, the free days before `[names] term_start` included. For example, 2 years of a name of 8
   letters or more:
 
   ```
-  cast call $CONTROLLER 'rentPriceUSD(string,uint256)((uint256,uint256))' examplename 63072000
+  cast call $CONTROLLER 'resolutionPriceUSD(string,uint256)((uint256,uint256))' examplename 63072000
   ```
 
   ```
@@ -2179,7 +2217,7 @@ It needs bash 5.1 or later (for `wait -n -p`), `cabal` (for the default `STORE_T
 Foundry's anvil, Node.js 22.18 or later (which runs the webapp's `dev/deploy.ts` as TypeScript, as its
 `dev/start.sh` does), and `curl`; the webapp with its packages and
 Playwright's Chromium (`npm install`, `npx playwright install chromium`); and the compiled
-`ens-contracts` (simplex-network/ens-contracts#51, ebf7698), as the webapp's `dev/start.sh` needs; the
+`ens-contracts`, as the webapp's `dev/start.sh` needs; the
 webapp's `dev/Dockerfile` builds it at the version it pins, and the deploy links the webapp's
 `dev/fixtures/terms/` as the terms. `RPC_PORT`, `SERVICE_PORT`, `BADGES_PORT`, `RUNNER_PORT`, 8099, 5173 and 8098 must be
 free: the script stops before starting anything when one of them answers, and stops at once when anvil,

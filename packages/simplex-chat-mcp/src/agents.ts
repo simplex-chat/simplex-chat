@@ -1,5 +1,5 @@
 import {join} from "path"
-import {AppendedLines} from "./claude-code"
+import {AppendedLines, QuotaLimit} from "./claude-code"
 import {firstLine, liveLineMs, shortened, small, utcMinutes, viewName} from "./messages"
 import type {AgentStart, Step, TaskEnd, TaskStatus, WorkflowRun} from "./protocol"
 
@@ -15,6 +15,7 @@ const statusEmoji: {[status in TaskStatus]: string} = {completed: "✅", failed:
 // spec: spec/architecture.md#agents-agents
 export interface Live {
   item?: Promise<number | undefined>
+  edits: Promise<void>
   sent: string
   sentAt: number
   postedAt: number
@@ -46,6 +47,7 @@ export type Agent = Live & AgentStart & {
   open: Map<string, string>
   last?: string
   tokens?: number
+  limit?: QuotaLimit
   result?: string
   alerted?: true
 } & ({role: "subagent" | "named"; run: Run} | {role: "teammate"; run: Run | Idle})
@@ -70,6 +72,7 @@ export interface Workflow extends Live {
   journal: Map<string, JournalEntry>
   phases: string[]
   tokens: Map<string, number>
+  limits: Map<string, QuotaLimit>
   counted: Set<string>
   lines: AppendedLines
   run: Run
@@ -111,13 +114,13 @@ export class Agents {
       return known
     }
     if (known?.role === "subagent" && known.run.state === "working") return known
-    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), sent: "", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
+    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
     this.add(agent)
     return agent
   }
 
   workflow({toolUse, name, folder}: WorkflowRun, now: number): Workflow {
-    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), counted: new Set(), lines: new AppendedLines(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
+    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), limits: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
     this.add(workflow)
     return workflow
   }
