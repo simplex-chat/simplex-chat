@@ -27,6 +27,7 @@ You accept these Conditions of Use of SimpleX Names ("Names Conditions") by regi
 **You agree**:
 
 - not to use a name you control for fraud, to impersonate people or organizations, to store links to illegal content, or to knowingly infringe the rights of others, including trademarks;
+- to keep each name you register or control linked to an existing channel, business or contact address in the SimpleX Network whose profile includes this name, so that compatible apps can open it via this name;
 - to use a community name you control to benefit that community, not as the brand of one person or business.
 
 You are responsible for the names you control, their records and subnames. A name gives you no rights to the word itself, or to any word marks or other intellectual property.
