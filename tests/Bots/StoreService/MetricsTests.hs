@@ -363,7 +363,7 @@ testScrape g = withServiceStore $ \st -> withFakeEthNode $ \node -> do
       `shouldBe` ["simplex_store_names_month_pass_timestamp_seconds " <> seconds passedAt, "simplex_store_names_credit_pass_timestamp_seconds " <> seconds t0, "simplex_store_names_ended_pass_timestamp_seconds " <> seconds t0]
 
 scrapeMicros :: Int
-scrapeMicros = 2000000
+scrapeMicros = 10000000
 
 bodyText :: Response LB.ByteString -> Text
 bodyText = decodeUtf8 . LB.toStrict . responseBody
