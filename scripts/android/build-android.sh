@@ -136,6 +136,7 @@ build() {
 
     (
      cd "$android_tmp_folder" && \
+     export LC_ALL=C TZ=UTC && \
      find . -type f -print0 | sort -z | xargs -0 zip -X -rq5 "$tmp/$android_apk_output_final" && \
      find res resources.arsc -type f -print0 | sort -z | xargs -0 zip -X -rq0 "$tmp/$android_apk_output_final"
     )

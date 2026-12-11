@@ -144,8 +144,8 @@ verify_apk() {
 }
 
 print_vercode() {
-  build_dir="$1"
-  awk -F'=' '/android.version_code=/ {print $2}' "${build_dir}/apps/multiplatform/gradle.properties"
+  apk_name="$1"
+  docker exec "${CONTAINER_NAME}" apkanalyzer manifest version-code "${DOCKER_PATH_VERIFY}/${apk_name}.${SUFFIX_DOWNLOADED}"
 }
 
 setup_container() {
@@ -263,7 +263,7 @@ Continue?'
 
     # Setup the code
     checkout_git "$build_directory" "$build_tag"
-    vercode=$(print_vercode "$build_directory")
+    vercode=$(print_vercode "simplex-${arch}.apk")
 
     printf "${COLOR_CYAN}Building APK for for %s...${COLOR_RESET}\n" "$arch"
     build_apk "$arch" "$vercode"

@@ -19,9 +19,16 @@ on:
         description: Also build the core library for 32-bit Arm (armeabi-v7a)
         type: boolean
         default: false
+      reproduce:
+        description: Also build each core library again, in another order of directory entries, and each release APK twice, and fail when the two builds differ
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       armv7a:
+        type: boolean
+        default: false
+      reproduce:
         type: boolean
         default: false
 
@@ -30,7 +37,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: android-emu-${{ github.ref }}
+  group: android-emu-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: true
 
 env:
@@ -42,6 +49,7 @@ env:
   BACKEND_PKG: desktop-linux-backend.tar.gz
   APK: android-foss-arm64-v8a-debug.apk
   APK32: android-foss-armeabi-v7a-debug.apk
+  AGAIN_HASH_SEED: 5e1f0c2a-7d3b-4f6e-9a81-2c4b6d8e0f13
 
 jobs:
   plan:
@@ -53,11 +61,14 @@ jobs:
       run-backend: ${{ steps.jobs.outputs.backend }}
       run-release: ${{ steps.jobs.outputs.release }}
       run-armv7a: ${{ steps.jobs.outputs.armv7a }}
+      run-reproduce: ${{ steps.jobs.outputs.reproduce }}
       claude-backend: ${{ steps.scope.outputs.backend }}
       core: ${{ steps.names.outputs.core }}
       core-run: ${{ steps.core.outputs.run-id }}
+      core-again-run: ${{ steps.core-again.outputs.run-id }}
       core32: ${{ steps.names.outputs.core32 }}
       core32-run: ${{ steps.core32.outputs.run-id }}
+      core32-again-run: ${{ steps.core32-again.outputs.run-id }}
       backend: ${{ steps.names.outputs.backend }}
       backend-run: ${{ steps.backend.outputs.run-id }}
     steps:
@@ -68,11 +79,13 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           RELEASE: ${{ inputs.release }}
           ARMV7A: ${{ inputs.armv7a }}
+          REPRODUCE: ${{ inputs.reproduce }}
         run: |
           echo "claude=$CLAUDE" | tee -a "$GITHUB_OUTPUT"
           echo "backend=$BACKEND" | tee -a "$GITHUB_OUTPUT"
           echo "release=$RELEASE" | tee -a "$GITHUB_OUTPUT"
           echo "armv7a=$ARMV7A" | tee -a "$GITHUB_OUTPUT"
+          echo "reproduce=$REPRODUCE" | tee -a "$GITHUB_OUTPUT"
 
       - name: Checkout code
         uses: actions/checkout@v6
@@ -118,6 +131,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core32 }}"
+
+      - name: Find core library built again
+        id: core-again
+        if: steps.jobs.outputs.reproduce == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core }}-again"
+
+      - name: Find core library for armv7a built again
+        id: core32-again
+        if: steps.jobs.outputs.reproduce == 'true' && steps.jobs.outputs.armv7a == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core32 }}-again"
 
       - name: Find backend
         id: backend
@@ -229,6 +256,271 @@ jobs:
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+
+  core-again:
+    name: core library for Android arm64, built again
+    needs: plan
+    if: needs.plan.outputs.run-reproduce == 'true' && needs.plan.outputs.core-again-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+
+      - name: Build core library
+        run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE_PKG }} aarch64 ${{ env.AGAIN_HASH_SEED }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.plan.outputs.core }}-again
+          path: ~/core/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  core-armv7a-again:
+    name: core library for Android armv7a, built again
+    needs: plan
+    if: needs.plan.outputs.run-reproduce == 'true' && needs.plan.outputs.run-armv7a == 'true' && needs.plan.outputs.core32-again-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+
+      - name: Build core library
+        run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE32_PKG }} armv7a ${{ env.AGAIN_HASH_SEED }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.plan.outputs.core32 }}-again
+          path: ~/core/${{ env.CORE32_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  release-apk:
+    name: release APKs, ${{ matrix.build }} build
+    needs: [plan, core, core-armv7a, core-again, core-armv7a-again]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-reproduce == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [first, again]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core }}${{ matrix.build == 'again' && '-again' || '' }}
+          path: ~/core/arm64-v8a
+          run-id: ${{ matrix.build == 'first' && (needs.plan.outputs.core-run || github.run_id) || (needs.plan.outputs.core-again-run || github.run_id) }}
+          github-token: ${{ github.token }}
+
+      - name: Download core library for armv7a
+        if: needs.plan.outputs.run-armv7a == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core32 }}${{ matrix.build == 'again' && '-again' || '' }}
+          path: ~/core/armeabi-v7a
+          run-id: ${{ matrix.build == 'first' && (needs.plan.outputs.core32-run || github.run_id) || (needs.plan.outputs.core32-again-run || github.run_id) }}
+          github-token: ${{ github.token }}
+
+      - name: Build release APKs
+        run: scripts/ci/android/build-apk.sh ~/core ~/apk ${{ matrix.build == 'again' && env.AGAIN_HASH_SEED || '' }}
+
+      - name: Upload release APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-release-apk-${{ matrix.build }}
+          path: ~/apk
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  reproducible:
+    name: core libraries and release APKs built twice are equal
+    needs: [plan, core, core-armv7a, core-again, core-armv7a-again, release-apk]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-reproduce == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core }}
+          path: ${{ runner.temp }}/first/arm64-v8a
+          run-id: ${{ needs.plan.outputs.core-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download core library built again
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core }}-again
+          path: ${{ runner.temp }}/again/arm64-v8a
+          run-id: ${{ needs.plan.outputs.core-again-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download core library for armv7a
+        if: needs.plan.outputs.run-armv7a == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core32 }}
+          path: ${{ runner.temp }}/first/armeabi-v7a
+          run-id: ${{ needs.plan.outputs.core32-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download core library for armv7a built again
+        if: needs.plan.outputs.run-armv7a == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core32 }}-again
+          path: ${{ runner.temp }}/again/armeabi-v7a
+          run-id: ${{ needs.plan.outputs.core32-again-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download release APKs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: android-release-apk-*
+          path: ${{ runner.temp }}/apk
+
+      - name: Compare
+        working-directory: ${{ runner.temp }}
+        run: |
+          status=0
+          for dir in first/*; do
+            abi=$(basename "$dir")
+            for build in first again; do
+              mkdir "$build/$abi/files"
+              tar -C "$build/$abi/files" -xzf "$build/$abi"/*.tar.gz
+              cp "apk/android-release-apk-$build/simplex-chat-$abi.apk" "$build/$abi/files/"
+              (cd "$build/$abi/files" && sha256sum *) > "$build-$abi.sha256"
+            done
+            if diff "first-$abi.sha256" "again-$abi.sha256"; then
+              echo "$abi: the two builds are equal"
+              cat "first-$abi.sha256"
+            else
+              echo "::error::$abi: the two builds differ"
+              status=1
+            fi
+          done
+          exit $status
+
+      - name: Compare the signed release APKs
+        if: ${{ !cancelled() && needs.plan.outputs.run-armv7a == 'true' }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          python3 -m venv venv
+          printf '%s\n' \
+            'apksigcopier==1.1.1 --hash=sha256:0834bb7d6f3607bb0994cf8cd2e26b8f0c9d481e13b75872e0fa9cec052e519b' \
+            'repro-apk==0.3.0 --hash=sha256:09091a5e6d725d73ad418aa98ec72d0737452d3ce3803b56dd5c270b887fceb9' \
+            'click==8.5.0 --hash=sha256:255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360' \
+            > requirements.txt
+          venv/bin/pip install -q --require-hashes --only-binary=:all: -r requirements.txt
+          export PATH="$PWD/venv/bin:$PATH"
+          status=0
+          for apk in arm64-v8a:simplex armeabi-v7a:simplex-armv7a; do
+            abi=${apk%%:*}
+            signed=apk/android-release-apk-again/${apk##*:}.apk
+            pad=
+            repro-apk zipalignment "$signed" > "$abi-zipalignment.txt"
+            if grep -q 'files with apksigner padding *: [1-9]' "$abi-zipalignment.txt"; then
+              pad=--pad-like-apksigner
+            fi
+            repro-apk zipalign --page-size 16 $pad --replace "apk/android-release-apk-first/simplex-chat-$abi.apk" "$abi-aligned.apk"
+            apksigcopier copy "$signed" "$abi-aligned.apk" "$abi-copied.apk"
+            if cmp -s "$abi-copied.apk" "$signed"; then
+              echo "$abi: the first build with the signature of $signed copied is equal to it"
+            else
+              echo "::error::$abi: the first build with the signature of $signed copied differs from it"
+              status=1
+            fi
+          done
+          exit $status
+
+  fdroid:
+    name: release APKs built by F-Droid's recipe and verified
+    needs: [plan, core, core-armv7a, release-apk]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-reproduce == 'true' && needs.plan.outputs.run-armv7a == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core }}
+          path: ~/core/arm64-v8a
+          run-id: ${{ needs.plan.outputs.core-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download core library for armv7a
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core32 }}
+          path: ~/core/armeabi-v7a
+          run-id: ${{ needs.plan.outputs.core32-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download signed release APKs
+        uses: actions/download-artifact@v8
+        with:
+          name: android-release-apk-again
+          path: ~/signed
+
+      - name: Build with F-Droid's recipe and verify
+        run: scripts/ci/android/fdroid-build.sh on_runner ~/core ~/signed ~/fdroid
+
+      - name: Upload F-Droid's builds
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-fdroid
+          path: ~/fdroid
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: warn
 
   app-armv7a:
     name: Android app for armv7a
