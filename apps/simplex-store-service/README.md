@@ -1337,9 +1337,9 @@ its payment until it is registered, taken, ended or cancelled on a reversal of i
 ends. A name registered on chain is refused by the pages' own chain reads. `walletRefused` is true for an
 owner on the sanctions lists (see [Sanctioned addresses](#sanctioned-addresses)).
 A body that is not such an object, or with an owner that is not an address, answers `400 bad_request`. A request with an `Origin` other than
-`https://app.simplex.domains`, which browsers set for another site's page, answers `403 forbidden` and takes
-none of the checks of its network. Its answers have
-`Access-Control-Allow-Origin: https://app.simplex.domains`, and a `text/plain` request is sent by browsers
+`https://app.simplex.domains` and the staging dApp's `https://snrc-simplex-staging.pages.dev`, which browsers set for another site's page, answers `403 forbidden` and takes
+none of the checks of its network. Its answers have `Access-Control-Allow-Origin` with the request's `Origin`
+when it is one of the two, else `https://app.simplex.domains`, and a `text/plain` request is sent by browsers
 without a preflight. A client's network has 60 checks a minute, and the label and the owner are not
 logged. Without `[names]`, the route is not found.
 

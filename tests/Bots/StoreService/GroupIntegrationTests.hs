@@ -462,6 +462,8 @@ testNameCheck ps@TestParams {tmpPath} = do
     (answerOf refused, originOf refused) `shouldBe` (refusedWith 403 "forbidden", ["https://app.simplex.domains"])
     check 27 "alicebakers" `shouldReturn` answered False
     answerOf <$> sendWith [("Origin", "https://app.simplex.domains")] "POST" "/api/name/check" 28 (labelBody "alicebakers") `shouldReturn` answered False
+    fromStaging <- sendWith [("Origin", "https://snrc-simplex-staging.pages.dev")] "POST" "/api/name/check" 28 (labelBody "alicebakers")
+    (answerOf fromStaging, originOf fromStaging) `shouldBe` (answered False, ["https://snrc-simplex-staging.pages.dev"])
     let st = chatStore cc
     now <- getCurrentTime
     Balances.placeOrderRow st "heldname" False 10000 (addUTCTime 3600 now)
