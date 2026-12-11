@@ -6,7 +6,7 @@ ARG LIBS=release
 ARG BACKEND=postgres
 # The runtime glibc must be the same or newer.
 ARG UBUNTU_LIBS=22.04
-ARG GHC=9.14.1
+ARG GHC=9.14.2
 ARG CABAL=3.16.1.0
 ARG NODE=24
 
