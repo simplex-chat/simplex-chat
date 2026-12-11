@@ -3265,7 +3265,7 @@ servers warning */
 "Get notified when mentioned." = "Уведомления, когда Вас упомянули.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "Зарегистрировать SimpleX имя (BETA)";
+"Get SimpleX name" = "Зарегистрировать SimpleX имя";
 
 /* No comment provided by engineer. */
 "Get started" = "Начать";

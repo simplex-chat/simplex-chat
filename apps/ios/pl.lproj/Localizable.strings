@@ -2878,7 +2878,7 @@ servers warning */
 "Get notified when mentioned." = "Otrzymuj powiadomienia, gdy ktoś wspomni o Tobie.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "Uzyskaj nazwę SimpleX (BETA)";
+"Get SimpleX name" = "Uzyskaj nazwę SimpleX";
 
 /* No comment provided by engineer. */
 "GIFs and stickers" = "GIF-y i naklejki";

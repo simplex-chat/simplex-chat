@@ -1367,7 +1367,7 @@
     <string name="file_error_blocked">O ficheiro está bloqueado pelo operador do servidor:\n%1$s.</string>
     <string name="file_error_no_file">Ficheiro não encontrado - muito provavelmente o ficheiro foi eliminado ou cancelado.</string>
     <string name="file_error_relay">Erro no servidor de ficheiros: %1$s</string>
-    <string name="get_simplex_name_beta">Obter nome SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obter nome SimpleX</string>
     <string name="channel_simplex_name">Nome SimpleX do canal</string>
     <string name="register_test_name">Como registar um nome de teste</string>
     <string name="names_registered_at">Os nomes podem ser registados em</string>

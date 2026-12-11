@@ -3343,7 +3343,7 @@ servers warning */
 "Get notified when mentioned." = "Kapjon értesítést, ha megemlítik.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "SimpleX-név beszerzése (béta)";
+"Get SimpleX name" = "SimpleX-név beállítása";
 
 /* No comment provided by engineer. */
 "Get started" = "Vágjunk bele";

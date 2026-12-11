@@ -2827,7 +2827,7 @@
     <string name="info_row_file_servers">Серверы файлов</string>
     <string name="share_text_file_servers">Серверы файлов: %s</string>
     <string name="from_history">Из истории</string>
-    <string name="get_simplex_name_beta">Зарегистрировать SimpleX имя (BETA)</string>
+    <string name="get_simplex_name_beta">Зарегистрировать SimpleX имя</string>
     <string name="group_webpage">Веб-страница группы</string>
     <string name="help_and_support">Помощь и поддержка</string>
     <string name="register_test_name">Как зарегистрировать тестовое имя</string>

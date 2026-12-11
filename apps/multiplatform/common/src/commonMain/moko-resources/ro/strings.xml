@@ -2467,7 +2467,7 @@
     <string name="snd_channel_event_channel_profile_updated">profilul canalului a fost actualizat</string>
     <string name="channel_temporarily_unavailable">Canalul este momentan inactiv</string>
     <string name="save_simplex_name_question">Salvezi numele SimpleX?</string>
-    <string name="get_simplex_name_beta">Obține un nume SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obține un nume SimpleX</string>
     <string name="channel_simplex_name">Numele SimpleX al canalului</string>
     <string name="register_test_name">Cum să înregistrezi un nume de test</string>
     <string name="names_registered_at">Numele pot fi înregistrate pe</string>

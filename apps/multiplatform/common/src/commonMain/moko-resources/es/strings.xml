@@ -2781,7 +2781,7 @@
     <string name="verify_simplex_names">Verificar nombres SimpleX</string>
     <string name="your_simplex_name">Mi nombre SimpleX</string>
     <string name="save_simplex_name_question">¿Guardar el nombre SimpleX?</string>
-    <string name="get_simplex_name_beta">Obtener nombre SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obtener nombre SimpleX</string>
     <string name="remove_name">Eliminar nombre</string>
     <string name="sign_message">Firmar mensaje</string>
     <string name="sign_message_desc">La firma prueba que eres el autor del mensaje sin posibilidad de repudio.</string>

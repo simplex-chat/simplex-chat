@@ -2779,7 +2779,7 @@
     <string name="channel_simplex_name">اسم SimpleX للقناة</string>
     <string name="connect_plan_connect_to_name">اتصل بـ %s</string>
     <string name="do_not_require_message_signatures">لا تشترط التوقيع على الرسائل.</string>
-    <string name="get_simplex_name_beta">احصل على اسم SimpleX (تجريبي)</string>
+    <string name="get_simplex_name_beta">احصل على اسم SimpleX</string>
     <string name="connect_plan_join_name">انضم للقناة %s</string>
     <string name="message_signatures_are_not_required">توقيع الرسالة ليس إلزاميًا.</string>
     <string name="message_signatures_are_required">مطلوب توقيع الرسالة.</string>

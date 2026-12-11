@@ -3271,7 +3271,7 @@ servers warning */
 "Get notified when mentioned." = "Las menciones ahora se notifican.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "Obtener nombre SimpleX (BETA)";
+"Get SimpleX name" = "Obtener nombre SimpleX";
 
 /* No comment provided by engineer. */
 "Get started" = "Empezar";

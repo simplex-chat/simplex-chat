@@ -916,5 +916,5 @@
     <string name="group_link_requires_newer_version">Denne gruppe kræver en nyere version af appen. Opdater appen for at kunne deltage.</string>
     <string name="error_deleting_message">Fejl ved sletning af meddelelse</string>
     <string name="save_simplex_name_question">Gem SimpleX-navn?</string>
-    <string name="get_simplex_name_beta">Anskaf SimpleX-navn (BETA)</string>
+    <string name="get_simplex_name_beta">Anskaf SimpleX-navn</string>
 </resources>

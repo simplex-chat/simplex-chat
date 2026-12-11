@@ -2505,7 +2505,7 @@
     <string name="chat_link_from_owner">(do proprietário)</string>
     <string name="full_link_button_text">Link completo</string>
     <string name="relay_test_step_get_link">Obter link</string>
-    <string name="get_simplex_name_beta">Obter nome SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obter nome SimpleX</string>
     <string name="get_started">Iniciar</string>
     <string name="chat_banner_group">Grupo</string>
     <string name="cant_send_message_group_deleted">o grupo foi excluído</string>

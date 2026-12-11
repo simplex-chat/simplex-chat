@@ -2348,7 +2348,7 @@
     <string name="simplex_name_unconfirmed">Onbevestigde naam</string>
     <string name="simplex_name_unconfirmed_desc">De SimpleX naam %1$s is geregistreerd, maar niet aan het profiel toegevoegd. Als u deze naam heeft geregistreerd, voeg deze dan toe aan uw adres- of kanaalprofiel.</string>
     <string name="save_simplex_name_question">SimpleX naam opslaan?</string>
-    <string name="get_simplex_name_beta">SimpleX naam verkrijgen (BETA)</string>
+    <string name="get_simplex_name_beta">SimpleX naam verkrijgen</string>
     <string name="channel_simplex_name">SimpleX naam van kanaal</string>
     <string name="register_test_name">Een testnaam registreren</string>
     <string name="names_registered_at">Namen kunnen worden geregistreerd op</string>

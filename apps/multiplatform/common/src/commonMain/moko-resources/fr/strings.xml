@@ -2387,7 +2387,7 @@
     <string name="group_link_requires_newer_version">Ce groupe nécessite une version plus récente de l\'application. Veuillez la mettre à jour pour le rejoindre.</string>
     <string name="error_deleting_message">Erreur lors de la suppression du message</string>
     <string name="save_simplex_name_question">Enregistrer le nom SimpleX ?</string>
-    <string name="get_simplex_name_beta">Obtenir le nom SimpleX (BÊTA)</string>
+    <string name="get_simplex_name_beta">Obtenir un nom SimpleX</string>
     <string name="register_test_name">Comment enregistrer un nom de test</string>
     <string name="names_registered_at">Les noms peuvent être enregistrés sur</string>
     <string name="remove_name">Supprimer le nom</string>

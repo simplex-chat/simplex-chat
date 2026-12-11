@@ -2793,7 +2793,7 @@
     <string name="sign_messages">Firma i messaggi</string>
     <string name="signature_missing_alert_desc">Inviato prima che il canale iniziasse a firmare, o falso.</string>
     <string name="channel_simplex_name">Nome SimpleX per il canale</string>
-    <string name="get_simplex_name_beta">Ottieni nome SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Ottieni nome SimpleX</string>
     <string name="register_test_name">Come registrare un nome di prova</string>
     <string name="names_registered_at">I nomi possono essere registrati su</string>
     <string name="remove_name">Rimuovi nome</string>

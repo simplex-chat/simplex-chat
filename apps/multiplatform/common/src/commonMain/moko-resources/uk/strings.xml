@@ -2572,7 +2572,7 @@
     <string name="simplex_name_unconfirmed">Непідтверджене ім\'я</string>
     <string name="simplex_name_unconfirmed_desc">Ім\'я SimpleX %1$s зареєстроване, але не додане до профілю. Якщо ви зареєстрували це ім\'я, будь ласка, додайте його до профілю вашої адреси або каналу.</string>
     <string name="save_simplex_name_question">Зберегти ім\'я SimpleX?</string>
-    <string name="get_simplex_name_beta">Отримати ім\'я SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Отримати ім\'я SimpleX</string>
     <string name="channel_simplex_name">Ім\'я SimpleX каналу</string>
     <string name="register_test_name">Як зареєструвати тестове ім\'я</string>
     <string name="names_registered_at">Імена можна зареєструвати на</string>

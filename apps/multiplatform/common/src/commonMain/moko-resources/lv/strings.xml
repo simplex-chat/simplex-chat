@@ -1033,7 +1033,7 @@
     <string name="share_verb">Kopīgot</string>
     <string name="copy_verb">Kopēt</string>
     <string name="save_simplex_name_question">Saglabāt SimpleX vārdu?</string>
-    <string name="get_simplex_name_beta">Iegūt SimpleX vārdu (BETA)</string>
+    <string name="get_simplex_name_beta">Iegūt SimpleX vārdu</string>
     <string name="channel_simplex_name">Kanāla SimpleX vārds</string>
     <string name="register_test_name">Kā reģistrēt testa vārdu</string>
     <string name="names_registered_at">Vārdus var reģistrēt vietnē</string>

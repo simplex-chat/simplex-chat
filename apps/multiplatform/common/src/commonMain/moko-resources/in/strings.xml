@@ -2649,7 +2649,7 @@
     <string name="simplex_name_unconfirmed">Nama belum dikonfirmasi</string>
     <string name="simplex_name_unconfirmed_desc">Nama SimpleX %1$s terdaftar, tetapi belum ditambahkan ke profil. Jika Anda yang mendaftarkannya, harap tambahkan ke profil alamat atau saluran Anda.</string>
     <string name="save_simplex_name_question">Simpan nama SimpleX?</string>
-    <string name="get_simplex_name_beta">Dapatkan nama SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Dapatkan nama SimpleX</string>
     <string name="channel_simplex_name">Nama SimpleX saluran</string>
     <string name="register_test_name">Cara mendaftarkan nama uji</string>
     <string name="names_registered_at">Nama dapat didaftarkan di</string>

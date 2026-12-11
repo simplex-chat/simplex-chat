@@ -2876,7 +2876,7 @@
     <string name="sign_messages">Nachrichten signieren</string>
     <string name="signature_missing_alert_desc">Gesendet, bevor der Kanal mit dem Signieren begann, oder gefälscht.</string>
     <string name="channel_simplex_name">Im Kanal genutzter SimpleX-Name</string>
-    <string name="get_simplex_name_beta">Einen SimpleX-Namen erhalten (BETA)</string>
+    <string name="get_simplex_name_beta">Einen SimpleX-Namen erhalten</string>
     <string name="register_test_name">Wie man einen Test-Namen registriert</string>
     <string name="names_registered_at">Namen können hier registriert werden:</string>
     <string name="remove_name">Name entfernen</string>

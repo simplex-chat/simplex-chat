@@ -2440,7 +2440,7 @@
     <string name="simplex_name_unconfirmed">Nom no confirmat</string>
     <string name="simplex_name_unconfirmed_desc">El nom SimpleX %1$s està registrat, però no s\'ha afegit al perfil. Si l\'heu registrat vós, afegiu-lo al perfil de la vostra adreça o del canal.</string>
     <string name="save_simplex_name_question">Desar el nom SimpleX?</string>
-    <string name="get_simplex_name_beta">Obtenir un nom SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obtenir un nom SimpleX</string>
     <string name="channel_simplex_name">Nom SimpleX del canal</string>
     <string name="register_test_name">Com registrar un nom de prova</string>
     <string name="names_registered_at">Els noms es poden registrar a</string>

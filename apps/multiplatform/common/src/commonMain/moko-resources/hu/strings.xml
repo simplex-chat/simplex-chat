@@ -2793,7 +2793,7 @@
     <string name="signature_missing_alert_title">Hiányzik az aláírás</string>
     <string name="signature_missing_alert_desc">A csatorna aláírásának bevezetése előtt küldték, vagy hamis.</string>
     <string name="channel_simplex_name">Csatorna SimpleX-neve</string>
-    <string name="get_simplex_name_beta">SimpleX-név beszerzése (béta)</string>
+    <string name="get_simplex_name_beta">SimpleX-név beállítása</string>
     <string name="register_test_name">Útmutató egy név regisztrálásához tesztelési céllal</string>
     <string name="names_registered_at">A nevek itt regisztrálhatók:</string>
     <string name="remove_name">Név eltávolítása</string>
