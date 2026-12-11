@@ -5704,6 +5704,11 @@ Bu senin grup için bağlantın %@!</target>
         <target>Ad bulunamadı</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve">
+        <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
+        <target>Adlar şu adresten kaydedilebilir: [simplex.domains](https://simplex.domains/)</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Network &amp; servers" xml:space="preserve">
         <source>Network &amp; servers</source>
         <target>Ağ &amp; sunucular</target>

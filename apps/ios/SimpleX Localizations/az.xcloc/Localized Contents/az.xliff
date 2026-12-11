@@ -5976,6 +5976,10 @@ Bu, %@ qrupu üçün olan keçidinizdir!</target>
         <source>%d day</source>
         <target state="translated">%d gün</target>
       </trans-unit>
+      <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve" approved="no">
+        <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
+        <target state="translated">Adları burada qeydiyyatdan keçirmək olar: [simplex.domains](https://simplex.domains/)</target>
+      </trans-unit>
     </body>
   </file>
   <file original="en.lproj/SimpleX--iOS--InfoPlist.strings" source-language="en" target-language="az" datatype="plaintext">

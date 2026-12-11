@@ -2048,6 +2048,11 @@
         <target state="translated">名稱</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve" approved="no">
+        <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
+        <target state="translated">可在以下網站註冊名稱：[simplex.domains](https://simplex.domains/)</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Network &amp; servers" xml:space="preserve" approved="no">
         <source>Network &amp; servers</source>
         <target state="translated">網路 &amp; 伺服器</target>

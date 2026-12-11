@@ -4345,6 +4345,9 @@ servers warning */
 "Name not found" = "Nem található a név";
 
 /* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "A nevek itt regisztrálhatók: [simplex.domains](https://simplex.domains/)";
+
+/* No comment provided by engineer. */
 "Network & servers" = "Hálózat és kiszolgálók";
 
 /* No comment provided by engineer. */

@@ -6357,6 +6357,11 @@ This is your link for group %@!</source>
         <target>未找到名称</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve">
+        <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
+        <target>可在以下网站注册名称：[simplex.domains](https://simplex.domains/)</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Network &amp; servers" xml:space="preserve">
         <source>Network &amp; servers</source>
         <target>网络和服务器</target>

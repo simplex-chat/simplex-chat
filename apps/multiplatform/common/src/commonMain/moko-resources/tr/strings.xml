@@ -2773,6 +2773,7 @@
     <string name="get_simplex_name_beta">SimpleX adı al (BETA)</string>
     <string name="channel_simplex_name">Kanal SimpleX adı</string>
     <string name="register_test_name">Test adı nasıl kaydedilir</string>
+    <string name="names_registered_at">Adlar şu adresten kaydedilebilir:</string>
     <string name="remove_name">Adı kaldır</string>
     <string name="use_relay">Aktarıcı kullan</string>
     <string name="onboarding_post_address">Bu adresi sosyal medya profilinizde, web sitenizde veya e-posta imzanızda kullanın.</string>

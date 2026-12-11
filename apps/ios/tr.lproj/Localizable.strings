@@ -3782,6 +3782,9 @@ servers warning */
 "Name not found" = "Ad bulunamadı";
 
 /* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "Adlar şu adresten kaydedilebilir: [simplex.domains](https://simplex.domains/)";
+
+/* No comment provided by engineer. */
 "Network & servers" = "Ağ & sunucular";
 
 /* No comment provided by engineer. */

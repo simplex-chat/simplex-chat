@@ -2652,6 +2652,7 @@
     <string name="get_simplex_name_beta">Dapatkan nama SimpleX (BETA)</string>
     <string name="channel_simplex_name">Nama SimpleX saluran</string>
     <string name="register_test_name">Cara mendaftarkan nama uji</string>
+    <string name="names_registered_at">Nama dapat didaftarkan di</string>
     <string name="remove_name">Hapus nama</string>
     <string name="supporter_badge">lencana pendukung</string>
     <string name="legend_badge">lencana legenda</string>

@@ -4345,6 +4345,9 @@ servers warning */
 "Name not found" = "Nome non trovato";
 
 /* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "I nomi possono essere registrati su [simplex.domains](https://simplex.domains/)";
+
+/* No comment provided by engineer. */
 "Network & servers" = "Rete e server";
 
 /* No comment provided by engineer. */

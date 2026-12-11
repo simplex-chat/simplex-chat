@@ -2351,6 +2351,7 @@
     <string name="get_simplex_name_beta">SimpleX naam verkrijgen (BETA)</string>
     <string name="channel_simplex_name">SimpleX naam van kanaal</string>
     <string name="register_test_name">Een testnaam registreren</string>
+    <string name="names_registered_at">Namen kunnen worden geregistreerd op</string>
     <string name="remove_name">Naam verwijderen</string>
     <string name="supporter_badge">supporter-badge</string>
     <string name="legend_badge">legende-badge</string>

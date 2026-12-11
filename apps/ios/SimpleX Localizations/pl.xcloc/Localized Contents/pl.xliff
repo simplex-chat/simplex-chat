@@ -5725,6 +5725,11 @@ To jest twój link do grupy %@!</target>
         <target>Nie znaleziono nazwy</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve">
+        <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
+        <target>Nazwy można zarejestrować na stronie [simplex.domains](https://simplex.domains/)</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Network &amp; servers" xml:space="preserve">
         <source>Network &amp; servers</source>
         <target>Sieć i serwery</target>

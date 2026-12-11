@@ -2456,6 +2456,7 @@
     <string name="get_simplex_name_beta">Nhận tên SimpleX (BETA)</string>
     <string name="channel_simplex_name">Tên SimpleX của kênh</string>
     <string name="register_test_name">Cách đăng ký tên thử nghiệm</string>
+    <string name="names_registered_at">Có thể đăng ký tên tại</string>
     <string name="remove_name">Xóa tên</string>
     <string name="supporter_badge">huy hiệu người ủng hộ</string>
     <string name="legend_badge">huy hiệu huyền thoại</string>

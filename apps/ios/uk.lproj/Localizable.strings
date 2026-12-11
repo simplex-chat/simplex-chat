@@ -3827,6 +3827,9 @@ servers warning */
 "Name not found" = "Ім'я не знайдено";
 
 /* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "Імена можна зареєструвати на [simplex.domains](https://simplex.domains/)";
+
+/* No comment provided by engineer. */
 "Network & servers" = "Мережа та сервери";
 
 /* No comment provided by engineer. */

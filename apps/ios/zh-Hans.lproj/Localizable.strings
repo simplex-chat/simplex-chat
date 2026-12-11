@@ -4207,6 +4207,9 @@ servers warning */
 "Name not found" = "未找到名称";
 
 /* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "可在以下网站注册名称：[simplex.domains](https://simplex.domains/)";
+
+/* No comment provided by engineer. */
 "Network & servers" = "网络和服务器";
 
 /* No comment provided by engineer. */

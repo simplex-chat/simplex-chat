@@ -4324,6 +4324,9 @@ servers warning */
 "Name not found" = "Nom introuvable";
 
 /* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "Les noms peuvent être enregistrés sur [simplex.domains](https://simplex.domains/)";
+
+/* No comment provided by engineer. */
 "Network & servers" = "Réseau et serveurs";
 
 /* No comment provided by engineer. */

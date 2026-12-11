@@ -2470,6 +2470,7 @@
     <string name="get_simplex_name_beta">Obține un nume SimpleX (BETA)</string>
     <string name="channel_simplex_name">Numele SimpleX al canalului</string>
     <string name="register_test_name">Cum să înregistrezi un nume de test</string>
+    <string name="names_registered_at">Numele pot fi înregistrate pe</string>
     <string name="remove_name">Elimină numele</string>
     <string name="supporter_badge">insignă de susținător</string>
     <string name="legend_badge">insignă de legendă</string>

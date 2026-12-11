@@ -1036,6 +1036,7 @@
     <string name="get_simplex_name_beta">Iegūt SimpleX vārdu (BETA)</string>
     <string name="channel_simplex_name">Kanāla SimpleX vārds</string>
     <string name="register_test_name">Kā reģistrēt testa vārdu</string>
+    <string name="names_registered_at">Vārdus var reģistrēt vietnē</string>
     <string name="remove_name">Noņemt vārdu</string>
     <string name="save_verb">Saglabāt</string>
     <string name="edit_verb">Rediģēt</string>

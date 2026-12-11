@@ -2389,6 +2389,7 @@
     <string name="save_simplex_name_question">Enregistrer le nom SimpleX ?</string>
     <string name="get_simplex_name_beta">Obtenir le nom SimpleX (BÊTA)</string>
     <string name="register_test_name">Comment enregistrer un nom de test</string>
+    <string name="names_registered_at">Les noms peuvent être enregistrés sur</string>
     <string name="remove_name">Supprimer le nom</string>
     <string name="placeholder_search_images">Rechercher des images</string>
     <string name="placeholder_search_videos">Rechercher des vidéos</string>
