@@ -249,13 +249,18 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - on a failure, the run's folder (logs, the service's database, Playwright's results and traces) uploaded as the artifact `names-e2e`, kept 14 days (step "Names page cases' results").
 - Local: `scripts/ci/scope-tests.sh names-e2e`, with Docker; or contract-run.sh with anvil and the compiled contracts, as the README states.
 
+#### webrtc
+
+- Globs: packages/simplex-chat-webrtc/**.
+- CI, in build-linux: `scope-tests.sh webrtc` (step "Test changed scopes"): `npm install`, Playwright's Chromium with its system packages, then `npm test`: two Chromium peers with call.js, media through UDP relays of the test that simulate outages, path changes, loss, delay and rate limits. The full-stack tests, which need `SIMPLEX_CHAT` and `SMP_SERVER`, are skipped; `npm run bench`, the quality measurements, is not run in CI.
+- Local: `scripts/ci/scope-tests.sh webrtc`, or `npm test` in packages/simplex-chat-webrtc with `CHROME` set to a Chromium executable.
+
 #### Scopes lacking CI tests
 
 | Scope | Paths | CI |
 |---|---|---|
 | types package | packages/simplex-chat-client/types/typescript/** | compile only |
 | ts-client | packages/simplex-chat-client/typescript/** | - |
-| webrtc | packages/simplex-chat-webrtc/** | - |
 | calculator-bot | apps/simplex-calculator-bot/** | - |
 | prices | scripts/prices/** | - |
 | nft | eth/nft/** | - |

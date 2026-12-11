@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "test": "tsc && node --test test/*.test.js",
+    "bench": "tsc && node test/bench.js",
     "build": "prettier --write --ignore-unknown . && tsc && ./copy"
   },
   "repository": {

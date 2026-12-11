@@ -58,8 +58,14 @@ case "${1:-}" in
     ulimit -c 0
     ENS_CONTRACTS_DIR="$tools/ens-contracts" ANVIL="$tools/anvil" scripts/store-service/dev/contract-run.sh
     ;;
+  webrtc)
+    cd packages/simplex-chat-webrtc
+    npm install --no-audit --no-fund
+    npx playwright-core install --with-deps chromium
+    npm test
+    ;;
   *)
-    echo "usage: $0 badge-web | ci-scripts | website | mcp | support-bot | support-bot-light | names-page | names-e2e" >&2
+    echo "usage: $0 badge-web | ci-scripts | website | mcp | support-bot | support-bot-light | names-page | names-e2e | webrtc" >&2
     exit 1
     ;;
 esac
