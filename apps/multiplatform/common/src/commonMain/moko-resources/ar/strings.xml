@@ -2767,7 +2767,7 @@
     <string name="simplex_name_error">خطأ في اسم SimpleX</string>
     <string name="simplex_name_not_verified">لم يتحقق مِن اسم SimpleX</string>
     <string name="simplex_name_no_valid_link_desc">اسم SimpleX %1$s مسجَّل، لكنه لا يحتوي على رابط صالح.</string>
-    <string name="simplex_name_unconfirmed_desc">اسم SimpleX %1$s مسجَّل، لكنه لم يُضف إلى ملف التعريف. إذا كنت أنت من سجّله، يُرجى إضافته إلى عنوانك أو ملفك التعريفي للقناة.</string>
+    <string name="simplex_name_unconfirmed_desc">اسم SimpleX %1$s مسجَّل، لكنه لم يُضف إلى ملف التعريف. إذا كنت أنت من سجّله، يُرجى إضافته إلى عنوانك أو ملف تعريف قناتك.</string>
     <string name="simplex_name_owner_no_channel_link">سُجَّل الاسم %1$s في SimpleX دون رابط القناة. أضف رابط القناة إلى الاسم عبر صفحة التسجيل.</string>
     <string name="simplex_name_owner_no_address">سُجَّل الاسم %1$s في SimpleX دون عنوان SimpleX. أضف عنوان SimpleX الخاص بك إلى الاسم عبر صفحة التسجيل.</string>
     <string name="simplex_name_not_found_desc">اسم SimpleX هذا غير مُسجَّل. يُرجى التحقق من الاسم.</string>

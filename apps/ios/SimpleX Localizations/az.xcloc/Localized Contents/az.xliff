@@ -4692,7 +4692,7 @@ Xəta: %2$@</target>
       </trans-unit>
       <trans-unit id="Get SimpleX name" xml:space="preserve" approved="no">
         <source>Get SimpleX name</source>
-        <target state="translated">SimpleX adı əldə edin</target>
+        <target state="translated">SimpleX adı təyin edin</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Get link" xml:space="preserve" approved="no">
