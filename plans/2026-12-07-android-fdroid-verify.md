@@ -62,4 +62,4 @@ flowchart LR
 | 48276625135 | `again` only, from the merge commit b027da4 | not compared | the same results |
 
 - The cores built as build-android.sh configures Nix, with only Nix's default cache, on the branch ep/android-repro-nocache-probe: arm64 in run 47961877543, 166 min, libsimplex.so ae7699cc…; armv7a in run 48167942825, 246 min, 26c0ac33…; both equal to the cores built with cache.zw3rk.com. The runs kept the build logs and the hashes, not the libraries. F-Droid's builds of v7.1.6 compiled GHC 9.6.3 with the same Nix configuration; F-Droid builds a GHC 9.14 core first for the first stable tag with master-914's code.
-- The build of this pull request runs android-emu with `reproduce` and `armv7a`; its job `fdroid` builds the merge commit that the pull request's run checks out, detached.
+- The build of this pull request runs android-emu with `reproduce` and `armv7a`; its job `fdroid` builds the merge commit that the pull request's run checks out, detached. In run 48304436398 it built 4b3e47e, the merge of e298cbabe into master-914: both builds verified, 41118ee4… and 30d95d83…, both ways of publishing passed, and both implanted APKs equal the signed ones.
