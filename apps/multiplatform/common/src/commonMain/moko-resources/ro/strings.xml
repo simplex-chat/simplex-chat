@@ -2469,11 +2469,9 @@
     <string name="get_simplex_name_beta">Obține un nume SimpleX (BETA)</string>
     <string name="channel_simplex_name">Numele SimpleX al canalului</string>
     <string name="register_test_name">Cum să înregistrezi un nume de test</string>
-    <string name="simplex_name_sales">Vânzarea numelor SimpleX începe peste</string>
     <string name="until_register_simplex_domain">până când vei putea înregistra un domeniu SimpleX</string>
     <string name="update_app_register_simplex_domain">Actualizează aplicația pentru a înregistra un domeniu SimpleX</string>
     <string name="countdown_hrs_min_sec">%1$02d ore %2$02d min %3$02d sec</string>
-    <string name="simplex_name_sales_footer">Investitorii din campania de crowdfunding pot rezerva nume înainte de începerea vânzării:</string>
     <string name="remove_name">Elimină numele</string>
     <string name="supporter_badge">insignă de susținător</string>
     <string name="legend_badge">insignă de legendă</string>

@@ -2772,11 +2772,9 @@
     <string name="get_simplex_name_beta">SimpleX adı al (BETA)</string>
     <string name="channel_simplex_name">Kanal SimpleX adı</string>
     <string name="register_test_name">Test adı nasıl kaydedilir</string>
-    <string name="simplex_name_sales">SimpleX adı satışının başlamasına kalan süre</string>
     <string name="until_register_simplex_domain">sonra SimpleX alan adı kaydedebilirsiniz</string>
     <string name="update_app_register_simplex_domain">SimpleX alan adı kaydetmek için uygulamayı güncelleyin</string>
     <string name="countdown_hrs_min_sec">%1$02d sa %2$02d dk %3$02d sn</string>
-    <string name="simplex_name_sales_footer">Kitlesel fonlama yatırımcıları, satış başlamadan önce adları rezerve edebilir:</string>
     <string name="remove_name">Adı kaldır</string>
     <string name="use_relay">Aktarıcı kullan</string>
     <string name="onboarding_post_address">Bu adresi sosyal medya profilinizde, web sitenizde veya e-posta imzanızda kullanın.</string>

@@ -2815,8 +2815,6 @@
     <string name="group_invitations">Meghívások csoportokba</string>
     <string name="forwarded_from">továbbítva innen</string>
     <string name="countdown_hrs_min_sec">%1$02d óra %2$02d perc %3$02d mp</string>
-    <string name="simplex_name_sales_footer">A közösségi finanszírozásban részt vevő befektetők már az értékesítés megkezdése előtt lefoglalhatnak SimpleX-neveket:</string>
-    <string name="simplex_name_sales">SimpleX-nevek értékesítésének kezdete:</string>
     <string name="until_register_simplex_domain">egy SimpleX-domainnév regisztrációjáig</string>
     <string name="update_app_register_simplex_domain">Frissítse az alkalmazást egy SimpleX-domainnév regisztrálásához</string>
     <string name="info_row_file_expires">Eddig érhető el a fájl</string>

@@ -1953,9 +1953,6 @@ server test step */
 "Credential" = "Igazolás";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "A közösségi finanszírozásban részt vevő befektetők már az értékesítés megkezdése előtt lefoglalhatnak SimpleX-neveket: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Crowdfunding on Wefunder" = "Közösségi finanszírozás a Wefunder oldalon";
 
 /* No comment provided by engineer. */
@@ -6357,9 +6354,6 @@ copied message info */
 
 /* alert title */
 "SimpleX name not verified" = "Nincs ellenőrizve a SimpleX-név";
-
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "SimpleX-nevek értékesítésének kezdete:";
 
 /* simplex link type */
 "SimpleX one-time invitation" = "Egyszer használható SimpleX meghívó";

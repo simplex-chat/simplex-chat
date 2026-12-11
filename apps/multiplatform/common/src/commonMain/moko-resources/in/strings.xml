@@ -2651,11 +2651,9 @@
     <string name="get_simplex_name_beta">Dapatkan nama SimpleX (BETA)</string>
     <string name="channel_simplex_name">Nama SimpleX saluran</string>
     <string name="register_test_name">Cara mendaftarkan nama uji</string>
-    <string name="simplex_name_sales">Penjualan nama SimpleX dimulai dalam</string>
     <string name="until_register_simplex_domain">hingga Anda dapat mendaftarkan domain SimpleX</string>
     <string name="update_app_register_simplex_domain">Perbarui aplikasi untuk mendaftarkan domain SimpleX</string>
     <string name="countdown_hrs_min_sec">%1$02d jam %2$02d mnt %3$02d dtk</string>
-    <string name="simplex_name_sales_footer">Investor urun dana dapat memesan nama sebelum penjualan dimulai:</string>
     <string name="remove_name">Hapus nama</string>
     <string name="supporter_badge">lencana pendukung</string>
     <string name="legend_badge">lencana legenda</string>

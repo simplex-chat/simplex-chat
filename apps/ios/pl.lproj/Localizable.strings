@@ -1641,9 +1641,6 @@ server test step */
 "Credential" = "Poświadczenie";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Inwestorzy crowdfundingu mogą zarezerwować nazwy przed rozpoczęciem sprzedaży: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "Nie można załadować tekstu dotyczącego aktualnych warunków. Możesz zapoznać się z warunkami, klikając ten link:";
 
 /* No comment provided by engineer. */
@@ -5545,9 +5542,6 @@ chat item action */
 
 /* alert title */
 "SimpleX name not verified" = "Nazwa SimpleX niezweryfikowana";
-
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "Sprzedaż nazw SimpleX rozpocznie się za";
 
 /* simplex link type */
 "SimpleX one-time invitation" = "Zaproszenie jednorazowe SimpleX";

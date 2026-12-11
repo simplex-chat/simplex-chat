@@ -2455,11 +2455,9 @@
     <string name="get_simplex_name_beta">Nhận tên SimpleX (BETA)</string>
     <string name="channel_simplex_name">Tên SimpleX của kênh</string>
     <string name="register_test_name">Cách đăng ký tên thử nghiệm</string>
-    <string name="simplex_name_sales">Đợt bán tên SimpleX bắt đầu sau</string>
     <string name="until_register_simplex_domain">cho đến khi bạn có thể đăng ký tên miền SimpleX</string>
     <string name="update_app_register_simplex_domain">Cập nhật ứng dụng để đăng ký tên miền SimpleX</string>
     <string name="countdown_hrs_min_sec">%1$02d giờ %2$02d phút %3$02d giây</string>
-    <string name="simplex_name_sales_footer">Nhà đầu tư gây quỹ cộng đồng có thể đặt trước tên trước khi đợt bán bắt đầu:</string>
     <string name="remove_name">Xóa tên</string>
     <string name="supporter_badge">huy hiệu người ủng hộ</string>
     <string name="legend_badge">huy hiệu huyền thoại</string>

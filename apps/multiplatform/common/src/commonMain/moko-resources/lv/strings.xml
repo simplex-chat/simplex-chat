@@ -1036,11 +1036,9 @@
     <string name="get_simplex_name_beta">Iegūt SimpleX vārdu (BETA)</string>
     <string name="channel_simplex_name">Kanāla SimpleX vārds</string>
     <string name="register_test_name">Kā reģistrēt testa vārdu</string>
-    <string name="simplex_name_sales">SimpleX vārdu pārdošana sāksies pēc</string>
     <string name="until_register_simplex_domain">līdz varēsiet reģistrēt SimpleX domēnu</string>
     <string name="update_app_register_simplex_domain">Atjauniniet lietotni, lai reģistrētu SimpleX domēnu</string>
     <string name="countdown_hrs_min_sec">%1$02d st. %2$02d min. %3$02d sek.</string>
-    <string name="simplex_name_sales_footer">Kolektīvās finansēšanas investori var rezervēt vārdus pirms pārdošanas sākuma:</string>
     <string name="remove_name">Noņemt vārdu</string>
     <string name="save_verb">Saglabāt</string>
     <string name="edit_verb">Rediģēt</string>

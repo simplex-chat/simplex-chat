@@ -1938,9 +1938,6 @@ server test step */
 "Credential" = "Justificatif";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Les investisseurs du financement participatif peuvent réserver des noms avant le début de la vente : [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Crowdfunding on Wefunder" = "Financement participatif sur Wefunder";
 
 /* No comment provided by engineer. */
@@ -6324,9 +6321,6 @@ copied message info */
 
 /* alert title */
 "SimpleX name not verified" = "Nom SimpleX non vérifié";
-
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "La vente du nom SimpleX commence dans";
 
 /* simplex link type */
 "SimpleX one-time invitation" = "Invitation unique SimpleX";

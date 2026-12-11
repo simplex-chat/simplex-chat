@@ -1908,9 +1908,6 @@ server test step */
 "Credential" = "凭证";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "众筹投资者可在销售开始前保留名称：[simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "无法加载当前条款文本，你可以通过此链接审阅条款：";
 
 /* No comment provided by engineer. */
@@ -6167,9 +6164,6 @@ chat item action */
 
 /* alert title */
 "SimpleX name not verified" = "SimpleX 名称未验证";
-
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "SimpleX 名称销售倒计时";
 
 /* simplex link type */
 "SimpleX one-time invitation" = "SimpleX 一次性邀请";

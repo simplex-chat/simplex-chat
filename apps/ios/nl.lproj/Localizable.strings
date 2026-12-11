@@ -1581,9 +1581,6 @@ server test step */
 "Credential" = "Credential";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Crowdfunding-investeerders kunnen namen reserveren voordat de verkoop begint: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "De tekst van de huidige voorwaarden kon niet worden geladen. U kunt de voorwaarden bekijken via deze link:";
 
 /* No comment provided by engineer. */
@@ -5268,9 +5265,6 @@ chat item action */
 
 /* alert title */
 "SimpleX name not verified" = "SimpleX naam niet geverifieerd";
-
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "Verkoop van SimpleX namen begint over";
 
 /* simplex link type */
 "SimpleX one-time invitation" = "Eenmalige SimpleX uitnodiging";

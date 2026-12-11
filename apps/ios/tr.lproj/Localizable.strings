@@ -1670,9 +1670,6 @@ server test step */
 "Credential" = "Kimlik bilgisi";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Kitlesel fonlama yatırımcıları, satış başlamadan önce adları rezerve edebilir: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "Şu anki koşulların yazısı yüklenemiyor, bu bağlantıdan koşullara inceleyebilirsin:";
 
 /* No comment provided by engineer. */
@@ -5504,9 +5501,6 @@ chat item action */
 
 /* alert title */
 "SimpleX name not verified" = "SimpleX adı doğrulanmadı";
-
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "SimpleX adı satışının başlamasına kalan süre";
 
 /* simplex link type */
 "SimpleX one-time invitation" = "SimpleX tek kullanımlık davet";

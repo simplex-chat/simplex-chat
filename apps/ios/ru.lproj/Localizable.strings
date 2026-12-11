@@ -1923,9 +1923,6 @@ server test step */
 "Credential" = "Удостоверение";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Инвесторы краудфандинга могут зарезервировать имена до начала продажи: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "Текст условий использования не может быть показан, вы можете посмотреть их через ссылку:";
 
 /* No comment provided by engineer. */
@@ -6243,9 +6240,6 @@ copied message info */
 
 /* alert title */
 "SimpleX name not verified" = "SimpleX имя не проверено";
-
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "Продажа SimpleX имён начнётся через";
 
 /* simplex link type */
 "SimpleX one-time invitation" = "SimpleX одноразовая ссылка";

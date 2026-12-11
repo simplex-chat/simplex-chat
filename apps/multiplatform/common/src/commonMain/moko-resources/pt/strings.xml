@@ -1371,10 +1371,8 @@
     <string name="get_simplex_name_beta">Obter nome SimpleX (BETA)</string>
     <string name="channel_simplex_name">Nome SimpleX do canal</string>
     <string name="register_test_name">Como registar um nome de teste</string>
-    <string name="simplex_name_sales">A venda de nomes SimpleX começa em</string>
     <string name="until_register_simplex_domain">até poder registar um domínio SimpleX</string>
     <string name="update_app_register_simplex_domain">Atualize a aplicação para registar um domínio SimpleX</string>
-    <string name="simplex_name_sales_footer">Os investidores do financiamento colaborativo podem reservar nomes antes do início da venda:</string>
     <string name="placeholder_search_videos">Pesquisar vídeos</string>
     <string name="placeholder_search_voice_messages">Pesquisar mensagens de voz</string>
     <string name="placeholder_search_files">Pesquisar ficheiros</string>

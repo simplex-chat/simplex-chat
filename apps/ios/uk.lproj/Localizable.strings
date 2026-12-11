@@ -1727,9 +1727,6 @@ server test step */
 "Credential" = "Посвідчення";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Інвестори краудфандингу можуть зарезервувати імена до початку продажу: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "Текст поточних умов не вдалося завантажити, ви можете переглянути умови за цим посиланням:";
 
 /* No comment provided by engineer. */
@@ -5525,9 +5522,6 @@ chat item action */
 
 /* alert title */
 "SimpleX name not verified" = "Ім'я SimpleX не перевірено";
-
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "Продаж імен SimpleX почнеться через";
 
 /* simplex link type */
 "SimpleX one-time invitation" = "Одноразове запрошення SimpleX";
