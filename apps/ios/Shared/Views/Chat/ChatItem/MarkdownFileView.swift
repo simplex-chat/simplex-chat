@@ -10,6 +10,7 @@ private let MAX_MARKDOWN_LINK_NESTING = 4
 private let MAX_MARKDOWN_TABLE_ROWS = 200
 private let MAX_MARKDOWN_IMAGE_DIMENSION: CGFloat = 4320
 private let MAX_MARKDOWN_IMAGE_PIXELS: CGFloat = 2160 * 4320
+private let MAX_MARKDOWN_IMAGES = 100
 
 func isMarkdownFile(_ file: CIFile) -> Bool {
     let ext = (file.fileName as NSString).pathExtension.lowercased()
@@ -59,7 +60,7 @@ private func replacingControlChar(_ s: Unicode.Scalar) -> Unicode.Scalar {
 // decodedText replaces control characters, so the text has no U+0001 of its own
 private let lessThanStandIn = "\u{1}"
 
-private func htmlShowingTagsAsText(_ text: String) -> String {
+func htmlShowingTagsAsText(_ text: String) -> String {
     MarkdownParser(modifiers: [imagesWithinBudget()])
         .html(from: text.replacingOccurrences(of: "<", with: lessThanStandIn, options: .literal))
         .replacingOccurrences(of: lessThanStandIn, with: "&lt;", options: .literal)
@@ -113,21 +114,37 @@ private func escapedHTML(_ s: Substring) -> String {
 
 private func imagesWithinBudget() -> Modifier {
     var pixels = MAX_MARKDOWN_IMAGE_PIXELS
+    var decodes = MAX_MARKDOWN_IMAGES
     return Modifier(target: .images) { image in
         let src = image.html.dropFirst("<img src=\"".count).prefix(while: { $0 != "\"" })
         guard src.hasPrefix("data:image/") else { return escapedHTML(image.markdown) }
         let parts = src.split(separator: ",", maxSplits: 1)
-        guard parts.count == 2,
+        guard pixels > 0,
+              decodes > 0,
+              parts.count == 2,
               parts[0].hasSuffix(";base64"),
               let data = Data(base64Encoded: String(parts[1])),
-              ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data),
-              let size = UIImage(data: data)?.size,
-              size.width <= MAX_MARKDOWN_IMAGE_DIMENSION,
-              size.height <= MAX_MARKDOWN_IMAGE_DIMENSION,
-              size.width * size.height <= pixels
+              ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data)
         else { return "" }
+        decodes -= 1
+        guard let decoded = decodeImage(ImageRequest(.dataURI(String(src)), maxWidth: Int(MAX_MARKDOWN_IMAGE_DIMENSION) + 1, maxHeight: Int(MAX_MARKDOWN_IMAGE_DIMENSION) + 1)).image else { return "" }
+        let size = decoded.size
+        let available = pixels
         pixels -= size.width * size.height
-        return "<img src=\"\(src)\"/>"
+        guard size.width <= MAX_MARKDOWN_IMAGE_DIMENSION,
+              size.height <= MAX_MARKDOWN_IMAGE_DIMENSION,
+              size.width * size.height <= available,
+              let picture = pictureDataURI(decoded)
+        else { return "" }
+        return "<img src=\"\(picture)\"/>"
+    }
+}
+
+private func pictureDataURI(_ image: UIImage) -> String? {
+    if let alphaInfo = image.cgImage?.alphaInfo, [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(alphaInfo) {
+        image.jpegData(compressionQuality: 0.85).map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
+    } else {
+        image.pngData().map { "data:image/png;base64,\($0.base64EncodedString())" }
     }
 }
 

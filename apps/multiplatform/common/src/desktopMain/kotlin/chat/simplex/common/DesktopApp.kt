@@ -24,7 +24,10 @@ import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.*
+import java.awt.Desktop
 import java.awt.Frame
+import java.awt.desktop.SystemSleepEvent
+import java.awt.desktop.SystemSleepListener
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import java.io.File
@@ -36,6 +39,12 @@ fun showApp() {
   // Probe SystemTray off the EDT — the lazy's first read would otherwise block the
   // EDT during composition; JDK-8322750's GNOME detection forks a subprocess.
   trayIsAvailable
+  if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_EVENT_SYSTEM_SLEEP)) {
+    Desktop.getDesktop().addAppEventListener(object : SystemSleepListener {
+      override fun systemAboutToSleep(e: SystemSleepEvent) {}
+      override fun systemAwoke(e: SystemSleepEvent) = chat.simplex.common.platform.systemAwoke()
+    })
+  }
   while (true) {
     val closedByError = mutableStateOf(false)
     application(exitProcessOnExit = false) {

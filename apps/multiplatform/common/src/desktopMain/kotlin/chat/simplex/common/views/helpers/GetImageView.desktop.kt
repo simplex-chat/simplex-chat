@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
 import chat.simplex.common.platform.rememberFileChooserLauncher
 import chat.simplex.res.*
 import chat.simplex.common.views.newchat.ActionButton
@@ -35,7 +36,7 @@ actual fun GetImageBottomSheet(
     ) {
       val processPickedImage = { uri: URI? ->
         if (uri != null) {
-          val bitmap = getBitmapFromUri(uri)
+          val bitmap = getBitmapFromUri(uri, maxSize = PREVIEW_PICTURE_SIZE)
           if (bitmap != null) {
             imageBitmap.value = uri
             onImageChange(bitmap)

@@ -72,6 +72,7 @@ Path prefix: `common/src/commonMain/kotlin/chat/simplex/common/`
 | `platform/Cryptor.kt` | PC23 | Medium | Keystore encryption expect declarations |
 | `platform/Share.kt` | PC10, PC12 | Low | Share sheet abstractions |
 | `platform/Images.kt` | PC10, PC19 | Low | Image processing utilities |
+| `platform/AnimatedImage.kt` | PC10 | Low | Animated image playback of the frames that core decodes (bounded) |
 | `platform/Platform.kt` | PC1 through PC32 | Low | Platform detection and capability flags |
 | `platform/PlatformTextField.kt` | PC4 | Low | Native text input expect declarations |
 | `platform/Back.kt` | PC1 | Low | Back navigation handling |
@@ -374,7 +375,6 @@ Path prefix: `common/src/androidMain/kotlin/chat/simplex/common/`
 | `views/chat/SendMsgView.android.kt` | PC4 | Low | Android send button extensions |
 | `views/chat/ComposeEmojiPicker.android.kt` | PC4 | Low | Empty emoji button actual (no picker on Android) |
 | `views/chat/item/ChatItemView.android.kt` | PC2, PC3 | Low | Android chat item extensions |
-| `views/chat/item/CIImageView.android.kt` | PC10 | Low | Android image rendering extensions |
 | `views/chat/item/CIVideoView.android.kt` | PC10 | Low | Android video rendering extensions |
 | `views/chat/item/CIFileView.android.kt` | PC10 | Low | Android file view extensions |
 | `views/chat/item/EmojiItemView.android.kt` | PC5 | Low | Android emoji rendering extensions |
@@ -438,7 +438,6 @@ Path prefix: `common/src/desktopMain/kotlin/chat/simplex/common/`
 | `platform/Videos.desktop.kt` | PC10 | Low | Desktop video utilities |
 | `platform/Notifications.desktop.kt` | PC18 | Low | Desktop notification setup |
 | `platform/Images.desktop.kt` | PC10 | Low | Desktop image processing |
-| `platform/AnimatedImage.desktop.kt` | PC10 | Low | Desktop animated image frame decoding (bounded) |
 | `platform/PlatformTextField.desktop.kt` | PC4 | Low | Desktop text field actual implementation |
 | `platform/Share.desktop.kt` | PC10 | Low | Desktop clipboard/share |
 | `platform/Back.desktop.kt` | PC1 | Low | Desktop back navigation |
@@ -453,7 +452,6 @@ Path prefix: `common/src/desktopMain/kotlin/chat/simplex/common/`
 | `views/chat/SendMsgView.desktop.kt` | PC4 | Low | Desktop send shortcut (Enter key handling) |
 | `views/chat/ComposeEmojiPicker.desktop.kt` | PC4 | Low | Desktop emoji picker popup (data from `resources/emoji/emoji.txt`, search) |
 | `views/chat/item/ChatItemView.desktop.kt` | PC2, PC3 | Low | Desktop chat item extensions |
-| `views/chat/item/CIImageView.desktop.kt` | PC10 | Low | Desktop image rendering |
 | `views/chat/item/CIVideoView.desktop.kt` | PC10 | Low | Desktop video rendering |
 | `views/chat/item/CIFileView.desktop.kt` | PC10 | Low | Desktop file open/save |
 | `views/chat/item/EmojiItemView.desktop.kt` | PC5 | Low | Desktop emoji rendering |

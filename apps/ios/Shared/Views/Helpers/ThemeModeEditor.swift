@@ -40,10 +40,8 @@ struct UserWallpaperEditor: View {
             .padding(.bottom, 10)
             .listRowInsets(.init())
             .listRowBackground(Color.clear)
-            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { image in
-                if let filename = saveWallpaperFile(image: image) {
-                    _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
-                }
+            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { filename in
+                _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
             }))
 
             WallpaperSetupView(
@@ -187,7 +185,7 @@ struct UserWallpaperEditor: View {
 
     private func onChooseType(_ type: WallpaperType?) {
         if let type, case WallpaperType.image = type {
-            if theme.wallpaper.type.isImage || currentColors(type).wallpaper.type.image == nil {
+            if theme.wallpaper.type.isImage || !currentColors(type).wallpaper.type.hasImage {
                 showImageImporter = true
             } else {
                 _ = onTypeCopyFromSameTheme(currentColors(type).wallpaper.type)
@@ -252,10 +250,8 @@ struct ChatWallpaperEditor: View {
             .padding(.bottom, 10)
             .listRowInsets(.init())
             .listRowBackground(Color.clear)
-            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { image in
-                if let filename = saveWallpaperFile(image: image) {
-                    _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
-                }
+            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { filename in
+                _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
             }))
 
             WallpaperSetupView(
@@ -400,7 +396,7 @@ struct ChatWallpaperEditor: View {
 
     private func onChooseType(_ type: WallpaperType?) {
         if let type, case WallpaperType.image = type {
-            if (themeModeOverride.type?.isImage == true && !globalThemeUsed) || currentColors(type).wallpaper.type.image == nil {
+            if (themeModeOverride.type?.isImage == true && !globalThemeUsed) || !currentColors(type).wallpaper.type.hasImage {
                 showImageImporter = true
             } else if !onTypeCopyFromSameTheme(currentColors(type).wallpaper.type) {
                 showImageImporter = true

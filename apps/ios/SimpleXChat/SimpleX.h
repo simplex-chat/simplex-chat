@@ -45,6 +45,9 @@ extern char *chat_resize_image_file(char *path, int maxSize, int png);
 // chat_resize_image_file_uri is chat_resize_image_uri with the image read from the file at path
 extern char *chat_resize_image_file_uri(char *path, int maxSize);
 
+// chat_image_prepare decodes the picture of the file at path once and returns JSON of PreparedImageResult: the outputs of chat_resize_image_file with png -1 and of chat_resize_image_file_uri, from the picture fitted within 2000 when share is 1, within memoryMB when it is above 0
+extern char *chat_image_prepare(char *path, int share, int maxSize, int previewMaxSize, int memoryMB);
+
 // chat_write_file returns null-terminated string with JSON of WriteFileResult
 extern char *chat_write_file(chat_ctrl ctl, char *path, char *data, int len);
 
@@ -59,5 +62,30 @@ extern char *chat_encrypt_file(chat_ctrl ctl, char *fromPath, char *toPath);
 
 // chat_decrypt_file returns null-terminated string with the error message
 extern char *chat_decrypt_file(char *fromPath, char *key, char *nonce, char *toPath);
+
+typedef struct {
+  int32_t width;
+  int32_t height;
+  int32_t frame_count;
+  int32_t loop_count;
+  int32_t has_alpha;
+  int32_t status;
+  int32_t colour_profile;
+} chat_image_info;
+
+// chat_image_open_file opens the picture of the file at path, decrypted with key and nonce unless both are NULL, within the limits of pictures from others and at its size fitted within max_w x max_h, writes info with status 0 (opened), 1 (a format other than JPEG, PNG, WebP, GIF, BMP and TIFF, or a camera RAW file), 2 (refused or stopped) or 3 (an animation outside the bounds, opened as its first frame), and returns the picture, or NULL unless status is 0 or 3
+extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
+
+// chat_image_open_picked_file is chat_image_open_file for the plain file at path that the user picked, within the limits of picked pictures, writing status 4 in place of 3, and returning the picture, for an animation beyond the limits of pictures from others
+extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
+
+// chat_image_open_data_uri is chat_image_open_file for the picture of a data:image/...;base64, uri
+extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
+
+// chat_image_next_frame writes the next frame, of the width and height in info, into pixels of at least (height - 1) * row_bytes + width * 4 bytes as premultiplied RGBA (format 0) or BGRA (format 1) rows of row_bytes, and returns its duration in milliseconds, 0 for a still picture, or -1 for an error; a frame after the first that fails to decode, and each frame after it, is written as the last frame decoded, with duration 0
+extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
+
+// chat_image_close frees the picture, which may be NULL, once, after the last chat_image_next_frame of the picture has returned
+extern void chat_image_close(void *image);
 
 #endif /* SimpleX_h */

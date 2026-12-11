@@ -254,6 +254,12 @@ class BuildPlanTest(unittest.TestCase):
         self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "all-ok"))
         self.assertEqual(len(needs), len(set(needs)), "duplicate needs of all-ok in build.yml")
 
+    def test_pushes_to_master_and_stable_build_both_apps_and_test_vlc_and_the_macos_pasteboard(self):
+        workflow = (packages_release.ROOT / ".github/workflows/build.yml").read_text()
+        found = re.search(r'^ *if \[ -n "\$release_branch" \]; then\n(.*?)\n *fi$', workflow, re.M | re.S)
+        self.assertIsNotNone(found, "no scopes of pushes to master and stable in build.yml")
+        self.assertEqual(set(re.findall(r'echo "([a-z-]+)=true"', found[1])), {"kotlin", "ios", "vlc", "macos-clipboard"})
+
     def test_matrix_names_the_runner_of_each_platform(self):
         self.assertEqual(
             build_matrix(["linux-x86_64", "windows-x86_64"]),
@@ -499,6 +505,9 @@ class ChangesTest(GitRepoTest):
     def test_shared_earlier_run_script_runs_desktop_and_android_workflows(self):
         self.assertEqual(self.builds("scripts/ci/desktop-linux/earlier-run.sh"), {"desktop-linux", "android"})
 
+    def test_shared_animation_memory_scripts_run_desktop_and_android_workflows(self):
+        self.assertEqual(self.builds("scripts/ci/desktop-linux/animation-memory.sh", "scripts/ci/desktop-linux/animation-memory.c"), {"desktop-linux", "android"})
+
     def test_nix_change_runs_the_android_workflow(self):
         self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android"})
 
@@ -522,6 +531,25 @@ class ChangesTest(GitRepoTest):
 
     def test_desktop_player_change_builds_kotlin_and_tests_the_vlc_bundles(self):
         self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt"), {"kotlin", "vlc"})
+
+    def test_desktop_picture_change_builds_kotlin_tests_the_macos_pasteboard_and_runs_the_desktop_workflow(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Images.desktop.kt"), {"kotlin", "macos-clipboard", "desktop-linux"})
+
+    def test_android_picture_change_builds_kotlin_and_runs_the_android_workflow(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/androidMain/kotlin/chat/simplex/common/platform/Images.android.kt"), {"kotlin", "android"})
+
+    def test_android_native_code_change_builds_kotlin_and_runs_the_android_workflow(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/commonMain/cpp/android/simplex-api.c"), {"kotlin", "android"})
+
+    def test_desktop_native_code_change_builds_kotlin_and_runs_the_desktop_workflow(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/commonMain/cpp/desktop/simplex-api.c"), {"kotlin", "desktop-linux"})
+
+    def test_desktop_paste_and_drop_change_builds_kotlin_and_tests_the_macos_pasteboard(self):
+        desktop = "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common"
+        self.assertEqual(self.builds(f"{desktop}/platform/PlatformTextField.desktop.kt", f"{desktop}/platform/Modifier.desktop.kt"), {"kotlin", "macos-clipboard"})
+
+    def test_pasteboard_script_change_tests_only_the_macos_pasteboard(self):
+        self.assertEqual(self.builds("scripts/ci/macos-copy-image.swift"), {"macos-clipboard"})
 
     def test_other_desktop_script_does_not_test_the_vlc_bundles(self):
         self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell"})

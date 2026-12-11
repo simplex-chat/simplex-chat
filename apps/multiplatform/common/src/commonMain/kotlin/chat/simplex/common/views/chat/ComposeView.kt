@@ -367,6 +367,12 @@ fun MutableState<ComposeState>.processPickedFile(uri: URI?, text: String?) {
   }
 }
 
+fun preparedPicture(uri: URI, bitmapPreview: () -> String?): Pair<String, UploadContent>? {
+  val prepared = prepareImageFile(uri, MAX_IMAGE_SIZE, 14000)?.let { p -> savePreparedImageInTmp(p.data)?.let { it to p.preview } }
+  return if (prepared != null) prepared.second to UploadContent.PreparedImage(prepared.first)
+  else bitmapPreview()?.let { it to UploadContent.SimpleImage(uri) }
+}
+
 suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text: String?) {
   val maxFileSize = value.maxFileSize
   val content = ArrayList<UploadContent>()
@@ -376,22 +382,22 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
     val uploadContent: UploadContent? = when {
       isImage(uri) -> {
         // Image
-        val drawable = getDrawableFromUri(uri)
-        // Do not show alert in case it's already shown from the function above
         fun bitmapPreview() = getBitmapFromUri(uri, withAlertOnException = !AlertManager.shared.hasAlertsShown())?.let { resizeImageToStrSize(it, maxDataSize = 14000) }
-        if (isAnimImage(uri, drawable)) {
+        val animation = pickedAnimation(uri)
+        if (animation != null) {
           // It's a gif or webp
           val fileSize = getFileSize(uri)
           if (fileSize != null && fileSize <= maxFileSize) {
-            preview = bitmapPreview()
-            UploadContent.AnimatedImage(uri)
+            preview = resizeImageFileToStrSize(uri, maxDataSize = 14000) ?: bitmapPreview()
+            if (animation == ShownFrames.FirstFrameBeyondReceivedLimits) UploadContent.File(uri) else UploadContent.AnimatedImage(uri)
           } else {
             showLargeFileAlert(fileSize ?: 0, value.sendIncognito, chatModel.currentUser.value?.profile)
             null
           }
         } else {
-          preview = resizeImageFileToStrSize(uri, maxDataSize = 14000) ?: bitmapPreview()
-          UploadContent.SimpleImage(uri)
+          val picture = preparedPicture(uri, ::bitmapPreview)
+          preview = picture?.first
+          picture?.second
         }
       }
       else -> {
@@ -932,17 +938,25 @@ fun ComposeView(
               is UploadContent.SimpleImage ->
                 if (remoteHost == null) saveImage(it.uri)
                 else desktopSaveImageInTmp(it.uri)
+              is UploadContent.PreparedImage ->
+                if (remoteHost == null) savePreparedImage(it.uri)
+                else CryptoFile.desktopPlain(it.uri)
               is UploadContent.AnimatedImage ->
                 if (remoteHost == null) saveAnimImage(it.uri)
                 else CryptoFile.desktopPlain(it.uri)
               is UploadContent.Video ->
                 if (remoteHost == null) saveFileFromUri(it.uri, cs.maxFileSize, hiddenFileNamePrefix = "video")
                 else CryptoFile.desktopPlain(it.uri)
+              is UploadContent.File ->
+                if (remoteHost == null) saveFileFromUri(it.uri, cs.maxFileSize)
+                else CryptoFile.desktopPlain(it.uri)
             }
             if (file != null) {
               files.add(file)
               if (it is UploadContent.Video) {
                 msgs.add(MsgContent.MCVideo(if (preview.content.lastIndex == index) msgText else "", preview.images[index], it.duration))
+              } else if (it is UploadContent.File) {
+                msgs.add(MsgContent.MCFile(if (preview.content.lastIndex == index) msgText else ""))
               } else {
                 msgs.add(MsgContent.MCImage(if (preview.content.lastIndex == index) msgText else "", preview.images[index]))
               }
@@ -1671,7 +1685,7 @@ fun ComposeView(
 
     when (val shared = chatModel.sharedContent.value) {
       is SharedContent.Text -> onMessageChange(ComposeMessage(shared.text))
-      is SharedContent.Media -> composeState.processPickedMedia(shared.uris, shared.text)
+      is SharedContent.Media -> withContext(Dispatchers.IO) { composeState.processPickedMedia(shared.uris, shared.text) }
       is SharedContent.File -> composeState.processPickedFile(shared.uri, shared.text)
       is SharedContent.Forward -> composeState.value = composeState.value.copy(
         contextItem = ComposeContextItem.ForwardingItems(shared.chatItems, shared.fromChatInfo),

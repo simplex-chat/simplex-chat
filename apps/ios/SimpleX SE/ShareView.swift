@@ -12,6 +12,7 @@ import SimpleXChat
 struct ShareView: View {
     @ObservedObject var model: ShareModel
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @State private var password = String()
     @AppStorage(GROUP_DEFAULT_PROFILE_IMAGE_CORNER_RADIUS, store: groupDefaults) private var radius = defaultProfileImageCorner
 
@@ -24,7 +25,7 @@ struct ShareView: View {
                         let isSelected = model.selected == chat
                         HStack {
                             profileImage(
-                                chatInfoId: chat.chatInfo.id,
+                                chat.chatInfo.image,
                                 icon: chatIcon(chat.chatInfo),
                                 size: 30
                             )
@@ -75,6 +76,9 @@ struct ShareView: View {
                     password = String()
                 }
                 Button("Cancel", role: .cancel) { model.completion() }
+            } else if model.pictureAsFile != nil {
+                Button("Send as file") { model.sendPictureAsFile() }
+                Button("Cancel", role: .cancel) { model.cancelPictureAsFile() }
             } else {
                 Button("Ok") { model.completion() }
             }
@@ -147,27 +151,29 @@ struct ShareView: View {
         }
     }
 
-    @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        if let img = imageFromBase64(imgStr) {
-            previewArea {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(minHeight: 40, maxHeight: 60)
+    private func imagePreview(_ imgStr: String) -> some View {
+        Base64Image(imgStr) { img in
+            if let img {
+                previewArea {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(minHeight: 40, maxHeight: 60)
+                }
             }
-        } else {
-            EmptyView()
         }
     }
 
     private func linkPreview(_ linkPreview: LinkPreview) -> some View {
         previewArea {
             HStack(alignment: .center, spacing: 8) {
-                if let uiImage = imageFromBase64(linkPreview.image) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(maxWidth: 80, maxHeight: 60)
+                Base64Image(linkPreview.image) { uiImage in
+                    if let uiImage {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(maxWidth: 80, maxHeight: 60)
+                    }
                 }
                 VStack(alignment: .center, spacing: 4) {
                     Text(linkPreview.title)
@@ -209,16 +215,18 @@ struct ShareView: View {
         .background(Material.ultraThin)
     }
 
-    @ViewBuilder private func profileImage(chatInfoId: ChatInfo.ID, icon: Image, size: Double) -> some View {
-        if let uiImage = model.profileImages[chatInfoId] {
-            clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius)
-        } else {
-            icon
-                .resizable()
-                .foregroundColor(Color(uiColor: .tertiaryLabel))
-                .frame(width: size, height: size)
+    private func profileImage(_ image: String?, icon: Image, size: Double) -> some View {
+        DecodedImageView(image.map { ImageRequest(.dataURI($0), maxSize: CGSize(width: size, height: size), scale: displayScale) }) { decoded in
+            if let uiImage = decoded?.image {
+                clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius)
+            } else {
+                icon
+                    .resizable()
+                    .foregroundColor(Color(uiColor: .tertiaryLabel))
+                    .frame(width: size, height: size)
 // add background when adding themes to SE
 //                .background(Circle().fill(backgroundColor != nil ? backgroundColor! : .clear))
+            }
         }
     }
 

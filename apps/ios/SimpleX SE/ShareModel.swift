@@ -9,6 +9,7 @@
 import UniformTypeIdentifiers
 import AVFoundation
 import SwiftUI
+import os
 import SimpleXChat
 
 /// Maximum size of hex encoded media previews
@@ -17,10 +18,14 @@ private let MAX_DATA_SIZE: Int64 = 14000
 /// Maximum dimension (width or height) of an image, before passed for processing
 private let MAX_DOWNSAMPLE_SIZE: Int64 = 2000
 
+private func pictureMemoryMB() -> Int32 {
+    let available = Int64(os_proc_available_memory())
+    return available == 0 ? 0 : Int32(clamping: max(1, (available - 16 << 20) >> 20))
+}
+
 class ShareModel: ObservableObject {
     @Published var sharedContent: SharedContent?
     @Published var chats: [SEChatData] = []
-    @Published var profileImages: [ChatInfo.ID: UIImage] = [:]
     @Published var search = ""
     @Published var comment = ""
     @Published var selected: SEChatData?
@@ -29,6 +34,7 @@ class ShareModel: ObservableObject {
     @Published var errorAlert: ErrorAlert?
     @Published var hasSimplexLink = false
     @Published var alertRequiresPassword = false
+    @Published var pictureAsFile: SharedContent?
     var networkTimeout = CFAbsoluteTimeGetCurrent()
 
     enum BottomBar {
@@ -102,25 +108,7 @@ class ShareModel: ObservableObject {
                     await MainActor.run { errorAlert = error }
                 case let .success(user):
                     // Load Chats
-                    Task {
-                        switch fetchChats(user) {
-                        case let .success(chats):
-                            // Decode base64 images on background thread
-                            let profileImages = chats.reduce(into: Dictionary<ChatInfo.ID, UIImage>()) { dict, chatData in
-                                if let profileImage = chatData.chatInfo.image,
-                                   let uiImage = imageFromBase64(profileImage) {
-                                    dict[chatData.id] = uiImage
-                                }
-                            }
-                            await MainActor.run {
-                                self.chats = chats
-                                self.profileImages = profileImages
-                                withAnimation { isLoaded = true }
-                            }
-                        case let .failure(error):
-                            await MainActor.run { errorAlert = error }
-                        }
-                    }
+                    Task { await loadChats(user) }
                     // Process Attachment
                     Task {
                         switch await getSharedContent(self.itemProvider!, user.profile) {
@@ -130,12 +118,44 @@ class ShareModel: ObservableObject {
                                 self.bottomBar = .sendButton
                                 if case let .text(string) = chatItemContent { comment = string }
                             }
-                        case let .failure(errorAlert):
+                        case let .failure(.alert(errorAlert)):
                             await MainActor.run { self.errorAlert = errorAlert }
+                        case let .failure(.pictureTooLarge(file)):
+                            await MainActor.run {
+                                self.pictureAsFile = file
+                                self.errorAlert = ErrorAlert(
+                                    title: "Picture is too large",
+                                    message: "It is too large to prepare here. You can send it as a picture from SimpleX."
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    func sendPictureAsFile() {
+        sharedContent = pictureAsFile
+        pictureAsFile = nil
+        bottomBar = .sendButton
+    }
+
+    func cancelPictureAsFile() {
+        if let file = pictureAsFile?.cryptoFile { removeFile(file.filePath) }
+        pictureAsFile = nil
+        completion()
+    }
+
+    func loadChats(_ user: User) async {
+        switch fetchChats(user) {
+        case let .success(chats):
+            await MainActor.run {
+                self.chats = chats
+                withAnimation { isLoaded = true }
+            }
+        case let .failure(error):
+            await MainActor.run { errorAlert = error }
         }
     }
 
@@ -423,29 +443,29 @@ enum SharedContent {
     }
 }
 
-fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile) async -> Result<SharedContent, ErrorAlert> {
+fileprivate enum ShareFailure: Error {
+    case alert(ErrorAlert)
+    case pictureTooLarge(SharedContent)
+}
+
+fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile) async -> Result<SharedContent, ShareFailure> {
     if let type = firstMatching(of: [.image, .movie, .fileURL, .url, .text]) {
         switch type {
             // Prepare Image message
         case .image:
-            // Animated
-            return if ip.hasItemConformingToTypeIdentifier(UTType.gif.identifier) {
-                if let url = try? await inPlaceUrl(type: type),
-                   let data = try? Data(contentsOf: url),
-                   let image = UIImage(data: data),
-                   let cryptoFile = saveFile(data, generateNewFileName("IMG", "gif"), encrypted: privacyEncryptLocalFilesGroupDefault.get()),
-                   let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
-                    .success(.image(preview: preview, cryptoFile: cryptoFile))
-                } else { .failure(ErrorAlert("Error preparing message")) }
-
-            // Static
-            } else {
-                if let image = await staticImage(),
-                   let cryptoFile = saveImage(image),
-                   let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
-                    .success(.image(preview: preview, cryptoFile: cryptoFile))
-                } else { .failure(ErrorAlert("Error preparing message")) }
+            switch await sharedImage() {
+            case let .picture(preview, cryptoFile)?:
+                return .success(.image(preview: preview, cryptoFile: cryptoFile))
+            case let .file(cryptoFile)?:
+                return .success(.data(cryptoFile: cryptoFile))
+            case .tooLarge?:
+                return switch await sharedFile() {
+                case let .success(file): .failure(.pictureTooLarge(file))
+                case let .failure(alert): .failure(.alert(alert))
+                }
+            case nil: ()
             }
+            return .failure(.alert(ErrorAlert("Error preparing message")))
 
         // Prepare Movie message
         case .movie:
@@ -456,26 +476,11 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
                let cryptoFile = moveTempFileFromURL(trancodedUrl) {
                 try? FileManager.default.removeItem(at: trancodedUrl)
                 return .success(.movie(preview: preview, duration: duration, cryptoFile: cryptoFile))
-            } else { return .failure(ErrorAlert("Error preparing message")) }
+            } else { return .failure(.alert(ErrorAlert("Error preparing message"))) }
 
         // Prepare Data message
         case .fileURL:
-            if let url = try? await inPlaceUrl(type: .data) {
-                let size = Int64(fileSize(url) ?? 0)
-                let maxSize = getMaxFileSize(.xftp, senderProfile)
-                if size > maxSize {
-                    return .failure(
-                        ErrorAlert(
-                            title: "Large file!",
-                            message: LocalizedStringKey(largeFileMessage(size, badgeIssue: expiredBadgeReason(size, senderProfile)))
-                        )
-                    )
-                }
-                if let file = saveFileFromURL(url) {
-                    return .success(.data(cryptoFile: file))
-                }
-            }
-            return .failure(ErrorAlert("Error preparing file"))
+            return await sharedFile().mapError(ShareFailure.alert)
 
         // Prepare Link message
         case .url:
@@ -487,17 +492,36 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
                     content = .text(string: url.absoluteString)
                 }
                 return .success(content)
-            } else { return .failure(ErrorAlert("Error preparing message")) }
+            } else { return .failure(.alert(ErrorAlert("Error preparing message"))) }
 
         // Prepare Text message
         case .text:
             return if let text = try? await ip.loadItem(forTypeIdentifier: type.identifier) as? String {
                 .success(.text(string: text))
-            } else { .failure(ErrorAlert("Error preparing message")) }
-        default: return .failure(ErrorAlert("Unsupported format"))
+            } else { .failure(.alert(ErrorAlert("Error preparing message"))) }
+        default: return .failure(.alert(ErrorAlert("Unsupported format")))
         }
     } else {
-        return .failure(ErrorAlert("Unsupported format"))
+        return .failure(.alert(ErrorAlert("Unsupported format")))
+    }
+
+    func sharedFile() async -> Result<SharedContent, ErrorAlert> {
+        if let url = try? await inPlaceUrl(type: .data) {
+            let size = Int64(fileSize(url) ?? 0)
+            let maxSize = getMaxFileSize(.xftp, senderProfile)
+            if size > maxSize {
+                return .failure(
+                    ErrorAlert(
+                        title: "Large file!",
+                        message: LocalizedStringKey(largeFileMessage(size, badgeIssue: expiredBadgeReason(size, senderProfile)))
+                    )
+                )
+            }
+            if let file = saveFileFromURL(url) {
+                return .success(.data(cryptoFile: file))
+            }
+        }
+        return .failure(ErrorAlert("Error preparing file"))
     }
 
 
@@ -522,14 +546,23 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
         return nil
     }
 
-    func staticImage() async -> UIImage? {
-        if let url = try? await inPlaceUrl(type: .image),
-           let downsampledImage = downsampleImage(at: url, to: MAX_DOWNSAMPLE_SIZE) {
-            downsampledImage
-        } else {
-            /// Fallback to loading image directly from `ItemProvider`
-            /// in case loading from disk is not possible. Required for sharing screenshots.
-            try? await ip.loadItem(forTypeIdentifier: UTType.image.identifier) as? UIImage
+    func sharedImage() async -> SharedImage? {
+        if let url = try? await inPlaceUrl(type: .image) {
+            return saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE, previewMaxSize: MAX_DATA_SIZE, memoryMB: pictureMemoryMB())
+        }
+        /// Fallback to loading image data from `ItemProvider`
+        /// in case loading from disk is not possible. Required for sharing screenshots.
+        guard let data = await imageData() else { return nil }
+        let url = getTempFilesDirectory().appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        return (try? data.write(to: url)) != nil ? saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE, previewMaxSize: MAX_DATA_SIZE, memoryMB: pictureMemoryMB()) : nil
+    }
+
+    func imageData() async -> Data? {
+        await withCheckedContinuation { cont in
+            _ = ip.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                cont.resume(returning: data)
+            }
         }
     }
 }

@@ -20,20 +20,22 @@ struct ProfileImage: View {
     @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var radius = defaultProfileImageCorner
 
     var body: some View {
-        if let uiImage = imageFromBase64(imageStr) {
-            clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius, blurred: blurred)
-        } else {
-            let c = color.asAnotherColorFromSecondaryVariant(theme)
-            icon
-                .resizable()
-                .foregroundColor(c)
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .background(
-                    Circle()
-                        .fill(backgroundColor != nil ? backgroundColor! : .clear)
-                        .frame(width: size - 2, height: size - 2) // less than size of Image to avoid slightly visible border
-                )
+        Base64Image(imageStr) { uiImage in
+            if let uiImage {
+                clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius, blurred: blurred)
+            } else {
+                let c = color.asAnotherColorFromSecondaryVariant(theme)
+                icon
+                    .resizable()
+                    .foregroundColor(c)
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+                    .background(
+                        Circle()
+                            .fill(backgroundColor != nil ? backgroundColor! : .clear)
+                            .frame(width: size - 2, height: size - 2) // less than size of Image to avoid slightly visible border
+                    )
+            }
         }
     }
 }

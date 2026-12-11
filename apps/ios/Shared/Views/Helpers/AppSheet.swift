@@ -11,6 +11,7 @@ import SwiftUI
 class AppSheetState: ObservableObject {
     static let shared = AppSheetState()
     @Published var scenePhaseActive: Bool = false
+    @Published var fullScreenMediaShown: Bool = false
 
     func redactionReasons(_ protectScreen: Bool) -> RedactionReasons {
         !protectScreen || scenePhaseActive

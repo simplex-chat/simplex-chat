@@ -12,25 +12,39 @@ import SimpleXChat
 
 struct ChatViewBackground: ViewModifier {
     @Environment(\.colorScheme) var colorScheme
-    var image: Image
     var imageType: WallpaperType
     var background: Color
     var tint: Color
+    @State private var loaded: (type: WallpaperType, image: UIImage)?
 
     func body(content: Content) -> some View {
         // Workaround a problem (SwiftUI bug?) when wallpaper is not updated when user changes global theme in iOS settings from dark to light and vice versa
-        if colorScheme == .light {
-            back(content)
-        } else {
-            back(content)
+        Group {
+            if colorScheme == .light {
+                back(content)
+            } else {
+                back(content)
+            }
+        }
+        .task(id: imageType) {
+            if uiImage == nil, let image = await imageType.loadImage() {
+                loaded = (imageType, image)
+            }
         }
     }
 
+    private var uiImage: UIImage? {
+        if let loaded, loaded.type == imageType { loaded.image } else { imageType.uiImage }
+    }
+
     func back(_ content: Content) -> some View {
-        content.background(
+        let uiImage = uiImage
+        return content.background(
             Canvas { context, size in
-                var image = context.resolve(image)
                 let rect = CGRectMake(0, 0, size.width, size.height)
+                context.fill(Path(rect), with: .color(background))
+                guard let uiImage else { return }
+                var image = context.resolve(Image(uiImage: uiImage))
                 func repeatDraw(_ imageScale: CGFloat) {
                     // Prevent range bounds crash and dividing by zero
                     if size.height == 0 || size.width == 0 || image.size.height == 0 || image.size.width == 0 { return }
@@ -43,7 +57,6 @@ struct ChatViewBackground: ViewModifier {
                         }
                     }
                 }
-                context.fill(Path(rect), with: .color(background))
                 switch imageType {
                 case let WallpaperType.preset(filename, scale):
                     repeatDraw(CGFloat((scale ?? 1) * (PresetWallpaper.from(filename)?.scale ?? 1)))

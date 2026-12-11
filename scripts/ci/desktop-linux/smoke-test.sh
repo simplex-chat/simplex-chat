@@ -2,7 +2,10 @@
 
 # Starts the desktop app on a virtual display and runs the scripted UI cases with the ui helper: onboarding to the
 # chat list, a local group, then the chat list with the toolbar at the bottom (the default) and at the top, then
-# tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog and sent in the group.
+# tests/fixtures/test.jpg, logo-large-rgba.png, a JPEG of one colour, webp/lossy.webp, webp/animated.webp and
+# webp/animated-4097x128.webp picked in the file dialog and sent in the group, then logo-large-rgba.png, a PNG of one
+# colour, and test.jpg as a Windows bitmap and as TIFF, pasted from the clipboard and sent; the previews of the pictures
+# of one colour are checked for their colour.
 # Usage: scripts/ci/desktop-linux/smoke-test.sh <app dir> <output dir> [start|onboarding|layouts|setup|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list.
 # "setup" creates the group, makes the test SMP server (backend.sh) the one that resolves SimpleX names, and stops;
@@ -38,6 +41,8 @@ compose_y=730
 paperclip_x=415
 message_x=700
 compose_area=976x200+390+500
+picture_colour=230,120,20
+one_colour=$UI_OUT/one-colour
 mkdir -p "$UI_OUT"
 : > "$checks"
 if [ -n "${GITHUB_ENV:-}" ]; then
@@ -368,35 +373,79 @@ core_returned_no_image() {
   grep -c "core returned no image" "$UI_OUT/app.log" || true
 }
 
+compose_in_picture_colour() {
+  local pixels
+  pixels=$(convert "$(latest_shot "$1")" -alpha off -crop "$compose_area" +repage -fuzz 15% -fill black +opaque "rgb($picture_colour)" \
+    -fill white -opaque "rgb($picture_colour)" -colorspace Gray -format '%[fx:round(mean*w*h)]' info:)
+  echo "pixels of the picture's colour above the message field: $pixels"
+  [ "$pixels" -gt 2000 ]
+}
+
+send_shown_image() {
+  local ext=$1 label=$2 sent=$3 how=$4 no_image=$5 colour=$6
+  sleep 3
+  "$ui" shot "preview-$label"
+  check "$label: the compose area shows the $how image" compose_changed "before-$label" "preview-$label"
+  if [ -n "$colour" ]; then
+    check "$label: the preview has the picture's colour" compose_in_picture_colour "preview-$label"
+  fi
+  "$ui" click "$message_x" "$compose_y"
+  "$ui" key Return
+  check "$label: the image is sent as a .$ext file" sent_file "$ext" "$sent"
+  "$ui" shot "sent-$label"
+  check "$label: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
+}
+
 send_image() {
-  local file=$1 ext=$2 sent no_image x y
+  local file=$1 ext=$2 label=$3 colour=${4:-} sent no_image x y
   sent=$(sent_files "$ext")
   no_image=$(core_returned_no_image)
-  "$ui" shot "before-$ext"
+  "$ui" shot "before-$label"
   "$ui" click "$paperclip_x" "$compose_y"
   "$ui" click-text Image 10
   "$ui" wait "File Name" 20
-  "$ui" shot "file-dialog-$ext"
+  "$ui" shot "file-dialog-$label"
   read -r x y _ < <("$ui" find "File Name")
   "$ui" click $((x + 250)) "$y"
-  "$ui" type "$fixtures/$file"
+  "$ui" type "$file"
   "$ui" key Return
-  sleep 3
-  "$ui" shot "preview-$ext"
-  check "$ext: the compose area shows the picked image" compose_changed "before-$ext" "preview-$ext"
+  send_shown_image "$ext" "$label" "$sent" picked "$no_image" "$colour"
+}
+
+paste_image() {
+  local file=$1 target=$2 ext=$3 label=$4 colour=${5:-} sent no_image
+  sent=$(sent_files "$ext")
+  no_image=$(core_returned_no_image)
+  "$ui" shot "before-$label"
+  "$ui" clip "$file" "$target"
   "$ui" click "$message_x" "$compose_y"
-  "$ui" key Return
-  check "$ext: the image is sent as a .$ext file" sent_file "$ext" "$sent"
-  "$ui" shot "sent-$ext"
-  check "$ext: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
+  "$ui" key ctrl+v
+  send_shown_image "$ext" "$label" "$sent" pasted "$no_image" "$colour"
+}
+
+paste_images() {
+  local bmp=$UI_OUT/pasted.bmp dib=$UI_OUT/pasted.dib tiff=$UI_OUT/pasted.tiff
+  convert "$fixtures/test.jpg" -resize 320x180 "BMP3:$bmp"
+  { printf '\000\003\000\000\000\000\000\000'; tail -c +15 "$bmp"; } > "$dib"
+  convert "$fixtures/test.jpg" -resize 320x180 -compress None -endian MSB "$tiff"
+  paste_image "$fixtures/logo-large-rgba.png" image/png png png-pasted
+  paste_image "$one_colour.png" image/png jpg one-colour-pasted colour
+  paste_image "$dib" DIB jpg windows-bitmap-pasted
+  paste_image "$tiff" image/tiff jpg tiff-pasted
 }
 
 send_images() {
   local x y
+  convert -size 320x240 "xc:rgb($picture_colour)" "$one_colour.jpg"
+  convert -size 320x240 "xc:rgb($picture_colour)" "$one_colour.png"
   read -r x y < <(left_pane_position "$local_chat") || fail "no \"$local_chat\" in the chat list"
   "$ui" click "$x" "$y"
-  send_image test.jpg jpg
-  send_image logo-large-rgba.png png
+  send_image "$fixtures/test.jpg" jpg jpg
+  send_image "$fixtures/logo-large-rgba.png" png png
+  send_image "$one_colour.jpg" jpg one-colour colour
+  send_image "$fixtures/webp/lossy.webp" jpg webp-still
+  send_image "$fixtures/webp/animated.webp" webp webp-animated
+  send_image "$fixtures/webp/animated-4097x128.webp" webp webp-animated-4097x128
 }
 
 # private routing to unknown servers only: the preset servers that would proxy name lookups can't reach the test SMP
@@ -457,6 +506,7 @@ check_layout bottom
 use_top_toolbar
 check_layout top
 send_images
+paste_images
 
 if grep -q '^FAIL' "$checks"; then
   fail "the smoke test failed checks: $(grep -c '^FAIL' "$checks") of $(grep -cE '^(PASS|FAIL)' "$checks")"

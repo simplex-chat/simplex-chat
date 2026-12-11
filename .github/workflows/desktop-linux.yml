@@ -126,7 +126,7 @@ jobs:
       - name: Install libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
+          sudo apt-get install -y clang libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
 
       - name: Build backend
         run: scripts/ci/desktop-linux/build-backend.sh ~/backend/${{ env.BACKEND_PKG }}
@@ -166,7 +166,7 @@ jobs:
       - name: Install libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev patchelf
+          sudo apt-get install -y clang libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev patchelf
 
       - name: Build core library
         run: scripts/ci/desktop-linux/build-core.sh ~/core/${{ env.CORE_PKG }}
@@ -205,8 +205,8 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
-          dpkg-query -W xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
+          sudo apt-get install -y xvfb xdotool xclip openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
+          dpkg-query -W xvfb xdotool xclip openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
 
       - name: Download core library
         uses: actions/download-artifact@v8
@@ -219,6 +219,13 @@ jobs:
       - name: Install core library
         id: core
         run: scripts/ci/desktop-linux/install-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Test the JNI functions
+        run: |
+          native=apps/multiplatform/common/src/commonMain/cpp/desktop
+          libs=$PWD/$native/libs/linux-$(uname -m)
+          gcc -O2 -o "$RUNNER_TEMP/jni-test" scripts/ci/desktop-linux/jni-test.c "$native/simplex-api.c" -I"$native/include" -I"$native/include/unix" "$libs"/libHSrts*_thr-*.so -L"$libs" -lsimplex -Wl,-rpath,"$libs"
+          "$RUNNER_TEMP/jni-test"
 
       - name: Prepare VLC
         run: scripts/desktop/prepare-vlc-linux.sh
@@ -298,6 +305,10 @@ jobs:
             cases=backend
           fi
           scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/smoke-test" ${cases:-}
+
+      - name: Measure the memory of open animations
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        run: scripts/ci/desktop-linux/animation-memory.sh desktop "$RUNNER_TEMP/animation-memory"
 
       - name: Stop test backend
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}

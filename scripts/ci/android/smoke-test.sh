@@ -1,8 +1,11 @@
 #!/bin/bash
 
 # Installs the APK in the booted emulator (emulator.sh) and runs the scripted UI cases with the ui helper: onboarding to
-# the chat list, a local group, then the chat list with the reachable toolbar (the default) and with the top bar, then
-# tests/fixtures/test.jpg and logo-large-rgba.png picked in the system's image picker and sent in the group.
+# the chat list, a local group with tests/fixtures/test.jpg picked in Google Photos as its picture, then the chat list
+# with the reachable toolbar (the default) and with the top bar, then test.jpg, logo-large-rgba.png, a JPEG of one
+# colour and a GIF animation picked in Google Photos and sent in the group, then, with Google Photos off, the GIF
+# animation picked in the system photo picker and sent, and a photo picked there as the picture of a new group, then
+# the JPEG of one colour added to Private notes under a file name of an emoji and checked for its colour.
 # Usage: scripts/ci/android/smoke-test.sh <apk> <output dir> [start|onboarding|layouts|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list. "backend"
 # also adds the test SMP server (NAMES_SERVER, from backend.sh, reached through emulator.sh reverse) under Your servers
@@ -27,6 +30,7 @@ esac
 package=chat.simplex.app
 local_chat="seeded notes"
 search_field="Search or paste SimpleX link"
+picture_colour=230,120,20
 ui=$(dirname "$0")/ui
 fixtures=$(dirname "$0")/../../../tests/fixtures
 checks=$UI_OUT/checks.txt
@@ -165,9 +169,12 @@ switch_of() {
     awk -v y="$y" '$2 <= y && y <= $2 + $4 { print $1 + int($3 / 2), $2 + int($4 / 2); exit }'
 }
 
-# The user picker's button in the toolbar, before the list has chats: chats show the same profile image placeholder.
+# The user picker's button in the toolbar, left of the chats that show the same profile image placeholder.
 open_settings() {
-  "$ui" click-text "profile image placeholder" 10
+  local x y
+  "$ui" wait "profile image placeholder" 10
+  read -r x y < <("$ui" text | sed -n 's/^\([0-9]*\),\([0-9]*\) profile image placeholder$/\1 \2/p' | sort -n | head -n 1)
+  "$ui" click "$x" "$y"
   "$ui" click-text "Settings" 10
 }
 
@@ -226,12 +233,14 @@ test_server() {
   "$ui" relaunch
 }
 
-# A group of the user's own: without chats the chat list shows the onboarding pages, not the search field. The new
-# group's name field has the focus.
+# A group of the user's own, with tests/fixtures/test.jpg picked in Google Photos as its picture: without chats the
+# chat list shows the onboarding pages, not the search field.
 create_local_chat() {
   "$ui" click-text "Start new chat" 10
   "$ui" click-text "Create group" 10
   "$ui" wait "Enter group name" 10
+  group_picture photos test-card jpg-photos-group
+  "$ui" click-text "Enter group name" 10
   "$ui" type "$local_chat"
   "$ui" wait "$local_chat" 10
   "$ui" shot new-group
@@ -261,10 +270,88 @@ check_layout() {
 }
 
 add_images() {
+  local made=$UI_OUT/pictures image
+  mkdir -p "$made"
+  convert -size 320x240 "xc:rgb($picture_colour)" "$made/one-colour.jpg"
+  convert -size 160x120 "xc:rgb($picture_colour)" "xc:rgb(20,120,230)" -set delay 50 -loop 0 "$made/two-frames.gif"
   adb push "$fixtures/logo-large-rgba.png" /sdcard/Pictures/simplex-logo/simplex-logo.png
   adb push "$fixtures/test.jpg" /sdcard/Pictures/test-card/test-card.jpg
-  for image in simplex-logo/simplex-logo.png test-card/test-card.jpg; do
+  adb push "$made/one-colour.jpg" /sdcard/Pictures/one-colour/one-colour.jpg
+  adb push "$made/two-frames.gif" /sdcard/Pictures/two-frames/two-frames.gif
+  for image in simplex-logo/simplex-logo.png test-card/test-card.jpg one-colour/one-colour.jpg two-frames/two-frames.gif; do
     adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$image" > /dev/null
+  done
+}
+
+pick_in_photos() {
+  local folder=$1 picked=$2
+  if ! "$ui" click-text "$folder" 30; then
+    "$ui" shot "no-folder-$folder"
+    return 1
+  fi
+  sleep 2
+  "$ui" shot "picker-folder-$folder"
+  "$ui" click-text Photo 30 || return 1
+  if ! "$ui" wait "$picked" 10; then
+    "$ui" shot "picker-selected-$folder"
+    "$ui" click-text Done 5 || "$ui" click-text Add 5 || true
+  fi
+}
+
+pick_in_system() {
+  local item=$1 picked=$2
+  "$ui" click-text "$item" 20 || return 1
+  if ! "$ui" wait "$picked" 10; then
+    "$ui" shot picker-selected
+    "$ui" click-text Add 5 || true
+  fi
+}
+
+image_picker_package() {
+  adb shell cmd package resolve-activity --brief -a android.intent.action.PICK -t 'image/*' | tail -n 1 | cut -d / -f 1
+}
+
+no_decoding_error() {
+  ! "$ui" find "Decoding error" > /dev/null 2>&1
+}
+
+group_picture() {
+  local picker=$1 name=$2 label=$3
+  "$ui" click-text "Edit image" 10
+  "$ui" click-text "From Gallery" 10
+  sleep 3
+  "$ui" shot "picker-$label"
+  if ! "pick_in_$picker" "$name" "Delete image"; then
+    echo "FAIL $label: the picker shows the picture" | tee -a "$checks"
+    back_to "Enter group name" || fail "no new group after the picker"
+    return 0
+  fi
+  "$ui" wait "Delete image" 20 || "$ui" wait "Decoding error" 10 || true
+  "$ui" shot "group-picture-$label"
+  check "$label: no decoding error" no_decoding_error
+  check "$label: the picture becomes the group's picture" "$ui" find "Delete image"
+  if ! no_decoding_error; then
+    "$ui" click-text OK 10
+  fi
+}
+
+colour_at_centre() {
+  local x y png
+  read -r x y _ < <("$ui" find "$1") || return 1
+  "$ui" shot "$2" > /dev/null || return 1
+  png=$(find "$UI_OUT" -maxdepth 1 -name "*-$2.png" | sort | tail -n 1)
+  convert "$png" -alpha off -crop "1x1+$x+$y" -depth 8 txt:- | sed -n 's/^0,0: *(\([0-9]*\),\([0-9]*\),\([0-9]*\)).*/\1,\2,\3/p'
+}
+
+in_picture_colour() {
+  local colour expected i
+  colour=$(colour_at_centre "$1" "$2") || return 1
+  echo "colour at the centre of \"$1\": $colour, of the picture: $picture_colour"
+  IFS=, read -r -a colour <<< "$colour"
+  IFS=, read -r -a expected <<< "$picture_colour"
+  [ "${#colour[@]}" -eq 3 ] || return 1
+  for i in 0 1 2; do
+    [ "${colour[i]}" -ge $((expected[i] - 40)) ] && [ "${colour[i]}" -le $((expected[i] + 40)) ] || return 1
   done
 }
 
@@ -285,35 +372,95 @@ core_returned_no_image() {
 }
 
 send_image() {
-  local folder=$1 ext=$2 sent no_image
+  local picker=$1 name=$2 ext=$3 label=$4 colour=${5:-} sent no_image
   sent=$(sent_files "$ext")
   no_image=$(core_returned_no_image)
   "$ui" click-text Attach 10
   "$ui" click-text Image 10
   sleep 3
-  "$ui" shot "picker-$ext"
-  "$ui" click-text "$folder" 30 || fail "no $folder folder in the image picker"
-  sleep 2
-  "$ui" shot "picker-folder-$ext"
-  "$ui" click-text Photo 30 || fail "no photo in the $folder folder of the image picker"
-  if ! "$ui" wait "Cancel image preview" 10; then
-    "$ui" shot "picker-selected-$ext"
-    "$ui" click-text Done 5 || "$ui" click-text Add 5 || true
+  "$ui" shot "picker-$label"
+  if ! "pick_in_$picker" "$name" "Cancel image preview"; then
+    if [ "$picker" = photos ]; then
+      echo "NOTE $label: Google Photos does not list the folder $name" | tee -a "$checks"
+    else
+      echo "FAIL $label: the system photo picker shows no \"$name\"" | tee -a "$checks"
+    fi
+    back_to Attach || fail "no chat after the picker"
+    return 0
   fi
-  check "$ext: the compose area shows the picked image" "$ui" wait "Cancel image preview" 30
-  "$ui" shot "preview-$ext"
+  check "$label: the compose area shows the picked image" "$ui" wait "Cancel image preview" 30
+  "$ui" shot "preview-$label"
+  if [ -n "$colour" ]; then
+    check "$label: the preview has the picture's colour" in_picture_colour "preview image" "preview-colour-$label"
+  fi
   "$ui" click-text "Send Message" 10
-  check "$ext: the image is sent as a .$ext file" sent_file "$ext" "$sent"
-  "$ui" shot "sent-$ext"
-  check "$ext: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
+  check "$label: the image is sent as a .$ext file" sent_file "$ext" "$sent"
+  "$ui" shot "sent-$label"
+  check "$label: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
 }
 
 send_images() {
-  add_images
   "$ui" click-text "$local_chat" 10
   "$ui" wait Attach 10
-  send_image test-card jpg
-  send_image simplex-logo png
+  send_image photos test-card jpg jpg
+  send_image photos simplex-logo png png
+  send_image photos one-colour jpg jpg-one-colour colour
+  send_image photos two-frames gif gif-photos
+}
+
+pick_in_system_photo_picker() {
+  local photos
+  photos=$(image_picker_package)
+  echo "image picker: $photos"
+  [[ "$photos" =~ ^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$ ]] || fail "no single app opens ACTION_PICK for images: $photos"
+  adb shell pm disable-user --user 0 "$photos"
+  echo "image picker with $photos off: $(image_picker_package)"
+  send_image system "GIF taken on" gif gif-system-picker
+  back_to "Start new chat" || fail "no chat list after the system photo picker"
+  "$ui" click-text "Start new chat" 10
+  "$ui" click-text "Create group" 10
+  "$ui" wait "Enter group name" 10
+  group_picture system "Photo taken on" system-picker-group
+  back_to "profile image placeholder" || fail "no chat list after the group picture"
+  adb shell pm enable --user 0 "$photos"
+}
+
+console_command() {
+  local x y
+  for _ in 1 2 3; do
+    open_settings
+    for _ in 1 2 3 4; do
+      read -r x y < <("$ui" text | sed -n -E 's/^([0-9]+),([0-9]+) [0-9]+\.[0-9]+\.[0-9]+.* \([0-9]+\)$/\1 \2/p') && break
+      "$ui" scroll 540 1600 down
+    done
+    "$ui" click "$x" "$y"
+    "$ui" click-text "Developer tools" 10
+    "$ui" click-text "Chat console" 10
+    read -r x y < <("$ui" tree | sed -n -E 's/^EditText .* at ([0-9]+),([0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/p' | awk '{ print $1 + int($3 / 2), $2 + int($4 / 2) }' | tail -n 1)
+    "$ui" click "$x" "$y"
+    if "$ui" type "$1"; then
+      "$ui" click-text "Send Message" 10
+      sleep 3
+      "$ui" shot console
+      "$ui" relaunch
+      return
+    fi
+    "$ui" relaunch
+  done
+  fail "the chat console does not show the typed command"
+}
+
+picture_named_with_emoji() {
+  local made=$UI_OUT/pictures
+  printf 'cp /data/local/tmp/one-colour.jpg "files/app_files/\360\237\214\210.jpg"\n' > "$made/copy.sh"
+  adb push "$made/one-colour.jpg" "$made/copy.sh" /data/local/tmp/ > /dev/null
+  adb shell run-as "$package" sh /data/local/tmp/copy.sh
+  console_command "/_create *1 json [{\"filePath\":\"\\ud83c\\udf08.jpg\",\"msgContent\":{\"type\":\"image\",\"text\":\"\",\"image\":\"\"}}]"
+  "$ui" click-text "Private notes" 10
+  "$ui" wait Image 20
+  sleep 3
+  check "a picture whose file name has an emoji is shown in its colour" in_picture_colour Image emoji-picture
+  back_to "$search_field"
 }
 
 # private routing to unknown servers only: the preset servers that would proxy to the test SMP server can't reach the
@@ -348,11 +495,14 @@ if [ "$cases" != onboarding ]; then
     : "${NAMES_SERVER:?NAMES_SERVER must be the test SMP server address}"
     test_server
   fi
+  add_images
   create_local_chat
   check_layout reachable
   "$ui" layout top
   check_layout top
   send_images
+  pick_in_system_photo_picker
+  picture_named_with_emoji
 fi
 check "the app is running and logged no crash" app_running
 

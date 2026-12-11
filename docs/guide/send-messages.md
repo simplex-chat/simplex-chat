@@ -46,8 +46,17 @@ On iOS you can also paste images from the clipboard.
 
 On iOS and Android, you can also share images, videos and files to a chat from
 other apps, with their share button.
+On iOS, an image too large to prepare in the share sheet shows "Picture is too
+large", with "Send as file" and "Cancel"; you can send it as a picture from the
+SimpleX app.
 
 On desktop, you can also paste images and files, or drag them into the chat.
+
+On iOS, when the app cannot use an image that you choose from the library or
+paste, it does not add the image and shows "Image cannot be used". A received
+image that the app cannot show appears as its preview with ×, or as a grey
+rectangle with × when it has no preview, and a tap on it shows "Image cannot be
+shown". The full-screen view shows "Image cannot be shown" in its place.
 
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).
@@ -112,6 +121,10 @@ To send a "live" message:
 ### Sending stickers and animated messages
 
 While there are no stickers and GIFs in the app itself, you can send them using third-party (such as [GIPHY](https://apps.apple.com/us/app/giphy-the-gif-search-engine/id974748812) on iOS) or native (Android 13+) keyboards.
+
+An animation with more than 1,000 frames, a side longer than 4096 pixels, more pixels than 1920 × 1920 or a file larger than 32 MB is shown as its first frame and sent as its original file. An animation too large for the apps of your contacts to show, for example with more pixels than 4320 × 4320, is sent as a file.
+
+Up to 5 animations play at once in the app; other animations show their first frame until one of the playing animations leaves the screen.
 
 ### Message drafts
 

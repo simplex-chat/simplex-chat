@@ -19,6 +19,10 @@ package cryptostore
 package zstd
     ghc-options: -optc-fvisibility=hidden -optc-DZSTDLIB_VISIBILITY= -optc-DZDICTLIB_VISIBILITY= -optc-DZSTDERRORLIB_VISIBILITY=
 
+if os(linux)
+    package JuicyPixels-sandbox
+        ghc-options: -pgmc clang
+
 constraints: zip +disable-bzip2 +disable-zstd
 
 source-repository-package
@@ -78,9 +82,9 @@ source-repository-package
 
 source-repository-package
     type: git
-    location: https://github.com/simplex-chat/hs-jpeg-turbo.git
-    tag: d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c
-    subdir: JuicyPixels-jpeg-turbo JuicyPixels-spng jpeg-turbo
+    location: https://github.com/evgeny-simplex/hs-jpeg-turbo.git
+    tag: e436fe79c33f2b2f640c1e28b8fc2a0e1e9b6ea3
+    subdir: JuicyPixels-jpeg-turbo JuicyPixels-sandbox JuicyPixels-spng jpeg-turbo
 
 source-repository-package
     type: git

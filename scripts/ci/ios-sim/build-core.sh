@@ -39,6 +39,9 @@ package direct-sqlcipher
 
 package entropy
     flags: +DoNotGetEntropy
+
+package JuicyPixels-sandbox
+    flags: +grow-memory
 EOF
 
 cabal build -j lib:simplex-chat

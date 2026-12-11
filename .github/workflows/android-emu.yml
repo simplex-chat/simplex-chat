@@ -152,7 +152,7 @@ jobs:
       - name: Install libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
+          sudo apt-get install -y clang libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
 
       - name: Build backend
         run: scripts/ci/desktop-linux/build-backend.sh ~/backend/${{ env.BACKEND_PKG }}
@@ -217,6 +217,16 @@ jobs:
           nproc
           free -h
           df -h /
+
+      - name: Add swap on a runner without it
+        run: |
+          if [ -z "$(swapon --show)" ]; then
+            sudo fallocate -l 4G /swapfile
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile
+            sudo swapon /swapfile
+          fi
+          free -h
 
       - name: Build core library
         run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE32_PKG }} armv7a
@@ -393,6 +403,12 @@ jobs:
             cases=backend
           fi
           scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/smoke-test" ${cases:-}
+
+      - name: Measure the memory of open animations
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          adb shell am force-stop chat.simplex.app
+          scripts/ci/desktop-linux/animation-memory.sh android "$RUNNER_TEMP/animation-memory"
 
       - name: Emulator state after a failed smoke test
         if: ${{ !cancelled() && steps.smoke.outcome == 'failure' }}

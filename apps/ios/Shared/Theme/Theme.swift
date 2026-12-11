@@ -107,8 +107,8 @@ extension ThemeWallpaper {
     public func importFromString() -> ThemeWallpaper {
         if preset == nil, let image {
             // Need to save image from string and to save its path
-            if let parsed = imageFromBase64(image),
-               let filename = saveWallpaperFile(image: parsed) {
+            if let decoded = decodeImage(ImageRequest(.dataURI(image), maxWidth: MAX_IMAGE_DIMENSION, maxHeight: MAX_IMAGE_DIMENSION)).image,
+               let filename = saveWallpaperFile(image: decoded) {
                 var copy = self
                 copy.image = nil
                 copy.imageFile = filename
@@ -127,7 +127,7 @@ extension ThemeWallpaper {
         let preset: String? = if case let WallpaperType.preset(filename, _) = type { filename } else { nil }
         let scale: Float? = if case let WallpaperType.preset(_, scale) = type { scale } else { if case let WallpaperType.image(_, scale, _) = type { scale } else { 1.0 } }
         let scaleType: WallpaperScaleType? = if case let WallpaperType.image(_, _, scaleType) = type { scaleType } else { nil }
-        let image: String? = if case WallpaperType.image = type, let image = type.uiImage { resizeImageToStrSizeSync(image, maxDataSize: 5_000_000) } else { nil }
+        let image: String? = if case let WallpaperType.image(filename, _, _) = type, filename != "" { resizeImageFileToStrSize(getWallpaperFilePath(filename), maxDataSize: 5_000_000) } else { nil }
         return ThemeWallpaper (
             preset: preset,
             scale: scale,

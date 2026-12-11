@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.platform.*
 import chat.simplex.common.views.helpers.detectCursorMove
-import chat.simplex.common.views.helpers.getBitmapFromByteArray
 import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -37,10 +36,8 @@ private val DRAG_THRESHOLD = 4.dp
 internal val pinchZooms = MutableSharedFlow<Float>(extraBufferCapacity = Int.MAX_VALUE)
 
 @Composable
-actual fun FullScreenImageView(modifier: Modifier, data: ByteArray, imageBitmap: ImageBitmap) {
-  // Decoded once, as an animation recomposes this on every frame
-  val still = remember(data) { getBitmapFromByteArray(data, false) ?: MR.images.decentralized.image.toComposeImageBitmap() }
-  val image = rememberAnimatedImage(data, still)
+actual fun FullScreenImageView(modifier: Modifier, picture: LoadedPicture) {
+  val image = rememberAnimatedImage(picture)
   Image(
     image,
     contentDescription = stringResource(MR.strings.image_descr),

@@ -136,7 +136,7 @@ git checkout stable
 On Linux:
 
 ```shell
-apt-get update && apt-get install -y build-essential libgmp3-dev zlib1g-dev
+apt-get update && apt-get install -y build-essential clang libgmp3-dev zlib1g-dev
 cp scripts/cabal.project.local.linux cabal.project.local
 ```
 

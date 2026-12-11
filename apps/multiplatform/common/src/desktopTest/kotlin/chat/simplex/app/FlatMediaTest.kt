@@ -49,14 +49,16 @@ class FlatMediaTest {
     return try {
       appPrefs.privacyMediaBlurRadius.set(0)
       simplexWindowState.windowState = WindowState(size = DpSize(rowWidth.dp, 1200.dp))
-      renderScene(width = rowWidth, height = 1200) {
-        CompositionLocalProvider(LocalChatLayout provides if (flat) ChatLayoutMode.Terminal else ChatLayoutMode.Classic) {
-          item {
-            FramedItemView(
-              ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData, ci, imageProvider = { error("not opened") },
-              linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = mutableStateOf(false), showTimestamp = true,
-              receiveFile = {}, scrollToItemId = mutableStateOf(null)
-            )
+      withFakeCoreImages {
+        renderScene(width = rowWidth, height = 1200) {
+          CompositionLocalProvider(LocalChatLayout provides if (flat) ChatLayoutMode.Terminal else ChatLayoutMode.Classic) {
+            item {
+              FramedItemView(
+                ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData, ci, imageProvider = { error("not opened") },
+                linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = mutableStateOf(false), showTimestamp = true,
+                receiveFile = {}, scrollToItemId = mutableStateOf(null)
+              )
+            }
           }
         }
       }

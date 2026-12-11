@@ -1,9 +1,12 @@
 package chat.simplex.app
 
+import androidx.compose.ui.graphics.toAwtImage
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.platform.PREVIEW_PICTURE_SIZE
+import chat.simplex.common.platform.PictureResult
 import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.dataDir
 import chat.simplex.common.platform.ntfManager
@@ -41,7 +44,7 @@ class ImageCacheTest {
       java, "-Djava.awt.headless=true", "-Djava.io.tmpdir=${dir.resolve("tmp")}",
       "-cp", System.getProperty("java.class.path"), ImageCacheCheck::class.java.name, dir.toString(), step
     )
-      .directory(dir.toFile())
+      .directory(File(System.getProperty("user.dir")))
       .redirectErrorStream(true)
       .redirectOutput(dir.resolve("output.log").toFile())
       .apply {
@@ -74,33 +77,40 @@ object ImageCacheCheck {
       check(dir.canonicalFile.startsWith(root)) { "$dir is outside $root" }
     }
     ntfManager = recordingNtfManager {}
-    val name = "image.png"
+    FakeCoreImages().install()
+    val name = "image.bmp"
     val image = File(appFilesDir, name).also { it.parentFile.mkdirs() }
-    val first = png(Color.RED)
-    val second = png(Color.BLUE)
+    val first = bmp(Color.RED)
+    val second = bmp(Color.BLUE)
+    check(first.size == second.size) { "the images have one length" }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
-    fun loaded() = runBlocking { getLoadedImage(file) }?.second
+    fun loaded(): Int? = (runBlocking { getLoadedImage(file, PREVIEW_PICTURE_SIZE) } as? PictureResult.Opened)?.value?.decoded?.bitmap?.toAwtImage()?.getRGB(0, 0)
     image.writeBytes(first)
-    check(loaded().contentEquals(first)) { "the first image is loaded" }
-    image.writeBytes(second)
-    check(loaded().contentEquals(first)) { "the first image is cached" }
+    val modified = image.lastModified()
+    fun rewrite() {
+      image.also { it.parentFile.mkdirs() }.writeBytes(second)
+      check(image.setLastModified(modified)) { "the file keeps its time" }
+    }
+    check(loaded() == Color.RED.rgb) { "the first image is loaded" }
+    rewrite()
+    check(loaded() == Color.RED.rgb) { "the first image is cached" }
     when (step) {
       "clear" -> clearImageCaches()
       "delete" -> {
         deleteChatDatabaseFilesAndState()
-        image.writeBytes(second)
+        rewrite()
       }
     }
-    check(loaded().contentEquals(second)) { "the cache is emptied" }
+    check(loaded() == Color.BLUE.rgb) { "the cache is emptied" }
   }
 
-  private fun png(color: Color): ByteArray {
+  private fun bmp(color: Color): ByteArray {
     val image = BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB)
     image.createGraphics().apply {
       this.color = color
       fillRect(0, 0, 2, 2)
       dispose()
     }
-    return ByteArrayOutputStream().also { ImageIO.write(image, "png", it) }.toByteArray()
+    return ByteArrayOutputStream().also { ImageIO.write(image, "bmp", it) }.toByteArray()
   }
 }

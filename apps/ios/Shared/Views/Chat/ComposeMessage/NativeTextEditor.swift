@@ -7,7 +7,6 @@
 //
 
 import SwiftUI
-import SwiftyGif
 import SimpleXChat
 import PhotosUI
 
@@ -202,7 +201,7 @@ class CustomUITextField: UITextView, UITextViewDelegate {
                                 totalImages += 1
                                 p.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, error in
                                     processed += 1
-                                    if let url = url, let image = UploadContent.loadFromURL(url: url) {
+                                    if let url = url, let image = UploadContent.loadImageFileFromURL(url: url) {
                                         images.append(image)
                                         DispatchQueue.main.sync {
                                             self.onTextChanged(textView.text, images)
@@ -228,7 +227,7 @@ class CustomUITextField: UITextView, UITextViewDelegate {
     func textViewDidChange(_ textView: UITextView) {
         placeholderLabel.isHidden = !text.isEmpty
         if textView.markedTextRange == nil {
-            var images: [UploadContent] = []
+            var attachments: [Data] = []
             var rangeDiff = 0
             let newAttributedText = NSMutableAttributedString(attributedString: textView.attributedText)
             textView.attributedText.enumerateAttribute(
@@ -237,13 +236,7 @@ class CustomUITextField: UITextView, UITextViewDelegate {
                 options: [],
                 using: { value, range, _ in
                     if let attachment = (value as? NSTextAttachment)?.fileWrapper?.regularFileContents {
-                        do {
-                            images.append(.animatedImage(image: try UIImage(gifData: attachment)))
-                        } catch {
-                            if let img = (value as? NSTextAttachment)?.image {
-                                images.append(.simpleImage(image: img))
-                            }
-                        }
+                        attachments.append(attachment)
                         newAttributedText.replaceCharacters(in: NSMakeRange(range.location - rangeDiff, range.length), with: "")
                         rangeDiff += range.length
                     }
@@ -252,7 +245,15 @@ class CustomUITextField: UITextView, UITextViewDelegate {
             if textView.attributedText != newAttributedText {
                 textView.attributedText = newAttributedText
             }
-            onTextChanged(textView.text, images)
+            onTextChanged(textView.text, [])
+            if !attachments.isEmpty {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let images = attachments.compactMap(UploadContent.loadImageData)
+                    DispatchQueue.main.async {
+                        self.onTextChanged(textView.text, images)
+                    }
+                }
+            }
         }
     }
     

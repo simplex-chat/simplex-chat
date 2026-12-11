@@ -23,6 +23,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
@@ -58,9 +59,9 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 
 private const val DATA_IMAGE = "data:image/"
-private val IMAGE_TYPES = listOf(ImageFileType.JPEG, ImageFileType.PNG)
 private const val MAX_MARKDOWN_VIEW_SIZE: Long = 1_048_576
 private const val MAX_MARKDOWN_COPY_SIZE = 131_072
 private const val MAX_ANDROID_COPY_SIZE = 524_288
@@ -321,34 +322,33 @@ private fun markdownFileUriHandler(parentUriHandler: UriHandler): UriHandler = o
 
 private class DataImageTransformer : ImageTransformer {
   private var pixels = MAX_MARKDOWN_IMAGE_PIXELS
-  private val images = mutableMapOf<String, ImageBitmap?>()
+  private val images = ConcurrentHashMap<String, Lazy<ImageBitmap?>>()
 
   @Composable
   override fun transform(link: String): ImageData? {
     val width = with(LocalDensity.current) { LocalWindowWidth().roundToPx() }
     val bitmap by produceState<ImageBitmap?>(null, link) {
-      value = withContext(Dispatchers.Default) { decodedImage(link, width) }
+      value = withContext(pictureDecoder) { decodedImage(link, width) }
     }
     return remember(bitmap) { bitmap?.let { ImageData(BitmapPainter(it)) } }
   }
 
-  private fun decodedImage(link: String, width: Int): ImageBitmap? = synchronized(this) {
-    if (link !in images) images[link] = imageWithinBudget(link, width)
-    images[link]
-  }
+  private fun decodedImage(link: String, width: Int): ImageBitmap? =
+    images.computeIfAbsent(link) { lazy { imageWithinBudget(link, width) } }.value
 
   private fun imageWithinBudget(link: String, width: Int): ImageBitmap? =
-    link.takeIf { it.startsWith(DATA_IMAGE) }
-      ?.substringAfter("base64,")
-      ?.takeIf(::hasImageSignature)
-      ?.let { decodeBase64Image(it, width) }
-      ?.takeIf { it.width.toLong() * it.height <= pixels }
-      ?.also { pixels -= it.width.toLong() * it.height }
+    link.takeIf { it.startsWith(DATA_IMAGE) && hasImageSignature(it.substringAfter("base64,")) }
+      ?.let { decodeBase64Image(it, IntSize(width, MAX_PICTURE_SIDE)) }
+      ?.let { image ->
+        synchronized(this) {
+          image.takeIf { it.width.toLong() * it.height <= pixels }?.also { pixels -= it.width.toLong() * it.height }
+        }
+      }
 }
 
 private fun hasImageSignature(base64: String): Boolean {
   val header = runCatching { Base64.getDecoder().decode(base64.take(12)) }.getOrNull() ?: return false
-  return IMAGE_TYPES.any { it.matches(header) }
+  return isJpegOrPng(header)
 }
 
 @Preview

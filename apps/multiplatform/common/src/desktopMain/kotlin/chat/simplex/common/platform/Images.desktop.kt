@@ -5,10 +5,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import boofcv.io.image.ConvertBufferedImage
 import boofcv.struct.image.GrayU8
-import chat.simplex.common.views.helpers.decodeBoundedBufferedImage
+import chat.simplex.common.simplexWindowState
+import chat.simplex.common.views.helpers.MAX_FILE_SIZE_XFTP
+import chat.simplex.common.views.helpers.copyInputStreamToFile
 import chat.simplex.res.*
-import org.jetbrains.skia.Image
+import org.jetbrains.skia.ColorType
 import java.awt.RenderingHints
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.SystemFlavorMap
+import java.awt.datatransfer.Transferable
 import java.awt.geom.AffineTransform
 import java.awt.image.AffineTransformOp
 import java.awt.image.BufferedImage
@@ -16,58 +22,12 @@ import java.io.*
 import java.net.URI
 import java.util.*
 import javax.imageio.*
-import javax.imageio.stream.ImageInputStream
+import javax.imageio.stream.MemoryCacheImageInputStream
 import javax.imageio.stream.MemoryCacheImageOutputStream
 
-private fun errorBitmap(): ImageBitmap =
-  ImageIO.read(ByteArrayInputStream(Base64.getMimeDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAKVJREFUeF7t1kENACEUQ0FQhnVQ9lfGO+xggITQdvbMzArPey+8fa3tAfwAEdABZQspQStgBssEcgAIkSAJkiAJljtEgiRIgmUCSZAESZAESZAEyx0iQRIkwTKBJEiCv5fgvTd1wDmn7QAP4AeIgA4oW0gJWgEzWCZwbQ7gAA7ggLKFOIADOKBMIAeAEAmSIAmSYLlDJEiCJFgmkARJkARJ8N8S/ADTZUewBvnTOQAAAABJRU5ErkJggg=="))).toComposeImageBitmap()
-
-private val base64BitmapCache = Collections.synchronizedMap(object : LinkedHashMap<String, ImageBitmap>(200, 0.75f, true) {
-  override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>): Boolean = size > 200
-})
-
-private const val MAX_IMAGE_DIMENSION = 4320
-
-private val receivedImageFormats = setOf("png", "jpeg", "gif")
-
-internal fun receivedImageReader(stream: ImageInputStream): ImageReader =
-  ImageIO.getImageReaders(stream).asSequence().firstOrNull { it.formatName.lowercase() in receivedImageFormats }
-    ?: throw IOException("Unsupported image format")
-
-actual fun base64ToBitmap(base64ImageString: String): ImageBitmap {
-  base64BitmapCache[base64ImageString]?.let { return it }
-  val imageString = base64ImageString
-    .removePrefix("data:image/png;base64,")
-    .removePrefix("data:image/jpg;base64,")
-  return try {
-    val bytes = Base64.getMimeDecoder().decode(imageString)
-    val stream = ImageIO.createImageInputStream(ByteArrayInputStream(bytes))
-    val reader = receivedImageReader(stream)
-    reader.setInput(stream)
-    val width = reader.getWidth(0)
-    val height = reader.getHeight(0)
-    if (width <= 0 || height <= 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || height > width * 256) {
-      reader.dispose()
-      return errorBitmap()
-    }
-    val image = reader.read(0)
-    reader.dispose()
-    image.toComposeImageBitmap().also {
-      base64BitmapCache[base64ImageString] = it
-    }
-  } catch (e: Throwable) {
-    Log.e(TAG, "base64ToBitmap error: $e")
-    errorBitmap()
-  }
+internal actual val errorImageBitmap: ImageBitmap by lazy {
+  ImageIO.read(MemoryCacheImageInputStream(ByteArrayInputStream(Base64.getMimeDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAKVJREFUeF7t1kENACEUQ0FQhnVQ9lfGO+xggITQdvbMzArPey+8fa3tAfwAEdABZQspQStgBssEcgAIkSAJkiAJljtEgiRIgmUCSZAESZAESZAEyx0iQRIkwTKBJEiCv5fgvTd1wDmn7QAP4AeIgA4oW0gJWgEzWCZwbQ7gAA7ggLKFOIADOKBMIAeAEAmSIAmSYLlDJEiCJFgmkARJkARJ8N8S/ADTZUewBvnTOQAAAABJRU5ErkJggg==")))).toComposeImageBitmap()
 }
-
-actual fun decodeBase64Image(base64: String, width: Int): ImageBitmap? =
-  try {
-    decodeBoundedBufferedImage(Base64.getMimeDecoder().decode(base64), width).toComposeImageBitmap()
-  } catch (e: Throwable) {
-    Log.e(TAG, "decodeBase64Image error: $e")
-    null
-  }
 
 actual fun cropToSquare(image: ImageBitmap): ImageBitmap {
   var xOffset = 0
@@ -130,6 +90,8 @@ actual fun ImageBitmap.hasAlpha(): Boolean {
   return false
 }
 
+actual fun ImageBitmap.byteCount(): Long = width.toLong() * height * 4
+
 actual fun ImageBitmap.addLogo(size: Float): ImageBitmap {
   val radius = (width * size).toInt()
   val logoSize = (width * size * 1.5).toInt()
@@ -169,20 +131,38 @@ actual fun isImage(uri: URI): Boolean {
       path.endsWith(".webp") ||
       path.endsWith(".png") ||
       path.endsWith(".jpg") ||
-      path.endsWith(".jpeg")
+      path.endsWith(".jpeg") ||
+      path.endsWith(".bmp") ||
+      path.endsWith(".tif") ||
+      path.endsWith(".tiff")
 }
 
-actual fun isAnimImage(uri: URI, drawable: Any?): Boolean {
-  val path = uri.toFile().path.lowercase()
-  return path.endsWith(".gif") || path.endsWith(".webp")
+internal actual fun writeNativeFrame(image: Long, frame: ImageBitmap): Int {
+  val bitmap = frame.asSkiaBitmap()
+  val format = when (bitmap.colorType) {
+    ColorType.RGBA_8888 -> 0
+    ColorType.BGRA_8888 -> 1
+    else -> return -1
+  }
+  val duration = bitmap.peekPixels()?.use { chatImageNextFramePixels(image, it.addr, it.rowBytes, format) } ?: return -1
+  bitmap.notifyPixelsChanged()
+  return duration
 }
 
-actual fun loadImageBitmap(inputStream: InputStream): ImageBitmap =
-  Image.makeFromEncoded(inputStream.readBytes()).toComposeImageBitmap()
+internal actual val pictureDecoderThreads: Int = 4
+
+internal actual fun windowShowsPictures(): Boolean =
+  simplexWindowState.windowVisible.value && !simplexWindowState.windowState.isMinimized
+
+internal actual fun ImageBitmap.rewrapped(): ImageBitmap = asSkiaBitmap().asComposeImageBitmap()
+
+internal actual fun <T> withPickedFile(uri: URI, read: (File) -> T): T = read(uri.toFile())
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String = chatResizeImageFileUri(uri.toFile().absolutePath, maxSize)
 
 actual fun resizeImageFileData(uri: URI, maxSize: Int): String = chatResizeImageFile(uri.toFile().absolutePath, maxSize, -1)
+
+actual fun prepareImageFileJson(uri: URI, maxSize: Int, previewMaxSize: Int): String = chatImagePrepare(uri.toFile().absolutePath, 0, maxSize, previewMaxSize, 0)
 
 // https://stackoverflow.com/a/68926993
 fun BufferedImage.rotate(angle: Double): BufferedImage {
@@ -218,34 +198,58 @@ fun BufferedImage.flip(vertically: Boolean, horizontally: Boolean): BufferedImag
   return AffineTransformOp(tx, AffineTransformOp.TYPE_NEAREST_NEIGHBOR).filter(this, null)
 }
 
-fun BufferedImage.saveInTmpFile(): File? {
-  val formats = arrayOf("jpg", "png")
-  for (format in formats) {
-    val tmpFile = File.createTempFile("image", ".$format", tmpDir)
-    try {
-      // May fail on JPG, using PNG as an alternative
-      val success = ImageIO.write(this, format, tmpFile)
-      if (success) {
-        tmpFile.deleteOnExit()
-        chatModel.filesToDelete.add(tmpFile)
-        return tmpFile
-      } else {
-        tmpFile.delete()
-      }
-    } catch (e: Exception) {
-      Log.e(TAG, e.stackTraceToString())
-      tmpFile.delete()
-      return null
-    }
+private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp", "image/bmp" to "bmp", "image/tiff" to "tiff")
+
+private val windowsBitmapFlavor = DataFlavor("image/x-dib; class=java.io.InputStream")
+
+fun mapPictureFormatsToBytes() {
+  (SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap).run {
+    addFlavorForUnencodedNative("PNG", DataFlavor("image/png; class=java.io.InputStream"))
+    addFlavorForUnencodedNative("JFIF", DataFlavor("image/jpeg; class=java.io.InputStream"))
+    addFlavorForUnencodedNative("DIB", windowsBitmapFlavor)
+    addFlavorForUnencodedNative("TIFF", DataFlavor("image/tiff; class=java.io.InputStream"))
   }
-  return null
 }
 
-fun BufferedImage.hasAlpha(): Boolean {
-  for (x in 0 until width) {
-    for (y in 0 until height) {
-      if (getRGB(x, y) == 0) return true
-    }
+fun clipboardPictureFile(): File? = transferredPictureFile { Toolkit.getDefaultToolkit().systemClipboard.getContents(null) }
+
+fun transferredPictureFile(transferred: () -> Transferable?): File? {
+  mapPictureFormatsToBytes()
+  val transferable = transferred() ?: return null
+  val bytes = transferredPictureTypes.firstNotNullOfOrNull { (mimeType, ext) ->
+    transferable.transferDataFlavors.firstOrNull { it.isMimeTypeEqual(mimeType) && InputStream::class.java.isAssignableFrom(it.representationClass) }?.let { it to ext }
   }
-  return false
+  return try {
+    when {
+      bytes != null -> transferredFile(bytes.second).also { file -> (transferable.getTransferData(bytes.first) as InputStream).use { copyInputStreamToFile(it, file, MAX_FILE_SIZE_XFTP) } }
+      transferable.isDataFlavorSupported(windowsBitmapFlavor) -> {
+        val dib = (transferable.getTransferData(windowsBitmapFlavor) as InputStream).use(::dibAfterPalette)
+        transferredFile("bmp").also { file ->
+          file.outputStream().use {
+            it.write(chatImageBmpHeader(dib))
+            it.write(dib)
+          }
+        }
+      }
+      else -> null
+    }
+  } catch (e: Exception) {
+    Log.e(TAG, "Unable to read the transferred picture: ${e.stackTraceToString()}")
+    null
+  }
+}
+
+private fun transferredFile(ext: String): File {
+  tmpDir.mkdirs()
+  return File.createTempFile("image", ".$ext", tmpDir).also {
+    it.deleteOnExit()
+    chatModel.filesToDelete.add(it)
+  }
+}
+
+private fun dibAfterPalette(stream: InputStream): ByteArray {
+  val logPalette = stream.readNBytes(8)
+  val paletteEntries = (logPalette[2].toInt() and 0xFF) or ((logPalette[3].toInt() and 0xFF) shl 8)
+  stream.skipNBytes(4L * paletteEntries)
+  return stream.readBytes()
 }

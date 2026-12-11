@@ -176,6 +176,22 @@ foreign export ccall "chat_resize_image_fd_uri" cChatResizeImageFdUri :: CInt ->
 
 foreign export ccall "chat_resize_image_fd" cChatResizeImageFd :: CInt -> CInt -> CInt -> IO CString
 
+foreign export ccall "chat_image_prepare" cChatImagePrepare :: CString -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
+
+foreign export ccall "chat_image_prepare_fd" cChatImagePrepareFd :: CInt -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
+
+foreign export ccall "chat_image_open_file" cChatImageOpenFile :: CString -> CString -> CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
+
+foreign export ccall "chat_image_open_picked_file" cChatImageOpenPickedFile :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
+
+foreign export ccall "chat_image_open_data_uri" cChatImageOpenDataUri :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
+
+foreign export ccall "chat_image_next_frame" cChatImageNextFrame :: StablePtr DisplayImage -> Ptr Word8 -> CInt -> CInt -> IO CInt
+
+foreign export ccall "chat_image_close" cChatImageClose :: StablePtr DisplayImage -> IO ()
+
+foreign export ccall "chat_image_bmp_header" cChatImageBmpHeader :: Ptr Word8 -> CInt -> Ptr Word8 -> IO ()
+
 -- | check / migrate database and initialize chat controller on success
 -- For postgres first param is schema prefix, second param is database connection string.
 cChatMigrateInit :: CString -> CString -> CString -> Ptr (StablePtr ChatController) -> IO CJSONString

@@ -3654,7 +3654,7 @@ private suspend fun tryBlockAndSetLoadingMore(loadingMoreItems: MutableState<Boo
 }
 
 sealed class ProviderMedia {
-  data class Image(val data: ByteArray, val image: ImageBitmap): ProviderMedia()
+  data class Image(val picture: LoadedPicture): ProviderMedia()
   data class Video(val uri: URI, val fileSource: CryptoFile?, val preview: String): ProviderMedia()
 }
 
@@ -3690,16 +3690,16 @@ fun providerForGallery(
     override val initialIndex: Int = initialIndex
     override val totalMediaSize = mutableStateOf(10000)
     override fun getMedia(index: Int): ProviderMedia? {
-      val internalIndex = initialIndex - index
-      val item = item(internalIndex, initialChatId)?.second ?: return null
+      val item = synchronized(this) { item(initialIndex - index, initialChatId) }?.second ?: return null
       return when (item.content.msgContent) {
         is MsgContent.MCImage -> {
-          val res = runBlocking { getLoadedImage(item.file) }
-          val filePath = getLoadedFilePath(item.file)
-          if (res != null && filePath != null) {
-            val (imageBitmap: ImageBitmap, data: ByteArray) = res
-            ProviderMedia.Image(data, imageBitmap)
-          } else null
+          val res = runBlocking {
+            when (val fullSize = getLoadedImage(item.file, MAX_PICTURE_SIZE)) {
+              PictureResult.Refused -> getLoadedImage(item.file, PREVIEW_PICTURE_SIZE)
+              else -> fullSize
+            }
+          }
+          if (res is PictureResult.Opened) ProviderMedia.Image(res.value) else null
         }
         is MsgContent.MCVideo -> {
           val filePath = if (chatModel.connectedToRemote() && item.file?.loaded == true) getAppFilePath(item.file.fileName) else getLoadedFilePath(item.file)
@@ -3713,14 +3713,16 @@ fun providerForGallery(
     }
 
     override fun currentPageChanged(index: Int) {
-      val internalIndex = initialIndex - index
-      val item = item(internalIndex, initialChatId) ?: return
-      initialIndex = index
-      initialChatId = item.second.id
+      synchronized(this) {
+        val internalIndex = initialIndex - index
+        val item = item(internalIndex, initialChatId) ?: return
+        initialIndex = index
+        initialChatId = item.second.id
+      }
     }
 
     override fun scrollToStart() {
-      initialIndex = 0
+      synchronized(this) { initialIndex = 0 }
     }
 
     override fun onDismiss(index: Int) {

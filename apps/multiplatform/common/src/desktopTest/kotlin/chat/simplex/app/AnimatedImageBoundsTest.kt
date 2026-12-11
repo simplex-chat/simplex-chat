@@ -1,168 +1,207 @@
 package chat.simplex.app
 
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.colorspace.ColorSpace
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.WindowState
 import chat.simplex.common.platform.MAX_SLOW_FRAME_DEBT
+import chat.simplex.common.platform.PictureKey
+import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.frameWait
-import chat.simplex.common.platform.fileSizeWithinBounds
-import chat.simplex.common.platform.frameCountWithinBounds
+import chat.simplex.common.platform.frameCostWithinBounds
 import chat.simplex.common.platform.frameDuration
-import chat.simplex.common.platform.looksAnimatable
-import chat.simplex.common.platform.priorFrame
-import chat.simplex.common.platform.rasterWithinBounds
-import chat.simplex.common.platform.rebuiltFramesWithinBounds
+import chat.simplex.common.platform.playAnimation
 import chat.simplex.common.platform.slowFrameDebt
+import chat.simplex.common.simplexWindowState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.awt.Color
+import java.util.Collections
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-// The bounds an animated image must satisfy, checked as arithmetic: skiko's native library is not on the
-// test runtime classpath, and these numbers are the part that has to be right about someone else's file.
 class AnimatedImageBoundsTest {
-  private val BYTES_PER_PIXEL = 4 // what a GIF or WebP decodes to
+  private lateinit var core: FakeCoreImages
+  private val animation = PictureKey(PictureSource.DataUri("data:image/gif;base64,R0lGODlh"), IntSize(4, 4))
+  private val recordedGif = PictureKey(PictureSource.DataUri(recordedGifUri), IntSize(16, 16))
 
-  @Test
-  fun testOrdinaryAnimationIsWithinBounds() {
-    assertTrue(rasterWithinBounds(64, 64, BYTES_PER_PIXEL))
-    assertTrue(rasterWithinBounds(1244, 554, BYTES_PER_PIXEL))
+  @BeforeTest
+  fun setUp() {
+    simplexWindowState.windowState = WindowState()
+    core = FakeCoreImages().install()
+  }
+
+  @AfterTest
+  fun tearDown() {
+    core.restore()
   }
 
   @Test
-  fun testHugeDeclaredDimensionsAreRejected() {
-    // A 17GB raster, declared by a GIF of 35 bytes
-    assertFalse(rasterWithinBounds(65535, 65535, BYTES_PER_PIXEL))
+  fun testAnimationShowsItsFramesInOrderForItsLoopCount() {
+    assertEquals(List(3) { listOf(Color.RED, Color.GREEN, Color.BLUE) }.flatten(), shownFrames(recordedGif))
+    assertEquals(listOf(recordedGif), core.opened)
+    assertEquals(0, core.openHandles())
   }
 
   @Test
-  fun testDimensionsOverRasterBudgetAreRejected() {
-    // Plausible-looking, but one raster of this size is ~64MB and a chat shows several at once
-    assertFalse(rasterWithinBounds(4000, 4000, BYTES_PER_PIXEL))
+  fun testFramesBeforeAFrameThatIsNotDecodedKeepPlaying() {
+    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20), FakeFrame(Color.BLUE, 20, fails = true)), loopCount = 2)
+    assertEquals(listOf(Color.RED, Color.GREEN, Color.RED, Color.GREEN), shownFrames())
+    assertEquals(listOf(animation, animation), core.opened.toList())
+    assertEquals(0, core.openHandles())
   }
 
   @Test
-  fun testAspectRatioIsBoundedOnEachSideSeparately() {
-    // Only 2.1MP, so the raster bound alone would animate this with a 65535-pixel scanline
-    assertFalse(rasterWithinBounds(65535, 32, BYTES_PER_PIXEL))
-    assertFalse(rasterWithinBounds(32, 65535, BYTES_PER_PIXEL))
-    assertTrue(rasterWithinBounds(3000, 500, BYTES_PER_PIXEL))
-    assertTrue(rasterWithinBounds(4096, 900, BYTES_PER_PIXEL))
+  fun testAnimationWhoseFirstFrameIsNotDecodedIsNotOpenedAgain() {
+    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20, fails = true), FakeFrame(Color.GREEN, 20)))
+    assertEquals(listOf(), shownFrames())
+    assertEquals(listOf(), shownFrames())
+    assertEquals(listOf(animation), core.opened.toList())
+    assertEquals(0, core.openHandles())
   }
 
   @Test
-  fun testBudgetBoundariesAreExact() {
-    assertTrue(rasterWithinBounds(1920, 1920, BYTES_PER_PIXEL))
-    assertFalse(rasterWithinBounds(1921, 1920, BYTES_PER_PIXEL))
-    assertFalse(rasterWithinBounds(4097, 100, BYTES_PER_PIXEL))
+  fun testAnimationStopsAfterTwoFramesDecodedInOver100Ms() {
+    core.animate(animation.source, List(4) { FakeFrame(Color.RED, 20, decodeMs = 120) })
+    assertEquals(2, shownFrames().size)
   }
 
   @Test
-  fun testEmptyDimensionsAreRejected() {
-    assertFalse(rasterWithinBounds(0, 64, BYTES_PER_PIXEL))
-    assertFalse(rasterWithinBounds(64, 0, BYTES_PER_PIXEL))
-    assertFalse(rasterWithinBounds(-1, 64, BYTES_PER_PIXEL))
+  fun testAnimationStoppedForItsCostIsNotOpenedAgain() {
+    core.animate(animation.source, List(4) { FakeFrame(Color.RED, 20, decodeMs = 120) })
+    assertEquals(2, shownFrames().size)
+    assertEquals(listOf(), shownFrames())
+    assertEquals(listOf(animation), core.opened.toList())
   }
 
   @Test
-  fun testWiderColorTypesCountAgainstTheSameBudget() {
-    // The file chooses its color type, so the 1920x1920 that fits at four bytes is twice the raster at eight
-    assertFalse(rasterWithinBounds(1920, 1920, 8))
-    assertTrue(rasterWithinBounds(1357, 1357, 8))
-    // A color type claiming no bytes per pixel would otherwise make any raster look free
-    assertFalse(rasterWithinBounds(4096, 4096, 0))
+  fun testAnimationStopsOnAFrameDecodedInOverASecond() {
+    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20, decodeMs = 1100), FakeFrame(Color.BLUE, 20)))
+    assertEquals(listOf(Color.RED, Color.GREEN), shownFrames())
   }
 
   @Test
-  fun testAnimatableContainersAreRecognized() {
-    assertTrue(looksAnimatable("GIF89a...".toByteArray()))
-    assertTrue(looksAnimatable("GIF87a...".toByteArray()))
-    assertTrue(looksAnimatable("RIFF????WEBPVP8X".toByteArray()))
+  fun testFramesOfADisplayP3AnimationAreShownInItsColourSpace() {
+    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20)), loopCount = 1)
+    core.tagDisplayP3(animation.source)
+    val shown = mutableListOf<ColorSpace>()
+    runBlocking(frameClock) { playAnimation(animation, { false }) { shown += it.colorSpace } }
+    assertEquals(listOf<ColorSpace>(ColorSpaces.DisplayP3, ColorSpaces.DisplayP3), shown)
   }
 
   @Test
-  fun testPhotosNeverReachTheAnimationDecoder() {
-    assertFalse(looksAnimatable(bytes(0x89, 'P'.code, 'N'.code, 'G'.code, 0x0D, 0x0A, 0x1A, 0x0A)))
-    assertFalse(looksAnimatable(bytes(0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46)))
-    // A RIFF container that is not WebP, a wave file say
-    assertFalse(looksAnimatable("RIFF????WAVEfmt ".toByteArray()))
+  fun testAnimationWaitsWhileItIsHidden() {
+    val hidden = mutableStateOf(true)
+    val shown = Collections.synchronizedList(mutableListOf<Color>())
+    runBlocking(frameClock) {
+      val playing = launch(Dispatchers.Default) { playAnimation(recordedGif, { hidden.value }) { shown += it.color() } }
+      delay(200)
+      assertEquals(listOf(), shown.toList())
+      assertEquals(listOf(), core.opened.toList())
+      hidden.value = false
+      Snapshot.sendApplyNotifications()
+      playing.join()
+    }
+    assertEquals(List(3) { listOf(Color.RED, Color.GREEN, Color.BLUE) }.flatten(), shown)
   }
 
   @Test
-  fun testShortDataIsRejectedWithoutReadingPastTheEnd() {
-    assertFalse(looksAnimatable(ByteArray(0)))
-    assertFalse(looksAnimatable("GIF".toByteArray()))
-    // Long enough for the RIFF tag, too short for the format that follows it
-    assertFalse(looksAnimatable("RIFF".toByteArray()))
-    assertFalse(looksAnimatable("RIFF1234WEB".toByteArray()))
+  fun testAtMostFiveAnimationsPlayAtOnce() {
+    val keys = (1..6).map(::playingAnimation)
+    runBlocking(frameClock) {
+      val playing = keys.associateWith { key -> launch(Dispatchers.Default) { playAnimation(key, { false }) {} } }
+      awaitOpened(5)
+      delay(300)
+      assertEquals(5, core.opened.size)
+      assertEquals(5, core.openHandles())
+      playing.getValue(core.opened.first()).cancel()
+      awaitOpened(6)
+      delay(100)
+      assertEquals(5, core.openHandles())
+      playing.values.forEach { it.cancel() }
+    }
+    assertEquals(0, core.openHandles())
   }
 
   @Test
-  fun testPriorFrameIsReusedOnlyWhenTheBitmapHoldsIt() {
-    assertEquals(4, priorFrame(5, 4))
-    // An older required frame is no longer in the bitmap, which is also how a predecessor disposed to what
-    // came before it is skipped, as Skia never requires one
-    assertEquals(-1, priorFrame(5, 2))
-    assertEquals(-1, priorFrame(5, -1))
-    // For the first frame, -1 is both its required frame and no prior frame
-    assertEquals(-1, priorFrame(0, -1))
+  fun testAnimationOpenedAgainAfterAFrameThatFailsKeepsPlaying() {
+    val reopened = playingAnimation(1)
+    core.animate(reopened.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20), FakeFrame(Color.BLUE, 20, fails = true)))
+    val waiting = playingAnimation(6)
+    runBlocking(frameClock) {
+      val playing = (listOf(reopened) + (2..5).map(::playingAnimation)).map { key -> launch(Dispatchers.Default) { playAnimation(key, { false }) {} } }
+      awaitOpened(5)
+      val playingWaiting = launch(Dispatchers.Default) { playAnimation(waiting, { false }) {} }
+      withTimeout(10_000) { while (core.opened.toList().count { it == reopened } < 3) delay(10) }
+      assertFalse(waiting in core.opened)
+      (playing + playingWaiting).forEach { it.cancel() }
+    }
   }
 
   @Test
-  fun testOnlyFilesSmallEnoughToScanAreWithinBounds() {
-    assertTrue(fileSizeWithinBounds(0))
-    // The largest animation in this repository
-    assertTrue(fileSizeWithinBounds(6_013_354))
-    assertTrue(fileSizeWithinBounds(32 * 1024 * 1024))
-    assertFalse(fileSizeWithinBounds(32 * 1024 * 1024 + 1))
+  fun testAnimationOpensWhenFivePlayingAnimationsAreHidden() {
+    val hidden = mutableStateOf(false)
+    val shown = playingAnimation(6)
+    runBlocking(frameClock) {
+      val playing = (1..5).map { playingAnimation(it, frameMs = 10_000) }.map { key -> launch(Dispatchers.Default) { playAnimation(key, { hidden.value }) {} } }
+      awaitOpened(5)
+      hidden.value = true
+      Snapshot.sendApplyNotifications()
+      val playingShown = launch(Dispatchers.Default) { playAnimation(shown, { false }) {} }
+      withTimeout(2_000) { while (shown !in core.opened) delay(10) }
+      delay(300)
+      assertEquals(1, core.openHandles())
+      (playing + playingShown).forEach { it.cancel() }
+    }
   }
 
   @Test
-  fun testOnlyAnimationsWorthHoldingFramesForAreWithinBounds() {
-    assertFalse(frameCountWithinBounds(0))
-    assertFalse(frameCountWithinBounds(1))
-    assertFalse(frameCountWithinBounds(-1))
-    assertTrue(frameCountWithinBounds(2))
-    // The longest animation in this repository, and the bound itself
-    assertTrue(frameCountWithinBounds(1041))
-    assertTrue(frameCountWithinBounds(10_000))
-    assertFalse(frameCountWithinBounds(10_001))
+  fun testFramesShownAtTheFrameClockKeepTheirDuration() {
+    core.animate(animation.source, List(20) { FakeFrame(Color.RED, 20) }, loopCount = 1)
+    val started = System.nanoTime()
+    runBlocking(displayFrameClock) { playAnimation(animation, { false }) {} }
+    assertTrue((System.nanoTime() - started) / 1_000_000 < 20 * 30)
   }
 
-  @Test
-  fun testAnimationsThatRebuildNothingAreWithinBounds() {
-    // What a real animation looks like: each frame continues the one before it, so nothing is rebuilt
-    assertTrue(rebuiltFramesWithinBounds(IntArray(5000) { it - 1 }))
-    assertTrue(rebuiltFramesWithinBounds(intArrayOf(-1, -1, -1)))
+  private fun playingAnimation(index: Int, frameMs: Int = 20): PictureKey =
+    PictureKey(PictureSource.DataUri("data:image/gif;base64,R0lGODlh$index"), IntSize(4, 4)).also {
+      core.animate(it.source, listOf(FakeFrame(Color.RED, frameMs), FakeFrame(Color.GREEN, frameMs)))
+    }
+
+  private suspend fun awaitOpened(count: Int) = withTimeout(10_000) {
+    while (core.opened.size < count) delay(10)
   }
 
-  @Test
-  fun testShortRebuiltChainsAreWithinBounds() {
-    // A GIF disposing to what came before it: frame 2 continues frame 0, rebuilding two frames
-    assertTrue(rebuiltFramesWithinBounds(intArrayOf(-1, 0, 0, 2, 2, 4)))
+  private fun shownFrames(key: PictureKey = animation): List<Color> {
+    val shown = mutableListOf<Color>()
+    runBlocking(frameClock) { playAnimation(key, { false }) { shown += it.color() } }
+    return shown
   }
 
-  @Test
-  fun testLongRebuiltChainsAreRejected() {
-    // Alternating disposal makes every other frame rebuild the chain before it, which Skia recurses through:
-    // 8000 frames of that overflows the native stack and kills the app
-    val alternating = IntArray(8000) { if (it % 2 == 0) it - 2 else it - 1 }
-    assertFalse(rebuiltFramesWithinBounds(alternating))
-    // The bound is on what a rebuild costs, not on how long the animation is
-    assertTrue(rebuiltFramesWithinBounds(IntArray(8000) { it - 1 }))
+  private val frameClock = object : MonotonicFrameClock {
+    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = onFrame(System.nanoTime())
   }
 
-  @Test
-  fun testRebuiltChainBoundIsExact() {
-    fun chainOf(length: Int) = IntArray(length + 2) { if (it == length + 1) it - 2 else it - 1 }
-    assertTrue(rebuiltFramesWithinBounds(chainOf(64)))
-    assertFalse(rebuiltFramesWithinBounds(chainOf(65)))
+  private val displayFrameClock = object : MonotonicFrameClock {
+    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+      delay(16)
+      return onFrame(System.nanoTime())
+    }
   }
 
-  @Test
-  fun testFramesContinuingSomethingImpossibleStartTheirOwnChain() {
-    // A file is not trusted to say a frame continues itself, a later frame, or one that is not there
-    assertTrue(rebuiltFramesWithinBounds(IntArray(5000) { it }))
-    assertTrue(rebuiltFramesWithinBounds(IntArray(5000) { it + 1 }))
-    assertTrue(rebuiltFramesWithinBounds(IntArray(5000) { 9999 }))
-  }
+  private fun ImageBitmap.color(): Color = Color(toAwtImage().getRGB(0, 0) and 0xFFFFFF)
 
   @Test
   fun testAFrameCheaperThanItsDelayWaitsAsItAlwaysDid() {
@@ -179,11 +218,23 @@ class AnimatedImageBoundsTest {
   }
 
   @Test
-  fun testAStallIsNotWaitedOut() {
-    // Wall time counts a machine that suspended mid-decode, which the frame never spent
-    assertEquals(1000, frameWait(20, 30_000))
-    assertEquals(1000, frameWait(20, 8L * 60 * 60 * 1000))
-    assertEquals(5000, frameWait(5000, 30_000))
+  fun testAFrameCostOverTheStopBoundIsWaitedOutInFull() {
+    assertEquals(1001, frameWait(20, 1001))
+    assertEquals(5500, frameWait(20, 5500))
+  }
+
+  @Test
+  fun testAFrameCostingUpToTheBoundIsWaitedOut() {
+    assertTrue(frameCostWithinBounds(0))
+    assertTrue(frameCostWithinBounds(85))
+    assertTrue(frameCostWithinBounds(1000))
+  }
+
+  @Test
+  fun testAFrameCostingMoreThanTheBoundStopsTheAnimation() {
+    assertFalse(frameCostWithinBounds(1001))
+    assertFalse(frameCostWithinBounds(5500))
+    assertFalse(frameCostWithinBounds(8L * 60 * 60 * 1000))
   }
 
   @Test
@@ -196,7 +247,6 @@ class AnimatedImageBoundsTest {
 
   @Test
   fun testAFrameThatOnlyOverranIsPaidOff() {
-    // One expensive frame among cheap ones is a busy machine, not an expensive animation
     var debt = slowFrameDebt(0, tooSlow = true)
     repeat(4) { debt = slowFrameDebt(debt, tooSlow = false) }
     assertEquals(0, debt)
@@ -204,7 +254,6 @@ class AnimatedImageBoundsTest {
 
   @Test
   fun testAlternatingExpensiveFramesStillStopTheAnimation() {
-    // Frames that alternate are never expensive twice in a row, which is what a count that resets would miss
     var debt = 0
     var frames = 0
     while (debt < MAX_SLOW_FRAME_DEBT && frames < 100) {
@@ -226,10 +275,8 @@ class AnimatedImageBoundsTest {
 
   @Test
   fun testFrameDurationSubstitutesTheDefaultForFramesInAHurry() {
-    // Skia reports a GIF delay in milliseconds, so "no delay" and "one centisecond" arrive as 0 and 10
     assertEquals(100, frameDuration(0))
     assertEquals(100, frameDuration(10))
-    // Not expected from Skia, but read from the file
     assertEquals(100, frameDuration(-1))
   }
 
@@ -247,6 +294,4 @@ class AnimatedImageBoundsTest {
     assertEquals(20, frameDuration(20))
     assertEquals(21, frameDuration(21))
   }
-
-  private fun bytes(vararg values: Int): ByteArray = values.map { it.toByte() }.toByteArray()
 }

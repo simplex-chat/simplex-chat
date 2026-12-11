@@ -23,6 +23,8 @@
 #                                 with red, green or blue, fail unless that colour dominates
 #   ui type <text>                type into the focused field
 #   ui key <key>...               press keys named as in xdotool (Return, Escape, ctrl+a)
+#   ui clip <file> <target>       offer the file's bytes on the clipboard as the target, such as image/png, as an app that
+#                                 copied them does (xclip)
 #   ui do <command> [args] -- <command> [args] ...
 #                                 run the commands in order, stopping at the first that fails
 #   ui stop                       stop the app, openbox and Xvfb
@@ -285,6 +287,10 @@ case "${1:-}" in
       xdotool key --delay 100 -- "$k"
     done
     log "key $*"
+    ;;
+  clip)
+    xclip -selection clipboard -t "$3" -i "$2" > /dev/null 2>> "$UI_OUT/xclip.log"
+    log "clip $2 as $3"
     ;;
   do)
     shift

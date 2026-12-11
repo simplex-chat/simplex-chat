@@ -9,7 +9,6 @@
 
 import SwiftUI
 import SimpleXChat
-import SwiftyGif
 import Combine
 
 let memberImageBaseSize: CGFloat = 34
@@ -127,14 +126,13 @@ struct ChatView: View {
                 }
         let userMemberKnockingChat = memberSupportChat?.groupInfo.membership.memberPending == true
         return ZStack {
-            let wallpaperImage = theme.wallpaper.type.image
             let wallpaperType = theme.wallpaper.type
             let backgroundColor = theme.wallpaper.background ?? wallpaperType.defaultBackgroundColor(theme.base, theme.colors.background)
             let tintColor = theme.wallpaper.tint ?? wallpaperType.defaultTintColor(theme.base)
             Color.clear.ignoresSafeArea(.all)
-                .if(chatLayout != .terminal && wallpaperImage != nil && im.secondaryIMFilter == nil) { view in
+                .if(chatLayout != .terminal && wallpaperType.hasImage && im.secondaryIMFilter == nil) { view in
                     view.modifier(
-                        ChatViewBackground(image: wallpaperImage!, imageType: wallpaperType, background: backgroundColor, tint: tintColor)
+                        ChatViewBackground(imageType: wallpaperType, background: backgroundColor, tint: tintColor)
                     )
             }
                 .if(chatLayout == .terminal && im.secondaryIMFilter == nil) { $0.background(backgroundColor) }
@@ -2453,7 +2451,12 @@ struct ChatView: View {
                         }
                     case let .direct(contact):
                         v.contextMenu {
-                            contactReactionMenu(contact, r)
+                            ContactReactionMenu(
+                                contact: contact,
+                                reactionCount: r,
+                                showChatInfoSheet: $showChatInfoSheet,
+                                profileRadius: profileRadius
+                            )
                         }
                     default:
                         v
@@ -2485,12 +2488,8 @@ struct ChatView: View {
                     copyButton(ci)
                 }
                 if let fileSource = fileSource, fileExists {
-                    if case .image = ci.content.msgContent, let image = getLoadedImage(ci.file) {
-                        if image.imageData != nil {
-                            saveButton(file: fileSource)
-                        } else {
-                            saveButton(image: image)
-                        }
+                    if case .image = ci.content.msgContent, let request = fullImageRequest(ci.file) {
+                        saveButton(image: request, file: fileSource)
                     } else {
                         saveButton(file: fileSource)
                     }
@@ -2650,11 +2649,13 @@ struct ChatView: View {
 
         private func shareButton(_ ci: ChatItem) -> Button<some View> {
             Button {
-                var shareItems: [Any] = [ci.content.text]
-                if case .image = ci.content.msgContent, let image = getLoadedImage(ci.file) {
-                    shareItems.append(image)
+                Task {
+                    var shareItems: [Any] = [ci.content.text]
+                    if case .image = ci.content.msgContent, let request = fullImageRequest(ci.file), let image = await DecodedImages.shared.decode(request)?.image {
+                        shareItems.append(image)
+                    }
+                    showShareSheet(items: shareItems)
                 }
-                showShareSheet(items: shareItems)
             } label: {
                 Label(
                     NSLocalizedString("Share", comment: "chat item action"),
@@ -2665,21 +2666,30 @@ struct ChatView: View {
 
         private func copyButton(_ ci: ChatItem) -> Button<some View> {
             Button {
-                if case let .image(text, _) = ci.content.msgContent,
-                   text == "",
-                   let image = getLoadedImage(ci.file) {
-                    UIPasteboard.general.image = image
-                } else {
-                    UIPasteboard.general.string = ci.content.text
+                Task {
+                    if case let .image(text, _) = ci.content.msgContent,
+                       text == "",
+                       let request = fullImageRequest(ci.file),
+                       let image = await DecodedImages.shared.decode(request)?.image {
+                        UIPasteboard.general.image = image
+                    } else {
+                        UIPasteboard.general.string = ci.content.text
+                    }
                 }
             } label: {
                 Label("Copy", systemImage: "doc.on.doc")
             }
         }
 
-        func saveButton(image: UIImage) -> Button<some View> {
+        func saveButton(image request: ImageRequest, file: CryptoFile) -> Button<some View> {
             Button {
-                UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                Task {
+                    if case let .still(image)? = await DecodedImages.shared.decode(request) {
+                        UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                    } else {
+                        saveCryptoFile(file)
+                    }
+                }
             } label: {
                 Label(
                     NSLocalizedString("Save", comment: "chat item action"),
@@ -3020,20 +3030,6 @@ struct ChatView: View {
             }
         }
 
-        @ViewBuilder private func contactReactionMenu(_ contact: Contact, _ r: CIReactionCount) -> some View {
-            if !r.userReacted || r.totalReacted > 1 {
-                Button { showChatInfoSheet = true } label: {
-                    profileMenuItem(Text(contact.displayName), contact.image, peerType: contact.profile.peerType, radius: profileRadius)
-                }
-            }
-            if r.userReacted {
-                Button {} label: {
-                    profileMenuItem(Text("you"), m.currentUser?.profile.image, radius: profileRadius)
-                }
-                .disabled(true)
-            }
-        }
-
         func goToItemInnerButton(_ alignStart: Bool, _ image: String, touchInProgress: Bool, _ onClick: @escaping () -> Void) -> some View {
             Image(systemName: image)
                 .resizable()
@@ -3331,6 +3327,9 @@ struct ReactionContextMenu: View {
                 itemId: itemId,
                 reaction: reactionCount.reaction
             )
+            for image in memberReactions.compactMap({ $0.groupMember.image }) {
+                _ = await DecodedImages.shared.decode(base64ImageRequest(image))
+            }
             await MainActor.run {
                 self.memberReactions = memberReactions
             }
@@ -3340,10 +3339,41 @@ struct ReactionContextMenu: View {
     }
 }
 
+struct ContactReactionMenu: View {
+    @EnvironmentObject var m: ChatModel
+    let contact: Contact
+    let reactionCount: CIReactionCount
+    @Binding var showChatInfoSheet: Bool
+    let profileRadius: CGFloat
+    @State private var imagesDecoded = false
+
+    var body: some View {
+        Group {
+            if !reactionCount.userReacted || reactionCount.totalReacted > 1 {
+                Button { showChatInfoSheet = true } label: {
+                    profileMenuItem(Text(contact.displayName), imagesDecoded ? contact.image : nil, peerType: contact.profile.peerType, radius: profileRadius)
+                }
+            }
+            if reactionCount.userReacted {
+                Button {} label: {
+                    profileMenuItem(Text("you"), imagesDecoded ? m.currentUser?.profile.image : nil, radius: profileRadius)
+                }
+                .disabled(true)
+            }
+        }
+        .task {
+            for image in [contact.image, m.currentUser?.profile.image].compactMap({ $0 }) {
+                _ = await DecodedImages.shared.decode(base64ImageRequest(image))
+            }
+            imagesDecoded = true
+        }
+    }
+}
+
 func profileMenuItem(_ nameText: Text, _ image: String?, peerType: ChatPeerType? = nil, radius: CGFloat) -> some View {
     HStack {
         nameText
-        if let image, let img = imageFromBase64(image) {
+        if let img = cachedImageFromBase64(image) {
             Image(uiImage: maskToCustomShape(img, size: 30, radius: radius))
         } else {
             peerTypeIcon(peerType, person: Image(systemName: "person.crop.circle"))

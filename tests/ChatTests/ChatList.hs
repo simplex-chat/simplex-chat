@@ -29,6 +29,7 @@ chatListTests = do
   it "counts of a member support scope with silent items" testSupportScopeUnreadSilent
   it "filter favorite or unread" testFilterFavoriteOrUnread
   it "sort and filter chats of all types" testPaginationAllChatTypes
+  it "app fixtures: chats with profile pictures" testChatsWithPicturesFixtures
 
 testPaginationLast :: HasCallStack => TestParams -> IO ()
 testPaginationLast =
@@ -348,3 +349,13 @@ testPaginationAllChatTypes =
       getChats_ alice queryUnread []
       getChats_ alice ("before=" <> ts2 <> " count=10 " <> queryUnread) []
       getChats_ alice ("after=" <> ts2 <> " count=10 " <> queryUnread) []
+
+testChatsWithPicturesFixtures :: HasCallStack => TestParams -> IO ()
+testChatsWithPicturesFixtures =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      cath ##> "/set profile image data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII="
+      cath <## "profile image updated"
+      connectUsers alice bob
+      connectUsers alice cath
+      apiFixture "share/chats" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/u", "/_get chats 1 pcc=on"]}

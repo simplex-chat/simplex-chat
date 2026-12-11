@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.IntrinsicMeasurable
@@ -25,6 +26,7 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.model.*
@@ -47,7 +49,7 @@ fun CIImageView(
   receiveFile: (Long) -> Unit
 ) {
   val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
-  val previewBitmap = remember(image) { base64ToBitmap(image) }
+  val preview = rememberBase64ImagePainter(image)
   @Composable
   fun progressIndicator() {
     CircularProgressIndicator(
@@ -68,7 +70,7 @@ fun CIImageView(
   }
 
   @Composable
-  fun loadingIndicator() {
+  fun loadingIndicator(failed: Boolean) {
     if (file != null) {
       Box(
         Modifier
@@ -76,7 +78,8 @@ fun CIImageView(
           .size(20.dp),
         contentAlignment = Alignment.Center
       ) {
-        when (file.fileStatus) {
+        if (failed) fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
+        else when (file.fileStatus) {
           is CIFileStatus.SndStored ->
             when (file.fileProtocol) {
               FileProtocol.XFTP -> progressIndicator()
@@ -107,20 +110,20 @@ fun CIImageView(
   }
 
   @Composable
-  fun imageView(imageBitmap: ImageBitmap, onClick: () -> Unit) {
+  fun imageView(painter: Base64ImagePainter, onClick: () -> Unit) {
     Image(
-      imageBitmap,
+      painter,
       contentDescription = stringResource(MR.strings.image_descr),
       // .width(DEFAULT_MAX_IMAGE_WIDTH) is a hack for image to increase IntrinsicSize of FramedItemView
       // if text is short and take all available width if text is long
       modifier = Modifier
-        .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(imageBitmap.width, imageBitmap.height)))
+        .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(painter.intrinsicSize.width, painter.intrinsicSize.height)))
         .combinedClickable(
           onLongClick = { showMenu.value = true },
           onClick = onClick
         )
         .onRightClick { showMenu.value = true }
-        .privacyBlur(!smallView, imageBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
+        .privacyBlur(!smallView, painter.bitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
       contentScale = if (smallView) ContentScale.Crop else ContentScale.FillWidth,
     )
   }
@@ -144,7 +147,7 @@ fun CIImageView(
             onClick = onClick
           )
           .onRightClick { showMenu.value = true }
-          .privacyBlur(!smallView, previewBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
+          .privacyBlur(!smallView, preview.bitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
         contentScale = if (smallView) ContentScale.Crop else ContentScale.FillWidth,
       )
     } else {
@@ -155,10 +158,10 @@ fun CIImageView(
           onClick = {}
         )
         .onRightClick { showMenu.value = true }
-        .privacyBlur(!smallView, previewBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
+        .privacyBlur(!smallView, preview.bitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
         contentAlignment = Alignment.Center
       ) {
-        imageView(previewBitmap, onClick = onClick)
+        imageView(preview, onClick = onClick)
         Icon(
           painterResource(MR.images.ic_open_in_new),
           contentDescription = stringResource(MR.strings.image_descr),
@@ -169,16 +172,12 @@ fun CIImageView(
     }
   }
 
-  suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, ByteArray, String>? {
-    val res = getLoadedImage(file)
-    if (res != null) {
-      val (imageBitmap: ImageBitmap, data: ByteArray) = res
-      val filePath = getLoadedFilePath(file)!!
-      return Triple(imageBitmap, data, filePath)
-    }
-    return null
+  suspend fun imageAndFilePath(file: CIFile?, pictureSize: IntSize): Pair<PictureResult<LoadedPicture>, String>? {
+    val res = getLoadedImage(file, pictureSize) ?: return null
+    return res to getLoadedFilePath(file)!!
   }
 
+  val pictureSize = chatPictureSize()
   val view = LocalMultiplatformView()
   if (file != null) {
     OpenWhenReceivedEffect(file, smallView) {
@@ -192,13 +191,13 @@ fun CIImageView(
     Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID)
       .then(
         if (!smallView) {
-          val tall = isTallMedia(previewBitmap.width, previewBitmap.height)
+          val tall = isTallMedia(preview.intrinsicSize.width, preview.intrinsicSize.height)
           val fixed = fixedMediaWidth(tall)
           val w = fixed ?: DEFAULT_MAX_IMAGE_WIDTH
           // Height follows the measured (clamped) width, not nominal w, else wide images get an empty strip below.
           Modifier.mediaWidth(fixed, tall).layout { measurable, constraints ->
             val width = constraints.maxWidth.coerceAtMost(w.roundToPx().coerceAtLeast(0))
-            val height = (width * (previewBitmap.height.toFloat() / previewBitmap.width.toFloat()).coerceAtMost(2.33f)).roundToInt().coerceAtMost(constraints.maxHeight)
+            val height = (width * (preview.intrinsicSize.height / preview.intrinsicSize.width).coerceAtMost(2.33f)).roundToInt().coerceAtMost(constraints.maxHeight)
             val placeable = measurable.measure(Constraints.fixed(width, height))
             layout(width, height) { placeable.place(0, 0) }
           }
@@ -207,32 +206,36 @@ fun CIImageView(
       .desktopModifyBlurredState(blurred, showMenu),
     contentAlignment = Alignment.TopEnd
   ) {
-    val res: MutableState<Triple<ImageBitmap, ByteArray, String>?> = remember { mutableStateOf(null) }
+    val res: MutableState<Pair<PictureResult<LoadedPicture>, String>?> = remember { mutableStateOf(null) }
     // Hidden media is not worth reading, decoding at full size and caching.
     val revealed = !blurHidesMedia(!smallView, blurred)
     if (revealed) {
       if (chatModel.connectedToRemote()) {
         LaunchedEffect(file, CIFile.cachedRemoteFileRequests.toList()) {
           withBGApi {
-            if (res.value == null || res.value!!.third != getLoadedFilePath(file)) {
-              res.value = imageAndFilePath(file)
+            if (res.value == null || res.value!!.second != getLoadedFilePath(file)) {
+              res.value = imageAndFilePath(file, pictureSize)
             }
           }
         }
       } else {
         LaunchedEffect(file) {
-          if (res.value == null || res.value!!.third != getLoadedFilePath(file)) {
-            res.value = withContext(Dispatchers.IO) { imageAndFilePath(file) }
+          if (res.value == null || res.value!!.second != getLoadedFilePath(file)) {
+            res.value = withContext(Dispatchers.IO) { imageAndFilePath(file, pictureSize) }
           }
         }
       }
     }
-    val loaded = if (revealed) res.value else null
-    if (loaded != null && file != null) {
-      val (imageBitmap, data, _) = loaded
-      SimpleAndAnimatedImageView(data, imageBitmap, file, imageProvider, smallView, blurred, @Composable { painter, onClick -> ImageView(painter, image, onClick) })
+    val loaded = if (revealed) res.value?.first else null
+    val failed = loaded != null && loaded !is PictureResult.Opened
+    if (loaded is PictureResult.Opened && file != null) {
+      SimpleAndAnimatedImageView(loaded.value, file, imageProvider, smallView, blurred, @Composable { painter, onClick -> ImageView(painter, image, onClick) })
+    } else if (failed) {
+      imageView(preview, onClick = {
+        AlertManager.shared.showAlertMsg(generalGetString(MR.strings.image_decoding_exception_title), generalGetString(MR.strings.image_cannot_be_shown_desc))
+      })
     } else {
-      imageView(previewBitmap, onClick = {
+      imageView(preview, onClick = {
         if (file != null) {
           when {
             file.fileStatus is CIFileStatus.RcvInvitation || file.fileStatus is CIFileStatus.RcvAborted ->
@@ -274,10 +277,10 @@ fun CIImageView(
     }
     // Do not show download icon when the view is blurred
     if (!smallView && (!showDownloadButton(file?.fileStatus) || !blurred.value)) {
-      loadingIndicator()
+      loadingIndicator(failed)
     } else if (smallView && file?.showStatusIconInSmallView == true) {
       Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-        loadingIndicator()
+        loadingIndicator(failed)
       }
     }
   }
@@ -320,12 +323,28 @@ private fun showDownloadButton(status: CIFileStatus?): Boolean =
   status is CIFileStatus.RcvInvitation || status is CIFileStatus.RcvAborted
 
 @Composable
-expect fun SimpleAndAnimatedImageView(
-  data: ByteArray,
-  imageBitmap: ImageBitmap,
+fun chatPictureSize(): IntSize = with(LocalDensity.current) {
+  IntSize(DEFAULT_MAX_IMAGE_WIDTH.roundToPx(), (DEFAULT_MAX_IMAGE_WIDTH * 2.33f).roundToPx())
+}
+
+@Composable
+fun SimpleAndAnimatedImageView(
+  picture: LoadedPicture,
   file: CIFile?,
   imageProvider: () -> ImageGalleryProvider,
   smallView: Boolean,
   blurred: State<Boolean>,
   ImageView: @Composable (painter: Painter, onClick: () -> Unit) -> Unit
-)
+) {
+  val frame = if (smallView) picture.decoded.bitmap
+  else rememberAnimatedImage(picture) { blurred.value || ModalManager.fullscreen.hasModalsOpen() || ModalManager.center.hasModalsOpen() }
+  val view = LocalMultiplatformView()
+  ImageView(BitmapPainter(frame)) {
+    hideKeyboard(view)
+    if (getLoadedFilePath(file) != null) {
+      ModalManager.fullscreen.showCustomModal(animated = false) { close ->
+        ImageFullScreenView(imageProvider, close)
+      }
+    }
+  }
+}

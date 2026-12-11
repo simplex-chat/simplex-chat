@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -33,6 +34,8 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import kotlin.math.pow
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,6 +43,18 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
 class ImageFullScreenZoomTest {
+  private lateinit var core: FakeCoreImages
+
+  @BeforeTest
+  fun setUp() {
+    core = FakeCoreImages().install()
+  }
+
+  @AfterTest
+  fun tearDown() {
+    core.restore()
+  }
+
   private fun quadrants(width: Int, height: Int): ByteArray {
     val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
     image.createGraphics().apply {
@@ -57,10 +72,9 @@ class ImageFullScreenZoomTest {
   }
 
   private fun gallery(image: ByteArray, data: () -> ByteArray = { image }) = object : ImageGalleryProvider {
-    private val bitmap = Image.makeFromEncoded(image).toComposeImageBitmap()
     override val initialIndex = 0
     override val totalMediaSize = mutableStateOf(1)
-    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(data(), bitmap) else null
+    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(loadedPicture(data())) else null
     override fun currentPageChanged(index: Int) {}
     override fun scrollToStart() {}
     override fun onDismiss(index: Int) {}
@@ -80,6 +94,15 @@ class ImageFullScreenZoomTest {
       color.red < 0.1f && color.green < 0.1f && color.blue < 0.1f -> Shown.BACKGROUND
       else -> null
     }
+  }
+
+  private fun ImageComposeScene.awaitPage() {
+    val deadline = System.nanoTime() + 30_000_000_000
+    do {
+      Snapshot.sendApplyNotifications()
+      if (shownAt(300) != Shown.BACKGROUND) return
+      Thread.sleep(20)
+    } while (System.nanoTime() < deadline)
   }
 
   private fun ImageComposeScene.wheel(x: Float, notches: Float) {
@@ -112,7 +135,10 @@ class ImageFullScreenZoomTest {
     runBlocking(Dispatchers.Swing) {
       ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
         wrapper { ImageFullScreenView({ provider }) { closed = true } }
-      }.use { scene -> scene.test { closed } }
+      }.use { scene ->
+        scene.awaitPage()
+        scene.test { closed }
+      }
     }
   }
 

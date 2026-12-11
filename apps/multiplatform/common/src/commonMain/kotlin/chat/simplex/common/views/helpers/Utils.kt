@@ -148,10 +148,17 @@ const val MAX_FILE_SIZE_LOCAL: Long = Long.MAX_VALUE
 
 expect fun getAppFileUri(fileName: String): URI
 
-expect fun clearImageCaches()
+fun clearImageCaches() {
+  decodedPictures.clear()
+  stoppedAnimations.clear()
+}
 
-// https://developer.android.com/training/data-storage/shared/documents-files#bitmap
-expect suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>?
+suspend fun getLoadedImage(file: CIFile?, maxSize: IntSize): PictureResult<LoadedPicture>? {
+  if (chatModel.connectedToRemote() && getLoadedFilePath(file) == null) file?.loadRemoteFile(false)
+  val filePath = getLoadedFilePath(file) ?: return null
+  val key = PictureKey(PictureSource.ChatFile(filePath, file?.fileSource?.cryptoArgs), maxSize)
+  return loadPictureInBackground(key).flatMap { PictureResult.Opened(LoadedPicture(key, it)) }
+}
 
 expect fun getFileName(uri: URI): String?
 
@@ -159,11 +166,27 @@ expect fun getAppFilePath(uri: URI): String?
 
 expect fun getFileSize(uri: URI): Long?
 
-expect fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true): ImageBitmap?
+fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true, maxSize: IntSize = MAX_PICTURE_SIZE): ImageBitmap? =
+  try {
+    withPickedFile(uri) { file ->
+      when (val picture = decodePicture(PictureKey(PictureSource.PickedFile(file), maxSize))) {
+        is PictureResult.Opened -> picture.value.bitmap
+        PictureResult.Unsupported -> pickedImageConversion(file, withAlertOnException)
+        PictureResult.Refused -> {
+          if (withAlertOnException) showImageDecodingException()
+          null
+        }
+      }
+    }
+  } catch (e: Exception) {
+    Log.e(TAG, "Unable to read the picked picture: ${e.stackTraceToString()}")
+    if (withAlertOnException) showImageDecodingException()
+    null
+  }
 
-expect fun getBitmapFromByteArray(data: ByteArray, withAlertOnException: Boolean): ImageBitmap?
+expect fun convertPickedImage(file: File, withAlertOnException: Boolean): ImageBitmap?
 
-expect fun getDrawableFromUri(uri: URI, withAlertOnException: Boolean = true): Any?
+var pickedImageConversion: (File, Boolean) -> ImageBitmap? = ::convertPickedImage
 
 fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverrides? {
   uri.inputStream().use {
@@ -184,8 +207,42 @@ fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverri
 
 fun saveImage(uri: URI): CryptoFile? {
   return try {
-    val encrypted = chatController.appPrefs.privacyEncryptLocalFiles.get()
     val (dataResized, ext) = resizeImageFromUri(uri) ?: return null
+    saveImageData(dataResized, ext)
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt saveImage error: ${e.stackTraceToString()}")
+    null
+  }
+}
+
+fun savePreparedImageInTmp(data: ByteArray): URI? =
+  try {
+    tmpDir.mkdirs()
+    val file = File(tmpDir, generateNewFileName("IMG", resizedImageExtension(data), tmpDir))
+    file.writeBytes(data)
+    file.toURI()
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt savePreparedImageInTmp error: ${e.stackTraceToString()}")
+    null
+  }
+
+fun savePreparedImage(uri: URI): CryptoFile? {
+  val file = uri.toFile()
+  return try {
+    saveImageData(file.readBytes(), file.extension)
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt savePreparedImage error: ${e.stackTraceToString()}")
+    null
+  } finally {
+    file.delete()
+  }
+}
+
+private fun resizedImageExtension(data: ByteArray): String = if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg"
+
+private fun saveImageData(dataResized: ByteArray, ext: String): CryptoFile? {
+  return try {
+    val encrypted = chatController.appPrefs.privacyEncryptLocalFiles.get()
     val destFileName = generateNewFileName("IMG", ext, File(getAppFilePath("")))
     val destFile = File(getAppFilePath(destFileName))
     if (encrypted) {
@@ -205,7 +262,7 @@ fun saveImage(uri: URI): CryptoFile? {
       CryptoFile.plain(destFileName)
     }
   } catch (e: Exception) {
-    Log.e(TAG, "Util.kt saveImage error: ${e.stackTraceToString()}")
+    Log.e(TAG, "Util.kt saveImageData error: ${e.stackTraceToString()}")
     null
   }
 }
@@ -229,8 +286,7 @@ fun desktopSaveImageInTmp(uri: URI): CryptoFile? {
 private fun resizeImageFromUri(uri: URI): Pair<ByteArray, String>? {
   val data = resizeImageFileToDataSize(uri, MAX_IMAGE_SIZE)
   if (data != null) {
-    val ext = if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg"
-    return data to ext
+    return data to resizedImageExtension(data)
   }
   val image = getBitmapFromUri(uri) ?: return null
   val ext = if (image.hasAlpha()) "png" else "jpg"
@@ -353,6 +409,18 @@ fun copyInputStreamToFile(inputStream: InputStream, destFile: File, maxBytes: Lo
   }
 }
 
+suspend fun savePickedWallpaperFile(uri: URI): String? = withContext(Dispatchers.IO) {
+  val fileName = saveWallpaperFile(uri) ?: return@withContext null
+  val file = File(getWallpaperFilePath(fileName))
+  if (readPictureInfo(PictureKey(PictureSource.PickedFile(file), PREVIEW_PICTURE_SIZE)) is PictureResult.Unsupported) {
+    try {
+      pickedImageConversion(file, true)?.let { saveWallpaperFile(it) }
+    } finally {
+      file.delete()
+    }
+  } else fileName
+}
+
 fun saveWallpaperFile(uri: URI): String? {
   val destFileName = generateNewFileName("wallpaper", "jpg", File(getWallpaperFilePath("")))
   val destFile = File(getWallpaperFilePath(destFileName))
@@ -383,6 +451,7 @@ fun removeWallpaperFile(fileName: String? = null) {
     if (it.name == fileName) it.delete()
   }
   WallpaperType.cachedImages.remove(fileName)
+  if (fileName != null) WallpaperType.loadingImages.remove(fileName)
 }
 
 fun removeWallpaperFilesFromTheme(theme: ThemeModeOverrides?) {

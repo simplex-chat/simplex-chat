@@ -163,4 +163,8 @@ RUN printf '%s\n' \
 
 ENV PATH="$HOME/.venv/bin:$PATH"
 
+USER root
+RUN apt-get install -y -o Acquire::Retries=10 clang
+USER ${USER_NAME}
+
 WORKDIR /project

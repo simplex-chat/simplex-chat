@@ -31,6 +31,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import java.net.Authenticator
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
@@ -40,7 +41,10 @@ import java.util.UUID
 
 private const val OG_SELECT_QUERY = "meta[property^=og:]"
 private const val ICON_SELECT_QUERY = "link[rel^=icon],link[rel^=apple-touch-icon],link[rel^=shortcut icon]"
-private val IMAGE_SUFFIXES = listOf(".jpg", ".png", ".ico", ".webp", ".gif")
+private val IMAGE_SUFFIXES = listOf(".jpg", ".png", ".webp", ".gif")
+private val UNDECODED_ICON_SUFFIXES = listOf(".ico", ".svg")
+private val UNDECODED_ICON_TYPES = listOf("image/x-icon", "image/vnd.microsoft.icon", "image/svg+xml")
+private const val MAX_LINK_PREVIEW_IMAGE_SIZE: Long = 16 * 1024 * 1024
 
 // Authenticator.setDefault is process-global. The mutex serializes preview fetches
 // so concurrent calls cannot clobber each other's authenticator, and so the
@@ -115,7 +119,7 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
               val ogTags = doc.select(OG_SELECT_QUERY)
               title = ogTags.firstOrNull { it.attr("property") == "og:title" }?.attr("content") ?: doc.title()
               ogTags.firstOrNull { it.attr("property") == "og:image" }?.attr("content")
-                ?: doc.select(ICON_SELECT_QUERY).firstOrNull { it.attr("rel").contains("icon") }?.attr("href")
+                ?: doc.iconHref()
             }
           }
           if (imageUri != null) {
@@ -124,8 +128,11 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
               val conn = URL(imageUri).openConnection(proxy ?: Proxy.NO_PROXY)
               conn.connectTimeout = 20_000
               conn.readTimeout = 20_000
-              val stream = conn.getInputStream()
-              val image = resizeImageToStrSize(stream.use(::loadImageBitmap), maxDataSize = 14000)
+              val picture = createTmpFileAndDelete { file ->
+                conn.getInputStream().use { copyInputStreamToFile(it, file, MAX_LINK_PREVIEW_IMAGE_SIZE) }
+                decodePicture(PictureKey(PictureSource.ChatFile(file.absolutePath, null), PREVIEW_PICTURE_SIZE)).bitmap
+              } ?: throw Exception("Unable to decode the image")
+              val image = resizeImageToStrSize(picture, maxDataSize = 14000)
               //          TODO add once supported in iOS
               //          val description = ogTags.firstOrNull {
               //            it.attr("property") == "og:description"
@@ -201,8 +208,8 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
 
 @Composable
 fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongClick: () -> Unit) {
-  val image = remember(linkPreview.image) { base64ToBitmap(linkPreview.image) }
-  val tall = isTallMedia(image.width, image.height)
+  val image = rememberBase64ImagePainter(linkPreview.image)
+  val tall = isTallMedia(image.intrinsicSize.width, image.intrinsicSize.height)
   Column(
     Modifier
     .layoutId(CHAT_IMAGE_LAYOUT_ID)
@@ -215,7 +222,7 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
       modifier = Modifier
         .fillMaxWidth()
         .desktopModifyBlurredState(blurred, showMenu)
-        .privacyBlur(true, image, blurred, chatViewScrollState.collectAsState(), onLongClick = onLongClick),
+        .privacyBlur(true, image.bitmap, blurred, chatViewScrollState.collectAsState(), onLongClick = onLongClick),
       contentScale = ContentScale.FillWidth,
     )
     Column(Modifier.padding(top = 6.dp).padding(horizontal = 12.dp)) {
@@ -227,6 +234,13 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
     }
   }
 }
+
+private fun Document.iconHref(): String? =
+  select(ICON_SELECT_QUERY).firstOrNull { icon ->
+    icon.attr("rel").contains("icon") &&
+      UNDECODED_ICON_SUFFIXES.none { icon.attr("href").substringBefore('?').lowercase().endsWith(it) } &&
+      icon.attr("type").lowercase() !in UNDECODED_ICON_TYPES
+  }?.attr("href")
 
 private fun normalizeImageUri(u: URL, imageUri: String) = when {
   !imageUri.lowercase().startsWith("http") -> {

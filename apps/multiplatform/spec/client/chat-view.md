@@ -283,15 +283,70 @@ Both layouts: `MarkdownText` draws message text in [`messageTextColor()`](../../
 
 ### Animated Images
 
-`SimpleAndAnimatedImageView` is `expect`/`actual`. Android delegates to coil, which drives the animation
-itself. Desktop decodes frames with Skia's `Codec` in `platform/AnimatedImage.desktop.kt`, where
-`rememberAnimatedImage(data, still, hidden)` returns the frame to draw and falls back to the still image when
-the data is not an animation, exceeds the decode bounds, or fails before showing a frame. Decoding runs off the UI thread
-on two threads of the shared pool, and pauses while the window is minimized or hidden, while the image is behind the
-privacy blur, and while a full screen modal covers the chat. An animation whose frames cost too much to
-decode stops on the frame it reached rather than falling back to the still. The chat list preview (`smallView`) stays a
-still image. Only GIF reaches this path: desktop decodes stills with ImageIO, which has no WebP reader, so a
-received `.webp` renders only as the sender's preview and never opens full screen.
+Pictures of chat items are decoded by the core in its sandbox (`chat_image_open_file`, seam `chatImageOpen` in
+`platform/Core.kt`): `getLoadedImage(file, maxSize)` returns the first frame within the size of the bubble
+(`chatPictureSize`) or within 4320 × 4320 in full screen (`MAX_PICTURE_SIZE`), there within 1024 × 1024 (`PREVIEW_PICTURE_SIZE`)
+when the core refuses the picture at full size, or the picture's refusal: a picture refused by the
+core or in a format it does not decode is shown as the sender's preview with the mark of a failed file, and a tap shows
+that it cannot be shown. The core writes the pixels in sRGB or in Display P3, converting the colours of a picture with
+another ICC profile into Display P3 when the picture's gamut is wider than sRGB and into sRGB otherwise, and the bitmaps
+of every picture it decodes are tagged with the space it reports: Display P3 when the core reports that profile, sRGB
+otherwise
+(`OpenedPicture.frame`, the one bitmap that the core writes the frames of an opened picture into). `SimpleAndAnimatedImageView` and `FullScreenImageView` play an animation, a picture with more
+than one frame, with `rememberAnimatedImage(picture, hidden)` in `platform/AnimatedImage.kt`, which opens the picture
+again once its frames can be seen and returns the frame to draw. The core writes the first frame after the last one, so each further play reads the
+frames of the same opened picture. Frames are decoded off the UI thread on two threads of the shared pool, at the
+frame clock. At most 5 animations play at once in the app (`MAX_PLAYING_ANIMATIONS`): another one shows its first frame
+until a playing one leaves the screen, in the order they wait; an animation opened again after a frame that fails keeps
+playing. An animation that cannot be seen, while the desktop window is
+minimized or hidden, while the image is behind the privacy blur, or while a full screen modal covers the chat, closes its
+opened picture and stops counting as playing, also within the wait after a frame, and plays again from its first frame once it can be seen;
+on Android, an animation keeps its opened picture while the app is in the background (`windowShowsPictures`). A frame declared at 10 ms or less is shown for 100 ms and others for at least
+20 ms; the wait after a frame is the longer of its duration and its decode time, less the time it waited for the frame
+clock. An animation stops on the frame it
+reached when a frame is decoded in more than a second or when its frames cost too much to decode (a debt of 2 for a
+frame decoded in more than 100 ms, less 1 for any other, up to 4). When a later frame is not decoded, the frames before
+it keep playing, each play from the picture opened again, as the core decodes no frame of an opened picture after a
+failed one; an animation whose first frame is not decoded stops. An animation that stopped is not opened again until
+the cache of decoded pictures is cleared (`stoppedAnimations`). The chat list preview
+(`smallView`) stays a still image.
+
+### Pictures in Messages
+
+The pictures that messages contain as base64 are drawn by `rememberBase64ImagePainter` in `platform/Images.kt`:
+previews of images, videos and links, quoted pictures, profile pictures and the pictures of chat links. A picture in
+the cache of decoded pictures is drawn at once. Any other picture is decoded by the core in its sandbox
+(`chat_image_open_data_uri`), in every format that the sandbox decodes, on background threads (`pictureDecoder`); until
+it is decoded, the picture's area is blank and has the size of the decoded picture read from its header for a PNG,
+JPEG, GIF, WebP, BMP or TIFF within 4320 × 4320 (`base64BitmapSize`, read in Kotlin from the header of the data URI: the
+PNG IHDR chunk, the JPEG frame header, the GIF logical screen, the canvas of a WebP's VP8, VP8L or VP8X chunk, the BMP
+DIB header, and the image width and length of the first TIFF directory, swapped for an orientation of 5 to 8, as the core rotates a TIFF), and the size of the error picture otherwise; the other parts of
+the item, such as file status icons, are drawn meanwhile. The pictures of chat
+items are decoded on the same threads, at most 2 at once in a 32-bit Android process and 4 elsewhere
+(`pictureDecoderThreads`); a picture that several views load at once is decoded once (`loadPicture`). A picture whose view
+leaves the composition before its decoding starts is not decoded. A picture whose header is readable keeps the header's
+size until it is decoded: when its decoding fails, the error picture is drawn at that size, and a decoded picture takes
+the size of its bitmap, which differs from the header's for a JPEG that the core rotates by its EXIF orientation
+(`Base64ImagePainter.intrinsicSize`); the error picture of a picture without a readable header is drawn at its own size. Pictures are decoded within 1024 × 1024
+(`PREVIEW_PICTURE_SIZE`). The cache of decoded pictures (`decodedPictures`), keyed by the picture's source and size,
+the source of a chat file with the file's length and modification time, so that a file written under the name of a
+deleted one is decoded again, also holds the pictures of chat items; it holds up to 1000 entries and 64 MB of bitmap memory and data URIs, and keeps
+the core's refusal of a picture that cannot be decoded, but not a failure in the app, such as a bitmap that cannot be
+allocated, after which the picture is decoded again. A picture refused by the core in a decode during which the system
+slept is decoded again, as the deadline of the core's decode includes the time of the sleep on macOS: at once when the
+wake event comes before the refusal, and when the picture is shown again otherwise, as the wake event drops every cached refusal
+(`systemAwoke`, called on the desktop app's system wake events where the JDK delivers them, on macOS and Windows). Android clears the cache when the app's UI is hidden or memory is low
+(`onTrimMemory` at `TRIM_MEMORY_UI_HIDDEN` or above).
+
+Notifications of contact requests and incoming calls decode the contact's picture with `base64ToBitmap` where they are
+created. The Android call service shows the app icon until the picture is decoded on the background threads. The
+compose area decodes the user's own pictures on the UI thread (`ComposeImageView`, `ComposeLinkView`).
+
+### Videos
+
+On desktop, the player (`VideoPlayer`) of a video item whose file is not encrypted is created when the video is played;
+until then, the item shows the sender's preview (`CIVideoView`). On Android, the player of such an item is created with
+its view and reads the file when the video is played.
 
 ---
 
@@ -488,9 +543,9 @@ In `ChatView.kt`, shared with the classic date separator:
 
 | Function | Purpose |
 |---|---|
-| [`terminalRowsSeparated(olderRow)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3833-L3837) | A date separator or the chat banner between a row and the older row: the newest item of the older row is the banner, or the separation of the older row ([`rowItemSeparation(row, terminal)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3828-L3831)) has a date. False without an older row. The older row is the row of the nearest shown older item ([`MergedItems.olderShownRow(row)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatItemsMerger.kt#L112-L115)) |
+| [`terminalRowsSeparated(olderRow)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3835-L3839) | A date separator or the chat banner between a row and the older row: the newest item of the older row is the banner, or the separation of the older row ([`rowItemSeparation(row, terminal)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3830-L3833)) has a date. False without an older row. The older row is the row of the nearest shown older item ([`MergedItems.olderShownRow(row)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatItemsMerger.kt#L112-L115)) |
 | `rowItemSeparation(row, terminal)` | Private; the separation of a row, also used by `ChatItemsList` for the date separator it draws: `getItemSeparation` of the newest item of the row and the nearest shown newer item (the oldest item of the newer shown row) when the row is revealed (`MergedItem.revealed`: a single item or a revealed group row), without the newer item otherwise (user, D32). In bubbles `ChatItemsList` applies the event run gap to it (section 4, Bubbles) |
-| [`getItemSeparation(chatItem, prevItem, terminal)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3805-L3823) | Private; the time, the large gap and the date between an item and the newer item `prevItem`. The time is hidden when the newer item has the same sender, is less than 60 seconds newer and shows the same minute; in terminal rows it stays shown when the newer item has deleted, moderated or blocked content (`isDeletedContent`) or is marked deleted (`meta.itemDeleted`), although its card shows its own time (user). Bubbles keep this grouping: a bubble before a deleted item in the same minute shows no time |
+| [`getItemSeparation(chatItem, prevItem, terminal)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3807-L3825) | Private; the time, the large gap and the date between an item and the newer item `prevItem`. The time is hidden when the newer item has the same sender, is less than 60 seconds newer and shows the same minute; in terminal rows it stays shown when the newer item has deleted, moderated or blocked content (`isDeletedContent`) or is marked deleted (`meta.itemDeleted`), although its card shows its own time (user). Bubbles keep this grouping: a bubble before a deleted item in the same minute shows no time |
 
 ### Row Layout
 

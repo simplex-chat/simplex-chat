@@ -147,11 +147,13 @@ actual fun GetImageBottomSheet(
   val context = LocalContext.current
   val processPickedImage = { uri: Uri? ->
     if (uri != null) {
-      val uri = uri.toURI()
-      val bitmap = getBitmapFromUri(uri)
-      if (bitmap != null) {
-        imageBitmap.value = uri
-        onImageChange(bitmap)
+      withLongRunningApi {
+        val uri = uri.toURI()
+        val bitmap = getBitmapFromUri(uri, maxSize = PREVIEW_PICTURE_SIZE)
+        if (bitmap != null) {
+          imageBitmap.value = uri
+          onImageChange(bitmap)
+        }
       }
     }
   }

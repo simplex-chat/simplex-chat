@@ -91,6 +91,7 @@ jobs:
       haskell: ${{ steps.changes.outputs.haskell }}
       kotlin: ${{ steps.changes.outputs.kotlin }}
       ios: ${{ steps.changes.outputs.ios }}
+      macos-clipboard: ${{ steps.changes.outputs.macos-clipboard }}
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
@@ -141,6 +142,7 @@ jobs:
                 echo "kotlin=true"
                 echo "ios=true"
                 echo "vlc=true"
+                echo "macos-clipboard=true"
                 python3 scripts/ci/packages_release.py scopes
               fi
               ;;
@@ -353,7 +355,7 @@ jobs:
         id: keys
         if: matrix.should_run == true && env.release != 'true'
         run: |
-          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
+          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'clang*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
           target=ubuntu-${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}-$toolchain
           echo "deps=deps-$target" >> "$GITHUB_OUTPUT"
           echo "dist=${{ env.dist_name || 'dist' }}-$target" >> "$GITHUB_OUTPUT"
@@ -460,6 +462,16 @@ jobs:
             cp "$bin" /out/
           done
           [ ! -f /out/simplex-chat ] || strip /out/simplex-chat
+
+      - name: Check that clang compiled the C of the picture sandbox
+        if: matrix.should_run == true && steps.build-cli.outcome == 'success'
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          id=$(grep -o '"id": *"JuicyPixels-sandbox-[^"]*"' dist-newstyle/cache/plan.json | cut -d '"' -f 4)
+          cd "$(mktemp -d)"
+          ar x "$CABAL_DIR/store/ghc-$(ghc --numeric-version)/$id/lib/libHS$id.a" aeabi.o clock.o host.o module.o wasm-rt-mem-impl.o
+          readelf -p .comment *.o
+          [ "$(readelf -p .comment *.o | grep -c 'clang version')" = 5 ]
 
       # Also for pull requests that change the chat core, for the package tests.
       - name: Build library
@@ -1006,7 +1018,7 @@ jobs:
       - name: Compute cache key prefix
         id: keys
         run: |
-          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
+          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'clang*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
           echo "deps=deps-ubuntu-22.04-x86_64-postgres-ghc${{ needs.variables.outputs.GHC_VER }}-$toolchain" >> "$GITHUB_OUTPUT"
 
       - name: Restore dependencies from cache
@@ -1521,9 +1533,9 @@ jobs:
           key: ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-${{ github.sha }}
 
   build-ios:
-    name: "macos-latest (iOS)"
-    needs: maybe-release
-    if: needs.maybe-release.outputs.ios == 'true'
+    name: "macos-latest (iOS, desktop clipboard)"
+    needs: [maybe-release, variables]
+    if: needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.macos-clipboard == 'true'
     runs-on: macos-latest
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-ios
@@ -1537,10 +1549,16 @@ jobs:
         run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 
       - name: Check the previews listed in the snapshot tests
+        if: needs.maybe-release.outputs.ios == 'true'
         shell: bash
         run: python3 "apps/ios/SimpleX Snapshots/check-previews.py"
 
+      - name: Check the platform picture decoders of the app
+        shell: bash
+        run: python3 apps/ios/check-picture-decoders.py
+
       - name: Build iOS app
+        if: needs.maybe-release.outputs.ios == 'true'
         timeout-minutes: 60
         shell: bash
         run: |
@@ -1557,6 +1575,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Run iOS unit tests
+        if: needs.maybe-release.outputs.ios == 'true'
         timeout-minutes: 30
         shell: bash
         run: |
@@ -1578,6 +1597,34 @@ jobs:
             CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER=
+
+      - name: Check out the nanohttpd sources of the desktop app
+        if: ${{ !cancelled() && needs.maybe-release.outputs.macos-clipboard == 'true' }}
+        shell: bash
+        run: git submodule update --init apps/multiplatform/external/nanohttpd/upstream
+
+      - name: Setup Java
+        if: ${{ !cancelled() && needs.maybe-release.outputs.macos-clipboard == 'true' }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ needs.variables.outputs.JAVA_VER }}
+
+      - name: Copy an image as Safari does
+        if: ${{ !cancelled() && needs.maybe-release.outputs.macos-clipboard == 'true' }}
+        shell: bash
+        run: swift scripts/ci/macos-copy-image.swift tests/fixtures/logo-large-rgba.png "$RUNNER_TEMP/copied.tiff"
+
+      - name: Paste it with the desktop app's clipboard code
+        if: ${{ !cancelled() && needs.maybe-release.outputs.macos-clipboard == 'true' }}
+        timeout-minutes: 45
+        shell: bash
+        working-directory: apps/multiplatform
+        env:
+          MACOS_PASTEBOARD_TIFF: ${{ runner.temp }}/copied.tiff
+        run: |
+          ./gradlew --no-daemon --console=plain :common:desktopTest --tests chat.simplex.app.ImageFileTypeTest.testTiffOnTheMacosPasteboardIsTakenAsItsBytes
+          grep -q 'skipped="0"' common/build/test-results/desktopTest/TEST-chat.simplex.app.ImageFileTypeTest.xml || { echo "::error::the pasteboard test was skipped"; exit 1; }
 
 # =========================
 #      App workflows

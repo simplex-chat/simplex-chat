@@ -168,9 +168,11 @@ sealed class ComposePreview {
 
 Used within `MediaPreview` to track the source type:
 
-- `SimpleImage(uri: URI)` -- still image
+- `SimpleImage(uri: URI)` -- still image, resized when sent
+- `PreparedImage(uri: URI)` -- still image prepared by core when picked, in a temporary file of the app, sent as its bytes
 - `AnimatedImage(uri: URI)` -- GIF or animated WebP
 - `Video(uri: URI, duration: Int)` -- video with duration in seconds
+- `File(uri: URI)` -- animation sent as a file attachment, shown in the strip as its first frame
 
 ---
 
@@ -248,7 +250,7 @@ fun SendMsgView(
 
 The view is a `Box` containing:
 
-1. **PlatformTextField:** Multiline text input (platform-specific `expect`). Handles text changes via `onMessageChange`, up-arrow to `editPrevMessage`, file paste via `onFilesPasted`, and Enter to send. On desktop, Shift+Enter replaces the selection with a line break, and Enter after `\` replaces the `\` and the selection with a line break ([`lineBreakOnEnter()`](../../common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt#L210-L217)).
+1. **PlatformTextField:** Multiline text input (platform-specific `expect`). Handles text changes via `onMessageChange`, up-arrow to `editPrevMessage`, file paste via `onFilesPasted`, and Enter to send. On desktop, Shift+Enter replaces the selection with a line break, and Enter after `\` replaces the `\` and the selection with a line break ([`lineBreakOnEnter()`](../../common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt#L211-L218)).
 2. **DeleteTextButton:** Shown when text is long; clears the field.
 3. **Action area** (bottom-right, stacked):
    - **Progress indicator:** Shown when `progressByTimeout` is true.
@@ -302,7 +304,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 | Option | Result |
 |---|---|
-| Camera (Android) | Launches camera intent; result processed as `SimpleImage` |
+| Camera (Android) | Launches camera intent; result processed via `processPickedMedia` on the IO dispatcher, as the gallery's |
 | Gallery | Launches media picker; results processed via `processPickedMedia` |
 | File | Launches file picker; result processed via `processPickedFile` |
 
@@ -315,13 +317,17 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 **`processPickedMedia`** (line ~300):
 1. For each URI, determines type (image, animated image, video).
-2. Images: the preview of a non-animated image is made by core from the file (`resizeImageFileToStrSize`); otherwise, or when core returns no preview, from the bitmap; creates `SimpleImage` or `AnimatedImage` upload content.
+2. Images: each image is opened by core in its sandbox as a picked file (`pickedAnimation`, `readPictureInfo`, `chat_image_open_picked_file`), except an image with the JPEG or PNG signature, which core opens only as a still picture; an image that core opens as an animation, with more than one frame, or as the first frame of an animation outside core's bounds of animations, is sent as its file (`AnimatedImage`); an animation that core opens as its first frame beyond the limits of pictures from others (status 4, `FirstFrameBeyondReceivedLimits`) is sent as a file attachment (`UploadContent.File`, `MCFile`), as recipients' apps would not show it; others are sent as images. Core prepares a still image from its file in one call (`preparedPicture`, `prepareImageFile`; `chat_image_prepare` on desktop, `chat_image_prepare_fd` on Android), which returns the picture to send, written to a temporary file of the app (`PreparedImage`), and its preview; an image that core does not prepare is sent from its file or bitmap when the message is sent (`SimpleImage`). The preview of an animation is made by core from the file (`resizeImageFileToStrSize`), from its first frame; the preview of an image for which core returns no preview is made from the bitmap of `getBitmapFromUri`, decoded by core in its sandbox as a picked file and converted by the platform only from a format the sandbox does not decode. On Android, the picked content is copied, up to 512 MiB, into a temporary file of the app (`withPickedFile`), which core opens and the platform converts, so that both read the same bytes; desktop opens the picked file itself.
 3. Videos: Extracts thumbnail and duration, creates `Video` upload content.
 4. Generates base64 preview thumbnails (max 14KB).
 5. Sets `ComposePreview.MediaPreview` with thumbnails and content list.
 
+Media picked, shared to the app or inserted from the keyboard (`SharedContent.Media`) are processed on the IO dispatcher. A picture picked as a profile picture (`GetImageBottomSheet`) is decoded off the UI thread within 1024 × 1024 (`PREVIEW_PICTURE_SIZE`).
+
 **`onFilesAttached`** (line ~270):
 Groups dropped/pasted files into images and non-images; routes to `processPickedMedia` or `processPickedFile`.
+
+On desktop, a picture pasted or dropped without a file is written to a temporary file (`transferredPictureFile`) and passed to `processPickedMedia`: the PNG, JPEG, GIF, WebP, BMP or TIFF bytes that the source app offers, or, when it offers none of them, a BMP file of a Windows bitmap (CF_DIB) with the 14-byte header that core makes (`chatImageBmpHeader`); a picture offered only in another format is not pasted. In [`mapPictureFormatsToBytes()`](../../common/src/desktopMain/kotlin/chat/simplex/common/platform/Images.desktop.kt#L203-L210), called by `transferredPictureFile` before it reads the picture that a paste (`clipboardPictureFile`) or a drop offers, so that the clipboard is read after the mapping, the clipboard formats PNG, JPEG and TIFF of Windows and macOS (the JDK's natives `PNG`, `JFIF` and `TIFF`) and CF_DIB of Windows (`DIB`) are mapped to streams of their bytes, which the JDK otherwise offers only as images decoded by Java, or not at all for TIFF on Windows; the JDK reads CF_DIB with the clipboard's palette (a `LOGPALETTE`) before the bitmap, and the palette is skipped in `transferredPictureFile`.
 
 ### Send Flow
 
@@ -342,7 +348,7 @@ When `privacyLinkPreviews` is enabled and the message contains a URL:
 
 1. `showLinkPreview` extracts first non-SimpleX, non-cancelled link from parsed markdown.
 2. Sets `ComposePreview.CLinkPreview(null)` (loading state).
-3. After 1.5s debounce, calls `getLinkPreview(url)`.
+3. After 1.5s debounce, calls `getLinkPreview(url)`. The website's picture is its `og:image` or, without one, its first icon link that is neither ICO nor SVG by the extension of its address or by its type, formats that core does not decode; a link to a JPEG, PNG, WebP or GIF file is its own picture; the picture, at most 16 MB, is decoded by core in its sandbox with the limits of pictures from others (`chat_image_open_file` without a key), within 1024 × 1024, and made into a preview of at most 14,000 characters; a picture that core does not decode leaves the link without a preview.
 4. On success, updates to `CLinkPreview(linkPreview)`.
 5. Cancel button adds the URL to `cancelledLinks` set.
 

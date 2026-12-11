@@ -50,7 +50,7 @@ Each type has a dedicated view in `Shared/Views/Chat/ChatItem/`:
 | Type | View | Description |
 |---|---|---|
 | Text | `MsgContentView` | Rendered with markdown (bold, italic, code, links, mentions) |
-| Image | `CIImageView` | Thumbnail with tap-to-fullscreen via `FullScreenMediaView` |
+| Image | `CIImageView` | Thumbnail with tap-to-fullscreen via `FullScreenMediaView`; the sender's preview until the picture is decoded; a picture that cannot be shown is the preview, or a grey rectangle without a preview, with the × mark, and a tap shows an alert that it cannot be shown |
 | Video | `CIVideoView` | Video thumbnail with play button; inline playback |
 | Voice | `CIVoiceView` / `FramedCIVoiceView` | Waveform visualization with playback controls and duration |
 | File | `CIFileView` | File icon, name, size; download/open actions |
@@ -174,7 +174,7 @@ A chat uses the user's choice for that chat, otherwise the layout set by the gro
 - `Shared/Views/Chat/ChatItem/CIChatFeatureView.swift` -- Feature change notification
 - `Shared/Views/Chat/ChatItem/CIMetaView.swift` -- Timestamp and delivery status
 - `Shared/Views/Chat/ChatItem/FullScreenMediaView.swift` -- Fullscreen image/video viewer
-- `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` -- Animated GIF rendering
+- `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` -- Animation playback
 - `Shared/Views/Chat/Group/GroupMentions.swift` -- @mention autocomplete
 - `Shared/Views/Chat/Group/MemberSupportView.swift` -- Member support scoped chat
 - `Shared/Views/Chat/Group/MemberSupportChatToolbar.swift` -- Support chat toolbar

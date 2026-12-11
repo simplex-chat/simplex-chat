@@ -20,6 +20,20 @@
                ReferencedContainer = "container:SimpleX.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5E5E7E57000000000000000F"
+               BuildableName = "SimpleX SE Tests.xctest"
+               BlueprintName = "SimpleX SE Tests"
+               ReferencedContainer = "container:SimpleX.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -35,6 +49,16 @@
                BlueprintIdentifier = "4E57A1E7000000000000000A"
                BuildableName = "SimpleX Unit Tests.xctest"
                BlueprintName = "SimpleX Unit Tests"
+               ReferencedContainer = "container:SimpleX.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5E5E7E57000000000000000F"
+               BuildableName = "SimpleX SE Tests.xctest"
+               BlueprintName = "SimpleX SE Tests"
                ReferencedContainer = "container:SimpleX.xcodeproj">
             </BuildableReference>
          </TestableReference>

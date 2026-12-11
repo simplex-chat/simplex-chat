@@ -58,15 +58,15 @@ The app follows a strict layered model where each layer communicates only with i
 | State | [`Shared/Model/ChatModel.swift`](../Shared/Model/ChatModel.swift#L337) | `ChatModel`, `ItemsModel`, `Chat` classes | L337, L74, L1271 |
 | API | [`Shared/Model/SimpleXAPI.swift`](../Shared/Model/SimpleXAPI.swift#L93) | FFI bridge functions | L93 |
 | API | [`Shared/Model/AppAPITypes.swift`](../Shared/Model/AppAPITypes.swift#L15) | `ChatCommand`, `ChatResponse`, `ChatEvent` enums | L15, L649, L1055 |
-| FFI | [`SimpleXChat/SimpleX.h`](../SimpleXChat/SimpleX.h#L1-L63) | C header declaring Haskell exports | |
+| FFI | [`SimpleXChat/SimpleX.h`](../SimpleXChat/SimpleX.h#L1-L79) | C header declaring Haskell exports | |
 | FFI | [`SimpleXChat/APITypes.swift`](../SimpleXChat/APITypes.swift#L27) | `APIResult<R>`, `ChatError`, `ChatCmdProtocol` | L27, L699, L17 |
 | Core | `../../src/Simplex/Chat/Controller.hs` | Haskell command processor — see `processCommand` in `Controller.hs` | |
 
 ---
 
-## [2. FFI Bridge](../SimpleXChat/SimpleX.h#L1-L63)
+## [2. FFI Bridge](../SimpleXChat/SimpleX.h#L1-L79)
 
-### [C Functions (SimpleX.h)](../SimpleXChat/SimpleX.h#L1-L63)
+### [C Functions (SimpleX.h)](../SimpleXChat/SimpleX.h#L1-L79)
 
 The Haskell core exposes these C functions, declared in `SimpleXChat/SimpleX.h`:
 
@@ -103,6 +103,13 @@ char *chat_resize_image(char *data, int len, int maxSize, int png);
 char *chat_resize_image_uri(char *data, int len, int maxSize);
 char *chat_resize_image_file(char *path, int maxSize, int png);
 char *chat_resize_image_file_uri(char *path, int maxSize);
+
+// Image decoding for display
+void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
+void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
+void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
+int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
+void chat_image_close(void *image);
 ```
 
 ### [Swift Bridge Functions (SimpleXAPI.swift)](../Shared/Model/SimpleXAPI.swift#L93-L221)
@@ -262,6 +269,8 @@ The NSE ([`SimpleX NSE/NotificationService.swift`](../SimpleX%20NSE/Notification
 
 The Share Extension (`SimpleX SE/`) allows sharing content (text, images, files) from other apps into SimpleX conversations.
 
+The share sheet lists the chats once they are loaded ([`ShareModel.loadChats`](../SimpleX%20SE/ShareModel.swift#L123-L133)); each row decodes the picture of its chat in the core's sandbox when it is shown ([`ShareView.profileImage`](../SimpleX%20SE/ShareView.swift#L215-L228)). The extension's code is tested in the target SimpleX SE Tests.
+
 ---
 
 ## [7. Remote Desktop Control](../Shared/Views/RemoteAccess/ConnectDesktopView.swift#L1-L545)
@@ -337,7 +346,7 @@ Chat relays are SMP servers that forward messages to channel subscribers. They a
 | App state | [`Shared/Model/ChatModel.swift`](../Shared/Model/ChatModel.swift#L337) | L337 |
 | API types | [`Shared/Model/AppAPITypes.swift`](../Shared/Model/AppAPITypes.swift#L15) | L15 |
 | Shared types | [`SimpleXChat/APITypes.swift`](../SimpleXChat/APITypes.swift#L27) | L27 |
-| C header | [`SimpleXChat/SimpleX.h`](../SimpleXChat/SimpleX.h#L1-L63) | |
+| C header | [`SimpleXChat/SimpleX.h`](../SimpleXChat/SimpleX.h#L1-L79) | |
 | NSE | [`SimpleX NSE/NotificationService.swift`](../SimpleX%20NSE/NotificationService.swift#L1-L1228) | |
 | Haskell core | `../../src/Simplex/Chat/Controller.hs` — see `processCommand` in `Controller.hs` | |
 | Chat protocol (x-events, message envelopes) | `../../src/Simplex/Chat/Protocol.hs` | |
