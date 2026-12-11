@@ -2864,6 +2864,9 @@
     <string name="badges_level_supporter">Apoiador</string>
     <string name="supporter_badge">selo de apoiador</string>
     <string name="v7_1_supporter_badge_title">Selos de apoiador</string>
+    <string name="v7_1_simplex_names">Nomes públicos SimpleX</string>
+    <string name="v7_1_simplex_names_descr">O registro abre em 12 de dezembro.</string>
+    <string name="v7_1_simplex_names_open_descr">O registro está aberto.</string>
     <string name="supporter_perks">Benefícios para apoiadores</string>
     <string name="badges_support_simplex_title">Apoie o SimpleX</string>
     <string name="badges_banner_title">Apoie o SimpleX</string>
