@@ -90,6 +90,7 @@ import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (sort)
+import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -485,6 +486,7 @@ testNamesConfig node =
       nMinPriceCentsPerYear = minPriceCentsPerYear,
       nCommunity = M.empty,
       nUnavailableFile = Nothing,
+      nDappOrigins = "https://app.simplex.domains" :| [],
       nSale = Nothing,
       nBTCPay = Just testBTCPayConfig,
       nStripe = Nothing,
