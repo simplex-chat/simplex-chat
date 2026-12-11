@@ -7104,6 +7104,16 @@ Włącz w ustawianiach *Sieć i serwery* .</target>
         <target>Zarejestrować token powiadomień?</target>
         <note>token info</note>
       </trans-unit>
+      <trans-unit id="Registration is open." xml:space="preserve">
+        <source>Registration is open.</source>
+        <target>Rejestracja jest otwarta.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Registration opens December 12." xml:space="preserve">
+        <source>Registration opens December 12.</source>
+        <target>Rejestracja rozpocznie się 12 grudnia.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Registered" xml:space="preserve">
         <source>Registered</source>
         <target>Zarejestrowany</target>
@@ -7519,11 +7529,6 @@ swipe action</note>
       <trans-unit id="Safer groups" xml:space="preserve">
         <source>Safer groups</source>
         <target>Bezpieczniejsze grupy</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Sale starts on December 12." xml:space="preserve">
-        <source>Sale starts on December 12.</source>
-        <target>Sprzedaż rozpocznie się 12 grudnia.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Save" xml:space="preserve">

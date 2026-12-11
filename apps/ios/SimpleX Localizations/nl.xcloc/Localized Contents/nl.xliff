@@ -6783,6 +6783,16 @@ Schakel dit in in *Netwerk en servers*-instellingen.</target>
         <target>Meldingstoken registreren?</target>
         <note>token info</note>
       </trans-unit>
+      <trans-unit id="Registration is open." xml:space="preserve">
+        <source>Registration is open.</source>
+        <target>Registratie is geopend.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Registration opens December 12." xml:space="preserve">
+        <source>Registration opens December 12.</source>
+        <target>Registratie opent op 12 december.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Registered" xml:space="preserve">
         <source>Registered</source>
         <target>Geregistreerd</target>
@@ -7178,11 +7188,6 @@ swipe action</note>
       <trans-unit id="Safer groups" xml:space="preserve">
         <source>Safer groups</source>
         <target>Veiligere groepen</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Sale starts on December 12." xml:space="preserve">
-        <source>Sale starts on December 12.</source>
-        <target>Verkoop begint op 12 december.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Save" xml:space="preserve">

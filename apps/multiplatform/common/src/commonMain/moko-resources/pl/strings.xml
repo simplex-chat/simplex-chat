@@ -2683,7 +2683,8 @@
     <string name="v7_1_supporter_badge_get">Wspieraj SimpleX i zdobądź odznakę.</string>
     <string name="v7_1_supporter_badge_have">Masz już odznakę!</string>
     <string name="v7_1_simplex_names">Publiczne nazwy SimpleX</string>
-    <string name="v7_1_simplex_names_descr">Sprzedaż rozpocznie się 12 grudnia.</string>
+    <string name="v7_1_simplex_names_descr">Rejestracja rozpocznie się 12 grudnia.</string>
+    <string name="v7_1_simplex_names_open_descr">Rejestracja jest otwarta.</string>
     <string name="v7_1_channels">Bezpieczniejsze kanały</string>
     <string name="v7_1_channels_descr">Dodawaj moderatorów i podpisuj każdą wiadomość.</string>
     <string name="v7_1_flat_layout">Płaski układ i markdown</string>

@@ -8012,6 +8012,16 @@ Actívalo en ajustes de *Servidores y Redes*.</target>
         <target>¿Registrar el token de notificaciones?</target>
         <note>token info</note>
       </trans-unit>
+      <trans-unit id="Registration is open." xml:space="preserve">
+        <source>Registration is open.</source>
+        <target>El registro está abierto.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Registration opens December 12." xml:space="preserve">
+        <source>Registration opens December 12.</source>
+        <target>El registro se abre el 12 de diciembre.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Registered" xml:space="preserve">
         <source>Registered</source>
         <target>Registrado</target>
@@ -8502,11 +8512,6 @@ swipe action</note>
       <trans-unit id="Safer groups" xml:space="preserve">
         <source>Safer groups</source>
         <target>Grupos más seguros</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Sale starts on December 12." xml:space="preserve">
-        <source>Sale starts on December 12.</source>
-        <target>La venta comienza el 12 de diciembre.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Save" xml:space="preserve">

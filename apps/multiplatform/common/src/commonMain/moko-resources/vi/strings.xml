@@ -2666,7 +2666,8 @@
     <string name="v7_1_supporter_badge_get">Hỗ trợ SimpleX và nhận huy hiệu.</string>
     <string name="v7_1_supporter_badge_have">Bạn đã có huy hiệu!</string>
     <string name="v7_1_simplex_names">Tên công khai SimpleX</string>
-    <string name="v7_1_simplex_names_descr">Đợt bán bắt đầu vào ngày 12 tháng 12.</string>
+    <string name="v7_1_simplex_names_descr">Mở đăng ký vào ngày 12 tháng 12.</string>
+    <string name="v7_1_simplex_names_open_descr">Đã mở đăng ký.</string>
     <string name="v7_1_channels">Kênh an toàn hơn</string>
     <string name="v7_1_channels_descr">Thêm kiểm duyệt viên và ký mọi tin nhắn.</string>
     <string name="v7_1_flat_layout">Bố cục phẳng và markdown</string>

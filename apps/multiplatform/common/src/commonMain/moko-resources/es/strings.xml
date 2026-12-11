@@ -3013,7 +3013,8 @@
     <string name="v7_1_supporter_badge_get">Patrocina SimpleX y consigue una insignia.</string>
     <string name="v7_1_supporter_badge_have">¡Ya tienes una insignia!</string>
     <string name="v7_1_simplex_names">Nombres públicos SimpleX</string>
-    <string name="v7_1_simplex_names_descr">La venta comienza el 12 de diciembre.</string>
+    <string name="v7_1_simplex_names_descr">El registro se abre el 12 de diciembre.</string>
+    <string name="v7_1_simplex_names_open_descr">El registro está abierto.</string>
     <string name="v7_1_channels">Canales más seguros</string>
     <string name="v7_1_channels_descr">Añade moderadores y firma cada mensaje.</string>
     <string name="v7_1_flat_layout">Diseño plano y Markdown</string>

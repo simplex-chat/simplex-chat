@@ -5329,6 +5329,12 @@ alert title */
 /* token info */
 "Register notification token?" = "Benachrichtigungs-Token registrieren?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Die Registrierung ist geöffnet.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Die Registrierung startet am 12. Dezember.";
+
 /* token status text */
 "Registered" = "Registriert";
 
@@ -5672,9 +5678,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Sicherere Gruppen";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Der Verkauf startet am 12. Dezember.";
 
 /* alert title */
 "Sandbox purchase" = "Test-Kauf";

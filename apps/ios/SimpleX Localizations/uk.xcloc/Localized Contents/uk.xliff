@@ -7122,6 +7122,16 @@ Enable in *Network &amp; servers* settings.</source>
         <target>Зареєструвати токен сповіщення?</target>
         <note>token info</note>
       </trans-unit>
+      <trans-unit id="Registration is open." xml:space="preserve">
+        <source>Registration is open.</source>
+        <target>Реєстрацію відкрито.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Registration opens December 12." xml:space="preserve">
+        <source>Registration opens December 12.</source>
+        <target>Реєстрація відкриється 12 грудня.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Registered" xml:space="preserve">
         <source>Registered</source>
         <target>Зареєстровано</target>
@@ -7527,11 +7537,6 @@ swipe action</note>
       <trans-unit id="Safer groups" xml:space="preserve">
         <source>Safer groups</source>
         <target>Безпечніші групи</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Sale starts on December 12." xml:space="preserve">
-        <source>Sale starts on December 12.</source>
-        <target>Продаж почнеться 12 грудня.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Save" xml:space="preserve">

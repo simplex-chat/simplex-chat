@@ -2647,7 +2647,8 @@
     <string name="v7_1_supporter_badge_get">Atbalstiet SimpleX un saņemiet nozīmīti.</string>
     <string name="v7_1_supporter_badge_have">Jums jau ir nozīmīte!</string>
     <string name="v7_1_simplex_names">SimpleX publiskie vārdi</string>
-    <string name="v7_1_simplex_names_descr">Pārdošana sākas 12. decembrī.</string>
+    <string name="v7_1_simplex_names_descr">Reģistrācija sākas 12. decembrī.</string>
+    <string name="v7_1_simplex_names_open_descr">Reģistrācija ir atvērta.</string>
     <string name="v7_1_channels">Drošāki kanāli</string>
     <string name="v7_1_channels_descr">Pievienojiet moderatorus un parakstiet katru ziņu.</string>
     <string name="v7_1_flat_layout">Plakans izkārtojums un Markdown</string>

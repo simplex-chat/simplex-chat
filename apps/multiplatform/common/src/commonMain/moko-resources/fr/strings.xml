@@ -3053,7 +3053,8 @@
     <string name="v7_1_supporter_badge_get">Soutenez SimpleX et obtenez un badge.</string>
     <string name="v7_1_supporter_badge_have">Vous avez déjà un badge !</string>
     <string name="v7_1_simplex_names">Noms publics SimpleX</string>
-    <string name="v7_1_simplex_names_descr">La vente commence le 12 décembre.</string>
+    <string name="v7_1_simplex_names_descr">L\'enregistrement commence le 12 décembre.</string>
+    <string name="v7_1_simplex_names_open_descr">L\'enregistrement est ouvert.</string>
     <string name="v7_1_channels">Des canaux plus sûrs</string>
     <string name="v7_1_channels_descr">Ajoutez des modérateurs et signez chaque message.</string>
     <string name="v7_1_flat_layout">Mise en page plate et Markdown</string>

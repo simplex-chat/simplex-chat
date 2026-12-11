@@ -3057,7 +3057,8 @@
     <string name="badges_investor_offer_learn_more">Maggiori informazioni su Wefunder</string>
     <string name="v7_1_invest">Possiedi una parte di SimpleX Chat! 🚀</string>
     <string name="v7_1_channels">Canali più sicuri</string>
-    <string name="v7_1_simplex_names_descr">In vendita dal 12 dicembre.</string>
+    <string name="v7_1_simplex_names_descr">Registrazioni aperte dal 12 dicembre.</string>
+    <string name="v7_1_simplex_names_open_descr">Registrazioni aperte.</string>
     <string name="v7_1_simplex_names">Nomi pubblici di SimpleX</string>
     <string name="v7_1_supporter_badge_get">Sostieni SimpleX e ricevi un distintivo.</string>
     <string name="v7_1_supporter_badge_have">Hai già un distintivo!</string>

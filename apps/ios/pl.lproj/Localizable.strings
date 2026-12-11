@@ -4686,6 +4686,12 @@ alert button */
 /* token info */
 "Register notification token?" = "Zarejestrować token powiadomień?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Rejestracja jest otwarta.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Rejestracja rozpocznie się 12 grudnia.";
+
 /* token status text */
 "Registered" = "Zarejestrowany";
 
@@ -4975,9 +4981,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Bezpieczniejsze grupy";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Sprzedaż rozpocznie się 12 grudnia.";
 
 /* alert action
 alert button

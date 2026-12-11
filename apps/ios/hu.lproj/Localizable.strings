@@ -5356,6 +5356,12 @@ alert title */
 /* token info */
 "Register notification token?" = "Regisztrálja az értesítési tokent?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "A regisztráció megnyílt.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "A regisztráció december 12-én indul.";
+
 /* token status text */
 "Registered" = "Regisztrálva";
 
@@ -5699,9 +5705,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Biztonságosabb csoportok";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Az akció december 12-én kezdődik.";
 
 /* alert title */
 "Sandbox purchase" = "Tesztkörnyezeti vásárlás";

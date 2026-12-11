@@ -4481,6 +4481,12 @@ alert button */
 /* token info */
 "Register notification token?" = "Meldingstoken registreren?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Registratie is geopend.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Registratie opent op 12 december.";
+
 /* token status text */
 "Registered" = "Geregistreerd";
 
@@ -4749,9 +4755,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Veiligere groepen";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Verkoop begint op 12 december.";
 
 /* alert action
 alert button

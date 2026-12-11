@@ -2860,7 +2860,8 @@
     <string name="v7_1_supporter_badge_get">Dukung SimpleX dan dapatkan lencana.</string>
     <string name="v7_1_supporter_badge_have">Anda sudah memiliki lencana!</string>
     <string name="v7_1_simplex_names">Nama publik SimpleX</string>
-    <string name="v7_1_simplex_names_descr">Penjualan dimulai pada 12 Desember.</string>
+    <string name="v7_1_simplex_names_descr">Pendaftaran dibuka pada 12 Desember.</string>
+    <string name="v7_1_simplex_names_open_descr">Pendaftaran telah dibuka.</string>
     <string name="v7_1_channels">Saluran lebih aman</string>
     <string name="v7_1_channels_descr">Tambahkan moderator dan tanda tangani setiap pesan.</string>
     <string name="v7_1_flat_layout">Tata letak datar dan markdown</string>

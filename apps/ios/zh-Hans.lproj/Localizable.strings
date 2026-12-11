@@ -5203,6 +5203,12 @@ alert title */
 /* token info */
 "Register notification token?" = "注册通知令牌？";
 
+/* No comment provided by engineer. */
+"Registration is open." = "注册已开放。";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "12 月 12 日开放注册。";
+
 /* token status text */
 "Registered" = "已注册";
 
@@ -5543,9 +5549,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "更安全的群组";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "12 月 12 日开始销售。";
 
 /* alert action
 alert button

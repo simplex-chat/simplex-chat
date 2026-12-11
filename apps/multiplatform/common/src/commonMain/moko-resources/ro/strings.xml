@@ -2680,7 +2680,8 @@
     <string name="v7_1_supporter_badge_get">Susține SimpleX și primește o insignă.</string>
     <string name="v7_1_supporter_badge_have">Ai deja o insignă!</string>
     <string name="v7_1_simplex_names">Nume publice SimpleX</string>
-    <string name="v7_1_simplex_names_descr">Vânzarea începe pe 12 decembrie.</string>
+    <string name="v7_1_simplex_names_descr">Înregistrarea începe pe 12 decembrie.</string>
+    <string name="v7_1_simplex_names_open_descr">Înregistrarea este deschisă.</string>
     <string name="v7_1_channels">Canale mai sigure</string>
     <string name="v7_1_channels_descr">Adaugă moderatori și semnează fiecare mesaj.</string>
     <string name="v7_1_flat_layout">Aspect plat și marcare</string>

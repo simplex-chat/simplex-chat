@@ -3086,7 +3086,8 @@
     <string name="v7_1_supporter_badge_get">Поддержите SimpleX и получите значок.</string>
     <string name="v7_1_supporter_badge_have">У Вас уже есть значок!</string>
     <string name="v7_1_simplex_names">Публичные SimpleX имена</string>
-    <string name="v7_1_simplex_names_descr">Продажа начнётся 12 декабря.</string>
+    <string name="v7_1_simplex_names_descr">Регистрация откроется 12 декабря.</string>
+    <string name="v7_1_simplex_names_open_descr">Регистрация открыта.</string>
     <string name="v7_1_channels">Более безопасные каналы</string>
     <string name="v7_1_channels_descr">Добавляйте модераторов и подписывайте каждое сообщение.</string>
     <string name="v7_1_flat_layout">Плоский дизайн и форматирование</string>

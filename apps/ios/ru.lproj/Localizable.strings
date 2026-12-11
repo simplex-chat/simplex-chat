@@ -5254,6 +5254,12 @@ alert title */
 /* token info */
 "Register notification token?" = "Зарегистрировать токен уведомлений?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Регистрация открыта.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Регистрация откроется 12 декабря.";
+
 /* token status text */
 "Registered" = "Зарегистрирован";
 
@@ -5597,9 +5603,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Более безопасные группы";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Продажа начнётся 12 декабря.";
 
 /* alert action
 alert button

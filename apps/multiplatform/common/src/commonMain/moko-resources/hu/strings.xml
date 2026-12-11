@@ -3055,7 +3055,8 @@
     <string name="badges_investor_offer_learn_more">Tudjon meg többet a Wefunder oldalon</string>
     <string name="v7_1_invest">Legyen az Öné a SimpleX egy része! 🚀</string>
     <string name="v7_1_channels">Biztonságosabb csatornák</string>
-    <string name="v7_1_simplex_names_descr">Az akció december 12-én kezdődik.</string>
+    <string name="v7_1_simplex_names_descr">A regisztráció december 12-én indul.</string>
+    <string name="v7_1_simplex_names_open_descr">A regisztráció megnyílt.</string>
     <string name="v7_1_simplex_names">Nyilvános SimpleX-nevek</string>
     <string name="v7_1_supporter_badge_get">Támogassa a SimpleXet és szerezzen egy kitűzőt.</string>
     <string name="v7_1_supporter_badge_have">Önnek már van egy kitűzője!</string>

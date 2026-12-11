@@ -2975,7 +2975,8 @@
     <string name="v7_1_supporter_badge_get">支持 SimpleX 並取得徽章。</string>
     <string name="v7_1_supporter_badge_have">你已經擁有徽章！</string>
     <string name="v7_1_simplex_names">SimpleX 公開名稱</string>
-    <string name="v7_1_simplex_names_descr">12 月 12 日開賣。</string>
+    <string name="v7_1_simplex_names_descr">12 月 12 日開放註冊。</string>
+    <string name="v7_1_simplex_names_open_descr">註冊已開放。</string>
     <string name="v7_1_channels">更安全的頻道</string>
     <string name="v7_1_channels_descr">新增審核員並簽署每則訊息。</string>
     <string name="v7_1_flat_layout">扁平版面和 Markdown 語法</string>

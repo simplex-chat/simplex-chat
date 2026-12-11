@@ -4693,6 +4693,12 @@ alert button */
 /* token info */
 "Register notification token?" = "Зареєструвати токен сповіщення?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Реєстрацію відкрито.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Реєстрація відкриється 12 грудня.";
+
 /* token status text */
 "Registered" = "Зареєстровано";
 
@@ -4970,9 +4976,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Безпечніші групи";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Продаж почнеться 12 грудня.";
 
 /* alert action
 alert button

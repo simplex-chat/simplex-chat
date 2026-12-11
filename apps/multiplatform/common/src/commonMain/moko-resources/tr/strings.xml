@@ -2974,7 +2974,8 @@
     <string name="v7_1_supporter_badge_get">SimpleX\'i destekleyin ve bir rozet alın.</string>
     <string name="v7_1_supporter_badge_have">Zaten bir rozetiniz var!</string>
     <string name="v7_1_simplex_names">Herkese açık SimpleX adları</string>
-    <string name="v7_1_simplex_names_descr">Satış 12 Aralık\'ta başlıyor.</string>
+    <string name="v7_1_simplex_names_descr">Kayıtlar 12 Aralık\'ta açılıyor.</string>
+    <string name="v7_1_simplex_names_open_descr">Kayıtlar açık.</string>
     <string name="v7_1_channels">Daha güvenli kanallar</string>
     <string name="v7_1_channels_descr">Moderatör ekleyin ve her mesajı imzalayın.</string>
     <string name="v7_1_flat_layout">Düz tasarım ve markdown</string>

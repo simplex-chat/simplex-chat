@@ -4663,6 +4663,12 @@ alert button */
 /* token info */
 "Register notification token?" = "Bildirim jetonunu kaydet?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Kayıtlar açık.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Kayıtlar 12 Aralık'ta açılıyor.";
+
 /* token status text */
 "Registered" = "Kayıtlı";
 
@@ -4949,9 +4955,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Daha güvenli gruplar";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Satış 12 Aralık'ta başlıyor.";
 
 /* alert action
 alert button

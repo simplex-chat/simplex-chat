@@ -2562,7 +2562,8 @@
     <string name="v7_1_supporter_badge_get">Steun SimpleX en krijg een badge.</string>
     <string name="v7_1_supporter_badge_have">U heeft al een badge!</string>
     <string name="v7_1_simplex_names">Openbare SimpleX namen</string>
-    <string name="v7_1_simplex_names_descr">Verkoop begint op 12 december.</string>
+    <string name="v7_1_simplex_names_descr">Registratie opent op 12 december.</string>
+    <string name="v7_1_simplex_names_open_descr">Registratie is geopend.</string>
     <string name="v7_1_channels">Veiligere kanalen</string>
     <string name="v7_1_channels_descr">Voeg moderators toe en onderteken elk bericht.</string>
     <string name="v7_1_flat_layout">Platte lay-out en markdown</string>

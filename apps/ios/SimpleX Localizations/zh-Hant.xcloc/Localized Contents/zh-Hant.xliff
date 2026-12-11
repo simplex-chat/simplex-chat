@@ -12083,6 +12083,16 @@ your contacts and groups.</source>
         <target>兌換代碼</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Registration is open." xml:space="preserve">
+        <source>Registration is open.</source>
+        <target>註冊已開放。</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Registration opens December 12." xml:space="preserve">
+        <source>Registration opens December 12.</source>
+        <target>12 月 12 日開放註冊。</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Remind me later" xml:space="preserve">
         <source>Remind me later</source>
         <target>稍後提醒我</target>
@@ -12161,11 +12171,6 @@ your contacts and groups.</source>
       <trans-unit id="Safer channels" xml:space="preserve">
         <source>Safer channels</source>
         <target>更安全的頻道</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Sale starts on December 12." xml:space="preserve">
-        <source>Sale starts on December 12.</source>
-        <target>12 月 12 日開賣。</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Save SimpleX name?" xml:space="preserve">

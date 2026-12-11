@@ -2659,7 +2659,8 @@
     <string name="v7_1_supporter_badge_get">Doneu suport a SimpleX i obteniu una insígnia.</string>
     <string name="v7_1_supporter_badge_have">Ja teniu una insígnia!</string>
     <string name="v7_1_simplex_names">Noms públics de SimpleX</string>
-    <string name="v7_1_simplex_names_descr">La venda comença el 12 de desembre.</string>
+    <string name="v7_1_simplex_names_descr">El registre s\'obre el 12 de desembre.</string>
+    <string name="v7_1_simplex_names_open_descr">El registre està obert.</string>
     <string name="v7_1_channels">Canals més segurs</string>
     <string name="v7_1_channels_descr">Afegiu moderadors i signeu cada missatge.</string>
     <string name="v7_1_flat_layout">Disseny pla i markdown</string>
