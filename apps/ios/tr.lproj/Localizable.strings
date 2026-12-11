@@ -3385,6 +3385,9 @@ servers warning */
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Wefunder'da daha fazla bilgi edinin";
 
+/* No comment provided by engineer. */
+"Learn more." = "Daha fazlası.";
+
 /* swipe action */
 "Leave" = "Ayrıl";
 

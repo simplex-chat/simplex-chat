@@ -1139,6 +1139,7 @@
     <string name="custom_time_picker_custom">personnalisé</string>
     <string name="custom_time_picker_select">Choisir</string>
     <string name="whats_new_read_more">En savoir plus</string>
+    <string name="whats_new_learn_more">En savoir plus.</string>
     <string name="v5_1_better_messages_descr">- messages vocaux pouvant durer jusqu\'à 5 minutes. \n- délai personnalisé de disparition. \n- l\'historique de modification.</string>
     <string name="share_text_received_at">Reçu le : %s</string>
     <string name="v5_1_better_messages">Meilleurs messages</string>

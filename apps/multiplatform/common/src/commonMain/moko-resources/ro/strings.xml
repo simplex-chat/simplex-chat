@@ -1569,6 +1569,7 @@
     <string name="v6_0_chat_list_media">Redă din lista de conversații.</string>
     <string name="please_try_later">Vă rugăm să încercați mai târziu.</string>
     <string name="whats_new_read_more">Citeşte mai mult</string>
+    <string name="whats_new_learn_more">Află mai multe.</string>
     <string name="error_parsing_uri_desc">Te rog să verifici dacă linkul SimpleX este corect.</string>
     <string name="observer_cant_send_message_desc">Vă rugăm să contactați administratorul grupului.</string>
     <string name="migrate_from_device_database_init">Se pregătește încărcarea</string>

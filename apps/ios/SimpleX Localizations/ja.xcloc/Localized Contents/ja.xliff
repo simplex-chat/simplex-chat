@@ -3116,6 +3116,11 @@ server test error</note>
         <target>さらに詳しく</target>
         <note>badge alert button</note>
       </trans-unit>
+      <trans-unit id="Learn more." xml:space="preserve">
+        <source>Learn more.</source>
+        <target>さらに詳しく。</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Leave" xml:space="preserve">
         <source>Leave</source>
         <target>脱退</target>

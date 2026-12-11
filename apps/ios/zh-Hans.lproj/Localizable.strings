@@ -3771,6 +3771,9 @@ servers warning */
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "在 Wefunder 上了解更多";
 
+/* No comment provided by engineer. */
+"Learn more." = "了解更多。";
+
 /* swipe action */
 "Leave" = "离开";
 

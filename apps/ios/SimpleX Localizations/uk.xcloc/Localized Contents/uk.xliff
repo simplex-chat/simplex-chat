@@ -5208,6 +5208,11 @@ This is your link for group %@!</source>
         <target>Докладніше на Wefunder</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Learn more." xml:space="preserve">
+        <source>Learn more.</source>
+        <target>Дізнайтеся більше.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Leave" xml:space="preserve">
         <source>Leave</source>
         <target>Залишити</target>

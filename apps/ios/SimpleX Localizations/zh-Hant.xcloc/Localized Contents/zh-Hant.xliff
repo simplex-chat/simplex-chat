@@ -4871,6 +4871,11 @@ Available in v5.1</source>
         <target state="translated">查看更多</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Learn more." xml:space="preserve" approved="no">
+        <source>Learn more.</source>
+        <target state="translated">查看更多。</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Preview" xml:space="preserve" approved="no">
         <source>Preview</source>
         <target state="translated">預覽</target>

@@ -1149,6 +1149,7 @@
     <string name="prohibit_message_reactions_group">禁止訊息互動。</string>
     <string name="message_reactions_prohibited_in_this_chat">訊息互動於這個聊天室是禁用的。</string>
     <string name="whats_new_read_more">查看更多</string>
+    <string name="whats_new_learn_more">查看更多。</string>
     <string name="v5_1_japanese_portuguese_interface">日本語言和葡萄牙語言界面</string>
     <string name="v5_1_message_reactions_descr">終於，我們有了它們！🚀</string>
     <string name="v5_1_self_destruct_passcode">自毀密碼</string>

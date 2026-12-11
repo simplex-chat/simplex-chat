@@ -554,6 +554,7 @@
     <string name="v4_2_auto_accept_contact_requests_desc">Dengan pesan sambutan opsional.</string>
     <string name="v4_2_auto_accept_contact_requests">Terima permintaan kontak secara otomatis</string>
     <string name="whats_new_read_more">Selengkapnya</string>
+    <string name="whats_new_learn_more">Lebih lanjut.</string>
     <string name="v4_2_security_assessment">Penilaian keamanan</string>
     <string name="v4_3_improved_server_configuration">Konfigurasi server ditingkatkan</string>
     <string name="v4_3_improved_server_configuration_desc">Tambah server dengan pindai kode QR.</string>

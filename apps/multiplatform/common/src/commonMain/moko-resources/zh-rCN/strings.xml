@@ -1137,6 +1137,7 @@
     <string name="color_secondary">第二选项</string>
     <string name="color_title">标题</string>
     <string name="whats_new_read_more">阅读更多</string>
+    <string name="whats_new_learn_more">了解更多。</string>
     <string name="v5_1_message_reactions_descr">终于我们有它们了！ 🚀</string>
     <string name="v5_1_message_reactions">消息回应</string>
     <string name="v5_1_self_destruct_passcode">自毁密码</string>

@@ -3433,6 +3433,9 @@ servers warning */
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Докладніше на Wefunder";
 
+/* No comment provided by engineer. */
+"Learn more." = "Дізнайтеся більше.";
+
 /* swipe action */
 "Leave" = "Залишити";
 

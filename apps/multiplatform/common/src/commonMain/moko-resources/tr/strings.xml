@@ -669,6 +669,7 @@
     <string name="whats_new">Neler yeni</string>
     <string name="new_in_version">%s sürümünde yeni</string>
     <string name="whats_new_read_more">Daha fazla bilgi edinin</string>
+    <string name="whats_new_learn_more">Daha fazla bilgi edinin.</string>
     <string name="v4_3_voice_messages">Sesli mesajlar</string>
     <string name="v5_1_better_messages_descr">- 5 dakikaya kadar sesli mesajlar. \n- özel mesaj kaybolma süreleri ayarlama \n- mesag düzenleme geçmişi.</string>
     <string name="custom_time_unit_weeks">hafta</string>

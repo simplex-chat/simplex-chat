@@ -2177,6 +2177,9 @@ server test error */
 /* badge alert button */
 "Learn more" = "Zjistit více";
 
+/* No comment provided by engineer. */
+"Learn more." = "Zjistit více.";
+
 /* swipe action */
 "Leave" = "Opustit";
 

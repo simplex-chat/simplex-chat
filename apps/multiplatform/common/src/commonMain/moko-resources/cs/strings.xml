@@ -1119,6 +1119,7 @@
     <string name="email_invite_body">Ahoj! \nSpojte se se mnou přes SimpleX Chat: %s</string>
     <string name="email_invite_subject">Promluvme si v SimpleX Chatu</string>
     <string name="whats_new_read_more">Přečíst více</string>
+    <string name="whats_new_learn_more">Zjistit více.</string>
     <string name="v5_1_self_destruct_passcode_descr">Všechna data se při zadání vymažou.</string>
     <string name="v5_1_better_messages">Lepší zprávy</string>
     <string name="v5_1_custom_themes_descr">Přizpůsobit a sdílet barevné motivy.</string>

@@ -1446,6 +1446,7 @@
     <string name="you_can_change_it_later">Mật khẩu ngẫu nhiên được lưu trong cài đặt dưới dạng văn bản thuần túy.\nBạn có thể thay đổi nó sau.</string>
     <string name="servers_info_proxied_servers_section_header">Các máy chủ được proxy</string>
     <string name="whats_new_read_more">Đọc thêm</string>
+    <string name="whats_new_learn_more">Tìm hiểu thêm.</string>
     <string name="one_hand_ui">Thanh công cụ ứng dụng trong tầm</string>
     <string name="or_to_share_privately">Hoặc chia sẻ một cách riêng tư</string>
     <string name="operator">Bên vận hành</string>

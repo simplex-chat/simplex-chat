@@ -1160,6 +1160,7 @@
     <string name="v5_1_message_reactions_descr">W końcu je mamy! 🚀</string>
     <string name="v5_1_japanese_portuguese_interface">Japoński i portugalski interfejs użytkownika</string>
     <string name="whats_new_read_more">Przeczytaj więcej</string>
+    <string name="whats_new_learn_more">Dowiedz się więcej.</string>
     <string name="v5_1_self_destruct_passcode">Pin samozniszczenia</string>
     <string name="v5_1_better_messages_descr">- wiadomości głosowe do 5 minut. \n- niestandardowy czas zniknięcia. \n- historia edycji.</string>
     <string name="item_info_no_text">brak tekstu</string>

@@ -3269,6 +3269,11 @@ server test error</note>
         <target>Zjistit více</target>
         <note>badge alert button</note>
       </trans-unit>
+      <trans-unit id="Learn more." xml:space="preserve">
+        <source>Learn more.</source>
+        <target>Zjistit více.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Leave" xml:space="preserve">
         <source>Leave</source>
         <target>Opustit</target>

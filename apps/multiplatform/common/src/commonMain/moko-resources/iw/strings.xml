@@ -794,6 +794,7 @@
     <string name="restart_the_app_to_create_a_new_chat_profile">הפעילו מחדש את האפליקציה כדי ליצור פרופיל צ׳אט חדש.</string>
     <string name="restart_the_app_to_use_imported_chat_database">הפעילו מחדש את האפליקציה כדי להשתמש במסד הנתונים המיובא של הצ׳אט.</string>
     <string name="whats_new_read_more">קראו עוד</string>
+    <string name="whats_new_learn_more">למדו עוד.</string>
     <string name="v5_1_message_reactions_descr">לבסוף, יש לנו אותן! 🚀</string>
     <string name="v5_1_message_reactions">תגובות אמוג׳י להודעות</string>
     <string name="v5_1_japanese_portuguese_interface">ממשק משתמש ביפנית ופורטוגזית</string>

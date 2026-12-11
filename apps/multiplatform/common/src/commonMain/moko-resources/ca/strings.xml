@@ -1388,6 +1388,7 @@
     <string name="whats_new">Novetats</string>
     <string name="new_in_version">Nou a %s</string>
     <string name="whats_new_read_more">Llegeix més</string>
+    <string name="whats_new_learn_more">Més informació.</string>
     <string name="v4_3_voice_messages">Missatges de veu</string>
     <string name="v4_2_auto_accept_contact_requests_desc">Amb missatge de benvinguda opcional.</string>
     <string name="v4_5_private_filenames">Noms de fitxers privats</string>

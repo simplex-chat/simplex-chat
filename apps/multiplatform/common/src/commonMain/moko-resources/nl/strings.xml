@@ -1152,6 +1152,7 @@
     <string name="edit_history">Geschiedenis</string>
     <string name="received_message">Ontvangen bericht</string>
     <string name="whats_new_read_more">Lees meer</string>
+    <string name="whats_new_learn_more">Kom meer te weten.</string>
     <string name="v5_1_message_reactions">Reacties op berichten</string>
     <string name="v5_1_self_destruct_passcode_descr">Alle gegevens worden bij het invoeren gewist.</string>
     <string name="v5_1_better_messages">Betere berichten</string>

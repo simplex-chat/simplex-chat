@@ -3819,6 +3819,9 @@ servers warning */
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Más información en Wefunder";
 
+/* No comment provided by engineer. */
+"Learn more." = "Más información.";
+
 /* swipe action */
 "Leave" = "Salir";
 

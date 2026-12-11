@@ -1311,6 +1311,7 @@
     <string name="feature_roles_owners">صاحبان</string>
     <string name="new_in_version">جدید در %s</string>
     <string name="whats_new_read_more">مطالعه بیشتر</string>
+    <string name="whats_new_learn_more">اطلاعات بیشتر.</string>
     <string name="both_you_and_your_contact_can_send_voice">هر دوی شما و مخاطبتان می‌توانید پیام‌های صوتی ارسال کنید.</string>
     <string name="allow_message_reactions_only_if">فقط وقتی واکنش‌های پیام را مجاز می‌دانید که مخاطب شما آن‌ها را مجاز می‌داند.</string>
     <string name="prohibit_message_reactions">منع واکنش‌ها به پیام.</string>

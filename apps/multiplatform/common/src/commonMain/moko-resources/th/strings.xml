@@ -757,6 +757,7 @@
     <string name="prohibit_sending_disappearing">ห้ามส่งข้อความที่จะหายไปหลังจากเวลาที่กำหนดหลังการอ่าน (disappearing messages)</string>
     <string name="prohibit_sending_voice">ห้ามส่งข้อความเสียง</string>
     <string name="whats_new_read_more">อ่านเพิ่มเติม</string>
+    <string name="whats_new_learn_more">ศึกษาเพิ่มเติม</string>
     <string name="v4_5_message_draft_descr">เก็บข้อความที่ร่างไว้ล่าสุดพร้อมไฟล์แนบ</string>
     <string name="v4_5_private_filenames">ชื่อไฟล์ส่วนตัว</string>
     <string name="v4_6_hidden_chat_profiles_descr">ปกป้องโปรไฟล์การแชทของคุณด้วยรหัสผ่าน!</string>

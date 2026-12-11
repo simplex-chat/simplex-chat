@@ -3393,6 +3393,9 @@ servers warning */
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Dowiedz się więcej na Wefunder";
 
+/* No comment provided by engineer. */
+"Learn more." = "Dowiedz się więcej.";
+
 /* swipe action */
 "Leave" = "Opuść";
 

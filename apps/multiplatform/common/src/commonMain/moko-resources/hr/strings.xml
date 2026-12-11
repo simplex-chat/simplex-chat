@@ -1208,6 +1208,7 @@
     <string name="send_disappearing_message">Poslati poruku koja nestaje</string>
     <string name="message_servers">Serveri za poruke</string>
     <string name="whats_new_read_more">Pročitati više</string>
+    <string name="whats_new_learn_more">Naučiti više.</string>
     <string name="xftp_server">XFTP server</string>
     <string name="error_creating_address">Greška pri pravljenju adrese</string>
     <string name="icon_descr_sent_msg_status_unauthorized_send">neovlašćeno slanje</string>

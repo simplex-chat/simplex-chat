@@ -3260,6 +3260,9 @@ servers warning */
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Kom meer te weten op Wefunder";
 
+/* No comment provided by engineer. */
+"Learn more." = "Kom meer te weten.";
+
 /* swipe action */
 "Leave" = "Verlaten";
 

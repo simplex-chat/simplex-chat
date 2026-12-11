@@ -1211,6 +1211,7 @@
     <string name="color_received_message">Полученное сообщение</string>
     <string name="color_sent_message">Отправленное сообщение</string>
     <string name="whats_new_read_more">Узнать больше</string>
+    <string name="whats_new_learn_more">Узнать больше.</string>
     <string name="v5_1_message_reactions_descr">Наконец-то, мы их добавили! 🚀</string>
     <string name="v5_1_japanese_portuguese_interface">Японский и Португальский UI</string>
     <string name="v5_1_message_reactions">Реакции на сообщения</string>

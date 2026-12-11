@@ -5124,6 +5124,11 @@ Bu senin grup için bağlantın %@!</target>
         <target>Wefunder'da daha fazla bilgi edinin</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Learn more." xml:space="preserve">
+        <source>Learn more.</source>
+        <target>Daha fazlası.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Leave" xml:space="preserve">
         <source>Leave</source>
         <target>Ayrıl</target>

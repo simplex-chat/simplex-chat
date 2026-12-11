@@ -1142,6 +1142,7 @@
     <string name="prohibit_message_reactions">Proibir reações.</string>
     <string name="custom_time_picker_custom">personalizado</string>
     <string name="whats_new_read_more">Ler mais</string>
+    <string name="whats_new_learn_more">Saiba mais.</string>
     <string name="v5_1_self_destruct_passcode_descr">Todos seus dados são apagados quando inserido.</string>
     <string name="v5_1_message_reactions_descr">Finalmente, nós os temos! 🚀</string>
     <string name="v5_1_message_reactions">Reações</string>

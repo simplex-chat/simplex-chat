@@ -3810,6 +3810,9 @@ servers warning */
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Подробнее на Wefunder";
 
+/* No comment provided by engineer. */
+"Learn more." = "Узнать больше.";
+
 /* swipe action */
 "Leave" = "Выйти";
 

@@ -5452,6 +5452,11 @@ Bu, %@ qrupu üçün olan keçidinizdir!</target>
         <target state="translated">Ətraflı məlumat əldə edin</target>
         <note>badge alert button</note>
       </trans-unit>
+      <trans-unit id="Learn more." xml:space="preserve" approved="no">
+        <source>Learn more.</source>
+        <target state="translated">Ətraflı məlumat əldə edin.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Leave" xml:space="preserve" approved="no">
         <source>Leave</source>
         <target state="translated">Çıxış</target>

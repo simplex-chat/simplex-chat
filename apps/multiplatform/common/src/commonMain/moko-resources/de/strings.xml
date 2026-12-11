@@ -1221,6 +1221,7 @@
     <string name="prohibit_message_reactions_group">Reaktionen auf Nachrichten nicht erlauben.</string>
     <string name="group_members_can_add_message_reactions">Mitglieder können eine Reaktion auf Nachrichten geben.</string>
     <string name="whats_new_read_more">Mehr erfahren</string>
+    <string name="whats_new_learn_more">Mehr erfahren.</string>
     <string name="v5_1_message_reactions_descr">Endlich haben wir sie! 🚀</string>
     <string name="v5_1_message_reactions">Reaktionen auf Nachrichten</string>
     <string name="v5_1_self_destruct_passcode">Selbstzerstörungs-Zugangscode</string>

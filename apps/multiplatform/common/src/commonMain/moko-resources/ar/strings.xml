@@ -827,6 +827,7 @@
     <string name="prohibit_sending_voice">امنع إرسال الرسائل الصوتية.</string>
     <string name="prohibit_message_reactions_group">امنع ردود فعل الرسائل.</string>
     <string name="whats_new_read_more">قراءة المزيد</string>
+    <string name="whats_new_learn_more">معرفة المزيد.</string>
     <string name="v4_5_reduced_battery_usage">انخفاض استخدام البطارية</string>
     <string name="icon_descr_record_voice_message">سجل رسالة صوتية</string>
     <string name="network_use_onion_hosts_required">‎مطلوب</string>

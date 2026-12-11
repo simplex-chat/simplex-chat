@@ -1705,6 +1705,9 @@ server test error */
 /* badge alert button */
 "Learn more" = "ศึกษาเพิ่มเติม";
 
+/* No comment provided by engineer. */
+"Learn more." = "ศึกษาเพิ่มเติม";
+
 /* swipe action */
 "Leave" = "ออกจาก";
 
