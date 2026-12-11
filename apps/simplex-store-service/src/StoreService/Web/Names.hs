@@ -15,7 +15,8 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
-import Data.Maybe (isJust)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1)
@@ -33,6 +34,7 @@ import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjec
 import Simplex.Messaging.SimplexName (labelHash)
 import Simplex.Messaging.SystemTime (SystemSeconds)
 import Simplex.Messaging.Util (anyM, eitherToMaybe, tshow)
+import StoreService.Config (NamesConfig (..))
 import StoreService.Names.Env (NamesEnv (..))
 import StoreService.Names.Orders (OrdersEnv (..), SentFields, ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
@@ -91,9 +93,9 @@ $(JQ.deriveFromJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nc"} ''NameC
 $(JQ.deriveToJSON defaultJSON {J.fieldLabelModifier = dropPrefix "nca"} ''NameCheckAnswer)
 
 nameCheckApp :: HttpEnv -> OrdersEnv -> Application
-nameCheckApp http OrdersEnv {oeStore, oeUnavailable, oeSanctions} req respond = case lookup "Origin" (requestHeaders req) of
-  Just origin | origin /= dappOrigin -> answer $ jsonError status403 "forbidden"
-  _ -> only "POST" req answer $ limited http nameCheckLimit req answer $ do
+nameCheckApp http OrdersEnv {oeStore, oeConfig = NamesConfig {nDappOrigins = dappOrigins@(dappOrigin :| _)}, oeUnavailable, oeSanctions} req respond = case lookup "Origin" (requestHeaders req) of
+  Just origin | origin `notElem` dappOrigins -> answerFrom dappOrigin $ jsonError status403 "forbidden"
+  origin -> only "POST" req answer $ limited http nameCheckLimit req answer $ do
     body <- readBoundedBody maxBodyBytes req
     case body >>= J.decode of
       Nothing -> answer badRequest
@@ -104,9 +106,10 @@ nameCheckApp http OrdersEnv {oeStore, oeUnavailable, oeSanctions} req respond = 
             Listed _ -> pure True
             Screened _ -> pure False
         answer $ jsonResponse status200 NameCheckAnswer {ncaUnavailable = unavailable, ncaWalletRefused = walletRefused}
+    where
+      answer = answerFrom $ fromMaybe dappOrigin origin
   where
-    dappOrigin = "https://app.simplex.domains"
-    answer = respond . mapResponseHeaders (("Access-Control-Allow-Origin", dappOrigin) :)
+    answerFrom allowed = respond . mapResponseHeaders (("Access-Control-Allow-Origin", allowed) :)
     listedOrHeld label = anyM [unavailableName oeUnavailable label, isJust <$> withTransaction oeStore (`labelHolder` labelHash label)]
 
 sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
