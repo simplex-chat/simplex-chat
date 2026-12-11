@@ -6824,7 +6824,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "Der SimpleX-Name %@ wurde registriert, hat aber keinen gültigen Link.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "Der SimpleX‑Name %@ wurde registriert, jedoch nicht in Ihrem Profil hinterlegt. Bitte fügen Sie ihn zu Ihrer Adresse oder zum Kanalprofil hinzu, sofern Sie der Besitzer sind.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "Der SimpleX‑Name %@ wurde registriert, jedoch nicht in Ihrem Profil hinterlegt. Wenn Sie ihn registriert haben, fügen Sie ihn bitte zu Ihrer Adresse oder zum Kanalprofil hinzu.";
 
 /* alert message */
 "The store could not be reached." = "Der Store konnte nicht erreicht werden.";

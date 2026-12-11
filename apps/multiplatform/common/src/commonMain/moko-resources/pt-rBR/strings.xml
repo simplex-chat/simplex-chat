@@ -2740,7 +2740,7 @@
     <string name="unsupported_connection_link">Link de conexão não suportado</string>
     <string name="simplex_name_unconfirmed">Nome não confirmado</string>
     <string name="your_public_address">Seu endereço público</string>
-    <string name="simplex_name_unconfirmed_desc">O nome SimpleX %1$s está registrado, mas não está associado ao perfil. Se você for o proprietário, adicione-o ao perfil do endereço ou canal.</string>
+    <string name="simplex_name_unconfirmed_desc">O nome SimpleX %1$s está registrado, mas não está associado ao perfil. Se você o registrou, adicione-o ao perfil do endereço ou canal.</string>
     <string name="not_connected_to_server_to_receive_messages_no_sub">Você não está conectado ao servidor usado para receber mensagens desta conexão (sem assinatura).</string>
     <string name="link_requires_newer_app_version_please_upgrade">Este link requer uma versão mais recente do aplicativo. Atualize o aplicativo ou peça ao contato um link compatível.</string>
     <string name="group_link_requires_newer_version">Este grupo requer uma versão mais recente do aplicativo. Atualize-o para participar.</string>

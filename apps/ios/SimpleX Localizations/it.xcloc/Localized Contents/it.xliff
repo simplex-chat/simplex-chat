@@ -10247,9 +10247,9 @@ Può accadere a causa di qualche bug o quando la connessione è compromessa.</ta
         <target>Il nome SimpleX %@ è registrato, ma non ha alcun link valido.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." xml:space="preserve">
-        <source>The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.</source>
-        <target>Il nome SimpleX %@ è registrato, ma non aggiunto al profilo. Aggiungilo al profilo del tuo indirizzo o canale, se sei il proprietario.</target>
+      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." xml:space="preserve">
+        <source>The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile.</source>
+        <target>Il nome SimpleX %@ è registrato, ma non aggiunto al profilo. Se l'hai registrato tu, aggiungilo al profilo del tuo indirizzo o canale.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The SimpleX name @%@ is registered without SimpleX address. Add your SimpleX address to the name via the registration page." xml:space="preserve">

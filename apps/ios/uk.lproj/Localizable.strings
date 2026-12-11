@@ -5941,7 +5941,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "Ім'я SimpleX %@ зареєстроване, але не має дійсного посилання.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "Ім'я SimpleX %@ зареєстроване, але не додане до профілю. Будь ласка, додайте його до профілю вашої адреси або каналу, якщо ви власник.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "Ім'я SimpleX %@ зареєстроване, але не додане до профілю. Якщо ви зареєстрували це ім'я, будь ласка, додайте його до профілю вашої адреси або каналу.";
 
 /* alert message */
 "The store could not be reached." = "Не вдалося зв'язатися з магазином.";

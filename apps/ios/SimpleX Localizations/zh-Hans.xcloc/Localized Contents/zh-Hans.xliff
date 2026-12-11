@@ -9951,9 +9951,9 @@ It can happen because of some bug or when the connection is compromised.</source
         <target>SimpleX 名称 %@ 已注册但没有有效链接。</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." xml:space="preserve">
-        <source>The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.</source>
-        <target>SimpleX 名称 %@ 已注册但未添加到资料中。如果你是所有者，请将其添加到你的地址或频道资料。</target>
+      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." xml:space="preserve">
+        <source>The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile.</source>
+        <target>SimpleX 名称 %@ 已注册但未添加到资料中。如果是你注册的，请将其添加到你的地址或频道资料。</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The SimpleX name @%@ is registered without SimpleX address. Add your SimpleX address to the name via the registration page." xml:space="preserve">

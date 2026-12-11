@@ -5666,7 +5666,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "De SimpleX naam %@ is geregistreerd, maar heeft geen geldige link.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "De SimpleX naam %@ is geregistreerd, maar niet aan het profiel toegevoegd. Voeg deze toe aan uw adres- of kanaalprofiel als u de eigenaar bent.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "De SimpleX naam %@ is geregistreerd, maar niet aan het profiel toegevoegd. Als u deze naam heeft geregistreerd, voeg deze dan toe aan uw adres- of kanaalprofiel.";
 
 /* alert message */
 "The store could not be reached." = "De store kon niet worden bereikt.";

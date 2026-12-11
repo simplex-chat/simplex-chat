@@ -2438,7 +2438,7 @@
     <string name="simplex_name_no_valid_link">Cap enllaç vàlid</string>
     <string name="simplex_name_no_valid_link_desc">El nom SimpleX %1$s està registrat, però no té cap enllaç vàlid.</string>
     <string name="simplex_name_unconfirmed">Nom no confirmat</string>
-    <string name="simplex_name_unconfirmed_desc">El nom SimpleX %1$s està registrat, però no s\'ha afegit al perfil. Si en sou el propietari, afegiu-lo al perfil de la vostra adreça o del canal.</string>
+    <string name="simplex_name_unconfirmed_desc">El nom SimpleX %1$s està registrat, però no s\'ha afegit al perfil. Si l\'heu registrat vós, afegiu-lo al perfil de la vostra adreça o del canal.</string>
     <string name="save_simplex_name_question">Desar el nom SimpleX?</string>
     <string name="get_simplex_name_beta">Obtenir un nom SimpleX (BETA)</string>
     <string name="channel_simplex_name">Nom SimpleX del canal</string>

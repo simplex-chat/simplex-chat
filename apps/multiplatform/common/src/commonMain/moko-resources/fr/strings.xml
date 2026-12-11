@@ -2381,7 +2381,7 @@
     <string name="simplex_name_no_valid_link">Aucun lien valide</string>
     <string name="simplex_name_no_valid_link_desc">Le nom SimpleX %1$s est enregistré, mais son lien n\'est pas valide.</string>
     <string name="simplex_name_unconfirmed">Nom non confirmé</string>
-    <string name="simplex_name_unconfirmed_desc">Le nom SimpleX %1$s est enregistré, mais absent du profil. Ajoutez-le à votre adresse ou au profil du canal si vous en êtes propriétaire.</string>
+    <string name="simplex_name_unconfirmed_desc">Le nom SimpleX %1$s est enregistré, mais n\'a pas été ajouté au profil. Si vous l\'avez enregistré, ajoutez-le à votre adresse ou au profil du canal.</string>
     <string name="channel_no_active_relays_try_later">Le canal ne dispose d\'aucun relais actif. Veuillez réessayer plus tard.</string>
     <string name="app_update_required">Mise à jour de l\'application requise</string>
     <string name="group_link_requires_newer_version">Ce groupe nécessite une version plus récente de l\'application. Veuillez la mettre à jour pour le rejoindre.</string>

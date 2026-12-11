@@ -288,7 +288,7 @@
     <string name="simplex_name_no_valid_link">Nav derīgas saites</string>
     <string name="simplex_name_no_valid_link_desc">SimpleX vārds %1$s ir reģistrēts, bet tam nav derīgas saites.</string>
     <string name="simplex_name_unconfirmed">Neapstiprināts vārds</string>
-    <string name="simplex_name_unconfirmed_desc">SimpleX vārds %1$s ir reģistrēts, bet nav pievienots profilam. Ja esat īpašnieks, lūdzu, pievienojiet to savas adreses vai kanāla profilam.</string>
+    <string name="simplex_name_unconfirmed_desc">SimpleX vārds %1$s ir reģistrēts, bet nav pievienots profilam. Ja šo vārdu reģistrējāt jūs, lūdzu, pievienojiet to savas adreses vai kanāla profilam.</string>
     <string name="reviewed_by_admins">Pārbaudīts ar administratoriem</string>
     <string name="cant_send_message_member_has_old_version">Nevar nosūtīt ziņu, dalībniekam ir veca versija</string>
     <string name="cant_send_commands_alert_text">Nevar Nosūtīt Komandas Brīdinājuma Teksts</string>

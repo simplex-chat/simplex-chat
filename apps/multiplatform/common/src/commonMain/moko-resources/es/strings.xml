@@ -2771,7 +2771,7 @@
     <string name="simplex_name_error">Error del nombre SimpleX</string>
     <string name="simplex_name_not_verified">Nombre SimpleX no verificado</string>
     <string name="simplex_name_no_valid_link_desc">El nombre SimpleX %1$s está registrado, pero no tiene un enlace válido.</string>
-    <string name="simplex_name_unconfirmed_desc">El nombre SimpleX %1$s está registrado, pero no se ha añadido a un perfil. Por favor, si eres el propietario, añádelo a tu dirección o al perfil del canal.</string>
+    <string name="simplex_name_unconfirmed_desc">El nombre SimpleX %1$s está registrado, pero no se ha añadido a un perfil. Por favor, si lo registraste tú, añádelo a tu dirección o al perfil del canal.</string>
     <string name="simplex_name_owner_no_channel_link">El nombre SimpleX %1$s está registrado sin un enlace de canal. Añádelo en la página de registro.</string>
     <string name="simplex_name_owner_no_address">El nombre SimpleX %1$s está registrado sin una dirección SimpleX. Añádela en la página de registro.</string>
     <string name="simplex_name_not_found_desc">El nombre SimpleX no está registrado. Por favor, comprueba el nombre.</string>

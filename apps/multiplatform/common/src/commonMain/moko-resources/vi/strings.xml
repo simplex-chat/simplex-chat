@@ -2442,7 +2442,7 @@
     <string name="simplex_name_no_valid_link">Không có đường dẫn hợp lệ</string>
     <string name="simplex_name_no_valid_link_desc">Tên SimpleX %1$s đã được đăng ký nhưng không có đường dẫn hợp lệ.</string>
     <string name="simplex_name_unconfirmed">Tên chưa được xác nhận</string>
-    <string name="simplex_name_unconfirmed_desc">Tên SimpleX %1$s đã được đăng ký nhưng chưa được thêm vào hồ sơ. Nếu bạn là chủ sở hữu, vui lòng thêm tên vào hồ sơ địa chỉ hoặc hồ sơ kênh của bạn.</string>
+    <string name="simplex_name_unconfirmed_desc">Tên SimpleX %1$s đã được đăng ký nhưng chưa được thêm vào hồ sơ. Nếu bạn là người đăng ký tên này, vui lòng thêm tên vào hồ sơ địa chỉ hoặc hồ sơ kênh của bạn.</string>
     <string name="badge_unknown_key_title">Không thể xác nhận huy hiệu</string>
     <string name="why_built_p7">Vì chúng ta đã loại bỏ hoàn toàn khả năng nhận biết bạn là ai. Để quyền lực của bạn không bao giờ bị tước đoạt.</string>
     <string name="onboarding_be_free">Hãy tự do\ntrong mạng lưới của bạn</string>

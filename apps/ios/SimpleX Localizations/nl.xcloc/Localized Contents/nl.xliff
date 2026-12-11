@@ -8425,9 +8425,9 @@ Het kan gebeuren vanwege een bug of wanneer de verbinding is aangetast.</target>
         <target>De SimpleX naam %@ is geregistreerd, maar heeft geen geldige link.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." xml:space="preserve">
-        <source>The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.</source>
-        <target>De SimpleX naam %@ is geregistreerd, maar niet aan het profiel toegevoegd. Voeg deze toe aan uw adres- of kanaalprofiel als u de eigenaar bent.</target>
+      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." xml:space="preserve">
+        <source>The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile.</source>
+        <target>De SimpleX naam %@ is geregistreerd, maar niet aan het profiel toegevoegd. Als u deze naam heeft geregistreerd, voeg deze dan toe aan uw adres- of kanaalprofiel.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The SimpleX name @%@ is registered without SimpleX address. Add your SimpleX address to the name via the registration page." xml:space="preserve">

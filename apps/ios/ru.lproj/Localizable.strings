@@ -6740,7 +6740,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "SimpleX имя %@ зарегистрировано, но не имеет действительной ссылки.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "SimpleX имя %@ зарегистрировано, но не добавлено в профиль. Пожалуйста, добавьте его в профиль Вашего адреса или канала, если Вы владелец.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "SimpleX имя %@ зарегистрировано, но не добавлено в профиль. Если Вы его зарегистрировали, пожалуйста, добавьте его в профиль Вашего адреса или канала.";
 
 /* alert message */
 "The store could not be reached." = "Не удалось связаться с магазином.";

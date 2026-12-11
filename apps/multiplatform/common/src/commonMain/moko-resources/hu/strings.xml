@@ -2765,7 +2765,7 @@
     <string name="simplex_name_no_valid_link">Nincs érvényes hivatkozás</string>
     <string name="simplex_name_no_valid_link_desc">A(z) %1$s SimpleX-név regisztrálva van, de nem rendelkezik érvényes hivatkozással.</string>
     <string name="simplex_name_unconfirmed">Megerősítetlen név</string>
-    <string name="simplex_name_unconfirmed_desc">A(z) %1$s SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Adja hozzá a címéhez vagy a csatornaprofiljához, amennyiben Ön a tulajdonosa.</string>
+    <string name="simplex_name_unconfirmed_desc">A(z) %1$s SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Amennyiben Ön regisztrálta, adja hozzá a címéhez vagy a csatornaprofiljához.</string>
     <string name="verify_simplex_name_action">Név ellenőrzése</string>
     <string name="verify_simplex_names">SimpleX-nevek ellenőrzése</string>
     <string name="simplex_name_not_verified">Nincs ellenőrizve a SimpleX-név</string>

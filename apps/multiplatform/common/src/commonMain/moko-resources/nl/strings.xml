@@ -2346,7 +2346,7 @@
     <string name="simplex_name_no_valid_link">Geen geldige link</string>
     <string name="simplex_name_no_valid_link_desc">De SimpleX naam %1$s is geregistreerd, maar heeft geen geldige link.</string>
     <string name="simplex_name_unconfirmed">Onbevestigde naam</string>
-    <string name="simplex_name_unconfirmed_desc">De SimpleX naam %1$s is geregistreerd, maar niet aan het profiel toegevoegd. Voeg deze toe aan uw adres- of kanaalprofiel als u de eigenaar bent.</string>
+    <string name="simplex_name_unconfirmed_desc">De SimpleX naam %1$s is geregistreerd, maar niet aan het profiel toegevoegd. Als u deze naam heeft geregistreerd, voeg deze dan toe aan uw adres- of kanaalprofiel.</string>
     <string name="save_simplex_name_question">SimpleX naam opslaan?</string>
     <string name="get_simplex_name_beta">SimpleX naam verkrijgen (BETA)</string>
     <string name="channel_simplex_name">SimpleX naam van kanaal</string>

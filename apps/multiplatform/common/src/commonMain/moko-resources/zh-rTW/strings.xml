@@ -2145,7 +2145,7 @@
     <string name="simplex_name_no_valid_link">沒有有效的連結</string>
     <string name="simplex_name_no_valid_link_desc">SimpleX 名稱 %1$s 已註冊，但沒有有效的連結。</string>
     <string name="simplex_name_unconfirmed">未確認的名稱</string>
-    <string name="simplex_name_unconfirmed_desc">SimpleX 名稱 %1$s 已註冊，但未加入個人檔案。如果你是擁有者，請將它加入你的地址或頻道檔案。</string>
+    <string name="simplex_name_unconfirmed_desc">SimpleX 名稱 %1$s 已註冊，但未加入個人檔案。如果是你註冊的，請將它加入你的地址或頻道檔案。</string>
     <string name="channel_temporarily_unavailable">頻道暫時無法使用</string>
     <string name="channel_no_active_relays_try_later">頻道沒有啟用中的中繼。請稍後再嘗試加入。</string>
     <string name="app_update_required">需要更新應用程式</string>

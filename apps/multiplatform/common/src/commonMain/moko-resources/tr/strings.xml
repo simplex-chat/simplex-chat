@@ -2723,7 +2723,7 @@
     <string name="why_built_p3">Başka bir yol daha var. Telefon numarası olmayan bir ağ. Kullanıcı adı yok. Hesaplar yok. Herhangi bir kullanıcı kimliği yok. İnsanları birbirine bağlayan ve kimin bağlı olduğunu bilmeden şifreli mesajlar taşıyan bir ağ.</string>
     <string name="member_role_will_be_changed_with_notification_channel">Rol %s olarak değiştirilecektir. Kanaldaki herkes bilgilendirilecektir.</string>
     <string name="simplex_name_no_valid_link_desc">SimpleX adı %1$s kayıtlı, ancak geçerli bir bağlantısı yok.</string>
-    <string name="simplex_name_unconfirmed_desc">SimpleX adı %1$s kayıtlı, ancak profile eklenmemiş. Eğer sahibi sizseniz, lütfen adresinize veya kanal profilinize ekleyin.</string>
+    <string name="simplex_name_unconfirmed_desc">SimpleX adı %1$s kayıtlı, ancak profile eklenmemiş. Eğer bu adı siz kaydettiyseniz, lütfen adresinize veya kanal profilinize ekleyin.</string>
     <string name="simplex_name_owner_no_channel_link">SimpleX adı %1$s kanal bağlantısı olmadan kaydedildi. Kayıt sayfası üzerinden isme kanal bağlantısı ekleyin.</string>
     <string name="simplex_name_owner_no_address">SimpleX adı %1$s SimpleX adresi olmadan kaydedildi. SimpleX adresinizi kayıt sayfası üzerinden isme ekleyin.</string>
     <string name="badge_unverified_desc">Bu rozet doğrulanamamıştır ve orijinal olmayabilir.</string>

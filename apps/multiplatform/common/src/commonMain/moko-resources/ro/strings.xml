@@ -2432,7 +2432,7 @@
     <string name="simplex_name_no_valid_link">Niciun link valid</string>
     <string name="simplex_name_no_valid_link_desc">Numele SimpleX %1$s este înregistrat, dar nu are un link valid.</string>
     <string name="simplex_name_unconfirmed">Nume neconfirmat</string>
-    <string name="simplex_name_unconfirmed_desc">Numele SimpleX %1$s este înregistrat, dar nu este adăugat în profil. Dacă ești proprietarul, te rugăm să-l adaugi în profilul adresei sau al canalului tău.</string>
+    <string name="simplex_name_unconfirmed_desc">Numele SimpleX %1$s este înregistrat, dar nu este adăugat în profil. Dacă l-ai înregistrat tu, te rugăm să-l adaugi în profilul adresei sau al canalului tău.</string>
     <string name="relay_bar_active">%1$d/%2$d relee active</string>
     <string name="relay_bar_active_with_errors">%1$d/%2$d relee active, %3$d erori</string>
     <string name="relay_bar_active_with_failures">%1$d/%2$d relee active, %3$d eșuate</string>

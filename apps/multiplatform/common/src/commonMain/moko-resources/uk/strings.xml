@@ -2570,7 +2570,7 @@
     <string name="simplex_name_no_valid_link">Немає дійсного посилання</string>
     <string name="simplex_name_no_valid_link_desc">Ім\'я SimpleX %1$s зареєстроване, але не має дійсного посилання.</string>
     <string name="simplex_name_unconfirmed">Непідтверджене ім\'я</string>
-    <string name="simplex_name_unconfirmed_desc">Ім\'я SimpleX %1$s зареєстроване, але не додане до профілю. Будь ласка, додайте його до профілю вашої адреси або каналу, якщо ви власник.</string>
+    <string name="simplex_name_unconfirmed_desc">Ім\'я SimpleX %1$s зареєстроване, але не додане до профілю. Якщо ви зареєстрували це ім\'я, будь ласка, додайте його до профілю вашої адреси або каналу.</string>
     <string name="save_simplex_name_question">Зберегти ім\'я SimpleX?</string>
     <string name="get_simplex_name_beta">Отримати ім\'я SimpleX (BETA)</string>
     <string name="channel_simplex_name">Ім\'я SimpleX каналу</string>

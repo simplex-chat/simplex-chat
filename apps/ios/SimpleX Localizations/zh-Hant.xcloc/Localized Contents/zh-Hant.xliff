@@ -12284,9 +12284,9 @@ alert title</note>
         <target>SimpleX 名稱 %@ 已註冊，但沒有有效的連結。</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." xml:space="preserve">
-        <source>The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.</source>
-        <target>SimpleX 名稱 %@ 已註冊，但未加入個人檔案。如果你是擁有者，請將它加入你的地址或頻道檔案。</target>
+      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." xml:space="preserve">
+        <source>The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile.</source>
+        <target>SimpleX 名稱 %@ 已註冊，但未加入個人檔案。如果是你註冊的，請將它加入你的地址或頻道檔案。</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The SimpleX name @%@ is registered without SimpleX address. Add your SimpleX address to the name via the registration page." xml:space="preserve">

@@ -6658,7 +6658,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "SimpleX 名称 %@ 已注册但没有有效链接。";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "SimpleX 名称 %@ 已注册但未添加到资料中。如果你是所有者，请将其添加到你的地址或频道资料。";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "SimpleX 名称 %@ 已注册但未添加到资料中。如果是你注册的，请将其添加到你的地址或频道资料。";
 
 /* alert message */
 "The store could not be reached." = "无法连接到商店。";
