@@ -10244,7 +10244,7 @@ Ez valamilyen hiba vagy sérült kapcsolat esetén fordulhat elő.</target>
       </trans-unit>
       <trans-unit id="The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." xml:space="preserve">
         <source>The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile.</source>
-        <target>A(z) %@ SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Amennyiben Ön regisztrálta, adja hozzá a címéhez vagy a csatornaprofiljához.</target>
+        <target>A(z) %@ SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Ha Ön regisztrálta, adja hozzá a címéhez vagy a csatornaprofiljához.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The SimpleX name @%@ is registered without SimpleX address. Add your SimpleX address to the name via the registration page." xml:space="preserve">

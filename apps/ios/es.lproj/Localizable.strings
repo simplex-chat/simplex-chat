@@ -6746,7 +6746,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "El nombre SimpleX %@ está registrado, pero no tiene un enlace válido.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "El nombre SimpleX %@ está registrado, pero no se ha añadido a un perfil. Por favor, si lo registraste tú, añádelo a tu dirección o al perfil del canal.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "El nombre SimpleX %@ está registrado, pero no se ha añadido a un perfil. Por favor, si lo has registrado tú, añádelo a tu dirección o al perfil del canal.";
 
 /* alert message */
 "The store could not be reached." = "No se ha podido conectar con la tienda.";

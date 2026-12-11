@@ -5195,7 +5195,7 @@ This is your link for group %@!</source>
       </trans-unit>
       <trans-unit id="Learn more" xml:space="preserve">
         <source>Learn more</source>
-        <target>Дізнайтеся більше</target>
+        <target>Дізнатися більше</target>
         <note>badge alert button</note>
       </trans-unit>
       <trans-unit id="Learn more on Wefunder" xml:space="preserve">
@@ -5205,7 +5205,7 @@ This is your link for group %@!</source>
       </trans-unit>
       <trans-unit id="Learn more." xml:space="preserve">
         <source>Learn more.</source>
-        <target>Дізнайтеся більше.</target>
+        <target>Дізнатися більше.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Leave" xml:space="preserve">

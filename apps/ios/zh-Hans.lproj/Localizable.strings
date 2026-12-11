@@ -3226,7 +3226,7 @@ servers warning */
 "Get notified when mentioned." = "被提及时收到通知。";
 
 /* No comment provided by engineer. */
-"Get SimpleX name" = "获得 SimpleX 名称";
+"Get SimpleX name" = "设置 SimpleX 名称";
 
 /* No comment provided by engineer. */
 "Get started" = "开始使用";

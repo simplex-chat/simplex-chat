@@ -2765,7 +2765,7 @@
     <string name="simplex_name_no_valid_link">Nincs érvényes hivatkozás</string>
     <string name="simplex_name_no_valid_link_desc">A(z) %1$s SimpleX-név regisztrálva van, de nem rendelkezik érvényes hivatkozással.</string>
     <string name="simplex_name_unconfirmed">Megerősítetlen név</string>
-    <string name="simplex_name_unconfirmed_desc">A(z) %1$s SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Amennyiben Ön regisztrálta, adja hozzá a címéhez vagy a csatornaprofiljához.</string>
+    <string name="simplex_name_unconfirmed_desc">A(z) %1$s SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Ha Ön regisztrálta, adja hozzá a címéhez vagy a csatornaprofiljához.</string>
     <string name="verify_simplex_name_action">Név ellenőrzése</string>
     <string name="verify_simplex_names">SimpleX-nevek ellenőrzése</string>
     <string name="simplex_name_not_verified">Nincs ellenőrizve a SimpleX-név</string>
@@ -3046,7 +3046,7 @@
     <string name="badges_investor_offer_legend">Fektessen be legalább 1000 dollárt, és szerezzen egy ingyenes legendás kitűzőt.</string>
     <string name="badges_investor_offer_supporter">Fektessen be legalább 100 dollárt, és szerezzen egy ingyenes kitűzőt.</string>
     <string name="v7_1_supporter_badge_descr">A nagyméretű fájlok hosszabb ideig érhetők el az átjátszókon.</string>
-    <string name="whats_new_learn_more">Tudjon meg többet</string>
+    <string name="whats_new_learn_more">Tudjon meg többet.</string>
     <string name="badges_investor_offer_learn_more">Tudjon meg többet a Wefunder oldalon</string>
     <string name="v7_1_invest">Legyen az Öné a SimpleX egy része! 🚀</string>
     <string name="v7_1_channels">Biztonságosabb csatornák</string>

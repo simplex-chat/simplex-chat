@@ -2847,11 +2847,11 @@
     <string name="simplex_name_no_valid_link">Kein gültiger Link</string>
     <string name="simplex_name_resolver_error_desc">Namensauflösungs-Fehler: %1$s</string>
     <string name="simplex_name_server_no_resolver_desc">Der Server %1$s unterstützt keine Namensauflösung. Konfigurieren Sie Server oder verwenden Sie einen Verbindungslink.</string>
-    <string name="set_simplex_name">SimpleX-Name einrichten</string>
+    <string name="set_simplex_name">SimpleX-Namen einrichten</string>
     <string name="simplex_name_error">Fehler beim SimpleX-Namen</string>
     <string name="simplex_name_not_verified">SimpleX-Name ist nicht verifiziert</string>
     <string name="simplex_name_no_valid_link_desc">Der SimpleX-Name %1$s wurde registriert, aber er hat keinen gültigen Link.</string>
-    <string name="simplex_name_unconfirmed_desc">Der SimpleX‑Name %1$s wurde registriert, jedoch nicht in Ihrem Profil hinterlegt. Wenn Sie ihn registriert haben, fügen Sie ihn bitte zu Ihrer Adresse oder zum Kanalprofil hinzu.</string>
+    <string name="simplex_name_unconfirmed_desc">Der SimpleX‑Name %1$s wurde registriert, jedoch nicht im Profil hinterlegt. Wenn Sie ihn registriert haben, fügen Sie ihn bitte zu Ihrer Adresse oder zum Kanalprofil hinzu.</string>
     <string name="simplex_name_owner_no_channel_link">Der SimpleX‑Name %1$s wurde ohne Kanal‑Link registriert. Fügen Sie den Kanal‑Link über die Registrierungsseite hinzu.</string>
     <string name="simplex_name_owner_no_address">Der SimpleX‑Name %1$s wurde ohne SimpleX-Adresse registriert. Fügen Sie die SimpleX-Adresse über die Registrierungsseite hinzu.</string>
     <string name="simplex_name_not_found_desc">Dieser SimpleX-Name wurde nicht registriert. Bitte überprüfen Sie den Namen.</string>
@@ -2876,7 +2876,7 @@
     <string name="sign_messages">Nachrichten signieren</string>
     <string name="signature_missing_alert_desc">Gesendet, bevor der Kanal mit dem Signieren begann, oder gefälscht.</string>
     <string name="channel_simplex_name">Im Kanal genutzter SimpleX-Name</string>
-    <string name="get_simplex_name_beta">Einen SimpleX-Namen erhalten</string>
+    <string name="get_simplex_name_beta">SimpleX-Namen einrichten</string>
     <string name="names_registered_at">Namen können hier registriert werden:</string>
     <string name="remove_name">Name entfernen</string>
     <string name="save_simplex_name_question">SimpleX-Name speichern?</string>

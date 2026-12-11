@@ -3325,7 +3325,7 @@ servers warning */
 "Get notified when mentioned." = "Bei Erwähnung benachrichtigt werden.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name" = "Einen SimpleX-Namen erhalten";
+"Get SimpleX name" = "SimpleX-Namen einrichten";
 
 /* No comment provided by engineer. */
 "Get started" = "Jetzt starten";
@@ -6821,7 +6821,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "Der SimpleX-Name %@ wurde registriert, hat aber keinen gültigen Link.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "Der SimpleX‑Name %@ wurde registriert, jedoch nicht in Ihrem Profil hinterlegt. Wenn Sie ihn registriert haben, fügen Sie ihn bitte zu Ihrer Adresse oder zum Kanalprofil hinzu.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "Der SimpleX‑Name %@ wurde registriert, jedoch nicht im Profil hinterlegt. Wenn Sie ihn registriert haben, fügen Sie ihn bitte zu Ihrer Adresse oder zum Kanalprofil hinzu.";
 
 /* alert message */
 "The store could not be reached." = "Der Store konnte nicht erreicht werden.";

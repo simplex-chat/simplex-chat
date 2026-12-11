@@ -6851,7 +6851,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "A(z) %@ SimpleX-név regisztrálva van, de nem rendelkezik érvényes hivatkozással.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "A(z) %@ SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Amennyiben Ön regisztrálta, adja hozzá a címéhez vagy a csatornaprofiljához.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "A(z) %@ SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Ha Ön regisztrálta, adja hozzá a címéhez vagy a csatornaprofiljához.";
 
 /* alert message */
 "The store could not be reached." = "Az áruház nem volt elérhető.";

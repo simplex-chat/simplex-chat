@@ -2879,7 +2879,7 @@ servers warning */
 "Get notified when mentioned." = "Bahsedildiğinde bildirim alın.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name" = "SimpleX adı al";
+"Get SimpleX name" = "SimpleX adı ekle";
 
 /* No comment provided by engineer. */
 "GIFs and stickers" = "GİFler ve çıkartmalar";
@@ -3383,7 +3383,7 @@ servers warning */
 "Learn more on Wefunder" = "Wefunder'da daha fazla bilgi edinin";
 
 /* No comment provided by engineer. */
-"Learn more." = "Daha fazlası.";
+"Learn more." = "Daha fazla bilgi edinin.";
 
 /* swipe action */
 "Leave" = "Ayrıl";
