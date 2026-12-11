@@ -1336,10 +1336,12 @@ check and the search's `taken` find it, and for one over 63 characters. A paid o
 its payment until it is registered, taken, ended or cancelled on a reversal of its payment, or its month
 ends. A name registered on chain is refused by the pages' own chain reads. `walletRefused` is true for an
 owner on the sanctions lists (see [Sanctioned addresses](#sanctioned-addresses)).
-A body that is not such an object, or with an owner that is not an address, answers `400 bad_request`. A request with an `Origin` other than
-`https://app.simplex.domains` and the staging dApp's `https://snrc-simplex-staging.pages.dev`, which browsers set for another site's page, answers `403 forbidden` and takes
-none of the checks of its network. Its answers have `Access-Control-Allow-Origin` with the request's `Origin`
-when it is one of the two, else `https://app.simplex.domains`, and a `text/plain` request is sent by browsers
+A body that is not such an object, or with an owner that is not an address, answers `400 bad_request`. A request with an `Origin` that
+`[names] dapp_origins` does not list, which browsers set for another site's page, answers `403 forbidden` and takes
+none of the checks of its network. `dapp_origins` (default `https://app.simplex.domains`, read at startup) is a list of
+https origins without a path, separated by spaces, such as `https://app.simplex.domains https://snrc-simplex-staging.pages.dev`
+with the staging dApp. Its answers have `Access-Control-Allow-Origin` with the request's `Origin` when the list has it,
+else the list's first origin, and a `text/plain` request is sent by browsers
 without a preflight. A client's network has 60 checks a minute, and the label and the owner are not
 logged. Without `[names]`, the route is not found.
 

@@ -409,7 +409,7 @@ testNameCheck ps@TestParams {tmpPath} = do
           "evm:5aaeb6053f3e94c9b9a09f33669435e7ef1beaed\t" <> listedWallet <> "\tofac:1 seco:2",
           "evm:3333333333333333333333333333333333333333\tT3333333333333333333333333333333333\tofac:3"
         ]
-  service (namesSection <> ["unavailable_file = " <> T.pack list] <> sepoliaChain <> ["[sanctions]", "addresses_file = " <> T.pack sanctions]) $ \cc sendWith -> do
+  service (namesSection <> ["unavailable_file = " <> T.pack list, "dapp_origins = https://app.simplex.domains https://snrc-simplex-staging.pages.dev"] <> sepoliaChain <> ["[sanctions]", "addresses_file = " <> T.pack sanctions]) $ \cc sendWith -> do
     let send' = sendWith []
         post = send' "POST" "/api/name/check"
         check client label = answerOf <$> post client (labelBody label)
@@ -479,7 +479,10 @@ testNameCheck ps@TestParams {tmpPath} = do
     checkOwner 29 "alicebakery" listedWallet `shouldReturn` answeredFor True True
     checkOwner 29 "alicebakers" (T.toLower listedWallet) `shouldReturn` answeredFor False True
     checkOwner 29 "alicebakers" tronListedWallet `shouldReturn` answeredFor False True
-  service (namesSection <> sepoliaChain) $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (checkBody "bakery" listedWallet) `shouldReturn` answered False
+  service (namesSection <> sepoliaChain) $ \_ sendWith -> do
+    answerOf <$> sendWith [] "POST" "/api/name/check" 1 (checkBody "bakery" listedWallet) `shouldReturn` answered False
+    fromStaging <- sendWith [("Origin", "https://snrc-simplex-staging.pages.dev")] "POST" "/api/name/check" 2 (labelBody "alicebakers")
+    (answerOf fromStaging, originOf fromStaging) `shouldBe` (refusedWith 403 "forbidden", ["https://app.simplex.domains"])
   service [] $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"
 
 -- | [names] with codes_only on, as an investors' launch runs.
