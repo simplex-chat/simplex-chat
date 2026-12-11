@@ -2174,7 +2174,6 @@
     <string name="save_simplex_name_question">要儲存 SimpleX 名稱嗎？</string>
     <string name="get_simplex_name_beta">取得 SimpleX 名稱</string>
     <string name="channel_simplex_name">頻道的 SimpleX 名稱</string>
-    <string name="register_test_name">如何註冊測試名稱</string>
     <string name="names_registered_at">可在以下網站註冊名稱：</string>
     <string name="remove_name">移除名稱</string>
     <string name="placeholder_search_voice_messages">搜尋語音訊息</string>

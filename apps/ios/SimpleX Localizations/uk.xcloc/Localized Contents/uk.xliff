@@ -4671,11 +4671,6 @@ Error: %2$@</source>
         <target>Як зробити</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="How to register a test name" xml:space="preserve">
-        <source>How to register a test name</source>
-        <target>Як зареєструвати тестове ім'я</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="How to use it" xml:space="preserve">
         <source>How to use it</source>
         <target>Як ним користуватися</target>

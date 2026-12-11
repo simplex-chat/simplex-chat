@@ -2444,7 +2444,6 @@
     <string name="save_simplex_name_question">Zapisać nazwę SimpleX?</string>
     <string name="get_simplex_name_beta">Uzyskaj nazwę SimpleX</string>
     <string name="channel_simplex_name">Nazwa SimpleX kanału</string>
-    <string name="register_test_name">Jak zarejestrować nazwę testową</string>
     <string name="names_registered_at">Nazwy można zarejestrować na stronie</string>
     <string name="remove_name">Usuń nazwę</string>
     <string name="onboarding_network_operators_configure_via_settings">Serwery można skonfigurować w ustawieniach.</string>

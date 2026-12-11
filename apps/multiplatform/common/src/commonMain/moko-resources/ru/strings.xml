@@ -2830,7 +2830,6 @@
     <string name="get_simplex_name_beta">Зарегистрировать SimpleX имя</string>
     <string name="group_webpage">Веб-страница группы</string>
     <string name="help_and_support">Помощь и поддержка</string>
-    <string name="register_test_name">Как зарегистрировать тестовое имя</string>
     <string name="names_registered_at">Имена можно зарегистрировать на</string>
     <string name="web_page_url_placeholder">https://</string>
     <string name="close_behavior_dialog_text">Если Вы выберете Закрыть, сообщения не будут доставляться.\nВы можете изменить это позже в настройках Интерфейса.</string>

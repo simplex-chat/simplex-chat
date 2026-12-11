@@ -11823,11 +11823,6 @@ your contacts and groups.</source>
         <target>多久？</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="How to register a test name" xml:space="preserve">
-        <source>How to register a test name</source>
-        <target>如何註冊測試名稱</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Invest $100+ and get a free badge." xml:space="preserve">
         <source>Invest $100+ and get a free badge.</source>
         <target>投資 $100 以上即可免費獲得徽章。</target>

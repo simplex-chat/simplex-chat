@@ -2512,7 +2512,6 @@
     <string name="chat_link_group">Link do grupo</string>
     <string name="group_webpage">Página web do grupo</string>
     <string name="help_and_support">Ajuda e suporte</string>
-    <string name="register_test_name">Como registrar um nome de teste</string>
     <string name="names_registered_at">Os nomes podem ser registrados em</string>
     <string name="web_page_url_placeholder">https://</string>
     <string name="close_behavior_dialog_text">Se você escolher Fechar, as mensagens não serão recebidas.\nVocê pode alterar isso posteriormente nas configurações de Aparência.</string>

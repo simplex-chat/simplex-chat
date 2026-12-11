@@ -2783,7 +2783,6 @@
     <string name="get_simplex_name_beta">获得 SimpleX 名称</string>
     <string name="message_signatures_are_not_required">不要求消息签名。</string>
     <string name="message_signatures_are_required">要求消息签名。</string>
-    <string name="register_test_name">如何注册测试名</string>
     <string name="names_registered_at">可在以下网站注册名称：</string>
     <string name="remove_name">删除名称</string>
     <string name="require_message_signatures">要求消息签名。</string>

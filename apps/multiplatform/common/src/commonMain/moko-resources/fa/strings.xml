@@ -2440,7 +2440,6 @@
     <string name="save_simplex_name_question">نام SimpleX ذخیره شود؟</string>
     <string name="get_simplex_name_beta">دریافت نام SimpleX</string>
     <string name="channel_simplex_name">نام SimpleX کانال</string>
-    <string name="register_test_name">روش ثبت یک نام آزمایشی</string>
     <string name="names_registered_at">ثبت نام‌ها در</string>
     <string name="remove_name">حذف نام</string>
     <string name="supporter_badge">نشان حامی</string>

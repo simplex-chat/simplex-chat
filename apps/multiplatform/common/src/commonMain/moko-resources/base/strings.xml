@@ -396,8 +396,6 @@
   <string name="save_simplex_name_question">Save SimpleX name?</string>
   <string name="get_simplex_name_beta">Get SimpleX name</string>
   <string name="channel_simplex_name">Channel SimpleX name</string>
-  <string name="register_test_name">How to register a test name</string>
-  <string name="register_name_how">How to register a name</string>
   <string name="names_registered_at">Names can be registered at</string>
   <string name="remove_name">Remove name</string>
   <string name="save_verb">Save</string>

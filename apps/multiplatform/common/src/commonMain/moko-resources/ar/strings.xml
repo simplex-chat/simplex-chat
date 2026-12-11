@@ -2783,7 +2783,6 @@
     <string name="connect_plan_join_name">انضم للقناة %s</string>
     <string name="message_signatures_are_not_required">توقيع الرسالة ليس إلزاميًا.</string>
     <string name="message_signatures_are_required">مطلوب توقيع الرسالة.</string>
-    <string name="register_test_name">كيفية تسجيل اسم اختبار</string>
     <string name="remove_name">أزِل الاسم</string>
     <string name="require_message_signatures">تطلب توقيع الرسائل.</string>
     <string name="save_simplex_name_question">احفظ اسم SimpleX؟</string>

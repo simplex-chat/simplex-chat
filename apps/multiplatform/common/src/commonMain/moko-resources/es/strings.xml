@@ -2797,7 +2797,6 @@
     <string name="signature_missing_alert_title">Falta la firma</string>
     <string name="signature_missing_alert_desc">Enviado antes de que el canal empezara a firmar, o es falso.</string>
     <string name="channel_simplex_name">Nombre SimpleX del canal</string>
-    <string name="register_test_name">Cómo registrar un nombre de prueba</string>
     <string name="names_registered_at">Los nombres se pueden registrar en</string>
     <string name="add_description">Añadir descripción</string>
     <string name="profile_description__field">Descripción</string>

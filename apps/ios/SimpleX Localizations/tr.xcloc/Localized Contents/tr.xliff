@@ -4587,11 +4587,6 @@ Hata: %2$@</target>
         <target>Nasıl yapılır</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="How to register a test name" xml:space="preserve">
-        <source>How to register a test name</source>
-        <target>Test adı nasıl kaydedilir</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="How to use it" xml:space="preserve">
         <source>How to use it</source>
         <target>Nasıl kullanılır</target>
