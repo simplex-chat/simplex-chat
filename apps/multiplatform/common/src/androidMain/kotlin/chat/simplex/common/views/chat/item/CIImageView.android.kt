@@ -14,6 +14,8 @@ import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.CurrentColors
 import chat.simplex.common.views.helpers.ModalManager
 import chat.simplex.common.views.helpers.boundedImageSize
+import chat.simplex.common.views.helpers.imageMemoryCache
+import chat.simplex.common.views.helpers.loadedImageKey
 import coil.ImageLoader
 import coil.compose.rememberAsyncImagePainter
 import coil.decode.GifDecoder
@@ -33,7 +35,7 @@ actual fun SimpleAndAnimatedImageView(
   val context = LocalContext.current
   val size = remember(data) { boundedImageSize(data) }
   val imagePainter = rememberAsyncImagePainter(
-    ImageRequest.Builder(context).data(data = data).size(size).build(),
+    ImageRequest.Builder(context).data(data = data).size(size).memoryCacheKey(file?.let(::loadedImageKey)).build(),
     placeholder = BitmapPainter(imageBitmap), // show original image while it's still loading by coil
     imageLoader = imageLoader
   )
@@ -50,6 +52,7 @@ actual fun SimpleAndAnimatedImageView(
 
 private val imageLoader = ImageLoader.Builder(androidAppContext)
   .networkObserverEnabled(false)
+  .memoryCache { imageMemoryCache }
   .components {
     if (SDK_INT >= 28) {
       add(ImageDecoderDecoder.Factory())

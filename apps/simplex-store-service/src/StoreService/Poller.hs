@@ -15,6 +15,8 @@ module StoreService.Poller
     drainHints,
     passDue,
     runPoller,
+    runScreening,
+    screenPass,
     passDelay,
     SkipOwner (..),
     skipOwner,
@@ -39,14 +41,17 @@ import StoreService.Config (PollConfig (..))
 import StoreService.Names.LateCredits (CreditOutcome (..), LateMoney (..), creditLateInvoice)
 import StoreService.Names.Phases (Phases, RegistrationId (..))
 import StoreService.Names.Store (CleanupKept (..), CreditAmount (..), LateAlert (..), LateCredit (..), LateCreditState (..), LateFigures (..), LatePending (..), LateSupport (..), claimLateAlert, creditCents, deleteUnpaidRegistration, lateAlertDue, latePending, uncreditedLateInvoices, unpaidCleanupCandidates)
-import StoreService.Orders (cancelNameInvoices, decide, expireOverdue, publishRegistration, settleOrder, signalReceived)
+import StoreService.Orders (Release (..), cancelNameInvoices, decide, expireOverdue, finishScreening, publishRegistration, settleOrderAs, signalReceived)
 import StoreService.Providers (CryptoReceived (..), ListPass (..), PaymentSignal (..), Provider (..), ProviderError (..), Rate (..), Received (..), Uncreditable (..), expiresItself, isTimeout, providerErrorText, providerNamed, settleWindow, unitName)
-import StoreService.Store.Invoices (InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, unpaidRefs)
+import StoreService.Sanctions (ListedAddress (..), Sanctions, Screening (..), screenHashes)
+import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, screeningInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, publishPayment, waitingCount, waitingCountSTM)
 import Control.Applicative ((<|>))
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (filterM, foldM, forM_, forever, unless, void, when)
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition, sortOn)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
@@ -54,9 +59,10 @@ import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.Set (Set)
 import qualified Data.Set as S
 import Data.Text (Text)
+import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Numeric.Natural (Natural)
-import Simplex.Chat.PaymentService.Types (CryptoCurrency, InvoiceId (..), InvoiceStatus (..), PaymentProvider (..))
+import Simplex.Chat.PaymentService.Types (CryptoCurrency (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (textEncode)
 import Simplex.Messaging.TMap (TMap)
@@ -124,11 +130,12 @@ data PollerEnv = PollerEnv
     pePhases :: Maybe Phases,
     peHints :: ReadHints,
     peProviders :: [Provider],
+    peNameProviders :: [Provider],
     pePoll :: PollConfig,
     peSkipped :: TVar (Map Text UTCTime),
     peListedAt :: TVar (Maybe UTCTime),
     -- | When each provider's list last succeeded.
-    peListedOk :: TMap PaymentProvider UTCTime,
+    peListedOk :: TMap (InvoiceKind, PaymentProvider) UTCTime,
     peStrayEvery :: NominalDiffTime,
     -- When the cancel first failed, for orders older than 72 hours.
     peCancelFailed :: TVar (Map Text UTCTime),
@@ -139,11 +146,14 @@ data PollerEnv = PollerEnv
     peCreditedAt :: TVar (Maybe UTCTime),
     peCreditPassAt :: TVar UTCTime,
     -- | The rates read in this pass or hinted read, by provider and coin.
-    peRates :: TMap (PaymentProvider, CryptoCurrency) (Either ProviderError Rate)
+    peRates :: TMap (PaymentProvider, CryptoCurrency) (Either ProviderError Rate),
+    peSanctions :: Maybe Sanctions,
+    peReport :: Text -> IO (),
+    peScreenAlerted :: TVar (Set Text)
   }
 
-newPollerEnv :: DBStore -> Waiters -> Maybe Phases -> ReadHints -> [Provider] -> PollConfig -> IO PollerEnv
-newPollerEnv peStore peWaiters pePhases peHints peProviders pePoll = do
+newPollerEnv :: DBStore -> Waiters -> Maybe Phases -> ReadHints -> [Provider] -> [Provider] -> PollConfig -> IO PollerEnv
+newPollerEnv peStore peWaiters pePhases peHints peProviders peNameProviders pePoll = do
   peSkipped <- newTVarIO M.empty
   peListedAt <- newTVarIO Nothing
   peListedOk <- TM.emptyIO
@@ -154,18 +164,32 @@ newPollerEnv peStore peWaiters pePhases peHints peProviders pePoll = do
   peCreditedAt <- newTVarIO Nothing
   peCreditPassAt <- newTVarIO =<< currentSecond
   peRates <- TM.emptyIO
-  pure PollerEnv {peStore, peWaiters, pePhases, peHints, peProviders, pePoll, peSkipped, peListedAt, peListedOk, peStrayEvery = strayListInterval, peCancelFailed, peReadFailed, peCleanedAt, peCleanupLeft, peCreditedAt, peCreditPassAt, peRates}
+  peScreenAlerted <- newTVarIO S.empty
+  pure PollerEnv {peStore, peWaiters, pePhases, peHints, peProviders, peNameProviders, pePoll, peSkipped, peListedAt, peListedOk, peStrayEvery = strayListInterval, peCancelFailed, peReadFailed, peCleanedAt, peCleanupLeft, peCreditedAt, peCreditPassAt, peRates, peSanctions = Nothing, peReport = \_ -> pure (), peScreenAlerted}
 
 -- | Read providers before the sweep, and leave out of the sweep every invoice whose read or settlement failed,
 -- so an invoice with money in it is never expired. After a list that cannot account for every invoice, only overdue
 -- invoices read one by one are swept, so a flood of orders past the list's cap cannot stop the sweep.
 runOnePass :: PollerEnv -> IO ()
-runOnePass env@PollerEnv {peProviders} = do
+runOnePass env@PollerEnv {peProviders, peNameProviders} = do
   providers <- mapM passProvider peProviders
-  runPass env {peProviders = providers}
+  nameProviders <- mapM passProvider peNameProviders
+  runPass env {peProviders = providers, peNameProviders = nameProviders}
+
+kindProviders :: PollerEnv -> InvoiceKind -> [Provider]
+kindProviders PollerEnv {peProviders, peNameProviders} = byKind peProviders peNameProviders
+
+accountProvider :: PollerEnv -> (InvoiceKind, PaymentProvider) -> Maybe Provider
+accountProvider env (kind, provider) = providerNamed (kindProviders env kind) provider
+
+accounts :: PollerEnv -> [(InvoiceKind, Provider)]
+accounts env = [(kind, p) | kind <- [IKBadge, IKName], p <- kindProviders env kind]
+
+accountText :: (InvoiceKind, PaymentProvider) -> Text
+accountText (kind, provider) = textEncode kind <> " " <> textEncode provider
 
 runPass :: PollerEnv -> IO ()
-runPass env@PollerEnv {peStore, peProviders} = do
+runPass env@PollerEnv {peStore} = do
   now <- currentSecond
   forgetRates env
   (unknown, rows) <- unpaidRefs peStore (addUTCTime (negate settleWindow) now)
@@ -176,14 +200,14 @@ runPass env@PollerEnv {peStore, peProviders} = do
     if bulk
       then do
         uncovered <- S.fromList . map snd <$> filterM (fmap not . rowIsCovered env now) rows
-        fmap (S.unions . (uncovered :)) . sequence <$> mapM (listPass env now) peProviders
+        fmap (S.unions . (uncovered :)) . sequence <$> mapM (listPass env now) (accounts env)
       else do
         missed <- readRows env now rows
-        when listNow $ mapM_ (listPass env now) peProviders
+        when listNow $ mapM_ (listPass env now) (accounts env)
         pure (Just missed)
   pruneSkipLog env now
   -- the cleanup runs whatever the sweep met
-  unless (null peProviders) $
+  unless (null (accounts env)) $
     ( case missed of
         Nothing -> sweepRead env now
         Just m -> sweepPastWindow env now (readsBy rows m) m
@@ -221,57 +245,58 @@ listDue PollerEnv {peListedAt, peStrayEvery} now forced = atomically $ do
 readsPerPass :: Int
 readsPerPass = 25
 
-coveringProvider :: PollerEnv -> UTCTime -> (PaymentProvider, Text) -> IO (Maybe Provider)
-coveringProvider env@PollerEnv {peProviders} now (provider, ref) =
-  case providerNamed peProviders provider of
+coveringProvider :: PollerEnv -> UTCTime -> ((InvoiceKind, PaymentProvider), Text) -> IO (Maybe Provider)
+coveringProvider env now (account, ref) =
+  case accountProvider env account of
     Just p -> pure (Just p)
-    Nothing -> Nothing <$ warnNoProvider env now (textEncode provider) ref
+    Nothing -> Nothing <$ warnNoProvider env now (accountText account) ref
 
 warnNoProvider :: PollerEnv -> UTCTime -> Text -> Text -> IO ()
 warnNoProvider env now provider ref = do
   due <- dueToWarn env now ("no provider for " <> provider)
   when due $ logError ("badge poller: invoice " <> ref <> " names provider " <> provider <> ", which this build has none of")
 
-rowIsCovered :: PollerEnv -> UTCTime -> (PaymentProvider, Text) -> IO Bool
+rowIsCovered :: PollerEnv -> UTCTime -> ((InvoiceKind, PaymentProvider), Text) -> IO Bool
 rowIsCovered env now row = isJust <$> coveringProvider env now row
 
-readRows :: PollerEnv -> UTCTime -> [(PaymentProvider, Text)] -> IO (Set Text)
+readRows :: PollerEnv -> UTCTime -> [((InvoiceKind, PaymentProvider), Text)] -> IO (Set Text)
 readRows env now rows =
   S.fromList . map snd <$> filterM (\r -> not <$> (readRow r `catchOwn'` \e -> False <$ logError (readWhat r <> " failed; it waits for the next pass: " <> tshow e))) rows
   where
-    readWhat (provider, ref) = "badge poller: reading " <> textEncode provider <> " invoice " <> ref
-    readRow row@(_, ref) = coveringProvider env now row >>= maybe (pure False) (`readOne` ref)
-    readOne p ref =
+    readWhat (account, ref) = "badge poller: reading " <> accountText account <> " invoice " <> ref
+    readRow row@(account, ref) = coveringProvider env now row >>= maybe (pure False) (\p -> readOne account p ref)
+    readOne account p ref =
       pReadInvoice p ref >>= \case
         Left e -> do
-          due <- dueToWarn env now ("read failed: " <> tshow (pProvider p) <> " invoice " <> ref)
-          when due $ logWarn ("badge poller: reading " <> tshow (pProvider p) <> " invoice " <> ref <> " failed; it waits for the next pass: " <> providerErrorText e)
+          due <- dueToWarn env now ("read failed: " <> accountText account <> " invoice " <> ref)
+          when due $ logWarn ("badge poller: reading " <> accountText account <> " invoice " <> ref <> " failed; it waits for the next pass: " <> providerErrorText e)
           pure False
         Right Nothing -> pure True
-        Right (Just signal) -> True <$ settleMoved env (pProvider p) now (ref, signal)
+        Right (Just signal) -> True <$ settleMoved env account now (ref, signal)
 
 -- | The refs of ours the list did not account for, so the sweep does not expire one over money it missed;
 -- Nothing when it cannot name them all.
-listPass :: PollerEnv -> UTCTime -> Provider -> IO (Maybe (Set Text))
-listPass env@PollerEnv {peListedOk} now p =
+listPass :: PollerEnv -> UTCTime -> (InvoiceKind, Provider) -> IO (Maybe (Set Text))
+listPass env@PollerEnv {peListedOk} now (kind, p) =
   pListOpen p >>= \case
     Left e -> do
-      due <- dueToWarn env now ("list failed: " <> tshow (pProvider p))
-      when due $ logWarn ("badge poller: " <> tshow (pProvider p) <> " list failed; every invoice waits for the next pass: " <> providerErrorText e)
+      due <- dueToWarn env now ("list failed: " <> accountText account)
+      when due $ logWarn ("badge poller: " <> accountText account <> " list failed; every invoice waits for the next pass: " <> providerErrorText e)
       pure Nothing
     Right ListPass {lpMoved, lpSkipped} -> do
-      atomically $ TM.insert (pProvider p) now peListedOk
-      owners <- mapM (\s -> reportSkip env (pProvider p) now s `catchOwn'` \e -> SkipUnaccounted <$ logError (skipWhat s <> " failed; it waits for the next pass: " <> tshow e)) lpSkipped
-      reportStrangers env (pProvider p) now [reason | (SkipStranger, (_, reason)) <- zip owners lpSkipped]
-      unsettled <- filterM (\m -> (False <$ settleMoved env (pProvider p) now m) `catchOwn'` \e -> True <$ logError (settleWhat m <> " failed; it waits for the next pass: " <> tshow e)) lpMoved
+      atomically $ TM.insert account now peListedOk
+      owners <- mapM (\s -> reportSkip env account now s `catchOwn'` \e -> SkipUnaccounted <$ logError (skipWhat s <> " failed; it waits for the next pass: " <> tshow e)) lpSkipped
+      reportStrangers env account now [reason | (SkipStranger, (_, reason)) <- zip owners lpSkipped]
+      unsettled <- filterM (\m -> (False <$ settleMoved env account now m) `catchOwn'` \e -> True <$ logError (settleWhat m <> " failed; it waits for the next pass: " <> tshow e)) lpMoved
       let skippedOurs = [ref | (SkipOurs, (ref, _)) <- zip owners lpSkipped]
       pure $
         if SkipUnaccounted `elem` owners
           then Nothing
           else Just $ S.fromList $ map fst unsettled <> catMaybes skippedOurs
-      where
-        settleWhat (ref, _) = "badge poller: settling " <> tshow (pProvider p) <> " invoice " <> ref
-        skipWhat (ref, _) = "badge poller: reading the skipped " <> tshow (pProvider p) <> " invoice " <> fromMaybe "the provider did not name" ref
+  where
+    account = (kind, pProvider p)
+    settleWhat (ref, _) = "badge poller: settling " <> accountText account <> " invoice " <> ref
+    skipWhat (ref, _) = "badge poller: reading the skipped " <> accountText account <> " invoice " <> fromMaybe "the provider did not name" ref
 
 -- | Money a paid name invoice receives later is written nowhere, so only this alert tells support to refund it.
 moneyAfterPaid :: PollerEnv -> UTCTime -> InvoiceRow -> PaymentSignal -> IO ()
@@ -285,20 +310,23 @@ moneyAfterPaid env now InvoiceRow {irProviderRef, irProduct, irPayment} signal
       when due $ logError alert
   | otherwise = pure ()
 
--- | provider_ref is unique table-wide, not per provider, so check the provider too.
+-- | provider_ref is unique table-wide, not per provider, so check the product and the provider too.
 -- A name invoice's late money is credited after the settlement that recorded it commits.
-settleMoved :: PollerEnv -> PaymentProvider -> UTCTime -> (Text, PaymentSignal) -> IO ()
-settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peProviders} provider now (ref, signal) =
+settleMoved :: PollerEnv -> (InvoiceKind, PaymentProvider) -> UTCTime -> (Text, PaymentSignal) -> IO ()
+settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders, peSanctions} account now (ref, signal) =
   getInvoiceByProviderRef peStore ref >>= \case
-    Just row@InvoiceRow {irInvoiceId, irStatus, irProvider, irProduct} | irProvider == provider -> do
+    Just row@InvoiceRow {irInvoiceId, irStatus, irProvider, irProduct, irDestination} | (productKind irProduct, irProvider) == account -> do
       when (irStatus == ISPaid) $ moneyAfterPaid env now row signal
+      let screens = case irDestination of
+            SPDCrypto CCBtc _ _ -> isJust peSanctions && isJust (pPayers =<< accountProvider env account)
+            _ -> False
       when (isJust (decide irStatus signal)) $
-        settleOrder peStore peWaiters pePhases irInvoiceId signal now >>= \status -> do
+        settleOrderAs (if screens then Screen else Release) peStore peWaiters pePhases irInvoiceId signal now >>= \status -> do
           reportSettled irProduct irStatus status
           case irProduct of
-            IPName rid | status == ISPaid && irStatus /= ISPaid -> cancelNameInvoices peStore peWaiters pePhases peProviders rid
+            IPName rid | status == ISPaid && irStatus /= ISPaid -> cancelNameInvoices peStore peWaiters pePhases peNameProviders rid
             _ -> pure ()
-          case (irProduct, providerNamed peProviders provider) of
+          case (irProduct, accountProvider env account) of
             (IPName _, Just p) ->
               creditLate env p now irInvoiceId ref >>= \case
                 CONothingDue -> pendingLate env irInvoiceId ref
@@ -316,6 +344,55 @@ settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peProviders} provider n
       | before == after = pure ()
       | otherwise = logNote ("badge poller: order " <> ref <> " " <> tshow before <> " -> " <> tshow after)
 
+runScreening :: PollerEnv -> IO ()
+runScreening env = forever $ do
+  (currentSecond >>= screenPass env) `catchOwn'` \e -> logError ("payments: the payer screening pass failed; the next pass will run: " <> tshow e)
+  threadDelay screeningInterval
+
+screeningInterval :: Int
+screeningInterval = 5 * 1000000
+
+unconfirmedAlertAfter :: NominalDiffTime
+unconfirmedAlertAfter = 3600
+
+screenPass :: PollerEnv -> UTCTime -> IO ()
+screenPass env@PollerEnv {peStore, pePhases, peSanctions, peReport, peScreenAlerted} now = do
+  waiting <- screeningInvoices peStore
+  unread <- catMaybes <$> mapM (\i -> screenOne i `catchOwn'` \e -> pure (Just (waitsFor i "its screening failed", tshow e))) waiting
+  new <- atomically $ do
+    seen <- readTVar peScreenAlerted
+    writeTVar peScreenAlerted $ S.fromList $ map fst unread
+    pure $ filter ((`S.notMember` seen) . fst) unread
+  forM_ new $ \(msg, detail) -> logError (if T.null detail then msg else msg <> "; " <> detail) >> peReport msg
+  where
+    waitsFor (_, _, _, ref, _, _) reason = "payments: invoice " <> ref <> " waits for payer screening, as " <> reason
+    unreadOf i reason = waitsFor i $ "its payers cannot be read: " <> reason
+    screenOne i@(invId, kind, provider, ref, createdAt, since) = case pPayers =<< accountProvider env (kind, provider) of
+      Nothing -> pure $ Just (unreadOf i "its provider reads no payers", "")
+      Just payers ->
+        payers ref createdAt >>= \case
+          Left e -> pure $ Just (unreadOf i $ alertReason e, providerErrorText e)
+          Right Nothing
+            | diffUTCTime now since > unconfirmedAlertAfter -> pure $ Just (waitsFor i "it spends an output not yet confirmed, for over an hour", "")
+            | otherwise -> pure Nothing
+          Right (Just hashes) -> do
+            (listsAt, screening) <- screenHashes peSanctions hashes
+            finishScreening peStore pePhases invId listsAt screening now >>= mapM_ (reported ref screening)
+            pure Nothing
+    reported ref screening outcome = case screening of
+      Listed listed -> do
+        let msg = "payments: invoice " <> ref <> " was paid from a listed address, so " <> outcome <> ": " <> T.intercalate "; " (nubOrd [laAddress <> ": " <> laEntries | ListedAddress {laAddress, laEntries} <- listed])
+        logError msg
+        peReport msg
+      Screened _ -> logNote ("payments: the payers of invoice " <> ref <> " are not listed, so " <> outcome)
+    alertReason e
+      | T.null after = full
+      | otherwise = before <> T.take (T.length httpFailed + 3) after
+      where
+        full = providerErrorText e
+        (before, after) = T.breakOn httpFailed full
+        httpFailed = " failed: HTTP "
+
 serveHint :: PollerEnv -> Text -> IO ()
 serveHint env ref = do
   now <- currentSecond
@@ -323,17 +400,19 @@ serveHint env ref = do
   hintSafely env now ref
 
 readHint :: PollerEnv -> UTCTime -> Text -> IO ()
-readHint env@PollerEnv {peStore, peProviders} now ref =
+readHint env@PollerEnv {peStore} now ref =
   getInvoiceByProviderRef peStore ref >>= \case
     Nothing -> pure ()
-    Just InvoiceRow {irProvider} -> case providerNamed peProviders irProvider of
-      Nothing -> pure ()
-      Just p ->
-        pReadInvoice p ref >>= \case
-          Left e ->
-            logWarn ("badge poller: the hinted read of " <> ref <> " failed; the next pass will run: " <> providerErrorText e)
-          Right Nothing -> pure ()
-          Right (Just signal) -> settleMoved env irProvider now (ref, signal)
+    Just InvoiceRow {irProvider, irProduct} -> do
+      let account = (productKind irProduct, irProvider)
+      case accountProvider env account of
+        Nothing -> pure ()
+        Just p ->
+          pReadInvoice p ref >>= \case
+            Left e ->
+              logWarn ("badge poller: the hinted read of " <> ref <> " failed; the next pass will run: " <> providerErrorText e)
+            Right Nothing -> pure ()
+            Right (Just signal) -> settleMoved env account now (ref, signal)
 
 sweepExpired :: PollerEnv -> UTCTime -> Set Text -> IO [InvoiceId]
 sweepExpired env@PollerEnv {peStore, peWaiters, pePhases, peCancelFailed} now missed = do
@@ -349,12 +428,12 @@ sweepExpired env@PollerEnv {peStore, peWaiters, pePhases, peCancelFailed} now mi
 sweepRead :: PollerEnv -> UTCTime -> IO ()
 sweepRead env@PollerEnv {peStore} now = do
   (reading, rest) <- splitAt readsPerPass <$> overdueInvoices peStore (addUTCTime (negate expiryGrace) now)
-  failed <- readRows env now [(oiProvider, oiProviderRef) | OverdueInvoice {oiProvider, oiProviderRef} <- reading]
+  failed <- readRows env now [((oiKind, oiProvider), oiProviderRef) | OverdueInvoice {oiKind, oiProvider, oiProviderRef} <- reading]
   void $ sweepExpired env now $ failed <> S.fromList (map oiProviderRef rest)
 
-data ProviderReads = ProviderReads {prDown :: Set PaymentProvider, prUp :: Set PaymentProvider}
+data ProviderReads = ProviderReads {prDown :: Set (InvoiceKind, PaymentProvider), prUp :: Set (InvoiceKind, PaymentProvider)}
 
-readsBy :: [(PaymentProvider, Text)] -> Set Text -> ProviderReads
+readsBy :: [((InvoiceKind, PaymentProvider), Text)] -> Set Text -> ProviderReads
 readsBy rows missed = ProviderReads {prDown = providers failed S.\\ up, prUp = up}
   where
     (failed, read') = partition ((`S.member` missed) . snd) rows
@@ -367,7 +446,7 @@ data ReadFailure = ReadFailure
   }
 
 sweepPastWindow :: PollerEnv -> UTCTime -> ProviderReads -> Set Text -> IO ()
-sweepPastWindow env@PollerEnv {peStore, peProviders, peReadFailed} now providerReads missed = do
+sweepPastWindow env@PollerEnv {peStore, peReadFailed} now providerReads missed = do
   readFailures <- readTVarIO peReadFailed
   pastWindow <- filter isPastWindow <$> overdueInvoices peStore (addUTCTime (negate expiryGrace) now)
   let (reading, rest) = splitAt readsPerPass $ sortOn (fmap rfLast . (`M.lookup` readFailures) . oiProviderRef) pastWindow
@@ -382,17 +461,18 @@ sweepPastWindow env@PollerEnv {peStore, peProviders, peReadFailed} now providerR
   forM_ (filter ((`elem` expired) . oiInvoiceId) givenUp) $ \OverdueInvoice {oiProvider, oiProviderRef} ->
     logError ("badge poller: overdue " <> tshow oiProvider <> " invoice " <> oiProviderRef <> " could not be read for " <> tshow readGiveUpHours <> " hours while its provider answered, so it was expired here only; check it in the provider's dashboard")
   where
-    isPastWindow OverdueInvoice {oiProvider, oiProviderRef, oiCreatedAt} =
-      expiresItself oiProvider && any ((== oiProvider) . pProvider) peProviders && diffUTCTime now oiCreatedAt > settleWindow && S.notMember oiProviderRef missed
-    readPastWindow (seen@ProviderReads {prDown, prUp}, failed, skipped) oi@OverdueInvoice {oiProvider, oiProviderRef}
-      | oiProvider `S.member` prDown = pure (seen, failed, oi : skipped)
+    isPastWindow oi@OverdueInvoice {oiProvider, oiProviderRef, oiCreatedAt} =
+      expiresItself oiProvider && isJust (accountProvider env (accountOf oi)) && diffUTCTime now oiCreatedAt > settleWindow && S.notMember oiProviderRef missed
+    readPastWindow (seen@ProviderReads {prDown, prUp}, failed, skipped) oi@OverdueInvoice {oiProviderRef}
+      | accountOf oi `S.member` prDown = pure (seen, failed, oi : skipped)
       | otherwise =
-          readRows env now [(oiProvider, oiProviderRef)] >>= \unread ->
+          readRows env now [(accountOf oi, oiProviderRef)] >>= \unread ->
             pure $
               if S.null unread
-                then (seen {prUp = S.insert oiProvider prUp}, failed, skipped)
-                else (seen {prDown = if oiProvider `S.member` prUp then prDown else S.insert oiProvider prDown}, oi : failed, skipped)
-    answeredBy up OverdueInvoice {oiProvider} = oiProvider `S.member` up
+                then (seen {prUp = S.insert (accountOf oi) prUp}, failed, skipped)
+                else (seen {prDown = if accountOf oi `S.member` prUp then prDown else S.insert (accountOf oi) prDown}, oi : failed, skipped)
+    answeredBy up oi = accountOf oi `S.member` up
+    accountOf OverdueInvoice {oiKind, oiProvider} = (oiKind, oiProvider)
     gaveUp readFailures up oi@OverdueInvoice {oiProviderRef} =
       answeredBy up oi && maybe False (\at -> diffUTCTime now at >= readGiveUpDelay) (rfAnswered =<< M.lookup oiProviderRef readFailures)
     refs = S.fromList . map oiProviderRef
@@ -422,13 +502,13 @@ cleanupUnpaid env@PollerEnv {peStore, pePhases, peCleanedAt, peCleanupLeft} now 
     cleanOne (rid, invId, ref) =
       getInvoice peStore invId >>= \case
         Nothing -> pure False
-        Just InvoiceRow {irProvider, irProviderRef} -> case providerNamed (peProviders env) irProvider of
+        Just InvoiceRow {irProvider, irProviderRef} -> case providerNamed (peNameProviders env) irProvider of
           Nothing -> keep ("no " <> tshow irProvider <> " provider is configured to read its invoice")
           Just p ->
             pReadInvoice p irProviderRef >>= \case
               Left e -> keep ("reading its invoice failed: " <> providerErrorText e)
               Right signal_ -> do
-                mapM_ (\signal -> settleMoved env irProvider now (irProviderRef, signal)) signal_
+                mapM_ (\signal -> settleMoved env (IKName, irProvider) now (irProviderRef, signal)) signal_
                 withTransaction peStore (`deleteUnpaidRegistration` rid) >>= \case
                   Right () -> True <$ atomically (publishRegistration pePhases (rid, maxBound))
                   Left CKPaid -> False <$ logNote ("names cleanup: the unpaid order of invoice " <> ref <> " is kept with its balance, because the invoice received a payment")
@@ -446,14 +526,14 @@ creditDue PollerEnv {peCreditedAt, pePoll = PollConfig {pIdleSeconds}} now = ato
 -- | Credits every closed order's confirmed money, and every overpaid invoice's confirmed extra, not all credited, so a crash or a failed
 -- rate read after a settlement loses nothing.
 creditPass :: PollerEnv -> UTCTime -> IO ()
-creditPass env@PollerEnv {peStore, peProviders, peCreditPassAt} now = do
+creditPass env@PollerEnv {peStore, peNameProviders, peCreditPassAt} now = do
   due <- creditDue env now
   when due $ do
     invoices <- withTransaction peStore uncreditedLateInvoices
     forM_ invoices $ \(invId@(InvoiceId invText), ref) ->
       (`catchOwn'` \e -> logError ("names: crediting invoice " <> ref <> " failed; the next credit pass tries it again: " <> tshow e)) $
         getInvoice peStore invId >>= \case
-          Just InvoiceRow {irProvider} | Just p <- providerNamed peProviders irProvider -> void $ creditLate env p now invId ref
+          Just InvoiceRow {irProvider} | Just p <- providerNamed peNameProviders irProvider -> void $ creditLate env p now invId ref
           _ -> do
             due' <- dueToWarn env now ("no rate provider: " <> invText)
             when due' $ logWarn ("names: invoice " <> ref <> " has late money to credit, but no provider is configured to read its rate")
@@ -525,14 +605,14 @@ alertLatePayments env@PollerEnv {peStore} now = do
 
 -- | Confirmed money waiting comes before a stored reason, as in pendingCase, so its alert never asks for a refund by hand.
 lateReason :: PollerEnv -> LateAlert -> IO (Text, Maybe LateSupport)
-lateReason env@PollerEnv {peStore, peProviders} LateAlert {laPending, laState = LateCreditState {lsInvoice, lsFigures, lsSupport}} = case laPending of
+lateReason env@PollerEnv {peStore, peNameProviders} LateAlert {laPending, laState = LateCreditState {lsInvoice, lsFigures, lsSupport}} = case laPending of
   LPUncounted -> pure (uncounted, Nothing)
   LPUncredited -> case lsFigures of
     LFCard {} -> pure (cardWaits, Nothing)
     LFCrypto {lfCoin, lfInvoiceRate}
       | lsSupport == Just LSRateFloor ->
           getInvoice peStore lsInvoice >>= \case
-            Just InvoiceRow {irProvider} | Just p <- providerNamed peProviders irProvider -> (\r -> (rateFloor lfInvoiceRate (either (const "unread") rateText r), Nothing)) <$> cachedRate env p lfCoin
+            Just InvoiceRow {irProvider} | Just p <- providerNamed peNameProviders irProvider -> (\r -> (rateFloor lfInvoiceRate (either (const "unread") rateText r), Nothing)) <$> cachedRate env p lfCoin
             _ -> pure (rateFloor lfInvoiceRate "unread", Nothing)
       | otherwise -> pure (rateRead, Nothing)
   _ | lsSupport == Just (LSUncreditable UCHighSpeed) -> pure (highSpeed, Nothing)
@@ -567,9 +647,9 @@ lateAlertText LateAlert {laProviderRef, laState = s@LateCreditState {lsReceivedC
 
 -- | Cancel the order at the provider first, so the buyer can no longer pay it.
 closedAtProvider :: PollerEnv -> UTCTime -> OverdueInvoice -> IO Bool
-closedAtProvider env@PollerEnv {peStore, peProviders} now oi@OverdueInvoice {oiInvoiceId, oiProvider, oiProviderRef = ref} =
+closedAtProvider env@PollerEnv {peStore} now oi@OverdueInvoice {oiInvoiceId, oiKind, oiProvider, oiProviderRef = ref} =
   (`catchOwn'` \e -> False <$ logError ("badge poller: cancelling " <> tshow oiProvider <> " invoice " <> ref <> " failed; the next pass tries it again: " <> tshow e)) $
-    case providerNamed peProviders oiProvider of
+    case accountProvider env (oiKind, oiProvider) of
       Nothing -> uncancelled env now oi "no provider is configured for it"
       Just p ->
         getInvoice peStore oiInvoiceId >>= \case
@@ -580,7 +660,7 @@ closedAtProvider env@PollerEnv {peStore, peProviders} now oi@OverdueInvoice {oiI
                   -- The provider won't cancel an order that is already paid or closed. Reading it shows which.
                   Left cancelError ->
                     pReadInvoice p ref >>= \case
-                      Right (Just signal) -> False <$ settleMoved env oiProvider now (ref, signal)
+                      Right (Just signal) -> False <$ settleMoved env (oiKind, oiProvider) now (ref, signal)
                       Right Nothing -> uncancelled env now oi (providerErrorText cancelError)
                       Left readError -> uncancelled env now oi (providerErrorText cancelError <> "; reading it failed too: " <> providerErrorText readError)
           _ -> pure False
@@ -610,17 +690,17 @@ data SkipOwner
     SkipUnaccounted
   deriving (Eq, Show)
 
-skipOwner :: PollerEnv -> PaymentProvider -> Maybe Text -> IO SkipOwner
-skipOwner PollerEnv {peStore} provider = \case
+skipOwner :: PollerEnv -> (InvoiceKind, PaymentProvider) -> Maybe Text -> IO SkipOwner
+skipOwner PollerEnv {peStore} account = \case
   Nothing -> pure SkipUnaccounted
   Just ref ->
     getInvoiceByProviderRef peStore ref >>= \case
-      Just InvoiceRow {irProvider} | irProvider == provider -> pure SkipOurs
+      Just InvoiceRow {irProvider, irProduct} | (productKind irProduct, irProvider) == account -> pure SkipOurs
       _ -> pure SkipStranger
 
-reportSkip :: PollerEnv -> PaymentProvider -> UTCTime -> (Maybe Text, Text) -> IO SkipOwner
-reportSkip env provider now (ref, reason) = do
-  owner <- skipOwner env provider ref
+reportSkip :: PollerEnv -> (InvoiceKind, PaymentProvider) -> UTCTime -> (Maybe Text, Text) -> IO SkipOwner
+reportSkip env account now (ref, reason) = do
+  owner <- skipOwner env account ref
   let raise msg = dueToWarn env now reason >>= (`when` logError (msg <> reason))
   case owner of
     SkipOurs -> raise "badge poller: an invoice this service sold was not read, so its payment cannot be detected: "
@@ -629,11 +709,11 @@ reportSkip env provider now (ref, reason) = do
   pure owner
 
 -- | One limiter key per provider, so a store full of invoices sold elsewhere costs one line an hour, not one per invoice.
-reportStrangers :: PollerEnv -> PaymentProvider -> UTCTime -> [Text] -> IO ()
-reportStrangers env provider now = \case
+reportStrangers :: PollerEnv -> (InvoiceKind, PaymentProvider) -> UTCTime -> [Text] -> IO ()
+reportStrangers env account@(_, provider) now = \case
   [] -> pure ()
   reasons@(example : _) -> do
-    due <- dueToWarn env now ("stranger skips: " <> tshow provider)
+    due <- dueToWarn env now ("stranger skips: " <> accountText account)
     when due $ logWarn ("badge poller: " <> tshow (length reasons) <> " unreadable invoice(s) not created by this service; use a dedicated " <> home <> "; first: " <> example)
   where
     home = case provider of

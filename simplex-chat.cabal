@@ -5,7 +5,7 @@ cabal-version: 1.12
 -- see: https://github.com/sol/hpack
 
 name:           simplex-chat
-version:        7.1.6.0
+version:        7.2.0.0
 category:       Web, System, Services, Cryptography
 homepage:       https://github.com/simplex-chat/simplex-chat#readme
 author:         simplex.chat
@@ -180,6 +180,7 @@ library
           Simplex.Chat.Store.Postgres.Migrations.M20261021_badge_subscriptions
           Simplex.Chat.Store.Postgres.Migrations.M20261107_link_notices
           Simplex.Chat.Store.Postgres.Migrations.M20261113_item_priority
+          Simplex.Chat.Store.Postgres.Migrations.M20261124_chat_list_indexes
   else
       exposed-modules:
           Simplex.Chat.Archive
@@ -366,6 +367,7 @@ library
           Simplex.Chat.Store.SQLite.Migrations.M20261021_badge_subscriptions
           Simplex.Chat.Store.SQLite.Migrations.M20261107_link_notices
           Simplex.Chat.Store.SQLite.Migrations.M20261113_item_priority
+          Simplex.Chat.Store.SQLite.Migrations.M20261124_chat_list_indexes
   other-modules:
       Paths_simplex_chat
   hs-source-dirs:
@@ -483,8 +485,10 @@ executable simplex-store-service
       StoreService.Orders
       StoreService.Poller
       StoreService.Providers
+      StoreService.Providers.BitcoinNode
       StoreService.Providers.BTCPay
       StoreService.Providers.Stripe
+      StoreService.Sanctions
       StoreService.Service
       StoreService.Store
       StoreService.Store.Invoices
@@ -842,8 +846,10 @@ test-suite simplex-chat-test
       StoreService.Orders
       StoreService.Poller
       StoreService.Providers
+      StoreService.Providers.BitcoinNode
       StoreService.Providers.BTCPay
       StoreService.Providers.Stripe
+      StoreService.Sanctions
       StoreService.Service
       StoreService.Store
       StoreService.Store.Invoices

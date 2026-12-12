@@ -15,13 +15,15 @@ struct CIMetaView: View {
     @ObservedObject var chat: Chat
     @EnvironmentObject var theme: AppTheme
     @Environment(\.showTimestamp) var showTimestamp: Bool
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var chatItem: ChatItem
     var metaColor: Color
     var paleMetaColor = Color(uiColor: .tertiaryLabel)
     var showStatus = true
     var showEdited = true
     var invertedMaterial = false
+    var timestampReplaced = false
+    var statusSpacer = true
 
     @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
     @AppStorage(DEFAULT_PRIVACY_SHOW_SIGNATURE) private var showSignature = true
@@ -42,9 +44,11 @@ struct CIMetaView: View {
                         ? .invertedMaterial
                         : .normal,
                     showStatus: statusShown,
+                    statusSpacer: statusSpacer,
                     showEdited: showEdited,
                     showViaProxy: showSentViaProxy,
-                    showTimesamp: showTimestamp,
+                    showTimesamp: showTimestamp && !timestampReplaced,
+                    layout: chatLayout,
                     signedFileVerified: chatItem.file?.loaded,
                     showSignature: showSignature,
                     showFileEncryption: showFileEncryption
@@ -57,9 +61,11 @@ struct CIMetaView: View {
                         colorMode: .normal,
                         onlyOverrides: true,
                         showStatus: statusShown,
+                        statusSpacer: statusSpacer,
                         showEdited: showEdited,
                         showViaProxy: showSentViaProxy,
-                        showTimesamp: showTimestamp,
+                        showTimesamp: showTimestamp && !timestampReplaced,
+                        layout: chatLayout,
                         signedFileVerified: chatItem.file?.loaded,
                         showSignature: showSignature,
                         showFileEncryption: showFileEncryption
@@ -70,7 +76,7 @@ struct CIMetaView: View {
     }
 
     private var statusShown: Bool {
-        showStatus && (!terminal || terminalShowsStatus(chatItem.meta.itemStatus, showTimestamp: showTimestamp))
+        showStatus && (chatLayout != .terminal || terminalShowsStatus(chatItem.meta.itemStatus, showTimestamp: showTimestamp))
     }
 }
 
@@ -113,9 +119,11 @@ func ciMetaText(
     colorMode: MetaColorMode = .normal,
     onlyOverrides: Bool = false, // only render colors that differ from base
     showStatus: Bool = true,
+    statusSpacer: Bool = true,
     showEdited: Bool = true,
     showViaProxy: Bool,
     showTimesamp: Bool,
+    layout: ChatLayout = .classic,
     signedFileVerified: Bool? = nil,
     showSignature: Bool = true,
     showFileEncryption: Bool = true,
@@ -132,9 +140,6 @@ func ciMetaText(
         }
     }
     let resolved = colorMode.resolve(color)
-    if meta.highPriority {
-        r = r + statusIconText("bell.fill", colorMode.resolve(primaryColor)) + joiner
-    }
     if showEdited, meta.itemEdited {
         r = r + statusIconText("pencil", resolved) + joiner
     }
@@ -150,9 +155,9 @@ func ciMetaText(
         appendSpace()
         r = r + statusIconText("arrow.forward", resolved?.opacity(0.67)).font(.caption2) + joiner
     }
-    if showStatus {
+    if showStatus && (statusSpacer || meta.itemStatus.statusIcon(color, paleColor ?? color, primaryColor, highPriority: meta.highPriority) != nil) {
         appendSpace()
-        if let (image, statusColor) = meta.itemStatus.statusIcon(color, paleColor ?? color, primaryColor) {
+        if let (image, statusColor) = meta.itemStatus.statusIcon(color, paleColor ?? color, primaryColor, highPriority: meta.highPriority) {
             let metaColor = if onlyOverrides && statusColor == color {
                 Color.clear
             } else {
@@ -176,6 +181,11 @@ func ciMetaText(
     } else if meta.msgVerified == .sigMissing {
         appendSpace()
         r = r + colored(Text(Image(systemName: "xmark.seal")), colorMode.resolve(.red))
+        space = separator
+    }
+    if layout == .terminal && meta.isLive {
+        appendSpace()
+        r = r + colored(Text("LIVE"), resolved)
         space = separator
     }
     if showTimesamp {

@@ -238,7 +238,7 @@ test("an owner joins the Main group and each session's group, whose profile sets
   expect(await mainProfile()).toMatchObject(edited)
 }, 600_000)
 
-test("the Main group shows a message of each running session with its state from Claude Code's record and the cards, and a summary, edited in place, and /sessions replies with the list of sessions", async () => {
+test("the Main group shows a message of each running session with its state from Claude Code's record and the cards, and a summary, edited, and /sessions replies with the list of sessions", async () => {
   const root = join(dir, "list", "root")
   await prepareRoot(smpServer.address, root)
   const alice = await personIn("list", "Alice")
@@ -273,12 +273,13 @@ test("the Main group shows a message of each running session with its state from
   await idle
   const agentPosted = received(alice.chat, ({chatItem}) => chatItem.meta.itemText === "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!")
   const agentLine = edited(message, "🔴 1 · one: idle\n🤖 1 agent working")
-  await client.request("POST", "/turn", {id: one, agent: {id: "a1", start: {type: "Explore", description: "find callers", transcript: join(dir, "list", "agent-a1.jsonl")}}})
+  const agent = {role: "subagent", type: "Explore", description: "find callers", transcript: join(dir, "list", "agent-a1.jsonl")}
+  await client.request("POST", "/turn", {id: one, agent: {id: "a1", agent, start: true}})
   const agentItem = await agentPosted
   expect(agentItem.chatItem.formattedText).toEqual([{format: {type: "small"}, text: "🤖 Explore · find callers"}, {text: "\n"}, {format: {type: "small"}, text: "0 steps · 0:00"}])
   await agentLine
   const agentEnded = updated(alice.chat, ({chatItem}) => chatItem.meta.itemId === agentItem.chatItem.meta.itemId && chatItem.meta.itemText.startsWith("!- 🤖 Explore · find callers · ✅ ") && chatItem.meta.itemText.endsWith("!\n!- Found 6 callers.!"))
-  await client.request("POST", "/turn", {id: one, agent: {id: "a1", stop: "Found 6 callers."}})
+  await client.request("POST", "/turn", {id: one, agent: {id: "a1", agent, stop: "Found 6 callers."}})
   await agentEnded
   const ended = Promise.all([edited(message, "⚪ 1 · one: stopped"), edited(summary, "1 session ⚪")])
   controller.abort()
@@ -553,6 +554,45 @@ test("the hooks post a prompt typed in the terminal as User, also the session's 
   const here = received(alice.chat, message("Here.", "Claude", sent.chatItem.meta.itemId))
   expect((await callTool(client, five, "reply", {text: "Here.", reply_to: found.result.messages[0].item})).result).toEqual({item: expect.any(Number)})
   await here
+}, 600_000)
+
+test("an owner's /goal gets Claude's ✅ reaction and reaches the attached session, the answer of its turn is followed by ↻ goal reminder quoting the /goal message and by the reminder to the session in reply to it, and /goal clear while reactions are off gets ✅ Goal cleared", async () => {
+  const root = join(dir, "goal", "root")
+  await prepareRoot(smpServer.address, root)
+  const alice = await personIn("goal", "Alice")
+  const service = await startService(root)
+  const client = ServiceClient.forRoot(root)
+  await openSession(client, one, "one")
+  const attached: AttachLine[] = []
+  const controller = new AbortController()
+  closing.push(async () => controller.abort())
+  client.stream("/attach", {id: one}, line => attached.push(line as AttachLine), controller.signal).catch(() => undefined)
+  await until(() => attached.length === 1)
+  const owner = await client.request<OwnerState>("GET", "/link")
+  const invitations = joinSessionGroups(alice, ["1 · one"])
+  await joinByLink(alice, owner.link!)
+  const groupId = (await invitations).get("1 · one")!
+  const confirmed = alice.chat.wait("chatItemReaction", ({added, reaction: {chatReaction}}) => added && chatReaction.reaction.type === "emoji" && chatReaction.reaction.emoji === "✅", 60_000)
+  const [goal] = await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "/goal Fix the build")
+  expect((await confirmed)?.reaction.chatReaction.chatItem.meta.itemId).toBe(goal.chatItem.meta.itemId)
+  await until(() => attached.some(({prompt}) => prompt?.text === "/goal Fix the build"))
+  const {item} = attached.find(({prompt}) => prompt?.text === "/goal Fix the build")!.prompt!
+  let hookStart = Date.now()
+  const hook = (input: object) => turn(JSON.stringify({session_id: one, ...input}), {}, client, undefined, ++hookStart)
+  const reminded = received(alice.chat, inGroup(groupId, ({chatItem}) => chatItem.meta.itemText === "!- ↻ goal reminder!" && chatItem.quotedItem?.itemId === goal.chatItem.meta.itemId))
+  await hook({hook_event_name: "UserPromptSubmit", prompt: `<channel source="plugin:simplex:simplex" from="Alice" item="${item}">\n/goal Fix the build\n</channel>`})
+  await hook({hook_event_name: "Stop", last_assistant_message: "Step 1 done."})
+  await reminded
+  await until(() => attached.some(({prompt}) => prompt?.from === "Claude"))
+  expect(attached.find(({prompt}) => prompt?.from === "Claude")).toEqual({prompt: {text: "> /goal Fix the build\nContinue working on the goal in the quoted message. If it is done, if you cannot continue until a member answers, or if it cannot be done, call the `goal` tool.", from: "Claude", item: expect.any(Number), replyTo: {item, from: "Alice"}}})
+  const hub = service["hub"] as unknown as Hub
+  const claudeGroup = hub["sessions"].get(1)!.control.groupId
+  const info = (await alice.chat.apiListGroups(alice.user.userId)).find(group => group.groupId === groupId)!
+  await alice.chat.apiUpdateGroupProfile(groupId, {...info.groupProfile, groupPreferences: {...info.groupProfile.groupPreferences, reactions: {enable: T.GroupFeatureEnabled.Off}}})
+  await until(async () => (await hub.chat.apiListGroups(hub.profile.userId)).find(group => group.groupId === claudeGroup)?.groupProfile.groupPreferences?.reactions?.enable === T.GroupFeatureEnabled.Off)
+  const cleared = received(alice.chat, inGroup(groupId, ({chatItem}) => chatItem.meta.itemText === "!- ✅ Goal cleared!"))
+  const [clear] = await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "/goal clear")
+  expect((await cleared).chatItem.quotedItem?.itemId).toBe(clear.chatItem.meta.itemId)
 }, 600_000)
 
 test("a session keeps its group for hooks with a new ID from its process, relays tool use to its owners, who approve Bash for the rest of the session, owns a contact and a group that accept after connect returned, asks for mode host, and gets a prompt sent before it attached again after a service start", async () => {
@@ -886,7 +926,7 @@ test("stdio session spawns the service and recovers after the service is killed"
 
   expect(await session.client.initialize()).toMatchObject({serverInfo: {name: "simplex-mcp"}})
   const {result} = await session.client.request("tools/list")
-  expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "pre_tool_use"])
+  expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "goal", "pre_tool_use"])
   const listed = await session.call("list", {})
   expect(listed.isError).toBeUndefined()
   expect(listed.structuredContent.actions).toEqual([])

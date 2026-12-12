@@ -28,7 +28,7 @@ class TerminalMarkdownGapsTest {
 
   private fun height(terminal: Boolean, fts: List<FormattedText>, blocks: List<MarkdownBlock>?, prefix: AnnotatedString? = null): Int {
     renderScene {
-      CompositionLocalProvider(LocalTerminalLayout provides terminal, LocalBubbleLayout provides !terminal) {
+      CompositionLocalProvider(LocalChatLayout provides if (terminal) ChatLayoutMode.Terminal else ChatLayoutMode.Classic, LocalBubbleLayout provides !terminal) {
         Box(Modifier.width(300.dp).record(placed, "text")) {
           MarkdownText(
             fts.joinToString("") { it.text }, fts, blocks, toggleSecrets = false, modifier = Modifier.record(placed, "drawn"),
@@ -78,7 +78,7 @@ class TerminalMarkdownGapsTest {
   @Test
   fun typingLineIsParagraphGapBelowLastCard() {
     renderScene {
-      CompositionLocalProvider(LocalTerminalLayout provides true) {
+      CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
         MarkdownBlocks(
           ruleText, ruleBlocks, 0, MaterialTheme.typography.body1, Modifier, Color.Gray,
           blockText = { _, _, _, _, _, _ -> }, metaLine = { Box(Modifier.record(placed, "typing")) }, ruleMinWidth = 0.dp

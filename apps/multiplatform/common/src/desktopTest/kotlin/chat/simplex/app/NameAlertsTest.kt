@@ -175,7 +175,7 @@ class NameAlertsTest : RecordedApiTest() {
   @Test
   fun knownNameExpired() = recordedAlerts("names/plan-known-expired") {
     connect("@alice.simplex")
-    assertTexts("Name expired", "alice.simplex expired on January 1, 2026. Its owner can renew it until January 1, 2099.", "Open chat", "OK")
+    assertTexts("Name expired", "alice.simplex expired on January 1, 2026. It can be renewed until January 1, 2099.", "Open chat", "OK")
     assertLocalChats("@2")
     press("Open chat")
     assertRequested("/_get chat @2 initial=100")
@@ -187,24 +187,24 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("Your name has expired", "Your name alice.simplex expired on January 1, 2026. Renew it before January 1, 2099.", "Renew", "OK")
     assertLocalChats()
     press("Renew")
-    assertTexts("Open web link?", "https://simplex.domains/#testing", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains", "Cancel", "Open")
   }
 
   @Test
   fun knownNameAvailable() = recordedAlerts("names/plan-known-available") {
     connect("@alice.simplex")
-    assertTexts("Name no longer registered", "alice.simplex is available for registration for \$20 for 2 years.", "Register", "Open chat", "OK")
+    assertTexts("Name no longer registered", "alice.simplex is available for registration.", "Register", "Open chat", "OK")
     assertLocalChats("@2")
     press("Register")
-    assertTexts("Open web link?", "https://simplex.domains/#testing", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains", "Cancel", "Open")
   }
 
   @Test
   fun ownNameAvailable() = recordedAlerts("names/plan-own-available") {
     connect("@alice.simplex")
-    assertTexts("Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration for \$20 for 2 years.", "Re-register", "OK")
+    assertTexts("Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration.", "Re-register", "OK")
     press("Re-register")
-    assertTexts("Open web link?", "https://simplex.domains/#testing", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains", "Cancel", "Open")
   }
 
   @Test
@@ -237,7 +237,7 @@ class NameAlertsTest : RecordedApiTest() {
   @Test
   fun nameAvailable() = recordedAlerts("names/error-available") {
     connect("@nobody.simplex")
-    assertTexts("Name not registered", "nobody.simplex is available for registration for \$20 for 2 years.", "Register", "OK")
+    assertTexts("Name not registered", "nobody.simplex is available for registration.", "Register", "OK")
   }
 
   @Test

@@ -13,6 +13,10 @@ enum VoiceMessagePlaybackState {
     case noPlayback
     case playing
     case paused
+
+    func inProgress(at time: TimeInterval?) -> Bool {
+        self == .playing || (time ?? 0) > 0
+    }
 }
 
 func wholeSeconds(_ time: TimeInterval) -> Int {
@@ -164,6 +168,8 @@ struct ComposeVoiceView: View {
             Slider(value: Binding(get: { progress ?? TimeInterval(0) }, set: { seek($0) }), in: 0 ... max(length, 0))
                 .frame(maxWidth: .infinity)
                 .frame(height: 4)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] }
+                .alignmentGuide(.lastTextBaseline) { $0[VerticalAlignment.center] }
                 .tint(theme.colors.primary)
         }
     }

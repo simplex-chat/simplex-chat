@@ -1,4 +1,4 @@
-# SimpleX names launch: specification of the presale, the queue and testers
+# SimpleX names launch: specification of the presale, the queue and test orders
 
 Part 3 of the plan: the second pull request, in two parts, the store service (simplex-chat) and the page (simplex.domains). Parts 1 and 2 hold the reasons and decisions.
 
@@ -11,8 +11,7 @@ nSale :: Maybe SaleConfig
 data SaleConfig = SaleConfig
   { scStart :: UTCTime,
     scPresaleHours :: Int,
-    -- tester's name, token
-    scTestingTokens :: [(Text, Text)],
+    scTestingToken :: Maybe Text,
     scInvoicesAtOnce :: Int
   }
 
@@ -68,7 +67,7 @@ now >= saleStart - presaleHours             -> waits
 otherwise                                   -> refused, codes_only, as today
 ```
 
-A token that is not in `testing_tokens` counts as none.
+A token other than `testing_token` counts as none.
 
 ```mermaid
 flowchart LR
@@ -124,8 +123,7 @@ CREATE TABLE sx_badge_service_name_sale (
   sale_on SMALLINT NOT NULL
 );
 INSERT INTO sx_badge_service_name_sale VALUES (1);
--- the name of the testing token a waiting order came with, and its opening time
-ALTER TABLE sx_badge_service_name_registrations ADD COLUMN tester TEXT;
+-- the opening time of a test order
 ALTER TABLE sx_badge_service_name_registrations ADD COLUMN tester_opens_at TIMESTAMPTZ;
 DROP INDEX sx_badge_service_idx_name_registrations_held_label;
 CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label
@@ -138,13 +136,13 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label
 | Module | Change |
 |---|---|
 | `Config.hs` | the four settings |
-| `Names/Store.hs` | `OWaiting`, `OPAwaiting`, the switch's read and write, the queue's order, testers' orders past their opening time |
-| `Names/Sale.hs` | the rule for taking an order, the sale's opening, testers' tokens |
+| `Names/Store.hs` | `OWaiting`, `OPAwaiting`, the switch's read and write, the queue's order, test orders past their opening time |
+| `Names/Sale.hs` | the rule for taking an order, the sale's opening, the testing token |
 | `Web/Names/Orders.hs` | a waiting order written without an invoice; the invoice of a waiting order at its turn |
 | `Web/Names/Queue.hs` | the queue lane: waiting orders in arrival order, `invoices_at_once` at a time, within the shared ceilings |
 | `Names/View.hs` | `PVWaiting` |
 | `Web/Server.hs` | `sale` in the config answer |
-| `Group/Command.hs`, `Group.hs`, `Service.hs` | `/sale`, `/sale on`, `/sale off`, for owners; `/sale` answers the sale's state, the times, the count of testers, and the counts of waiting and unpaid orders |
+| `Group/Command.hs`, `Group.hs`, `Service.hs` | `/sale`, `/sale on`, `/sale off`, for owners; `/sale` answers the sale's state, the times, and the counts of waiting and unpaid orders |
 | page `config.ts`, `screens/order.ts`, `views/order.ts`, `views/search.ts`, the home | the presale home, the waiting order's page, the counts, the testing link |
 
 ## 7. Tests
