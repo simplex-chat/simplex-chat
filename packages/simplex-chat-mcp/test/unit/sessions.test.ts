@@ -748,9 +748,9 @@ describe("session channel", () => {
     await until(() => chat.updates.some(({text}) => text === "⏹️ Stopped"))
     expect(sentTo(chat, 20).filter(text => !text.startsWith("I want to use"))).toEqual([
       "",
-      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message after the reset, [more usage](https://claude.ai/settings/usage) or /login.\nIts usage menu waits for Esc in the terminal first.",
-      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nContinues at the reset, or sooner after [more usage](https://claude.ai/settings/usage) or /login and a message.",
-      "⛔ Claude Code stopped: Please run /login · API Error: 401\n/login, then send a message here.",
+      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message after the reset, or after [more usage](https://claude.ai/settings/usage) or /login.\nPress Esc in its terminal to close the usage menu first.",
+      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nContinues at the reset; sooner after [more usage](https://claude.ai/settings/usage) or /login and a message.",
+      "⛔ Claude Code stopped: Please run /login · API Error: 401\nSend /login, then a message here.",
       "⛔ Claude Code stopped: API Error: Repeated 529 Overloaded errors\nSend a message here to try again.",
       "🔄 The usage limit has reset. Send a message here to continue.",
       "⛔ Claude Code will not continue by itself after the usage limit. Send a message here when the limit has reset.",
@@ -772,7 +772,7 @@ describe("session channel", () => {
     items.push(item(900, "!- ⏰ Scheduled prompt: Poll!", {type: "groupSnd"}))
     await session.turn({id: id1, at: Date.now(), failure})
     await session.turn({id: id1, at: Date.now(), waiting: {kind: "idle_prompt", text: "Claude is waiting for your input"}})
-    const stopped = "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)\nSend a message after the reset, [more usage](https://claude.ai/settings/usage) or /login."
+    const stopped = "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)\nSend a message after the reset, or after [more usage](https://claude.ai/settings/usage) or /login."
     expect(sentTo(chat, 20)).toEqual([stopped, stopped])
     expect(logged.map(text => text.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /, "TIME "))).toEqual([
       `TIME session 1 stop rate_limit: ${failure.text} (posted)`,
@@ -4601,7 +4601,7 @@ describe("sign-in from the session group", () => {
     `  if (line === "bad#${state}") process.stderr.write("Login failed: That code wasn't accepted.\\n"), process.exit(1)`,
     `})`,
   ].join("\n")
-  const linkText = (folder: string, others = ""): string => `🔑 [Sign in](${url}) and paste the code.\nAll sessions of \`${folder}\` switch${others}.`
+  const linkText = (folder: string, others = ""): string => `🔑 [Sign in](${url}), then paste the code here.\nAll sessions of \`${folder}\` switch${others}.`
   const run = (): {args: string[]; pid: number; browser?: string; configDir: string | null} => JSON.parse(readFileSync(join(root, "run.json"), "utf8"))
   const alive = (pid: number): boolean => {
     try {
@@ -4751,6 +4751,6 @@ describe("sign-in from the session group", () => {
     writeFileSync(session.globalConfig!, JSON.stringify({oauthAccount: {emailAddress: "alice@example.com", organizationType: "claude_team"}}))
     await hub.showSessions()
     await session.turn({id: id1, at: Date.now(), failure: {error: "rate_limit", text: "You've hit your weekly limit · resets Nov 18, 3am (UTC)", autoContinue: false, menu: false}})
-    expect(sentTo(chat, 20)).toEqual(["⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message after the reset, [more usage](https://claude.ai/admin-settings/usage) or /login."])
+    expect(sentTo(chat, 20)).toEqual(["⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message after the reset, or after [more usage](https://claude.ai/admin-settings/usage) or /login."])
   })
 })

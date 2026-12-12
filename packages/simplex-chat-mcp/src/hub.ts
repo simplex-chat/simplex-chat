@@ -140,7 +140,7 @@ const defaultConfigDir = "~/.claude"
 const usagePages = {personal: "https://claude.ai/settings/usage", organization: "https://claude.ai/admin-settings/usage"}
 // spec: spec/api.md#sign-in
 const signInTexts = {
-  link: (url: string, configDir: string, others: number[]) => `🔑 [Sign in](${url}) and paste the code.\nAll sessions of ${codeSpan(configDir)} switch${others.length === 0 ? "" : `, ${numbersText(others)} too`}.`,
+  link: (url: string, configDir: string, others: number[]) => `🔑 [Sign in](${url}), then paste the code here.\nAll sessions of ${codeSpan(configDir)} switch${others.length === 0 ? "" : `, ${numbersText(others)} too`}.`,
   signedIn: (email: string | undefined) => (email === undefined ? "✅ Signed in." : `✅ Signed in as *${email}*.`),
   failed: (error: string) => `❌ ${error}`,
   missing: "❌ claude is not on the service's PATH.",
@@ -152,10 +152,10 @@ const signInTexts = {
 }
 // spec: spec/api.md#waiting-lines
 const limitTexts = {
-  lifted: (usage: string) => `Send a message after the reset, [more usage](${usage}) or /login.`,
-  menu: "Its usage menu waits for Esc in the terminal first.",
-  autoContinue: (usage: string) => `Continues at the reset, or sooner after [more usage](${usage}) or /login and a message.`,
-  signIn: "/login, then send a message here.",
+  lifted: (usage: string) => `Send a message after the reset, or after [more usage](${usage}) or /login.`,
+  menu: "Press Esc in its terminal to close the usage menu first.",
+  autoContinue: (usage: string) => `Continues at the reset; sooner after [more usage](${usage}) or /login and a message.`,
+  signIn: "Send /login, then a message here.",
 }
 
 // spec: spec/architecture.md#hub-hubtexts

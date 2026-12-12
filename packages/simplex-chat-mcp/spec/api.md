@@ -1010,7 +1010,7 @@ The last line of an answered question or plan is `Answered by NAME: LABEL.` for 
 | `/login` | an owner; the session is not attached | `Session N is not running.`, with priority 1, quoting it |
 | `/login` | an owner; a sign-in checks its code | `Another sign-in is finishing.`, quoting it |
 | `/login` | an owner | the sign-in waiting for its code ends as replaced; `claude auth login` starts |
-| the process prints a URL with `state` | | ``🔑 [Sign in](URL) and paste the code.`` and ``All sessions of `FOLDER` switch, 2 and 5 too.``, quoting `/login`. FOLDER is the session's config folder, or `~/.claude` without one; the numbers are the other attached sessions with the same folder, left out without them |
+| the process prints a URL with `state` | | ``🔑 [Sign in](URL), then paste the code here.`` and ``All sessions of `FOLDER` switch, 2 and 5 too.``, quoting `/login`. FOLDER is the session's config folder, or `~/.claude` without one; the numbers are the other attached sessions with the same folder, left out without them |
 | a message of the group | from the owner who sent `/login`; exactly `CODE#STATE`, STATE of the link | the message deleted for everyone by moderation; the code written to the process; nothing passed to Claude. Any other message is handled as before |
 | the process exits 0 | | `✅ Signed in as *EMAIL*.`, EMAIL of Claude Code's global config, or `✅ Signed in.` |
 | the process exits otherwise | | `❌ TEXT`, Claude Code's text after `Login failed: `, cut to 200 characters |
@@ -1025,9 +1025,9 @@ The service runs one sign-in at a time. The link's message takes the end's text,
 
 | Event | Line |
 |---|---|
-| StopFailure `rate_limit`, automatic continue not armed | `⛔ Claude Code stopped: TEXT` and `Send a message after the reset, [more usage](USAGE) or /login.`, with `Its usage menu waits for Esc in the terminal first.` when Claude Code's record shows `dialog open` |
-| StopFailure `rate_limit`, automatic continue armed | `⛔ Claude Code stopped: TEXT` and `Continues at the reset, or sooner after [more usage](USAGE) or /login and a message.` |
-| StopFailure `authentication_failed` | `⛔ Claude Code stopped: TEXT` and `/login, then send a message here.` |
+| StopFailure `rate_limit`, automatic continue not armed | `⛔ Claude Code stopped: TEXT` and `Send a message after the reset, or after [more usage](USAGE) or /login.`, with `Press Esc in its terminal to close the usage menu first.` when Claude Code's record shows `dialog open` |
+| StopFailure `rate_limit`, automatic continue armed | `⛔ Claude Code stopped: TEXT` and `Continues at the reset; sooner after [more usage](USAGE) or /login and a message.` |
+| StopFailure `authentication_failed` | `⛔ Claude Code stopped: TEXT` and `Send /login, then a message here.` |
 | another StopFailure | `⛔ Claude Code stopped: TEXT` and `Send a message here to try again.` |
 | Notification `quota_auto_resume_stale` | `🔄 The usage limit has reset. Send a message here to continue.` |
 | Notification `quota_auto_resume_disabled` | `⛔ Claude Code will not continue by itself after the usage limit. Send a message here when the limit has reset.` |

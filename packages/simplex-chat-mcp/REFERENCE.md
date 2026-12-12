@@ -792,7 +792,7 @@ Owners of a session's group sign Claude Code in to another account with `/login`
 
 ```
 alice:  /login
-Claude: 🔑 Sign in and paste the code.
+Claude: 🔑 Sign in, then paste the code here.
         All sessions of `~/.claude` switch, 2 and 5 too.
 alice:  (the code that claude.ai shows after the sign-in)
 Claude: ✅ Signed in as alice@example.com.
@@ -804,7 +804,7 @@ Claude: ✅ Signed in as alice@example.com.
 - Only the owner who sent `/login` can paste the code, in that group. Claude deletes the code's message for everyone at once, and Claude Code's conversation never gets it.
 - The link's message turns into the result and moves to the end: signed in, Claude Code's refusal of the code, `⏹️ Sign-in timed out.` after 10 minutes without a code, or `⏹️ Replaced by a newer /login.`
 - One sign-in runs at a time. While a code is checked, `/login` gets `Another sign-in is finishing.` Admins get `Only owners can use /login.`
-- A session showing Claude Code's usage menu still waits for Esc in its terminal.
+- A session showing Claude Code's usage menu still waits until Esc closes it in its terminal.
 
 ### Named agents
 
@@ -912,14 +912,14 @@ Claude posts a line when Claude Code stops or waits for something the group can'
 
 ```
 Claude: ⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)
-        Send a message after the reset, more usage or /login.
-        Its usage menu waits for Esc in the terminal first.
+        Send a message after the reset, or after more usage or /login.
+        Press Esc in its terminal to close the usage menu first.
 ```
 
 | When | Line |
 |---|---|
-| A turn ends at a usage limit | `⛔ Claude Code stopped: TEXT` with `Send a message after the reset, more usage or /login.` "more usage" links to `claude.ai/settings/usage`, or to `claude.ai/admin-settings/usage` for Team and Enterprise accounts. When Claude Code continues by itself at a reset within 24 hours, the line says so. When Claude Code opens its usage menu, the line says that the menu waits for Esc in the terminal: it holds the group's messages until then. |
-| A turn ends at a refused login | `⛔ Claude Code stopped: TEXT` with `/login, then send a message here.`, see [Sign-in](#sign-in). |
+| A turn ends at a usage limit | `⛔ Claude Code stopped: TEXT` with `Send a message after the reset, or after more usage or /login.` "more usage" links to `claude.ai/settings/usage`, or to `claude.ai/admin-settings/usage` for Team and Enterprise accounts. When Claude Code continues by itself at a reset within 24 hours, the line says so. When Claude Code opens its usage menu, the line asks for Esc in the terminal: the menu holds the group's messages until then. |
+| A turn ends at a refused login | `⛔ Claude Code stopped: TEXT` with `Send /login, then a message here.`, see [Sign-in](#sign-in). |
 | A turn ends at another API error | `⛔ Claude Code stopped: TEXT` with `Send a message here to try again.` |
 | A subagent or a workflow stops at a usage limit | `⛔ Agent "Plan the switch" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, also when the agent's own message shows its end with ❌. |
 | A teammate of an agent team stops at a usage limit, or fails without an API error | `⛔ Teammate "wasm-sandbox" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, with Claude Code's reason. |
