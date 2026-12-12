@@ -44,6 +44,9 @@ compose {
       if (os.contains("mac")) {
         jvmArgs += "--add-exports=java.desktop/com.apple.eawt.event=ALL-UNNAMED"
       }
+      if (os.contains("win")) {
+        jvmArgs += "-Djna.boot.library.path=\$APPDIR\\resources"
+      }
       nativeDistributions {
         copyright = "(c) 2020-2026 SimpleX Chat"
         // For debugging via VisualVM
@@ -237,6 +240,18 @@ afterEvaluate {
         }
         includeEmptyDirs = false
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
+      }
+      if (System.getProperty("os.name", "generic").toDefaultLowerCase().contains("win")) {
+        copy {
+          from(zipTree(configurations.getByName("jvmRuntimeClasspath").single { Regex("jna-[0-9.]+\\.jar").matches(it.name) }))
+          into("../build/links/windows-x64")
+          include("com/sun/jna/win32-x86-64/jnidispatch.dll")
+          eachFile {
+            path = name
+          }
+          includeEmptyDirs = false
+          duplicatesStrategy = DuplicatesStrategy.INCLUDE
+        }
       }
       copy {
         from("${project(":desktop").buildDir}/cmake/main/mac-x86_64")
