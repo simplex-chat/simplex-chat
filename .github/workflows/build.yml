@@ -1749,6 +1749,9 @@ jobs:
           echo "    flags: +openssl" >> cabal.project.local
           echo "    extra-include-dirs: $openssl_windows_style_path\include" >> cabal.project.local
           echo "    extra-lib-dirs: $openssl_windows_style_path" >> cabal.project.local
+          echo "constraints: text source, text ==2.0.2" >> cabal.project.local
+          echo "package text" >> cabal.project.local
+          echo "    ghc-options: -optc-D__STDC_NO_ATOMICS__" >> cabal.project.local
 
           scripts/ci/prune-old-builds.sh dist-newstyle
           rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*

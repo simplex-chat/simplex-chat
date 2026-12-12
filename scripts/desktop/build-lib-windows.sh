@@ -47,6 +47,9 @@ echo "package direct-sqlcipher" >> cabal.project.local
 echo "    flags: +openssl" >> cabal.project.local
 echo "    extra-include-dirs: $openssl_windows_style_path\include" >> cabal.project.local
 echo "    extra-lib-dirs: $openssl_windows_style_path" >> cabal.project.local
+echo "constraints: text source, text ==2.0.2" >> cabal.project.local
+echo "package text" >> cabal.project.local
+echo "    ghc-options: -optc-D__STDC_NO_ATOMICS__" >> cabal.project.local
 echo "package simplex-chat" >> cabal.project.local
 echo "    ghc-options: -shared -threaded -optl-L$openssl_windows_style_path -optl-lcrypto-3-x64 -o libsimplex.dll libsimplex.dll.def" >> cabal.project.local
 # Very important! Without it the build fails on linking step since the linker can't find exported symbols.
