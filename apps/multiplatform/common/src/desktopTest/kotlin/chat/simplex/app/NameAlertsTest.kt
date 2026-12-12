@@ -290,7 +290,7 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("team", "Channel has no active relays. Please try to join later.", "Connect to @team.simplex", "OK")
     assertLocalChats()
     press("Connect to @team.simplex")
-    assertTexts("Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.", "OK")
+    assertTexts("Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. If you registered it, please add it to your address or channel profile.", "OK")
   }
 
   @Test
