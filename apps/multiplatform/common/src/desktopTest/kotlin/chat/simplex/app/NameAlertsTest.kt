@@ -187,7 +187,7 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("Your name has expired", "Your name alice.simplex expired on January 1, 2026. Renew it before January 1, 2099.", "Renew", "OK")
     assertLocalChats()
     press("Renew")
-    assertTexts("Open web link?", "https://simplex.domains", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
@@ -196,7 +196,7 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("Name no longer registered", "alice.simplex is available for registration.", "Register", "Open chat", "OK")
     assertLocalChats("@2")
     press("Register")
-    assertTexts("Open web link?", "https://simplex.domains", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
@@ -204,7 +204,7 @@ class NameAlertsTest : RecordedApiTest() {
     connect("@alice.simplex")
     assertTexts("Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration.", "Re-register", "OK")
     press("Re-register")
-    assertTexts("Open web link?", "https://simplex.domains", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains\u00A0Copy", "Cancel", "Open")
   }
 
   @Test

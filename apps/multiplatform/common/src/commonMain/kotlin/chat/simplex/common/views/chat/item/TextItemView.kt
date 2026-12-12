@@ -514,7 +514,7 @@ fun MarkdownText (
               annotatedText.getStringAnnotations(tag, start = offset, end = offset).firstOrNull()?.let(f)
             }
             if (hasLinks && uriHandler != null) {
-              withAnnotation("WEB_URL") { a -> openBrowserAlert(a.item, uriHandler) }
+              withAnnotation("WEB_URL") { a -> openBrowserAlert(a.item, uriHandler, clipboard) }
               withAnnotation("OTHER_URL") { a -> safeOpenUri(a.item, uriHandler) }
               withAnnotation("SIMPLEX_URL") { a -> uriHandler.openVerifiedSimplexUri(a.item) }
               withAnnotation("SIMPLEX_NAME") { a ->
@@ -708,49 +708,58 @@ private fun selectionHighlight(selectionRange: IntRange?, textLength: Int, layou
     }
   } else Modifier
 
-fun openBrowserAlert(uri: String, uriHandler: UriHandler) {
+fun openBrowserAlert(uri: String, uriHandler: UriHandler, clipboard: ClipboardManager) {
   val (res, err) = sanitizeUri(uri)
   if (res == null) {
     showInvalidLinkAlert(uri, err)
   } else {
-    val shownUri = displayedUri(uri)
-    val message = if (shownUri.count() > 160) shownUri.substring(0, 159) + "…" else shownUri
-    val sanitizedUri = res.second
-    if (sanitizedUri == null) {
-      AlertManager.shared.showAlertDialog(
-        generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
-        message,
-        confirmText = generalGetString(MR.strings.open_verb),
-        onConfirm = { safeOpenUri(uri, uriHandler) },
-        parseHtml = false
-      )
-    } else {
-      AlertManager.shared.showAlertDialogButtonsColumn(
-        generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
-        message,
-        parseHtml = false,
-        buttons = {
-        Column {
-          SectionItemView({
-            AlertManager.shared.hideAlert()
-            safeOpenUri(uri, uriHandler)
-          }) {
-            Text(generalGetString(MR.strings.privacy_chat_list_open_full_web_link), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
-          }
-          SectionItemView({
-            AlertManager.shared.hideAlert()
-            safeOpenUri(sanitizedUri, uriHandler)
-          }) {
-            Text(generalGetString(MR.strings.privacy_chat_list_open_clean_web_link), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
-          }
-          SectionItemView({
-            AlertManager.shared.hideAlert()
-          }) {
-            Text(generalGetString(MR.strings.cancel_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
-          }
+    showOpenWebLinkAlert(uri, res.second, uriHandler, clipboard)
+  }
+}
+
+fun showOpenWebLinkAlert(uri: String, sanitizedUri: String?, uriHandler: UriHandler, clipboard: ClipboardManager) {
+  val shownUri = displayedUri(uri)
+  val message = if (shownUri.count() > 160) shownUri.substring(0, 159) + "…" else shownUri
+  val copy = {
+    clipboard.setText(AnnotatedString(uri))
+    showToast(generalGetString(MR.strings.copied))
+  }
+  if (sanitizedUri == null) {
+    AlertManager.shared.showAlertDialog(
+      generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
+      message,
+      confirmText = generalGetString(MR.strings.open_verb),
+      onConfirm = { safeOpenUri(uri, uriHandler) },
+      parseHtml = false,
+      onCopy = copy
+    )
+  } else {
+    AlertManager.shared.showAlertDialogButtonsColumn(
+      generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
+      message,
+      parseHtml = false,
+      onCopy = copy,
+      buttons = {
+      Column {
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          safeOpenUri(uri, uriHandler)
+        }) {
+          Text(generalGetString(MR.strings.privacy_chat_list_open_full_web_link), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
         }
-      })
-    }
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          safeOpenUri(sanitizedUri, uriHandler)
+        }) {
+          Text(generalGetString(MR.strings.privacy_chat_list_open_clean_web_link), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+        }) {
+          Text(generalGetString(MR.strings.cancel_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+      }
+    })
   }
 }
 
