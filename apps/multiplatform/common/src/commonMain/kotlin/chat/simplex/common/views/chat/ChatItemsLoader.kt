@@ -80,6 +80,7 @@ suspend fun processLoadedChat(
         chatsCtx.chatItems.replaceAll(chat.chatItems)
         chatModel.chatId.value = chat.id
         splits.value = newSplits
+        chatState.sndStatusesNotAdded.clear()
         if (chat.chatItems.isNotEmpty()) {
           unreadAfterItemId.value = chat.chatItems.last().id
         }

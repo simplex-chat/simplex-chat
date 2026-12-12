@@ -226,6 +226,8 @@ data class ActiveChatState (
   val unreadAfterNewestLoaded: MutableStateFlow<Int> = MutableStateFlow(0),
   @Volatile var selectionActive: Boolean = false
 ) {
+  val sndStatusesNotAdded = LinkedHashMap<Long, CIStatus>()
+
   fun moveUnreadAfterItem(toItemId: Long?, nonReversedItems: List<ChatItem>) {
     toItemId ?: return
     val currentIndex = nonReversedItems.indexOfFirst { it.id == unreadAfterItemId.value }
@@ -258,6 +260,7 @@ data class ActiveChatState (
     unreadTotal.value = 0
     unreadAfter.value = 0
     unreadAfterNewestLoaded.value = 0
+    sndStatusesNotAdded.clear()
   }
 
   fun itemsRead(itemIds: Set<Long>?, newItems: List<ChatItem>) {

@@ -325,6 +325,19 @@ class ChatPositionTest {
   }
 
   @Test
+  fun olderSentRowStatusKeepsTheScreen() = chatList("updates/group-statuses") { events ->
+    val chats = ChatModel.chatsContext.chats.value
+    chats[0] = chats[0].copy(chatItems = listOf(ChatModel.chatsContext.chatItems.value.last()))
+    scrollUp()
+    val top = topRow()
+    val y0 = y(top)
+    val loaded = ChatModel.chatsContext.chatItems.value.map { it.id }
+    receive(events.last { it.result is CR.ChatItemsStatusesUpdated })
+    assertEquals(loaded, ChatModel.chatsContext.chatItems.value.map { it.id })
+    assertEquals(y0, y(top))
+  }
+
+  @Test
   fun sentRowAtTheBottomIsFollowed() = chatList("updates/group-live") { _ ->
     val (cInfo, sent) = sentItem()
     ChatModel.chatsContext.addChatItem(null, cInfo, sent)

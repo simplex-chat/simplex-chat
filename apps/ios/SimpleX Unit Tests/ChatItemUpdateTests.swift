@@ -20,6 +20,7 @@ final class ChatItemUpdateTests: XCTestCase {
     override func tearDown() async throws {
         for chat in ChatModel.shared.chats { ChatModel.shared.removeChat(chat.id) }
         ChatModel.shared.im.reversedChatItems = []
+        ChatModel.shared.im.chatState.clear()
         ChatModel.shared.chatId = nil
         ChatModel.shared.currentUser = nil
         ChatModel.shared.users = []
@@ -201,6 +202,217 @@ final class ChatItemUpdateTests: XCTestCase {
 
     func testExtensionBadgeFollowsUnreadChangeOfRaise() throws {
         XCTAssertEqual(try updates("priority/raise").map(\.userUnreadChange), [0, 1])
+    }
+
+    @MainActor
+    func testStatusOfOlderItemInsertsNothing() async throws {
+        let events = try recordedEvents("updates/group-statuses")
+        try openWithNewer(events)
+        await processReceivedMsg(try statusOf(events, "hello"))
+        XCTAssertEqual(loadedTexts(), ["newer"])
+        XCTAssertEqual(previewText(), "newer")
+    }
+
+    @MainActor
+    func testStatusInAGapInsertsNothing() async throws {
+        let events = try recordedEvents("updates/group-statuses")
+        let hi = try open(events)
+        load([hi])
+        ChatModel.shared.im.chatState.splits = [hi.id]
+        showPreview(newer("newer"))
+        await processReceivedMsg(try statusOf(events, "hello"))
+        XCTAssertEqual(loadedTexts(), ["hi"])
+    }
+
+    @MainActor
+    func testStatusInANewerPageWithASplitInsertsNothing() async throws {
+        let events = try recordedEvents("updates/group-statuses")
+        let hi = try open(events)
+        let older = ChatItem.getSample(1, .groupRcv(groupMember: GroupMember.sampleData), Date(timeIntervalSince1970: 0), "older", .rcvRead)
+        load([older, hi])
+        ChatModel.shared.im.chatState.splits = [older.id, hi.id]
+        showPreview(newer("newer"))
+        await processReceivedMsg(try statusOf(events, "hello"))
+        XCTAssertEqual(loadedTexts(), ["older", "hi"])
+    }
+
+    @MainActor
+    func testStatusBeforeSendResponseShowsTheStatus() async throws {
+        let events = try recordedEvents("updates/group-statuses")
+        let hi = try open(events)
+        load([hi])
+        showPreview(hi)
+        await processReceivedMsg(try statusOf(events, "hello"))
+        try addSentHello()
+        XCTAssertEqual(loadedTexts(), ["hi", "hello"])
+        try assertReceived("hello")
+    }
+
+    @MainActor
+    func testStatusBeforeSendResponseWithAnOlderPageShowsTheStatus() async throws {
+        let events = try recordedEvents("updates/group-statuses")
+        let hi = try open(events)
+        load([hi])
+        ChatModel.shared.im.chatState.splits = [hi.id]
+        showPreview(hi)
+        await processReceivedMsg(try statusOf(events, "hello"))
+        try addSentHello()
+        XCTAssertEqual(loadedTexts(), ["hi", "hello"])
+        try assertReceived("hello")
+    }
+
+    @MainActor
+    func testStatusBeforeSendResponseAfterANewerMessageShowsTheStatus() async throws {
+        let events = try recordedEvents("updates/group-statuses")
+        let hi = try open(events)
+        load([hi])
+        showPreview(hi)
+        await processReceivedMsg(try newItemEvent(events, "later"))
+        XCTAssertEqual(loadedTexts(), ["hi", "later"])
+        try await assertCounts(1, 0, 1)
+        await processReceivedMsg(try statusOf(events, "hello"))
+        try addSentHello()
+        XCTAssertEqual(loadedTexts(), ["hi", "later", "hello"])
+        try assertReceived("hello")
+    }
+
+    @MainActor
+    func testStatusReplacesLoadedItemAndPreview() async throws {
+        let events = try recordedEvents("updates/group-statuses")
+        _ = try open(events)
+        let hello = try sentHello().1
+        load([hello])
+        showPreview(hello)
+        await processReceivedMsg(try statusOf(events, "hello"))
+        try assertReceived("hello")
+        guard case .sndRcvd = ChatModel.shared.chats.first?.chatItems.last?.meta.itemStatus else { return XCTFail("preview status") }
+    }
+
+    @MainActor
+    func testDeletionOfOlderItemInsertsNothing() async throws {
+        let events = try recordedEvents("updates/group-statuses")
+        try openWithNewer(events)
+        let deletion = try XCTUnwrap(events.first { if case .chatItemsDeleted = $0 { true } else { false } })
+        await processReceivedMsg(deletion)
+        XCTAssertEqual(loadedTexts(), ["newer"])
+        XCTAssertEqual(previewText(), "newer")
+    }
+
+    @MainActor
+    func testFileEventOfOlderItemInsertsNothing() async throws {
+        let complete = try XCTUnwrap(try recordedEvents("files/upload-complete").first)
+        guard case let .sndFileCompleteXFTP(_, aChatItem, _) = complete else { return XCTFail("not a file event") }
+        ChatModel.shared.addChat(Chat(chatInfo: aChatItem.chatInfo, chatItems: []))
+        ChatModel.shared.chatId = aChatItem.chatInfo.id
+        let newer = ChatItem.getSample(100_000, .directRcv, .now, "newer", .rcvRead)
+        load([newer])
+        showPreview(newer)
+        await processReceivedMsg(complete)
+        XCTAssertEqual(loadedTexts(), ["newer"])
+    }
+
+    @MainActor
+    func testAcceptedFileInAClosedChatIsNotNotified() async throws {
+        let (accepted, cInfo) = try acceptedFile()
+        ChatModel.shared.addChat(Chat(chatInfo: cInfo, chatItems: [ChatItem.getSample(1, .directRcv, Date(timeIntervalSince1970: 0), "older", .rcvRead)]))
+        await processReceivedMsg(accepted)
+        XCTAssertEqual(notified, [])
+        XCTAssertEqual(previewText(), "older")
+    }
+
+    @MainActor
+    func testAcceptedFileWithAnOlderPageOpenNotifies() async throws {
+        let (accepted, cInfo) = try acceptedFile()
+        let older = ChatItem.getSample(1, .directRcv, Date(timeIntervalSince1970: 0), "older", .rcvRead)
+        ChatModel.shared.addChat(Chat(chatInfo: cInfo, chatItems: [older]))
+        ChatModel.shared.chatId = cInfo.id
+        load([older])
+        ChatModel.shared.im.chatState.splits = [older.id]
+        await processReceivedMsg(accepted)
+        guard case let .rcvFileAccepted(_, aChatItem) = accepted else { return XCTFail("not an accepted file") }
+        XCTAssertEqual(notified.count, 1)
+        XCTAssertEqual(ChatModel.shared.chats.first?.chatItems.last?.id, aChatItem.chatItem.id)
+        XCTAssertEqual(ChatModel.shared.im.reversedChatItems.first?.id, aChatItem.chatItem.id)
+    }
+
+    @MainActor
+    func testAcceptedFileOfAnOlderItemIsNotAdded() async throws {
+        let (accepted, cInfo) = try acceptedFile()
+        let newer = ChatItem.getSample(100_000, .directRcv, .now, "newer", .rcvRead)
+        ChatModel.shared.addChat(Chat(chatInfo: cInfo, chatItems: [newer]))
+        ChatModel.shared.chatId = cInfo.id
+        load([newer])
+        await processReceivedMsg(accepted)
+        XCTAssertEqual(notified, [])
+        XCTAssertEqual(loadedTexts(), ["newer"])
+        XCTAssertEqual(previewText(), "newer")
+    }
+
+    @MainActor
+    private func open(_ events: [ChatEvent]) throws -> ChatItem {
+        let hi = try newItemEvent(events, "hi")
+        try listChat(hi)
+        try openChat(hi)
+        return try XCTUnwrap(newItem(hi))
+    }
+
+    @MainActor
+    private func openWithNewer(_ events: [ChatEvent]) throws {
+        _ = try open(events)
+        let item = newer("newer")
+        load([item])
+        showPreview(item)
+    }
+
+    private func newer(_ text: String) -> ChatItem {
+        ChatItem.getSample(100_000, .groupRcv(groupMember: GroupMember.sampleData), .now, text, .rcvRead)
+    }
+
+    @MainActor
+    private func load(_ items: [ChatItem]) {
+        ChatModel.shared.im.reversedChatItems = items.reversed()
+    }
+
+    @MainActor
+    private func showPreview(_ item: ChatItem) {
+        ChatModel.shared.chats.first?.chatItems = [item]
+    }
+
+    @MainActor
+    private func assertReceived(_ text: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        let item = try XCTUnwrap(ChatModel.shared.im.reversedChatItems.first { $0.text == text }, file: file, line: line)
+        guard case .sndRcvd = item.meta.itemStatus else { return XCTFail("status \(item.meta.itemStatus)", file: file, line: line) }
+    }
+
+    private func newItemEvent(_ events: [ChatEvent], _ text: String) throws -> ChatEvent {
+        try XCTUnwrap(events.first { newItem($0)?.text == text }, "no new item \(text)")
+    }
+
+    private func statusOf(_ events: [ChatEvent], _ text: String) throws -> ChatEvent {
+        try XCTUnwrap(events.last { event in
+            if case let .chatItemsStatusesUpdated(_, items) = event { items.contains { $0.chatItem.text == text } } else { false }
+        }, "no status of \(text)")
+    }
+
+    private func sentHello() throws -> (ChatInfo, ChatItem) {
+        let commands = try XCTUnwrap((try fixtureJSON("updates/group-statuses-sent") as? [String: [String: Any]])?["commands"])
+        let response = try XCTUnwrap(commands["/_send #1 text hello"])
+        let decoded: APIResult<ChatResponse1> = decodeAPIResult(try JSONSerialization.data(withJSONObject: singleFieldJSON(response)))
+        let items: [AChatItem]? = if case let .result(.newChatItems(_, items)) = decoded { items } else { nil }
+        let item = try XCTUnwrap(items?.first, "not new items: \(decoded.responseType)")
+        return (item.chatInfo, item.chatItem)
+    }
+
+    @MainActor
+    private func addSentHello() throws {
+        let (cInfo, item) = try sentHello()
+        ChatModel.shared.addChatItem(cInfo, item)
+    }
+
+    private func acceptedFile() throws -> (ChatEvent, ChatInfo) {
+        let accepted = try XCTUnwrap(try recordedEvents("files/auto-accepted").first { if case .rcvFileAccepted = $0 { true } else { false } })
+        guard case let .rcvFileAccepted(_, aChatItem) = accepted else { throw XCTSkip("no accepted file") }
+        return (accepted, aChatItem.chatInfo)
     }
 
     @MainActor
