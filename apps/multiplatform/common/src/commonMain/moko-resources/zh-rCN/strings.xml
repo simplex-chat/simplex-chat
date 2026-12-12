@@ -1137,6 +1137,7 @@
     <string name="color_secondary">第二选项</string>
     <string name="color_title">标题</string>
     <string name="whats_new_read_more">阅读更多</string>
+    <string name="whats_new_learn_more">了解更多。</string>
     <string name="v5_1_message_reactions_descr">终于我们有它们了！ 🚀</string>
     <string name="v5_1_message_reactions">消息回应</string>
     <string name="v5_1_self_destruct_passcode">自毁密码</string>
@@ -2755,7 +2756,7 @@
     <string name="app_update_required">需要更新应用</string>
     <string name="simplex_name_owner_no_address">SimpleX 名称 %1$s 已注册但没有 SimpleX 地址。通过注册页添加此类地址到名称。</string>
     <string name="simplex_name_owner_no_channel_link">SimpleX 名称 %1$s 已注册但没有频道链接。通过注册页添加频道链接到名称。</string>
-    <string name="simplex_name_unconfirmed_desc">SimpleX 名称 %1$s 已注册但未添加到资料中。如果你是所有者，请将其添加到你的地址或频道资料。</string>
+    <string name="simplex_name_unconfirmed_desc">SimpleX 名称 %1$s 已注册但未添加到资料中。如果是你注册的，请将其添加到你的地址或频道资料。</string>
     <string name="simplex_name_no_servers_desc">你的服务器没有一台被设定为解析 SimpleX 名称。配置服务器或使用连接链接。</string>
     <string name="simplex_name_server_no_resolver_desc">%1$s 服务器不支持名称解析。配置服务器或使用连接链接。</string>
     <string name="error_saving_simplex_name">保存名称出错</string>
@@ -2779,10 +2780,10 @@
     <string name="connect_plan_join_name">加入 %s 频道</string>
     <string name="channel_simplex_name">频道的 SimpleX 名称</string>
     <string name="do_not_require_message_signatures">不要求消息签名。</string>
-    <string name="get_simplex_name_beta">获得 SimpleX 名称 (测试)</string>
+    <string name="get_simplex_name_beta">设置 SimpleX 名称</string>
     <string name="message_signatures_are_not_required">不要求消息签名。</string>
     <string name="message_signatures_are_required">要求消息签名。</string>
-    <string name="register_test_name">如何注册测试名</string>
+    <string name="names_registered_at">可在以下网站注册名称：</string>
     <string name="remove_name">删除名称</string>
     <string name="require_message_signatures">要求消息签名。</string>
     <string name="save_simplex_name_question">保存 SimpleX 名称？</string>
@@ -2812,11 +2813,6 @@
     <string name="share_text_file_servers">文件服务器：%s</string>
     <string name="group_invitations">群邀请</string>
     <string name="forwarded_from">转发自</string>
-    <string name="countdown_hrs_min_sec">%1$02d 小时 %2$02d 分钟 %3$02d 秒</string>
-    <string name="simplex_name_sales_footer">众筹投资者可在销售开始前保留名称：</string>
-    <string name="simplex_name_sales">SimpleX 名称销售倒计时</string>
-    <string name="until_register_simplex_domain">后即可注册 SimpleX 域名</string>
-    <string name="update_app_register_simplex_domain">更新应用来注册 SimpleX 域名</string>
     <string name="info_row_file_expires">文件到期日</string>
     <string name="file_expired">文件已到期</string>
     <string name="info_row_file_expired">文件到期日</string>
@@ -3011,7 +3007,8 @@
     <string name="v7_1_supporter_badge_get">支持 SimpleX 并获得徽章。</string>
     <string name="v7_1_supporter_badge_have">你已经拥有徽章！</string>
     <string name="v7_1_simplex_names">SimpleX 公开名称</string>
-    <string name="v7_1_simplex_names_descr">12 月 12 日开始销售。</string>
+    <string name="v7_1_simplex_names_descr">12 月 12 日开放注册。</string>
+    <string name="v7_1_simplex_names_open_descr">注册已开放。</string>
     <string name="v7_1_channels">更安全的频道</string>
     <string name="v7_1_channels_descr">添加协管并签署每条消息。</string>
     <string name="v7_1_flat_layout">扁平布局和 Markdown</string>

@@ -4690,9 +4690,9 @@ Xəta: %2$@</target>
         <target state="translated">GIF-lər və stikerlər</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Get SimpleX name (BETA)" xml:space="preserve" approved="no">
-        <source>Get SimpleX name (BETA)</source>
-        <target state="translated">SimpleX adı əldə edin (BETA)</target>
+      <trans-unit id="Get SimpleX name" xml:space="preserve" approved="no">
+        <source>Get SimpleX name</source>
+        <target state="translated">SimpleX adı təyin edin</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Get link" xml:space="preserve" approved="no">
@@ -4923,11 +4923,6 @@ Xəta: %2$@</target>
       <trans-unit id="How to" xml:space="preserve" approved="no">
         <source>How to</source>
         <target state="translated">Necə etməli</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="How to register a test name" xml:space="preserve" approved="no">
-        <source>How to register a test name</source>
-        <target state="translated">Test adı necə qeydiyyatdan keçirilir</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="How to use it" xml:space="preserve" approved="no">
@@ -5452,6 +5447,11 @@ Bu, %@ qrupu üçün olan keçidinizdir!</target>
         <target state="translated">Ətraflı məlumat əldə edin</target>
         <note>badge alert button</note>
       </trans-unit>
+      <trans-unit id="Learn more." xml:space="preserve" approved="no">
+        <source>Learn more.</source>
+        <target state="translated">Ətraflı məlumat əldə edin.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Leave" xml:space="preserve" approved="no">
         <source>Leave</source>
         <target state="translated">Çıxış</target>
@@ -5967,17 +5967,13 @@ Bu, %@ qrupu üçün olan keçidinizdir!</target>
         <target state="translated">Miqrasiya tamamlandı</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="%02d hrs %02d min %02d sec" xml:space="preserve" approved="no">
-        <source>%1$02d hrs %2$02d min %3$02d sec</source>
-        <target state="translated">%1$02d saat %2$02d dəq %3$02d san</target>
-      </trans-unit>
       <trans-unit id="%d day" xml:space="preserve" approved="no">
         <source>%d day</source>
         <target state="translated">%d gün</target>
       </trans-unit>
-      <trans-unit id="Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" xml:space="preserve" approved="no">
-        <source>Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)</source>
-        <target state="translated">Kütləvi maliyyələşdirmə investorları satış başlamazdan əvvəl adları sifariş edə bilərlər: [simplex.domains](https://simplex.domains/)</target>
+      <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve" approved="no">
+        <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
+        <target state="translated">Adları burada qeydiyyatdan keçirmək olar: [simplex.domains](https://simplex.domains/)</target>
       </trans-unit>
     </body>
   </file>

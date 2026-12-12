@@ -1063,6 +1063,7 @@
     <string name="initial_member_role">Початкова роль</string>
     <string name="clear_contacts_selection_button">Очистити</string>
     <string name="whats_new_read_more">Читати далі</string>
+    <string name="whats_new_learn_more">Дізнатися більше.</string>
     <string name="v4_3_irreversible_message_deletion">Незворотне видалення повідомлень</string>
     <string name="v4_4_french_interface_descr">Дякуємо користувачам – приєднуйтеся через Weblate!</string>
     <string name="enter_passphrase_notification_desc">Для отримання сповіщень, будь ласка, введіть пароль бази даних</string>
@@ -2569,16 +2570,11 @@
     <string name="simplex_name_no_valid_link">Немає дійсного посилання</string>
     <string name="simplex_name_no_valid_link_desc">Ім\'я SimpleX %1$s зареєстроване, але не має дійсного посилання.</string>
     <string name="simplex_name_unconfirmed">Непідтверджене ім\'я</string>
-    <string name="simplex_name_unconfirmed_desc">Ім\'я SimpleX %1$s зареєстроване, але не додане до профілю. Будь ласка, додайте його до профілю вашої адреси або каналу, якщо ви власник.</string>
+    <string name="simplex_name_unconfirmed_desc">Ім\'я SimpleX %1$s зареєстроване, але не додане до профілю. Якщо ви зареєстрували це ім\'я, будь ласка, додайте його до профілю вашої адреси або каналу.</string>
     <string name="save_simplex_name_question">Зберегти ім\'я SimpleX?</string>
-    <string name="get_simplex_name_beta">Отримати ім\'я SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Отримати ім\'я SimpleX</string>
     <string name="channel_simplex_name">Ім\'я SimpleX каналу</string>
-    <string name="register_test_name">Як зареєструвати тестове ім\'я</string>
-    <string name="simplex_name_sales">Продаж імен SimpleX почнеться через</string>
-    <string name="until_register_simplex_domain">до відкриття реєстрації доменів SimpleX</string>
-    <string name="update_app_register_simplex_domain">Оновіть додаток, щоб зареєструвати домен SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d год %2$02d хв %3$02d сек</string>
-    <string name="simplex_name_sales_footer">Інвестори краудфандингу можуть зарезервувати імена до початку продажу:</string>
+    <string name="names_registered_at">Імена можна зареєструвати на</string>
     <string name="remove_name">Видалити ім\'я</string>
     <string name="for_anyone_to_reach_you">Щоб будь-хто міг з вами зв’язатися</string>
     <string name="from_history">З історії</string>
@@ -2807,7 +2803,8 @@
     <string name="v7_1_supporter_badge_get">Підтримайте SimpleX і отримайте значок.</string>
     <string name="v7_1_supporter_badge_have">У вас уже є значок!</string>
     <string name="v7_1_simplex_names">Публічні імена SimpleX</string>
-    <string name="v7_1_simplex_names_descr">Продаж почнеться 12 грудня.</string>
+    <string name="v7_1_simplex_names_descr">Реєстрація відкриється 12 грудня.</string>
+    <string name="v7_1_simplex_names_open_descr">Реєстрацію відкрито.</string>
     <string name="v7_1_channels">Безпечніші канали</string>
     <string name="v7_1_channels_descr">Додавайте модераторів і підписуйте кожне повідомлення.</string>
     <string name="v7_1_flat_layout">Плаский дизайн і markdown</string>

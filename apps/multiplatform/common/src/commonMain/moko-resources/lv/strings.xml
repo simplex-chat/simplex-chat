@@ -288,7 +288,7 @@
     <string name="simplex_name_no_valid_link">Nav derīgas saites</string>
     <string name="simplex_name_no_valid_link_desc">SimpleX vārds %1$s ir reģistrēts, bet tam nav derīgas saites.</string>
     <string name="simplex_name_unconfirmed">Neapstiprināts vārds</string>
-    <string name="simplex_name_unconfirmed_desc">SimpleX vārds %1$s ir reģistrēts, bet nav pievienots profilam. Ja esat īpašnieks, lūdzu, pievienojiet to savas adreses vai kanāla profilam.</string>
+    <string name="simplex_name_unconfirmed_desc">SimpleX vārds %1$s ir reģistrēts, bet nav pievienots profilam. Ja šo vārdu reģistrējāt jūs, lūdzu, pievienojiet to savas adreses vai kanāla profilam.</string>
     <string name="reviewed_by_admins">Pārbaudīts ar administratoriem</string>
     <string name="cant_send_message_member_has_old_version">Nevar nosūtīt ziņu, dalībniekam ir veca versija</string>
     <string name="cant_send_commands_alert_text">Nevar Nosūtīt Komandas Brīdinājuma Teksts</string>
@@ -1033,14 +1033,9 @@
     <string name="share_verb">Kopīgot</string>
     <string name="copy_verb">Kopēt</string>
     <string name="save_simplex_name_question">Saglabāt SimpleX vārdu?</string>
-    <string name="get_simplex_name_beta">Iegūt SimpleX vārdu (BETA)</string>
+    <string name="get_simplex_name_beta">Iegūt SimpleX vārdu</string>
     <string name="channel_simplex_name">Kanāla SimpleX vārds</string>
-    <string name="register_test_name">Kā reģistrēt testa vārdu</string>
-    <string name="simplex_name_sales">SimpleX vārdu pārdošana sāksies pēc</string>
-    <string name="until_register_simplex_domain">līdz varēsiet reģistrēt SimpleX domēnu</string>
-    <string name="update_app_register_simplex_domain">Atjauniniet lietotni, lai reģistrētu SimpleX domēnu</string>
-    <string name="countdown_hrs_min_sec">%1$02d st. %2$02d min. %3$02d sek.</string>
-    <string name="simplex_name_sales_footer">Kolektīvās finansēšanas investori var rezervēt vārdus pirms pārdošanas sākuma:</string>
+    <string name="names_registered_at">Vārdus var reģistrēt vietnē</string>
     <string name="remove_name">Noņemt vārdu</string>
     <string name="save_verb">Saglabāt</string>
     <string name="edit_verb">Rediģēt</string>
@@ -2127,6 +2122,7 @@
     <string name="whats_new">Kas jauns</string>
     <string name="new_in_version">Jaunumi šajā versijā</string>
     <string name="whats_new_read_more">Lasiet vairāk par jaunumiem</string>
+    <string name="whats_new_learn_more">Uzzināt vairāk.</string>
     <string name="v4_2_security_assessment">Drošības novērtējums</string>
     <string name="v4_2_security_assessment_desc">Drošības novērtējums.</string>
     <string name="v4_2_group_links">Grupu saites</string>
@@ -2647,7 +2643,8 @@
     <string name="v7_1_supporter_badge_get">Atbalstiet SimpleX un saņemiet nozīmīti.</string>
     <string name="v7_1_supporter_badge_have">Jums jau ir nozīmīte!</string>
     <string name="v7_1_simplex_names">SimpleX publiskie vārdi</string>
-    <string name="v7_1_simplex_names_descr">Pārdošana sākas 12. decembrī.</string>
+    <string name="v7_1_simplex_names_descr">Reģistrācija sākas 12. decembrī.</string>
+    <string name="v7_1_simplex_names_open_descr">Reģistrācija ir atvērta.</string>
     <string name="v7_1_channels">Drošāki kanāli</string>
     <string name="v7_1_channels_descr">Pievienojiet moderatorus un parakstiet katru ziņu.</string>
     <string name="v7_1_flat_layout">Plakans izkārtojums un Markdown</string>

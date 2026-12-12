@@ -1152,6 +1152,7 @@
     <string name="edit_history">Geschiedenis</string>
     <string name="received_message">Ontvangen bericht</string>
     <string name="whats_new_read_more">Lees meer</string>
+    <string name="whats_new_learn_more">Kom meer te weten.</string>
     <string name="v5_1_message_reactions">Reacties op berichten</string>
     <string name="v5_1_self_destruct_passcode_descr">Alle gegevens worden bij het invoeren gewist.</string>
     <string name="v5_1_better_messages">Betere berichten</string>
@@ -2345,16 +2346,11 @@
     <string name="simplex_name_no_valid_link">Geen geldige link</string>
     <string name="simplex_name_no_valid_link_desc">De SimpleX naam %1$s is geregistreerd, maar heeft geen geldige link.</string>
     <string name="simplex_name_unconfirmed">Onbevestigde naam</string>
-    <string name="simplex_name_unconfirmed_desc">De SimpleX naam %1$s is geregistreerd, maar niet aan het profiel toegevoegd. Voeg deze toe aan uw adres- of kanaalprofiel als u de eigenaar bent.</string>
+    <string name="simplex_name_unconfirmed_desc">De SimpleX naam %1$s is geregistreerd, maar niet aan het profiel toegevoegd. Als u deze naam heeft geregistreerd, voeg deze dan toe aan uw adres- of kanaalprofiel.</string>
     <string name="save_simplex_name_question">SimpleX naam opslaan?</string>
-    <string name="get_simplex_name_beta">SimpleX naam verkrijgen (BETA)</string>
+    <string name="get_simplex_name_beta">SimpleX naam verkrijgen</string>
     <string name="channel_simplex_name">SimpleX naam van kanaal</string>
-    <string name="register_test_name">Een testnaam registreren</string>
-    <string name="simplex_name_sales">Verkoop van SimpleX namen begint over</string>
-    <string name="until_register_simplex_domain">tot u een SimpleX domein kunt registreren</string>
-    <string name="update_app_register_simplex_domain">Werk de app bij om een SimpleX domein te registreren</string>
-    <string name="countdown_hrs_min_sec">%1$02d uur %2$02d min %3$02d sec</string>
-    <string name="simplex_name_sales_footer">Crowdfunding-investeerders kunnen namen reserveren voordat de verkoop begint:</string>
+    <string name="names_registered_at">Namen kunnen worden geregistreerd op</string>
     <string name="remove_name">Naam verwijderen</string>
     <string name="supporter_badge">supporter-badge</string>
     <string name="legend_badge">legende-badge</string>
@@ -2562,7 +2558,8 @@
     <string name="v7_1_supporter_badge_get">Steun SimpleX en krijg een badge.</string>
     <string name="v7_1_supporter_badge_have">U heeft al een badge!</string>
     <string name="v7_1_simplex_names">Openbare SimpleX namen</string>
-    <string name="v7_1_simplex_names_descr">Verkoop begint op 12 december.</string>
+    <string name="v7_1_simplex_names_descr">Registratie opent op 12 december.</string>
+    <string name="v7_1_simplex_names_open_descr">Registratie is geopend.</string>
     <string name="v7_1_channels">Veiligere kanalen</string>
     <string name="v7_1_channels_descr">Voeg moderators toe en onderteken elk bericht.</string>
     <string name="v7_1_flat_layout">Platte lay-out en markdown</string>

@@ -1311,6 +1311,7 @@
     <string name="feature_roles_owners">صاحبان</string>
     <string name="new_in_version">جدید در %s</string>
     <string name="whats_new_read_more">مطالعه بیشتر</string>
+    <string name="whats_new_learn_more">اطلاعات بیشتر.</string>
     <string name="both_you_and_your_contact_can_send_voice">هر دوی شما و مخاطبتان می‌توانید پیام‌های صوتی ارسال کنید.</string>
     <string name="allow_message_reactions_only_if">فقط وقتی واکنش‌های پیام را مجاز می‌دانید که مخاطب شما آن‌ها را مجاز می‌داند.</string>
     <string name="prohibit_message_reactions">منع واکنش‌ها به پیام.</string>
@@ -2435,16 +2436,11 @@
     <string name="simplex_name_no_valid_link">لینک معتبری وجود ندارد</string>
     <string name="simplex_name_no_valid_link_desc">نام SimpleX %1$s ثبت شده است، اما لینک معتبری ندارد.</string>
     <string name="simplex_name_unconfirmed">نام تاییدنشده</string>
-    <string name="simplex_name_unconfirmed_desc">نام SimpleX %1$s ثبت شده است، اما به پروفایل اضافه نشده است. اگر صاحب آن هستید، لطفاً آن را به پروفایل نشانی یا کانال خود اضافه کنید.</string>
+    <string name="simplex_name_unconfirmed_desc">نام SimpleX %1$s ثبت شده است، اما به پروفایل اضافه نشده است. اگر این نام را ثبت کرده‌اید، لطفاً آن را به پروفایل نشانی یا کانال خود اضافه کنید.</string>
     <string name="save_simplex_name_question">نام SimpleX ذخیره شود؟</string>
-    <string name="get_simplex_name_beta">دریافت نام SimpleX (بتا)</string>
+    <string name="get_simplex_name_beta">دریافت نام SimpleX</string>
     <string name="channel_simplex_name">نام SimpleX کانال</string>
-    <string name="register_test_name">روش ثبت یک نام آزمایشی</string>
-    <string name="simplex_name_sales">زمان باقی‌مانده تا شروع فروش نام SimpleX</string>
-    <string name="until_register_simplex_domain">مانده تا امکان ثبت دامنه SimpleX</string>
-    <string name="update_app_register_simplex_domain">برای ثبت دامنه SimpleX، برنامه را به‌روزرسانی کنید</string>
-    <string name="countdown_hrs_min_sec">%1$02d ساعت %2$02d دقیقه %3$02d ثانیه</string>
-    <string name="simplex_name_sales_footer">سرمایه‌گذاران تأمین مالی جمعی می‌توانند پیش از شروع فروش، نام‌ها را رزرو کنند:</string>
+    <string name="names_registered_at">ثبت نام‌ها در</string>
     <string name="remove_name">حذف نام</string>
     <string name="supporter_badge">نشان حامی</string>
     <string name="legend_badge">نشان اسطوره</string>
@@ -2653,7 +2649,8 @@
     <string name="v7_1_supporter_badge_get">از SimpleX حمایت کنید و یک نشان دریافت کنید.</string>
     <string name="v7_1_supporter_badge_have">شما از قبل یک نشان دارید!</string>
     <string name="v7_1_simplex_names">نام‌های عمومی SimpleX</string>
-    <string name="v7_1_simplex_names_descr">فروش از ۱۲ دسامبر آغاز می‌شود.</string>
+    <string name="v7_1_simplex_names_descr">ثبت نام‌ها از ۱۲ دسامبر آغاز می‌شود.</string>
+    <string name="v7_1_simplex_names_open_descr">ثبت نام‌ها آغاز شده است.</string>
     <string name="v7_1_channels">کانال‌های امن‌تر</string>
     <string name="v7_1_channels_descr">مدیر اضافه کنید و همه پیام‌ها را امضا کنید.</string>
     <string name="v7_1_flat_layout">چیدمان مسطح و مارکداون</string>
