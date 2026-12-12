@@ -336,11 +336,11 @@ describe("session server", () => {
     expect(seen).toEqual([registered, "attach", "call list"])
   })
 
-  it.each([["/c/claude", join("/c/claude", "sessions", `${process.ppid}.json`), join("/c/claude", ".claude.json")], ["c/claude", resolve("c/claude", "sessions", `${process.ppid}.json`), resolve("c/claude", ".claude.json")]])("registers with the absolute paths of Claude Code's record of its parent process, of its global config and of its config folder, in CLAUDE_CONFIG_DIR %s, or in ~/.claude and ~ and without a config folder without it", async (folder, record, globalConfig) => {
+  it.each([["/c/claude", join("/c/claude", "sessions", `${process.ppid}.json`), join("/c/claude", ".claude.json")], ["c/claude", resolve("c/claude", "sessions", `${process.ppid}.json`), resolve("c/claude", ".claude.json")]])("registers with the absolute paths of Claude Code's record of its parent process and of its global config, and with CLAUDE_CONFIG_DIR as set, in CLAUDE_CONFIG_DIR %s, or in ~/.claude and ~ and without a config folder without it", async (folder, record, globalConfig) => {
     await fakeService(async res => endWithResult(res, listResult))
     await session({CLAUDE_CONFIG_DIR: folder})
     await until(() => seen.length === 2)
-    expect(seen).toEqual([registration(record, globalConfig, resolve(folder)), "attach"])
+    expect(seen).toEqual([registration(record, globalConfig, folder), "attach"])
   })
 
   it("uses the working folder as the project without CLAUDE_PROJECT_DIR", async () => {

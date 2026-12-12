@@ -15,6 +15,8 @@ const usageTailBytes = 256 * 1_024
 const syntheticModel = "<synthetic>"
 // spec: spec/architecture.md#claude-code-signin
 const loginFailed = "Login failed: "
+// spec: spec/architecture.md#claude-code-signin
+const killOnClose = "process.stdin.on('end', () => { try { process.kill(Number(process.argv[1]), 'SIGKILL') } catch {} }).resume()"
 
 // spec: spec/architecture.md#claude-code-transcriptreader
 export type GoalState = "set" | "met" | "failed"
@@ -46,7 +48,7 @@ export interface SignInLink {
 }
 
 // spec: spec/architecture.md#claude-code-signin
-export type SignInEnd = {outcome: "signedIn"} | {outcome: "failed"; error: string} | {outcome: "missing"}
+export type SignInEnd = {outcome: "signedIn"} | {outcome: "failed"; error: string} | {outcome: "exited"; exit: string} | {outcome: "missing"}
 
 interface Entry {
   type?: unknown
@@ -155,9 +157,15 @@ export class SignIn {
   readonly ended: Promise<SignInEnd>
   private readonly child: ChildProcessWithoutNullStreams
 
-  constructor([file, ...args]: string[], configDir: string | undefined) {
-    const child = spawn(file, [...args, "auth", "login"], {windowsHide: true, env: {...process.env, BROWSER: "true", CLAUDE_CONFIG_DIR: configDir}})
+  constructor([file, ...args]: string[], configDir: string | undefined, cwd: string) {
+    const env = {...process.env, BROWSER: "true", CLAUDE_CONFIG_DIR: configDir}
+    const child = spawn(file, [...args, "auth", "login"], {cwd, env, windowsHide: true})
     this.child = child
+    if (child.pid !== undefined) {
+      const watcher = spawn(process.execPath, ["-e", killOnClose, String(child.pid)], {stdio: ["pipe", "ignore", "ignore"], windowsHide: true})
+      watcher.on("error", () => undefined)
+      child.once("close", () => watcher.kill())
+    }
     let output = ""
     let errors = ""
     child.stdin.on("error", () => undefined)
@@ -174,8 +182,12 @@ export class SignIn {
       child.once("close", () => resolve(undefined))
     })
     this.ended = new Promise(resolve => {
-      child.once("error", error => resolve((error as NodeJS.ErrnoException).code === "ENOENT" ? {outcome: "missing"} : {outcome: "failed", error: error.message}))
-      child.once("close", (code, signal) => resolve(code === 0 ? {outcome: "signedIn"} : {outcome: "failed", error: loginError(errors) ?? `claude auth login ended with ${code ?? signal}`}))
+      child.once("error", error => {
+        resolve((error as NodeJS.ErrnoException).code === "ENOENT" ? {outcome: "missing"} : {outcome: "failed", error: error.message})
+      })
+      child.once("close", (code, signal) => {
+        resolve(code === 0 ? {outcome: "signedIn"} : loginEnd(errors, String(code ?? signal)))
+      })
     })
   }
 
@@ -204,9 +216,10 @@ function signInLink(output: string): SignInLink | undefined {
 }
 
 // spec: spec/architecture.md#claude-code-signin
-function loginError(errors: string): string | undefined {
+function loginEnd(errors: string, exit: string): SignInEnd {
   const lines = errors.split("\n").map(line => line.trim()).filter(line => line !== "")
-  return lines.find(line => line.startsWith(loginFailed))?.slice(loginFailed.length) ?? lines[0]
+  const error = lines.find(line => line.startsWith(loginFailed))?.slice(loginFailed.length) ?? lines[0]
+  return error === undefined ? {outcome: "exited", exit} : {outcome: "failed", error}
 }
 
 // spec: spec/architecture.md#claude-code-lastusage

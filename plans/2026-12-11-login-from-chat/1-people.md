@@ -21,7 +21,7 @@ When a Claude Code session reaches its usage limit or its sign-in is refused, it
 |---|---|
 | A session's group | `/login`, from its command menu or typed |
 | The reply to `/login` | a sign-in link and the sessions that switch; the link message turns into the result |
-| The owner's code | deleted for everyone at once |
+| The owner's code | moderated at once: marked deleted, its text kept in the chat databases |
 | The stop line at a usage limit | a link to more usage and `/login`; while Claude Code shows its usage menu, that it waits for Esc in the terminal |
 | The stop line at a refused sign-in | `/login` |
 
@@ -44,7 +44,7 @@ sequenceDiagram
   O->>W: open the link, sign in
   W-->>O: the code
   O->>G: the code
-  P->>G: delete the code for everyone
+  P->>G: moderate the code's message
   P->>L: the code
   L-->>P: signed in, or refused
   P->>G: the link message turns into the result, at the end
@@ -55,7 +55,7 @@ sequenceDiagram
 | | Rule |
 |---|---|
 | R1 (U1, U2, U4) | Only owners of a session's group start a sign-in. |
-| R2 (U1, U2) | The code is taken only from the owner who started the sign-in, in that group, when the message is exactly the code of that link. It is deleted for everyone at once, and Claude never gets it. |
+| R2 (U1, U2) | The code is taken only from the owner who started the sign-in, in that group, when the message is exactly the code of that link. Its message is moderated at once: it is marked deleted, its text stays in the chat databases, and a quote of it can be passed to Claude. The code is useless without the verifier of that sign-in's process, which uses it at once. |
 | R3 (U1, U2) | One sign-in at a time. A new `/login` replaces a sign-in that waits for its code; while a code is checked, a new `/login` is refused. |
 | R4 (U1) | The sign-in is Claude Code's own `claude auth login`, with the session's config folder. Every Claude Code session of that folder uses the new account from its next request; the reply names the running sessions of the folder. |
 | R5 (U1, U2) | Without a code in 10 minutes, or without a result 1 minute after the code, the sign-in ends. |
@@ -78,7 +78,7 @@ flowchart LR
   S -- "spawn, stdin" --> L["claude auth login"]
   L -- "credentials, account" --> CF["Claude Code's config folder"]
   CF -- "read at the next request" --> CC["Claude Code sessions of the folder"]
-  H -- "post, update, delete" --> G["Session group"]
+  H -- "post, update, moderate" --> G["Session group"]
 ```
 
 ## 7. Core types
@@ -88,5 +88,5 @@ interface SessionRequest {
   configDir?: string
 }
 
-type SignInEnd = {outcome: "signedIn"} | {outcome: "failed"; error: string} | {outcome: "missing"}
+type SignInEnd = {outcome: "signedIn"} | {outcome: "failed"; error: string} | {outcome: "exited"; exit: string} | {outcome: "missing"}
 ```

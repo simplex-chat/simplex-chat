@@ -140,9 +140,11 @@ const defaultConfigDir = "~/.claude"
 const usagePages = {personal: "https://claude.ai/settings/usage", organization: "https://claude.ai/admin-settings/usage"}
 // spec: spec/api.md#sign-in
 const signInTexts = {
-  link: (url: string, configDir: string, others: number[]) => `🔑 [Sign in](${url}), then paste the code here.\nAll sessions of ${codeSpan(configDir)} switch${others.length === 0 ? "" : `, ${numbersText(others)} too`}.`,
+  link: (url: string, configDir: string, others: number[]) =>
+    `🔑 [Sign in](${url}), then paste the code here.\nAll sessions of ${codeSpan(configDir)} switch${others.length === 0 ? "" : `, ${numbersText(others)} too`}.`,
   signedIn: (email: string | undefined) => (email === undefined ? "✅ Signed in." : `✅ Signed in as *${email}*.`),
   failed: (error: string) => `❌ ${error}`,
+  exited: (exit: string) => `❌ claude auth login ended with ${exit}.`,
   missing: "❌ claude is not on the service's PATH.",
   timedOut: "⏹️ Sign-in timed out.",
   replaced: "⏹️ Replaced by a newer /login.",
@@ -213,9 +215,6 @@ interface SignInRun {
   stage: {kind: "starting"} | {kind: "waiting"; link: number; state: string} | {kind: "checking"; link: number}
 }
 
-// spec: spec/architecture.md#hub-signinrun
-type SignInStop = "replaced" | "timedOut" | "stopped"
-
 interface Part {
   text: string
   priority?: number
@@ -275,6 +274,7 @@ export class Session {
   readonly control: Control
   readonly number: number
   private name: string
+  private readonly project: string
   private readonly pushed: {text: string; item: T.ChatItem; at: number; quoted?: boolean}[] = []
   private readonly prompted = new Map<number, string>()
   private readonly liveItems = new Map<number, T.AChatItem>()
@@ -329,9 +329,10 @@ export class Session {
     private data: SessionGroupData,
   ) {
     const {chat, profile: user, root} = hub
-    const {number, name, model, effort, hostDeclined = false, account, transcript, goal, recap, title} = stored
+    const {number, name, project, model, effort, hostDeclined = false, account, transcript, goal, recap, title} = stored
     this.number = number
     this.name = name
+    this.project = project
     this.description = {model, effort}
     this.transcript = transcript
     this.claude = {account, goal, recap, title}
@@ -800,7 +801,9 @@ export class Session {
     if (goal !== undefined && this.isUser(member)) return
     if (goal !== undefined) return this.queue(() => this.goalCommand(ci, member, text, goal))
     const command = parseCommand(text)
-    if (command?.keyword === "login" && command.params === "" && !this.isUser(member)) return void this.signInCommand(ci, member).catch(error => logError(`sign-in of session ${this.number}`, error))
+    if (command?.keyword === "login" && command.params === "" && !this.isUser(member)) {
+      return void this.signInCommand(ci, member).catch(error => logError(`sign-in of session ${this.number}`, error))
+    }
     if (command !== undefined) return this.control.onMessage(ci)
     const card = this.repliedCard(ci.chatItem.quotedItem?.itemId)
     if (card !== undefined && this.approves(member)) return this.control.reply(member, card, text)
@@ -1208,21 +1211,33 @@ export class Session {
   // spec: spec/api.md#sign-in
   private async signInCommand(ci: T.AChatItem, member: T.GroupMember): Promise<void> {
     const command = ci.chatItem.meta.itemId
+    const running = this.hub.signIn
     if (member.memberRole !== T.GroupMemberRole.Owner) return void (await this.post([{text: signInTexts.ownersOnly}], command))
-    if (!this.attached) return void (await this.post([{text: `Session ${this.number} is not running.`, priority: 1}], command))
-    if (this.hub.signIn?.stage.kind === "checking") return void (await this.post([{text: signInTexts.finishing}], command))
-    this.hub.endSignIn("replaced").catch(error => logError(`sign-in of session ${this.number}`, error))
-    const run: SignInRun = {session: this, starter: member.groupMemberId, command, process: new SignIn(this.hub.claudeCommand, this.configDir), shown: Promise.resolve(), stage: {kind: "starting"}}
+    if (!this.attached) return void (await this.post([{text: sessionNotRunning(this.number), priority: 1}], command))
+    if (running?.stage.kind === "checking") return void (await this.post([{text: signInTexts.finishing}], command))
+    if (running !== undefined) {
+      this.hub.endSignIn(running, signInTexts.replaced, false).catch(error => logError(`sign-in of session ${this.number}`, error))
+    }
+    const signIn = new SignIn(this.hub.claudeCommand, this.configDir, this.project)
+    const run: SignInRun = {
+      session: this,
+      starter: member.groupMemberId,
+      command,
+      process: signIn,
+      shown: signIn.link.then(link => link && this.showLink(run, link)),
+      stage: {kind: "starting"},
+    }
     this.hub.signIn = run
-    this.waitSignIn(run, this.hub.codeWaitMs)
-    run.shown = run.process.link.then(link => (link === undefined ? undefined : this.showLink(run, link)))
-    await run.process.ended.then(end => this.endedSignIn(run, end))
+    this.setSignInDeadline(run, signInCodeMs)
+    const text = await this.signInEndText(await signIn.ended)
+    await this.hub.endSignIn(run, text, true)
   }
 
   // spec: spec/api.md#sign-in
   private async showLink(run: SignInRun, {url, state}: SignInLink): Promise<void> {
     if (this.hub.signIn !== run) return
-    const [sent] = await this.post([{text: signInTexts.link(url, this.configDir ?? defaultConfigDir, this.hub.sharing(this))}], run.command).catch(error => (logError(`sign-in of session ${this.number}`, error), []))
+    const text = signInTexts.link(url, this.configDir ?? defaultConfigDir, this.hub.sharing(this))
+    const [sent] = await this.post([{text}], run.command).catch(error => (logError(`sign-in of session ${this.number}`, error), []))
     if (sent !== undefined && run.stage.kind === "starting") run.stage = {kind: "waiting", link: sent.chatItem.meta.itemId, state}
   }
 
@@ -1230,31 +1245,36 @@ export class Session {
   private enterCode(ci: T.AChatItem, run: SignInRun, link: number, code: string): void {
     run.process.enter(code)
     run.stage = {kind: "checking", link}
-    this.waitSignIn(run, this.hub.checkWaitMs)
-    this.hub.chat.apiDeleteMemberChatItem(this.control.groupId, [ci.chatItem.meta.itemId]).catch(error => logError(`sign-in of session ${this.number}`, error))
+    this.setSignInDeadline(run, signInCheckMs)
+    this.hub.chat
+      .apiDeleteMemberChatItem(this.control.groupId, [ci.chatItem.meta.itemId])
+      .catch(error => logError(`sign-in of session ${this.number}`, error))
   }
 
   // spec: spec/api.md#sign-in
-  private waitSignIn(run: SignInRun, ms: number): void {
+  private setSignInDeadline(run: SignInRun, ms: number): void {
     clearTimeout(run.timer)
     run.timer = setTimeout(() => {
-      if (this.hub.signIn === run) this.hub.endSignIn("timedOut").catch(error => logError(`sign-in of session ${this.number}`, error))
+      this.hub.endSignIn(run, signInTexts.timedOut, true).catch(error => logError(`sign-in of session ${this.number}`, error))
     }, ms).unref()
   }
 
   // spec: spec/api.md#sign-in
-  private async endedSignIn(run: SignInRun, end: SignInEnd): Promise<void> {
-    if (this.hub.signIn !== run) return
-    this.hub.signIn = undefined
-    clearTimeout(run.timer)
-    if (end.outcome === "missing") return this.finishSignIn(run, signInTexts.missing, true)
-    if (end.outcome === "failed") return this.finishSignIn(run, signInTexts.failed(shortened(end.error)), true)
-    const email = this.globalConfig === undefined ? undefined : await this.accountReader.read(this.globalConfig)
-    await this.finishSignIn(run, signInTexts.signedIn(email), true)
+  private async signInEndText(end: SignInEnd): Promise<string> {
+    switch (end.outcome) {
+      case "signedIn":
+        return signInTexts.signedIn(this.globalConfig === undefined ? undefined : await this.accountReader.read(this.globalConfig))
+      case "failed":
+        return signInTexts.failed(shortened(end.error))
+      case "exited":
+        return signInTexts.exited(end.exit)
+      case "missing":
+        return signInTexts.missing
+    }
   }
 
   // spec: spec/api.md#sign-in
-  async finishSignIn(run: SignInRun, text: string, asNew: boolean): Promise<void> {
+  async showSignInEnd(run: SignInRun, text: string, asNew: boolean): Promise<void> {
     await run.shown
     const {stage} = run
     if (stage.kind !== "starting") {
@@ -1357,7 +1377,7 @@ export class Session {
       return undefined
     })
     if (this.onLine === undefined) {
-      await this.post([{text: `Session ${this.number} is not running.`, priority: 1}], chatItem.meta.itemId)
+      await this.post([{text: sessionNotRunning(this.number), priority: 1}], chatItem.meta.itemId)
       return false
     }
     const promptText = replyTo === undefined ? text : `${quoteLine(replyTo)}\n${text}`
@@ -1835,8 +1855,6 @@ export class Hub implements SessionGroups {
   profileMs = profileEveryMs
   lastEditsMs = lastEditsWaitMs
   claudeCommand = ["claude"]
-  codeWaitMs = signInCodeMs
-  checkWaitMs = signInCheckMs
   signIn?: SignInRun
   private readonly sessions = new Map<number, Session>()
   stopped = false
@@ -1980,24 +1998,30 @@ export class Hub implements SessionGroups {
 
   // spec: spec/api.md#sign-in
   sharing(session: Session): number[] {
-    return [...this.sessions.values()].filter(other => other !== session && other.onLine !== undefined && other.configDir === session.configDir).map(({number}) => number).sort((a, b) => a - b)
+    return [...this.sessions.values()]
+      .filter(other => other !== session && other.onLine !== undefined && other.configDir === session.configDir)
+      .map(({number}) => number)
+      .sort((a, b) => a - b)
   }
 
   // spec: spec/api.md#sign-in
-  endSignIn(stop: SignInStop): Promise<void> {
-    const run = this.signIn
-    if (run === undefined) return Promise.resolve()
+  endSignIn(run: SignInRun, text: string, asNew: boolean): Promise<void> {
+    if (this.signIn !== run) return Promise.resolve()
     this.signIn = undefined
     clearTimeout(run.timer)
     run.process.stop()
-    return run.session.finishSignIn(run, signInTexts[stop], stop !== "replaced")
+    return run.session.showSignInEnd(run, text, asNew)
   }
 
   // spec: spec/architecture.md#hub-hub-stop
   async stop(): Promise<Action[]> {
     this.stopped = true
     clearInterval(this.listTimer)
-    await this.endSignIn("stopped").catch(error => logError("sign-in", error))
+    const {signIn} = this
+    if (signIn !== undefined) {
+      const ended = this.endSignIn(signIn, signInTexts.stopped, true).catch(error => logError("sign-in", error))
+      await withinTime(ended, this.lastEditsMs)
+    }
     const sessions = [...this.sessions.values()]
     const stopped = await Promise.all(sessions.map(async ({actions}) => ({lost: actions.lost, cancelled: await actions.stop()})))
     await this.controlEvents
@@ -2083,6 +2107,11 @@ function failureLine({error, text, autoContinue, menu}: Failure, usage: string):
 // spec: spec/api.md#waiting-lines
 function usagePage(organizationType: string | undefined): string {
   return organizationType === "claude_team" || organizationType === "claude_enterprise" ? usagePages.organization : usagePages.personal
+}
+
+// spec: spec/api.md#session-groups
+function sessionNotRunning(number: number): string {
+  return `Session ${number} is not running.`
 }
 
 // spec: spec/api.md#sign-in

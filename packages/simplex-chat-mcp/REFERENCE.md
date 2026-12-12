@@ -801,7 +801,7 @@ Claude: ✅ Signed in as alice@example.com.
 - The plugin runs Claude Code's `claude auth login` for the session's config folder, `CLAUDE_CONFIG_DIR` or `~/.claude`. `claude` must be on the PATH of the SimpleX service.
 - Every Claude Code session of that folder uses the new account from its next request; the reply names the running sessions of the folder.
 - Open the link on your phone and sign in; no browser opens on the computer.
-- Only the owner who sent `/login` can paste the code, in that group. Claude deletes the code's message for everyone at once, and Claude Code's conversation never gets it.
+- Only the owner who sent `/login` can paste the code, in that group. Claude moderates the code's message at once. It is marked deleted, but its text stays in the chat databases and is passed to Claude in the quote of a reply to it. The code is useless without the sign-in's own process, which uses it at once.
 - The link's message turns into the result and moves to the end: signed in, Claude Code's refusal of the code, `⏹️ Sign-in timed out.` after 10 minutes without a code, or `⏹️ Replaced by a newer /login.`
 - One sign-in runs at a time. While a code is checked, `/login` gets `Another sign-in is finishing.` Admins get `Only owners can use /login.`
 - A session showing Claude Code's usage menu still waits until Esc closes it in its terminal.

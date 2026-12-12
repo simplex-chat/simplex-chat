@@ -1,5 +1,5 @@
 import {execFileSync} from "child_process"
-import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "fs"
+import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
 import {CallToolResult} from "@modelcontextprotocol/server"
@@ -4594,7 +4594,7 @@ describe("sign-in from the session group", () => {
   const fakeClaude = [
     `const fs = require("fs"), path = require("path"), [dir, ...args] = process.argv.slice(1)`,
     `setTimeout(() => process.exit(9), 30_000)`,
-    `fs.writeFileSync(path.join(dir, "run.json"), JSON.stringify({args, pid: process.pid, browser: process.env.BROWSER, configDir: process.env.CLAUDE_CONFIG_DIR ?? null}))`,
+    `fs.writeFileSync(path.join(dir, "run.json"), JSON.stringify({args, pid: process.pid, cwd: process.cwd(), browser: process.env.BROWSER, configDir: process.env.CLAUDE_CONFIG_DIR ?? null}))`,
     `process.stdout.write("Opening browser to sign in…\\nIf the browser didn't open, visit: ${url}\\nPaste code here if prompted > ")`,
     `require("readline").createInterface({input: process.stdin}).once("line", line => {`,
     `  if (line === "good#${state}") fs.writeFileSync(path.join(dir, ".claude.json"), JSON.stringify({oauthAccount: {emailAddress: "bob@example.com"}})), process.stdout.write("Login successful.\\n"), process.exit(0)`,
@@ -4602,7 +4602,7 @@ describe("sign-in from the session group", () => {
     `})`,
   ].join("\n")
   const linkText = (folder: string, others = ""): string => `🔑 [Sign in](${url}), then paste the code here.\nAll sessions of \`${folder}\` switch${others}.`
-  const run = (): {args: string[]; pid: number; browser?: string; configDir: string | null} => JSON.parse(readFileSync(join(root, "run.json"), "utf8"))
+  const run = (): {args: string[]; pid: number; cwd: string; browser?: string; configDir: string | null} => JSON.parse(readFileSync(join(root, "run.json"), "utf8"))
   const alive = (pid: number): boolean => {
     try {
       process.kill(pid, 0)
@@ -4615,7 +4615,7 @@ describe("sign-in from the session group", () => {
   async function signInSession(chat: FakeChat, configDir?: string): Promise<{hub: Hub; session: Session; prompts: string[]}> {
     const hub = await hubWith(chat)
     hub.claudeCommand = [process.execPath, "-e", fakeClaude, root]
-    const session = await openSession(hub, id1, stored(1, "auth"))
+    const session = await openSession(hub, id1, {...stored(1, "auth"), project: root})
     chat.members.set(session.control.groupId, [self, invitedAlice, dave])
     await session.control.load()
     const prompts: string[] = []
@@ -4636,7 +4636,7 @@ describe("sign-in from the session group", () => {
     return chat.nextItemId - 1
   }
 
-  it("runs claude auth login with the session's config folder and BROWSER=true, and posts its link, quoting /login, with the other running sessions of that folder", async () => {
+  it("runs claude auth login in the session's project folder with its config folder and BROWSER=true, and posts its link, quoting /login, with the other running sessions of that folder", async () => {
     const chat = new FakeChat()
     const {hub, session} = await signInSession(chat, "/h/.claude-work")
     const two = await openSession(hub, id2, stored(2, "two"))
@@ -4644,10 +4644,12 @@ describe("sign-in from the session group", () => {
     two.configDir = "/h/.claude-work"
     const three = await openSession(hub, "33333333-3333-4333-8333-333333333333", stored(3, "three"))
     three.onLine = () => undefined
+    const four = await openSession(hub, "44444444-4444-4444-8444-444444444444", stored(4, "four"))
+    four.configDir = "/h/.claude-work"
     await signIn(chat, session, 70)
     expect(chat.sent.at(-1)!.messages.map(({msgContent, quotedItemId}) => ({text: msgContent.text, quotedItemId}))).toEqual([{text: linkText("/h/.claude-work", ", 2 too"), quotedItemId: 70}])
-    expect(run()).toMatchObject({args: ["auth", "login"], browser: "true", configDir: "/h/.claude-work"})
-    await hub.endSignIn("stopped")
+    expect(run()).toMatchObject({args: ["auth", "login"], cwd: realpathSync(root), browser: "true", configDir: "/h/.claude-work"})
+    hub.signIn!.process.stop()
   })
 
   it("runs claude auth login without CLAUDE_CONFIG_DIR for a session without a config folder, named ~/.claude", async () => {
@@ -4663,7 +4665,7 @@ describe("sign-in from the session group", () => {
     }
     expect(sentTo(chat, 20)).toEqual([linkText("~/.claude")])
     expect(run().configDir).toBeNull()
-    await hub.endSignIn("stopped")
+    hub.signIn!.process.stop()
   })
 
   it("takes only the starter's message that is the link's code: deletes it for everyone, passes it to Claude Code, and turns the link into the result, as new", async () => {
@@ -4680,12 +4682,17 @@ describe("sign-in from the session group", () => {
     expect(chat.updatePriorities).toEqual([{itemId: link, priority: 0, asNew: true}])
   })
 
-  it("refuses /login of an admin and starts nothing", async () => {
+  it("ignores /login of User, refuses that of an admin and in a session that is not running, and starts nothing", async () => {
     const chat = new FakeChat()
     const {hub, session} = await signInSession(chat)
-    send(session, 70, "/login", dave)
-    await until(() => sentTo(chat, 20).length === 1)
-    expect(sentTo(chat, 20)).toEqual(["Only owners can use /login."])
+    hub.userContactId = 6
+    send(session, 70, "/login", {...member(1006, "User", T.GroupMemberRole.Owner), memberContactId: 6})
+    expect(hub.signIn).toBeUndefined()
+    send(session, 71, "/login", dave)
+    session.onLine = undefined
+    send(session, 72, "/login")
+    await until(() => sentTo(chat, 20).length === 2)
+    expect(sentTo(chat, 20)).toEqual(["Only owners can use /login.", "Session 1 is not running."])
     expect(hub.signIn).toBeUndefined()
     expect(existsSync(join(root, "run.json"))).toBe(false)
   })
@@ -4703,34 +4710,52 @@ describe("sign-in from the session group", () => {
     send(session, 73, "/login")
     await until(() => sentTo(chat, 20).length === 3)
     expect(sentTo(chat, 20)[2]).toBe("Another sign-in is finishing.")
-    await hub.endSignIn("stopped")
+    hub.signIn!.process.stop()
   })
 
-  it("ends a sign-in without a code in time, or without a result in time after its code, killing the process", async () => {
+  it("ends a sign-in 10 minutes after /login without a code, and 1 minute after its code without a result, killing the process", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()
     const {hub, session} = await signInSession(chat)
-    hub.codeWaitMs = 200
-    hub.checkWaitMs = 200
-    const first = await signIn(chat, session, 70)
+    const timedOut = (itemId: number): {chatId: number; itemId: number; text: string} => ({chatId: 20, itemId, text: "⏹️ Sign-in timed out."})
+    send(session, 70, "/login")
+    await hub.signIn!.shown
+    const first = chat.nextItemId - 1
     const waited = run().pid
-    await until(() => chat.updates.length === 1 && !alive(waited), 2_000)
-    const second = await signIn(chat, session, 71)
+    await jest.advanceTimersByTimeAsync(10 * 60_000 - 1)
+    expect(chat.updates).toEqual([])
+    await jest.advanceTimersByTimeAsync(1)
+    expect(chat.updates).toEqual([timedOut(first)])
+    send(session, 71, "/login")
+    await hub.signIn!.shown
+    const second = chat.nextItemId - 1
     const checked = run().pid
     send(session, 72, `wait#${state}`)
-    await until(() => chat.updates.length === 2 && !alive(checked), 2_000)
-    expect(chat.updates).toEqual([first, second].map(itemId => ({chatId: 20, itemId, text: "⏹️ Sign-in timed out."})))
+    await jest.advanceTimersByTimeAsync(60_000 - 1)
+    expect(chat.updates).toEqual([timedOut(first)])
+    await jest.advanceTimersByTimeAsync(1)
+    expect(chat.updates).toEqual([timedOut(first), timedOut(second)])
+    jest.useRealTimers()
+    await until(() => !alive(waited) && !alive(checked), 2_000)
   })
 
-  it("replies to /login when claude is missing, and turns the link into Claude Code's refusal of a code", async () => {
+  it("replies to /login when claude is missing or exits without a link, and turns the link into Claude Code's refusal of a code", async () => {
     const chat = new FakeChat()
     const {hub, session} = await signInSession(chat)
     hub.claudeCommand = [join(root, "claude")]
     send(session, 70, "/login")
     await until(() => sentTo(chat, 20).length === 1, 2_000)
-    expect(chat.sent[0].messages.map(({msgContent, quotedItemId}) => ({text: msgContent.text, quotedItemId}))).toEqual([{text: "❌ claude is not on the service's PATH.", quotedItemId: 70}])
+    hub.claudeCommand = [process.execPath, "-e", "process.exit(3)"]
+    send(session, 71, "/login")
+    await until(() => sentTo(chat, 20).length === 2, 2_000)
+    const replies = chat.sent.filter(({chat: [, id]}) => id === 20)
+    expect(replies.map(({messages: [{msgContent, quotedItemId}]}) => ({text: msgContent.text, quotedItemId}))).toEqual([
+      {text: "❌ claude is not on the service's PATH.", quotedItemId: 70},
+      {text: "❌ claude auth login ended with 3.", quotedItemId: 71},
+    ])
     hub.claudeCommand = [process.execPath, "-e", fakeClaude, root]
-    const link = await signIn(chat, session, 71)
-    send(session, 72, `bad#${state}`)
+    const link = await signIn(chat, session, 72)
+    send(session, 73, `bad#${state}`)
     await until(() => chat.updates.length === 1, 2_000)
     expect(chat.updates).toEqual([{chatId: 20, itemId: link, text: "❌ That code wasn't accepted."}])
   })
@@ -4745,10 +4770,22 @@ describe("sign-in from the session group", () => {
     await until(() => !alive(pid), 2_000)
   })
 
-  it("links the stop line at a usage limit to the organization's usage page for Team and Enterprise accounts", async () => {
+  it("ends the service's stop within its wait for the last edits while claude shows no link and ignores SIGTERM", async () => {
     const chat = new FakeChat()
     const {hub, session} = await signInSession(chat)
-    writeFileSync(session.globalConfig!, JSON.stringify({oauthAccount: {emailAddress: "alice@example.com", organizationType: "claude_team"}}))
+    const pidFile = join(root, "pid")
+    hub.claudeCommand = [process.execPath, "-e", `require("fs").writeFileSync(process.argv[1], String(process.pid)); process.on("SIGTERM", () => undefined); setInterval(() => undefined, 1_000)`, pidFile]
+    hub.lastEditsMs = 100
+    send(session, 70, "/login")
+    await until(() => existsSync(pidFile), 2_000)
+    await hub.stop()
+    process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL")
+  })
+
+  it.each(["claude_team", "claude_enterprise"])("links the stop line at a usage limit to the organization's usage page for an account of type %s", async organizationType => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    writeFileSync(session.globalConfig!, JSON.stringify({oauthAccount: {emailAddress: "alice@example.com", organizationType}}))
     await hub.showSessions()
     await session.turn({id: id1, at: Date.now(), failure: {error: "rate_limit", text: "You've hit your weekly limit · resets Nov 18, 3am (UTC)", autoContinue: false, menu: false}})
     expect(sentTo(chat, 20)).toEqual(["⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message after the reset, or after [more usage](https://claude.ai/admin-settings/usage) or /login."])

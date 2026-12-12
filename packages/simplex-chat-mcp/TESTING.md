@@ -399,13 +399,14 @@ In step 1, a packed build is laid out in the same way.
     - a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message;
     - a named agent's peer prompt gets no note.
   - The sign-in tests run a fake `claude`, a Node.js script, and never the real `claude auth login`:
-    - an owner's `/login` starts it with `BROWSER=true` and the session's `CLAUDE_CONFIG_DIR`, or without one, and its link names the other running sessions of the folder;
-    - only the starter's message that is exactly the link's `CODE#STATE` is taken: it is deleted for everyone and passed to the process, and the link's message turns into the result, as new;
-    - an admin's `/login` is refused and starts nothing;
+    - an owner's `/login` starts it in the session's project folder with `BROWSER=true` and the session's `CLAUDE_CONFIG_DIR`, or without one, and its link names the other running sessions of the folder, without the detached ones;
+    - only the starter's message that is exactly the link's `CODE#STATE` is taken: it is moderated and passed to the process, and the link's message turns into the result, as new;
+    - `User`'s `/login` is ignored, and an admin's and one in a session that is not running are refused; none starts a process;
     - a newer `/login` replaces a sign-in that waits for its code, and one while a code is checked is refused;
-    - the wait for the code and the wait for the result end a sign-in, and so does the service's stop; each kills the process;
-    - a missing `claude` and Claude Code's refusal of a code are reported;
-    - the stop line at a usage limit links to the organization's usage page for Team and Enterprise accounts.
+    - with fake timers, a sign-in ends 10 minutes after `/login` without a code and 1 minute after its code without a result; each deadline kills the process;
+    - the service's stop ends a sign-in and kills its process, and ends within its wait for the last edits while `claude` shows no link and ignores SIGTERM;
+    - a missing `claude`, an exit without a link and without stderr, and Claude Code's refusal of a code are reported;
+    - the stop line at a usage limit links to the organization's usage page for an account of type `claude_team` and of type `claude_enterprise`.
 - `test/unit/agents.test.ts`:
   - the cards of agents and workflows;
   - the runs of named agents and teammates;
@@ -822,4 +823,5 @@ In a session started as in step 2 above:
       Wait 10 minutes without a code: the second turns into `⏹️ Sign-in timed out.`
     - Send `/login` from a member who joined by `/join` as an admin: Claude replies `Only owners can use /login.`
     - At a usage limit with Claude Code's usage menu open, the stop line asks for Esc in the terminal: `/login` with another account, Esc in the terminal, and a message continue the session.
-    - Record the Claude Code version, the date and the system; on macOS, whether the keychain item `Claude Code-credentials` with the folder's suffix changed.
+    - On macOS, start both sessions again with `CLAUDE_CONFIG_DIR=/tmp/claude-login-test/`, with the trailing slash, and sign in by `/login`: both answer from the new account.
+    - Record the Claude Code version, the date and the system; on macOS, which keychain items `Claude Code-credentials` with a suffix changed at each sign-in.

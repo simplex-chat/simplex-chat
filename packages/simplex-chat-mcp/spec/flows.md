@@ -2323,16 +2323,18 @@ sequenceDiagram
   participant N as Session N
   participant P as SignIn
   participant L as claude auth login
+  participant W as watcher
   participant G as session group
   O->>N: /login
   N->>N: an owner, the session attached, no code being checked
-  N->>P: new SignIn(claudeCommand, configDir)
-  P->>L: spawn auth login: BROWSER=true, CLAUDE_CONFIG_DIR or none
+  N->>P: new SignIn(claudeCommand, configDir, project)
+  P->>L: spawn auth login in project: BROWSER=true, CLAUDE_CONFIG_DIR or none
+  P->>W: spawn node killOnClose PID, stdin a pipe from the service
   L-->>P: stdout: If the browser didn't open, visit: URL
   P-->>N: link {url, state}
   N->>G: 🔑 [Sign in](URL) and paste the code, quoting /login
   O->>G: CODE#STATE
-  N->>G: apiDeleteMemberChatItem: deleted for everyone
+  N->>G: apiDeleteMemberChatItem: marked deleted, its text kept
   N->>P: enter CODE#STATE
   P->>L: stdin: the line, then the end
   alt exit 0
@@ -2343,16 +2345,19 @@ sequenceDiagram
     L-->>P: stderr: Login failed: TEXT
     N->>G: the link's message, as new: ❌ TEXT
   end
+  P->>W: kill at the close of the process
 ```
 
 Notes:
 
-- Claude Code writes the new credentials to its config folder, or to the macOS keychain item of that folder,
+- Claude Code writes the new credentials to its config folder, or to its macOS keychain item,
+  named with a hash of the `CLAUDE_CONFIG_DIR` string when it is set,
   and every session of the folder takes them at its next request.
-- A timeout, a newer `/login` and the service's stop kill the process and end the sign-in
-  ([`Session.waitSignIn`, `Hub.endSignIn`](../src/hub.ts)).
+- The deadline, a newer `/login`, the service's stop and the end of the process end the sign-in once, in `Hub.endSignIn`;
+  the first three kill the process.
+- When the service exits without that, the pipe to the watcher closes, and the watcher kills the process.
 
 Source:
 - [`SignIn`, `signInCode`](../src/claude-code.ts)
-- [`Session.pass`, `signInCommand`, `showLink`, `enterCode`, `endedSignIn`, `finishSignIn`, `Hub.endSignIn`](../src/hub.ts)
+- [`Session.pass`, `signInCommand`, `showLink`, `enterCode`, `setSignInDeadline`, `signInEndText`, `showSignInEnd`, `Hub.endSignIn`](../src/hub.ts)
 - [`ServiceLink`, `startSession`](../src/session.ts), [`Service.onSession`](../src/service.ts)
