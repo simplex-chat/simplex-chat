@@ -172,7 +172,7 @@ final class NameAlertsTests: RecordedAPITestCase {
         try await assertTexts(["team", "Channel has no active relays. Please try to join later.", "Connect to @team.simplex", "OK"])
         XCTAssertEqual(shownLocalChats, [])
         try await press("Connect to @team.simplex")
-        try await assertTexts(["Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.", "Ok"])
+        try await assertTexts(["Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. If you registered it, please add it to your address or channel profile.", "Ok"])
     }
 
     @MainActor

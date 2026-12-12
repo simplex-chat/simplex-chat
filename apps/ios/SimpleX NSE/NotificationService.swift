@@ -492,7 +492,7 @@ class NotificationService: UNNotificationServiceExtension {
                     }
                 }
             } else if let dbStatus = dbStatus {
-                setServiceBestAttemptNtf(createErrorNtf(dbStatus, badgeCount))
+                setServiceBestAttemptNtf(createDBStatusNtf(dbStatus))
             }
         }
         // try to deliver the best attempt before exiting
@@ -767,6 +767,27 @@ class NotificationService: UNNotificationServiceExtension {
         }
     }
 
+    func createDBStatusNtf(_ dbStatus: DBMigrationResult) -> UNMutableNotificationContent {
+        switch dbStatus {
+        case .errorMigration(_, .upgrade):
+            createNotification(
+                categoryIdentifier: ntfCategoryConnectionEvent,
+                title: NSLocalizedString("Database upgrade required", comment: "notification"),
+                body: NSLocalizedString("Open the app to upgrade the database.", comment: "notification body"),
+                badgeCount: badgeCount
+            )
+        case .errorMigration(_, .downgrade):
+            createNotification(
+                categoryIdentifier: ntfCategoryConnectionEvent,
+                title: NSLocalizedString("Database downgrade required", comment: "notification"),
+                body: NSLocalizedString("Open the app to downgrade the database.", comment: "notification body"),
+                badgeCount: badgeCount
+            )
+        default:
+            createErrorNtf(dbStatus, badgeCount)
+        }
+    }
+
     @inline(__always)
     private func newMsgsChatsNames(_ ntfs: [NSENotificationData]) ->  (Int64?, [String]) {
         var seenChatIds = Set<ChatId>()
@@ -885,7 +906,7 @@ func startChat() -> DBMigrationResult? {
 func doStartChat() -> DBMigrationResult? {
     logger.debug("NotificationService: doStartChat")
     haskell_init_nse()
-    let (_, dbStatus) = chatMigrateInit(confirmMigrations: defaultMigrationConfirmation(), backgroundMode: true)
+    let (_, dbStatus) = chatMigrateInit(confirmMigrations: .error, backgroundMode: true)
     logger.debug("NotificationService: doStartChat \(String(describing: dbStatus))")
     if dbStatus != .ok {
         resetChatCtrl()
