@@ -354,6 +354,10 @@ public func chatErrorString(_ err: ChatError) -> String {
     }
 }
 
+extension ChatError: LocalizedError {
+    public var errorDescription: String? { chatErrorString(self) }
+}
+
 public enum DBMigrationResult: Decodable, Equatable {
     case ok
     case invalidConfirmation
