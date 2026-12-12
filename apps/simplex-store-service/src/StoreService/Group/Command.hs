@@ -79,7 +79,9 @@ groupCmdAction :: GroupMemberRole -> Text -> CmdAction
 groupCmdAction role t = case parsedCmd FromGroup t of
   Right (tag, r)
     | role >= cmdMinRole tag -> either ReplyText RunCmd r
-    | Right _ <- r, Just refusal <- cmdRefusal tag -> ReplyText refusal
+    -- The sender has just published a code that stays redeemable, so they must learn it was not revoked.
+    | CTRevoke <- tag, Right _ <- r -> ReplyText "Only admins can revoke codes. This code is now visible to all members."
+    | otherwise -> ReplyText (cmdRefusal tag)
   _ -> IgnoreMsg
 
 consoleCmd :: Text -> Either Text GroupCmd
@@ -251,7 +253,7 @@ cmdLabel = \case
   CTClose -> "Close a failed order"
   CTUnavailable -> "Make a name unavailable"
   CTAvailable -> "Make a name available again"
-  CTSale -> "Show or switch the sale"
+  CTSale -> "Show or switch registration"
 
 -- The menu hints and the usage replies are built from the same kinds, options and bounds, so they cannot drift apart.
 cmdParams :: CmdSource -> CmdTag -> Text
@@ -332,16 +334,15 @@ cmdMinRole = \case
   CTAvailable -> GRAdmin
   CTSale -> GROwner
 
--- | This is the reply to a well-formed command from a sender who may not run it; Nothing means silence.
-cmdRefusal :: CmdTag -> Maybe Text
+-- | This is the reply to a command from a sender who may not run it.
+cmdRefusal :: CmdTag -> Text
 cmdRefusal = \case
-  CTIssue -> Nothing
-  CTBulk -> Nothing
-  -- The sender has just published a code that stays redeemable, so they must learn it was not revoked.
-  CTRevoke -> Just "Only admins can revoke codes. This code is now visible to all members."
-  CTBalance -> Nothing
-  CTRecordRefund -> Nothing
-  CTClose -> Nothing
-  CTUnavailable -> Nothing
-  CTAvailable -> Nothing
-  CTSale -> Nothing
+  CTIssue -> "Only moderators can generate codes."
+  CTBulk -> "Only moderators can generate codes."
+  CTRevoke -> "Only admins can revoke codes."
+  CTBalance -> "Only owners can show an order's balance."
+  CTRecordRefund -> "Only owners can record a balance refund."
+  CTClose -> "Only owners can close a failed order."
+  CTUnavailable -> "Only admins can make a name unavailable."
+  CTAvailable -> "Only admins can make a name available again."
+  CTSale -> "Only owners can show or switch registration."

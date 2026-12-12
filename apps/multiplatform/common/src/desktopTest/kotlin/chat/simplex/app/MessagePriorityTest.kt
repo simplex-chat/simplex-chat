@@ -1,12 +1,16 @@
 package chat.simplex.app
 
+import androidx.compose.ui.graphics.Color
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.platform.ntfManager
 import chat.simplex.common.simplexWindowState
+import chat.simplex.res.*
+import dev.icerock.moko.resources.ImageResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.*
@@ -15,6 +19,8 @@ class MessagePriorityTest {
   private val sendCmd = chatSendCmdRetry
   private val notifications = mutableListOf<String>()
   private val tag = 1L
+  private val primary = Color.Blue
+  private val secondary = Color.Gray
 
   private data class Counts(val unread: Int, val mentions: Int, val silent: Int, val highPriority: Int, val user: Int)
 
@@ -87,6 +93,25 @@ class MessagePriorityTest {
   }
 
   @Test
+  fun bellIsTheUnreadMarkOfImportantMessage() = recorded("priority/high") { (hello, done) ->
+    listChat(hello)
+    val chatId = (hello.result as CR.NewChatItems).chatItems.single().chatInfo.id
+    ChatModel.chatId.value = chatId
+    receive(hello)
+    receive(done)
+    assertEventually(2) { ChatModel.chatsContext.chatItems.value.size }
+    assertEquals(MR.images.ic_notifications_filled to primary, statusIcon("done"))
+    assertEquals(MR.images.ic_circle_filled to primary, statusIcon("hello"))
+    withContext(Dispatchers.Main) {
+      ChatModel.chatsContext.markChatItemsRead(null, chatId)
+    }
+    assertEquals(MR.images.ic_notifications_filled to secondary, statusIcon("done"))
+    assertNull(statusIcon("hello"))
+    val sent = CIMeta.getSample(1, Clock.System.now(), "", status = CIStatus.SndSent(SndCIStatusProgress.Complete), priority = 1)
+    assertEquals(MR.images.ic_check_filled to secondary, sent.statusIcon(primary, secondary, secondary))
+  }
+
+  @Test
   fun raiseNotifiesAndMovesCounters() = recorded("priority/raise") { (almost, almostRaised, compiling, compiled) ->
     listChat(almost)
     receive(almost)
@@ -133,6 +158,9 @@ class MessagePriorityTest {
   }
 
   private suspend fun receive(event: API) = ChatController.processReceivedMsg(event)
+
+  private fun statusIcon(text: String): Pair<ImageResource, Color>? =
+    ChatModel.chatsContext.chatItems.value.single { it.text == text }.meta.statusIcon(primary, secondary, secondary)
 
   private fun counts(): Counts {
     val stats = ChatModel.chatsContext.chats.value.single().chatStats

@@ -265,12 +265,12 @@ fun ChatView(
       }
     }
     val clipboard = LocalClipboardManager.current
-    val terminal = chatInfo.activeChatLayout(user) == ChatLayoutMode.Terminal
+    val layout = chatInfo.activeChatLayout(user)
     CompositionLocalProvider(
       LocalAppBarHandler provides rememberAppBarHandler(chatInfo.id, keyboardCoversBar = false),
       LocalSelectionManager provides selectionManager,
-      LocalTerminalLayout provides terminal,
-      LocalBubbleLayout provides !terminal,
+      LocalChatLayout provides layout,
+      LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal),
     ) {
     when (chatInfo) {
       is ChatInfo.Direct, is ChatInfo.Group, is ChatInfo.Local -> {
@@ -781,7 +781,6 @@ fun ChatView(
               withBGApi {
                 withContext(Dispatchers.Main) {
                   chatModel.chatsContext.markChatItemsRead(chatRh, chatInfo.id, itemsIds)
-                  ntfManager.cancelNotificationsForChat(chatInfo.id)
                   val updatedChatInfo = chatModel.controller.apiChatItemsRead(
                     chatRh,
                     chatInfo.chatType,
@@ -793,6 +792,7 @@ fun ChatView(
                     chatModel.chatsContext.updateChatInfo(chatRh, updatedChatInfo)
                   }
                 }
+                ntfManager.cancelNotificationsForChat(chatInfo.id)
                 withContext(Dispatchers.Main) {
                   chatModel.secondaryChatsContext.value?.markChatItemsRead(chatRh, chatInfo.id, itemsIds)
                 }
@@ -1019,7 +1019,7 @@ fun ChatLayout(
       sheetShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
     ) {
       val composeViewHeight = remember { mutableStateOf(0.dp) }
-      Box(Modifier.fillMaxSize().chatViewBackgroundModifier(MaterialTheme.colors, MaterialTheme.wallpaper, LocalAppBarHandler.current?.backgroundGraphicsLayerSize, LocalAppBarHandler.current?.backgroundGraphicsLayer, drawWallpaper = chatsCtx.secondaryContextFilter == null, drawWallpaperImage = !LocalTerminalLayout.current)) {
+      Box(Modifier.fillMaxSize().chatViewBackgroundModifier(MaterialTheme.colors, MaterialTheme.wallpaper, LocalAppBarHandler.current?.backgroundGraphicsLayerSize, LocalAppBarHandler.current?.backgroundGraphicsLayer, drawWallpaper = chatsCtx.secondaryContextFilter == null, drawWallpaperImage = LocalChatLayout.current != ChatLayoutMode.Terminal)) {
         val remoteHostId = remember { remoteHostId }.value
         val chat = remember { chat }.value
         val chatInfo = chat?.chatInfo
@@ -1829,7 +1829,7 @@ fun BoxScope.ChatItemsList(
   // not using reversedChatItems inside to prevent possible derivedState bug in Compose when one derived state access can cause crash asking another derived state
   val mergedItems = remember(developerTools) {
     derivedStateOf {
-      MergedItems.create(chatsCtx.chatItems.value.asReversed(), unreadCount, revealedItems.value, chatsCtx.chatState, developerTools)
+      MergedItems.create(chatsCtx, unreadCount, revealedItems.value, developerTools)
     }
   }
   val reversedChatItems = remember { derivedStateOf { chatsCtx.chatItems.value.asReversed() } }
@@ -1926,7 +1926,7 @@ fun BoxScope.ChatItemsList(
       }
     }
   }
-  SmallScrollOnNewMessage(listState, reversedChatItems)
+  KeepChatPosition(listState, mergedItems, topPaddingToContentPx, LocalSelectionManager.current)
   val finishedInitialComposition = remember { mutableStateOf(false) }
   NotifyChatListOnFinishingComposition(finishedInitialComposition, chatInfo, revealedItems, listState, onComposed)
 
@@ -1971,7 +1971,7 @@ fun BoxScope.ChatItemsList(
       @Composable
       fun ChatItemViewShortHand(cItem: ChatItem, itemSeparation: ItemSeparation, range: State<IntRange?>, fillMaxWidth: Boolean = true, swipeOffset: Float = 0f, highlighted: State<Boolean> = remember { derivedStateOf { highlightedItems.value.contains(cItem.id) } }, bubbleInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() }) {
         tryOrShowError("${cItem.id}ChatItem", error = {
-          CIBrokenComposableView(if (cItem.chatDir.sent && !LocalTerminalLayout.current) Alignment.CenterEnd else Alignment.CenterStart)
+          CIBrokenComposableView(if (cItem.chatDir.sent && LocalChatLayout.current != ChatLayoutMode.Terminal) Alignment.CenterEnd else Alignment.CenterStart)
         }) {
           LaunchedEffect(Unit) {
             snapshotFlow { highlighted.value }
@@ -2038,10 +2038,10 @@ fun BoxScope.ChatItemsList(
         Box {
           val voiceWithTransparentBack = cItem.content.msgContent is MsgContent.MCVoice && cItem.content.text.isEmpty() && cItem.quotedItem == null && cItem.meta.itemForwarded == null
           val selectionVisible = selectedChatItems.value != null && cItem.canBeDeletedForSelf
-          val terminal = LocalTerminalLayout.current
-          val selectionOffset by animateDpAsState(if (selectionVisible && (!sent || terminal)) 4.dp + 22.dp * fontSizeMultiplier else 0.dp)
+          val layout = LocalChatLayout.current
+          val selectionOffset by animateDpAsState(if (selectionVisible && (!sent || layout == ChatLayoutMode.Terminal)) 4.dp + 22.dp * fontSizeMultiplier else 0.dp)
           val swipeableOrSelectionModifier = (if (selectionVisible) Modifier else swipeableModifier).graphicsLayer { translationX = selectionOffset.toPx() }
-          if (terminal) {
+          if (layout == ChatLayoutMode.Terminal) {
             val rowInteractionSource = remember { TerminalRowInteractionSource() }
             val highlighted = remember { derivedStateOf { highlightedItems.value.contains(cItem.id) } }
             val rowColor = animateColorAsState(
@@ -2465,17 +2465,17 @@ fun BoxScope.ChatItemsList(
           null
         }
         val older = merged.oldest().nextItem
-        val showAvatar = if (LocalTerminalLayout.current) terminalItemShowsSender(item, older) else shouldShowAvatar(item, older)
-        val terminalGap = if (!LocalTerminalLayout.current) 0.sp else terminalRowGap(
+        val showAvatar = if (LocalChatLayout.current == ChatLayoutMode.Terminal) terminalItemShowsSender(item, older) else shouldShowAvatar(item, older)
+        val terminalGap = if (LocalChatLayout.current != ChatLayoutMode.Terminal) 0.sp else terminalRowGap(
           item, older,
           separated = terminalRowsSeparated(mergedItemsValue.olderShownRow(merged)),
           largeGap = older != null && getItemSeparationLargeGap(older, merged.oldest().item),
           hasSenderRow = showAvatar
         )
         val isRevealed = remember { derivedStateOf { revealedItems.value.contains(item.id) } }
-        val eventGapBelow = if (LocalTerminalLayout.current) null else eventRunLargeGap(item, listItem.prevItem)
-        val itemSeparation = rowItemSeparation(merged, LocalTerminalLayout.current).let { if (eventGapBelow == null) it else it.copy(timestamp = it.timestamp || eventGapBelow, largeGap = eventGapBelow) }
-        val eventGapAbove = if (LocalTerminalLayout.current) null else eventRunLargeGap(merged.oldest().item, older)
+        val eventGapBelow = if (LocalChatLayout.current == ChatLayoutMode.Terminal) null else eventRunLargeGap(item, listItem.prevItem)
+        val itemSeparation = rowItemSeparation(merged, LocalChatLayout.current == ChatLayoutMode.Terminal).let { if (eventGapBelow == null) it else it.copy(timestamp = it.timestamp || eventGapBelow, largeGap = eventGapBelow) }
+        val eventGapAbove = if (LocalChatLayout.current == ChatLayoutMode.Terminal) null else eventRunLargeGap(merged.oldest().item, older)
         val prevItemSeparationLargeGap: Boolean
         if (eventGapAbove != null) {
           prevItemSeparationLargeGap = eventGapAbove
@@ -2561,41 +2561,63 @@ private fun lastItemsLoaded(chatsCtx: ChatModel.ChatsContext): Boolean {
   return chatState.splits.value.isEmpty() || chatState.splits.value.firstOrNull() != chatsCtx.chatItems.value.lastOrNull()?.id
 }
 
-// TODO: in extra rare case when after loading last items only 1 item is loaded, the view will jump like when receiving new message
-// can be reproduced by forwarding a message to notes that is (ChatPagination.INITIAL_COUNT - 1) away from bottom and going to that message
+private class ChatPositionRecord(var items: MergedItems) {
+  var selectionNewestId: Long? = null
+}
+
 @Composable
-private fun SmallScrollOnNewMessage(listState: State<LazyListState>, reversedChatItems: State<List<ChatItem>>) {
+internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: State<MergedItems>, topPaddingToContentPx: State<Int>, selectionManager: SelectionManager?) {
+  val items = mergedItems.value
+  val selecting = selectionManager?.selectionState == SelectionState.Selecting
   val scrollDistance = with(LocalDensity.current) { -39.dp.toPx() }
-  LaunchedEffect(Unit) {
-    var prevTotalItems = listState.value.layoutInfo.totalItemsCount
-    var newestItemId = reversedChatItems.value.firstOrNull()?.id
-    snapshotFlow { listState.value.layoutInfo.totalItemsCount }
-      .distinctUntilChanged()
-      .drop(1)
-      .collect {
-        val diff = listState.value.layoutInfo.totalItemsCount - prevTotalItems
-        val sameNewestItem = newestItemId == reversedChatItems.value.firstOrNull()?.id
-        prevTotalItems = listState.value.layoutInfo.totalItemsCount
-        newestItemId = reversedChatItems.value.firstOrNull()?.id
-        if (diff < 1 || diff > 2 || sameNewestItem) {
-          return@collect
+  val scope = rememberCoroutineScope()
+  val record = remember { ChatPositionRecord(items) }
+  SideEffect {
+    val state = listState.value
+    val atBottom = state.firstVisibleItemIndex == 0
+    val previous = record.items
+    record.items = items
+    val changed = previous !== items
+    if (changed && !state.isScrollInProgress && (!atBottom || selecting)) {
+      if (atBottom && record.selectionNewestId == null) record.selectionNewestId = previous.items.firstOrNull()?.newest()?.item?.id
+      state.keepTopRowInPlace(topPaddingToContentPx.value, previous, items)
+    }
+    val added = if (changed) addedNewest(previous, items) else null
+    val follow = added != null && (added.chatDir.sent || atBottom && !selecting)
+    val catchUp = !selecting && record.selectionNewestId?.let { state.firstVisibleItemIndex <= (items.indexInParentItems[it] ?: -1) } == true
+    if (!selecting) record.selectionNewestId = null
+    if (follow || catchUp) scope.launch {
+      try {
+        if (atBottom || catchUp) {
+          if (appPlatform.isAndroid) state.animateScrollToItem(0) else state.scrollToItem(0)
+        } else {
+          if (appPlatform.isAndroid) state.animateScrollBy(scrollDistance) else state.scrollBy(scrollDistance)
         }
-        try {
-          if (listState.value.firstVisibleItemIndex == 0 || listState.value.firstVisibleItemIndex == 1) {
-            if (appPlatform.isAndroid) listState.value.animateScrollToItem(0) else listState.value.scrollToItem(0)
-          } else {
-            if (appPlatform.isAndroid) listState.value.animateScrollBy(scrollDistance) else listState.value.scrollBy(scrollDistance)
-          }
-        } catch (e: CancellationException) {
-          /**
-           * When you tap and hold a finger on a lazy column with reversedChatItems, and then you receive a message,
-           * this coroutine will be canceled with the message "Current mutation had a higher priority" because of animatedScroll.
-           * Which breaks auto-scrolling to bottom. So just ignoring the exception
-           * */
-        } catch (e: IllegalArgumentException) {
-          Log.e(TAG, "Failed to scroll: ${e.stackTraceToString()}")
-        }
+      } catch (e: IllegalArgumentException) {
+        Log.e(TAG, "Failed to scroll: ${e.stackTraceToString()}")
       }
+    }
+  }
+}
+
+private fun addedNewest(previous: MergedItems, current: MergedItems): ChatItem? {
+  val newest = current.items.firstOrNull()?.newest()?.item ?: return null
+  val previousNewestId = previous.items.firstOrNull()?.newest()?.item?.id ?: return null
+  val previousNewestIndex = current.indexInParentItems[previousNewestId] ?: return null
+  val belowSplit = previous.splits.firstOrNull()?.indexRangeInParentItems?.first == 0
+  return newest.takeIf { if (belowSplit) it.chatDir.sent && previousNewestIndex == 1 else it.id != previousNewestId }
+}
+
+private fun LazyListState.keepTopRowInPlace(topPaddingToContentPx: Int, previous: MergedItems, current: MergedItems) {
+  val rows = layoutInfo.visibleItemsInfo.filter { it.offset < layoutInfo.viewportEndOffset - topPaddingToContentPx }
+  val top = rows.lastOrNull() ?: return
+  val topEdge = top.offset + top.size
+  fun index(id: Long?) = id?.let { current.indexInParentItems[it] }
+  for (row in rows.asReversed()) {
+    val i = index((row.key as? ChatViewItemKey)?.first) ?: continue
+    if (i <= (index(previous.items.getOrNull(row.index - 1)?.newest()?.item?.id) ?: -1)) continue
+    val edge = if (row === top) topEdge else min(topEdge, layoutInfo.viewportEndOffset)
+    return if (i < current.items.lastIndex) requestScrollToItem(i + 1, -edge) else requestScrollToItem(i, -row.offset)
   }
 }
 
@@ -3571,6 +3593,7 @@ fun memberNames(member: GroupMember, prevMember: GroupMember?, memCount: Int): S
   }
 }
 
+@Composable
 fun Modifier.chatViewBackgroundModifier(
   colors: Colors,
   wallpaper: AppWallpaper,
@@ -3586,7 +3609,7 @@ fun Modifier.chatViewBackgroundModifier(
 
   return this
     .then(if (wallpaperImage != null && drawWallpaper)
-      Modifier.drawWithCache { chatViewBackground(wallpaperImage, wallpaperType, backgroundColor, tintColor, backgroundGraphicsLayerSize, backgroundGraphicsLayer) }
+      remember(wallpaperImage, wallpaperType, backgroundColor, tintColor, backgroundGraphicsLayerSize, backgroundGraphicsLayer) { Modifier.drawWithCache { chatViewBackground(wallpaperImage, wallpaperType, backgroundColor, tintColor, backgroundGraphicsLayerSize, backgroundGraphicsLayer) } }
     else
       Modifier.drawWithCache { onDrawBehind { copyBackgroundToAppBar(backgroundGraphicsLayerSize, backgroundGraphicsLayer) { drawRect(backgroundColor) } } }
     )
@@ -3717,7 +3740,7 @@ typealias ChatViewItemKey = Pair<Long, Long>
 fun publicGroupEditor(chatInfo: ChatInfo): Boolean =
   chatInfo is ChatInfo.Group && chatInfo.groupInfo.useRelays && chatInfo.groupInfo.membership.memberRole >= GroupMemberRole.Moderator
 
-private fun keyForItem(item: ChatItem): ChatViewItemKey = ChatViewItemKey(item.id, item.meta.createdAt.toEpochMilliseconds())
+internal fun keyForItem(item: ChatItem): ChatViewItemKey = ChatViewItemKey(item.id, item.meta.createdAt.toEpochMilliseconds())
 
 private fun ViewConfiguration.bigTouchSlop(slop: Float = 50f) = object: ViewConfiguration {
   override val longPressTimeoutMillis
@@ -4053,13 +4076,13 @@ private fun GroupChatLayoutPreview(chatItems: List<ChatItem>) = BubblePreview {
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminal() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminal() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   PreviewGroupChatLayout()
 }
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminalMedia() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminalMedia() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   GroupChatLayoutPreview(
     listOf(
       ChatItem.getSampleData(
@@ -4084,13 +4107,13 @@ fun PreviewGroupChatLayoutHiddenItems() = GroupChatLayoutPreview(hiddenItemsPrev
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminalHiddenItems() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminalHiddenItems() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   GroupChatLayoutPreview(hiddenItemsPreview())
 }
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminalDefects() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminalDefects() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   GroupChatLayoutPreview(defectsPreview())
 }
 
@@ -4105,7 +4128,7 @@ fun PreviewGroupChatLayoutBanner() = GroupChatLayoutPreview(
 
 @Preview
 @Composable
-fun PreviewGroupChatLayoutTerminalSession() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewGroupChatLayoutTerminalSession() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   GroupChatLayoutPreview(sessionPreview())
 }
 

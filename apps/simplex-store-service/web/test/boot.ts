@@ -164,13 +164,13 @@ export async function settle(times = 6): Promise<void> {
 }
 
 
-// Waits for an outcome rather than a fixed number of turns, since crypto.subtle.digest resolves off the main thread and a tick count would race.
-export async function until(condition: () => boolean, what: string, turns = 500): Promise<void> {
-  for (let i = 0; i < turns; i++) {
-    if (condition()) return;
+// Waits for an outcome up to a deadline in milliseconds rather than a number of turns, since crypto.subtle.digest resolves off the main thread and a turn count would race; performance.now, as tests mock Date.
+export async function until(condition: () => boolean, what: string, ms = 2000): Promise<void> {
+  const deadline = performance.now() + ms;
+  while (!condition()) {
+    if (performance.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await flush();
   }
-  throw new Error(`timed out waiting for ${what}`);
 }
 
 export function timedTest(ms: number) {

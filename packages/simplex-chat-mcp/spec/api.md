@@ -544,6 +544,8 @@ The app shows `/'approve N'` as the tappable command `/approve N` ([PLAN, What t
 
 An action performed without a card, in mode `host` or under a standing approval, gets its outcome as a new message; a `download` without a card gets none ([`Control.outcome`, `hasOutcomeCard`](../src/control.ts)).
 
+A card is posted with priority 1. Its edits and outcome messages have no priority, so the core makes them normal, and a card decided before a member read it is no longer counted as important ([`Control.postCard`, `postCardContent`, `outcome`](../src/control.ts)).
+
 ### 2.3 Other posts
 
 <a id="other-posts"></a>
@@ -705,7 +707,7 @@ stderr: `CONTEXT: ERROR` from [`logError`](../src/log.ts), with CONTEXT one of `
 
 | Rule | Code |
 |---|---|
-| The seven tools of [1](#1-tools) and `reply` are registered on the session's `McpServer`. Claude Code names them `mcp__plugin_simplex_simplex__NAME` | [`startSession`](../src/session.ts), the `PreToolUse` matcher of [`hooks`](../hooks/hooks.json) |
+| The seven tools of [1](#1-tools), `reply` and `goal` are registered on the session's `McpServer`. Claude Code names them `mcp__plugin_simplex_simplex__NAME` | [`startSession`](../src/session.ts), the `PreToolUse` matcher of [`hooks`](../hooks/hooks.json) |
 | The four action tools are registered with `_meta: {"anthropic/requiresUserInteraction": true}` when the option `approve` is `host` at the start of the session process | [`startSession`](../src/session.ts), [`registerTools`](../src/tools.ts) |
 | `pre_tool_use`, with input `{tool}`, answers the PreToolUse hook of type `mcp_tool` of [4.8](#48-plugin-options-files-and-hook-output). For a tool in the approved tools of the session server's current attachment ([4.6](#46-socket-protocol)), its text is `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"Approved for this session by NAME in the session's SimpleX group."}}`; otherwise it is empty. It sends no request to the service and returns no error, also in a run that is not interactive and with an invalid option. Its description, which Claude sees, says that Claude never needs to call it, and what it returns. | [`hookTool`, `startSession`, `ServiceLink.approvedBy`, `hookOutput`](../src/session.ts) |
 | Instructions: those of [1.1](#11-common-rules), with the display name `Claude` and the host `SimpleX service`, then a blank line and the channel instructions of [4.5](#45-channel) | [`channelInstructions`, `startSession`](../src/session.ts), [`instructions`](../src/tools.ts) |
@@ -743,6 +745,15 @@ on reply {file?, text?, reply_to?}:
     tool error, the core's text
 ```
 
+`goal` ([`goalTool`, `AgentTools.report`](../src/tools.ts), [`Session.report`](../src/hub.ts)), described to Claude as in [the plan's D28](../../../plans/2026-12-06-plugin-goal/2-decisions.md), without an action:
+
+| Field | Type | Range | Default | Rule |
+|---|---|---|---|---|
+| `status` | string | `completed`, `blocked`, `failed` | required | Claude's report on the goal of the session's group |
+| `reason` | string | 1 to 1000 characters | | why, posted with the status |
+
+The result is `{}` once the report is kept for the answer of the turn, or dropped as made for a goal that a newer one replaced ([4.3](#goals)). Without a goal, and after its end, the tool error is `No goal is set.` Without a session group, as in `serve`, it is `goal: this server has no session group.`
+
 Sources: [`AgentTools.reply`, `quotedItem`, `sendReply`, `refusedFeature`, `featureOff`, `AgentTools.call`](../src/tools.ts), the `replyChat` of the [`Session`](../src/hub.ts) constructor. The core checks the preference at the send, and only owners change it. Claude changes only its own fields of a group's profile, so the owners' preferences stay ([`Control.load`, `rename`, `describe`, `updateProfile`, `updateGroupProfile`, `changeGroupProfile`](../src/control.ts), [`MainGroup.load`](../src/main-group.ts)). The profile updates are in [4.2](#42-main-group) and [4.3](#43-session-groups).
 
 ### 4.2 Main group
@@ -766,34 +777,101 @@ Posts:
 | a running session without a message on the board, while the group has an owner, so after the greeting; a message whose edit the core refuses with `invalidChatItemUpdate` or `chatItemNotFound` | the session's message of the board, below, with `priority: -1` | [`MainGroup.showBoard`, `renderEntry`, `postEntry`](../src/main-group.ts) |
 | the first render with a session message while the group has an owner; a summary whose edit the core refuses | the summary of the board, below, with `priority: -1` | [`MainGroup.showBoard`, `renderSummary`](../src/main-group.ts) |
 
-<a id="session-board"></a>The board of sessions ([`Hub.showSessions`, `Session.boardSession`, `stoppedState`](../src/hub.ts), [`MainGroup.showBoard`, `BoardSession`, `summaryText`, `boardAge`](../src/main-group.ts)):
+<a id="session-board"></a>The board of sessions ([`Hub.showSessions`, `Session.boardSession`, `waitingGoal`, `reminding`, `answered`, `workingStates`, `stoppedState`](../src/hub.ts), [`MainGroup.showBoard`, `BoardSession`, `summaryText`, `boardAge`](../src/main-group.ts)):
 
-- Each running session has one message, and each session that stopped keeps its message until the message is 23 hours old, when it is deleted for everyone. A session is running while it has a line in the list of sessions below.
+- Each running session has one message, and each session that stopped keeps its message
+  until 23 hours after its post or last move, when it is deleted for everyone.
+  A session is running while it has a line in the list of sessions below.
 - The message of a session has these lines, the unknown ones left out:
   - the state: the session's line of the list of sessions below, or `⚪ N · NAME: stopped`;
   - the title: `*TITLE*`, Claude Code's title of the conversation, when it differs from NAME; without the bold marks when it has `*`;
-  - the details: the short description of the session group ([4.3](#43-session-groups));
+  - the details: the short description of the session group ([4.3](#43-session-groups)), with the group's goal as `goal active`, `goal completed` or `goal failed`, and without it while the first line shows a blocked or paused goal; a stopped session shows `goal blocked` or `goal paused` here;
   - the agents line while subagents or workflows work ([4.3](#agent-messages));
   - the recap: the description of the session group.
 - The summary is `N sessions` and the state emoji of each session with a message, by number, separated by spaces, as `4 sessions 🟠 🟢 ⛔️ ⚪`; `1 session` for one; `No sessions.` without a message.
-- Every 2 s, and once at the service's stop before the wait for the cancelled cards, the hub renders the board by session number. A message or the summary is edited only when its text differs from its text last posted or edited; the first render after a start edits each once. A message whose edit is refused is deleted for everyone and, for a running session, posted again; a refused summary is deleted and posted again. The summary is never posted again for another reason, so posts that follow it, such as a new session's message, an invitation or a reply, leave it above them. A refused deletion is logged as `old message of the board: ERROR` or `old summary of the board: ERROR`.
-- The items and their post times are kept in the Main group's custom data as `simplexMcpBoard`. When they can't be saved, the messages posted in that render are deleted for everyone, the failure is logged as `board of sessions: ERROR`, and the next render tries again. A message of a session the hub does not have is deleted.
+- Every 2 s, and once at the service's stop before the wait for the cancelled cards,
+  the hub renders the board by session number.
+  A message is edited only when its text differs from its text last posted or edited;
+  the first render after a start edits each once.
+  A session's message is edited with priority 0 when the emoji of its first line differs
+  from the one last posted or edited in this run of the service,
+  unless the two are `🟢` and `🤖`, which both mean working, and with -1 otherwise.
+  Its edit is sent as new, so the message moves to the end of the group, unread:
+  - with priority 0, when the new emoji is `⛔️`, `🟠`, `⏱️`, `🔴` or `⚪`:
+    Claude waits for a person or for the reset of a usage limit, or the session stopped
+    ([`attentionEmoji`](../src/hub.ts));
+  - when a message that is not of the board follows it
+    ([`MainGroup.mustMove`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts));
+  - 23 hours after its post or last move, also without a change,
+    so that SimpleX still allows its edits and its deletion,
+    which it refuses 30 hours after the message's time while edits are off in the group.
+
+  Other edits leave the message in place, so the board at the end of the group keeps its order,
+  and a change into another state there does not notify.
+  The summary is edited with priority -1 after the sessions' messages, when its text differs
+  or a session's message was posted or moved in the render.
+  After such a post or move it waits 1 s and is edited as new, so it stays the last message of the board:
+  the core gives every move within one second the same time and orders those moves by item ID
+  ([`asNewItemTs`](../../../src/Simplex/Chat/Library/Internal.hs)).
+  Otherwise it is edited as new only when a message that is not of the board follows it,
+  or 23 hours after its post or last move, also without a change.
+  A message whose edit is refused is deleted for everyone and, for a running session,
+  posted again with the priority of that edit; a refused summary is deleted and posted again.
+  Posts that follow the summary, such as an invitation or a reply, leave it above them
+  until the next render that posts or moves a message or changes the summary's text.
+  A refused deletion is logged as `old message of the board: ERROR` or `old summary of the board: ERROR`.
+- The items and the times of their post or last move are kept in the Main group's custom data as `simplexMcpBoard`.
+  When they can't be saved, the messages posted in that render are deleted for everyone,
+  the failure is logged as `board of sessions: ERROR`, and the next render tries again.
+  A message of a session the hub does not have is deleted.
 - The list of the earlier version, `simplexMcpList`, is deleted for everyone at the first render, and its key is removed with the save of the board.
 
 <a id="list-of-sessions"></a>The list of sessions, the reply to `/sessions` ([`Hub.sessionsText`, `Session.stateLine`](../src/hub.ts)):
 
 | Part | Text | Condition |
 |---|---|---|
-| a running session | `🟠 N · NAME: waiting for you, K approvals`, `1 approval` for one | K pending cards of the session, without those cancelled by a stop, whatever Claude Code's state: a subagent's tool-use card has no dialog in the terminal, so Claude Code's state stays `busy` while it waits |
+| a running session | `🟠 N · NAME: goal blocked` or `goal paused`, with `, K approvals` for K pending cards | the group's goal is blocked or paused, and the session is attached ([Goals](#goals)) |
+| | `🟠 N · NAME: waiting for you, K approvals`, `1 approval` for one | K pending cards of the session, without those cancelled by a stop, whatever Claude Code's state: a subagent's tool-use card has no dialog in the terminal, so Claude Code's state stays `busy` while it waits |
+| | `⏱️ N · NAME: LIMIT until YYYY-MM-DD HH:MM UTC` | no card; attached; Claude's usage limit, below, whatever Claude Code's state: its `waiting` is Claude Code's usage menu |
 | | `⛔️ N · NAME: waiting for you in Claude Code` | no card; attached; state `waiting` |
-| | `🟢 N · NAME: working` | no card; attached; state `busy` |
-| | `🔴 N · NAME: idle` | no card; attached; state `idle` |
-| | `⚙️ N · NAME: working in the background` | no card; attached; state `shell` |
+| | `⏱️ N · NAME: LIMIT of K agents until YYYY-MM-DD HH:MM UTC`, `1 agent` for one | no card; attached; the usage limits of K agents, below, with the earliest reset |
+| | `🟢 N · NAME: working` | no card; attached; state `busy` without the condition of the next row, or state `idle` while the reminder of an active goal is due, is being posted, or was sent and the record has not been read since, and Claude Code's own goal is not set and no monitor of a WebSocket that Claude started runs |
+| | `🤖 N · NAME: agents working` | no card; attached; state `busy` with a `statusUpdatedAt` before the latest answer's hook, no turn record at or after that hook, and no step of the main conversation whose hook started then or later: Claude Code's turn has ended, and its agents still work. A change of the status from `busy` to `waiting` and back, as at a dialog, keeps the earlier `statusUpdatedAt`. A turn that a teammate's message starts makes no turn record, so its first step ends this state. A record without `statusUpdatedAt`, or one that turned `busy` after the answer, as when an idle teammate starts working, gives `working` |
+| | `🔴 N · NAME: idle` | no card; attached; state `idle` while no monitor of a WebSocket that Claude started runs |
+| | `⚙️ N · NAME: working in the background` | no card; attached; state `shell`, or `idle` while a monitor of a WebSocket that Claude started runs |
 | | `▶️ N · NAME: running` | no card; attached; no record path, no record file, or another state |
 | the other sessions | `⚪ Not running: N · NAME, N · NAME, K older sessions`, newest first | sessions without a card and without an attachment, or all of them while the service stops |
 | no session | `No sessions.` | |
 
-- A session is attached while its session server is attached and the service does not stop. Its state is the `status` of Claude Code's record of the session server's parent, `CLAUDE_CONFIG_DIR` or `~/.claude`, then `sessions/PID.json`, read every 2 s for each attached session. A record that does not parse keeps the last state read; a path that is not a regular file, such as a FIFO, gives no state. A render waits at most 1 s for a read; a read that takes longer keeps the last state, and no new read of that record starts until it ends ([`Session.readRecord`, `recordStatus`](../src/hub.ts)). A status other than `busy`, `waiting`, `idle` and `shell` is unknown.
+- A session is attached while its session server is attached and the service does not stop. Its state is the `status` of Claude Code's record of the session server's parent, `CLAUDE_CONFIG_DIR` or `~/.claude`, then `sessions/PID.json`, with the record's `statusUpdatedAt`, the time of the last change of `status`, read every 2 s for each attached session. A record that does not parse keeps the last state read; a path that is not a regular file, such as a FIFO, gives no state. A render waits at most 1 s for a read; a read that takes longer keeps the last state, and no new read of that record starts until it ends ([`Session.readRecord`, `recordStatus`](../src/hub.ts)). A status other than `busy`, `waiting`, `idle` and `shell` is unknown.
+- Claude Code writes `shell` in place of `idle` while a background shell task runs, a monitor of a command included, and `idle` while only a monitor of a WebSocket runs. So the hub reads `idle` as `shell` while a monitor of a WebSocket that Claude started with the `Monitor` tool runs: from the PostToolUse hook of that tool use, which sends the monitor's task ID, until a Stop hook of the lead that started no earlier than that PostToolUse hook lists the monitor no more among Claude Code's background tasks, in either order of their requests, or until another Claude Code process registers the session. Claude Code runs no Stop hook for a turn ended with Esc, and its StopFailure hook, for a turn ended by an API error, has no background tasks, so a monitor that ended in such a turn is counted until the next Stop hook. The monitors are kept in memory only, so they are lost at a restart of the service. The hub derives the state from the last status read and the current monitors at each use, so a monitor that a Stop hook dropped is not counted, also before the next read. An artifact's watch, which Claude Code also lists as a monitor, is never counted ([`Session.onMonitor`, `dropMonitors`, `status`, `readStatus`](../src/hub.ts), [`Service.onSession`](../src/service.ts), [`monitorStart`, `runningMonitors`](../src/hook.ts)).
+- A usage limit is read every 2 s, for each attached session, from the last 256 KiB of a transcript:
+  its last assistant entry, past entries of the model `<synthetic>` without an API error,
+  is an API error whose `quotaLimits` has `status` `rejected`, a finite `resetsAt` in Unix seconds,
+  and neither `isUsingOverage` nor `overageInUse`, as Claude Code counts a usage limit.
+  LIMIT comes from `rateLimitType`
+  ([`lastApiError`](../src/claude-code.ts),
+  [`Session.readLimit`, `reachedLimit`, `sessionLimit`, `limitText`](../src/hub.ts)).
+  - Claude's limit is read from the lead's transcript.
+  - The agents' limits are read from the transcripts of the agents with a live message
+    and of the started agents of a workflow with a live message ([4.3](#agent-messages)),
+    with their tokens ([`Session.readAgent`, `readWorkflow`](../src/hub.ts)).
+  - A limit whose reset has passed is not shown.
+  - An agent's limit of a type for the whole account, `five_hour`, `seven_day` or `overage`,
+    is not shown after an answer of Claude to a request sent after the entry's `timestamp`:
+    the answer shows that the account is no longer limited ([`accountLimits`](../src/hub.ts)).
+    The request's time is that of the lead's latest step or prompt hook before the answer's Stop hook,
+    as both hooks start before Claude's request is sent (`Session.answerRequestAt`).
+- LIMIT follows Claude Code's names ([`limitNames`, `limitName`](../src/hub.ts)):
+  - `session limit` for `five_hour`;
+  - `weekly limit` for `seven_day`;
+  - `Opus limit` for `seven_day_opus`;
+  - `Sonnet limit` for `seven_day_sonnet`, and `weekly limit` on the Pro and Enterprise plans,
+    `organizationType` `claude_pro` or `claude_enterprise` of `oauthAccount` in Claude Code's global config
+    ([`AccountReader`](../src/claude-code.ts));
+  - `Fable limit` for `seven_day_overage_included`;
+  - `usage credit limit` for `overage`;
+  - `usage limit` for another type or none.
 - The lines of running sessions come by number, then the line of the other sessions. Lines are joined by line breaks.
 - The text fits one message, by `fitsMessage`. The lines of running sessions are kept whole. The last line keeps the most names, newest first, for which the text, with `, K older sessions` for the K left out (`1 older session` for one), still fits. When no name fits, it is `⚪ Not running: K older sessions`.
 
@@ -840,6 +918,7 @@ Commands and replies are those of [2.1](#21-commands-and-replies), from approver
 | `/revoke TOOL` | TOOL, of letters, digits, `_` and `-`, is approved | ``Uses of `TOOL` need approval again.`` | [`Control.revokeTool`](../src/control.ts) |
 | `/revoke TOOL` | TOOL is not approved | ``Uses of `TOOL` have no standing approval.`` | [`Control.revokeTool`](../src/control.ts) |
 | `/list` | | the chats of [2.1](#21-commands-and-replies), then one line per approved tool: `` `TOOL`  approved for this session by NAME `` | [`Control.chatsText`, `Control.approvedTools`](../src/control.ts) |
+| `/login` | an admin or owner | the sign-in, [below](#sign-in) | [`Session.pass`, `signInCommand`](../src/hub.ts) |
 | one-line `/` text outside the requests | an admin or owner | `Unknown command.` | [`unknownCommand`, `Control.ownerCommand`](../src/control.ts) |
 | any one-line `/` text | a moderator, member or author. The session replies before `Control`, and the text is passed to neither `Control` nor Claude | `Only admins and owners of this group can send / commands.`, quoting the message | [`commandsApproversOnly`, `Session.onMessage`, `refusesCommand`](../src/hub.ts) |
 
@@ -849,8 +928,11 @@ The hub handles other messages by these rules, in arrival order, one at a time (
 
 ```
 on a received message in the session group, by its text:
-  one line "/KEYWORD ...", the sender neither an admin, an owner nor User
+  the code of the group's waiting sign-in, from its starter  -> the code of the sign-in, below
+  one line "/KEYWORD ...", or "/goal ..." of any length, the sender neither an admin, an owner nor User
                                                            -> reply "Only admins and owners of this group can send / commands."
+  "/goal ...", parsed by parseGoal                         -> the goal command of Goals, below; from User, ignored
+  one line "/login"                                        -> the sign-in, below; from User, ignored
   one line "/KEYWORD ..."                                  -> a command, above; from User, ignored
   sender User                                              -> ignored
   other text                                               -> the prompt as sent, after the quote line of a reply (4.5)
@@ -885,7 +967,8 @@ on chatItemUpdated in the session group, outside a member support scope:
   not a member's received message                 -> ignored
   a live version                                  -> kept in liveItems with its text, nothing passed
   the first version after live of a pending item  -> handled as a new message
-  a / command                                     -> ignored
+  the goal's message                              -> the edit of Goals, below, on the delivery chain; then, for another text, as here
+  a / command, or "/goal ..."                     -> ignored
   the item not in prompted                        -> ignored: a message of User, a command or a message not passed
   the same text as in prompted                    -> ignored
   another text                                    -> the prompt with the new text, the same item and edited (4.5)
@@ -919,13 +1002,35 @@ The last line of an answered question or plan is `Answered by NAME: LABEL.` for 
 | `/approve N` or `/approve N all` | action N is a question | `Action N is a question; reply to its card to answer it.` |
 | a reply to a pending question or plan card | the sender is an admin or owner | none: the text answers the card, and is not a prompt ([`Session.pass`, `repliedCard`](../src/hub.ts), [`Control.reply`](../src/control.ts)) |
 
-<a id="waiting-lines"></a>Lines that Claude posts when Claude Code waits, each with priority 1 ([`Session.fail`, `postFailure`, `lastItemId`, `waits`, `failureLine`, `cardQuietMs`, `waitingKinds`, `limitResetLine`, `noContinueLine`](../src/hub.ts)):
+<a id="sign-in"></a>Sign-in. An owner signs Claude Code in to an account with `/login`. The service runs Claude Code's `claude auth login` for the session's config folder, posts its link, and passes it the code that the owner pastes. Every Claude Code session of that folder takes the new account at its next request ([`signInTexts`, `signInCodeMs`, `signInCheckMs`, `defaultConfigDir`, `numbersText`, `sessionNotRunning`, `Session.pass`, `signInCommand`, `showLink`, `enterCode`, `setSignInDeadline`, `signInEndText`, `showSignInEnd`, `Hub.sharing`, `endSignIn`, `stop`](../src/hub.ts), [`SignIn`, `signInCode`](../src/claude-code.ts)):
+
+| Event | Condition | Post |
+|---|---|---|
+| `/login` | User | none |
+| `/login` | an admin | `Only owners can use /login.`, quoting it |
+| `/login` | an owner; the session is not attached | `Session N is not running.`, with priority 1, quoting it |
+| `/login` | an owner; a sign-in checks its code | `Another sign-in is finishing.`, quoting it |
+| `/login` | an owner; the session's project folder is missing | ``❌ The project folder `FOLDER` is missing.``, quoting it |
+| `/login` | an owner | the sign-in waiting for its code ends as replaced; `claude auth login` starts |
+| the process prints a URL with `state` | | ``🔑 [Sign in](URL), then paste the code here.`` and ``All sessions of `FOLDER` switch, 2 and 5 too.``, quoting `/login`. FOLDER is the session's config folder, or `~/.claude` without one; the numbers are the other attached sessions with the same folder, left out without them |
+| a message of the group | from the owner who sent `/login`; exactly `CODE#STATE`, STATE of the link | the message moderated: marked deleted, its text kept in the chat databases; the code written to the process; the message not passed to Claude. Any other message is handled as before |
+| the process exits 0 | | `✅ Signed in as *EMAIL*.`, EMAIL of Claude Code's global config, or `✅ Signed in.` |
+| the process exits otherwise | stderr has text | `❌ TEXT`, Claude Code's text after `Login failed: `, or the first line of stderr, cut to 200 characters |
+| the process exits otherwise | stderr is empty | `❌ claude auth login ended with EXIT.`, EXIT the exit code or the signal |
+| the process can't start | `claude` is not found | `❌ claude is not on the service's PATH.` |
+| no code 10 min after `/login`, or no end 1 min after the code | | `⏹️ Sign-in timed out.`; the process is killed |
+| a new `/login` | the sign-in waits for its code | `⏹️ Replaced by a newer /login.`, in place, with priority -1; the process is killed |
+| the service stops | | `⏹️ Service stopped.`; the process is killed |
+
+The service runs one sign-in at a time. The link's message takes the end's text, as new with priority 0, so it moves to the end; without the link, or when that update fails, the text is a reply to `/login`. The process runs `claude` from the service's `PATH`, with `auth login`, in the session's project folder, with the service's environment, `BROWSER=true` and `CLAUDE_CONFIG_DIR` exactly as the session's `/session` sent it, unset without one. A watcher process kills it when the service exits without ending it.
+
+<a id="waiting-lines"></a>Lines that Claude posts when Claude Code waits, each with priority 1 ([`Session.fail`, `postFailure`, `lastItemId`, `waits`, `failureLine`, `limitTexts`, `usagePage`, `usagePages`, `cardQuietMs`, `waitingKinds`, `limitResetLine`, `noContinueLine`](../src/hub.ts)). USAGE is `https://claude.ai/admin-settings/usage` for the `organizationType` `claude_team` or `claude_enterprise` of the account in Claude Code's global config, as Claude Code links them, and `https://claude.ai/settings/usage` otherwise:
 
 | Event | Line |
 |---|---|
-| StopFailure `rate_limit`, automatic continue not armed | `⛔ Claude Code stopped: TEXT` and `Send a message here when the limit is lifted.`, with `Claude Code shows its usage menu in its terminal. It holds messages from this group until someone closes the menu there.` when Claude Code's record shows `dialog open` |
-| StopFailure `rate_limit`, automatic continue armed | `⛔ Claude Code stopped: TEXT` and `Claude Code continues by itself at the reset. When the limit is lifted earlier, send a message here.` |
-| StopFailure `authentication_failed` | `⛔ Claude Code stopped: TEXT` and ``Sign in again in a terminal on this computer, with `/login` in Claude Code or with `claude auth login`, then send a message here.`` |
+| StopFailure `rate_limit`, automatic continue not armed | `⛔ Claude Code stopped: TEXT` and `Send a message after the reset, or after [more usage](USAGE) or /login.`, with `Press Esc in its terminal to close the usage menu first.` when Claude Code's record shows `dialog open` |
+| StopFailure `rate_limit`, automatic continue armed | `⛔ Claude Code stopped: TEXT` and `Continues at the reset; sooner after [more usage](USAGE) or /login and a message.` |
+| StopFailure `authentication_failed` | `⛔ Claude Code stopped: TEXT` and `Send /login, then a message here.` |
 | another StopFailure | `⛔ Claude Code stopped: TEXT` and `Send a message here to try again.` |
 | Notification `quota_auto_resume_stale` | `🔄 The usage limit has reset. Send a message here to continue.` |
 | Notification `quota_auto_resume_disabled` | `⛔ Claude Code will not continue by itself after the usage limit. Send a message here when the limit has reset.` |
@@ -935,44 +1040,158 @@ TEXT is the first line of Claude Code's text, cut at 200 characters with `…`, 
 
 `mode`, `permission`, `question`, `plan` and `link` are exempt from the card size check ([`Control.refusal`, `requestLines`, `questionLines`, `commandsLine`](../src/control.ts)). In `/pending`, their WHAT is `run in mode MODE`, `use TOOL`, `answer a question`, `approve a plan` and `open a link of SERVER` ([`summary`](../src/actions.ts)). `/approve N` and `/approve N all` of a `terminalOnly` card get `Action N is approved only in Claude Code's terminal.` ([`Control.ownerCommand`](../src/control.ts)). A `permission` card comes from the channel ([4.5](#45-channel)) or from the PermissionRequest hook ([4.6](#46-socket-protocol), [flow 41](flows.md#41-a-tool-prompt-of-the-permissionrequest-hook)). The last line of a `mode` or `permission` card is `Ended.` when the hub ends the card, and `Expired.` when it expires. The hub ends a `permission` card at an answer, or at a prompt that is not mid-turn, whose hook started after the card was created, and at the last detach, except the card of a subagent's prompt; it ends a card of the PermissionRequest hook when the hook's request closes, and a `mode` card at the option `requests` ([`Session.requestMode`, `turn`, `endPermissions`](../src/hub.ts), [`Service.onAttach`](../src/service.ts), [`Actions.end`](../src/actions.ts), [`cardText`](../src/control.ts)).
 
-Posts:
+Posts. Claude updates its posts with priority -1 unless a row names another priority, and sends only the updates of subagent and workflow messages as new ([`Session.updateItem`](../src/hub.ts)):
 
 | Poster | Text | Code |
 |---|---|---|
 | Claude | the opening message of a turn: at a prompt that starts a turn, that `User` posts or that matches a member's prompt, an empty live message with priority -1, quoting the member's prompt or reacted message when the quote fits and the group's last item, read by `apiGetChat` at the send, is another item or can't be read; a prompt that is still the group's last item gets no quote, as the turn's posts follow it. It is kept before `User`'s post and sent after it, so a post of the turn that arrives meanwhile waits for it. The first post of the turn whose hook started no earlier than the prompt's hook fills it: the start of a step, the first text, the first part of an answer, or the end line of a blank answer. A post that a group preference refuses fills it with the text in its place, or with `⏹️ Stopped` when that update fails too. When its update fails for another reason, as after its deletion, the hub drops it, logs the failure, updates it with `⏹️ Stopped` and `liveMessage: false`, and sends that post as a new message. A prompt that starts the next turn bounds it, so posts of hooks that started from then on leave it. An opening message that no post filled is updated with `⏹️ Stopped` and `liveMessage: false` at the first answer whose hook started no earlier than that bound, or than its own start while it has no bound, at the last detach, at the hub's stop, and 23 hours after its send by the wall clock | [`Session.turn`, `openTurn`, `promptQuote`, `lastItemId`, `boundOpenings`, `takeOpening`, `closeOpenings`, `startLine`, `fill`, `expireLive`, `quoteOf`](../src/hub.ts) |
 | Claude | `text` of a `/turn` request, a batch of Claude's text from the MessageDisplay hook. The hub applies the batches of a message in index order, in one queue with the starts of steps, and sends its first text that is not blank as a live message with priority -1, filling the opening message. It updates the message at most once per 3 s with the text applied so far, and at once with the whole text at the final batch, still live. The message is updated with `liveMessage: false` 10 s after the final batch, before the next step or the first batch of the next text, or at Stop with the end line when the text is the answer's message. A text that outgrows a message is finalized at the part that fits, measured by `textParts`, and continues in a new live message. A batch of a message that ended is dropped, and so is the first batch of a message whose hook started before the last answer's hook. At a prompt that starts a turn, at the last detach and at the hub's stop, each live text is finalized with its own text, and so is a live text 23 hours after the send of its message, by the wall clock. For a text that fills the opening message, that send is the opening message's | [`textUpdateMs`, `textEndMs`, `Session.text`, `queueLive`, `addBatch`, `completeText`, `endComplete`, `showText`, `updateText`, `endPart`, `endText`, `endTexts`, `step`, `expireLive`](../src/hub.ts) |
 | Claude | the final answer of each turn. The newest text whose first batch's hook started after the turn's start and before the Stop hook, live or among the last 20 ended that have a message or were refused, is the answer's message when its trimmed text starts the trimmed answer. Its message is then finalized with the answer after the text's earlier parts and the end line, when the text was not refused; parts that the message can't hold are sent as new messages, with priority -1, and priority 1 for the last, or the update has priority 1 when it holds the end line. Without such a text, the answer is sent in parts with the end line, with priority -1, and priority 1 for the last, the first part filling the opening message, or, without it or after a failed update of it, quoting the turn's prompt from the group, chosen by the hub from the turn records below, when the quote fits with the answer's first character and the group's last item, read at the send, is another item or can't be read, as for the opening message. A changed short description is set after the answer | [`Session.turn`, `turnQuote`, `answer`, `postAnswer`, `promptQuote`, `claim`, `endText`, `endPart`, `postRefusal`, `post`](../src/hub.ts) |
-| Claude | the end line of a non-blank answer: `!- Done in FIGURES!`, appended to the answer's last part after a line break. When the last part with the line does not fit one message, measured by `textParts`, the last part is cut before its last N + 1 characters, N the line's length, and those characters start a new last part with the line. The message that ends with the line gets priority 1: in its send, or as `priority: 1` in the `UpdatedMessage` of the update that adds the line, sent with `/_update item` because `apiUpdateChatItem` takes no priority. The core derives the parser of `UpdatedMessage` with `defaultJSON`, aeson's default options with `omitNothingFields`, which ignore an unknown key, so a core without update priority keeps the message's priority. FIGURES is the request's `usage`, such as `2 min 51 s · 16K output tokens · 673K tokens in context`. Without `usage` it is DURATION, from the newest turn record not after the Stop hook whose prompt started a turn to the Stop hook, in the format of the step lines; without both the line is `!- Done!`. The windows of the newest `limits` whose `resetsAt` has not passed follow, as ` · 5 h: N%` and ` · week: N%`, with N rounded down. The machine's state follows, read by the service when the Stop request is handled: ` · RAM SIZE free` and ` · disk SIZE free` of the data root, each followed by `❗️` (U+2757 U+FE0F) when low, as `machineParts` makes them. `❗️` is not an ASCII `!`, so the core's parser of `!- TEXT!` (`styledP` in [`Markdown.hs`](../../../src/Simplex/Chat/Markdown.hs)) ends the small-print span only at the line's last `!`. A blank answer adds no line, and an empty opening message is finalized with the end line's text. A refused answer gets the end line after its refusal text, which fills the opening message or is posted, with priority 1. A refused streamed text and a refusal whose update of the opening message fails get no end line | [`Session.turn`, `answer`, `postAnswer`, `claim`, `endPart`, `fill`, `updateText`, `updateItem`, `postRefusal`, `turnStart`, `endLine`, `withLine`, `small`, `Hub.machine`](../src/hub.ts), [`limitParts`, `machineState`, `machineParts`](../src/status-line.ts), [`duration`](../src/messages.ts) |
-| Claude | the lines of switches, before the other posts of the request, with priority -1: `!- Model changed to MODEL!` for a request with `switched` whose model differs from the shown model, and `!- Effort changed to LEVEL!` for an effort level that differs from a known shown level. A value older than the one taken last gets no line, as for the description, and so does a hook's effort level once the status line reports. A text with `!` is posted without the small marks | [`Session.turn`, `newer`, `small`](../src/hub.ts) |
-| Claude | `Session N is not running.`, as a reply to a prompt, or to the reacted message of a reaction, when the session is not attached at the prompt's delivery. The hub delivers the prompt after the earlier prompts and after the prompt's own file. In the first 30 s after the service's start, the reply is posted only when the session does not attach by their end | [`Session.onMessage`, `onReaction`, `deliver`, `Hub.open`](../src/hub.ts) |
-| Claude | with priority -1: `!- ▶️ Claude Code started (process PID).!` at a `/session` of another Claude Code process than the recorded one, the first included, whose start time is read, after `!- ⏹️ Claude Code ended (process PID).!` of the recorded one when it had a start time; and `!- ⏹️ Claude Code ended (process PID).!` when the start time of the recorded process changes within 10 s after the session's last attachment closed, read once a second. A reconnection of the same process and a service restart post neither | [`Service.onSession`, `noteExit`](../src/service.ts), [`Session.postNote`](../src/hub.ts) |
+| Claude | the end line of a non-blank answer: `!- Done in FIGURES!`, appended to the answer's last part after a line break. When the last part with the line does not fit one message, measured by `textParts`, the last part is cut before its last N + 1 characters, N the line's length, and those characters start a new last part with the line. The message that ends with the line gets priority 1: in its send, or in the update that adds the line. FIGURES is the request's `usage`, such as `2 min 51 s · 16K output tokens · 673K tokens in context`. Without `usage` it is DURATION, from the newest turn record not after the Stop hook whose prompt started a turn to the Stop hook, in the format of the step lines; without both the line is `!- Done!`. The windows of the newest `limits` whose `resetsAt` has not passed follow, as ` · 5 h: N%` and ` · week: N%`, with N rounded down. The machine's state follows, read by the service when the Stop request is handled: ` · RAM SIZE free` and ` · disk SIZE free` of the data root, each followed by `❗️` (U+2757 U+FE0F) when low, as `machineParts` makes them. `❗️` is not an ASCII `!`, so the core's parser of `!- TEXT!` (`styledP` in [`Markdown.hs`](../../../src/Simplex/Chat/Markdown.hs)) ends the small-print span only at the line's last `!`. A blank answer adds no line, and an empty opening message is finalized with the end line's text. A refused answer gets the end line after its refusal text, which fills the opening message or is posted, with priority 1. A refused streamed text and a refusal whose update of the opening message fails get no end line | [`Session.turn`, `answer`, `postAnswer`, `claim`, `endPart`, `fill`, `updateText`, `updateItem`, `postRefusal`, `turnStart`, `endLine`, `withLine`, `small`, `Hub.machine`](../src/hub.ts), [`limitParts`, `machineState`, `machineParts`](../src/status-line.ts), [`duration`](../src/messages.ts) |
+| Claude | the lines of switches, before the other posts of the request, with priority -1: `!- Model changed to MODEL!` for a request with `switched` whose model differs from the shown model, and `!- Effort changed to LEVEL!` for an effort level that differs from a known shown level. A value older than the one taken last gets no line, as for the description, and so does a hook's effort level once the status line reports. Each `!` of the text is shown as `ǃ` | [`Session.turn`, `newer`, `small`](../src/hub.ts) |
+| Claude | `Session N is not running.`, with priority 1, as a reply to a prompt, or to the reacted message of a reaction, when the session is not attached at the prompt's delivery. The hub delivers the prompt after the earlier prompts and after the prompt's own file. In the first 30 s after the service's start, the reply is posted only when the session does not attach by their end | [`Session.onMessage`, `onReaction`, `deliver`, `Hub.open`](../src/hub.ts) |
+| Claude | with priority -1: `!- ▶️ Claude Code started (process PID).!` at a `/session` of another Claude Code process than the recorded one, the first included, whose start time is read, after `!- ⏹️ Claude Code ended (process PID).!` of the recorded one when it had a start time; and `!- ⏹️ Claude Code ended (process PID).!` with priority 1 when the start time of the recorded process changes within 10 s after the session's last attachment closed, read once a second. A reconnection of the same process and a service restart post neither | [`Service.onSession`, `noteExit`](../src/service.ts), [`Session.postNote`](../src/hub.ts) |
 | Claude | `The file of this message was not received: ERROR`, as a reply to a prompt whose file was not received, see [4.5](#45-channel) | [`Session.deliver`, `receive`](../src/hub.ts) |
 | Claude | the reply to the one-line `/` texts of the rules above, quoting the message | [`commandsApproversOnly`, `Session.onMessage`](../src/hub.ts) |
 | Claude | `This reaction is not supported.`, as a reply to the reacted message of a reaction other than the apps' eight emoji, after the earlier prompts. The session gets nothing for it. The reply is posted once for each member and reacted message while the service runs, and never for a reaction to this reply | [`reactionEmoji`, `unsupportedReaction`, `Session.refusedReactions`, `onReaction`, `refuseReaction`](../src/hub.ts) |
-| Claude | `note` of a `/turn` request, a line about one of Claude Code's own prompts, without a quote, with priority -1, before the other posts of the request. See the hook's notes below | [`Session.turn`](../src/hub.ts), [`recordKind`, `noteOf`, `taskNote`, `teammateNote`, `idleNotification`, `peerName`, `shortened`](../src/hook.ts) |
+| Claude | `note` of a `/turn` request, a line about one of Claude Code's own prompts, without a quote, with priority -1, before the other posts of the request. See the hook's notes below | [`Session.turn`](../src/hub.ts), [`recordKind`, `noteOf`, `taskNote`, `peerName`](../src/hook.ts), [`teammateStopLine`, `shortened`](../src/messages.ts) |
 | Claude | `note` of a PostCompact request, `⚙️ Context summarised automatically: PRE → POST tokens`, or `on request` for a summary after `/compact`, without a quote, with priority -1. A group preference never refuses it: it has no SimpleX link, file, voice message or report | [`Session.turn`](../src/hub.ts), [`compactionNote`](../src/hook.ts), `prohibitedGroupContent` in [`Internal.hs`](../../../src/Simplex/Chat/Library/Internal.hs) |
 | Claude | `step` of a `/turn` request, the line of a tool use. At the step's start, its text is sent as a live message with priority -1. At its end, that message is updated with the final text and `liveMessage: false`. An end that arrives before its start is sent as a message with priority -1, and the hub then posts nothing for the start. At an answer or a prompt that is not mid-turn, the line of each step without an end whose hook started before that request's hook is updated with its own text and `liveMessage: false`; at the last detach and at the hub's stop, the line of every step without an end is. The hub then posts nothing for the step's later end. The hub keeps the IDs of the last 100 finished steps. A line still live 23 hours after the send of its start, by the wall clock, is updated with its own text and `liveMessage: false`, and the step's later end is sent as a new message with priority -1. For a line that fills the opening message, that send is the opening message's. The hub checks the ages every minute while a step, an opening message or a text is live, and before each step. For a start that the core refuses or that fails, the hub posts nothing at its end; a failed send and a failed update are logged. The hub's stop waits for the updates in progress | [`liveLineMs`, `stepCheckMs`, `Session.turn`, `endSteps`, `endLive`, `step`, `startLine`, `endStep`, `expireLive`, `watchLive`, `remember`, `Hub.stop`](../src/hub.ts), [`Service.onAttach`](../src/service.ts), [`stepOf`, `stepText`, `displayPath`](../src/hook.ts), [`duration`](../src/messages.ts) |
 | `User` | each prompt typed in the terminal, also one typed during a turn, in parts. A prompt with `typed: false` is left out, such as a notification of a background task. A request without `typed`, from an older plugin, is posted as typed. Blank prompts, prompts made only of this server's channel tags, the prompts pushed from the group and one-line `/` commands are left out too. `User` posts in the group that is marked with the session's number | [`Session.turn`](../src/hub.ts), [`User.post`](../src/user.ts) |
-| Claude | a text in place of an answer, a note, the line of a step or a terminal prompt that the core refuses with `feature not allowed NAME`, as `SimpleX links` for a SimpleX link. The text for an answer is `Claude's answer was not posted: NAME are off in the group of this session; its owners can turn them on in the group's preferences.`, quoting the turn's prompt by the rule of an answer posted as a new message, read when the text is posted. A note, or the line of a step, is replaced by `Claude's note was not posted: ` and the same preference text. A text of Claude whose send or update is refused gets `Claude's text was not posted: ` and the same preference text, once; its message is finalized with the text accepted last, and its later batches are dropped. Such a text, also one that outgrows a message, ends at once, and an update scheduled before its end is skipped. At Stop it counts as the answer's message when its trimmed text starts the trimmed answer, so the answer is not posted again. When a refused post of Claude would fill the turn's opening message, its text in place fills the opening message, updated with `liveMessage: false`, and is not posted separately. A terminal prompt is replaced by `User's prompt was not posted: NAME are not allowed for User in the group of this session; its owners can allow them in the group's preferences.`, even while NAME is on only for roles above that of `User`. Claude is an owner of the group, so its answers and notes get only the texts with `are off`. The turn goes on | [`Session.turn`, `answer`, `postAnswer`, `promptQuote`, `step`, `startLine`, `fill`, `refused`, `updateText`, `refuseText`, `claim`, `postRefusal`, `notAllowedForUser`](../src/hub.ts), [`refusedFeature`, `featureOff`](../src/tools.ts) |
+| Claude | a text in place of an answer, a note, the line of a step or a terminal prompt that the core refuses with `feature not allowed NAME`, as `SimpleX links` for a SimpleX link. The text for an answer is `Claude's answer was not posted: NAME are off in the group of this session; its owners can turn them on in the group's preferences.`, quoting the turn's prompt by the rule of an answer posted as a new message, read when the text is posted. A note, or the line of a step, is replaced by `Claude's note was not posted: ` and the same preference text. A text of Claude whose send or update is refused gets `Claude's text was not posted: ` and the same preference text, once; its message is finalized with the text accepted last, and its later batches are dropped. Such a text, also one that outgrows a message, ends at once, and an update scheduled before its end is skipped. At Stop it counts as the answer's message when its trimmed text starts the trimmed answer, so the answer is not posted again. When a refused post of Claude would fill the turn's opening message, its text in place fills the opening message, updated with `liveMessage: false` and priority 0, or 1 with the end line, and is not posted separately. A terminal prompt is replaced by `User's prompt was not posted: NAME are not allowed for User in the group of this session; its owners can allow them in the group's preferences.`, even while NAME is on only for roles above that of `User`. Claude is an owner of the group, so its answers and notes get only the texts with `are off`. The turn goes on | [`Session.turn`, `answer`, `postAnswer`, `promptQuote`, `step`, `startLine`, `fill`, `refused`, `updateText`, `refuseText`, `claim`, `postRefusal`, `notAllowedForUser`](../src/hub.ts), [`refusedFeature`, `featureOff`](../src/tools.ts) |
 | Claude | messages and files sent by `reply`, at once, quoting the message of `reply_to` | [`AgentTools.reply`, `sendReply`](../src/tools.ts), the `replyChat` of the [`Session`](../src/hub.ts) constructor |
 | Claude | the rights of the member's role, below. They are posted once for each join and each role change of a member other than `User`, at its `joinedGroupMember`, `connectedToGroupMember` or `memberRole` | [`Session.announceRights`, `Hub.onEvent`](../src/hub.ts), [`approverRights`, `senderRights`, `observerRights`, `sessionApproverRoles`, `canSend`, `rightsText`](../src/control.ts) |
 
-<a id="agent-messages"></a>Subagents and workflows ([`Session.onAgents`, `readAgents`, `showCard`, `cardEditMs`](../src/hub.ts), [`Agents`, `cardText`, `agentsLine`, `small`](../src/agents.ts), [`agentStart`, `agentStep`, `leadTask`, `taskOf`](../src/hook.ts)):
+<a id="agent-messages"></a>Agents and workflows. Source:
+- [`Session.onAgents`, `onAgent`, `readAgents`, `showCard`, `cardEditMs`](../src/hub.ts)
+- [`Agents`, `cardText`, `agentsLine`, `small`](../src/agents.ts)
+- [`agentEvent`, `agentRole`, `leadTask`, `taskOf`](../src/hook.ts)
 
 | State | Text | Live |
 |---|---|---|
 | a subagent working | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · M:SS · now: STEP!`, or `· last: STEP` with no open step | on |
+| a named agent or a teammate | as a subagent, with `@NAME` in place of TYPE | on |
+| a teammate idle between its turns | `!- 🤖 @NAME · DESCRIPTION!`, then `!- idle since HH:MM UTC · N steps · X tokens!` | on |
 | stalled: no event for over 2 min with no open step, or 10 min with one | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · M:SS · ⚠️ no step for M:SS · last: STEP!` | on |
 | ended | `!- 🤖 TYPE · DESCRIPTION · ✅ M:SS · N steps · X tokens!`, then `!- RESULT!`, the first line of its hand-back or its answer; `❌` for a failure, `⏹️` for a kill, a stop, the last detach, the hub's stop or 23 hours | off |
 | a workflow working | `!- ⚙️ NAME · PHASE d/t · … · K working · X tokens · M:SS!`, d the ended agents of the phase and t its started ones, ` ✅` after a phase that is done when a later one started | on |
 | a workflow ended | `!- ⚙️ NAME · ✅ M:SS · PHASE d/t · … · X tokens!` | off |
 
 - Each line is its own small-print span, with each `!` of the line replaced with `ǃ` (`small`): one span over several lines is left unformatted when a later line starts a block, such as `- ` of a list item (`paragraphP` in [`Markdown.hs`](../../../src/Simplex/Chat/Markdown.hs)).
-- Each subagent that SubagentStart reports with its record, and each workflow that the lead starts, get one message, with priority -1, sent live. Teammates and workflow agents get none; the lead's `Agent` and `Workflow` tool uses get no step line.
-- TYPE is `agent_type`; DESCRIPTION the record's; steps the subagent's tool uses; X the input, cache and output tokens of its latest request in its transcript, read every 2 s, and at the end the figures of the lead's result or task notification; M:SS the time since its start, in 5 s steps while live.
-- A live message is edited at most every 5 s while its text changes; its end is edited at once with `liveMessage: false`, and again when the task's figures arrive. The note of a task notification of a known agent or workflow is not posted. A subagent resumed after its end gets a new message.
-- Edits leave a message where it was posted.
-- While subagents or workflows work, the session's message on the board has a line `🤖 N agents working · K stalled M:SS · ⚙️ NAME PHASE d/t`. The session group's short description shows no counts.
+- One message, with priority -1, sent live, is posted for each of these:
+  - an agent that SubagentStart reports with its record;
+  - an agent whose first event comes while it has no message, as after a restart of the service;
+  - a workflow that the lead starts.
+
+  Workflow agents get none.
+  The lead's `Agent` and `Workflow` tool uses get no step line.
+- An agent's record, `subagents/agent-ID.meta.json`, gives its role:
+  - a teammate for `taskKind` `in_process_teammate`, named by the record's `name`, else `agent_type`;
+  - no message for another `taskKind`;
+  - a named agent for a non-blank `name`;
+  - else a subagent.
+- The fields of the texts:
+  - TYPE is `agent_type`;
+  - NAME is the agent's name, quoted as `'NAME'` when it has white space or ends with a punctuation mark (`viewName`);
+  - DESCRIPTION is the record's;
+  - steps are the agent's tool uses;
+  - X is the input, cache and output tokens of its latest request in its transcript, read every 2 s,
+    and at the end the figures of the lead's result or task notification;
+  - M:SS is the time since its start or its resumption, in 5 s steps while live;
+  - HH:MM is the time of an idle teammate's last turn's end; its message has no clock and no stall;
+  - RESULT of a failed teammate is its error.
+- A working message is edited at most once in 30 s while its text changes.
+  A change held by that wait is edited at the next read of the agents, every 2 s while the session is attached.
+  A teammate's idle state is edited at once.
+  Its end is edited at once with `liveMessage: false`, and again when the task's figures arrive.
+  The note of a task notification of a known agent or workflow is not posted.
+  A subagent resumed after its end gets a new message.
+- Each edit has priority -1.
+  It is sent as new, so the message moves to the end of the group, unread,
+  when a message follows it that is not of the session's agents and workflows, ended ones included (`followedByOthers`).
+  Otherwise it stays in place, so the agents' messages at the end of the group keep their order.
+  An idle teammate's message always stays in place.
+- A teammate goes idle at the end of each of its turns, and ends at its approved shutdown.
+  An idle teammate works again in its own message at a start, step, report or message no older than its idle time.
+- An agent whose message ended gets a new message, as a subagent does, at any event no older than that end.
+  The one exception is the turn end that follows a teammate's shutdown, the end of the turn that approved it.
+- Events are ordered by the start of their hooks, so a late event of an earlier turn changes no state.
+- A message ends `⏹️` 23 hours after its post; the next event of a named agent or a teammate then posts a new message.
+- While agents or workflows work, the session's message on the board has a line
+  `🤖 NAME · NAME · N agents working · K stalled M:SS · ⚙️ NAME PHASE d/t`:
+  - the names of the working named agents and teammates, in the order of their messages;
+  - then the count of the working subagents and workflow agents.
+
+  An idle teammate is neither named nor counted.
+  The session group's short description shows no counts.
+
+<a id="named-agents"></a>Named agents and teammates.
+What they say is Claude's message, marked with the agent's name by the plugin.
+Source:
+- [`Session.onAgent`, `changeAgent`, `postMarked`, `postBetween`](../src/hub.ts)
+- [`Agents.newText`, `Agents.named`](../src/agents.ts)
+- [`agentChange`, `messageOf`, `stepText`](../src/hook.ts)
+
+| Post | Text | Priority |
+|---|---|---|
+| an agent's message to Claude (`team-lead`), to all teammates (`*`), or to a recipient that is no agent of the session | `*@NAME:* TEXT` | -1 |
+| an agent's hand-back, and the result of each of its turns | `*@NAME:* TEXT` | -1 |
+| an agent's message to another agent of the session | `!- @FROM → @TO: SUMMARY!` | -1 |
+| Claude's message to an agent of the session, the step line of the lead's `SendMessage` | `!- → @TO: SUMMARY!` | -1 |
+
+- `*@NAME:* TEXT` holds the whole text; each part of a long text is marked and cut to fit with its mark.
+- SUMMARY is the message's `summary`, else its first line. TO is the agent's name.
+- Another agent of the session is a named agent or a teammate of the records beside the session's transcript
+  (`subagents/agent-ID.meta.json`), by its name in any letter case or its ID, with a message or without one.
+- Claude's step line shows also when Claude passes on a member's message.
+- A turn's result equal, trimmed, to the agent's last posted text is not posted again,
+  so a result that repeats its message is posted once.
+  A message or a report is posted each time.
+  Blank texts are not posted.
+- An agent's `SendMessage` gets no step on its message. At its PostToolUse with success:
+  - a string `message` is its message, in full;
+  - a `shutdown_response` with `approve` true, in `message` or in the input, ends a teammate;
+  - other structured messages post nothing.
+- The lead's `SendMessage` keeps the step line `🔧 SendMessage`
+  for a recipient that is no agent of the session, as `*`, another session or an unnamed subagent,
+  and for a structured message.
+  So the plugin's posts name only the session's named agents and teammates.
+- A teammate's message gets no `✉️ Message from NAME` note.
+- The note of a peer prompt (`📋 Report from subagent NAME`, `✉️ Message from NAME`) is not posted
+  when its sender, `origin.from` else `origin.name`, is a named agent or a teammate with a message.
+- Unnamed subagents post no marked message.
+- A member's message to agents, one that starts with their `@names` or replies to an agent's post,
+  reaches Claude as every message does.
+  Claude's instructions tell it to send the message to those agents, and to ask when a name looks misspelt
+  ([4.5](#45-channel)).
+
+Stops of agents and teammates. Source:
+- [`Session.stopAtError`, `failTeammate`](../src/hub.ts)
+- [`Agents.fail`](../src/agents.ts)
+- [`lastApiError`](../src/claude-code.ts)
+- [`agentChange`](../src/hook.ts)
+
+Stops at a usage limit keep their notes, priority 1:
+- `⛔ Agent "…" stopped: REASON` of a task notification;
+- `⛔ Teammate "NAME" stopped: REASON`:
+  - of a teammate whose turn ends at an API error of type `rate_limit`, the teammate then idle;
+  - of a failed idle notification of a teammate whose transcript ends so (`lastApiError`, `usageLimit`);
+  - of a teammate without a message.
+
+Other stops of a teammate:
+- Another API error at the end of a teammate's turn, in its StopFailure or in its failed idle notification,
+  ends its message `❌`, with REASON, the first line of the error, as its last line.
+  It posts neither a note nor the error as its marked message.
+- A failed idle notification of a teammate whose transcript ends without an API error,
+  as after an exception in the teammate's loop, ends its message `❌` with REASON.
+  It keeps its note `⛔ Teammate "NAME" stopped: REASON`, priority 1.
+
+A teammate's turn that ends at an API error runs the StopFailure hook with the teammate's `agent_id`.
+Its SubagentStop does not run.
+The hook sends it as the teammate's `stop` with the `error` type,
+in place of the session's `⛔ Claude Code stopped` line.
+The StopFailure of another agent keeps that line.
+One stop of a teammate is alerted once, whether its StopFailure or its failed idle notification comes first.
 
 Rights posts, by the member's role in the session group:
 
@@ -989,13 +1208,67 @@ Parts ([`textParts`](../src/hub.ts), [`fitsMessage`](../src/tools.ts)): the hub 
 
 Claude can quote a message in its answer and its replies. When the core refuses such a post with `errorStore` `invalidQuote` or `chatItemNotFound`, as for a deleted prompt, or with `largeMsg`, as for a reply that quotes a message near the size limit, the post is sent again without the quote ([`Session.post`, `isRefusedQuote`](../src/hub.ts)).
 
+<a id="goals"></a>Goals ([`Session.goalCommand`, `setGoal`, `editGoal`, `dropGoal`, `confirmGoal`, `goalLine`, `goalStatus`, `reportLine`, `reminderPrompt`, constants from `goalReminderLine` to `checkInWaits`](../src/hub.ts), [`parseGoal`, `maxGoal`](../src/control.ts), [`goalTool`, `AgentTools.report`](../src/tools.ts)). A session group has one goal at most, kept in its custom data ([architecture 8.3](architecture.md#83-state)). `/goal` is a command of the group's admins and owners, on one line or more, handled on the `delivery` chain in arrival order; a moderator, member or author gets the one refusal of the commands, and `User`'s is ignored. Replies quote the command and have no priority unless a row names another:
+
+| Message | Condition | Reply | The goal |
+|---|---|---|---|
+| `/goal TEXT` | TEXT over 4,000 characters | `A goal is limited to 4000 characters (got N).` | unchanged |
+| `/goal TEXT`, `/goal`, `/goal clear` | Claude Code's own goal is set | `Claude Code's own goal is set; clear it in its terminal with /goal clear.` | unchanged |
+| `/goal TEXT` | Claude Code does not run | `Session N is not running.`, with priority 1 | unchanged |
+| `/goal TEXT` | otherwise, with or without a goal in any state | a ✅ reaction on the command, or `!- ✅ Goal set!` while the group's preference refuses reactions; Claude gets the message as a prompt from its sender | `active`, TEXT, 0 turns |
+| `/goal` | a goal | `!- goal STATE · DURATION · N turns!`, `1 turn` for one, quoting the goal's message; DURATION by `duration` from the time the goal was set to now, or to its end | unchanged |
+| `/goal`, `/goal clear` | no goal | `!- No goal set!` | none |
+| `/goal clear`, or `stop`, `off`, `reset`, `none` or `cancel`, in any letter case | a goal, also while Claude Code does not run | a ✅ reaction on the command, or `!- ✅ Goal cleared!` while reactions are refused | none |
+
+| Event of the goal's message | Condition | Post | The goal |
+|---|---|---|---|
+| an edit into `/goal TEXT` | from an admin or owner, TEXT differs, Claude Code runs | `!- ✅ Goal set!`, quoting it; Claude gets the edit marked edited | `active`, TEXT, set anew at the edit's time with 0 turns |
+| an edit into `/goal TEXT` | the same TEXT | none | unchanged |
+| an edit into `/goal TEXT` | over 4,000 characters, Claude Code's own goal set, or Claude Code not running | the reply of the table above | unchanged |
+| an edit into `/goal ...` | from a moderator, member or author | `Only admins and owners of this group can send / commands.`, quoting it | unchanged |
+| an edit into `/goal` or `/goal clear` | from an admin or owner | `!- ✅ Goal cleared!`, quoting it | none |
+| an edit into another text | | `!- ✅ Goal cleared!`, quoting it; Claude gets the edit as any edited prompt | none |
+| a deletion | | `!- ✅ Goal cleared!`, without a quote | none |
+
+An edit of another message into `/goal ...` passes nothing, as an edit into a command. Claude reports with the tool `goal` ([4.1](#41-tools-in-the-plugin)), and the report is applied at the answer of its turn:
+
+```
+after an answer, also a blank one or one whose post failed, while the goal has not ended:   turns + 1
+  with a report:                    blocked, keeping resend; or completed or failed at the answer's time
+                                    post "!- goal STATUS!" or "!- goal STATUS: REASON!", priority 1, quoting the goal's message
+  blocked or paused:                unchanged
+  active:                           toolUses 0, the answer's turn quoting the last reminder or check-in: count + 1
+                                    toolUses above 0: count 0; toolUses absent: count unchanged
+    count 3:                        paused; post "!- ⏸️ Goal paused: 3 turns without a tool use. Send a message here to continue.!",
+                                    priority 1, quoting the goal's message
+    subagents or workflows working: no reminder
+    otherwise:                      the reminder is due, after this answer
+at each read of Claude Code's record, every 2 s while the session is attached:
+  due or held, with a report in the turn under way, or a later answer, prompt to the session or turn start than its answer:
+                                    dropped; the next one is made at that turn's answer, and none after a turn ended with Esc
+  due, state busy or waiting, or Claude Code's own goal set:                kept
+  due, state shell:                 held until 30 minutes from now, 1 hour after one check-in, 2 hours after more
+  due, another state or none:       the reminder: post "!- ↻ goal reminder!", priority -1, quoting the goal's message,
+                                    then the prompt line from Claude, item the line's, replyTo the goal's message and sender
+  held, state waiting or Claude Code's own goal set:                        kept
+  held, at its time:                state busy: no reminder; shell: the check-in, as the reminder with its text; otherwise: the reminder
+a prompt of a person delivered, or typed in the terminal, while the goal is blocked or paused:
+                                    active, count 0; post "!- ▶️ Goal resumed!", priority -1, quoting the goal's message
+at the end of a turn with a failure, at an attachment and at the last detach:     no reminder
+```
+
+The state is the one of the list of sessions ([4.2](#42-main-group)), so `idle` is read as `shell` while a monitor of a WebSocket that Claude started runs: such a monitor holds the reminder, with the same check-ins, as a background command does.
+
+The prompt of a reminder is the quote line of `/goal TEXT`, then ``Continue working on the goal in the quoted message. If it is done, if you cannot continue until a member answers, or if it cannot be done, call the `goal` tool.``, or for a check-in ``A background command is still running. Check its output now. If it is stuck, fix it or stop it. Then continue working on the goal in the quoted message, or call the `goal` tool.``. After a summary of the context, a `/clear` or a `/resume`, until the next reminder is sent, `The goal:` and TEXT follow on two more lines. Each line of a goal is one small-print span, with each `!` replaced with `ǃ`; a REASON is on one line, trimmed. A refused reminder, report, pause or resumed line is replaced as a note is. The reminder is kept in memory only, and nothing is written to the group's custom data for a change of the reminder alone, so after a restart of the service no reminder is sent and no turn starts until the next answer.
+
 Turn records, added at a `/turn` with `prompt`, are read and changed before the first await of each `/turn` ([`Session.turns`, `turn`, `turnQuote`](../src/hub.ts)):
 
 ```
-on /turn {at, prompt, midTurn}:
+on /turn {at, prompt, midTurn, takenAt}:
   item = oldest pushed prompt that prompt contains in a channel tag of this server,
          or that equals prompt and was pushed in the last 60 s; else null
   turns += {at, item}, unless at is below answeredAt, or midTurn is true and nothing matched
+  turns += {takenAt, null}, when takenAt is given and not below answeredAt
   the matched pushed prompts are removed
 on /turn {at, answer}, also an empty answer:
   earlier = turns with at below the answer's at
@@ -1008,21 +1281,22 @@ on /turn {at, answer}, also an empty answer:
 at = performance.timeOrigin of the hook process; absent: Infinity for an answer's quote, now otherwise
 ```
 
-<a id="session-group-profile"></a>Group profile ([`Hub.createSessionGroup`](../src/hub.ts), [`Control.load`, `describe`, `updateProfile`](../src/control.ts)):
+<a id="session-group-profile"></a>Group profile ([`Hub.createSessionGroup`, `Session.details`, `goalParts`](../src/hub.ts), [`sessionCommands`, `Control.load`, `describe`, `updateProfile`](../src/control.ts)):
 
 | Field | Value |
 |---|---|
 | display name | `N · NAME`, folded to a valid display name, renamed at a new title |
 | description | the latest recap of Claude Code, none before the first; a group is created without one |
-| short description | `ACCOUNT · MODEL · effort LEVEL · goal STATE`, the parts known so far: ACCOUNT the email of Claude Code's OAuth account, STATE `set`, `met` or `failed`, none without a goal |
+| short description | `ACCOUNT · MODEL · effort LEVEL · goal STATE`, the parts known so far: ACCOUNT the email of Claude Code's OAuth account; STATE of the group's goal, `set` while it is active, blocked or paused, `completed` or `failed`, or, while the group has none or Claude Code's own goal is set, of Claude Code's goal, `set`, `met` or `failed`; none without a goal |
 | history | on |
 | direct messages | off |
-| command menu | as in [2.5](#25-group-profile) |
+| command menu | as in [2.5](#25-group-profile), then `/goal` "Set a goal for Claude", with empty params, so a tap puts `/goal ` in the message field, and `/login` "Sign in to Claude"; updated at each load when it differs |
 | chat layout | `terminal`, which the apps name Flat, set only when the group is created |
 | members | `Claude`, the members invited through the Main group, the members others added directly, `User` |
 | peer types | `Claude` `agent`; `User` `human`, set at each service start ([`User.open`](../src/user.ts), [`updatedUser`](../src/core.ts)). A member who joined while `User` had `agent`, as in 0.3.0, gets `human` with `User`'s next post in the group, with the event `updated profile`: the core sends a member's profile to a group before the next message after a change of its name, full name, short description, description, image or peer type |
 
 Claude makes the profile updates one at a time. It starts each from the group's current profile in the chat database and changes only the display name, the short description, the description or the command menu. So a rename and a model change that overlap both stay. The short description and the description are set together, when the model, the effort level, the account, the goal state or the recap changes; so a description an owner wrote, or the one of an earlier version, is replaced then. After an update that changed the profile, the next one waits until a minute has passed and then sets the values of that time, because each update shows `updated group profile` to every member ([`Session.describe`, `profileEveryMs`](../src/hub.ts)).
+At the service's stop, a waiting update is set at once ([`Session.endDescribing`, `Hub.stop`](../src/hub.ts)).
 
 The hub reads the account, the goal state, the recap and the title of each attached session every 2 s, with its record, by `AccountReader` and `TranscriptReader` ([architecture](architecture.md#claude-code-transcriptreader)), and keeps them in the session's `session.json` ([`Session.readClaudeCode`](../src/hub.ts)).
 
@@ -1072,7 +1346,22 @@ The session server attaches again when its `/attach` ends or its start fails, a 
 
 A `{tools}` line of `/attach` sends no notification. The session server keeps it as the approved tools of that attachment, and `pre_tool_use` answers from the list of the current attachment only, so the list is dropped when the attachment ends or is dropped after a failed call ([`ServiceLink.open`, `ServiceLink.approvedBy`, `channelNotification`](../src/session.ts)).
 
-Channel instructions, in Markdown: the attributes of a prompt, the quote line of a reply with examples, edits, reactions, and the posts of a turn and of `reply` ([`channelInstructions`](../src/session.ts)).
+Channel instructions, in Markdown ([`channelInstructions`](../src/session.ts)):
+- the attributes of a prompt;
+- the quote line of a reply with examples;
+- edits;
+- reactions;
+- the posts of a turn and of `reply`;
+- messages to Claude's agents: a message that starts with their `@names` or replies to an agent's post is for them;
+  Claude sends it to them, and asks when a name looks misspelt;
+- goals:
+  - the goal as a message;
+  - the reminder after each answer as a reply to the goal message;
+  - the `goal` tool that stops the reminders;
+  - the reminders after `blocked` that start again when a member writes.
+
+A reminder reaches Claude as a prompt from the hub's profile name, `Claude`,
+with the reminder line's item and `reply_to` the goal's message ([Goals](#goals)).
 
 A member's edit of a prompt reaches Claude as a new prompt with the same item, `meta.edited` and the new text, after the quote line of a reply. Only an edit of a message passed to Claude since the service started, among the newest 100, is passed, and only when its text changed. An edit to a `/` command passes nothing. A message typed in live mode reaches Claude once, at its first version after live, as a new message, or before the member's next message, at its last text; its earlier versions pass nothing ([`Hub.onEvent`, `Session.onMessage`, `onUpdate`, `passLive`, `deliver`](../src/hub.ts)).
 
@@ -1103,13 +1392,13 @@ The prompts of a session, from the members of [4.3](#43-session-groups), are del
 
 | Route | Request | Reply | Code |
 |---|---|---|---|
-| `POST /session` | `{id, pid?, project, name?, config: {mainGroup, approve, expireHours}, record?, globalConfig?}`, `pid` the session server's parent process, `record` the absolute path of Claude Code's record of that process, which the session's line in the list of sessions reads, `globalConfig` the absolute path of Claude Code's global config, which holds the session's account | `{number, displayName, version, protocol, owner: {owners}}`. For a `pid` marked unattended, the reply is status 403, see below. The mark is checked before and after the wait for the title of `pid` | [`Service.onSession`, `refuseUnattended`](../src/service.ts) |
-| `POST /title` | `{id, pid?, at?, name?, project, model?, transcript?, config, unattended?}`, `pid` from `CLAUDE_PID`, `at` the `performance.timeOrigin` of the SessionStart hook, `transcript` its `transcript_path`, which replaces the session's transcript | `{mainGroup, owner: {owners, link?}, version, protocol}`, after the title is applied, or at once for a held title. With `unattended: true`, the reply comes at once, and no session is opened. Marks 10 s old and older are removed, `pid` is marked, and a server's wait for its title ends | [`Service.onTitle`, `markUnattended`, `applyTitle`](../src/service.ts) |
+| `POST /session` | `{id, pid?, project, name?, config: {mainGroup, approve, expireHours}, record?, globalConfig?, configDir?}`, `pid` the session server's parent process, `record` the absolute path of Claude Code's record of that process, which the session's line in the list of sessions reads, `globalConfig` the absolute path of Claude Code's global config, which holds the session's account, `configDir` the value of `CLAUDE_CONFIG_DIR` as set, absent when it is unset or empty, for a [sign-in](#sign-in) | `{number, displayName, version, protocol, owner: {owners}}`. For a `pid` marked unattended, the reply is status 403, see below. The mark is checked before and after the wait for the title of `pid` | [`Service.onSession`, `refuseUnattended`](../src/service.ts) |
+| `POST /title` | `{id, pid?, at?, name?, project, model?, transcript?, config, unattended?, newContext?}`, `pid` from `CLAUDE_PID`, `at` the `performance.timeOrigin` of the SessionStart hook, `transcript` its `transcript_path`, which replaces the session's transcript, `newContext` true after `/clear` or `/resume`, when the session's goal is added to its next reminder | `{mainGroup, owner: {owners, link?}, version, protocol}`, after the title is applied, or at once for a held title. With `unattended: true`, the reply comes at once, and no session is opened. Marks 10 s old and older are removed, `pid` is marked, and a server's wait for its title ends | [`Service.onTitle`, `markUnattended`, `applyTitle`](../src/service.ts) |
 | `POST /attach` | `{id, pid?}`, `pid` the session server's parent process | a stream held open: the first line `{version, protocol}`, then `{prompt: {text, from, item, file?, replyTo?: {item?, from?}}}`, `{permission}` and `{tools}` lines. `tools` is the full list of the session's approved tools, `[{tool, approvedBy}]`, sent when it changes and to each new attachment while it is not empty ([4.3](#43-session-groups)). An attachment whose `pid` is not the one of the session's last `/session` gets `{tools: []}` in place of each `{tools}` line | [`Service.onAttach`](../src/service.ts), [`AttachLine`, `ApprovedTool`, `AttachRequest`](../src/protocol.ts), [`Session.onLine`, `sendTools`](../src/hub.ts) |
 | `POST /call` | `{id, tool, input}` | lines `{progress: TEXT}`, then one line `{result: CallToolResult or null}`. The call is aborted when the request is closed | [`Service.onCall`](../src/service.ts) |
 | `POST /permission` | `{id, requestId, toolName, description, inputPreview}` | `{}` after the card's action is created | [`Service.routes`](../src/service.ts) |
 | `POST /ask` | `{id, pid?, at?, kind, ...}` from the PermissionRequest or Elicitation hook, `at` the time the hook started: kind `tool` with `tool, description, preview, agent?, terminalOnly?`, `agent` the subagent's type, `terminalOnly` for a prompt that Claude Code approves only in its terminal; kind `question` with `questions: [{question, options: [{label, description}], multiSelect}]`; kind `plan` with `plan`; kind `link` with `server, message, url` | a stream held until the prompt is decided or ends, then one line: `{decision: {behavior: "allow", answers?}}`, with `answers` `{QUESTION: ANSWER}` of a question, `{decision: {behavior: "deny", message}}`, or `{}` without a decision. The session counts as called while the stream is open, and the prompt's card ends when the request is closed | [`Service.onAsk`, `streamed`](../src/service.ts), [`AskRequest`, `Decision`, `AskLine`](../src/protocol.ts), [`Session.ask`](../src/hub.ts) |
-| `POST /turn` | `{id, pid?, at?, prompt?, typed?, note?, midTurn?, answer?, model?, switched?, effort?, step?, text?, usage?, limits?, statusLine?, failure?, waiting?}`, `at` the time the hook started, `typed` whether a person typed the prompt, `note` the line Claude posts about one of Claude Code's own prompts or a summary of the session's context, `midTurn` whether Claude Code added the prompt to a running turn, `switched` whether the model comes from PostModelSwitch, `step` `{id, text, end?}` the line of a tool use, with `end` at the tool use's end, `text` `{message, index, final, delta}` a batch of Claude's text, `usage` the usage text of the Stop hook's turn, `limits` `{fiveHour?, week?}` of the status line command, each `{percent, resetsAt}` with `resetsAt` in Unix seconds, `statusLine` whether the status line command sends the request, `failure` `{error, text, autoContinue, menu}` of StopFailure, `waiting` `{kind, text}` of Notification ([4.3](#43-session-groups)) | `{}` after the posts; for `text`, once the batch is queued | [`Service.routes`](../src/service.ts), [`TurnRequest`, `Limits`](../src/protocol.ts) |
+| `POST /turn` | `{id, pid?, at?, prompt?, typed?, note?, midTurn?, takenAt?, answer?, model?, switched?, effort?, step?, text?, usage?, toolUses?, compacted?, monitor?, limits?, statusLine?, failure?, waiting?}`, `at` the time the hook started, `typed` whether a person typed the prompt, `note` the line Claude posts about one of Claude Code's own prompts or a summary of the session's context, `midTurn` whether Claude Code added the prompt to a running turn, `takenAt` the time Claude Code took a prompt typed during a turn as a turn of its own, `switched` whether the model comes from PostModelSwitch, `step` `{id, text, end?}` the line of a tool use, with `end` at the tool use's end, `text` `{message, index, final, delta}` a batch of Claude's text, `usage` the usage text of the Stop hook's turn, `toolUses` the count of its tool uses, `compacted` true for a summary of the session's context, sent by PostCompact before the note, `monitor` `{start}` with the task ID of a monitor of a WebSocket that the lead started, or `{running}` with the IDs of the monitors that run at the end of the lead's turn ([4.2](#list-of-sessions)), `limits` `{fiveHour?, week?}` of the status line command, each `{percent, resetsAt}` with `resetsAt` in Unix seconds, `statusLine` whether the status line command sends the request, `failure` `{error, text, autoContinue, menu}` of StopFailure, `waiting` `{kind, text}` of Notification ([4.3](#43-session-groups)) | `{}` after the posts; for `text`, once the batch is queued | [`Service.routes`](../src/service.ts), [`TurnRequest`, `Limits`, `MonitorEvent`](../src/protocol.ts) |
 | `GET /status` | none | `{version, protocol, mainGroup, owner: {owners}, sessions: [{number, name, attached}]}`, with the open sessions | [`Service.status`](../src/service.ts) |
 | `GET /link` | none | `{owners, link?}`, the link while the Main group has no owner | [`Service.routes`](../src/service.ts), [`Hub.owner`](../src/hub.ts) |
 | `POST /reset-owners` | none | `{link}`, the link of the new Main group. The group is replaced at once, even while owners exist | [`Service.routes`](../src/service.ts), [`Hub.resetOwners`](../src/hub.ts) |
@@ -1176,7 +1465,7 @@ on the next start:                               each one taken as a new /title
 | `simplex-mcp session` | `.mcp.json` | MCP over stdio |
 | `simplex-mcp service` | `spawnService`, through the launcher `node -e LAUNCHER COMMAND ARGS`, which spawns the service with fd 1, 2 and 3 of its own and exits at once, so the service is no descendant of the hook or session process. The launcher writes `error: TEXT` when the spawn fails ([`launcher`, `spawnService`](../src/client.ts)) | the ready line `ready`, `running` or `error: TEXT` on fd `SIMPLEX_MCP_READY_FD`, or on stdout when it is unset. The line is dropped when its reader is gone, and the service keeps running ([`readyChannel`, `writeReady`](../src/service.ts)). If another running process holds ROOT/service.lock, the service checks the lock and the socket up to 150 times, 100 ms apart. It starts again once the lock is released, and its ready line is `running` once the socket answers. The log is written to stdout and stderr |
 | `simplex-mcp hook session-start` | SessionStart hook | one JSON line, see [4.8](#48-plugin-options-files-and-hook-output) |
-| `simplex-mcp hook turn` | UserPromptSubmit, Stop, StopFailure, Notification, PostModelSwitch, PreToolUse, PostToolUse, PostToolUseFailure, PostCompact, SubagentStart and SubagentStop hooks | `{}`. A prompt or an answer over 250,000 characters is cut there and ends with `…` ([`maxText`, `cut`](../src/hook.ts)). The Stop hook sends the model of its answer and the usage of its turn, read from the transcript, and the PostModelSwitch hook sends its model with `switched`, see [4.8](#48-plugin-options-files-and-hook-output) ([`turn`, `eventFields`, `answerRecord`, `findInTranscript`, `readTail`, `lastAnswer`, `turnUsage`, `usageOf`](../src/hook.ts)). The UserPromptSubmit hook sends `typed`, `note` and `midTurn`, read from the prompt's record in the transcript ([`turn`, `promptKind`](../src/hook.ts)). The tool hooks send `step`, see [4.8](#48-plugin-options-files-and-hook-output), and nothing for a tool use of a subagent or of this plugin, or without `tool_use_id` or `tool_name` ([`turn`, `eventFields`, `stepOf`](../src/hook.ts)). The PostCompact hook sends `note` from the compaction's boundary in the transcript, and nothing for a subagent's compaction ([`eventFields`, `compactionNote`](../src/hook.ts), [flow 35](flows.md#35-a-summary-of-the-sessions-context)). The StopFailure hook sends `failure` and no `answer`, and the Notification hook sends `waiting` ([`eventFields`, `failureOf`](../src/hook.ts), [4.3](#43-session-groups)) |
+| `simplex-mcp hook turn` | UserPromptSubmit, Stop, StopFailure, Notification, PostModelSwitch, PreToolUse, PostToolUse, PostToolUseFailure, PostCompact, SubagentStart and SubagentStop hooks | `{}`. A prompt or an answer over 250,000 characters is cut there and ends with `…` ([`maxText`, `cut`](../src/hook.ts)). The Stop hook sends the model of its answer and the usage and the tool uses of its turn, read from the transcript, the tool uses also for a blank answer, and the PostModelSwitch hook sends its model with `switched`, see [4.8](#48-plugin-options-files-and-hook-output) ([`turn`, `postTurn`, `eventFields`, `answerRecord`, `findInTranscript`, `readTail`, `lastAnswer`, `turnUsage`, `usageOf`, `toolResultIds`](../src/hook.ts)). The UserPromptSubmit hook sends `typed`, `note`, `midTurn` and `takenAt`, read from the prompt's record in the transcript ([`turn`, `promptKind`](../src/hook.ts)). The tool hooks send `step`, see [4.8](#48-plugin-options-files-and-hook-output), and nothing for a tool use of a subagent or of this plugin, or without `tool_use_id` or `tool_name` ([`turn`, `eventFields`, `stepOf`](../src/hook.ts)). The PostToolUse hook of the lead's `Monitor` with `ws` also sends `monitor.start`, and the lead's Stop hook `monitor.running`, see [4.8](#48-plugin-options-files-and-hook-output) ([`monitorStart`, `runningMonitors`](../src/hook.ts)). The PostCompact hook of the main conversation sends `compacted`, then `note` from the compaction's boundary in the transcript, and nothing for a subagent's compaction ([`turn`, `eventFields`, `compactionNote`](../src/hook.ts), [flow 35](flows.md#35-a-summary-of-the-sessions-context)). The StopFailure hook sends `failure` and no `answer`, and the Notification hook sends `waiting` ([`eventFields`, `failureOf`](../src/hook.ts), [4.3](#43-session-groups)) |
 | `simplex-mcp hook ask` | PermissionRequest and Elicitation hooks | the output of the decision of `POST /ask`, see [4.8](#48-plugin-options-files-and-hook-output), or nothing ([`ask`, `promptOf`, `askOutput`, `inputPreview`](../src/hook.ts), [flow 41](flows.md#41-a-tool-prompt-of-the-permissionrequest-hook)) |
 | `node dist/display.js` | MessageDisplay hook | `{}`, after `POST /turn` with `text`, see [4.8](#48-plugin-options-files-and-hook-output) |
 | `node ROOT/status-line.js` | Claude Code's status line, with the person's `statusLine` setting | the status line, and then `POST /turn` with `effort` and `limits`, see [4.8](#48-plugin-options-files-and-hook-output) |
@@ -1255,13 +1544,15 @@ The default is used for a missing or blank variable ([`readConfig`, `mainGroup`,
 | [`/.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json) | marketplace `simplex-chat`, plugin `simplex`, source `{"source": "npm", "package": "@simplex-chat/mcp"}` |
 
 Hook input fields used ([`SessionStartInput`, `TurnInput`, `Origin`, `TranscriptEntry`, `Usage`](../src/hook.ts)):
-- SessionStart: `session_id`, `session_title`, `cwd`, `model` and `source`. With `source` `compact`, the model is not sent.
+- SessionStart: `session_id`, `session_title`, `cwd`, `model` and `source`. With `source` `compact`, the model is not sent. With `source` `clear` or `resume`, `newContext: true` is sent.
 - The other hooks: `session_id`, `hook_event_name`, `transcript_path`, `prompt_id`, `prompt`, `last_assistant_message`, `to_model` and `effort.level`. Of the turn hooks, only Stop has `effort`; the tool hooks have it too.
-- The tool hooks also: `cwd`, `agent_id`, `tool_name`, `tool_input`, `tool_use_id`, `duration_ms` and `is_interrupt`.
+- The tool hooks also: `cwd`, `agent_id`, `tool_name`, `tool_input`, `tool_use_id`, `duration_ms`, `is_interrupt` and `tool_response`.
+- Stop also: `agent_id`, and `id` and `type` of each entry of `background_tasks`.
 - PostCompact also: `agent_id`.
 - PermissionRequest: `session_id`, `tool_name`, `tool_input`, and `agent_id` and `agent_type` in a subagent ([`AskInput`](../src/hook.ts)). Its output for a decision is `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":DECISION}}`, with DECISION `{"behavior":"allow"}`, `{"behavior":"allow","updatedInput":INPUT}` for AskUserQuestion, with `answers`, and ExitPlanMode, or `{"behavior":"deny","message":MESSAGE}` ([`AskOutput`, `askOutput`](../src/hook.ts)).
 - Elicitation: `session_id`, `mcp_server_name`, `message`, `mode` and `url`. Its output for a decision is `{"hookSpecificOutput":{"hookEventName":"Elicitation","action":"accept"}}` or `"decline"`.
-- StopFailure also: `error`. Notification: `notification_type` and `message`.
+- StopFailure also: `error`, and `agent_id` and `agent_type` in an agent.
+  Notification: `notification_type` and `message`.
 - MessageDisplay: `session_id`, `message_id`, `index`, `final` and `delta`.
 
 Claude Code 2.1.322 runs the MessageDisplay hook while Claude's text of the main conversation streams in the terminal: once for each batch of whole lines, at most every 100 ms and up to 3 at once, and once more with `final: true` and the rest of the text at the end of the model's response. In `claude -p` and Agent SDK runs it runs once for each response, with the whole text. Claude Code shows each batch in the terminal once the hooks of that batch return. `dist/display.js` loads only Node modules, `paths.ts` and `service-request.ts`, so it returns quickly. It sends `{id: session_id, pid, at, text: {message: message_id, index, final, delta}}` with `POST /turn`, waits for the reply at most 1 s, and prints `{}`. It starts no service, makes no retry and prints nothing about failures; an input without `session_id`, `message_id` or a whole `index` sends nothing. The service answers 409 for a session it does not know, as for a `claude -p` run ([`display`](../src/display.ts), [`postToService`](../src/service-request.ts), [`paths.ts`](../src/paths.ts)).
@@ -1276,29 +1567,67 @@ The Stop hook then sends `usage`, the text `DURATION · OUTPUT output tokens · 
 - Tokens are shown in the compact notation of `Intl.NumberFormat`, as in the note of a compaction: `861`, `1.6K`, `16K`, `673K`, `1.2M`.
 - No usage is sent without `prompt_id`, for an answer that is not found, is `<synthetic>` or has no `message.usage` or `timestamp`, or when the first entry is not in the last 64 MiB.
 
+With the usage, also for a blank answer and for an answer whose usage is not sent, the Stop hook sends `toolUses`, the count of the distinct `tool_use_id` of the `tool_result` parts of `message.content` of the user entries after the turn's first entry whose `promptId` is the hook's `prompt_id`, without subagent entries. Each tool use of the turn has such a result, also after a prompt that Claude Code added to the turn with its own `promptId`, and a later turn's results have another ID. It sends none without `prompt_id` or when the first entry is not in the last 64 MiB ([`TurnFigures`, `toolResultIds`, `usageOf`](../src/hook.ts)).
+
 The PostModelSwitch hook sends `to_model` as `model`, with `switched: true` ([`turn`](../src/hook.ts)).
+
+The hooks follow the monitors of WebSockets that the lead starts ([`monitorStart`, `runningMonitors`](../src/hook.ts), [4.2](#list-of-sessions)):
+- The PostToolUse hook of `Monitor` without `agent_id`, with `ws` in `tool_input` and a string `taskId` in `tool_response`, sends `monitor: {start: taskId}` with the step. Claude Code 2.1.311 passes the tool's result `{taskId, timeoutMs, persistent}` as `tool_response`. A monitor of a command, with `command` in place of `ws`, is a background shell task, which Claude Code's record shows as `shell` itself, so it is not sent.
+- The Stop hook without `agent_id` sends `monitor: {running}`, the `id` of each entry of `background_tasks` whose `type` is `monitor`, an empty list when none is, and leaves `monitor` out when `background_tasks` is not an array. Claude Code lists there the session's tasks that run or wait at the end of the turn; a monitor of a WebSocket or of an MCP server has the type `monitor`, also the watch of an artifact, and a monitor of a command has the type `shell`.
+- Claude Code reports a monitor's end, at the socket's close, at its timeout or at `TaskStop`, only with a task notification without a status, posted as its note; every Stop hook after the end lists the monitor no more.
 
 Claude Code runs the person's `statusLine` command through a shell after each response of the model, at changes of the model, the effort level and other inputs, and at the reset of a usage window. It passes the input on stdin, with `CLAUDE_PID` in the environment. It refuses `${CLAUDE_PLUGIN_ROOT}` in that command, which belongs to no plugin. The service writes `ROOT/status-line.js` at each start, `import(URL).then(module => module.runStatusLine())` with the URL of its own `dist/status-line.js`, through a temporary file renamed into place, readable only by the user; a failed write is logged ([`writeStatusLine`](../src/files.ts), [`Service.start`, `productionDeps`](../src/service.ts)). The setting `node "${SIMPLEX_MCP_HOME:-$HOME/.simplex-mcp}/status-line.js"` reaches that file in each machine or container. Claude Code runs that file also when no service could start in that folder, so the folder must be writable only by the user. `dist/status-line.js` loads only Node modules, `paths.ts` and `service-request.ts` ([`statusLine`, `limitParts`, `runStatusLine`](../src/status-line.ts)):
 - It prints the parts known of `model.display_name`, `effort LEVEL` from `effort.level`, `N% context` from `context_window.used_percentage`, `5 h: N%` and `week: N%` from `rate_limits.five_hour` and `seven_day`, joined by ` · `, with each percentage rounded down, and `❗️` after a usage of 95% or more, also in the end line.
 - Then it sends `{id: session_id, pid, at, effort, limits, statusLine: true}` with `POST /turn`, when it has an effort level or a window. `limits` holds `fiveHour` and `week`, each `{percent, resetsAt}` from `used_percentage` and `resets_at`. It waits for the reply at most 1 s, starts no service and makes no retry.
 
-The UserPromptSubmit hook finds the prompt's record among the last entries of the transcript. A record is a user entry, without subagent entries and tool results, or a `queued_command` attachment, the record of a prompt that Claude Code added to a running turn. The record is the newest one whose text equals the prompt: the entry whose `promptId` equals the hook's `prompt_id`, or a record after the first entry with that ID. Claude Code gives the hook of a prompt added to a running turn that turn's prompt ID, and the turn's tool results carry it too, so the first entry with that ID is found also when the turn's first entry is out of the tail. Until an entry with `prompt_id` is in the tail, the hook waits for it, and at the last read it takes any record with the prompt's text. While a `queue-operation` `enqueue` entry with the prompt's text follows the record, the hook waits too: the prompt is a later one with the same text, still queued. Without `prompt_id`, as in older Claude Code, it takes any record at once. `typed` is true when the record's `origin.kind` is `human`, and `midTurn` is true when the record is not the entry with `prompt_id`. Claude Code writes the entry only after the synchronous UserPromptSubmit hooks end, and it creates the transcript file with the session's first entry. So the hook reads the transcript up to 600 times, 100 ms apart. A missing transcript is read again, as a transcript without the entry is. Claude Code runs the hook of a person's prompt when it is submitted, and of its own prompts only when they are taken. So at the last read, the hook classifies a record still followed by such an `enqueue` entry by the record, and marks a typed one mid-turn: the queued prompt is the typed prompt itself, or a later prompt with the text of Claude Code's own prompt. When no record is found within these reads, an `enqueue` entry with the prompt's text after the entry with `prompt_id`, or anywhere without that entry, makes the prompt typed and mid-turn. Otherwise `typed` is true when an entry with `prompt_id` has the origin `human` ([`promptReads`, `transcriptReadMs`, `promptKind`, `findInTranscript`, `promptRecord`, `isPrompt`, `recordText`, `recordKind`](../src/hook.ts)).
+The UserPromptSubmit hook finds the prompt's record among the last entries of the transcript. A record is a user entry, without subagent entries and tool results, or a `queued_command` attachment, the record of a prompt that Claude Code added to a running turn. The record is the newest one whose text equals the prompt: the entry whose `promptId` equals the hook's `prompt_id`, or a record after the first entry with that ID. Claude Code gives the hook of a prompt added to a running turn that turn's prompt ID, and the turn's tool results carry it too, so the first entry with that ID is found also when the turn's first entry is out of the tail. Until an entry with `prompt_id` is in the tail, the hook waits for it, and at the last read it takes any record with the prompt's text. While a `queue-operation` `enqueue` entry with the prompt's text follows the record, the hook waits too: the prompt is a later one with the same text, still queued. Without `prompt_id`, as in older Claude Code, it takes any record at once. `typed` is true when the record's `origin.kind` is `human`, and `midTurn` is true when the record is not the entry with `prompt_id`. A record that is a user entry with another `promptId` is the first entry of a later turn, as for a prompt typed during a turn that Claude Code takes after that turn; `takenAt` is that entry's `timestamp`. Claude Code writes the entry only after the synchronous UserPromptSubmit hooks end, and it creates the transcript file with the session's first entry. So the hook reads the transcript up to 600 times, 100 ms apart. A missing transcript is read again, as a transcript without the entry is. Claude Code runs the hook of a person's prompt when it is submitted, and of its own prompts only when they are taken. So at the last read, the hook classifies a record still followed by such an `enqueue` entry by the record, and marks a typed one mid-turn: the queued prompt is the typed prompt itself, or a later prompt with the text of Claude Code's own prompt. When no record is found within these reads, an `enqueue` entry with the prompt's text after the entry with `prompt_id`, or anywhere without that entry, makes the prompt typed and mid-turn. Otherwise `typed` is true when an entry with `prompt_id` has the origin `human` ([`promptReads`, `transcriptReadMs`, `promptKind`, `findInTranscript`, `promptRecord`, `isPrompt`, `recordText`, `recordKind`](../src/hook.ts)).
 
-The UserPromptSubmit hook's `note` is a line of at most 200 characters; a longer one is cut to 199 and ends with `…`. It is sent in small print, `!- NOTE!`, with each `!` of NOTE replaced with `ǃ` (`small`). A typed prompt, a channel prompt, a teammate's prompt of idle notifications only and another record without origin that is not scheduled have no note ([`recordKind`, `noteOf`, `taskNote`, `teammateNote`, `idleNotification`, `peerName`, `firstLine`, `decoded`, `stringOf`, `shortened`](../src/hook.ts)):
+The UserPromptSubmit hook's `note` is a line of at most 200 characters; a longer one is cut to 199 and ends with `…`.
+It is sent in small print, `!- NOTE!`, with each `!` of NOTE replaced with `ǃ` (`small`).
+These have no note:
+- a typed prompt;
+- a channel prompt;
+- a teammate's prompt without a failed idle notification;
+- another record without origin that is not scheduled.
+
+A teammate's message is posted from the teammate's own hook ([Named agents](#named-agents)).
+Source:
+- [`recordKind`, `noteOf`, `taskNote`, `peerName`, `decoded`, `stringOf`](../src/hook.ts)
+- [`teammateStopLine`, `firstLine`, `shortened`](../src/messages.ts)
+
+The notes:
 
 | Kind | Record | Line |
 |---|---|---|
 | task notification | origin `task-notification`, or a `queued_command` attachment without origin whose `commandMode` is `task-notification` | an emoji, the first line of `<summary>` or `Task notification`, and `: ` with the first line of `<event>` when there is one. Entities are decoded. The emoji is ✅ for `<status>` completed, ❌ for failed, ⏹️ for stopped or killed; without a status, 📡 with an event and 🔔 without. A prompt without a `<task-notification>` block gets 🔔 and its first line |
 | message of another session | origin `peer` | `✉️ Message from NAME: ` and the first line of `body`. NAME is `name`, or `from` |
-| message of a teammate | no origin; the prompt starts with `Another Claude session sent a message` and a `<teammate-message teammate_id="NAME" ...>` tag | `✉️ Message from NAME: ` and the tag's `summary`, or the first line of the message without one, from the first tag whose message is not an idle notification, a JSON `type` of `idle_notification`. A prompt with idle notifications only has no note |
 | subagent report | origin `peer` with `handback` | `📋 Report from subagent NAME: ` and the first line of `handbackReportText`, or of `body` |
 | scheduled prompt | no origin, `turnOrigin` `scheduled` | `⏰ Scheduled prompt: ` and the first line of the prompt |
 | automatic prompt | origin `auto-continuation` | `🔄 Automatic prompt: ` and the first line of the prompt |
 | another kind | another origin | `⚙️ Claude Code: ` and the first line of the prompt |
 
-A first line is the first line with other than blank characters. In a first line and in NAME, control and format characters become spaces, so a note is one line, or two for a teammate's stop with its message below.
+A first line is the first line with other than blank characters.
+In a first line and in NAME, control and format characters become spaces, so a note is one line.
 
-A task notification whose `<summary>` is `WHAT failed: …API error: REASON (error type rate_limit…`, the stop of an agent or a workflow at a usage limit, gets the note `⛔ WHAT stopped: REASON` in place of the line above, as `⛔ Agent "Plan the switch" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`. WHAT ends at the last `failed: ` before `API error`. A teammate's prompt with an idle notification whose `idleReason` is `failed`, for any failure, gets the note `⛔ Teammate "NAME" stopped: REASON`, REASON the first line of its `failureReason`, with the line of a message of the same prompt on the next line ([`limitStop`, `taskNote`, `teammateNote`, `teammateStop`](../src/hook.ts)). The hook sends `alert: true` with a note that starts with `⛔` (`stopMark`), and the hub posts such a note with priority 1, as the session's own stop line, also for an agent or a workflow with a message, whose end shows ❌ without the reason ([`recordKind`](../src/hook.ts), [`Session.turn`](../src/hub.ts)).
+A task notification whose `<summary>` is `WHAT failed: …API error: REASON (error type rate_limit…`,
+the stop of an agent or a workflow at a usage limit, gets the note `⛔ WHAT stopped: REASON` in place of the line above,
+as `⛔ Agent "Plan the switch" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`.
+WHAT ends at the last `failed: ` before `API error`.
+
+A teammate's prompt with an idle notification whose `idleReason` is `failed`, for any failure:
+- gets the note `⛔ Teammate "NAME" stopped: REASON`, REASON the first line of its `failureReason`;
+- sends `teammateFailure` with NAME and REASON.
+
+Source:
+- [`limitStop`, `taskNote`, `teammateFailure`, `teammateStop`](../src/hook.ts)
+- [`teammateStopLine`](../src/messages.ts)
+
+The hub posts the note only for a usage limit, a failure without an API error or a teammate without a message.
+Another API error shows in the teammate's own message ([Named agents](#named-agents)).
+The hook sends `alert: true` with a note that starts with `⛔` (`stopMark`).
+The hub posts such a note with priority 1, as the session's own stop line,
+also for an agent or a workflow with a message, whose end shows ❌ without the reason
+([`recordKind`](../src/hook.ts), [`Session.turn`](../src/hub.ts)).
 
 A tool hook sends `step` with `tool_use_id` as `id` ([`turn`, `stepOf`, `stepText`, `displayPath`](../src/hook.ts), [`duration`](../src/messages.ts)). Its text, cut as a note, from the first lines of the fields of `tool_input`:
 
@@ -1311,11 +1640,38 @@ A tool hook sends `step` with `tool_use_id` as `id` ([`turn`, `stepOf`, `stepTex
 | WebFetch | `🌐 Fetch ` and `url` |
 | WebSearch | `🔍 Search ` and `query` |
 | Agent | `🤖 Agent: ` and `description` |
+| SendMessage | `→ @TO: SUMMARY` for a `to` that names an agent of the session ([Named agents](#named-agents)), SUMMARY `summary`, else `message`; `🔧 SendMessage` otherwise |
 | another tool | `🔧 TOOL`, or `🔍 TOOL` when the name after its last `__` contains `search` in any case, and `: ` with the first of `description`, `query`, `url`, `file_path`, `path`, `pattern` and `command` that is not blank |
 
-At PreToolUse, `step` is `{id, text: "!- TEXT!"}`. At PostToolUse and PostToolUseFailure, it is `{id, text: "!- TEXT OUTCOME DURATION!", end: true}`. Both are in small print; each `!` of TEXT is replaced with `ǃ` (U+01C3), which looks the same, because `!` would end the small print. OUTCOME is left out with its space for PostToolUse, ⏹️ for PostToolUseFailure with `is_interrupt` true, and ❌ for another PostToolUseFailure. DURATION, from `duration_ms` rounded to whole milliseconds, is `N ms` below 1 s, and otherwise rounded down: `N.N s` below 10 s, `N s` below 1 min, `M min S s` below 1 h and `H h M min` from 1 h; without `duration_ms` it is left out with its space. The PostToolUse of a tool use whose `run_in_background` is true is `!- TEXT (in background)!`: Claude Code ends such a tool use when it starts the command or the agent, and the completion is reported by a task notification. A tool hook without `tool_use_id` or `tool_name`, with `agent_id`, of a subagent, or of a tool whose name starts with `mcp__plugin_simplex_simplex__` sends nothing. The matcher of the tool hooks is `*`, and the hook skips the plugin's tools: Claude Code 2.1.322 tests a matcher as a JavaScript regular expression locally, and with another engine in a cloud session, which refuses some patterns with `This hook's matcher cannot be tested in a cloud session: it has to be rewritten.` (`uTr`, binary offset 291099155).
+At PreToolUse, `step` is `{id, text: "!- TEXT!"}`.
+At PostToolUse and PostToolUseFailure, it is `{id, text: "!- TEXT OUTCOME DURATION!", end: true}`.
+Both are in small print; each `!` of TEXT is replaced with `ǃ` (U+01C3), which looks the same,
+because `!` would end the small print.
+OUTCOME:
+- is left out with its space for PostToolUse;
+- is ⏹️ for PostToolUseFailure with `is_interrupt` true;
+- is ❌ for another PostToolUseFailure.
 
-The PostCompact hook reads `type`, `subtype`, `isSidechain`, `timestamp` and `compactMetadata` of the transcript's entries with `"compact_boundary"`, and decodes a tail only when its bytes contain that text. It takes the last entry of type `system` and subtype `compact_boundary` without `isSidechain`, whose `timestamp` is no earlier than 60 s before the hook started and no later than 5 s after it. Claude Code writes that entry during a turn with the records of its next request, and after `/compact` or in an idle session at once, so the hook reads the last 4 MiB of the transcript up to 120 times, 1 s apart. An input with `agent_id`, the compaction of a subagent since Claude Code 2.1.323, is not read, and nothing is sent for it or without such an entry. The note is `⚙️ Context summarised `, then `on request` for `trigger` `manual` and `automatically` otherwise, then `: PRE → POST tokens` when `preTokens` and `postTokens` are numbers, in the compact notation of `Intl.NumberFormat`, such as `968K` ([`eventFields`, `compactionNote`, `recentBoundary`, `compactionReads`, `compactionReadFactor`, `compactionAge`, `compactionSkew`, `compactionTailBytes`, `boundaryMarker`, `tokenCount`](../src/hook.ts)).
+DURATION, from `duration_ms` rounded to whole milliseconds, is `N ms` below 1 s, and otherwise rounded down:
+- `N.N s` below 10 s;
+- `N s` below 1 min;
+- `M min S s` below 1 h;
+- `H h M min` from 1 h.
+
+Without `duration_ms` it is left out with its space.
+The PostToolUse of a tool use whose `run_in_background` is true, and of `Monitor`, is `!- TEXT (in background)!`:
+Claude Code ends such a tool use when it starts the command, the agent or the monitor,
+and the completion is reported by a task notification.
+A tool hook without `tool_use_id` or `tool_name`, or of a tool whose name starts with `mcp__plugin_simplex_simplex__`,
+sends no `step`.
+A tool hook with `agent_id`, of an agent, sends the agent's event ([Named agents](#named-agents)).
+The matcher of the tool hooks is `*`, and the hook skips the plugin's tools:
+Claude Code 2.1.322 tests a matcher as a JavaScript regular expression locally,
+and with another engine in a cloud session, which refuses some patterns with
+`This hook's matcher cannot be tested in a cloud session: it has to be rewritten.`
+(`uTr`, binary offset 291099155).
+
+The PostCompact hook reads `type`, `subtype`, `isSidechain`, `timestamp` and `compactMetadata` of the transcript's entries with `"compact_boundary"`, and decodes a tail only when its bytes contain that text. It takes the last entry of type `system` and subtype `compact_boundary` without `isSidechain`, whose `timestamp` is no earlier than 60 s before the hook started and no later than 5 s after it. Claude Code writes that entry during a turn with the records of its next request, and after `/compact` or in an idle session at once, so the hook reads the last 4 MiB of the transcript up to 120 times, 1 s apart. An input with `agent_id`, the compaction of a subagent since Claude Code 2.1.323, is not read, and nothing is sent for it or without such an entry. For an input without `agent_id`, the hook first sends `compacted: true` in a request of its own, before the reads, so that the next reminder of a goal has the goal's text. The note is `⚙️ Context summarised `, then `on request` for `trigger` `manual` and `automatically` otherwise, then `: PRE → POST tokens` when `preTokens` and `postTokens` are numbers, in the compact notation of `Intl.NumberFormat`, such as `968K` ([`eventFields`, `compactionNote`, `recentBoundary`, `compactionReads`, `compactionReadFactor`, `compactionAge`, `compactionSkew`, `compactionTailBytes`, `boundaryMarker`, `tokenCount`](../src/hook.ts)).
 
 SessionStart output ([`sessionStart`, `markUnattended`](../src/hook.ts)):
 

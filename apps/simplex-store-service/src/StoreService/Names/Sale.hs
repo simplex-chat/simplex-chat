@@ -13,14 +13,12 @@ module StoreService.Names.Sale
     orderGate,
     saleOpen,
     presaleStart,
-    testerOf,
-    invoiceableTester,
+    isTestingToken,
   )
 where
 
 import Control.Concurrent.STM (TVar, newTVarIO)
 import qualified Data.ByteArray as BA
-import Data.List (find)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust)
@@ -60,7 +58,7 @@ waitingRetrySeconds :: Int
 waitingRetrySeconds = 60
 
 openSale :: SaleConfig
-openSale = SaleConfig {scStart = UTCTime (fromGregorian 1970 1 1) 0, scPresaleHours = 0, scTestingTokens = [], scInvoicesAtOnce = defaultInvoicesAtOnce}
+openSale = SaleConfig {scStart = UTCTime (fromGregorian 1970 1 1) 0, scPresaleHours = 0, scTestingToken = Nothing, scInvoicesAtOnce = defaultInvoicesAtOnce}
 
 orderGate :: SaleConfig -> Bool -> UTCTime -> Maybe UTCTime -> OrderGate
 orderGate sale saleOn now testerOpens
@@ -74,8 +72,5 @@ saleOpen SaleConfig {scStart} saleOn now = saleOn && now >= scStart
 presaleStart :: SaleConfig -> UTCTime
 presaleStart SaleConfig {scStart, scPresaleHours} = addUTCTime (fromIntegral $ negate $ scPresaleHours * 3600) scStart
 
-testerOf :: SaleConfig -> Text -> Maybe Text
-testerOf SaleConfig {scTestingTokens} token = fst <$> find (BA.constEq (encodeUtf8 token) . encodeUtf8 . snd) scTestingTokens
-
-invoiceableTester :: SaleConfig -> Text -> Bool
-invoiceableTester SaleConfig {scTestingTokens} tester = tester `elem` map fst scTestingTokens
+isTestingToken :: SaleConfig -> Text -> Bool
+isTestingToken SaleConfig {scTestingToken} token = any (BA.constEq (encodeUtf8 token) . encodeUtf8) scTestingToken

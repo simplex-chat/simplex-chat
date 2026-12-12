@@ -222,7 +222,7 @@
   <string name="simplex_name_no_valid_link">No valid link</string>
   <string name="simplex_name_no_valid_link_desc">The SimpleX name %1$s is registered, but it has no valid link.</string>
   <string name="simplex_name_expired">Name expired</string>
-  <string name="simplex_name_expired_desc">%1$s expired on %2$s. Its owner can renew it until %3$s.</string>
+  <string name="simplex_name_expired_desc">%1$s expired on %2$s. It can be renewed until %3$s.</string>
   <string name="simplex_name_expired_no_date_desc">%1$s expired on %2$s.</string>
   <string name="simplex_name_own_expired">Your name has expired</string>
   <string name="simplex_name_own_expired_desc">Your name %1$s expired on %2$s. Renew it before %3$s.</string>
@@ -232,6 +232,8 @@
   <string name="simplex_name_no_longer_registered">Name no longer registered</string>
   <string name="simplex_name_available_desc">%1$s is available for registration for %2$s.</string>
   <string name="simplex_name_price_for_years">%1$s for %2$d years</string>
+  <string name="simplex_name_available_registration_desc">%1$s is available for registration.</string>
+  <string name="simplex_name_own_available_registration_desc">Your name %1$s is no longer registered. It is available for registration.</string>
   <string name="simplex_name_reserved_community_desc">%1$s is reserved for community. Please contact SimpleX Chat if you are interested in using it.</string>
   <string name="simplex_name_register">Register</string>
   <string name="simplex_name_re_register">Re-register</string>
@@ -433,6 +435,7 @@
   <string name="update_app_register_simplex_domain">Update the app to register a SimpleX domain</string>
   <string name="countdown_hrs_min_sec">%1$02d hrs %2$02d min %3$02d sec</string>
   <string name="simplex_name_sales_footer">Crowdfunding investors can reserve names before the sale starts:</string>
+  <string name="names_registered_at">Names can be registered at</string>
   <string name="remove_name">Remove name</string>
   <string name="save_verb">Save</string>
   <string name="edit_verb">Edit</string>
@@ -753,6 +756,8 @@
   <string name="voice_message">Voice message</string>
   <string name="voice_message_with_duration">Voice message (%1$s)</string>
   <string name="voice_message_send_text">Voice message…</string>
+  <string name="voice_playback_speed">Playback speed</string>
+  <string name="voice_playback_speed_more">More…</string>
 
   <!-- Chat Info Settings - ChatInfoView.kt -->
   <string name="notifications">Notifications</string>
@@ -3470,7 +3475,8 @@
   <string name="v7_1_supporter_badge_get">Support SimpleX and get a badge.</string>
   <string name="v7_1_supporter_badge_have">You already have a badge!</string>
   <string name="v7_1_simplex_names">SimpleX public names</string>
-  <string name="v7_1_simplex_names_descr">Sale starts on December 12.</string>
+  <string name="v7_1_simplex_names_descr">Registration opens December 12.</string>
+  <string name="v7_1_simplex_names_open_descr">Registration is open.</string>
   <string name="v7_1_channels">Safer channels</string>
   <string name="v7_1_channels_descr">Add moderators and sign every message.</string>
   <string name="v7_1_flat_layout">Flat layout and markdown</string>

@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.views.chat.item.*
 import kotlin.math.abs
 import kotlin.test.Test
@@ -29,7 +30,7 @@ class TerminalChatItemRowTest {
 
   private fun messagePlaced(sender: ChatItemSender?, gutter: Dp = 0.dp, topGap: Dp = 0.dp, fontScale: Float = 1f, message: @Composable (Modifier) -> Unit): Placed {
     renderScene {
-      CompositionLocalProvider(LocalTerminalLayout provides true, LocalDensity provides Density(1f, fontScale)) {
+      CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal, LocalDensity provides Density(1f, fontScale)) {
         Box(Modifier.width(300.dp).record(placed, "row")) {
           TerminalChatItemRow(sender, gutter, topGap) { message(Modifier.record(placed, "message")) }
         }

@@ -9,6 +9,8 @@ module StoreService.Store.Invoices
   ( InvoiceRow (..),
     InvoiceProduct (..),
     InvoiceKind (..),
+    productKind,
+    byKind,
     InvoicePayment (..),
     paymentHolds,
     note,
@@ -42,6 +44,10 @@ module StoreService.Store.Invoices
     paymentStatusText,
     updateInvoiceStatus,
     markCodePaid,
+    setScreeningSince,
+    screeningInvoices,
+    invoiceScreening,
+    recordScreening,
   )
 where
 
@@ -99,7 +105,8 @@ data InvoiceRow = InvoiceRow
     irExpiresAt :: UTCTime,
     irStatus :: InvoiceStatus,
     irCreatedAt :: UTCTime,
-    irPayment :: Maybe InvoicePayment
+    irPayment :: Maybe InvoicePayment,
+    irScreening :: Bool
   }
   deriving (Eq, Show)
 
@@ -108,7 +115,17 @@ data InvoiceProduct = IPBadge BadgeType Word8 | IPName RegistrationId
   deriving (Eq, Show)
 
 data InvoiceKind = IKBadge | IKName
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
+
+productKind :: InvoiceProduct -> InvoiceKind
+productKind = \case
+  IPBadge {} -> IKBadge
+  IPName _ -> IKName
+
+byKind :: a -> a -> InvoiceKind -> a
+byKind b n = \case
+  IKBadge -> b
+  IKName -> n
 
 instance TextEncoding InvoiceKind where
   textEncode = \case
@@ -226,7 +243,8 @@ invoiceRowSelect =
   "SELECT i.invoice_id, i.provider, i.product, i.provider_ref, "
     <> "i.price, i.amount, i.currency, i.payment_url, i.payment_address, i.payment_crypto_currency, "
     <> "i.payment_crypto_amount, i.expires_at, i.status, i.created_at, "
-    <> "p.amount, p.crypto_paid, p.crypto_due, p.paid_in_full, p.status, p.updated_at, p.confirmed_amount, p.confirmed_units, p.received_units "
+    <> "p.amount, p.crypto_paid, p.crypto_due, p.paid_in_full, p.status, p.updated_at, p.confirmed_amount, p.confirmed_units, p.received_units, "
+    <> "CASE WHEN i.screening_since IS NOT NULL AND (i.screened_at IS NULL OR i.held_for IS NOT NULL) THEN 1 ELSE 0 END "
     <> "FROM @invoices i "
     <> "LEFT JOIN @payments p ON p.invoice_id = i.invoice_id "
 
@@ -249,7 +267,7 @@ qGetInvoiceByProviderRef = mkQuery (invoiceRowSelect <> "WHERE i.provider_ref = 
 qUnpaidRefs :: Query
 qUnpaidRefs =
   mkQuery $
-    "SELECT i.provider, i.provider_ref FROM @invoices i "
+    "SELECT i.product, i.provider, i.provider_ref FROM @invoices i "
       <> "WHERE i.status <> 'paid' AND i.created_at >= ? "
       -- created_at is whole seconds; the id breaks ties the same way on SQLite and Postgres
       <> "ORDER BY i.created_at, i.invoice_id"
@@ -274,7 +292,7 @@ unfundedOnly = unfundedBy "@invoices.invoice_id"
 qOverdueInvoices :: Query
 qOverdueInvoices =
   mkQuery $
-    "SELECT i.invoice_id, i.provider, i.provider_ref, i.created_at FROM @invoices i "
+    "SELECT i.invoice_id, i.product, i.provider, i.provider_ref, i.created_at FROM @invoices i "
       <> "WHERE i.status = 'open' AND i.expires_at < ? "
       <> unfundedBy "i.invoice_id"
       <> "ORDER BY i.created_at"
@@ -282,9 +300,9 @@ qOverdueInvoices =
 qOpenInvoiceCounts :: Query
 qOpenInvoiceCounts =
   mkQuery $
-    "SELECT provider, COUNT(*), COALESCE(SUM(CASE WHEN expires_at < ? "
+    "SELECT product, provider, COUNT(*), COALESCE(SUM(CASE WHEN expires_at < ? "
       <> unfundedOnly
-      <> "THEN 1 ELSE 0 END), 0) FROM @invoices WHERE status = 'open' GROUP BY provider ORDER BY provider"
+      <> "THEN 1 ELSE 0 END), 0) FROM @invoices WHERE status = 'open' GROUP BY product, provider ORDER BY product, provider"
 
 qExpireOverdue :: Query
 qExpireOverdue =
@@ -428,7 +446,7 @@ type InvoiceCols =
     :. (Word32, Word32, Text, Maybe Text, Maybe Text, Maybe CryptoCurrency)
     :. (Maybe Text, UTCTime, InvoiceStatus, UTCTime)
     :. (Maybe Word32, Maybe Text, Maybe Text, Maybe Int, Maybe Text, Maybe UTCTime, Maybe Word32, Maybe Int64)
-    :. Only (Maybe Int64)
+    :. (Maybe Int64, Int)
 
 mkInvoiceRow :: Maybe InvoiceProduct -> InvoiceCols -> Either Text InvoiceRow
 mkInvoiceRow
@@ -437,7 +455,7 @@ mkInvoiceRow
       :. (price, amount, currency, url, addr, cryptoCur)
       :. (cryptoAmt, expiresAt, status, createdAt)
       :. (pAmount, pCryptoPaid, pCryptoDue, pPaidInFull, pStatus, pUpdatedAt, pConfirmedAmount, pConfirmedUnits)
-      :. Only pUnits
+      :. (pUnits, screening)
     ) = do
     provider <- note "invoices.provider" (textDecode providerTxt)
     invoiceProduct <- note ("invoice product: " <> invId) product_
@@ -455,7 +473,8 @@ mkInvoiceRow
           irExpiresAt = expiresAt,
           irStatus = status,
           irCreatedAt = createdAt,
-          irPayment = mkPayment pAmount pCryptoPaid pCryptoDue pPaidInFull pStatus pUpdatedAt pConfirmedAmount pConfirmedUnits pUnits
+          irPayment = mkPayment pAmount pCryptoPaid pCryptoDue pPaidInFull pStatus pUpdatedAt pConfirmedAmount pConfirmedUnits pUnits,
+          irScreening = screening == 1
         }
 
 mkPayment :: Maybe Word32 -> Maybe Text -> Maybe Text -> Maybe Int -> Maybe Text -> Maybe UTCTime -> Maybe Word32 -> Maybe Int64 -> Maybe Int64 -> Maybe InvoicePayment
@@ -585,10 +604,10 @@ getInvoice st (InvoiceId invId) = withTransaction st $ \db -> selectInvoiceRow d
 getInvoiceByProviderRef :: DBStore -> Text -> IO (Maybe InvoiceRow)
 getInvoiceByProviderRef st ref = withTransaction st $ \db -> selectInvoiceRow db qGetInvoiceByProviderRef ref
 
-unpaidRefs :: DBStore -> UTCTime -> IO ([(Text, Text)], [(PaymentProvider, Text)])
+unpaidRefs :: DBStore -> UTCTime -> IO ([(Text, Text)], [((InvoiceKind, PaymentProvider), Text)])
 unpaidRefs st since = partitionEithers . map unpaidRef <$> withConnection st (\db -> DB.query db qUnpaidRefs (Only since))
   where
-    unpaidRef (providerTxt, ref) = maybe (Left (providerTxt, ref)) (\provider -> Right (provider, ref)) (textDecode providerTxt)
+    unpaidRef (kind, providerTxt, ref) = maybe (Left (providerTxt, ref)) (\provider -> Right ((kind, provider), ref)) (textDecode providerTxt)
 
 codeHashExists :: DBStore -> ByteString -> IO Bool
 codeHashExists st codeHash = withConnection st $ \db ->
@@ -596,6 +615,7 @@ codeHashExists st codeHash = withConnection st $ \db ->
 
 data OverdueInvoice = OverdueInvoice
   { oiInvoiceId :: InvoiceId,
+    oiKind :: InvoiceKind,
     oiProvider :: PaymentProvider,
     oiProviderRef :: Text,
     oiCreatedAt :: UTCTime
@@ -607,14 +627,14 @@ overdueInvoices st cutoff = do
   rows <- withConnection st $ \db -> DB.query db qOverdueInvoices (Only (truncateToSecond cutoff))
   catMaybes <$> mapM toOverdue rows
   where
-    toOverdue (i, providerTxt, oiProviderRef, oiCreatedAt) = case textDecode providerTxt of
-      Just oiProvider -> pure $ Just OverdueInvoice {oiInvoiceId = InvoiceId i, oiProvider, oiProviderRef, oiCreatedAt}
+    toOverdue (i, oiKind, providerTxt, oiProviderRef, oiCreatedAt) = case textDecode providerTxt of
+      Just oiProvider -> pure $ Just OverdueInvoice {oiInvoiceId = InvoiceId i, oiKind, oiProvider, oiProviderRef, oiCreatedAt}
       Nothing -> do
         logError ("store: overdue invoice " <> oiProviderRef <> " names provider " <> providerTxt <> ", which this build does not know, so it is left open")
         pure Nothing
 
--- | Open invoices by provider, each with how many of them the sweep would expire at this cutoff.
-openInvoiceCounts :: DB.Connection -> UTCTime -> IO [(PaymentProvider, Int, Int)]
+-- | Open invoices by product and provider, each with how many of them the sweep would expire at this cutoff.
+openInvoiceCounts :: DB.Connection -> UTCTime -> IO [(InvoiceKind, PaymentProvider, Int, Int)]
 openInvoiceCounts db cutoff = DB.query db qOpenInvoiceCounts (Only (truncateToSecond cutoff))
 
 -- | Expires the invoice if it is still open, has received no money, and is past the cutoff.
@@ -695,6 +715,34 @@ lockInvoice db (InvoiceId invId) at = DB.execute db qLockInvoice (truncateToSeco
 updateInvoiceStatus :: DB.Connection -> InvoiceId -> InvoiceStatus -> InvoiceStatus -> UTCTime -> IO Bool
 updateInvoiceStatus db (InvoiceId invId) observed new at =
   (> 0) <$> executeChanging db qUpdateInvoiceStatus (new, truncateToSecond at, invId, observed)
+
+setScreeningSince :: DB.Connection -> InvoiceId -> UTCTime -> IO ()
+setScreeningSince db (InvoiceId invId) now =
+  DB.execute db (mkQuery "UPDATE @invoices SET screening_since = ? WHERE invoice_id = ? AND screening_since IS NULL") (truncateToSecond now, invId)
+
+screeningInvoices :: DBStore -> IO [(InvoiceId, InvoiceKind, PaymentProvider, Text, UTCTime, UTCTime)]
+screeningInvoices st = do
+  rows <- withConnection st $ \db -> DB.query_ db qScreeningInvoices
+  pure [(InvoiceId i, kind, p, ref, createdAt, since) | (i, kind, providerTxt, ref, createdAt, since) <- rows, Just p <- [textDecode providerTxt]]
+
+qScreeningInvoices :: Query
+qScreeningInvoices =
+  mkQuery "SELECT invoice_id, product, provider, provider_ref, created_at, screening_since FROM @invoices WHERE screening_since IS NOT NULL AND screened_at IS NULL ORDER BY screening_since, invoice_id"
+
+invoiceScreening :: DB.Connection -> InvoiceId -> IO Bool
+invoiceScreening db (InvoiceId invId) =
+  not . null
+    <$> ( DB.query db (mkQuery "SELECT 1 FROM @invoices WHERE invoice_id = ? AND screening_since IS NOT NULL AND (screened_at IS NULL OR held_for IS NOT NULL)") (Only invId) ::
+            IO [Only Int]
+        )
+
+recordScreening :: DB.Connection -> InvoiceId -> Maybe UTCTime -> Maybe Text -> UTCTime -> IO Bool
+recordScreening db (InvoiceId invId) listsAt heldFor now =
+  (> 0)
+    <$> executeChanging
+      db
+      (mkQuery "UPDATE @invoices SET screened_at = ?, sanctions_read_at = ?, held_for = ? WHERE invoice_id = ? AND screening_since IS NOT NULL AND screened_at IS NULL")
+      (truncateToSecond now, listsAt, heldFor, invId)
 
 markCodePaid :: DB.Connection -> ByteString -> UTCTime -> IO ()
 markCodePaid db codeHash expiresAt =

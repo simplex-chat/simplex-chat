@@ -40,7 +40,9 @@ import java.net.URI
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.collections.AbstractList
 import kotlin.collections.ArrayList
 import kotlin.random.Random
 import kotlin.time.*
@@ -193,6 +195,8 @@ object ChatModel {
   // Used for deciding to add terminal items on main thread or not. Floating means appPrefs.terminalAlwaysVisible
   var terminalsVisible = setOf<Boolean>()
   val terminalItems = mutableStateOf<List<TerminalItem>>(listOf())
+  private var terminalBuffer = arrayOfNulls<TerminalItem>(0)
+  private var terminalBufferEnd = 0
   val userAddress = mutableStateOf<UserContactLinkRec?>(null)
   val chatItemTTL = mutableStateOf<ChatItemTTL>(ChatItemTTL.None)
 
@@ -1378,14 +1382,28 @@ object ChatModel {
 
   @Synchronized
   private fun addTerminalItem(item: TerminalItem, maxItems: Int) {
-    if (terminalItems.value.size >= maxItems) {
-      terminalItems.value = terminalItems.value.subList(1, terminalItems.value.size)
+    val items = terminalItems.value
+    val kept = if (items.size >= maxItems) items.size - 1 else items.size
+    val appendable = items is TerminalItemsSlice && items.endsAt(terminalBuffer, terminalBufferEnd) && terminalBufferEnd < terminalBuffer.size
+    if (!appendable) {
+      terminalBuffer = items.takeLast(kept).toTypedArray().copyOf(kept + 1 + TERMINAL_BUFFER_SPARE)
+      terminalBufferEnd = kept
     }
-    terminalItems.value += item
+    terminalBuffer[terminalBufferEnd++] = item
+    terminalItems.value = TerminalItemsSlice(terminalBuffer, terminalBufferEnd - kept - 1, kept + 1)
   }
 
   val connectedToRemote: Boolean @Composable get() = currentRemoteHost.value != null || remoteCtrlSession.value?.active == true
   fun connectedToRemote(): Boolean = currentRemoteHost.value != null || remoteCtrlSession.value?.active == true
+}
+
+private const val TERMINAL_BUFFER_SPARE = 50
+
+private class TerminalItemsSlice(private val buffer: Array<TerminalItem?>, private val start: Int, override val size: Int) : AbstractList<TerminalItem>() {
+  override fun get(index: Int): TerminalItem =
+    if (index in 0 until size) buffer[start + index]!! else throw IndexOutOfBoundsException("index: $index, size: $size")
+
+  fun endsAt(buffer: Array<TerminalItem?>, end: Int): Boolean = this.buffer === buffer && start + size == end
 }
 
 data class ShowingInvitation(
@@ -4215,7 +4233,7 @@ data class CIMeta (
     metaColor: Color = CurrentColors.value.colors.secondary,
     paleMetaColor: Color = CurrentColors.value.colors.secondary
   ): Pair<ImageResource, Color>? =
-    itemStatus.statusIcon(primaryColor, metaColor, paleMetaColor)
+    itemStatus.statusIcon(primaryColor, metaColor, paleMetaColor, highPriority = highPriority)
 
   companion object {
     fun getSample(
@@ -4272,11 +4290,24 @@ data class CITimed(
   val deleteAt: Instant?
 )
 
+private val localeFormatters = ConcurrentHashMap<Pair<Any, Locale>, DateTimeFormatter>()
+
+private inline fun localeFormatter(key: Any, create: (Locale) -> DateTimeFormatter): DateTimeFormatter {
+  val locale = Locale.getDefault(Locale.Category.FORMAT)
+  return localeFormatters.getOrPut(key to locale) { create(locale) }
+}
+
+internal fun patternFormatter(pattern: String): DateTimeFormatter =
+  localeFormatter(pattern) { DateTimeFormatter.ofPattern(pattern, it) }
+
+internal fun shortTimeFormatter(): DateTimeFormatter =
+  localeFormatter(FormatStyle.SHORT) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(it) }
+
 fun getTimestampDateText(t: Instant): String {
   val tz = TimeZone.currentSystemDefault()
   val time = t.toLocalDateTime(tz).toJavaLocalDateTime()
-  val weekday = time.format(DateTimeFormatter.ofPattern("EEE"))
-  val dayMonthYear = time.format(DateTimeFormatter.ofPattern(
+  val weekday = time.format(patternFormatter("EEE"))
+  val dayMonthYear = time.format(patternFormatter(
     if (Clock.System.now().toLocalDateTime(tz).year == time.year) "d MMM" else "d MMM yyyy")
   )
 
@@ -4292,7 +4323,7 @@ fun getTimestampText(t: Instant, shortFormat: Boolean = false): String {
       (period.years == 0 && period.months == 0 && period.days == 1 && now.hour < 12 && time.hour >= 18 )
   val dateFormatter =
     if (recent || shortFormat) {
-      DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+      shortTimeFormatter()
     } else {
       val dayMonthFormat = when (Locale.getDefault().country) {
         "US" -> "M/dd"
@@ -4306,7 +4337,7 @@ fun getTimestampText(t: Instant, shortFormat: Boolean = false): String {
         "RU" -> "dd.MM.yy"
         else -> "dd/MM/yy"
       }
-      DateTimeFormatter.ofPattern(
+      patternFormatter(
        if (now.year == time.year) dayMonthFormat else dayMonthYearFormat
       )
 //      DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT)
@@ -4356,7 +4387,8 @@ sealed class CIStatus {
   fun statusIcon(
     primaryColor: Color,
     metaColor: Color = CurrentColors.value.colors.secondary,
-    paleMetaColor: Color = CurrentColors.value.colors.secondary
+    paleMetaColor: Color = CurrentColors.value.colors.secondary,
+    highPriority: Boolean
   ): Pair<ImageResource, Color>? =
     when (this) {
       is SndNew -> null
@@ -4374,8 +4406,8 @@ sealed class CIStatus {
       is SndErrorAuth -> MR.images.ic_close to Color.Red
       is CISSndError -> MR.images.ic_close to Color.Red
       is SndWarning -> MR.images.ic_warning_filled to WarningOrange
-      is RcvNew -> MR.images.ic_circle_filled to primaryColor
-      is RcvRead -> null
+      is RcvNew -> (if (highPriority) MR.images.ic_notifications_filled else MR.images.ic_circle_filled) to primaryColor
+      is RcvRead -> if (highPriority) MR.images.ic_notifications_filled to metaColor else null
       is CIStatus.Invalid -> MR.images.ic_question_mark to metaColor
     }
 
