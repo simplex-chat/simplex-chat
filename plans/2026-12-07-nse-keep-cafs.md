@@ -38,7 +38,8 @@ flowchart TD
 ## Tests
 
 - The Nix-built iOS core in the macOS harness of the NSE flow, with one notification and with five notifications of text, group and file messages over more than two minutes: 9.6.3, 9.14.1 as on master-914, this core without the option and with it.
-- The macOS harness with hs_init.c compiled with LTO, as the SimpleXChat framework: the RTS's `keepCAFs` after `haskell_init_nse`, true with this core and false with the 9.14.1 core.
+- The macOS harness with hs_init.c compiled at -O0 with LTO and linked with the framework's export list: the RTS's `keepCAFs` after `haskell_init_nse`, true with this core and false with the 9.14.1 core.
+- The SimpleXChat framework, with hs_init.c compiled at -Os with full LTO, in Debug and in Release, which also links with the export list: `haskell_init_nse` calls `rtsSupportsKeepCAFs` of this core and tests its result.
 - The core tests, built with this compiler: the whole suite with `+RTS --keep-cafs`; the Mobile API and direct chat tests with the options of the NSE, with and without `--keep-cafs`.
 - ios-sim smoke test: `haskell_init_nse` of the app's framework, run in a process of the simulator, returns, and the RTS's `keepCAFs` is 0 with the ios-sim core and 1 with the Nix core of this change.
-- On one device with iOS 16 or newer: page-in linking active in the NSE process.
+- On one device with iOS 16 or newer: page-in linking active in the NSE process: when `haskell_init_nse` starts, less than 5 MiB of the SimpleXChat framework's `__DATA` is dirty; when dyld applies all fixups at launch, 11.0 MiB is.
