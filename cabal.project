@@ -29,8 +29,8 @@ if os(windows)
 
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: f444277f381ee2148fcf1e2c17b5eead1905d5ab
+    location: https://github.com/simplex-chat/simplexmq.git
+    tag: d72a8c91ca7800126a18f5ed389a48aa708a6d01
 
 source-repository-package
     type: git
