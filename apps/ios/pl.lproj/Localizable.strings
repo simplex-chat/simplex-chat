@@ -158,9 +158,6 @@
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@ wspierał(a) SimpleX Chat. Odznaka wygasła %2$@.";
 
 /* time interval */
-"%d day" = "%d dzień";
-
-/* time interval */
 "%d days" = "%d dni";
 
 /* forward confirmation reason */
@@ -3790,9 +3787,6 @@ servers warning */
 "Name" = "Nazwa";
 
 /* No comment provided by engineer. */
-"Name not found" = "Nie znaleziono nazwy";
-
-/* No comment provided by engineer. */
 "Names can be registered at [simplex.domains](https://simplex.domains/)" = "Nazwy można zarejestrować na stronie [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
@@ -4686,14 +4680,14 @@ alert button */
 /* token info */
 "Register notification token?" = "Zarejestrować token powiadomień?";
 
+/* token status text */
+"Registered" = "Zarejestrowany";
+
 /* No comment provided by engineer. */
 "Registration is open." = "Rejestracja jest otwarta.";
 
 /* No comment provided by engineer. */
 "Registration opens December 12." = "Rejestracja rozpocznie się 12 grudnia.";
-
-/* token status text */
-"Registered" = "Zarejestrowany";
 
 /* alert action
 reject incoming call via notification
@@ -6079,9 +6073,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "This setting applies to messages in your current chat profile **%@**." = "To ustawienie dotyczy wiadomości Twojego bieżącego profilu czatu **%@**.";
-
-/* No comment provided by engineer. */
-"This SimpleX name is not registered. Please check the name." = "Ta nazwa SimpleX nie jest zarejestrowana. Sprawdź nazwę.";
 
 /* No comment provided by engineer. */
 "Time to disappear is set only for new contacts." = "Czas zniknięcia jest ustawiony tylko dla nowych kontaktów.";

@@ -167,9 +167,6 @@
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@ підтримував SimpleX Chat. Термін дії значка вичерпався %2$@.";
 
 /* time interval */
-"%d day" = "%d день";
-
-/* time interval */
 "%d days" = "%d днів";
 
 /* forward confirmation reason */
@@ -3821,9 +3818,6 @@ servers warning */
 "Name" = "Ім'я";
 
 /* No comment provided by engineer. */
-"Name not found" = "Ім'я не знайдено";
-
-/* No comment provided by engineer. */
 "Names can be registered at [simplex.domains](https://simplex.domains/)" = "Імена можна зареєструвати на [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
@@ -4693,14 +4687,14 @@ alert button */
 /* token info */
 "Register notification token?" = "Зареєструвати токен сповіщення?";
 
+/* token status text */
+"Registered" = "Зареєстровано";
+
 /* No comment provided by engineer. */
 "Registration is open." = "Реєстрацію відкрито.";
 
 /* No comment provided by engineer. */
 "Registration opens December 12." = "Реєстрація відкриється 12 грудня.";
-
-/* token status text */
-"Registered" = "Зареєстровано";
 
 /* alert action
 reject incoming call via notification
@@ -6047,9 +6041,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "This setting applies to messages in your current chat profile **%@**." = "Це налаштування застосовується до повідомлень у вашому поточному профілі чату **%@**.";
-
-/* No comment provided by engineer. */
-"This SimpleX name is not registered. Please check the name." = "Це ім'я SimpleX не зареєстроване. Будь ласка, перевірте ім'я.";
 
 /* No comment provided by engineer. */
 "Time to disappear is set only for new contacts." = "Час зникнення встановлюється тільки для нових контактів.";

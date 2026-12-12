@@ -176,9 +176,6 @@
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@ támogatta a SimpleX Chatet. A kitűző lejárt ekkor: %2$@.";
 
 /* time interval */
-"%d day" = "%d nap";
-
-/* time interval */
 "%d days" = "%d nap";
 
 /* forward confirmation reason */
@@ -4339,9 +4336,6 @@ servers warning */
 "Name" = "Név";
 
 /* No comment provided by engineer. */
-"Name not found" = "Nem található a név";
-
-/* No comment provided by engineer. */
 "Names can be registered at [simplex.domains](https://simplex.domains/)" = "A nevek itt regisztrálhatók: [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
@@ -5350,14 +5344,14 @@ alert title */
 /* token info */
 "Register notification token?" = "Regisztrálja az értesítési tokent?";
 
+/* token status text */
+"Registered" = "Regisztrálva";
+
 /* No comment provided by engineer. */
 "Registration is open." = "A regisztráció megnyílt.";
 
 /* No comment provided by engineer. */
 "Registration opens December 12." = "A regisztráció december 12-én indul.";
-
-/* token status text */
-"Registered" = "Regisztrálva";
 
 /* alert action
 reject incoming call via notification
@@ -6982,9 +6976,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "This setting applies to messages in your current chat profile **%@**." = "Ez a beállítás csak az Ön jelenlegi **%@** nevű csevegési profiljában lévő üzenetekre vonatkozik.";
-
-/* No comment provided by engineer. */
-"This SimpleX name is not registered. Please check the name." = "Ez a SimpleX-név nincs regisztrálva. Ellenőrizze a nevet.";
 
 /* No comment provided by engineer. */
 "Time to disappear is set only for new contacts." = "Az üzeneteltűnési idő csak az új partnerekre vonatkozik.";

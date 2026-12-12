@@ -155,9 +155,6 @@
 "%@:" = "%@:";
 
 /* time interval */
-"%d day" = "%d den";
-
-/* time interval */
 "%d days" = "%d dní";
 
 /* forward confirmation reason */

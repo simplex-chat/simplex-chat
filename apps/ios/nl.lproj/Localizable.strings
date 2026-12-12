@@ -158,9 +158,6 @@
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@ steunde SimpleX Chat. De badge is verlopen op %2$@.";
 
 /* time interval */
-"%d day" = "%d dag";
-
-/* time interval */
 "%d days" = "%d dagen";
 
 /* forward confirmation reason */
@@ -3633,9 +3630,6 @@ servers warning */
 "Name" = "Naam";
 
 /* No comment provided by engineer. */
-"Name not found" = "Naam niet gevonden";
-
-/* No comment provided by engineer. */
 "Names can be registered at [simplex.domains](https://simplex.domains/)" = "Namen kunnen worden geregistreerd op [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
@@ -4481,14 +4475,14 @@ alert button */
 /* token info */
 "Register notification token?" = "Meldingstoken registreren?";
 
+/* token status text */
+"Registered" = "Geregistreerd";
+
 /* No comment provided by engineer. */
 "Registration is open." = "Registratie is geopend.";
 
 /* No comment provided by engineer. */
 "Registration opens December 12." = "Registratie opent op 12 december.";
-
-/* token status text */
-"Registered" = "Geregistreerd";
 
 /* alert action
 reject incoming call via notification
@@ -5772,9 +5766,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "This setting applies to messages in your current chat profile **%@**." = "Deze instelling is van toepassing op berichten in je huidige chatprofiel **%@**.";
-
-/* No comment provided by engineer. */
-"This SimpleX name is not registered. Please check the name." = "Deze SimpleX naam is niet geregistreerd. Controleer de naam.";
 
 /* No comment provided by engineer. */
 "Title" = "Titel";
