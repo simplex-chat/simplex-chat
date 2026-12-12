@@ -113,7 +113,7 @@ BUILD_CHANGES = {
         "simplex-chat.cabal",
         ".github/workflows/build.yml",
     ],
-    "reproducible": ["Dockerfile.build", "cabal.project", ".github/workflows/build.yml", "scripts/desktop/build-cli-deb.sh"],
+    "reproducible": ["Dockerfile.build", "cabal.project", ".github/workflows/build.yml", "scripts/desktop/build-cli-deb.sh", "scripts/desktop/build-lib-linux.sh"],
 }
 SCOPE_CHANGES = {
     "badge-web": ["apps/simplex-store-service/web/**", "tests/fixtures/store-service/rest-api/**"],

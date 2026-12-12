@@ -30,7 +30,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 |---|---|---|
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
-| `reproduce` | `false` | `true` also builds the release CLI twice ([reproducible](#reproducible)) |
+| `reproduce` | `false` | `true` also builds the release CLI and library twice ([reproducible](#reproducible)) |
 
 When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
 
@@ -154,8 +154,8 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 #### reproducible
 
-- Globs: `BUILD_CHANGES["reproducible"]` in packages_release.py: Dockerfile.build, cabal.project, build.yml and scripts/desktop/build-cli-deb.sh.
-- CI: release-cli builds the CLI and its deb for ubuntu-22.04 x86_64 twice, each on its own runner, with the steps of a tag: Dockerfile.build without the image cache, without cabal caches, at -O2, with the commands of the steps "Start container", "Prepare cabal.project.local" and "Build CLI" of build-linux, then scripts/desktop/build-cli-deb.sh with the version of simplex-chat.cabal in place of the tag's. The build `first` runs on the runner's disk; for the build `again`, Docker's storage, the cabal directory and the project are on ext4 with another directory hash seed, so that `readdir` returns the entries of each directory in another order. reproducible fails when the CLI or its deb differs between the two builds. Each build takes 45–51 minutes, in parallel with the other jobs.
+- Globs: `BUILD_CHANGES["reproducible"]` in packages_release.py: Dockerfile.build, cabal.project, build.yml, scripts/desktop/build-cli-deb.sh and scripts/desktop/build-lib-linux.sh.
+- CI: release-cli builds the CLI, its deb and the library of the desktop packages for ubuntu-22.04 x86_64 twice, each on its own runner, with the steps of a tag: Dockerfile.build without the image cache, without cabal caches, at -O2, with the commands of the steps "Start container", "Prepare cabal.project.local" and "Build CLI" of build-linux, then scripts/desktop/build-cli-deb.sh with the version of simplex-chat.cabal in place of the tag's, then `SKIP_VLC=1 scripts/desktop/build-lib-linux.sh`, which make-deb-linux.sh runs without `SKIP_VLC` for the desktop packages: libsimplex.so and the libraries that the script copies beside it. The build `first` runs on the runner's disk; for the build `again`, Docker's storage, the cabal directory and the project are on ext4 with another directory hash seed, so that `readdir` returns the entries of each directory in another order. reproducible fails when the CLI, its deb or one of these libraries differs between the two builds. Each build takes 45–51 minutes for the CLI and its deb and 10–14 minutes more for the library, in parallel with the other jobs.
 
   | Trigger | Reproducibility check |
   |---|---|

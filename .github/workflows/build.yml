@@ -25,7 +25,7 @@ on:
         type: string
         default: master
       reproduce:
-        description: Also build the release CLI twice, in another order of directory entries, and fail when the two builds differ
+        description: Also build the release CLI and library twice, in another order of directory entries, and fail when the two builds differ
         type: boolean
         default: false
 
@@ -902,7 +902,7 @@ jobs:
     steps: *linux-steps
 
   release-cli:
-    name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} release CLI, GHC: ${{ needs.variables.outputs.GHC_VER }}, ${{ matrix.build }} build"
+    name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} release CLI and library, GHC: ${{ needs.variables.outputs.GHC_VER }}, ${{ matrix.build }} build"
     needs: [maybe-release, variables]
     if: inputs.reproduce || (needs.maybe-release.outputs.reduced != 'true' && (github.event_name == 'push' || needs.maybe-release.outputs.reproducible == 'true' || (github.event_name == 'merge_group' && needs.maybe-release.outputs.haskell == 'true')))
     runs-on: ${{ matrix.runner }}
@@ -987,14 +987,19 @@ jobs:
         run: |
           ./scripts/desktop/build-cli-deb.sh "$(sed -n 's/^version: *//p' simplex-chat.cabal)"
 
-      - name: Copy CLI and CLI deb from container
+      - name: Build library
+        shell: docker exec -t builder sh -eu {0}
+        run: SKIP_VLC=1 scripts/desktop/build-lib-linux.sh
+
+      - name: Copy CLI, CLI deb and library
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/release"
           docker cp builder:/out/simplex-chat "$RUNNER_TEMP/release/"
           docker cp builder:/out/deb-build/simplex-chat.deb "$RUNNER_TEMP/release/"
+          cp apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-${{ matrix.arch }}/* "$RUNNER_TEMP/release/"
 
-      - name: Upload CLI and CLI deb
+      - name: Upload CLI, CLI deb and library
         uses: actions/upload-artifact@v7
         with:
           name: release-cli-${{ matrix.build }}
@@ -1003,7 +1008,7 @@ jobs:
           if-no-files-found: error
 
   reproducible:
-    name: release CLI built twice is equal
+    name: release CLI and library built twice are equal
     needs: release-cli
     runs-on: ubuntu-latest
     steps:
@@ -1020,7 +1025,7 @@ jobs:
           (cd release-cli-again && sha256sum *) > again.sha256
           cat first.sha256
           if ! diff first.sha256 again.sha256; then
-            echo "::error::The two builds of the release CLI differ"
+            echo "::error::The two builds of the release CLI or library differ"
             exit 1
           fi
 

@@ -524,7 +524,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt"), {"kotlin", "vlc"})
 
     def test_other_desktop_script_does_not_test_the_vlc_bundles(self):
-        self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell"})
+        self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell", "reproducible"})
 
     def test_cli_deb_script_change_builds_the_core_and_the_release_cli_twice(self):
         self.assertEqual(self.builds("scripts/desktop/build-cli-deb.sh"), {"haskell", "reproducible"})
