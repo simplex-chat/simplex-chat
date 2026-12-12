@@ -21,6 +21,15 @@ $codePage.InnerText = 'UTF-8'
 $settings.AppendChild($codePage) | Out-Null
 $doc.Save($manifest)
 
-& $mt.FullName -nologo -manifest $manifest "-outputresource:$Exe;#1"
+$file = Get-Item -LiteralPath $Exe
+$readOnly = $file.IsReadOnly
+Write-Host "$Exe read-only: $readOnly"
+$file.IsReadOnly = $false
+for ($attempt = 1; $attempt -le 5; $attempt++) {
+  & $mt.FullName -nologo -manifest $manifest "-outputresource:$Exe;#1"
+  if ($LASTEXITCODE -eq 0) { break }
+  Start-Sleep -Seconds 3
+}
 if ($LASTEXITCODE -ne 0) { throw "mt.exe could not write the manifest of $Exe" }
+$file.IsReadOnly = $readOnly
 Remove-Item $manifest
