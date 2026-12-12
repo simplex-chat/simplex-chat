@@ -1116,7 +1116,6 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
 - An agent whose message ended gets a new message, as a subagent does, at any event no older than that end.
   The one exception is the turn end that follows a teammate's shutdown, the end of the turn that approved it.
 - Events are ordered by the start of their hooks, so a late event of an earlier turn changes no state.
-  A late message to Claude can still be posted ([below](#named-agents)).
 - A message ends `⏹️` 23 hours after its post; the next event of a named agent or a teammate then posts a new message.
 - While agents or workflows work, the session's message on the board has a line
   `🤖 NAME · NAME · N agents working · K stalled M:SS · ⚙️ NAME PHASE d/t`:
@@ -1135,9 +1134,8 @@ Source:
 
 | Post | Text | Priority |
 |---|---|---|
-| an agent's message to all teammates (`*`), or to a recipient other than Claude and the session's agents | `*@NAME:* TEXT` | -1 |
-| an agent's hand-back | `*@NAME:* TEXT` | -1 |
-| each turn's post: its result, else its last message to Claude (`team-lead` or `main`) | `*@NAME:* TEXT` | -1 |
+| an agent's message to all teammates (`*`), or to a recipient that is neither Claude nor an agent of the session | `*@NAME:* TEXT` | -1 |
+| an agent's hand-back, and the result of each of its turns, or its last message to Claude without a result | `*@NAME:* TEXT` | -1 |
 | an agent's message to another agent of the session | `!- @FROM → @TO: SUMMARY!` | -1 |
 | Claude's message to an agent of the session, the step line of the lead's `SendMessage` | `!- → @TO: SUMMARY!` | -1 |
 
@@ -1148,24 +1146,11 @@ Source:
 - Claude's step line shows also when Claude passes on a member's message.
 - A turn's result equal, trimmed, to the agent's last posted text is not posted again,
   so a result that repeats its message is posted once.
-  A message that is not held, or a report, is posted each time.
+  A message or a report is posted each time.
   Blank texts are not posted.
-- A message to Claude is held until its turn ends, in the order of the hooks' start:
-  - SubagentStop posts the turn's result, else its newest held message;
-  - the SubagentStop that follows a teammate's approved shutdown has no result;
-  - a teammate's StopFailure posts the held message, before its alert;
-  - a task's end other than `completed`, a failed idle notification, the last detach and the hub's stop post it
-    for a turn that started after the agent's newest end;
-  - a completed task's end posts nothing, as the agent's own SubagentStop ends its turn;
-  - the hub's stop waits for the post, up to 10 s, as for the last edits;
-  - a message older than the newest end of the agent's turns is posted at once
-    when it is newer than the agent's newest post, a result included, and dropped otherwise;
-  - a message of the next turn that arrives before the end is held for the next end.
-- Known limits, from hooks processed in another order than they started:
-  - a message of a turn that ended without a result is dropped
-    when it arrives after the end of the agent's next turn with a result;
-  - a message whose hook started at the same time as its agent's newest end, the agent resumed at that time,
-    stays held and is not posted.
+- A message to Claude (`team-lead` or `main`) is held until the end of its turn.
+  A turn without a result posts it when the turn ends, fails or is stopped, also at the last detach and the hub's stop.
+- A message that arrives after a later turn's end with a result is not posted.
 - An agent's `SendMessage` gets no step on its message. At its PostToolUse with success:
   - a string `message` is its message, in full;
   - a `shutdown_response` with `approve` true, in `message` or in the input, ends a teammate;

@@ -819,7 +819,7 @@ Each has a live message, as a subagent has, with its name:
 What the agent says is posted in full, as `@reviewer: The diff is fine…` with the name in bold, silent:
 - its messages to all teammates;
 - its report;
-- for each of its turns, its last text, or its last message to Claude when the turn ends without text.
+- the result of each of its turns, or its last message to Claude without a result.
 
 A result that repeats the agent's last message is not posted again.
 A message to another named agent is one line in small print: `@reviewer → @tester: check the edge cases`.

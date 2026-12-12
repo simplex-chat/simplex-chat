@@ -396,13 +396,7 @@ In step 1, a packed build is laid out in the same way.
     Texts:
     - messages and results are posted as `*@NAME:* TEXT`, each part of a long one marked;
     - a result that repeats the last text is not posted, while a repeated message is;
-    - a turn posts its result, else its newest message to Claude, `team-lead` or `main`, silent;
-    - a message to Claude that arrives after its turn's end is posted when it is newer than the agent's newest post;
-    - a StopFailure, a task's end, a failed idle notification and the stop after a shutdown post the held message,
-      and the shutdown posts none; a StopFailure posts it before its alert;
-    - a task's end and the last detach keep a turn's final text as its post;
-    - a completed task's end that arrives before the agent's own stop posts nothing;
-    - the hub's stop posts the held message and closes the core after that post;
+    - a turn posts its result, or its last message to Claude without a result;
     - a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message;
     - a named agent's peer prompt gets no note.
   - The sign-in tests run a fake `claude`, a Node.js script, and never the real `claude auth login`:
@@ -418,9 +412,7 @@ In step 1, a packed build is laid out in the same way.
 - `test/unit/agents.test.ts`:
   - the cards of agents and workflows;
   - the runs of named agents and teammates;
-  - the messages to Claude held until the end of their turns, in the order of the hooks' start;
-  - the turns that an end without the agent's own stop closes;
-  - each message released once, none kept older than the newest end, and the agent's newest post kept across ends;
+  - the messages to Claude held until the end of their turns;
   - `named`;
   - `agentsLine` with the names of working agents.
 - `test/unit/hook.test.ts`: the hooks.
@@ -775,8 +767,7 @@ In a session started as in step 2 above:
     Ask Claude to start a teammate `reviewer` that reads a file and reports to Claude.
     The group shows:
     - `🤖 @reviewer · …`, edited with its steps;
-    - one post at the end of its turn, in full as `@reviewer: …` with the name in bold:
-      its last text, or its message when the turn ends without text after it;
+    - its result, or its message without a result, in full as `@reviewer: …` with the name in bold;
     - then `idle since HH:MM UTC`.
 27. Reply to that message.
     Claude sends it to reviewer, with the step `→ @reviewer: …`.

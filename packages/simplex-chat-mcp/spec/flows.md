@@ -2307,14 +2307,7 @@ Notes:
 - A teammate killed in its turn runs SubagentStop without `last_assistant_message` at its next streamed event,
   as one interrupted by Esc does, and goes idle.
   One killed while idle runs no hook, and its card stays idle.
-- A message to Claude whose hook started before its turn's end, and that arrives after it,
-  is posted at once when it is newer than the agent's newest post, a result included.
-- A teammate's approved shutdown aborts its loop.
-  The SubagentStop that follows has no result and posts the held message.
-- A task's end other than completed, a failed idle notification and the hub's stop post the held message of a turn
-  that started after the agent's newest end:
-  - [`Agents.hold`, `endTurn`, `closeTurn`, `release`](../src/agents.ts);
-  - [`Session.postReleased`, `endLive`](../src/hub.ts).
+- A teammate's approved shutdown aborts its loop; the SubagentStop that follows has no result.
 
 Source:
 - [`agentEvent`, `agentRole`, `agentChange`, `messageOf`, `stepText`, `recipientOf`](../src/hook.ts)
