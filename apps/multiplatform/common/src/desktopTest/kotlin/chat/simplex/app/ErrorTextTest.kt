@@ -24,4 +24,24 @@ class ErrorTextTest {
     val details = CR.GroupRelaysAddFailed(UserRef(1, "alice", activeUser = true, showNtfs = true), listOf(result)).details
     assertTrue(details.contains("\"commandError\"") && details.contains("\"relay unavailable\""), details)
   }
+
+  @Test
+  fun relayTestDetailsShowTheTestError() {
+    val failure = RelayTestFailure(RelayTestStep.Connect, ChatError.ChatErrorChat(ChatErrorType.CommandError("no response")))
+    val details = CR.ChatRelayTestResult(UserRef(1, "alice", activeUser = true, showNtfs = true), relayTestFailure = failure).details
+    assertTrue(details.contains("\"commandError\"") && details.contains("\"no response\""), details)
+  }
+
+  @Test
+  fun removedSubscriptionDetailsShowTheError() {
+    val details = CR.SubscriptionStatusEvt(SubscriptionStatus.Removed("queue deleted"), listOf()).details
+    assertTrue(details.contains("\"queue deleted\""), details)
+  }
+
+  @Test
+  fun remoteControlStopDetailsShowTheError() {
+    val reason = RemoteCtrlStopReason.ConnectionFailed(ChatError.ChatErrorChat(ChatErrorType.CommandError("host unreachable")))
+    val details = CR.RemoteCtrlStopped(RemoteCtrlSessionState.Connecting, reason).details
+    assertTrue(details.contains("\"connecting\"") && details.contains("\"host unreachable\""), details)
+  }
 }
