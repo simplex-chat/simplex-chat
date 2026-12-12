@@ -398,6 +398,16 @@ In step 1, a packed build is laid out in the same way.
     - a result that repeats the last text is not posted, while a repeated message is;
     - a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message;
     - a named agent's peer prompt gets no note.
+  - The sign-in tests run a fake `claude`, a Node.js script, and never the real `claude auth login`:
+    - an owner's `/login` starts it in the session's project folder with `BROWSER=true` and the session's `CLAUDE_CONFIG_DIR`, or without one, and its link names the other running sessions of the folder, without the detached ones;
+    - only the starter's message that is exactly the link's `CODE#STATE` is taken: it is moderated and passed to the process, and the link's message turns into the result, as new;
+    - `User`'s `/login` is ignored, and an admin's, one in a session that is not running and one with a missing project folder are refused; none starts a process;
+    - a newer `/login` replaces a sign-in that waits for its code, and one while a code is checked is refused;
+    - with fake timers, a sign-in ends 10 minutes after `/login` without a code and 1 minute after its code without a result; each deadline kills the process;
+    - the service's stop ends a sign-in and kills its process, and ends within its wait for the last edits while `claude` shows no link and ignores SIGTERM;
+    - the watcher, in `test/unit/claude-code.test.ts`, kills a process that ignores SIGTERM with SIGKILL at the end of its stdin;
+    - a missing `claude`, an exit without a link and without stderr, and Claude Code's refusal of a code are reported;
+    - the stop line at a usage limit links to the organization's usage page for an account of type `claude_team` and of type `claude_enterprise`.
 - `test/unit/agents.test.ts`:
   - the cards of agents and workflows;
   - the runs of named agents and teammates;
@@ -804,3 +814,16 @@ In a session started as in step 2 above:
       at Claude's next request, refused too, it shows Claude's limit.
     - After the reset, or after Claude's next answer, it shows Claude Code's state again.
     - Record `quotaLimits` of the last assistant entry of the transcript.
+35. Sign-in from the session group: this check switches the Claude account of every Claude Code session of the session's config folder on this computer.
+    To keep your account, start both sessions below with `CLAUDE_CONFIG_DIR=/tmp/claude-login-test`, after `CLAUDE_CONFIG_DIR=/tmp/claude-login-test claude auth login` in a terminal.
+    - Start a second session as in step 2 in another folder, with the same `CLAUDE_CONFIG_DIR`.
+    - Send `/login` in "1 · `<folder>`": Claude replies with the link and ``All sessions of `<config folder>` switch, 2 too.``; no browser opens on the computer.
+    - Open the link on the phone, sign in with another account, and paste the code that claude.ai shows: the code's message shows as moderated, and the link's message turns into `✅ Signed in as EMAIL.` at the end of the group.
+    - Within seconds, the short description of both groups shows the new email; send a prompt in each group, and record whether each answer came from the new account, as `/status` in its terminal shows.
+    - Send `/login` twice: the first link's message turns into `⏹️ Replaced by a newer /login.`
+      Wait 10 minutes without a code: the second turns into `⏹️ Sign-in timed out.`
+    - Send `/login` from a member who joined by `/join` as an admin: Claude replies `Only owners can use /login.`
+    - At a usage limit with Claude Code's usage menu open, the stop line asks for Esc in the terminal: `/login` with another account, Esc in the terminal, and a message continue the session.
+    - On macOS, start both sessions again with `CLAUDE_CONFIG_DIR=/tmp/claude-login-test/`, with the trailing slash, and sign in by `/login`: both answer from the new account.
+    - Send `/login`; before the code, run `pgrep -fl 'auth login'`: it lists the process. Run `kill -9 $(cat /tmp/simplex-mcp-test/service.lock)`: within a second, `pgrep -fl 'auth login'` lists nothing.
+    - Record the Claude Code version, the date and the system; on macOS, which keychain items `Claude Code-credentials` with a suffix changed at each sign-in.

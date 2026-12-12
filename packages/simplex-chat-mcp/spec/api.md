@@ -918,6 +918,7 @@ Commands and replies are those of [2.1](#21-commands-and-replies), from approver
 | `/revoke TOOL` | TOOL, of letters, digits, `_` and `-`, is approved | ``Uses of `TOOL` need approval again.`` | [`Control.revokeTool`](../src/control.ts) |
 | `/revoke TOOL` | TOOL is not approved | ``Uses of `TOOL` have no standing approval.`` | [`Control.revokeTool`](../src/control.ts) |
 | `/list` | | the chats of [2.1](#21-commands-and-replies), then one line per approved tool: `` `TOOL`  approved for this session by NAME `` | [`Control.chatsText`, `Control.approvedTools`](../src/control.ts) |
+| `/login` | an admin or owner | the sign-in, [below](#sign-in) | [`Session.pass`, `signInCommand`](../src/hub.ts) |
 | one-line `/` text outside the requests | an admin or owner | `Unknown command.` | [`unknownCommand`, `Control.ownerCommand`](../src/control.ts) |
 | any one-line `/` text | a moderator, member or author. The session replies before `Control`, and the text is passed to neither `Control` nor Claude | `Only admins and owners of this group can send / commands.`, quoting the message | [`commandsApproversOnly`, `Session.onMessage`, `refusesCommand`](../src/hub.ts) |
 
@@ -927,9 +928,11 @@ The hub handles other messages by these rules, in arrival order, one at a time (
 
 ```
 on a received message in the session group, by its text:
+  the code of the group's waiting sign-in, from its starter  -> the code of the sign-in, below
   one line "/KEYWORD ...", or "/goal ..." of any length, the sender neither an admin, an owner nor User
                                                            -> reply "Only admins and owners of this group can send / commands."
   "/goal ...", parsed by parseGoal                         -> the goal command of Goals, below; from User, ignored
+  one line "/login"                                        -> the sign-in, below; from User, ignored
   one line "/KEYWORD ..."                                  -> a command, above; from User, ignored
   sender User                                              -> ignored
   other text                                               -> the prompt as sent, after the quote line of a reply (4.5)
@@ -999,13 +1002,35 @@ The last line of an answered question or plan is `Answered by NAME: LABEL.` for 
 | `/approve N` or `/approve N all` | action N is a question | `Action N is a question; reply to its card to answer it.` |
 | a reply to a pending question or plan card | the sender is an admin or owner | none: the text answers the card, and is not a prompt ([`Session.pass`, `repliedCard`](../src/hub.ts), [`Control.reply`](../src/control.ts)) |
 
-<a id="waiting-lines"></a>Lines that Claude posts when Claude Code waits, each with priority 1 ([`Session.fail`, `postFailure`, `lastItemId`, `waits`, `failureLine`, `cardQuietMs`, `waitingKinds`, `limitResetLine`, `noContinueLine`](../src/hub.ts)):
+<a id="sign-in"></a>Sign-in. An owner signs Claude Code in to an account with `/login`. The service runs Claude Code's `claude auth login` for the session's config folder, posts its link, and passes it the code that the owner pastes. Every Claude Code session of that folder takes the new account at its next request ([`signInTexts`, `signInCodeMs`, `signInCheckMs`, `defaultConfigDir`, `numbersText`, `sessionNotRunning`, `Session.pass`, `signInCommand`, `showLink`, `enterCode`, `setSignInDeadline`, `signInEndText`, `showSignInEnd`, `Hub.sharing`, `endSignIn`, `stop`](../src/hub.ts), [`SignIn`, `signInCode`](../src/claude-code.ts)):
+
+| Event | Condition | Post |
+|---|---|---|
+| `/login` | User | none |
+| `/login` | an admin | `Only owners can use /login.`, quoting it |
+| `/login` | an owner; the session is not attached | `Session N is not running.`, with priority 1, quoting it |
+| `/login` | an owner; a sign-in checks its code | `Another sign-in is finishing.`, quoting it |
+| `/login` | an owner; the session's project folder is missing | ``❌ The project folder `FOLDER` is missing.``, quoting it |
+| `/login` | an owner | the sign-in waiting for its code ends as replaced; `claude auth login` starts |
+| the process prints a URL with `state` | | ``🔑 [Sign in](URL), then paste the code here.`` and ``All sessions of `FOLDER` switch, 2 and 5 too.``, quoting `/login`. FOLDER is the session's config folder, or `~/.claude` without one; the numbers are the other attached sessions with the same folder, left out without them |
+| a message of the group | from the owner who sent `/login`; exactly `CODE#STATE`, STATE of the link | the message moderated: marked deleted, its text kept in the chat databases; the code written to the process; the message not passed to Claude. Any other message is handled as before |
+| the process exits 0 | | `✅ Signed in as *EMAIL*.`, EMAIL of Claude Code's global config, or `✅ Signed in.` |
+| the process exits otherwise | stderr has text | `❌ TEXT`, Claude Code's text after `Login failed: `, or the first line of stderr, cut to 200 characters |
+| the process exits otherwise | stderr is empty | `❌ claude auth login ended with EXIT.`, EXIT the exit code or the signal |
+| the process can't start | `claude` is not found | `❌ claude is not on the service's PATH.` |
+| no code 10 min after `/login`, or no end 1 min after the code | | `⏹️ Sign-in timed out.`; the process is killed |
+| a new `/login` | the sign-in waits for its code | `⏹️ Replaced by a newer /login.`, in place, with priority -1; the process is killed |
+| the service stops | | `⏹️ Service stopped.`; the process is killed |
+
+The service runs one sign-in at a time. The link's message takes the end's text, as new with priority 0, so it moves to the end; without the link, or when that update fails, the text is a reply to `/login`. The process runs `claude` from the service's `PATH`, with `auth login`, in the session's project folder, with the service's environment, `BROWSER=true` and `CLAUDE_CONFIG_DIR` exactly as the session's `/session` sent it, unset without one. A watcher process kills it when the service exits without ending it.
+
+<a id="waiting-lines"></a>Lines that Claude posts when Claude Code waits, each with priority 1 ([`Session.fail`, `postFailure`, `lastItemId`, `waits`, `failureLine`, `limitTexts`, `usagePage`, `usagePages`, `cardQuietMs`, `waitingKinds`, `limitResetLine`, `noContinueLine`](../src/hub.ts)). USAGE is `https://claude.ai/admin-settings/usage` for the `organizationType` `claude_team` or `claude_enterprise` of the account in Claude Code's global config, as Claude Code links them, and `https://claude.ai/settings/usage` otherwise:
 
 | Event | Line |
 |---|---|
-| StopFailure `rate_limit`, automatic continue not armed | `⛔ Claude Code stopped: TEXT` and `Send a message here when the limit is lifted.`, with `Claude Code shows its usage menu in its terminal. It holds messages from this group until someone closes the menu there.` when Claude Code's record shows `dialog open` |
-| StopFailure `rate_limit`, automatic continue armed | `⛔ Claude Code stopped: TEXT` and `Claude Code continues by itself at the reset. When the limit is lifted earlier, send a message here.` |
-| StopFailure `authentication_failed` | `⛔ Claude Code stopped: TEXT` and ``Sign in again in a terminal on this computer, with `/login` in Claude Code or with `claude auth login`, then send a message here.`` |
+| StopFailure `rate_limit`, automatic continue not armed | `⛔ Claude Code stopped: TEXT` and `Send a message after the reset, or after [more usage](USAGE) or /login.`, with `Press Esc in its terminal to close the usage menu first.` when Claude Code's record shows `dialog open` |
+| StopFailure `rate_limit`, automatic continue armed | `⛔ Claude Code stopped: TEXT` and `Continues at the reset; sooner after [more usage](USAGE) or /login and a message.` |
+| StopFailure `authentication_failed` | `⛔ Claude Code stopped: TEXT` and `Send /login, then a message here.` |
 | another StopFailure | `⛔ Claude Code stopped: TEXT` and `Send a message here to try again.` |
 | Notification `quota_auto_resume_stale` | `🔄 The usage limit has reset. Send a message here to continue.` |
 | Notification `quota_auto_resume_disabled` | `⛔ Claude Code will not continue by itself after the usage limit. Send a message here when the limit has reset.` |
@@ -1265,7 +1290,7 @@ at = performance.timeOrigin of the hook process; absent: Infinity for an answer'
 | short description | `ACCOUNT · MODEL · effort LEVEL · goal STATE`, the parts known so far: ACCOUNT the email of Claude Code's OAuth account; STATE of the group's goal, `set` while it is active, blocked or paused, `completed` or `failed`, or, while the group has none or Claude Code's own goal is set, of Claude Code's goal, `set`, `met` or `failed`; none without a goal |
 | history | on |
 | direct messages | off |
-| command menu | as in [2.5](#25-group-profile), then `/goal` "Set a goal for Claude", with empty params, so a tap puts `/goal ` in the message field; updated at each load when it differs |
+| command menu | as in [2.5](#25-group-profile), then `/goal` "Set a goal for Claude", with empty params, so a tap puts `/goal ` in the message field, and `/login` "Sign in to Claude"; updated at each load when it differs |
 | chat layout | `terminal`, which the apps name Flat, set only when the group is created |
 | members | `Claude`, the members invited through the Main group, the members others added directly, `User` |
 | peer types | `Claude` `agent`; `User` `human`, set at each service start ([`User.open`](../src/user.ts), [`updatedUser`](../src/core.ts)). A member who joined while `User` had `agent`, as in 0.3.0, gets `human` with `User`'s next post in the group, with the event `updated profile`: the core sends a member's profile to a group before the next message after a change of its name, full name, short description, description, image or peer type |
@@ -1367,7 +1392,7 @@ The prompts of a session, from the members of [4.3](#43-session-groups), are del
 
 | Route | Request | Reply | Code |
 |---|---|---|---|
-| `POST /session` | `{id, pid?, project, name?, config: {mainGroup, approve, expireHours}, record?, globalConfig?}`, `pid` the session server's parent process, `record` the absolute path of Claude Code's record of that process, which the session's line in the list of sessions reads, `globalConfig` the absolute path of Claude Code's global config, which holds the session's account | `{number, displayName, version, protocol, owner: {owners}}`. For a `pid` marked unattended, the reply is status 403, see below. The mark is checked before and after the wait for the title of `pid` | [`Service.onSession`, `refuseUnattended`](../src/service.ts) |
+| `POST /session` | `{id, pid?, project, name?, config: {mainGroup, approve, expireHours}, record?, globalConfig?, configDir?}`, `pid` the session server's parent process, `record` the absolute path of Claude Code's record of that process, which the session's line in the list of sessions reads, `globalConfig` the absolute path of Claude Code's global config, which holds the session's account, `configDir` the value of `CLAUDE_CONFIG_DIR` as set, absent when it is unset or empty, for a [sign-in](#sign-in) | `{number, displayName, version, protocol, owner: {owners}}`. For a `pid` marked unattended, the reply is status 403, see below. The mark is checked before and after the wait for the title of `pid` | [`Service.onSession`, `refuseUnattended`](../src/service.ts) |
 | `POST /title` | `{id, pid?, at?, name?, project, model?, transcript?, config, unattended?, newContext?}`, `pid` from `CLAUDE_PID`, `at` the `performance.timeOrigin` of the SessionStart hook, `transcript` its `transcript_path`, which replaces the session's transcript, `newContext` true after `/clear` or `/resume`, when the session's goal is added to its next reminder | `{mainGroup, owner: {owners, link?}, version, protocol}`, after the title is applied, or at once for a held title. With `unattended: true`, the reply comes at once, and no session is opened. Marks 10 s old and older are removed, `pid` is marked, and a server's wait for its title ends | [`Service.onTitle`, `markUnattended`, `applyTitle`](../src/service.ts) |
 | `POST /attach` | `{id, pid?}`, `pid` the session server's parent process | a stream held open: the first line `{version, protocol}`, then `{prompt: {text, from, item, file?, replyTo?: {item?, from?}}}`, `{permission}` and `{tools}` lines. `tools` is the full list of the session's approved tools, `[{tool, approvedBy}]`, sent when it changes and to each new attachment while it is not empty ([4.3](#43-session-groups)). An attachment whose `pid` is not the one of the session's last `/session` gets `{tools: []}` in place of each `{tools}` line | [`Service.onAttach`](../src/service.ts), [`AttachLine`, `ApprovedTool`, `AttachRequest`](../src/protocol.ts), [`Session.onLine`, `sendTools`](../src/hub.ts) |
 | `POST /call` | `{id, tool, input}` | lines `{progress: TEXT}`, then one line `{result: CallToolResult or null}`. The call is aborted when the request is closed | [`Service.onCall`](../src/service.ts) |

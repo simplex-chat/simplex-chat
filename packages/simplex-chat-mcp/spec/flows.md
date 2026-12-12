@@ -1,7 +1,7 @@
 # SimpleX MCP server: flows
 
 > Sequence diagrams of the main flows of `@simplex-chat/mcp` 0.3.0, each with notes and source locations.
-> `serve` is shown in flows 1-16, and the Claude Code plugin in flows 17-45.
+> `serve` is shown in flows 1-16, and the Claude Code plugin in flows 17-46.
 >
 > Related specs: [README](README.md) | [Architecture](architecture.md) | [API](api.md)
 
@@ -73,6 +73,7 @@ Claude Code plugin ([participants](#claude-code-plugin-flows)):
 43. [A failed turn and a waiting Claude Code](#43-a-failed-turn-and-a-waiting-claude-code)
 44. [A goal in the session group](#44-a-goal-in-the-session-group)
 45. [Named agents in the session group](#45-named-agents-in-the-session-group)
+46. [A sign-in from the session group](#46-a-sign-in-from-the-session-group)
 
 ---
 
@@ -1716,9 +1717,9 @@ sequenceDiagram
   participant M as MainGroup
   participant C as Core _hub
   participant O as Owner
-  S->>D: POST /session {id, pid, project, config, record, globalConfig}
+  S->>D: POST /session {id, pid, project, config, record, globalConfig, configDir}
   K->>D: POST /title {..., transcript}
-  D->>N: record, globalConfig, transcript
+  D->>N: record, globalConfig, configDir, transcript
   CC->>R: status busy; oauthAccount; goal_status, away_summary, ai-title
   D->>N: every 2 s: readRecord, the session attached
   N->>R: read status; the config when it changed; the transcript's new lines; the last API error of each transcript
@@ -2311,3 +2312,52 @@ Source:
 - [`Agents`, `agentText`, `agentsLine`](../src/agents.ts)
 - [`Session.onAgent`, `postMarked`, `postBetween`](../src/hub.ts)
 - [`channelInstructions`](../src/session.ts)
+
+## 46. A sign-in from the session group
+
+An owner signs Claude Code in to another account ([API 4.3](api.md#sign-in)):
+
+```mermaid
+sequenceDiagram
+  participant O as Owner
+  participant N as Session N
+  participant P as SignIn
+  participant L as claude auth login
+  participant W as watcher
+  participant G as session group
+  O->>N: /login
+  N->>N: an owner, the session attached, no code being checked
+  N->>P: new SignIn(claudeCommand, configDir, project)
+  P->>L: spawn auth login in project: BROWSER=true, CLAUDE_CONFIG_DIR or none
+  P->>W: spawn node killOnClose PID, stdin a pipe from the service
+  L-->>P: stdout: If the browser didn't open, visit: URL
+  P-->>N: link {url, state}
+  N->>G: 🔑 [Sign in](URL) and paste the code, quoting /login
+  O->>G: CODE#STATE
+  N->>G: apiDeleteMemberChatItem: marked deleted, its text kept
+  N->>P: enter CODE#STATE
+  P->>L: stdin: the line, then the end
+  alt exit 0
+    L-->>P: Login successful.
+    N->>N: the email of the global config
+    N->>G: the link's message, as new: ✅ Signed in as *EMAIL*.
+  else exit 1
+    L-->>P: stderr: Login failed: TEXT
+    N->>G: the link's message, as new: ❌ TEXT
+  end
+  P->>W: kill at the close of the process
+```
+
+Notes:
+
+- Claude Code writes the new credentials to its config folder, or to its macOS keychain item,
+  named with a hash of the `CLAUDE_CONFIG_DIR` string when it is set,
+  and every session of the folder takes them at its next request.
+- The deadline, a newer `/login`, the service's stop and the end of the process end the sign-in once, in `Hub.endSignIn`;
+  the first three kill the process.
+- When the service exits without that, the pipe to the watcher closes, and the watcher kills the process.
+
+Source:
+- [`SignIn`, `signInCode`](../src/claude-code.ts)
+- [`Session.pass`, `signInCommand`, `showLink`, `enterCode`, `setSignInDeadline`, `signInEndText`, `showSignInEnd`, `Hub.endSignIn`](../src/hub.ts)
+- [`ServiceLink`, `startSession`](../src/session.ts), [`Service.onSession`](../src/service.ts)
