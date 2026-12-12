@@ -13,6 +13,8 @@ private const val REJECT_WEB_FONTS_CONFIG = """<fontconfig>
     <rejectfont>
       <glob>*.woff</glob>
       <glob>*.woff2</glob>
+      <glob>*.WOFF</glob>
+      <glob>*.WOFF2</glob>
     </rejectfont>
   </selectfont>
 </fontconfig>

@@ -20,7 +20,7 @@ each time with `FcInitLoadConfigAndFonts`, which loads the file named by `FONTCO
 
 - `dataDir/fontconfig.conf` is written when its text differs:
   - `<include>fonts.conf</include>`: the default configuration, found in `FONTCONFIG_PATH`, then in the directory of the loaded fontconfig;
-  - `<rejectfont>` of `*.woff` and `*.woff2`.
+  - `<rejectfont>` of `*.woff`, `*.woff2`, `*.WOFF` and `*.WOFF2`, as fontconfig globs are case-sensitive.
 - `FONTCONFIG_FILE` is set to that file by libc `setenv`, without overwrite.
 
 ```mermaid
@@ -35,7 +35,7 @@ sequenceDiagram
   M->>S: showApp
   S->>F: FcInitLoadConfigAndFonts
   F->>F: load fontconfig.conf, include fonts.conf
-  F->>F: load caches, skip *.woff, *.woff2
+  F->>F: load caches, skip WOFF and WOFF2 files
   F-->>S: fonts with families
 ```
 
