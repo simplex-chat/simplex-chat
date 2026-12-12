@@ -1,6 +1,7 @@
 #!/bin/bash
 
-# Installs the app in a new iPhone simulator and runs the scripted UI cases with the ui helper: onboarding to the
+# Installs the app in a new iPhone simulator, runs haskell_init_nse of the app's framework in a process of the simulator
+# (nse-init.c) and fails unless it returns, then runs the scripted UI cases with the ui helper: onboarding to the
 # chat list with the one-hand UI (the default), then the chat list again with the top bar. It leaves the app in the one-hand UI.
 # For an app in the derived data of a build, it then renders the previews of the SimpleX Snapshots tests to the snapshots
 # folder of the output dir (snapshots.sh).
@@ -171,6 +172,12 @@ send_image() {
 }
 
 xcrun simctl install "$SIM_UDID" "$app"
+xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -F "$app/Frameworks" -framework SimpleXChat -Wl,-rpath,"$app/Frameworks" \
+  -o "$UI_OUT/nse-init" "$(dirname "$0")/nse-init.c"
+xcrun simctl spawn "$SIM_UDID" "$UI_OUT/nse-init" > "$UI_OUT/nse-init.log" 2>&1 || true
+cat "$UI_OUT/nse-init.log"
+grep -q "haskell_init_nse returned" "$UI_OUT/nse-init.log" || fail "haskell_init_nse of the app's framework did not return"
+echo "smoke test passed: haskell_init_nse of the app's framework returned in the simulator"
 # private routing to unknown servers only: the preset servers that would proxy name lookups can't reach the test SMP
 # server on localhost
 prefs=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" group.chat.simplex.app)/Library/Preferences/group.chat.simplex.app
