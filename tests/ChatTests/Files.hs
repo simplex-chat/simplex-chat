@@ -1669,7 +1669,7 @@ testXFTPStandaloneSmallInfo = testChat2 aliceProfile aliceDesktopProfile $ \src 
     let desc = drop (length ("simplex:/file#/?desc=" :: String)) uri3
         onionConfig = "%7B%22networkConfig%22%3A%7B%22hostMode%22%3A%22onion%22%2C%22requiredHostMode%22%3Atrue%7D%7D"
     apiFixture "files/download-info" dst [(desc, "DESCRIPTION")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_download info simplex:file#/?desc=" <> desc <> "&data=" <> onionConfig]}
-    apiFixture "files/standalone-errors" src [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_upload 1 ./tests/fixtures/missing.jpg", "/_download 1 simplex:/file#/?desc=invalid ./tests/tmp/missing.jpg"]}
+    apiFixture "files/standalone-errors" dst [(desc, "DESCRIPTION")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_upload 1 ./tests/fixtures/missing.jpg", "/_download 2 simplex:/file#/?desc=" <> desc <> " ./tests/tmp/logo.jpg"]}
 
     logNote "receiving"
     let dstFile = tmpFile dst "logo.jpg"
