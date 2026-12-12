@@ -4612,10 +4612,10 @@ describe("sign-in from the session group", () => {
     }
   }
 
-  async function signInSession(chat: FakeChat, configDir?: string): Promise<{hub: Hub; session: Session; prompts: string[]}> {
+  async function signInSession(chat: FakeChat, configDir?: string, project = root): Promise<{hub: Hub; session: Session; prompts: string[]}> {
     const hub = await hubWith(chat)
     hub.claudeCommand = [process.execPath, "-e", fakeClaude, root]
-    const session = await openSession(hub, id1, {...stored(1, "auth"), project: root})
+    const session = await openSession(hub, id1, {...stored(1, "auth"), project})
     chat.members.set(session.control.groupId, [self, invitedAlice, dave])
     await session.control.load()
     const prompts: string[] = []
@@ -4695,6 +4695,16 @@ describe("sign-in from the session group", () => {
     expect(sentTo(chat, 20)).toEqual(["Only owners can use /login.", "Session 1 is not running."])
     expect(hub.signIn).toBeUndefined()
     expect(existsSync(join(root, "run.json"))).toBe(false)
+  })
+
+  it("replies to /login when the session's project folder is missing, and starts nothing", async () => {
+    const chat = new FakeChat()
+    const moved = join(root, "moved")
+    const {hub, session} = await signInSession(chat, undefined, moved)
+    send(session, 70, "/login")
+    expect(hub.signIn).toBeUndefined()
+    await until(() => sentTo(chat, 20).length === 1)
+    expect(sentTo(chat, 20)).toEqual([`❌ The project folder \`${moved}\` is missing.`])
   })
 
   it("replaces a sign-in that waits for its code, ending its process, and refuses /login while a code is checked", async () => {

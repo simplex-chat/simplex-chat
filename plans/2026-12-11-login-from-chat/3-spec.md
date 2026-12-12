@@ -72,7 +72,7 @@ One sign-in, at most one per service:
 
 | Event | From | To | Posts |
 |---|---|---|---|
-| `/login` of an owner, the session attached, no sign-in checking a code | | starting; a waiting sign-in ends as replaced | |
+| `/login` of an owner, the session attached, no sign-in checking a code, the project folder present | | starting; a waiting sign-in ends as replaced | |
 | the process prints a URL with `state` | starting | waiting | the link, replying to `/login` |
 | the starter's message is exactly `CODE#STATE` in the group | waiting | checking | the message moderated: marked deleted, its text kept |
 | the process exits 0 | starting, waiting, checking | ended | signed in |
@@ -91,6 +91,7 @@ on /login in a session group (one line, no words after it):
   sender not an owner                      -> reply "only owners"
   the session not attached                 -> reply "Session N is not running."
   a sign-in checking a code                -> reply "finishing"
+  the project folder missing               -> reply "missing project folder"
   otherwise                                -> end the running sign-in as replaced; start
 on a message in the group of a waiting sign-in:
   from its starter, exactly CODE#STATE     -> moderate; write to the process; checking
@@ -167,6 +168,8 @@ A fake `claude`, a Node.js script started by `Hub.claudeCommand`, prints a URL, 
 | | `/session` sets `configDir`; the session server sends it |
 | | the service's stop ends the sign-in and kills its process, and ends within the wait for the last edits while `claude` shows no link and ignores SIGTERM |
 | | an exit without a link and without stderr replies with the exit code |
+| | a missing project folder gets its reply and starts no process |
+| | the watcher kills a process that ignores SIGTERM, with SIGKILL, at the end of its stdin |
 
 ## 7. Order of work
 

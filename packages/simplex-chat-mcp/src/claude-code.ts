@@ -16,7 +16,7 @@ const syntheticModel = "<synthetic>"
 // spec: spec/architecture.md#claude-code-signin
 const loginFailed = "Login failed: "
 // spec: spec/architecture.md#claude-code-signin
-const killOnClose = "process.stdin.on('end', () => { try { process.kill(Number(process.argv[1]), 'SIGKILL') } catch {} }).resume()"
+export const killOnClose = "process.stdin.on('end', () => { try { process.kill(Number(process.argv[1]), 'SIGKILL') } catch {} }).resume()"
 
 // spec: spec/architecture.md#claude-code-transcriptreader
 export type GoalState = "set" | "met" | "failed"

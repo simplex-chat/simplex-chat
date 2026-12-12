@@ -1,4 +1,4 @@
-import {constants, mkdirSync, rmSync} from "fs"
+import {constants, existsSync, mkdirSync, rmSync} from "fs"
 import {open} from "fs/promises"
 import {dirname, join} from "path"
 import {CEvt, ChatEvent, T} from "@simplex-chat/types"
@@ -146,6 +146,7 @@ const signInTexts = {
   failed: (error: string) => `❌ ${error}`,
   exited: (exit: string) => `❌ claude auth login ended with ${exit}.`,
   missing: "❌ claude is not on the service's PATH.",
+  missingProject: (project: string) => `❌ The project folder ${codeSpan(project)} is missing.`,
   timedOut: "⏹️ Sign-in timed out.",
   replaced: "⏹️ Replaced by a newer /login.",
   stopped: "⏹️ Service stopped.",
@@ -1215,6 +1216,7 @@ export class Session {
     if (member.memberRole !== T.GroupMemberRole.Owner) return void (await this.post([{text: signInTexts.ownersOnly}], command))
     if (!this.attached) return void (await this.post([{text: sessionNotRunning(this.number), priority: 1}], command))
     if (running?.stage.kind === "checking") return void (await this.post([{text: signInTexts.finishing}], command))
+    if (!existsSync(this.project)) return void (await this.post([{text: signInTexts.missingProject(this.project)}], command))
     if (running !== undefined) {
       this.hub.endSignIn(running, signInTexts.replaced, false).catch(error => logError(`sign-in of session ${this.number}`, error))
     }

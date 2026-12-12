@@ -401,10 +401,11 @@ In step 1, a packed build is laid out in the same way.
   - The sign-in tests run a fake `claude`, a Node.js script, and never the real `claude auth login`:
     - an owner's `/login` starts it in the session's project folder with `BROWSER=true` and the session's `CLAUDE_CONFIG_DIR`, or without one, and its link names the other running sessions of the folder, without the detached ones;
     - only the starter's message that is exactly the link's `CODE#STATE` is taken: it is moderated and passed to the process, and the link's message turns into the result, as new;
-    - `User`'s `/login` is ignored, and an admin's and one in a session that is not running are refused; none starts a process;
+    - `User`'s `/login` is ignored, and an admin's, one in a session that is not running and one with a missing project folder are refused; none starts a process;
     - a newer `/login` replaces a sign-in that waits for its code, and one while a code is checked is refused;
     - with fake timers, a sign-in ends 10 minutes after `/login` without a code and 1 minute after its code without a result; each deadline kills the process;
     - the service's stop ends a sign-in and kills its process, and ends within its wait for the last edits while `claude` shows no link and ignores SIGTERM;
+    - the watcher, in `test/unit/claude-code.test.ts`, kills a process that ignores SIGTERM with SIGKILL at the end of its stdin;
     - a missing `claude`, an exit without a link and without stderr, and Claude Code's refusal of a code are reported;
     - the stop line at a usage limit links to the organization's usage page for an account of type `claude_team` and of type `claude_enterprise`.
 - `test/unit/agents.test.ts`:
@@ -824,4 +825,5 @@ In a session started as in step 2 above:
     - Send `/login` from a member who joined by `/join` as an admin: Claude replies `Only owners can use /login.`
     - At a usage limit with Claude Code's usage menu open, the stop line asks for Esc in the terminal: `/login` with another account, Esc in the terminal, and a message continue the session.
     - On macOS, start both sessions again with `CLAUDE_CONFIG_DIR=/tmp/claude-login-test/`, with the trailing slash, and sign in by `/login`: both answer from the new account.
+    - Send `/login`; before the code, run `pgrep -fl 'auth login'`: it lists the process. Run `kill -9 $(cat /tmp/simplex-mcp-test/service.lock)`: within a second, `pgrep -fl 'auth login'` lists nothing.
     - Record the Claude Code version, the date and the system; on macOS, which keychain items `Claude Code-credentials` with a suffix changed at each sign-in.

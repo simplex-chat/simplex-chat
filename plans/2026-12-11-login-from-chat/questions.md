@@ -12,6 +12,8 @@ D2 keeps the messages and stop lines of the decision page and makes them shorter
 | signed in | `✅ Signed in as *alice@example.com*.`, or `✅ Signed in.` |
 | refused | `❌ TEXT`, Claude Code's text |
 | Claude Code missing | `❌ claude is not on the service's PATH.` |
+| the project folder missing | ``❌ The project folder `/Users/alice/app` is missing.`` |
+| `claude auth login` exits without an error text | `❌ claude auth login ended with 3.` |
 | timed out | `⏹️ Sign-in timed out.` |
 | replaced | `⏹️ Replaced by a newer /login.` |
 | the service stops | `⏹️ Service stopped.` |

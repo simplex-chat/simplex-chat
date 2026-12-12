@@ -1010,9 +1010,10 @@ The last line of an answered question or plan is `Answered by NAME: LABEL.` for 
 | `/login` | an admin | `Only owners can use /login.`, quoting it |
 | `/login` | an owner; the session is not attached | `Session N is not running.`, with priority 1, quoting it |
 | `/login` | an owner; a sign-in checks its code | `Another sign-in is finishing.`, quoting it |
+| `/login` | an owner; the session's project folder is missing | ``❌ The project folder `FOLDER` is missing.``, quoting it |
 | `/login` | an owner | the sign-in waiting for its code ends as replaced; `claude auth login` starts |
 | the process prints a URL with `state` | | ``🔑 [Sign in](URL), then paste the code here.`` and ``All sessions of `FOLDER` switch, 2 and 5 too.``, quoting `/login`. FOLDER is the session's config folder, or `~/.claude` without one; the numbers are the other attached sessions with the same folder, left out without them |
-| a message of the group | from the owner who sent `/login`; exactly `CODE#STATE`, STATE of the link | the message deleted for everyone by moderation; the code written to the process; nothing passed to Claude. Any other message is handled as before |
+| a message of the group | from the owner who sent `/login`; exactly `CODE#STATE`, STATE of the link | the message moderated: marked deleted, its text kept in the chat databases; the code written to the process; the message not passed to Claude. Any other message is handled as before |
 | the process exits 0 | | `✅ Signed in as *EMAIL*.`, EMAIL of Claude Code's global config, or `✅ Signed in.` |
 | the process exits otherwise | stderr has text | `❌ TEXT`, Claude Code's text after `Login failed: `, or the first line of stderr, cut to 200 characters |
 | the process exits otherwise | stderr is empty | `❌ claude auth login ended with EXIT.`, EXIT the exit code or the signal |
