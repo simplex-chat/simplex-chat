@@ -46,7 +46,7 @@ fun CIFileView(
   val sizeMultiplier = 1f
   val fileIconSize = 40.sp * sizeMultiplier
   val progressSizeMultiplier = if (smallView) 0.7f else 1f
-  val terminal = LocalTerminalLayout.current
+  val layout = LocalChatLayout.current
   @Composable
   fun fileIcon(
     innerIcon: Painter? = null,
@@ -137,7 +137,7 @@ fun CIFileView(
   fun fileIndicator(modifier: Modifier = Modifier) {
     Box(
       modifier
-        .padding(top = if (terminal) 0.dp else 2.sp.toDp())
+        .padding(top = if (layout == ChatLayoutMode.Terminal) 0.dp else 2.sp.toDp())
         .size(fileIconSize.toDp())
         .clip(RoundedCornerShape(4.sp.toDp() * sizeMultiplier)),
       contentAlignment = Alignment.Center
@@ -212,25 +212,25 @@ fun CIFileView(
       .then(
         when {
           smallView -> Modifier
-          terminal -> Modifier.padding(top = terminalTop, start = 6.sp.toDp(), end = 12.sp.toDp()).messageCard()
+          layout == ChatLayoutMode.Terminal -> Modifier.padding(top = terminalTop, start = 6.sp.toDp(), end = 12.sp.toDp()).messageCard()
           else -> Modifier.padding(top = 4.sp.toDp(), start = 6.sp.toDp(), end = 12.sp.toDp()).paddingFromBaseline(bottom = BUBBLE_TEXT_INSET)
         }
       ),
     verticalAlignment = Alignment.Bottom,
     horizontalArrangement = Arrangement.spacedBy(2.sp.toDp())
   ) {
-    fileIndicator(if (!terminal && !smallView && file != null) fileIconOnBaseline(fileIconSize) else Modifier)
+    fileIndicator(if (layout != ChatLayoutMode.Terminal && !smallView && file != null) fileIconOnBaseline(fileIconSize) else Modifier)
     if (!smallView) {
       val secondaryColor = MaterialTheme.colors.secondary
       val encrypted = if (file?.fileSource == null) null else file.fileSource.cryptoArgs != null
       val showStatus = shownStatus(true, meta, showTimestamp)
       val metaReserve = buildAnnotatedString {
         withStyle(reserveTimestampStyle) {
-          append(reserveSpaceForMeta(meta, chatTTL, encrypted, secondaryColor = secondaryColor, showStatus = showStatus, showViaProxy = showViaProxy, showTimestamp = showTimestamp, signedFileVerified = file?.loaded))
+          append(reserveSpaceForMeta(meta, chatTTL, encrypted, secondaryColor = secondaryColor, showStatus = showStatus, showViaProxy = showViaProxy, showTimestamp = showTimestamp, layout = layout, signedFileVerified = file?.loaded))
         }
       }
       if (file != null) {
-        Column(if (terminal) Modifier else Modifier.alignBy(LastBaseline)) {
+        Column(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.alignBy(LastBaseline)) {
           Text(
             file.fileName,
             maxLines = 1
@@ -301,6 +301,8 @@ fun showFileErrorAlert(err: FileError, file: CIFile? = null, temporary: Boolean 
     AlertManager.shared.showAlertMsg(title, err.errorInfo)
   }
 }
+
+val bansGuideLink = "https://simplex.chat/docs/guide/secret-groups.html#blocking-members"
 
 val contentModerationPostLink = "https://simplex.chat/blog/20250114-simplex-network-large-groups-privacy-preserving-content-moderation.html#preventing-server-abuse-without-compromising-e2e-encryption"
 

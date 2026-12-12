@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="785" viewBox="0 0 720 785" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs>
+<symbol id="person" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#cdd3da"/><circle cx="17" cy="13" r="5.6" fill="#fff"/><path d="M6.4 28.4 C8.4 23.4 12.3 20.8 17 20.8 C21.7 20.8 25.6 23.4 27.6 28.4 C24.8 31.1 21.1 32.6 17 32.6 C12.9 32.6 9.2 31.1 6.4 28.4 Z" fill="#fff"/></symbol>
+<symbol id="agent" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff"/><circle cx="17" cy="10.3" r="3.6" fill="#cdd3da"/><circle cx="9.4" cy="21.6" r="3.6" fill="#cdd3da"/><circle cx="24.6" cy="21.6" r="3.6" fill="#cdd3da"/></symbol>
+</defs>
+<rect width="720" height="785" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">A goal: Claude confirms it with ✅, starts, and is reminded</text>
+<rect x="0" y="40" width="390" height="745" fill="#e8f5ff"/>
+<rect x="0" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="0" y1="92" x2="390" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="134" cy="63" r="3.6" fill="#fff"/><path d="M127.5 74 C127.5 70 130.3 68 134 68 C137.7 68 140.5 70 140.5 74 Z" fill="#fff"/>
+<circle cx="142.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="160" y="72" font-size="17" font-weight="600" fill="#000">1 · my-project</text>
+<use href="#person" x="10" y="102.5" width="30" height="30"/>
+<text x="50.0" y="122.8" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="122.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="146.2" font-size="17" fill="#000" xml:space="preserve">/goal Finish item 1 of program.md:</text>
+<text x="50.0" y="169.6" font-size="17" fill="#000" xml:space="preserve">- every step done and tested</text>
+<text x="50.0" y="193.0" font-size="17" fill="#000" xml:space="preserve">- each step marked ✅</text>
+<text x="378.0" y="193.0" font-size="12" fill="#8b8786" text-anchor="end">10:01</text>
+<rect x="50" y="202.4" width="45.3" height="22" rx="11" fill="#fff" stroke="rgba(0,0,0,0.14)" stroke-width="0.5"/>
+<text x="59.0" y="217.9" font-size="13" fill="#8b8786">✅ 1</text>
+<use href="#agent" x="10" y="230.9" width="30" height="30"/>
+<text x="50.0" y="251.2" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="251.2" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="271.6" font-size="13" fill="#868b92" xml:space="preserve">📖 Read program.md 3 ms</text>
+<text x="50.0" y="290.6" font-size="13" fill="#868b92" xml:space="preserve">✏️ Edit src/upload.ts 2 ms</text>
+<text x="50.0" y="309.6" font-size="13" fill="#868b92" xml:space="preserve">💻 Run the tests 41 s</text>
+<text x="50.0" y="331.6" font-size="17" fill="#000" xml:space="preserve">Step 1 of 7 is done: a failed</text>
+<text x="50.0" y="355.0" font-size="17" fill="#000" xml:space="preserve">upload is retried 3 times.</text>
+<text x="50.0" y="375.4" font-size="13" fill="#868b92" xml:space="preserve">Done in 3 min 2 s · 14K output tokens · 210K</text>
+<text x="50.0" y="394.4" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · RAM 12 GB free · disk 210</text>
+<text x="50.0" y="413.4" font-size="13" fill="#868b92" xml:space="preserve">GB free</text>
+<text x="378.0" y="413.4" font-size="12" fill="#8b8786" text-anchor="end">10:04</text>
+<rect x="50" y="426.2" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="441.2" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="461.2" font-size="15" fill="rgba(0,0,0,0.7)">/goal Finish item 1 of program.md:</text>
+<text x="50.0" y="488.0" font-size="13" fill="#868b92" xml:space="preserve">↻ goal reminder</text>
+<text x="378.0" y="488.0" font-size="12" fill="#8b8786" text-anchor="end">10:04</text>
+<text x="50.0" y="514.8" font-size="13" fill="#868b92" xml:space="preserve">✏️ Edit src/upload.ts 2 ms</text>
+<text x="50.0" y="533.8" font-size="13" fill="#868b92" xml:space="preserve">💻 Run the tests 39 s</text>
+<text x="50.0" y="555.8" font-size="17" fill="#000" xml:space="preserve">Step 2 of 7 is done: retries wait</text>
+<text x="50.0" y="579.2" font-size="17" fill="#000" xml:space="preserve">1, 4 and 16 s.</text>
+<text x="50.0" y="599.6" font-size="13" fill="#868b92" xml:space="preserve">Done in 4 min 40 s · 18K output tokens · 236K</text>
+<text x="50.0" y="618.6" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · RAM 12 GB free · disk 210</text>
+<text x="50.0" y="637.6" font-size="13" fill="#868b92" xml:space="preserve">GB free</text>
+<text x="378.0" y="637.6" font-size="12" fill="#8b8786" text-anchor="end">10:09</text>
+<rect x="50" y="650.4" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="665.4" font-size="14.3" fill="#0088ff">alice</text>
+<text x="64.0" y="685.4" font-size="15" fill="rgba(0,0,0,0.7)">/goal Finish item 1 of program.md:</text>
+<text x="50.0" y="712.2" font-size="13" fill="#868b92" xml:space="preserve">↻ goal reminder</text>
+<text x="378.0" y="712.2" font-size="12" fill="#8b8786" text-anchor="end">10:09</text>
+<rect x="0" y="731.2" width="390" height="54.0" fill="#e6eff5"/>
+<line x1="0" y1="731.2" x2="390" y2="731.2" stroke="rgba(0,0,0,0.12)" stroke-width="0.5"/>
+<rect x="50" y="739.2" width="328" height="38" rx="19" fill="#fff" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<text x="14" y="765.2" font-size="21" fill="#0088ff">//</text>
+<path d="M392 117.8 L404 117.8 L408 117.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="117.8" r="9" fill="#d9730d"/>
+<text x="418" y="121.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="434" y="122.3" font-size="13" fill="#3a3a3a">/goal and its text, on more lines, from</text>
+<text x="434" y="139.3" font-size="13" fill="#3a3a3a">an admin or owner (D13, D14). Claude</text>
+<text x="434" y="156.3" font-size="13" fill="#3a3a3a">confirms it with a ✅ reaction (D23).</text>
+<text x="434" y="173.3" font-size="13" fill="#3a3a3a">The goal is changed by an edit of this</text>
+<text x="434" y="190.3" font-size="13" fill="#3a3a3a">message into another /goal TEXT (D24).</text>
+<path d="M392 246.2 L404 246.2 L408 246.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="246.2" r="9" fill="#d9730d"/>
+<text x="418" y="250.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="434" y="250.7" font-size="13" fill="#3a3a3a">Claude gets the goal at once and starts</text>
+<text x="434" y="267.7" font-size="13" fill="#3a3a3a">(D13). /goal is still the last message,</text>
+<text x="434" y="284.7" font-size="13" fill="#3a3a3a">so no quote, as today. The answer has</text>
+<text x="434" y="301.7" font-size="13" fill="#3a3a3a">an alert (D7).</text>
+<path d="M392 436.2 L404 436.2 L408 436.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="436.2" r="9" fill="#d9730d"/>
+<text x="418" y="440.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="434" y="440.7" font-size="13" fill="#3a3a3a">No report, so a reminder: Claude's</text>
+<text x="434" y="457.7" font-size="13" fill="#3a3a3a">small silent line, a reply to the goal's</text>
+<text x="434" y="474.7" font-size="13" fill="#3a3a3a">message (D4, D10). Claude gets it as a</text>
+<text x="434" y="491.7" font-size="13" fill="#3a3a3a">prompt, with the text of D28.</text>
+<path d="M392 509.8 L404 509.8 L408 516.7" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="516.7" r="9" fill="#d9730d"/>
+<text x="418" y="520.7" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="434" y="521.2" font-size="13" fill="#3a3a3a">Claude continues: a reminder after each</text>
+<text x="434" y="538.2" font-size="13" fill="#3a3a3a">answer of a turn without a report (D3,</text>
+<text x="434" y="555.2" font-size="13" fill="#3a3a3a">D12).</text>
+</svg>

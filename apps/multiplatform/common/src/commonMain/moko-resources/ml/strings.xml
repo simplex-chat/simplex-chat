@@ -319,6 +319,7 @@
     <string name="prohibit_message_deletion">മാറ്റാനാവാത്ത സന്ദേശം ഇല്ലാതാക്കുന്നത് നിരോധിക്കുക.</string>
     <string name="v4_2_security_assessment">സുരക്ഷാ വിലയിരുത്തൽ</string>
     <string name="whats_new_read_more">കൂടുതൽ വായിക്കുക</string>
+    <string name="whats_new_learn_more">കൂടുതലറിയുക.</string>
     <string name="v4_5_transport_isolation">ഗതാഗത ഒറ്റപ്പെടൽ</string>
     <string name="custom_time_picker_select">തിരഞ്ഞെടുക്കുക</string>
     <string name="abort_switch_receiving_address_question">വിലാസം മാറ്റുന്നത് നിർത്തണോ?</string>

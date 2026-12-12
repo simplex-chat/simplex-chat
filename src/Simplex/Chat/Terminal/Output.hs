@@ -27,7 +27,7 @@ import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.CIContent (CIContent (..), SMsgDirection (..))
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (MsgContent (..), msgContentText)
+import Simplex.Chat.Protocol (MsgContent (..), MsgPriority (..), msgContentText)
 import Simplex.Chat.Remote.Types (RHKey (..), RemoteHostId, RemoteHostInfo (..), RemoteHostSession (..))
 import Simplex.Chat.Styled
 import Simplex.Chat.Terminal.Notification (Notification (..), initializeNotifications)
@@ -175,8 +175,8 @@ runTerminalOutput ct cc@ChatController {outputQ, showLiveItems, logFilePath} Cha
 chatEventNotification :: ChatTerminal -> ChatController -> ChatEvent -> IO ()
 chatEventNotification t@ChatTerminal {sendNotification} cc = \case
   -- At the moment of writing received items are created one at a time
-  CEvtNewChatItems u ((AChatItem _ SMDRcv cInfo ci@ChatItem {chatDir, content = CIRcvMsgContent mc, formattedText}) : _) ->
-    when (chatDirNtf u cInfo chatDir $ isUserMention ci) $ do
+  CEvtNewChatItems u ((AChatItem _ SMDRcv cInfo ci@ChatItem {chatDir, content = CIRcvMsgContent mc, formattedText, meta = CIMeta {priority}}) : _) ->
+    when (chatDirNtf u cInfo chatDir (isUserMention ci) && priority /= MPSilent) $ do
       whenCurrUser cc u $ setActiveChat t cInfo
       case (cInfo, chatDir) of
         (DirectChat ct, _) -> sendNtf (viewContactName ct <> "> ", text)
@@ -185,8 +185,11 @@ chatEventNotification t@ChatTerminal {sendNotification} cc = \case
         _ -> pure ()
     where
       text = msgText mc formattedText
-  CEvtChatItemUpdated u (AChatItemUpdate _ SMDRcv cInfo ci@ChatItem {chatDir, content = CIRcvMsgContent _} _) ->
-    whenCurrUser cc u $ when (chatDirNtf u cInfo chatDir $ isUserMention ci) $ setActiveChat t cInfo
+  CEvtChatItemUpdated u (AChatItemUpdate cType SMDRcv cInfo ci@ChatItem {meta = meta@CIMeta {itemTs}} ChatItem {meta = prevMeta@CIMeta {itemTs = prevItemTs}})
+    | highPriority meta && not (highPriority prevMeta) || itemTs /= prevItemTs ->
+        chatEventNotification t cc $ CEvtNewChatItems u [AChatItem cType SMDRcv cInfo ci]
+  CEvtChatItemUpdated u (AChatItemUpdate _ SMDRcv cInfo ci@ChatItem {chatDir, content = CIRcvMsgContent _, meta = CIMeta {priority}} _) ->
+    whenCurrUser cc u $ when (chatDirNtf u cInfo chatDir (isUserMention ci) && priority /= MPSilent) $ setActiveChat t cInfo
   CEvtContactConnected u ct _ -> when (contactNtf u ct False) $ do
     whenCurrUser cc u $ setActiveContact t ct
     sendNtf (viewContactName ct <> "> ", "connected")

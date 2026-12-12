@@ -14,7 +14,7 @@ import SimpleXChat
 struct CIFeaturePreferenceView: View {
     @ObservedObject var chat: Chat
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var chatItem: ChatItem
     var feature: ChatFeature
     var allowed: FeatureAllowed
@@ -26,7 +26,7 @@ struct CIFeaturePreferenceView: View {
                 Image(systemName: feature.icon)
                     .foregroundColor(theme.colors.secondary)
                     .scaleEffect(feature.iconScale)
-                    .if(terminal) { $0.frame(height: 0) }
+                    .if(chatLayout == .terminal) { $0.frame(height: 0) }
                 if let ct = chat.chatInfo.contact,
                    allowed != .no && ct.allowsFeature(feature) && !ct.userAllowsFeature(feature) {
                     let setParam = feature == .timedMessages && ct.mergedPreferences.timedMessages.userPreference.preference.ttl == nil
@@ -38,8 +38,8 @@ struct CIFeaturePreferenceView: View {
                     featurePreferenceView(ts: ts)
                 }
             }
-            .if(terminal) { $0.modifier(terminalLineBox(UIFont.preferredFont(forTextStyle: .caption1), theme.colors.secondary, theme)) }
-            .padding(terminal ? terminalEventPadding : EdgeInsets(top: 0, leading: 6, bottom: 6, trailing: 0))
+            .if(chatLayout == .terminal) { $0.modifier(terminalLineBox(UIFont.preferredFont(forTextStyle: .caption1), theme.colors.secondary, theme)) }
+            .padding(chatLayout == .terminal ? terminalEventPadding : EdgeInsets(top: 0, leading: 6, bottom: 6, trailing: 0))
             .textSelection(.disabled)
         }
     }

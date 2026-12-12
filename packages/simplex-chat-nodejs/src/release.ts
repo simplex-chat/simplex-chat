@@ -1,19 +1,19 @@
 // Written by scripts/ci/packages_release.py from the simplex-chat-libs releases.
 
-export const LIBS_RELEASE = "core-7.1.3.0"
+export const LIBS_RELEASE = "core-7.2.0.0"
 
-export const ADDON_RELEASE: string | undefined = "nodejs-addon-cce06d8"
+export const ADDON_RELEASE: string | undefined = "nodejs-addon-9b0b6a2"
 
 export const SHA256: {readonly [asset: string]: string} = {
-  "simplex-chat-libs-linux-aarch64.zip": "46e296417de8cddc0d6f800d7c634dec410a1af20ea38ff31f224ef388aaeb00",
-  "simplex-chat-libs-linux-x86_64-postgres.zip": "ea89b4e95836c79c887cc13a2dc9fc66e319b21ee4148ca38817539657601050",
-  "simplex-chat-libs-linux-x86_64.zip": "12b6ea97c64a5ea53a66f47e827dc8c0d6bc767fd44b22aab47786ac90e91d01",
-  "simplex-chat-libs-macos-aarch64.zip": "b7612b05cd17267f4e24efacfd16fa4a9f9b0c39b34c2f52465e34395492a452",
-  "simplex-chat-libs-macos-x86_64.zip": "ce7a9a2be0cd0e6782902d8ce4420e8660e4e2360d7fc0248584a0163f1a236d",
-  "simplex-chat-libs-windows-x86_64.zip": "a9ed55c82753d57cfddaddee78cc989b0edf3fe5fe08d7214e6f84ab43609999",
+  "simplex-chat-libs-linux-aarch64.zip": "ffd36d31d7b37b7283bead575e61d559e6e5be739433913bd046c4b87f41af2a",
+  "simplex-chat-libs-linux-x86_64-postgres.zip": "5cbd0fe80f3e9a96aa6c9d0e7520f38e8389acdba22bf5077e217e00dcb62205",
+  "simplex-chat-libs-linux-x86_64.zip": "7ac21f3102ad8364df2caf60f930aed79bd6ddf595322dcfd25316e8d4fc9aa6",
+  "simplex-chat-libs-macos-aarch64.zip": "d2956eef21c7b11b62b4c72c472492a2e1ab022e71894399dd88ad642a39baac",
+  "simplex-chat-libs-macos-x86_64.zip": "579548683d18c87e2dc3716e717bac1cf955b482cc84e6a492c78177a9345706",
+  "simplex-chat-libs-windows-x86_64.zip": "aeee5b27be78e116386a14dfb1ee048a921d4f63005d5847b8b1dd6e1559e080",
   "simplex-chat-nodejs-linux-aarch64.node": "de09cf5653772370fbd1ab2b046a9a2b68f3d2a078103befb2d4eb3e11748ebb",
-  "simplex-chat-nodejs-linux-x86_64.node": "fda77e39a5d38b1132a6a04ef9f9cd2c939a429e709f28c81c3777684ba73603",
-  "simplex-chat-nodejs-macos-aarch64.node": "3da7ae0064c151a0508d3f0a208a9af5647a8113df8d9164f76c786a882d68df",
-  "simplex-chat-nodejs-macos-x86_64.node": "48676252cea6bb4409bafa990445113b7f1fbf3881d5092e189524951e366145",
-  "simplex-chat-nodejs-windows-x86_64.node": "718c4a370accb5be45844b10a4e8befdc34cc66108bd355aeab79f475956edb4",
+  "simplex-chat-nodejs-linux-x86_64.node": "b7424c150c42f392e490c7df695832ce659e0730c4bff09a7926ebf8565d680e",
+  "simplex-chat-nodejs-macos-aarch64.node": "03a54b139bed1f51658c0e976631dc0475e489611c36a953383b1e0ee0e12cf0",
+  "simplex-chat-nodejs-macos-x86_64.node": "d2e518f33e82972f7a52443d027f189a5f749155e14bae2c3469c2854857b4ed",
+  "simplex-chat-nodejs-windows-x86_64.node": "abaeecac4b96d7f4997166595f0774e3ef52fc04c223894e33816f0683f891f6",
 }

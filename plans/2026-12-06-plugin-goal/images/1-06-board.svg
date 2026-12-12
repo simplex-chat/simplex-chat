@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="452" viewBox="0 0 720 452" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs>
+<symbol id="person" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#cdd3da"/><circle cx="17" cy="13" r="5.6" fill="#fff"/><path d="M6.4 28.4 C8.4 23.4 12.3 20.8 17 20.8 C21.7 20.8 25.6 23.4 27.6 28.4 C24.8 31.1 21.1 32.6 17 32.6 C12.9 32.6 9.2 31.1 6.4 28.4 Z" fill="#fff"/></symbol>
+<symbol id="agent" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff"/><circle cx="17" cy="10.3" r="3.6" fill="#cdd3da"/><circle cx="9.4" cy="21.6" r="3.6" fill="#cdd3da"/><circle cx="24.6" cy="21.6" r="3.6" fill="#cdd3da"/></symbol>
+</defs>
+<rect width="720" height="452" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">Claude Control: the board (D18, D25)</text>
+<rect x="0" y="40" width="390" height="412" fill="#e8f5ff"/>
+<rect x="0" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="0" y1="92" x2="390" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="134" cy="63" r="3.6" fill="#fff"/><path d="M127.5 74 C127.5 70 130.3 68 134 68 C137.7 68 140.5 70 140.5 74 Z" fill="#fff"/>
+<circle cx="142.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="160" y="72" font-size="17" font-weight="600" fill="#000">Claude Control</text>
+<use href="#agent" x="10" y="102.5" width="30" height="30"/>
+<text x="50.0" y="122.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="122.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="146.2" font-size="17" fill="#000" xml:space="preserve">🟠 1 · my-project: goal blocked</text>
+<text x="50.0" y="169.6" font-size="17" fill="#000" xml:space="preserve"><tspan font-style="italic">Retry failed file uploads</tspan></text>
+<text x="50.0" y="193.0" font-size="17" fill="#000" xml:space="preserve">alice@example.com · claude-opus-5-5</text>
+<text x="50.0" y="216.4" font-size="17" fill="#000" xml:space="preserve">· effort high</text>
+<text x="50.0" y="239.8" font-size="17" fill="#000" xml:space="preserve">Steps 1 to 3 are done; step 4 waits</text>
+<text x="50.0" y="263.2" font-size="17" fill="#000" xml:space="preserve">for two answers.</text>
+<text x="378.0" y="263.2" font-size="12" fill="#8b8786" text-anchor="end">10:15</text>
+<text x="50.0" y="294.4" font-size="17" fill="#000" xml:space="preserve">🟢 2 · webrtc: working</text>
+<text x="50.0" y="317.8" font-size="17" fill="#000" xml:space="preserve">bob@example.com · claude-opus-5-5</text>
+<text x="50.0" y="341.2" font-size="17" fill="#000" xml:space="preserve">· goal active</text>
+<text x="378.0" y="341.2" font-size="12" fill="#8b8786" text-anchor="end">10:15</text>
+<text x="50.0" y="372.4" font-size="17" fill="#000" xml:space="preserve">2 sessions 🟠 🟢</text>
+<text x="378.0" y="372.4" font-size="12" fill="#8b8786" text-anchor="end">10:15</text>
+<rect x="0" y="392.8" width="390" height="59.4" fill="#e6eff5"/>
+<line x1="0" y1="392.8" x2="390" y2="392.8" stroke="rgba(0,0,0,0.12)" stroke-width="0.5"/>
+<rect x="50" y="400.8" width="328" height="38" rx="19" fill="#fff" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<text x="14" y="426.8" font-size="21" fill="#0088ff">//</text>
+<path d="M392 141.2 L404 141.2 L408 141.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="141.2" r="9" fill="#d9730d"/>
+<text x="418" y="145.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="434" y="145.7" font-size="13" fill="#3a3a3a">Blocked or paused: 🟠 goal blocked or</text>
+<text x="434" y="162.7" font-size="13" fill="#3a3a3a">goal paused in the first line, which is</text>
+<text x="434" y="179.7" font-size="13" fill="#3a3a3a">shown in the chat list's preview (D25),</text>
+<text x="434" y="196.7" font-size="13" fill="#3a3a3a">with a notification at the change, as</text>
+<text x="434" y="213.7" font-size="13" fill="#3a3a3a">today. With approvals waiting: goal</text>
+<text x="434" y="230.7" font-size="13" fill="#3a3a3a">blocked, 1 approval (D25).</text>
+<path d="M392 164.6 L404 164.6 L408 255.7" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="255.7" r="9" fill="#d9730d"/>
+<text x="418" y="259.7" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="434" y="260.2" font-size="13" fill="#3a3a3a">Claude Code's title of the conversation,</text>
+<text x="434" y="277.2" font-size="13" fill="#3a3a3a">shown when it differs from the</text>
+<text x="434" y="294.2" font-size="13" fill="#3a3a3a">session's name, as today.</text>
+<path d="M392 188.0 L404 188.0 L408 319.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="319.2" r="9" fill="#d9730d"/>
+<text x="418" y="323.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="434" y="323.7" font-size="13" fill="#3a3a3a">No goal in the line of details while the</text>
+<text x="434" y="340.7" font-size="13" fill="#3a3a3a">goal is in the first line (D25).</text>
+<path d="M392 289.4 L404 289.4 L408 365.7" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="365.7" r="9" fill="#d9730d"/>
+<text x="418" y="369.7" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="434" y="370.2" font-size="13" fill="#3a3a3a">Otherwise the goal's state is in the</text>
+<text x="434" y="387.2" font-size="13" fill="#3a3a3a">line of details: goal active, completed</text>
+<text x="434" y="404.2" font-size="13" fill="#3a3a3a">or failed (D18, D25). Between an answer</text>
+<text x="434" y="421.2" font-size="13" fill="#3a3a3a">and its reminder: 🟢 working (D18).</text>
+</svg>
