@@ -16,6 +16,8 @@ import Codec.Picture (PixelRGB8 (..), generateImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
+import Control.Exception (finally)
+import Control.Monad (zipWithM_)
 import Control.Monad.Except
 import Data.Aeson (FromJSON)
 import qualified Data.Aeson as J
@@ -62,6 +64,7 @@ import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (dropPrefix, sumTypeJSON)
 import System.Directory (copyFile)
+import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, hSetFileSize, utf8, withBinaryFile)
 import System.IO.Error (tryIOError)
@@ -79,6 +82,7 @@ mobileTests = do
     it "start new chat without user" testChatApiNoUser
     it "start new chat with existing user" testChatApi
     it "should set queue size via C API" testChatMigrateInitQueueCApi
+    it "should set SQLITE_TMPDIR to the database directory when no temporary directory is set" testSQLiteTempDir
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -202,6 +206,23 @@ testChatMigrateInitQueueCApi ps = do
     agentQSize `shouldBe` 65536
   where
     jsonStr = LB.unpack . J.encode
+
+testSQLiteTempDir :: TestParams -> IO ()
+testSQLiteTempDir ps = do
+  saved <- mapM lookupEnv tmpVars
+  ( do
+      mapM_ unsetEnv tmpVars
+      setSQLiteTempDir opts
+      lookupEnv "SQLITE_TMPDIR" `shouldReturn` Just (tmpPath ps)
+      unsetEnv "SQLITE_TMPDIR"
+      setEnv "TMPDIR" "/tmp"
+      setSQLiteTempDir opts
+      lookupEnv "SQLITE_TMPDIR" `shouldReturn` Nothing
+    )
+    `finally` zipWithM_ (\v -> maybe (unsetEnv v) (setEnv v)) tmpVars saved
+  where
+    tmpVars = ["SQLITE_TMPDIR", "TMPDIR"]
+    opts = ChatDbOpts (tmpPath ps </> "simplex_v1") "" DB.TQOff True
 
 testMediaApi :: HasCallStack => TestParams -> IO ()
 testMediaApi ps = do
