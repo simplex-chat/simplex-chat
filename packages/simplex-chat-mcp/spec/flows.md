@@ -2257,15 +2257,16 @@ sequenceDiagram
   N->>G: edit at most every 30 s, as new after a message not of the agents
   R->>K: PostToolUse SendMessage to team-lead, success
   K->>N: POST /turn agent {id, agent, message}, in full
-  N->>G: *@reviewer:* TEXT, priority -1
+  N->>N: the message held as MESSAGE until the turn ends
   alt the turn ends
     R->>K: SubagentStop last_assistant_message
     K->>N: POST /turn agent {id, agent, stop}, in full
-    N->>G: *@reviewer:* RESULT, priority -1, unless it repeats TEXT
+    N->>G: *@reviewer:* RESULT, priority -1, or MESSAGE without RESULT
     N->>G: edit in place: !- idle since HH:MM UTC · N steps · X tokens!
   else the turn ends at an API error
     R->>K: StopFailure {agent_id, error, last_assistant_message}
     K->>N: POST /turn agent {id, agent, stop: TEXT, error}
+    N->>G: *@reviewer:* MESSAGE, priority -1
     alt error rate_limit
       N->>G: edit in place: idle; !- ⛔ Teammate "reviewer" stopped: TEXT!, priority 1, once
     else another error
@@ -2306,6 +2307,7 @@ Notes:
 - A teammate killed in its turn runs SubagentStop without `last_assistant_message` at its next streamed event,
   as one interrupted by Esc does, and goes idle.
   One killed while idle runs no hook, and its card stays idle.
+- A teammate's approved shutdown aborts its loop; the SubagentStop that follows has no result.
 
 Source:
 - [`agentEvent`, `agentRole`, `agentChange`, `messageOf`, `stepText`, `recipientOf`](../src/hook.ts)
