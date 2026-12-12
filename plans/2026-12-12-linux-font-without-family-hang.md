@@ -20,7 +20,9 @@ each time with `FcInitLoadConfigAndFonts`, which loads the file named by `FONTCO
 
 - `dataDir/fontconfig.conf` is written when its text differs:
   - `<include>fonts.conf</include>`: the default configuration, found in `FONTCONFIG_PATH`, then in the directory of the loaded fontconfig;
-  - `<rejectfont>` of `*.woff`, `*.woff2`, `*.WOFF` and `*.WOFF2`, as fontconfig globs are case-sensitive.
+  - `<rejectfont>` of `/*.woff`, `/*.woff2`, `/*.WOFF` and `/*.WOFF2`:
+    fontconfig globs are case-sensitive,
+    and fontconfig 2.14.2 and 2.15.0 prepend the working directory to a glob without a leading `/` (`FcConfigGlobAdd`).
 - `FONTCONFIG_FILE` is set to that file by libc `setenv`, without overwrite.
 
 ```mermaid
@@ -49,7 +51,7 @@ The fix is removed when Skiko includes the fix of the loop (https://issues.skia.
 
 ## Tests
 
-`FallbackFontTest`, with `FONTCONFIG_PATH` set to a temporary directory whose fonts.conf lists the bundled Inter Regular as `inter.ttf` and as `inter.woff`, with the family of `inter.woff` deleted by a scan rule, and a cache built by `fc-cache`:
+`FallbackFontTest`, with child processes started outside, and `FONTCONFIG_PATH` set to, a temporary directory whose fonts.conf lists the bundled Inter Regular as `inter.ttf` and as `inter.woff`, with the family of `inter.woff` deleted by a scan rule, and a cache built by `fc-cache`:
 
 - `textIsLaidOutWhenAWebFontHasNoFamily`: a child JVM calls `rejectWebFonts`, then lays out U+2603 within 60 s;
 - `layoutHangsWhenAWebFontWithoutFamilyIsLoaded`: a child JVM lays out U+2603 without `rejectWebFonts` and does not end within 10 s;

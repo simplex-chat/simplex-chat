@@ -112,7 +112,6 @@ class FallbackFontTest {
 
   private fun startWithFonts(dir: Path, vararg command: String): Process =
     ProcessBuilder(*command)
-      .directory(dir.toFile())
       .redirectErrorStream(true)
       .redirectOutput(dir.resolve("output.log").toFile())
       .apply {
