@@ -7398,10 +7398,10 @@ sealed class CR {
     is ForwardPlan -> withUser(user, "itemsCount: $itemsCount\nchatItemIds: ${json.encodeToString(chatItemIds)}\nforwardConfirmation: ${json.encodeToString(forwardConfirmation)}")
     is GroupCreated -> withUser(user, json.encodeToString(groupInfo))
     is PublicGroupCreated -> withUser(user, "groupInfo: $groupInfo\ngroupLink: $groupLink\ngroupRelays: $groupRelays")
-    is PublicGroupCreationFailed -> withUser(user, "addRelayResults: $addRelayResults")
+    is PublicGroupCreationFailed -> withUser(user, "addRelayResults: ${json.encodeToString(addRelayResults)}")
     is GroupRelays -> withUser(user, "groupInfo: $groupInfo\ngroupRelays: $groupRelays")
     is GroupRelaysAdded -> withUser(user, "groupInfo: $groupInfo\ngroupLink: $groupLink\ngroupRelays: $groupRelays")
-    is GroupRelaysAddFailed -> withUser(user, "addRelayResults: $addRelayResults")
+    is GroupRelaysAddFailed -> withUser(user, "addRelayResults: ${json.encodeToString(addRelayResults)}")
     is SentGroupInvitation -> withUser(user, "groupInfo: $groupInfo\ncontact: $contact\nmember: $member")
     is UserAcceptedGroupSent -> json.encodeToString(groupInfo)
     is GroupLinkConnecting -> withUser(user, "groupInfo: $groupInfo\nhostMember: $hostMember")
@@ -8752,9 +8752,9 @@ sealed class XFTPErrorType {
 @Serializable
 sealed class ProxyClientError {
   val string: String get() = when (this) {
-    is ProxyProtocolError -> "ProxyProtocolError $protocolErr"
+    is ProxyProtocolError -> "ProxyProtocolError ${protocolErr.string}"
     is ProxyUnexpectedResponse -> "ProxyUnexpectedResponse $responseStr"
-    is ProxyResponseError -> "ProxyResponseError $responseErr"
+    is ProxyResponseError -> "ProxyResponseError ${responseErr.string}"
   }
   @Serializable @SerialName("protocolError") class ProxyProtocolError(val protocolErr: SMPErrorType): ProxyClientError()
   @Serializable @SerialName("unexpectedResponse") class ProxyUnexpectedResponse(val responseStr: String): ProxyClientError()
@@ -8770,7 +8770,7 @@ sealed class RCErrorType {
     is NEW_CONTROLLER -> "NEW_CONTROLLER"
     is NOT_DISCOVERED -> "NOT_DISCOVERED"
     is TLS_START_FAILED -> "TLS_START_FAILED"
-    is EXCEPTION -> "EXCEPTION $EXCEPTION"
+    is EXCEPTION -> "EXCEPTION $exception"
     is CTRL_AUTH -> "CTRL_AUTH"
     is CTRL_NOT_FOUND -> "CTRL_NOT_FOUND"
     is CTRL_ERROR -> "CTRL_ERROR $ctrlErr"
