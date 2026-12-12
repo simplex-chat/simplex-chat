@@ -71,7 +71,7 @@ If you are considering developing with the SimpleX platform, whether for chat bo
 1. Usually based on a phone number, in some cases on usernames.
 2. DNS based.
 3. Public key or some other globally unique ID.
-4. If operator’s servers are compromised.
+4. If the operator’s servers are compromised.
 5. While P2P networks and cryptocurrency-based networks are distributed, they are not decentralized - they operate as a single network, with a single namespace of user addresses.
 6. P2P networks either have a central authority or the whole network can be compromised - see the next section.
 

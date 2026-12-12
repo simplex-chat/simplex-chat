@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
@@ -61,6 +62,7 @@ fun UserPicker(
         .sortedByDescending { it.user.activeOrder }
     }
   }
+  val closedPickerUsers = remember(newChat.isVisible()) { if (newChat.isVisible()) null else Snapshot.withoutReadObservation { users } }
   val remoteHosts by remember {
     derivedStateOf {
       chatModel.remoteHosts
@@ -202,7 +204,7 @@ fun UserPicker(
       if (appPlatform.isAndroid) {
         Column(modifier = Modifier.padding(top = USER_PICKER_SECTION_SPACING, bottom = USER_PICKER_SECTION_SPACING - DEFAULT_MIN_SECTION_ITEM_PADDING_VERTICAL - 3.dp)) {
           UserPickerUsersSection(
-            users = users,
+            users = closedPickerUsers ?: users,
             onUserClicked = onUserClicked,
             iconColor = iconColor,
             stopped = stopped
@@ -255,7 +257,7 @@ fun UserPicker(
       if (appPlatform.isDesktop) {
         if (!chatModel.desktopNoUserNoRemote) Divider(Modifier.padding(DEFAULT_PADDING))
 
-        val inactiveUsers = users.filter { !it.user.activeUser }
+        val inactiveUsers = (closedPickerUsers ?: users).filter { !it.user.activeUser }
 
         if (inactiveUsers.isNotEmpty()) {
           Column(modifier = Modifier.padding(vertical = DEFAULT_MIN_SECTION_ITEM_PADDING_VERTICAL)) {

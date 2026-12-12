@@ -11,9 +11,9 @@ module Bots.StoreService.NamesContractsTests
     answerRegistered,
     registrarOf,
     resolverOf,
-    rentPriceCall,
+    resolutionPriceCall,
     threeYearsOf11,
-    rentPriceAnswer,
+    resolutionPriceAnswer,
     now,
     year,
     gracePeriod,
@@ -496,19 +496,19 @@ testOtherResolver g = withContracts g $ \_ ct -> do
 
 testLaunchPrices :: TVar ChaChaDRG -> IO ()
 testLaunchPrices g = withContracts g $ \node ct -> do
-  -- viem: rentPriceUSD answering {base: 40000 * 10^16, premium: 0}
-  answerCall node fakeController (rentPriceCall 6) $ Returns $ unhex "000000000000000000000000000000000000000000000015af1d78b58c4000000000000000000000000000000000000000000000000000000000000000000000"
-  answerCall node fakeController (rentPriceCall 7) $ Returns $ rentPriceAnswer 20000
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  -- viem: resolutionPriceUSD answering {base: 40000 * 10^16, premium: 0}
+  answerCall node fakeController (resolutionPriceCall 6) $ Returns $ unhex "000000000000000000000000000000000000000000000015af1d78b58c4000000000000000000000000000000000000000000000000000000000000000000000"
+  answerCall node fakeController (resolutionPriceCall 7) $ Returns $ resolutionPriceAnswer 20000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   mapM (\len -> chainPriceCents ct (lengthOf len) 2) [6, 7, 12] `shouldReturn` [Right 40000, Right 20000, Right 10000]
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 9999
-  chainPriceCents ct (lengthOf 12) 2 `shouldReturn` Left (ChainUnavailable "rentPriceUSD answered 9999 cents for 2 years, under names.min_price_cents_per_year")
-  answerCall node fakeController (rentPriceCall 11) $ Returns $ rentPriceAnswer 0
-  chainPriceCents ct (lengthOf 11) 2 `shouldReturn` Left (ChainUnavailable "rentPriceUSD answered 0 cents for 2 years, under names.min_price_cents_per_year")
-  answerCall node fakeController threeYearsOf11 $ Returns $ rentPriceAnswer 15000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 9999
+  chainPriceCents ct (lengthOf 12) 2 `shouldReturn` Left (ChainUnavailable "resolutionPriceUSD answered 9999 cents for 2 years, under names.min_price_cents_per_year")
+  answerCall node fakeController (resolutionPriceCall 11) $ Returns $ resolutionPriceAnswer 0
+  chainPriceCents ct (lengthOf 11) 2 `shouldReturn` Left (ChainUnavailable "resolutionPriceUSD answered 0 cents for 2 years, under names.min_price_cents_per_year")
+  answerCall node fakeController threeYearsOf11 $ Returns $ resolutionPriceAnswer 15000
   chainPriceCents ct (lengthOf 11) 3 `shouldReturn` Right 15000
-  answerCall node fakeController threeYearsOf11 $ Returns $ rentPriceAnswer 14999
-  chainPriceCents ct (lengthOf 11) 3 `shouldReturn` Left (ChainUnavailable "rentPriceUSD answered 14999 cents for 3 years, under names.min_price_cents_per_year")
+  answerCall node fakeController threeYearsOf11 $ Returns $ resolutionPriceAnswer 14999
+  chainPriceCents ct (lengthOf 11) 3 `shouldReturn` Left (ChainUnavailable "resolutionPriceUSD answered 14999 cents for 3 years, under names.min_price_cents_per_year")
 
 testNonces :: TVar ChaChaDRG -> IO ()
 testNonces g = withContracts g $ \node ct -> do
@@ -659,8 +659,8 @@ registrarOf, resolverOf :: FakeEthNode -> Address
 registrarOf = cBaseRegistrar . fakeChainConfig
 resolverOf = cResolver . fakeChainConfig
 
-rentPriceAnswer :: Integer -> ByteString
-rentPriceAnswer cents = uint256 (cents * 10 ^ (16 :: Int)) <> uint256 (0 :: Int)
+resolutionPriceAnswer :: Integer -> ByteString
+resolutionPriceAnswer cents = uint256 (cents * 10 ^ (16 :: Int)) <> uint256 (0 :: Int)
 
 -- viem: text answering "https://smp8.simplex.im/a#Y8m3"
 contactTextAnswer :: ByteString
@@ -706,18 +706,18 @@ contactTextCall = unhex "59d1d43c0f4104919a21c22f566d9c7947c7c7d8addbf546c973851
 channelTextCall = unhex "59d1d43c0f4104919a21c22f566d9c7947c7c7d8addbf546c973851a7e449276ea54ec1a0000000000000000000000000000000000000000000000000000000000000040000000000000000000000000000000000000000000000000000000000000000f73696d706c65782e6368616e6e656c0000000000000000000000000000000000"
 noncesCall = unhex "7ecebe00000000000000000000000000014f9c09cceedef1b713110d04d3a07d5b5d9b73"
 
--- | rentPriceUSD("a" × length, 2 years)
-rentPriceCall :: Int -> ByteString
-rentPriceCall = \case
-  6 -> unhex "9ff7ec0900000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000003c2670000000000000000000000000000000000000000000000000000000000000000066161616161610000000000000000000000000000000000000000000000000000"
-  7 -> unhex "9ff7ec0900000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000003c2670000000000000000000000000000000000000000000000000000000000000000076161616161616100000000000000000000000000000000000000000000000000"
-  11 -> unhex "9ff7ec0900000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000003c26700000000000000000000000000000000000000000000000000000000000000000b6161616161616161616161000000000000000000000000000000000000000000"
-  12 -> unhex "9ff7ec0900000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000003c26700000000000000000000000000000000000000000000000000000000000000000c6161616161616161616161610000000000000000000000000000000000000000"
+-- | resolutionPriceUSD("a" × length, 2 years)
+resolutionPriceCall :: Int -> ByteString
+resolutionPriceCall = \case
+  6 -> unhex "dabe67ab00000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000003c2670000000000000000000000000000000000000000000000000000000000000000066161616161610000000000000000000000000000000000000000000000000000"
+  7 -> unhex "dabe67ab00000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000003c2670000000000000000000000000000000000000000000000000000000000000000076161616161616100000000000000000000000000000000000000000000000000"
+  11 -> unhex "dabe67ab00000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000003c26700000000000000000000000000000000000000000000000000000000000000000b6161616161616161616161000000000000000000000000000000000000000000"
+  12 -> unhex "dabe67ab00000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000003c26700000000000000000000000000000000000000000000000000000000000000000c6161616161616161616161610000000000000000000000000000000000000000"
   len -> error $ "no viem vector for length " <> show len
 
--- | viem: rentPriceUSD of 11 letters for 3 years
+-- | viem: resolutionPriceUSD of 11 letters for 3 years
 threeYearsOf11 :: ByteString
-threeYearsOf11 = unhex "9ff7ec0900000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000005a39a80000000000000000000000000000000000000000000000000000000000000000b6161616161616161616161000000000000000000000000000000000000000000"
+threeYearsOf11 = unhex "dabe67ab00000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000005a39a80000000000000000000000000000000000000000000000000000000000000000b6161616161616161616161000000000000000000000000000000000000000000"
 
 commitmentsCall, availableCall, minCommitmentAgeCall, maxCommitmentAgeCall :: ByteString
 commitmentsCall = unhex "839df945f8096c3f3cfbadc9f3a108d2c586ccc816c0510711c8d6228aa4fa507324d30c"

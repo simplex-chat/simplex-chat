@@ -135,8 +135,8 @@ export async function settled(): Promise<void> {
   for (let i = 0; i < 10; i++) await Promise.resolve()
 }
 
-export async function until(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 5))
+export async function until(condition: () => boolean, tries = 200): Promise<void> {
+  for (let i = 0; i < tries && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 5))
   expect(condition()).toBe(true)
 }
 
@@ -172,10 +172,11 @@ export class FakeChat {
   commands: string[] = []
   sent: {chat: [T.ChatType, number]; messages: T.ComposedMessage[]; live?: true}[] = []
   updates: {chatId: number; itemId: number; text: string; live?: true}[] = []
-  updatePriorities: {itemId: number; priority?: number}[] = []
+  updatePriorities: {itemId: number; priority?: number; asNew?: true}[] = []
   replies: string[] = []
   deleted: {chatType: T.ChatType; chatId: number; mode?: T.ChatDeleteMode}[] = []
   deletedItems: {chatType: T.ChatType; chatId: number; itemIds: number[]; deleteMode: T.CIDeleteMode}[] = []
+  moderated: {groupId: number; itemIds: number[]}[] = []
   left: number[] = []
   customData: {chat: string; customData?: object}[] = []
   profiles: {groupId: number; groupProfile: T.GroupProfile}[] = []
@@ -185,6 +186,8 @@ export class FakeChat {
   newGroups: {userId: number; groupProfile: T.GroupProfile}[] = []
   invitations: {groupId: number; viaGroupId: number; groupMemberId: number; memberRole: T.GroupMemberRole}[] = []
   removed: {groupId: number; memberIds: number[]}[] = []
+  reactions: {chatId: number; itemId: number; add: boolean; reaction: T.MsgReaction}[] = []
+  reactionsOff = false
   members = new Map<number, T.GroupMember[]>()
   chats = new Map<string, FakeChatData>()
   responses = new Map<string, object>()
@@ -203,14 +206,6 @@ export class FakeChat {
         .slice(0, Number(count))
         .map(({chatInfo, items}) => ({chatInfo, chatItems: [], chatStats: chatStats(items)}))
       return structuredClone({type: "apiChats", user, chats}) as unknown as ChatResponse
-    }
-    const update = /^\/_update item ([@#])(\d+) (\d+)( live=on)? json (.+)$/.exec(cmd)
-    if (update) {
-      const {msgContent, priority} = JSON.parse(update[5]) as {msgContent: T.MsgContent; priority?: number}
-      this.updatePriorities.push({itemId: Number(update[3]), priority})
-      const chatType = update[1] === "@" ? T.ChatType.Direct : T.ChatType.Group
-      const chatItem = await this.apiUpdateChatItem(chatType, Number(update[2]), Number(update[3]), msgContent, update[4] !== undefined)
-      return {type: "chatItemUpdated", user, chatItem: {chatInfo: groupChat(group(Number(update[2]), "control")), chatItem}} as unknown as ChatResponse
     }
     if (cmd.startsWith("/_read chat items ")) {
       const [, ref, ids] = /^\/_read chat items ([@#]\d+) (.+)$/.exec(cmd)!
@@ -231,13 +226,25 @@ export class FakeChat {
     return messages.map(({msgContent}) => event(chatInfo, item(this.nextItemId++, msgContent.text, chatInfo.type === "direct" ? {type: "directSnd"} : {type: "groupSnd"})))
   }
 
-  async apiUpdateChatItem(_type: T.ChatType, chatId: number, itemId: number, msgContent: T.MsgContent, liveMessage?: boolean): Promise<T.ChatItem> {
+  async apiUpdateChatItem(_type: T.ChatType, chatId: number, itemId: number, msgContent: T.MsgContent, liveMessage?: boolean, priority?: number, asNew?: boolean): Promise<T.ChatItem> {
     this.updates.push({chatId, itemId, text: msgContent.text, ...(liveMessage === true ? {live: true} : {})})
+    this.updatePriorities.push({itemId, priority, ...(asNew === true ? {asNew: true} : {})})
     return item(itemId, msgContent.text, {type: "groupSnd"})
+  }
+
+  async apiChatItemReaction(_type: T.ChatType, chatId: number, itemId: number, add: boolean, reaction: T.MsgReaction): Promise<T.ACIReaction> {
+    if (this.reactionsOff) throw new core.ChatAPIError("Chat command error", {type: "error", errorType: {type: "commandError", message: "feature not allowed Message reactions"}} as unknown as T.ChatError)
+    this.reactions.push({chatId, itemId, add, reaction})
+    return {} as T.ACIReaction
   }
 
   async apiDeleteChatItems(chatType: T.ChatType, chatId: number, itemIds: number[], deleteMode: T.CIDeleteMode): Promise<T.ChatItemDeletion[]> {
     this.deletedItems.push({chatType, chatId, itemIds, deleteMode})
+    return []
+  }
+
+  async apiDeleteMemberChatItem(groupId: number, itemIds: number[]): Promise<T.ChatItemDeletion[]> {
+    this.moderated.push({groupId, itemIds})
     return []
   }
 
@@ -375,7 +382,7 @@ function chatTs(chatInfo: T.ChatInfo): string {
 
 function chatStats(items: T.ChatItem[]): T.ChatStats {
   const unread = items.filter(({meta}) => meta.itemStatus.type === "rcvNew")
-  return {unreadCount: unread.length, minUnreadItemId: unread[0]?.meta.itemId ?? 0, unreadMentions: 0, reportsCount: 0, unreadChat: false}
+  return {unreadCount: unread.length, minUnreadItemId: unread[0]?.meta.itemId ?? 0, unreadMentions: 0, unreadSilent: 0, unreadHighPriority: 0, reportsCount: 0, unreadChat: false}
 }
 
 function storeError(ref: string): Error {

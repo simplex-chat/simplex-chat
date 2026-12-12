@@ -1,10 +1,13 @@
 package chat.simplex.common.platform
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
 import android.util.Base64
+import android.util.LruCache
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.*
 import androidx.core.graphics.applyCanvas
@@ -24,7 +27,15 @@ import kotlin.math.min
 
 private const val MAX_IMAGE_DIMENSION = 4320
 
+private val base64BitmapCache by lazy {
+  val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
+  object : LruCache<String, ImageBitmap>(memoryClassMB * 1024 * 1024 / 8) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int = value.asAndroidBitmap().allocationByteCount
+  }
+}
+
 actual fun base64ToBitmap(base64ImageString: String): ImageBitmap {
+  base64BitmapCache[base64ImageString]?.let { return it }
   val imageString = base64ImageString
     .removePrefix("data:image/png;base64,")
     .removePrefix("data:image/jpg;base64,")
@@ -35,7 +46,9 @@ actual fun base64ToBitmap(base64ImageString: String): ImageBitmap {
     if (options.outWidth <= 0 || options.outHeight <= 0 || options.outWidth > MAX_IMAGE_DIMENSION || options.outHeight > MAX_IMAGE_DIMENSION || options.outHeight > options.outWidth * 256) {
       return errorBitmap.asImageBitmap()
     }
-    BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size).asImageBitmap()
+    BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size).asImageBitmap().also {
+      if (it.asAndroidBitmap().allocationByteCount <= base64BitmapCache.maxSize() / 8) base64BitmapCache.put(base64ImageString, it)
+    }
   } catch (e: Exception) {
     Log.e(TAG, "base64ToBitmap error: $e")
     errorBitmap.asImageBitmap()

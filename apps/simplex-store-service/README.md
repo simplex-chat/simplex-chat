@@ -112,9 +112,9 @@ With `dev_keys`, the service refuses to start:
 
 - unless `[names]` is on and `[chain] chain_id` is 31337, anvil's local chain;
 - unless the node at `rpc_url` answers `eth_chainId` with 31337 as the service starts;
-- when `[stripe]` holds a live key: `secret_key` must be a test key (`sk_test_` or `rk_test_`), and
+- when `[stripe]` or `[names_stripe]` holds a live key: `secret_key` must be a test key (`sk_test_` or `rk_test_`), and
   `publishable_key` too (`pk_test_`);
-- when `[btcpay]`'s `host` is not on loopback (`127.0.0.1`, `::1` or `localhost`);
+- when the `host` of `[btcpay]` or `[names_btcpay]` is not on loopback (`127.0.0.1`, `::1` or `localhost`);
 - when a dev key has the index of a key clients trust.
 
 So a run with dev keys takes test payments only: Stripe in test mode, and a BTCPay on the same machine,
@@ -155,8 +155,9 @@ so below `note` the SMP agent's lines print too. With
 ### Running the web checkout
 
 `store_service.ini` holds the listener bind address, its ports and `badges_static_dir`, an optional
-`[btcpay]` section (omitting it disables Bitcoin and Monero), an optional `[stripe]`
-section (omitting it disables card payments), an optional `[group]` section (omitting it
+`[btcpay]` section (omitting it disables Bitcoin and Monero for badges), an optional `[stripe]`
+section (omitting it disables card payments for badges), with `[names]` the optional `[names_btcpay]`
+and `[names_stripe]`, the same for name orders, an optional `[group]` section (omitting it
 turns off the group's commands, though a group created earlier still has its code messages updated),
 the poll cadence, optional `[apple]` and `[google]` sections that verify store purchases (see
 [Store purchases](#store-purchases-app-store-and-google-play)), and optional `[names]` and `[chain]` sections for the names store (omitting both
@@ -195,7 +196,8 @@ reads and 5 checkouts a minute. Where the listener is reached directly it must b
 then the header is whatever the caller wrote. The last entry is the one read, which is the one a
 proxy appends.
 A client is counted by its network: an IPv4 /24 or an IPv6 /48, and an IPv4-mapped address by its
-IPv4 /24.
+IPv4 /24. Networks and addresses are kept only in memory, as SHA-256 hashes with a random salt made at
+each start, so no address is kept and none can be found from the hashes after a restart.
 Checkouts that reach the provider (`POST /api/invoice`, each a provider invoice or card
 PaymentIntent) are also capped at 5 a minute for
 each network, and at 60 card and 30 BTCPay checkouts a minute for all clients together.
@@ -220,7 +222,7 @@ lets whoever has it mark an invoice settled by hand, and the service takes a `Se
 paid, so they get the badge code or the name without paying. The service logs `btcpay: invoice <ref>
 additionalStatus Marked` at note only when it reads that invoice on its own, not from BTCPay's list.
 
-**`speed_policy = HighSpeed` is refused beside `[names]`**: under it BTCPay marks a payment `Settled`
+**`speed_policy = HighSpeed` is refused in `[names_btcpay]`**: under it BTCPay marks a payment `Settled`
 with no confirmation, which a double spend would turn into a free name, and crypto reaching a name
 invoice after it closed could never be credited. The service judges each invoice by the policy it was
 created with. With `MediumSpeed` (the template's value) or a slower policy, late bitcoin is credited to
@@ -259,7 +261,8 @@ every late Monero payment stays pending and goes to support, as under `HighSpeed
 keeps the threshold it was made with, so raising it later credits nothing already paid.
 
 Give the service a BTCPay store of its own, and a Stripe account of its own if card payments are
-on. The poller lists every invoice and payment intent of the last three days or so, and one it did
+on, for each product: the settings above apply to `[names_btcpay]` and `[names_stripe]` as to
+`[btcpay]` and `[stripe]`, the Monero threshold included. The poller lists every invoice and payment intent of the last three days or so, and one it did
 not create and cannot read is reported in a warning once an hour until it falls out of that window.
 A BTCPay invoice older than that window, still open here past its expiry, as after an outage of BTCPay
 or of the service, is read once more before the service expires it, at most 25 in a pass, and stays
@@ -281,8 +284,8 @@ absent `[btcpay]` does for Bitcoin and Monero. Its keys:
   reads an intent with `expand[]=latest_charge`, and Stripe rejects the whole read if the key
   lacks read on an expanded object (settlement then falls back to the slower list pass).
 - `publishable_key` (`pk_...`) — the public key the browser mounts the Payment Element with.
-- `webhook_secret` (`whsec_...`) — the signing secret of the `/webhooks/stripe` endpoint,
-  configured in the Stripe Dashboard alongside it.
+- `webhook_secret` (`whsec_...`) — the signing secret of the `/webhooks/stripe` endpoint, or for
+  `[names_stripe]` of `/webhooks/names/stripe`, configured in the Stripe Dashboard alongside it.
 - `session_minutes` — how many minutes an unpaid card order stays open (1 to 1440, default 60).
   Ten minutes after that, the service cancels the payment at Stripe, and retries if that fails.
   If the order is over 72 hours old and the cancel has kept failing for an hour, the service marks
@@ -315,19 +318,22 @@ cannot be tried on it one after another, and the buyer starts a new checkout. Ad
 Dashboard too, such as blocking a card fingerprint or IP address that has failed several times.
 
 Both pages read `publishable_key` from `GET /api/config`, which every port answers with
-`{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart"} | null}`, so the ini is the only place
-the key is set and the built pages are served as they are. With no `[stripe]` section the key is
+`{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart", "stripePublishableKey"} | null}`, so the ini is the only place
+the key is set and the built pages are served as they are. The badges site's key is `[stripe]`'s;
+the names page's is `names.stripePublishableKey`, `[names_stripe]`'s, absent without that section. With no `[stripe]` section the key is
 `null` and the page shows its development stand-in card form. The dev mock
 (`web/mock/server.py`) answers the same route from `$STRIPE_PUBLISHABLE_KEY`, since it runs
 without an ini.
+`names.methods` lists the payment methods whose provider is configured: `card` with `[names_stripe]`, `btc` and `xmr` with `[names_btcpay]`.
 
 `POST /webhooks/stripe` verifies `Stripe-Signature` against `webhook_secret` and queues a
 read, the same hint-only role as `POST /webhooks/btcpay`: the poller carries authority, so
 an unverified or unreadable delivery costs nothing but a log line. A delivery signed more than
 15 minutes away from the server's clock is refused with a warning, so keep the clock synced (NTP).
 The endpoint's events in the Dashboard are `payment_intent.succeeded`,
-`payment_intent.payment_failed` and `payment_intent.canceled`, and with `[names]` also
-`charge.dispute.created`, `charge.refunded` and `radar.early_fraud_warning.created`.
+`payment_intent.payment_failed` and `payment_intent.canceled`, and those of the names account's
+`/webhooks/names/stripe` also `charge.dispute.created`, `charge.refunded` and
+`radar.early_fraud_warning.created`.
 
 A dispute or a refund of a name order's payment is acted on at its delivery, as no read finds it:
 - an order paid and live, of which no register transaction of its current name was saved, is
@@ -374,8 +380,8 @@ version does not affect the card lane.
 
 ### The checkout endpoints
 
-The browser in `web/` is the only client of the `/api` routes; the two webhooks below are the
-providers', one each for BTCPay and Stripe.
+The browser in `web/` is the only client of the `/api` routes; the webhooks below are the
+providers', one each for BTCPay and Stripe of each product.
 The invoice id is the only credential for reading or cancelling an order: it is 16 random bytes,
 it travels in the path, and anything that logs request paths logs it. It is also what the buyer
 is shown as their reference and asked to quote, so support sees it: losing it lets someone cancel
@@ -389,11 +395,12 @@ the service's operators.
 | Route | Answers |
 |---|---|
 | `POST /api/invoice` | `{invoiceId, badgeType, months, amount, currency, expiresAt}` plus a destination: `clientSecret` for a card, or `address`, `cryptoAmount`, `cryptoCurrency`. Refuses with `code_conflict`, `catalog_changed`, `bad_request`, `provider_unavailable` or `rate_limited`. |
-| `GET /api/invoice/:id` | `{status, badgeType, months, amount, currency, expiresAt}` and the same destination — no `invoiceId`, since the caller already has it — plus `amountPaid`, `cryptoAmountPaid`, `cryptoAmountDue`, `paidInFull`, `settledAt` and `requiredConfirmations` once each has a value. Never the code, which this service has never seen. |
-| `GET /api/invoice/:id?wait=<status>&seenPaid=<figure>&seenFull=<0\|1>` | The same, held for up to 30 seconds while the invoice's status is still `<status>` **and** its payment is the one the caller says it has rendered. `wait=paid` and any value that is not a status answer at once, since neither can change. A status the caller has not seen, or a payment it has not seen, answers at once — the provider's verdict counts as much as the figure, because Monero reports an invoice as confirming while its figures are still zero. A request that omits `seenPaid` holds on the status alone. |
+| `GET /api/invoice/:id` | `{status, badgeType, months, amount, currency, expiresAt}` and the same destination — no `invoiceId`, since the caller already has it — plus `amountPaid`, `cryptoAmountPaid`, `cryptoAmountDue`, `paidInFull`, `settledAt` and `requiredConfirmations` once each has a value, and `screening: true` on a paid invoice whose product is not released: its payers are being screened, or one of them is listed (Sanctioned addresses). The page shows such an invoice as confirming and reads it again every 5 seconds. Never the code, which this service has never seen. |
+| `GET /api/invoice/:id?wait=<status>&seenPaid=<figure>&seenFull=<0\|1>` | The same, held for up to 30 seconds while the invoice's status is still `<status>` **and** its payment is the one the caller says it has rendered. `wait=paid` and any value that is not a status answer at once; a paid invoice changes only by losing `screening`, which the page reads again every 5 seconds. A status the caller has not seen, or a payment it has not seen, answers at once — the provider's verdict counts as much as the figure, because Monero reports an invoice as confirming while its figures are still zero. A request that omits `seenPaid` holds on the status alone. |
 | `POST /api/invoice/:id/cancel` | Invalidates an open invoice at the provider and expires it here. Refuses a settled or expired one with `not_open`, and one that already holds a payment with `funded`. The provider is told first, and a payment landing in between does not keep the invoice open: nothing can reach that address any more, so the row is expired either way and the poller settles or reports what arrived. |
 | `POST /webhooks/btcpay` | Verifies `BTCPay-Sig` over the bytes as received and queues a read. A hint only: the poller is what carries authority, so an unverified or unreadable delivery costs nothing but a log line. |
-| `POST /webhooks/stripe` | Verifies `Stripe-Signature` over the bytes as received and queues a read. The card lane's equivalent of the row above, and a hint just the same: the poller carries authority, so an unverified or unreadable delivery costs nothing but a log line. A name order's dispute, refund or early fraud warning is acted on at once (see Stripe above). |
+| `POST /webhooks/stripe` | Verifies `Stripe-Signature` over the bytes as received and queues a read. The card lane's equivalent of the row above, and a hint just the same: the poller carries authority, so an unverified or unreadable delivery costs nothing but a log line. |
+| `POST /webhooks/names/btcpay`, `POST /webhooks/names/stripe` | The same for name orders, verified with `[names_btcpay]` and `[names_stripe]`. A delivery naming an invoice of the other product is ignored. A name order's dispute, refund or early fraud warning is acted on at once (see Stripe above). |
 
 Every refusal is `{"type": "<code>", …}`, with its data beside the code, such as
 `{"type": "catalog_changed", "price": 1500}`, and `rate_limited` gives the seconds of its
@@ -787,7 +794,7 @@ from `GET /api/config`.
 
 With `serve_webapp = on` (all in one), the service listens on both ports, and each serves only its
 own site: every path outside `/api/` and `/webhooks/` is a file of that site, `/` and `/index.html`
-its shell, and a path of one segment without a file, as `/register`, its `.html` file. Both ports answer `/api/` and `/webhooks/`, whatever the `Host`. A reverse proxy sends
+its shell, and on the names port a path of one segment without a file, as `/register`, its `.html` file. Both ports answer `/api/` and `/webhooks/`, whatever the `Host`. A reverse proxy sends
 each domain to its own port, as the all-in-one example in [Caddy](#caddy) does. With
 `serve_webapp = off`, the service listens on `badges_port` alone, for the API and the webhooks. With
 `metrics_port`, it also listens on `127.0.0.1` on that port, for `/metrics` alone.
@@ -845,9 +852,9 @@ docker compose exec chain chain.sh topup [address] [eth]
 
 Registrations wait 10 seconds after their commit (`MIN_COMMITMENT_AGE` in `compose.dev.yml`).
 
-Card payments in Stripe's test mode: uncomment `[stripe]` in `config/store_service.ini` (as the
+Card payments in Stripe's test mode: uncomment `[names_stripe]` in `config/store_service.ini` (as the
 `USER_UID` user, or with `sudo`), put in the test keys and the webhook secret, which
-`stripe listen --forward-to 127.0.0.1:8080/webhooks/stripe` prints, and run
+`stripe listen --forward-to 127.0.0.1:8080/webhooks/names/stripe` prints, and run
 `docker compose restart store-service`. With `dev_keys`, the service refuses live keys, and a
 BTCPay that is not on loopback.
 
@@ -892,7 +899,7 @@ badges.simplex.chat {
 register.simplex.domains {
 	encode zstd gzip
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-m/ILVqob3z47QfaZaFRDszpsELWxaqu2wVrO18P25+Y=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action https://chat.us2.list-manage.com"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-JBoZYwUwSpbUWhdYRqgZX6lBfXYjCGbiFhbuNk+tMkU=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action https://chat.us2.list-manage.com"
 		Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
@@ -921,9 +928,13 @@ register.simplex.domains {
 }
 ```
 
-- Both sites call `/api/*` on their own origin, so there is no CORS.
-- `/webhooks/*` is proxied on badges.simplex.chat only. BTCPay and Stripe send every event there,
-  names payments included.
+- Both sites call `/api/*` on their own origin. The pages of app.simplex.domains call
+  `/api/name/check` on badges.simplex.chat, the only route whose answers have a CORS header (see
+  [Unavailable names](#unavailable-names)).
+- `/webhooks/*` is proxied on badges.simplex.chat, where the badges BTCPay store and Stripe account
+  send their events. The names BTCPay store and Stripe account send theirs to
+  `https://api.simplex.domains/webhooks/names/btcpay` and `/webhooks/names/stripe`, so the
+  api.simplex.domains block proxies `/webhooks/names /webhooks/names/*` to the service beside `/api`.
 - `/assets/*` file names carry a content hash, so they are kept a year, and only when found: a
   missing asset is a 404 that is not cached. Everything else, the shells and `/sw.js` among them, is
   `no-cache`, since the shells name the build's hashed files and Caddy's `file_server` sends no
@@ -985,14 +996,14 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 
 | Metric | Value |
 |---|---|
-| `simplex_store_invoices_open{provider}` | open invoices of badges and names, by provider: `crypto` (BTCPay) or `stripe`; 0 for a configured provider with none |
-| `simplex_store_invoices_overdue{provider}` | those of them past their expiry and its 10-minute grace with no money received; the poller expires each once the provider answers, so a count that stays up means the provider cannot be read or the invoice cancelled there |
-| `simplex_store_provider_list_ok_timestamp_seconds{provider}` | when the poller last listed the provider's open invoices successfully, every one or two minutes at the default `idle_seconds`; absent until the first list |
-| `simplex_store_provider_webhook_timestamp_seconds{provider}` | when the provider last delivered a webhook that verified; absent until the first one |
+| `simplex_store_invoices_open{product, provider}` | open invoices by product, `badge` or `name`, and provider, `crypto` (BTCPay) or `stripe`; 0 for a configured provider with none |
+| `simplex_store_invoices_overdue{product, provider}` | those of them past their expiry and its 10-minute grace with no money received; the poller expires each once the provider answers, so a count that stays up means the provider cannot be read or the invoice cancelled there |
+| `simplex_store_provider_list_ok_timestamp_seconds{product, provider}` | when the poller last listed the provider's open invoices successfully, every one or two minutes at the default `idle_seconds`; absent until the first list |
+| `simplex_store_provider_webhook_timestamp_seconds{product, provider}` | when the provider last delivered a webhook that verified; absent until the first one |
 | `simplex_store_badges_purchases{status}` | badge purchases by status: `acquiring`, `issued`, `superseded` or `failed`, each 0 when it has none |
 | `simplex_store_badges_subscriptions{state}` | App Store and Google Play subscriptions paying for badges, by state: `renewing`, `cancelled`, `billingRetry` or `ended`, each 0 when it has none |
 | `simplex_store_badges_codes_open` | badge codes paid or free, not revoked or expired, with redemptions left |
-| `simplex_store_names_orders{phase,reason}` | name orders in the phase: `unpaid`, `closed`, `queued`, `committing`, `committed`, `registering`, `registered`, `taken`, `ended` or `failed`; the queue is `queued` to `registering`, while `closed` counts unpaid orders closed with their invoice, kept for 30 days, and `failed` every failed order not tried again, by `reason`: `registry_refused`, `signature_refused`, `month_ended` or `unread`, each 0 when it has none |
+| `simplex_store_names_orders{phase,reason}` | name orders in the phase: `unpaid`, `closed`, `queued`, `committing`, `committed`, `registering`, `registered`, `taken`, `ended`, `screening`, `held` or `failed`; the queue is `queued` to `registering`, while `closed` counts unpaid orders closed with their invoice, kept for 30 days, and `failed` every failed order not tried again, by `reason`: `registry_refused`, `signature_refused`, `month_ended` or `unread`, each 0 when it has none |
 | `simplex_store_names_queue_oldest_change_timestamp_seconds` | the last change, in Unix seconds, of the order unchanged longest among those the service moves on: `queued`, `committing`, `registering`, and `committed` with the page's reveal stored; absent when there is none |
 | `simplex_store_names_unregistered_oldest_selected_timestamp_seconds` | the oldest selection of a name among the live orders `queued`, `committing`, `committed`, `registering` or `failed`: a payment's settlement, a code order's placement, or a selection after a reset; a month-ended order not counted; absent when there is none |
 | `simplex_store_names_transactions_pending` | registrar transactions sent and not settled, one per nonce, so a fee replacement counts once |
@@ -1104,7 +1115,7 @@ logged, or on first use when that read fails or finds none, or after a register 
 `TermsNotAccepted`) holds the links of two sets of terms:
 `generalTermsLink()`, the general terms, and `communityTermsLink()`, the community terms. It keeps
 the list of community names, which the contracts' owner edits on chain and the guardian
-can add to. A listed name is sold under the community terms, which include the general terms that
+can add to. A listed name is registered under the community terms, which include the general terms that
 apply to it, and any other name under the general terms. A name is registered only after its owner
 accepts the current terms of its kind on chain, once.
 
@@ -1169,7 +1180,7 @@ bakers = bakers and bakeries in Portugal
 Search answers carry a listed name's text, and the registration view the text of an order that signed the community terms, which the page shows with the
 name as a community name. A name the policy lists without a line here shows as a community name
 without a text, and the service warns at startup, when it reads the policy, for each line naming a
-name the policy does not list, which is sold as a plain name. Each label must be a valid name in lower case and listed once; each text is
+name the policy does not list, which is registered as a plain name. Each label must be a valid name in lower case and listed once; each text is
 1 to 200 characters with no control, format or line separator characters, and should not end with a
 full stop, since the page adds one. The service refuses to start, naming the setting, on any other
 entry, on `[community]` without `[names]`, on a key written twice in a section and on a section
@@ -1230,12 +1241,12 @@ build. Codes for investors come from the group (needs `[group]`, see
 `[names] sale_start` (none by default) is the sale's start, an ISO 8601 UTC time. Read at startup with it:
 
 - `presale_hours` (24 by default, 0 to 144): from that long before the start, a paid order waits without an invoice;
-- `testing_tokens` (none by default): testers' tokens, `<name>:<token>` separated by commas;
+- `testing_token` (none by default): the token of test orders, 22 or more letters, digits, `-` and `_`;
 - `invoices_at_once` (4 by default): how many waiting orders get invoices at once.
 
 With `sale_start` set and `codes_only = off`:
 
-- before the presale, a paid order answers `403 codes_only`, unless it has a tester's token;
+- before the presale, a paid order answers `403 codes_only`, unless it has the testing token;
 - in the presale, a paid order waits without an invoice, and its page shows its place in the queue. At
   most 7 orders from one address (an IPv4 address or an IPv6 /64) and 100 from one network (an IPv4 /24
   or an IPv6 /48) wait at once, counted in memory;
@@ -1250,14 +1261,14 @@ The group's owners show and switch the sale:
 /sale off
 ```
 
-`/sale` answers the sale's state, its presale and sale times, the count of testers, `codes_only` and the
-counts of waiting and unpaid orders. `/sale off` is the stop: no invoice is made for a waiting order, the
+`/sale` answers the sale's state, its presale and sale times, `codes_only` and the
+counts of waiting and unpaid orders. Other members get the reply "Only owners can show or switch registration." `/sale off` is the stop: no invoice is made for a waiting order, the
 waiting orders keep their places, and invoices already made stay payable. The switch is kept in the
 database, on at the start. Keep `sale_start` set after the sale.
 
 A tester opens `https://simplex.domains/register#token=<token>&opens=<ISO 8601 UTC time>`. The tab shows the
 presale as started and counts down to that time, and the tester's orders get their invoices from it, or at
-once without `opens`; 20 testers' orders are taken until the service restarts. A token removed from the
+once without `opens`; 20 test orders are taken until the service restarts. A token removed from the
 settings counts as none.
 
 Do not roll back the `20261202_names_sale` migration while orders wait: its down migration deletes every
@@ -1265,9 +1276,9 @@ waiting order and every waiting order closed without an invoice.
 
 ### Price floor
 
-Prices come from the chain, as the controller's `rentPriceUSD` answers them, with one exception:
+Prices come from the chain, as the controller's `resolutionPriceUSD` answers them, with one exception:
 `[names] min_price_cents_per_year` (default 5000, at least 1, read at startup) is the lowest price, in
-cents a year, at which the service sells a name. A chain price under it for the name's paid years
+cents a year, that the service accepts for a name. A chain price under it for the name's paid years
 fails the price read, and the service logs a warning with the price:
 
 - a search answers `503 provider_unavailable`;
@@ -1280,9 +1291,8 @@ name's price. The price is spent from the order's balance, and a balance that no
 refunded or taken back at a dispute, answers `400 bad_request`.
 
 No price is read for a code order or for a name selected for one, so the floor does not apply to them. The default is the
-launch price of a name of 8 letters or more, $100 for 2 years. One floor bounds every length, so a
-node answering the floor price for a 6- or 7-letter name passes the check even when those names
-cost more on chain. To lower prices on chain below the floor, lower the setting and restart first.
+launch price of the service, $100 for 2 years, the same for every name. To lower the price on chain
+below the floor, lower the setting and restart first.
 
 ### Unavailable names
 
@@ -1303,12 +1313,87 @@ two slashes:
 ```
 
 `/unavailable` appends the entry to the file, closes at once the waiting orders of the names it matches,
-and answers the sold names that match it: each name, its order, its phase and its `disputeUntil`, for an
+and answers the registered names that match it: each name, its order, its phase and its `disputeUntil`, for an
 unregister within the dispute period, then the count of waiting orders it closed. At its turn, a waiting
 order whose name the list matches is closed too, also after an edit of the file and a restart. `/available`
 rewrites the file without the entry. Both refuse an entry without letters or digits, and answer that
 nothing changed while `unavailable_file` is not set. Without `[names]`, both answer that names are not
 enabled.
+
+The pages of app.simplex.domains ask the service before they send a registration, at
+`https://badges.simplex.chat`, which their build sets:
+
+```
+POST /api/name/check
+Content-Type: text/plain
+
+{"label": "alicebakery", "wallet": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"}
+```
+
+`wallet` is the name's owner. It answers `200 {"unavailable": true, "walletRefused": false}`, with `unavailable` true
+for a label that an order would refuse by the list, for one that a paid order here holds, as an order's
+check and the search's `taken` find it, and for one over 63 characters. A paid order holds its label from
+its payment until it is registered, taken, ended or cancelled on a reversal of its payment, or its month
+ends. A name registered on chain is refused by the pages' own chain reads. `walletRefused` is true for an
+owner on the sanctions lists (see [Sanctioned addresses](#sanctioned-addresses)).
+A body that is not such an object, or with an owner that is not an address, answers `400 bad_request`. A request with an `Origin` that
+`[names] dapp_origins` does not list, which browsers set for another site's page, answers `403 forbidden` and takes
+none of the checks of its network. `dapp_origins` (default `https://app.simplex.domains`, read at startup) is a list of
+https origins without a path, separated by spaces, such as `https://app.simplex.domains https://snrc-simplex-staging.pages.dev`
+with the staging dApp. Its answers have `Access-Control-Allow-Origin` with the request's `Origin` when the list has it,
+else the list's first origin, and a `text/plain` request is sent by browsers
+without a preflight. A client's network has 60 checks a minute, and the label and the owner are not
+logged. Without `[names]`, the route is not found.
+
+The pages of app.simplex.domains begin no registration without its answer, also while the service is stopped
+for the console. A service with this route is deployed before them, and an earlier build is not
+deployed while they are in use.
+
+### Sanctioned addresses
+
+`[sanctions] addresses_file` (none by default) holds the hashes of the wallet addresses on the SECO,
+OFAC and UK sanctions lists, which a timer on the server writes every 6 hours. Its first lines give
+each source and the time it was read, `# <source> <time> <count>`; each other line is
+`<hash> TAB <address> TAB <entries>`, the hash being `evm:` with the 20-byte key hash of an EVM or
+TRON address, or `btc:` with the key or script hash of a Bitcoin-family address. The service reads
+the file at startup and within 5 minutes of each change.
+
+The owner address of a name order, paid or with a code, is matched by its key hash when the order is
+made: a listed owner is answered `403 address_refused` before any invoice or code reservation, and
+the group is told the owner and the list entries. Each order records the oldest read time of the
+list's sources it was screened against, `sanctions_read_at`.
+
+The owner of a name check from the pages of app.simplex.domains (see
+[Unavailable names](#unavailable-names)) is matched in the same way: a listed owner is answered
+`walletRefused: true`, and the check is neither logged nor told to the group. The pages refuse a listed
+owner on the register page and before the commit and the register.
+
+The payers of a name or badge invoice paid in Bitcoin are screened once the payment settles, when
+the BTCPay section sets `node_rpc_url`, `node_rpc_user` and `node_rpc_password` (a Bitcoin Core
+JSON-RPC endpoint with basic auth, https or http on loopback) and `[sanctions] addresses_file` is
+set; with the file set, a BTCPay section without a node is warned about at startup and told to the
+group. Every 5 seconds the service reads the payments of each invoice under screening from BTCPay
+and each transaction from the node: from `getrawtransaction` when the node holds it, unmined with the
+outputs it spends read by `gettxout` (one spending an unconfirmed output waits until it is mined,
+and is told to the group once it has waited an hour), or otherwise in a block found by `getblock` back to 11 blocks past the first one
+older than two hours before the invoice was created, then its inputs' spent output scripts by
+`getrawtransaction` verbosity 2. It matches their key or script hashes. Until then the invoice is paid and
+`screening_since` is set; a name order is in phase `screening`, holding its name, an order taken at
+settlement is credited nothing, and a badge code is not paid. Unlisted payers release the product:
+the name order is queued, the taken order is credited its price, and the badge code is paid. A
+listed payer holds it: the name order is in phase `held`, not live, and its name is free; a taken
+order and a badge code get nothing; the invoice records `held_for` and the group is told. The
+registration view shows a held order, and a taken one whose invoice is not released, as
+`screening`, the order list shows a held order as `screening`, and the pages show them as payment
+received. Each screened
+invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that cannot be
+read are retried each pass, and each invoice's reason is told to the group once while it lasts.
+
+A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
+the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk
+absent from the file, and no list read are each told to the group once while they last; sales
+continue. Without the setting no address is screened, and the service logs a warning at
+startup.
 
 ### Dispute days
 
@@ -1356,6 +1441,8 @@ recorded: the chain could not be read; run //close again.` The view's phase of a
 
 This version runs against the contracts with the dispute period (ens-contracts #51): the service
 calls the sponsor's `registerWithCredit` with `disputeDays` and the registrar's `disputeUntil`.
+It reads prices with the controller's `resolutionPriceUSD`, so it is deployed after the controller
+upgrade that adds this function.
 
 ### Link edits
 
@@ -1391,7 +1478,7 @@ relayed requests per name still applies.
 `[chain] service_key` is the registrar key: an Ethereum account (EOA) that sends every names
 transaction, `commit` to the controller, each name's terms acceptance (`commitUnderGeneralTermsWithSig` or `commitUnderCommunityTermsWithSig`) to the name policy, `registerWithCredit` to the sponsor, and the owners' record
 edits (`setTextWithSig`, or a `multicall` of two) to the resolver. It pays
-only their gas, in ETH. The names' rent is spent from its allowance on the sponsor, in USD, which the
+only their gas, in ETH. The names' resolution price is spent from its allowance on the sponsor, in USD, which the
 guardian sets. It holds no names.
 
 The commands run from `scripts/store-service/` on the service host, with Foundry's `cast`
@@ -1491,12 +1578,12 @@ cast call $SPONSOR 'registrarAllowance(address)(uint256)' $REGISTRAR
   new total.
 - Zero is the kill switch: `setRegistrarAllowance($REGISTRAR, 0)` stops every register from that
   key in one transaction. A sender that is not the guardian is refused with `NotBeneficiary`.
-- Each register spends the name's list price (`rentPriceUSD`, base plus premium) for its whole
+- Each register spends the name's list price (`resolutionPriceUSD`, base plus premium) for its whole
   duration, the free days before `[names] term_start` included. For example, 2 years of a name of 8
   letters or more:
 
   ```
-  cast call $CONTROLLER 'rentPriceUSD(string,uint256)((uint256,uint256))' examplename 63072000
+  cast call $CONTROLLER 'resolutionPriceUSD(string,uint256)((uint256,uint256))' examplename 63072000
   ```
 
   ```
@@ -1846,7 +1933,7 @@ why issuing codes lives in the service rather than in core. `//balance`, `//reco
 With `[group]` in `store_service.ini`, the service manages one group and serves six commands in
 it: `/issue` and `/bulk` for moderators and above, `/revoke <code>` for admins and owners, and
 `/balance`, `/record_refund` and `/close` for owners (see [Balances and failed orders in the
-group](#balances-and-failed-orders-in-the-group)). Each name code
+group](#balances-and-failed-orders-in-the-group)). A member who may not run a command is told who may. Each name code
 registers at the sponsor allowance's and the gas key's cost, so the group issues at most
 `[group] name_codes_per_day` of them in 24 hours, 10 by default and 0 for none (`//issue name` in
 `--run-cli` has no limit, and its codes are not counted). Raise it for a planned batch, restart the
@@ -2068,7 +2155,7 @@ amount read, so a late credit meanwhile makes it refuse rather than write. The g
 chain node delays the group's other replies by up to its three reads' timeouts. `/close` reads the chain through the client the console uses, made at
 start with `[names]`, and without `[names]` answers that names are not enabled.
 
-A member below owner gets no reply and nothing runs; a malformed command from an owner gets the usage
+A member below owner gets the reply that the command is for owners, and nothing runs; a malformed command from an owner gets the usage
 reply. The reference and the answer, with the order and invoice id that paid, are read by every
 member and kept in the service's chat database, as codes are, so the group's members must be people
 who may see them. A command the service received but had not run when it stopped is dropped with no
@@ -2095,7 +2182,7 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    `[issuer] dev_keys`. That secret is public: never use it outside this script;
 4. starts the service from the test suite, `simplex-chat-test -m "/Names page against the store service/"`
    (tests/Bots/StoreService/NamesPageService.hs): the service as `Main` runs it from that ini, with the
-   fake BTCPay and the fake Stripe in place of `[btcpay]` and `[stripe]`, and an SMP server where nothing
+   fake BTCPay and the fake Stripe in place of `[btcpay]` and `[stripe]` and of `[names_btcpay]` and `[names_stripe]`, its webhooks posted to `/webhooks/names/`, and an SMP server where nothing
    listens, so the cases' links read as unread and no case reaches a real server; and the controls the
    service's process alone can serve, on `RUNNER_PORT`;
 5. starts the mock on 8099, where the webapp's dev server sends `/api` and `/control`;
@@ -2104,7 +2191,7 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    `BASE_URL` at the names site, as the webapp's own CI runs them against `vite preview`.
 
 The mock passes `/api/` to the service with the case's `X-Forwarded-For`, and `/api/config` without
-the Stripe key, so the dev server shows its stand-in card form. Its controls:
+the Stripe keys, the badges site's and `names.stripePublishableKey`, so the dev server shows its stand-in card form. Its controls:
 
 | Request | Against the service |
 |---|---|
@@ -2130,7 +2217,7 @@ It needs bash 5.1 or later (for `wait -n -p`), `cabal` (for the default `STORE_T
 Foundry's anvil, Node.js 22.18 or later (which runs the webapp's `dev/deploy.ts` as TypeScript, as its
 `dev/start.sh` does), and `curl`; the webapp with its packages and
 Playwright's Chromium (`npm install`, `npx playwright install chromium`); and the compiled
-`ens-contracts` (simplex-network/ens-contracts#51, ebf7698), as the webapp's `dev/start.sh` needs; the
+`ens-contracts`, as the webapp's `dev/start.sh` needs; the
 webapp's `dev/Dockerfile` builds it at the version it pins, and the deploy links the webapp's
 `dev/fixtures/terms/` as the terms. `RPC_PORT`, `SERVICE_PORT`, `BADGES_PORT`, `RUNNER_PORT`, 8099, 5173 and 8098 must be
 free: the script stops before starting anything when one of them answers, and stops at once when anvil,

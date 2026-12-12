@@ -15,15 +15,16 @@ import SimpleXChat
 // Spec: spec/client/chat-view.md#FramedCIVoiceView
 struct FramedCIVoiceView: View {
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     @ObservedObject var chat: Chat
     var chatItem: ChatItem
     let recordingFile: CIFile?
     let duration: Int
 
     @State var audioPlayer: AudioPlayer? = nil
-    @State var playbackState: VoiceMessagePlaybackState = .noPlayback
-    @State var playbackTime: TimeInterval? = nil
+    @Binding var playbackState: VoiceMessagePlaybackState
+    @Binding var playbackTime: TimeInterval?
+    @Binding var playbackSpeed: PlaybackSpeed
 
     @Binding var allowMenu: Bool
 
@@ -36,11 +37,12 @@ struct FramedCIVoiceView: View {
                 chatItem: chatItem,
                 recordingFile: recordingFile,
                 recordingTime: TimeInterval(duration),
-                showBackground: terminal,
+                showBackground: chatLayout == .terminal,
                 seek: $seek,
                 audioPlayer: $audioPlayer,
                 playbackState: $playbackState,
                 playbackTime: $playbackTime,
+                playbackSpeed: $playbackSpeed,
                 allowMenu: $allowMenu,
                 sizeMultiplier: 1
             )
@@ -50,15 +52,16 @@ struct FramedCIVoiceView: View {
                 playbackTime: $playbackTime
             )
             .foregroundColor(theme.colors.secondary)
-            .frame(width: 50, alignment: .leading)
+            .fixedSize()
+            .frame(minWidth: 50, alignment: .leading)
             if .playing == playbackState || (playbackTime ?? 0) > 0 || !allowMenu {
                 playbackSlider()
             }
         }
-        .padding(.top, terminal ? terminalCardTopGap(chatItem) : 6)
-        .padding(.leading, terminal ? chatItemTextPadding : 6)
-        .padding(.trailing, terminal ? 0 : 12)
-        .padding(.bottom, terminal ? 0 : chatItem.content.text.isEmpty ? 10 : 0)
+        .padding(.top, chatLayout == .terminal ? terminalCardTopGap(chatItem) : 6)
+        .padding(.leading, chatLayout == .terminal ? chatItemTextPadding : 6)
+        .padding(.trailing, chatLayout == .terminal ? 0 : 12)
+        .padding(.bottom, chatLayout == .terminal ? 0 : chatItem.content.text.isEmpty ? 10 : 0)
     }
     
     private func playbackSlider() -> some View {

@@ -626,8 +626,11 @@ testDisputeWebhook = withFakeStripe $ \fake -> do
     _ <- queuedOrder st "b"
     t <- round . utcTimeToPOSIXSeconds <$> getCurrentTime
     let body ref = stripeObjectEvent "evt_1" "charge.dispute.created" ["id" J..= ("dp_1" :: Text), "amount" J..= (20000 :: Int), "payment_intent" J..= (ref :: Text)]
-        deliverOf ref = statusOf <$> webRequestBody cClient "POST" "/webhooks/stripe" (stripeSigHeader (sWebhookSecret $ fsConfig fake) t (body ref)) (body ref)
+        deliverTo path ref = statusOf <$> webRequestBody cClient "POST" path (stripeSigHeader (sWebhookSecret $ fsConfig fake) t (body ref)) (body ref)
+        deliverOf = deliverTo "/webhooks/names/stripe"
         deliver = deliverOf "ref-inv-a"
+    deliverTo "/webhooks/stripe" "ref-inv-a" `shouldReturn` 200
+    nrPhase <$> reg st "a" `shouldReturn` OQueued
     deliver `shouldReturn` 200
     nrPhase <$> reg st "a" `shouldReturn` OClosed ICReversed
     deliver `shouldReturn` 200
