@@ -165,11 +165,6 @@
         <target>%@:</target>
         <note>copied message info</note>
       </trans-unit>
-      <trans-unit id="%d day" xml:space="preserve">
-        <source>%d day</source>
-        <target>%d день</target>
-        <note>time interval</note>
-      </trans-unit>
       <trans-unit id="%d days" xml:space="preserve">
         <source>%d days</source>
         <target>%d днів</target>
@@ -5768,11 +5763,6 @@ This is your link for group %@!</source>
         <target>Ім'я</target>
         <note>swipe action</note>
       </trans-unit>
-      <trans-unit id="Name not found" xml:space="preserve">
-        <source>Name not found</source>
-        <target>Ім'я не знайдено</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve">
         <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
         <target>Імена можна зареєструвати на [simplex.domains](https://simplex.domains/)</target>
@@ -7122,6 +7112,11 @@ Enable in *Network &amp; servers* settings.</source>
         <target>Зареєструвати токен сповіщення?</target>
         <note>token info</note>
       </trans-unit>
+      <trans-unit id="Registered" xml:space="preserve">
+        <source>Registered</source>
+        <target>Зареєстровано</target>
+        <note>token status text</note>
+      </trans-unit>
       <trans-unit id="Registration is open." xml:space="preserve">
         <source>Registration is open.</source>
         <target>Реєстрацію відкрито.</target>
@@ -7131,11 +7126,6 @@ Enable in *Network &amp; servers* settings.</source>
         <source>Registration opens December 12.</source>
         <target>Реєстрація відкриється 12 грудня.</target>
         <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Registered" xml:space="preserve">
-        <source>Registered</source>
-        <target>Зареєстровано</target>
-        <note>token status text</note>
       </trans-unit>
       <trans-unit id="Reject" xml:space="preserve">
         <source>Reject</source>
@@ -9102,11 +9092,6 @@ It can happen because of some bug or when the connection is compromised.</source
       <trans-unit id="They can be overridden in contact and group settings." xml:space="preserve">
         <source>They can be overridden in contact and group settings.</source>
         <target>Їх можна перевизначити в налаштуваннях контактів і груп.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="This SimpleX name is not registered. Please check the name." xml:space="preserve">
-        <source>This SimpleX name is not registered. Please check the name.</source>
-        <target>Це ім'я SimpleX не зареєстроване. Будь ласка, перевірте ім'я.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="This action cannot be undone - all received and sent files and media will be deleted. Low resolution pictures will remain." xml:space="preserve">

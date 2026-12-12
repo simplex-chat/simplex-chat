@@ -170,11 +170,6 @@
         <target>%@:</target>
         <note>copied message info</note>
       </trans-unit>
-      <trans-unit id="%d day" xml:space="preserve">
-        <source>%d day</source>
-        <target>%d day</target>
-        <note>time interval</note>
-      </trans-unit>
       <trans-unit id="%d days" xml:space="preserve">
         <source>%d days</source>
         <target>%d days</target>
@@ -5385,6 +5380,11 @@ Error: %2$@</target>
         <target>If you need to use the chat now tap **Do it later** below (you will be offered to migrate the database when you restart the app).</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="If you were charged but have no badge, this adds it. A subscription bought with this App Store account moves to this profile, and the device or profile that had it loses its badge at its next renewal." xml:space="preserve">
+        <source>If you were charged but have no badge, this adds it. A subscription bought with this App Store account moves to this profile, and the device or profile that had it loses its badge at its next renewal.</source>
+        <target>If you were charged but have no badge, this adds it. A subscription bought with this App Store account moves to this profile, and the device or profile that had it loses its badge at its next renewal.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Ignore" xml:space="preserve">
         <source>Ignore</source>
         <target>Ignore</target>
@@ -6567,10 +6567,10 @@ This is your link for group %@!</target>
         <target>Name</target>
         <note>swipe action</note>
       </trans-unit>
-      <trans-unit id="Name not found" xml:space="preserve">
-        <source>Name not found</source>
-        <target>Name not found</target>
-        <note>No comment provided by engineer.</note>
+      <trans-unit id="Name not registered" xml:space="preserve">
+        <source>Name not registered</source>
+        <target>Name not registered</target>
+        <note>alert title</note>
       </trans-unit>
       <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve">
         <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
@@ -7302,6 +7302,11 @@ alert button</note>
         <target>Open new chat</target>
         <note>new chat action</note>
       </trans-unit>
+      <trans-unit id="Open simplex.domains" xml:space="preserve">
+        <source>Open simplex.domains</source>
+        <target>Open simplex.domains</target>
+        <note>alert action</note>
+      </trans-unit>
       <trans-unit id="Open to accept" xml:space="preserve">
         <source>Open to accept</source>
         <target>Open to accept</target>
@@ -7573,6 +7578,13 @@ alert button</note>
       <trans-unit id="Please ask your contact to enable sending voice messages." xml:space="preserve">
         <source>Please ask your contact to enable sending voice messages.</source>
         <target>Please ask your contact to enable sending voice messages.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Please ask your contacts to upgrade.&#10;The report is [published here](https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.html)." xml:space="preserve">
+        <source>Please ask your contacts to upgrade.
+The report is [published here](https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.html).</source>
+        <target>Please ask your contacts to upgrade.
+The report is [published here](https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.html).</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Please check that mobile and desktop are connected to the same local network, and that desktop firewall allows the connection.&#10;Please share any other issues with the developers." xml:space="preserve">
@@ -8147,6 +8159,11 @@ Enable in *Network &amp; servers* settings.</target>
         <target>Register notification token?</target>
         <note>token info</note>
       </trans-unit>
+      <trans-unit id="Registered" xml:space="preserve">
+        <source>Registered</source>
+        <target>Registered</target>
+        <note>token status text</note>
+      </trans-unit>
       <trans-unit id="Registration is open." xml:space="preserve">
         <source>Registration is open.</source>
         <target>Registration is open.</target>
@@ -8156,11 +8173,6 @@ Enable in *Network &amp; servers* settings.</target>
         <source>Registration opens December 12.</source>
         <target>Registration opens December 12.</target>
         <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Registered" xml:space="preserve">
-        <source>Registered</source>
-        <target>Registered</target>
-        <note>token status text</note>
       </trans-unit>
       <trans-unit id="Reject" xml:space="preserve">
         <source>Reject</source>
@@ -8904,6 +8916,11 @@ chat item action</note>
       <trans-unit id="Security assessment" xml:space="preserve">
         <source>Security assessment</source>
         <target>Security assessment</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Security audit by Trail of Bits!" xml:space="preserve">
+        <source>Security audit by Trail of Bits!</source>
+        <target>Security audit by Trail of Bits!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Security code" xml:space="preserve">
@@ -10539,10 +10556,10 @@ your contacts and groups.</target>
         <target>They can be overridden in contact and group settings.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="This SimpleX name is not registered. Please check the name." xml:space="preserve">
-        <source>This SimpleX name is not registered. Please check the name.</source>
-        <target>This SimpleX name is not registered. Please check the name.</target>
-        <note>No comment provided by engineer.</note>
+      <trans-unit id="This SimpleX name is not registered. See if it is available at simplex.domains." xml:space="preserve">
+        <source>This SimpleX name is not registered. See if it is available at simplex.domains.</source>
+        <target>This SimpleX name is not registered. See if it is available at simplex.domains.</target>
+        <note>alert message</note>
       </trans-unit>
       <trans-unit id="This action cannot be undone - all received and sent files and media will be deleted. Low resolution pictures will remain." xml:space="preserve">
         <source>This action cannot be undone - all received and sent files and media will be deleted. Low resolution pictures will remain.</source>

@@ -170,11 +170,6 @@
         <target>%@:</target>
         <note>copied message info</note>
       </trans-unit>
-      <trans-unit id="%d day" xml:space="preserve">
-        <source>%d day</source>
-        <target>%d giorno</target>
-        <note>time interval</note>
-      </trans-unit>
       <trans-unit id="%d days" xml:space="preserve">
         <source>%d days</source>
         <target>%d giorni</target>
@@ -6562,11 +6557,6 @@ Questo è il tuo link per il gruppo %@!</target>
         <target>Nome</target>
         <note>swipe action</note>
       </trans-unit>
-      <trans-unit id="Name not found" xml:space="preserve">
-        <source>Name not found</source>
-        <target>Nome non trovato</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve">
         <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
         <target>I nomi possono essere registrati su [simplex.domains](https://simplex.domains/)</target>
@@ -8142,6 +8132,11 @@ Attivalo nelle impostazioni *Rete e server*.</target>
         <target>Registrare il token di notifica?</target>
         <note>token info</note>
       </trans-unit>
+      <trans-unit id="Registered" xml:space="preserve">
+        <source>Registered</source>
+        <target>Registrato</target>
+        <note>token status text</note>
+      </trans-unit>
       <trans-unit id="Registration is open." xml:space="preserve">
         <source>Registration is open.</source>
         <target>Registrazioni aperte.</target>
@@ -8151,11 +8146,6 @@ Attivalo nelle impostazioni *Rete e server*.</target>
         <source>Registration opens December 12.</source>
         <target>Registrazioni aperte dal 12 dicembre.</target>
         <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Registered" xml:space="preserve">
-        <source>Registered</source>
-        <target>Registrato</target>
-        <note>token status text</note>
       </trans-unit>
       <trans-unit id="Reject" xml:space="preserve">
         <source>Reject</source>
@@ -10532,11 +10522,6 @@ i tuoi contatti e i tuoi gruppi.</target>
       <trans-unit id="They can be overridden in contact and group settings." xml:space="preserve">
         <source>They can be overridden in contact and group settings.</source>
         <target>Possono essere sovrascritte nelle impostazioni dei contatti e dei gruppi.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="This SimpleX name is not registered. Please check the name." xml:space="preserve">
-        <source>This SimpleX name is not registered. Please check the name.</source>
-        <target>Questo nome SimpleX non è registrato. Controlla il nome.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="This action cannot be undone - all received and sent files and media will be deleted. Low resolution pictures will remain." xml:space="preserve">

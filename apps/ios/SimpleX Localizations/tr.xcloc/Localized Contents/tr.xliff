@@ -165,11 +165,6 @@
         <target>%@:</target>
         <note>copied message info</note>
       </trans-unit>
-      <trans-unit id="%d day" xml:space="preserve">
-        <source>%d day</source>
-        <target>%d gün</target>
-        <note>time interval</note>
-      </trans-unit>
       <trans-unit id="%d days" xml:space="preserve">
         <source>%d days</source>
         <target>%d gün</target>
@@ -5694,11 +5689,6 @@ Bu senin grup için bağlantın %@!</target>
         <target>İsim</target>
         <note>swipe action</note>
       </trans-unit>
-      <trans-unit id="Name not found" xml:space="preserve">
-        <source>Name not found</source>
-        <target>Ad bulunamadı</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve">
         <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
         <target>Adlar şu adresten kaydedilebilir: [simplex.domains](https://simplex.domains/)</target>
@@ -7073,6 +7063,11 @@ Enable in *Network &amp; servers* settings.</source>
         <target>Bildirim jetonunu kaydet?</target>
         <note>token info</note>
       </trans-unit>
+      <trans-unit id="Registered" xml:space="preserve">
+        <source>Registered</source>
+        <target>Kayıtlı</target>
+        <note>token status text</note>
+      </trans-unit>
       <trans-unit id="Registration is open." xml:space="preserve">
         <source>Registration is open.</source>
         <target>Kayıtlar açık.</target>
@@ -7082,11 +7077,6 @@ Enable in *Network &amp; servers* settings.</source>
         <source>Registration opens December 12.</source>
         <target>Kayıtlar 12 Aralık'ta açılıyor.</target>
         <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Registered" xml:space="preserve">
-        <source>Registered</source>
-        <target>Kayıtlı</target>
-        <note>token status text</note>
       </trans-unit>
       <trans-unit id="Reject" xml:space="preserve">
         <source>Reject</source>
@@ -9063,11 +9053,6 @@ Bazı hatalar nedeniyle veya bağlantı tehlikeye girdiğinde meydana gelebilir.
       <trans-unit id="They can be overridden in contact and group settings." xml:space="preserve">
         <source>They can be overridden in contact and group settings.</source>
         <target>Bunlar kişi ve grup ayarlarında geçersiz kılınabilir.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="This SimpleX name is not registered. Please check the name." xml:space="preserve">
-        <source>This SimpleX name is not registered. Please check the name.</source>
-        <target>Bu SimpleX adı kayıtlı değil. Lütfen adı kontrol edin.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="This action cannot be undone - all received and sent files and media will be deleted. Low resolution pictures will remain." xml:space="preserve">

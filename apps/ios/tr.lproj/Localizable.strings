@@ -158,9 +158,6 @@
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@, SimpleX Chat'i destekledi. Rozetin süresi %2$@ tarihinde doldu.";
 
 /* time interval */
-"%d day" = "%d gün";
-
-/* time interval */
 "%d days" = "%d gün";
 
 /* forward confirmation reason */
@@ -3776,9 +3773,6 @@ servers warning */
 "Name" = "İsim";
 
 /* No comment provided by engineer. */
-"Name not found" = "Ad bulunamadı";
-
-/* No comment provided by engineer. */
 "Names can be registered at [simplex.domains](https://simplex.domains/)" = "Adlar şu adresten kaydedilebilir: [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
@@ -4663,14 +4657,14 @@ alert button */
 /* token info */
 "Register notification token?" = "Bildirim jetonunu kaydet?";
 
+/* token status text */
+"Registered" = "Kayıtlı";
+
 /* No comment provided by engineer. */
 "Registration is open." = "Kayıtlar açık.";
 
 /* No comment provided by engineer. */
 "Registration opens December 12." = "Kayıtlar 12 Aralık'ta açılıyor.";
-
-/* token status text */
-"Registered" = "Kayıtlı";
 
 /* alert action
 reject incoming call via notification
@@ -6029,9 +6023,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "This setting applies to messages in your current chat profile **%@**." = "Bu ayar, geçerli sohbet profiliniz **%@** deki mesajlara uygulanır.";
-
-/* No comment provided by engineer. */
-"This SimpleX name is not registered. Please check the name." = "Bu SimpleX adı kayıtlı değil. Lütfen adı kontrol edin.";
 
 /* No comment provided by engineer. */
 "Time to disappear is set only for new contacts." = "Kaybolma süresi yalnızca yeni kişiler için ayarlanır.";

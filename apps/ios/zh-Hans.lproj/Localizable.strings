@@ -167,9 +167,6 @@
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@ 曾是 SimpleX Chat 支持者。徽章已于 %2$@ 过期。";
 
 /* time interval */
-"%d day" = "%d 天";
-
-/* time interval */
 "%d days" = "%d 天";
 
 /* forward confirmation reason */
@@ -4201,9 +4198,6 @@ servers warning */
 "Name" = "名称";
 
 /* No comment provided by engineer. */
-"Name not found" = "未找到名称";
-
-/* No comment provided by engineer. */
 "Names can be registered at [simplex.domains](https://simplex.domains/)" = "可在以下网站注册名称：[simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
@@ -5203,14 +5197,14 @@ alert title */
 /* token info */
 "Register notification token?" = "注册通知令牌？";
 
+/* token status text */
+"Registered" = "已注册";
+
 /* No comment provided by engineer. */
 "Registration is open." = "注册已开放。";
 
 /* No comment provided by engineer. */
 "Registration opens December 12." = "12 月 12 日开放注册。";
-
-/* token status text */
-"Registered" = "已注册";
 
 /* alert action
 reject incoming call via notification
@@ -6783,9 +6777,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "This setting applies to messages in your current chat profile **%@**." = "此设置适用于您当前聊天资料 **%@** 中的消息。";
-
-/* No comment provided by engineer. */
-"This SimpleX name is not registered. Please check the name." = "SimpleX 名称未注册。请检查该名称。";
 
 /* No comment provided by engineer. */
 "Time to disappear is set only for new contacts." = "只为新联系人设置了消失时间。";
