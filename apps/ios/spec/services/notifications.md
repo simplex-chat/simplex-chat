@@ -177,7 +177,7 @@ The NSE uses a subset of the chat API:
 | Function | Purpose | Line |
 |----------|---------|------|
 | [`startChat()`](../../SimpleX NSE/NotificationService.swift#L836) | Initializes Haskell core for NSE | [836](../../SimpleX NSE/NotificationService.swift#L836) |
-| [`doStartChat()`](../../SimpleX NSE/NotificationService.swift#L861) | Performs actual chat initialization (migration, config) | [861](../../SimpleX NSE/NotificationService.swift#L861) |
+| [`doStartChat()`](../../SimpleX NSE/NotificationService.swift#L861) | Performs actual chat initialization (database without migrations, config) | [861](../../SimpleX NSE/NotificationService.swift#L861) |
 | [`activateChat()`](../../SimpleX NSE/NotificationService.swift#L907) | Reactivates suspended chat controller | [907](../../SimpleX NSE/NotificationService.swift#L907) |
 | [`suspendChat(_:)`](../../SimpleX NSE/NotificationService.swift#L921) | Suspends chat controller with timeout | [921](../../SimpleX NSE/NotificationService.swift#L921) |
 | [`receiveMessages()`](../../SimpleX NSE/NotificationService.swift#L954) | Main message-receive loop | [954](../../SimpleX NSE/NotificationService.swift#L954) |
@@ -185,6 +185,7 @@ The NSE uses a subset of the chat API:
 | [`itemNtfEntityId(_:_:)`](../../SimpleX NSE/NotificationService.swift#L1092) | Entity ID of a received item, that of the connection it was received on: in a group, the member that forwarded it (`forwardedByMember`), else its author; otherwise the chat | [1092](../../SimpleX NSE/NotificationService.swift#L1092) |
 | [`receiveNtfMessages(_:)`](../../SimpleX NSE/NotificationService.swift#L403) | Orchestrates notification message fetch and delivery | [403](../../SimpleX NSE/NotificationService.swift#L403) |
 | [`deliverBestAttemptNtf()`](../../SimpleX NSE/NotificationService.swift#L604) | Delivers the best available notification content | [604](../../SimpleX NSE/NotificationService.swift#L604) |
+| [`createDBStatusNtf(_:)`](../../SimpleX NSE/NotificationService.swift#L770) | Notification when the database is not opened: a pending upgrade or downgrade asks to open the app, which migrates it; other statuses use `createErrorNtf` | [770](../../SimpleX NSE/NotificationService.swift#L770) |
 | [`didReceive(_:withContentHandler:)`](../../SimpleX%20NSE/NotificationService.swift#L300) | Main NSE entry point -- processes incoming notification | [300](../../SimpleX%20NSE/NotificationService.swift#L300) |
 
 ---

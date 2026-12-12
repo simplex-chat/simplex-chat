@@ -1,0 +1,10 @@
+{
+  "dbFile": "dbFile",
+  "migrationError": {
+    "downMigrations": [
+      "99991231_newer"
+    ],
+    "type": "downgrade"
+  },
+  "type": "errorMigration"
+}
