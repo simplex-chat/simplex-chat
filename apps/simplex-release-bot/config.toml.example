@@ -1,0 +1,17 @@
+[bot]
+name = "SimpleX Release Bot"
+db_prefix = "/data/simplex"
+repository = "simplex-chat/simplex-chat-test"
+poll_minutes = 5
+
+[channel]
+name = "SimpleX Test Builds"
+short_description = "New SimpleX Chat builds for testers, with what changed"
+welcome = """
+New SimpleX Chat builds for testing are posted here the day they are approved: Android APKs and desktop packages, with the list of changes. Test builds can have bugs.
+
+The test APK has its own signing key, so it installs only on a device without SimpleX from Google Play, F-Droid or GitHub.
+
+iOS builds are available to the team in TestFlight."""
+comments = false
+downloads = "all"

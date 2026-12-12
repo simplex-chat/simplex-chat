@@ -222,6 +222,15 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 - CI, in build-linux: `scope-tests.sh support-bot-light` (step "Test changed scopes"): the Python library of the branch and the bot installed in a virtual environment, then ruff, pyright and pytest. The tests use a fake API, without libsimplex.
 - Local: `scripts/ci/scope-tests.sh support-bot-light`.
 
+#### release-bot
+
+- Globs: apps/simplex-release-bot/**.
+- CI, in build-linux: `scope-tests.sh release-bot` (step "Test changed scopes"):
+  - `npm ci`, `npm run build` and `npm test`, with the published `simplex-chat` and `@simplex-chat/types` of package-lock.json; the tests replace the chat API with a mock and GitHub with the recorded responses of test/fixtures;
+  - the Docker image of apps/simplex-release-bot/Dockerfile, with the libsimplex and the add-on that the published `simplex-chat` pins;
+  - in that image, a database opened with its libsimplex, so that the image fails here on a library it cannot load.
+- Local: `scripts/ci/scope-tests.sh release-bot`, with Docker.
+
 #### names-page
 
 - Globs:
