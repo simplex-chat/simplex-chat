@@ -1352,6 +1352,7 @@ Channel instructions, in Markdown ([`channelInstructions`](../src/session.ts)):
 - edits;
 - reactions;
 - the posts of a turn and of `reply`;
+- the language name after the opening backticks of every code block, and `text` for output and other text that is not code;
 - messages to Claude's agents: a message that starts with their `@names` or replies to an agent's post is for them;
   Claude sends it to them, and asks when a name looks misspelt;
 - goals:
