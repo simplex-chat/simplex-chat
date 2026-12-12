@@ -2,7 +2,6 @@
 
 # Fail fast in case any command fails
 set -e
-export LC_ALL=C
 
 level=$1
 apk_parent_dir=$2

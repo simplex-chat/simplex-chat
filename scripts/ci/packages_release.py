@@ -91,7 +91,6 @@ BUILD_CHANGES = {
         "flake.lock",
         "scripts/nix/**",
         "cabal.project",
-        "PRIVACY.md",
     ],
     "desktop-linux": [".github/workflows/desktop-linux.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
     "ios-sim": [".github/workflows/ios-sim.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],

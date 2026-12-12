@@ -137,9 +137,6 @@ jobs:
               ;;
             *)
               echo "haskell=true"
-              if [ -n "$release_branch" ] || [ "$release" = true ]; then
-                echo "android=true"
-              fi
               if [ -n "$release_branch" ]; then
                 echo "kotlin=true"
                 echo "ios=true"
@@ -1531,14 +1528,13 @@ jobs:
 
   android-emu:
     needs: maybe-release
-    if: needs.maybe-release.outputs.android == 'true' || needs.maybe-release.outputs.core_changed == 'true'
+    if: needs.maybe-release.outputs.android == 'true'
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/android-emu.yml
     with:
-      armv7a: ${{ needs.maybe-release.outputs.android == 'true' }}
-      reproduce: true
+      armv7a: true
 
   desktop-linux:
     needs: maybe-release
