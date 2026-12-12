@@ -182,7 +182,21 @@ tasks.named("compileKotlinJvm") {
   dependsOn("cmakeBuildAndCopy")
 }
 tasks.withType<AbstractJPackageTask>().configureEach {
+  if (targetFormat == TargetFormat.AppImage && System.getProperty("os.name", "generic").toDefaultLowerCase().contains("win")) {
+    doLast {
+      exec {
+        commandLine(
+          "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+          "-File", project.file("../../../scripts/desktop/set-launcher-utf8-code-page-windows.ps1"),
+          destinationDir.get().dir(packageName.get()).file("${packageName.get()}.exe").asFile
+        )
+      }
+    }
+  }
   if (targetFormat == TargetFormat.Msi) {
+    val distributable = tasks.named<AbstractJPackageTask>("createDistributable")
+    dependsOn(distributable)
+    appImage.set(distributable.flatMap { it.destinationDir.dir(it.packageName) })
     doLast {
       exec {
         commandLine(
