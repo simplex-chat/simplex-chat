@@ -18,7 +18,7 @@ export const controlCommands: T.ChatBotCommand[] = [
   {type: "command", keyword: "leave", label: "Leave a chat", params: "<chat ID>"},
 ]
 // spec: spec/api.md#session-group-profile
-export const sessionCommands: T.ChatBotCommand[] = [...controlCommands, {type: "command", keyword: "goal", label: "Set a goal for Claude", params: ""}]
+export const sessionCommands: T.ChatBotCommand[] = [...controlCommands, {type: "command", keyword: "goal", label: "Set a goal for Claude", params: ""}, {type: "command", keyword: "login", label: "Sign in to Claude"}]
 // spec: spec/architecture.md#control-parsegoal
 export const maxGoal = 4_000
 // spec: spec/architecture.md#control-parsegoal

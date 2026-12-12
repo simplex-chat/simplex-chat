@@ -5,9 +5,9 @@ import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
 import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
-import {AccountReader, QuotaLimit, TranscriptReader, TranscriptState, lastApiError, lastUsage, tailLines} from "./claude-code"
+import {AccountReader, QuotaLimit, SignIn, SignInEnd, SignInLink, TranscriptReader, TranscriptState, lastApiError, lastUsage, signInCode, tailLines} from "./claude-code"
 import {Config} from "./config"
-import {Control, GoalCommand, canSend, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
+import {Control, GoalCommand, canSend, codeSpan, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
 import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
@@ -130,6 +130,33 @@ const ownGoalRefusal = "Claude Code's own goal is set; clear it in its terminal 
 const confirmEmoji = "✅"
 // spec: spec/api.md#goals
 const checkInWaits = [30 * 60_000, 60 * 60_000, 2 * 60 * 60_000]
+// spec: spec/api.md#sign-in
+const signInCodeMs = 10 * 60_000
+// spec: spec/api.md#sign-in
+const signInCheckMs = 60_000
+// spec: spec/api.md#sign-in
+const defaultConfigDir = "~/.claude"
+// spec: spec/api.md#waiting-lines
+const usagePages = {personal: "https://claude.ai/settings/usage", organization: "https://claude.ai/admin-settings/usage"}
+// spec: spec/api.md#sign-in
+const signInTexts = {
+  link: (url: string, configDir: string, others: number[]) => `🔑 [Sign in](${url}) and paste the code.\nAll sessions of ${codeSpan(configDir)} switch${others.length === 0 ? "" : `, ${numbersText(others)} too`}.`,
+  signedIn: (email: string | undefined) => (email === undefined ? "✅ Signed in." : `✅ Signed in as *${email}*.`),
+  failed: (error: string) => `❌ ${error}`,
+  missing: "❌ claude is not on the service's PATH.",
+  timedOut: "⏹️ Sign-in timed out.",
+  replaced: "⏹️ Replaced by a newer /login.",
+  stopped: "⏹️ Service stopped.",
+  ownersOnly: "Only owners can use /login.",
+  finishing: "Another sign-in is finishing.",
+}
+// spec: spec/api.md#waiting-lines
+const limitTexts = {
+  lifted: (usage: string) => `Send a message after the reset, [more usage](${usage}) or /login.`,
+  menu: "Its usage menu waits for Esc in the terminal first.",
+  autoContinue: (usage: string) => `Continues at the reset, or sooner after [more usage](${usage}) or /login and a message.`,
+  signIn: "/login, then send a message here.",
+}
 
 // spec: spec/architecture.md#hub-hubtexts
 export const hubTexts: HostTexts = {lost: "The group of this session is lost. Start a new Claude Code session.", stopping: "The SimpleX service is stopping.", pending: `${maxPending} actions are pending; wait for the approvers' decisions.`}
@@ -174,6 +201,20 @@ interface RecordStatus {
 
 // spec: spec/architecture.md#hub-session-readrecord
 type SessionLimit = QuotaLimit & ({of: "claude"} | {of: "agents"; count: number})
+
+// spec: spec/architecture.md#hub-signinrun
+interface SignInRun {
+  session: Session
+  starter: number
+  command: number
+  process: SignIn
+  shown: Promise<void>
+  timer?: NodeJS.Timeout
+  stage: {kind: "starting"} | {kind: "waiting"; link: number; state: string} | {kind: "checking"; link: number}
+}
+
+// spec: spec/architecture.md#hub-signinrun
+type SignInStop = "replaced" | "timedOut" | "stopped"
 
 interface Part {
   text: string
@@ -227,6 +268,7 @@ export class Session {
   open = false
   record?: string
   globalConfig?: string
+  configDir?: string
   transcript?: string
   readonly actions: Actions
   readonly tools: AgentTools
@@ -748,11 +790,18 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-onmessage
   private pass(ci: T.AChatItem, member: T.GroupMember, text: string): void {
+    const run = this.hub.signIn
+    if (run?.session === this && run.stage.kind === "waiting" && run.starter === member.groupMemberId) {
+      const code = signInCode(text, run.stage.state)
+      if (code !== undefined) return this.enterCode(ci, run, run.stage.link, code)
+    }
     if (this.refusesCommand(text, member)) return this.queue(() => this.post([{text: commandsApproversOnly}], ci.chatItem.meta.itemId))
     const goal = parseGoal(text)
     if (goal !== undefined && this.isUser(member)) return
     if (goal !== undefined) return this.queue(() => this.goalCommand(ci, member, text, goal))
-    if (parseCommand(text) !== undefined) return this.control.onMessage(ci)
+    const command = parseCommand(text)
+    if (command?.keyword === "login" && command.params === "" && !this.isUser(member)) return void this.signInCommand(ci, member).catch(error => logError(`sign-in of session ${this.number}`, error))
+    if (command !== undefined) return this.control.onMessage(ci)
     const card = this.repliedCard(ci.chatItem.quotedItem?.itemId)
     if (card !== undefined && this.approves(member)) return this.control.reply(member, card, text)
     this.queue(() => this.prompt(ci, text, member, ci.chatItem.file, this.replyTo(ci)))
@@ -956,7 +1005,7 @@ export class Session {
     log(`${new Date().toISOString()} session ${this.number} stop ${failure.error}: ${failure.text} (${repeated ? "repeated" : "posted"})`)
     if (repeated) return item
     this.failedText = failure.text
-    return this.post([{text: failureLine(failure), priority: 1}]).then(
+    return this.post([{text: failureLine(failure, usagePage(this.accountReader.organizationType)), priority: 1}]).then(
       ([sent]) => sent?.chatItem.meta.itemId,
       error => this.postRefusal(error, noteRefused, featureOff).then(() => undefined),
     )
@@ -1154,6 +1203,68 @@ export class Session {
   // spec: spec/api.md#goals
   private async goalLine(goal: Goal, text: string, priority: number): Promise<void> {
     await this.post([{text: small(text), priority}], goal.item).catch(error => this.postRefusal(error, noteRefused, featureOff))
+  }
+
+  // spec: spec/api.md#sign-in
+  private async signInCommand(ci: T.AChatItem, member: T.GroupMember): Promise<void> {
+    const command = ci.chatItem.meta.itemId
+    if (member.memberRole !== T.GroupMemberRole.Owner) return void (await this.post([{text: signInTexts.ownersOnly}], command))
+    if (!this.attached) return void (await this.post([{text: `Session ${this.number} is not running.`, priority: 1}], command))
+    if (this.hub.signIn?.stage.kind === "checking") return void (await this.post([{text: signInTexts.finishing}], command))
+    this.hub.endSignIn("replaced").catch(error => logError(`sign-in of session ${this.number}`, error))
+    const run: SignInRun = {session: this, starter: member.groupMemberId, command, process: new SignIn(this.hub.claudeCommand, this.configDir), shown: Promise.resolve(), stage: {kind: "starting"}}
+    this.hub.signIn = run
+    this.waitSignIn(run, this.hub.codeWaitMs)
+    run.shown = run.process.link.then(link => (link === undefined ? undefined : this.showLink(run, link)))
+    await run.process.ended.then(end => this.endedSignIn(run, end))
+  }
+
+  // spec: spec/api.md#sign-in
+  private async showLink(run: SignInRun, {url, state}: SignInLink): Promise<void> {
+    if (this.hub.signIn !== run) return
+    const [sent] = await this.post([{text: signInTexts.link(url, this.configDir ?? defaultConfigDir, this.hub.sharing(this))}], run.command).catch(error => (logError(`sign-in of session ${this.number}`, error), []))
+    if (sent !== undefined && run.stage.kind === "starting") run.stage = {kind: "waiting", link: sent.chatItem.meta.itemId, state}
+  }
+
+  // spec: spec/api.md#sign-in
+  private enterCode(ci: T.AChatItem, run: SignInRun, link: number, code: string): void {
+    run.process.enter(code)
+    run.stage = {kind: "checking", link}
+    this.waitSignIn(run, this.hub.checkWaitMs)
+    this.hub.chat.apiDeleteMemberChatItem(this.control.groupId, [ci.chatItem.meta.itemId]).catch(error => logError(`sign-in of session ${this.number}`, error))
+  }
+
+  // spec: spec/api.md#sign-in
+  private waitSignIn(run: SignInRun, ms: number): void {
+    clearTimeout(run.timer)
+    run.timer = setTimeout(() => {
+      if (this.hub.signIn === run) this.hub.endSignIn("timedOut").catch(error => logError(`sign-in of session ${this.number}`, error))
+    }, ms).unref()
+  }
+
+  // spec: spec/api.md#sign-in
+  private async endedSignIn(run: SignInRun, end: SignInEnd): Promise<void> {
+    if (this.hub.signIn !== run) return
+    this.hub.signIn = undefined
+    clearTimeout(run.timer)
+    if (end.outcome === "missing") return this.finishSignIn(run, signInTexts.missing, true)
+    if (end.outcome === "failed") return this.finishSignIn(run, signInTexts.failed(shortened(end.error)), true)
+    const email = this.globalConfig === undefined ? undefined : await this.accountReader.read(this.globalConfig)
+    await this.finishSignIn(run, signInTexts.signedIn(email), true)
+  }
+
+  // spec: spec/api.md#sign-in
+  async finishSignIn(run: SignInRun, text: string, asNew: boolean): Promise<void> {
+    await run.shown
+    const {stage} = run
+    if (stage.kind !== "starting") {
+      const updated = await this.updateItem(stage.link, text, false, asNew ? 0 : -1, asNew).then(
+        () => true,
+        error => (logError(`sign-in of session ${this.number}`, error), false),
+      )
+      if (updated) return
+    }
+    await this.post([{text}], run.command)
   }
 
   // spec: spec/architecture.md#hub-session-endpermissions
@@ -1723,6 +1834,10 @@ export class Hub implements SessionGroups {
   machine = (): Machine | undefined => machineState(this.root)
   profileMs = profileEveryMs
   lastEditsMs = lastEditsWaitMs
+  claudeCommand = ["claude"]
+  codeWaitMs = signInCodeMs
+  checkWaitMs = signInCheckMs
+  signIn?: SignInRun
   private readonly sessions = new Map<number, Session>()
   stopped = false
   private controlEvents: Promise<void> = Promise.resolve()
@@ -1863,10 +1978,26 @@ export class Hub implements SessionGroups {
     for (const {actions} of this.sessions.values()) actions.expireDue()
   }
 
+  // spec: spec/api.md#sign-in
+  sharing(session: Session): number[] {
+    return [...this.sessions.values()].filter(other => other !== session && other.onLine !== undefined && other.configDir === session.configDir).map(({number}) => number).sort((a, b) => a - b)
+  }
+
+  // spec: spec/api.md#sign-in
+  endSignIn(stop: SignInStop): Promise<void> {
+    const run = this.signIn
+    if (run === undefined) return Promise.resolve()
+    this.signIn = undefined
+    clearTimeout(run.timer)
+    run.process.stop()
+    return run.session.finishSignIn(run, signInTexts[stop], stop !== "replaced")
+  }
+
   // spec: spec/architecture.md#hub-hub-stop
   async stop(): Promise<Action[]> {
     this.stopped = true
     clearInterval(this.listTimer)
+    await this.endSignIn("stopped").catch(error => logError("sign-in", error))
     const sessions = [...this.sessions.values()]
     const stopped = await Promise.all(sessions.map(async ({actions}) => ({lost: actions.lost, cancelled: await actions.stop()})))
     await this.controlEvents
@@ -1941,13 +2072,22 @@ export class Hub implements SessionGroups {
 }
 
 // spec: spec/api.md#waiting-lines
-function failureLine({error, text, autoContinue, menu}: Failure): string {
-  const lifted = "Send a message here when the limit is lifted."
-  const menuLine = "Claude Code shows its usage menu in its terminal. It holds messages from this group until someone closes the menu there."
+function failureLine({error, text, autoContinue, menu}: Failure, usage: string): string {
+  const lifted = limitTexts.lifted(usage)
   const next = error === usageLimit
-    ? autoContinue ? "Claude Code continues by itself at the reset. When the limit is lifted earlier, send a message here." : menu ? `${lifted}\n${menuLine}` : lifted
-    : error === "authentication_failed" ? "Sign in again in a terminal on this computer, with `/login` in Claude Code or with `claude auth login`, then send a message here." : "Send a message here to try again."
+    ? autoContinue ? limitTexts.autoContinue(usage) : menu ? `${lifted}\n${limitTexts.menu}` : lifted
+    : error === "authentication_failed" ? limitTexts.signIn : "Send a message here to try again."
   return `⛔ Claude Code stopped: ${text === "" ? error : text}\n${next}`
+}
+
+// spec: spec/api.md#waiting-lines
+function usagePage(organizationType: string | undefined): string {
+  return organizationType === "claude_team" || organizationType === "claude_enterprise" ? usagePages.organization : usagePages.personal
+}
+
+// spec: spec/api.md#sign-in
+function numbersText(numbers: number[]): string {
+  return numbers.length === 1 ? String(numbers[0]) : `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`
 }
 
 // spec: spec/architecture.md#hub-session-ask

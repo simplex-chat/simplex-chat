@@ -57,6 +57,7 @@ class Hub {
   codeWaitMs: number
   checkWaitMs: number
   signIn?: SignInRun
+  sharing(session: Session): number[]
   endSignIn(stop: SignInStop): Promise<void>
 }
 
@@ -135,9 +136,9 @@ The process: `claude auth login`, from the service's `PATH`, with the service's 
 | `src/session.ts` | sends `configDir` |
 | `src/service.ts` | `SessionLike.configDir`, set at `/session` |
 | `src/claude-code.ts` | `SignIn`, `SignInLink`, `SignInEnd`, `signInCode` |
-| `src/hub.ts` | the texts in one block; `/login` and the code in `Session.pass`; `signInCommand`, `enterCode`, `finishSignIn`; `Hub.signIn`, `endSignIn`, the end at `Hub.stop`; `failureLine` with the usage page and the keypress |
+| `src/hub.ts` | the texts in one block, `signInTexts` and `limitTexts`; `/login` and the code in `Session.pass`; `signInCommand`, `showLink`, `enterCode`, `waitSignIn`, `endedSignIn`, `finishSignIn`; `Hub.signIn`, `sharing`, `endSignIn`, the end at `Hub.stop`; `failureLine` with the usage page and the keypress |
 | `src/control.ts` | `/login` in `sessionCommands` |
-| `test/unit/fixtures.ts` | `apiDeleteMemberChatItem` of the fake chat |
+| `test/unit/fixtures.ts` | `apiDeleteMemberChatItem` of the fake chat; `until` with a number of tries |
 | `spec/api.md`, `spec/architecture.md`, `spec/flows.md` | `/login`, the stop lines, `SignIn`, `configDir`, flow 46 |
 | `REFERENCE.md` | `/login` and the stop lines |
 
@@ -155,9 +156,10 @@ A fake `claude`, a Node.js script started by `Hub.claudeCommand`, prints a URL, 
 | R6 | the link message is updated as new to the result; a failure before the link replies to `/login` |
 | R7 | the stop line at a usage limit with each usage page and with the usage menu |
 | R8 | the stop line at a refused sign-in |
-| R9 | `sessionCommands` has `/login` |
+| R9 | the session group's command menu has `/login` |
 | R10 | the process gets `BROWSER=true` |
 | | `/session` sets `configDir`; the session server sends it |
+| | the service's stop ends the sign-in and kills its process |
 
 ## 7. Order of work
 

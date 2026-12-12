@@ -250,12 +250,12 @@ describe("service", () => {
     expect(agents.map(({record}) => record)).toEqual([undefined, undefined])
   })
 
-  it("passes the global config of a registration and the transcript of a title to the session", async () => {
+  it("passes the global config and the config folder of a registration and the transcript of a title to the session", async () => {
     const {d, agents} = deps(root)
     service = await Service.start(d, readDefaultConfig)
-    await post("/session", {id: id1, project: "/p/app", config: defaultConfig, globalConfig: "/h/.claude.json"})
+    await post("/session", {id: id1, project: "/p/app", config: defaultConfig, globalConfig: "/h/.claude.json", configDir: "/h/.claude-work"})
     await post("/title", {id: id1, project: "/p/app", transcript: "/c/projects/p/1.jsonl", config: defaultConfig})
-    expect(agents[0]).toMatchObject({globalConfig: "/h/.claude.json", transcript: "/c/projects/p/1.jsonl"})
+    expect(agents[0]).toMatchObject({globalConfig: "/h/.claude.json", configDir: "/h/.claude-work", transcript: "/c/projects/p/1.jsonl"})
   })
 
   it("has the session resend its goal at a title with newContext, and not at one without it", async () => {

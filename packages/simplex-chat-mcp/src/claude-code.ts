@@ -1,3 +1,4 @@
+import {ChildProcessWithoutNullStreams, spawn} from "child_process"
 import {constants} from "fs"
 import {FileHandle, open} from "fs/promises"
 
@@ -12,6 +13,8 @@ const maxRecap = 1_000
 // spec: spec/architecture.md#claude-code-lastusage
 const usageTailBytes = 256 * 1_024
 const syntheticModel = "<synthetic>"
+// spec: spec/architecture.md#claude-code-signin
+const loginFailed = "Login failed: "
 
 // spec: spec/architecture.md#claude-code-transcriptreader
 export type GoalState = "set" | "met" | "failed"
@@ -35,6 +38,15 @@ export interface ApiError {
   error: string
   limit?: QuotaLimit
 }
+
+// spec: spec/architecture.md#claude-code-signin
+export interface SignInLink {
+  url: string
+  state: string
+}
+
+// spec: spec/architecture.md#claude-code-signin
+export type SignInEnd = {outcome: "signedIn"} | {outcome: "failed"; error: string} | {outcome: "missing"}
 
 interface Entry {
   type?: unknown
@@ -135,6 +147,66 @@ export class AppendedLines {
     this.offset = start + end
     return end === 0 ? [] : bytes.subarray(first, end - 1).toString("utf8").split("\n")
   }
+}
+
+// spec: spec/architecture.md#claude-code-signin
+export class SignIn {
+  readonly link: Promise<SignInLink | undefined>
+  readonly ended: Promise<SignInEnd>
+  private readonly child: ChildProcessWithoutNullStreams
+
+  constructor([file, ...args]: string[], configDir: string | undefined) {
+    const child = spawn(file, [...args, "auth", "login"], {windowsHide: true, env: {...process.env, BROWSER: "true", CLAUDE_CONFIG_DIR: configDir}})
+    this.child = child
+    let output = ""
+    let errors = ""
+    child.stdin.on("error", () => undefined)
+    child.stdout.setEncoding("utf8")
+    child.stderr.setEncoding("utf8")
+    child.stderr.on("data", chunk => (errors += chunk))
+    this.link = new Promise(resolve => {
+      child.stdout.on("data", chunk => {
+        output += chunk
+        const link = signInLink(output)
+        if (link !== undefined) resolve(link)
+      })
+      child.once("error", () => resolve(undefined))
+      child.once("close", () => resolve(undefined))
+    })
+    this.ended = new Promise(resolve => {
+      child.once("error", error => resolve((error as NodeJS.ErrnoException).code === "ENOENT" ? {outcome: "missing"} : {outcome: "failed", error: error.message}))
+      child.once("close", (code, signal) => resolve(code === 0 ? {outcome: "signedIn"} : {outcome: "failed", error: loginError(errors) ?? `claude auth login ended with ${code ?? signal}`}))
+    })
+  }
+
+  enter(code: string): void {
+    this.child.stdin.end(`${code}\n`)
+  }
+
+  stop(): void {
+    this.child.kill()
+  }
+}
+
+// spec: spec/architecture.md#claude-code-signin
+export function signInCode(text: string, state: string): string | undefined {
+  const code = text.trim()
+  return /^\S+#[\w-]+$/.test(code) && code.slice(code.lastIndexOf("#") + 1) === state ? code : undefined
+}
+
+// spec: spec/architecture.md#claude-code-signin
+function signInLink(output: string): SignInLink | undefined {
+  for (const [url] of output.matchAll(/https:\/\/[^\s\x07\x1b]+/g)) {
+    const state = URL.canParse(url) ? new URL(url).searchParams.get("state") : null
+    if (state) return {url, state}
+  }
+  return undefined
+}
+
+// spec: spec/architecture.md#claude-code-signin
+function loginError(errors: string): string | undefined {
+  const lines = errors.split("\n").map(line => line.trim()).filter(line => line !== "")
+  return lines.find(line => line.startsWith(loginFailed))?.slice(loginFailed.length) ?? lines[0]
 }
 
 // spec: spec/architecture.md#claude-code-lastusage

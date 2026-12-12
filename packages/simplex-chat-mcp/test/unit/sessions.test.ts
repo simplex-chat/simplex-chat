@@ -1,5 +1,5 @@
 import {execFileSync} from "child_process"
-import {appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync} from "fs"
+import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
 import {CallToolResult} from "@modelcontextprotocol/server"
@@ -748,9 +748,9 @@ describe("session channel", () => {
     await until(() => chat.updates.some(({text}) => text === "⏹️ Stopped"))
     expect(sentTo(chat, 20).filter(text => !text.startsWith("I want to use"))).toEqual([
       "",
-      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message here when the limit is lifted.\nClaude Code shows its usage menu in its terminal. It holds messages from this group until someone closes the menu there.",
-      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nClaude Code continues by itself at the reset. When the limit is lifted earlier, send a message here.",
-      "⛔ Claude Code stopped: Please run /login · API Error: 401\nSign in again in a terminal on this computer, with `/login` in Claude Code or with `claude auth login`, then send a message here.",
+      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message after the reset, [more usage](https://claude.ai/settings/usage) or /login.\nIts usage menu waits for Esc in the terminal first.",
+      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nContinues at the reset, or sooner after [more usage](https://claude.ai/settings/usage) or /login and a message.",
+      "⛔ Claude Code stopped: Please run /login · API Error: 401\n/login, then send a message here.",
       "⛔ Claude Code stopped: API Error: Repeated 529 Overloaded errors\nSend a message here to try again.",
       "🔄 The usage limit has reset. Send a message here to continue.",
       "⛔ Claude Code will not continue by itself after the usage limit. Send a message here when the limit has reset.",
@@ -772,7 +772,7 @@ describe("session channel", () => {
     items.push(item(900, "!- ⏰ Scheduled prompt: Poll!", {type: "groupSnd"}))
     await session.turn({id: id1, at: Date.now(), failure})
     await session.turn({id: id1, at: Date.now(), waiting: {kind: "idle_prompt", text: "Claude is waiting for your input"}})
-    const stopped = "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)\nSend a message here when the limit is lifted."
+    const stopped = "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)\nSend a message after the reset, [more usage](https://claude.ai/settings/usage) or /login."
     expect(sentTo(chat, 20)).toEqual([stopped, stopped])
     expect(logged.map(text => text.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /, "TIME "))).toEqual([
       `TIME session 1 stop rate_limit: ${failure.text} (posted)`,
@@ -4582,5 +4582,175 @@ describe("User", () => {
     deliver!({type: "contactConnected", user, contact: {...contact(6, "User"), activeConn: {connId: 77, connStatus: {type: "ready"}}} as unknown as T.Contact})
     await connecting
     expect(hub.apiSetContactCustomData.mock.calls).toEqual([[6, {simplexMcpUser: true}]])
+  })
+})
+
+describe("sign-in from the session group", () => {
+  const sessionGroup = groupChat(group(20, "1 · auth"))
+  const dave = member(1004, "Dave", T.GroupMemberRole.Admin)
+  const from = (sender: T.GroupMember): T.CIDirection => ({type: "groupRcv", groupMember: sender})
+  const state = "Q2t5aGVsbG8tc3RhdGU"
+  const url = `https://claude.ai/oauth/authorize?code=true&client_id=a&state=${state}`
+  const fakeClaude = [
+    `const fs = require("fs"), path = require("path"), [dir, ...args] = process.argv.slice(1)`,
+    `setTimeout(() => process.exit(9), 30_000)`,
+    `fs.writeFileSync(path.join(dir, "run.json"), JSON.stringify({args, pid: process.pid, browser: process.env.BROWSER, configDir: process.env.CLAUDE_CONFIG_DIR ?? null}))`,
+    `process.stdout.write("Opening browser to sign in…\\nIf the browser didn't open, visit: ${url}\\nPaste code here if prompted > ")`,
+    `require("readline").createInterface({input: process.stdin}).once("line", line => {`,
+    `  if (line === "good#${state}") fs.writeFileSync(path.join(dir, ".claude.json"), JSON.stringify({oauthAccount: {emailAddress: "bob@example.com"}})), process.stdout.write("Login successful.\\n"), process.exit(0)`,
+    `  if (line === "bad#${state}") process.stderr.write("Login failed: That code wasn't accepted.\\n"), process.exit(1)`,
+    `})`,
+  ].join("\n")
+  const linkText = (folder: string, others = ""): string => `🔑 [Sign in](${url}) and paste the code.\nAll sessions of \`${folder}\` switch${others}.`
+  const run = (): {args: string[]; pid: number; browser?: string; configDir: string | null} => JSON.parse(readFileSync(join(root, "run.json"), "utf8"))
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async function signInSession(chat: FakeChat, configDir?: string): Promise<{hub: Hub; session: Session; prompts: string[]}> {
+    const hub = await hubWith(chat)
+    hub.claudeCommand = [process.execPath, "-e", fakeClaude, root]
+    const session = await openSession(hub, id1, stored(1, "auth"))
+    chat.members.set(session.control.groupId, [self, invitedAlice, dave])
+    await session.control.load()
+    const prompts: string[] = []
+    session.onLine = ({prompt}) => prompt !== undefined && prompts.push(prompt.text)
+    session.configDir = configDir
+    session.globalConfig = join(root, ".claude.json")
+    return {hub, session, prompts}
+  }
+
+  function send(session: Session, n: number, text: string, sender = invitedAlice): void {
+    session.onMessage(event(sessionGroup, item(n, text, from(sender))))
+  }
+
+  async function signIn(chat: FakeChat, session: Session, n: number): Promise<number> {
+    const posts = sentTo(chat, 20).length
+    send(session, n, "/login")
+    await until(() => sentTo(chat, 20).length > posts, 2_000)
+    return chat.nextItemId - 1
+  }
+
+  it("runs claude auth login with the session's config folder and BROWSER=true, and posts its link, quoting /login, with the other running sessions of that folder", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat, "/h/.claude-work")
+    const two = await openSession(hub, id2, stored(2, "two"))
+    two.onLine = () => undefined
+    two.configDir = "/h/.claude-work"
+    const three = await openSession(hub, "33333333-3333-4333-8333-333333333333", stored(3, "three"))
+    three.onLine = () => undefined
+    await signIn(chat, session, 70)
+    expect(chat.sent.at(-1)!.messages.map(({msgContent, quotedItemId}) => ({text: msgContent.text, quotedItemId}))).toEqual([{text: linkText("/h/.claude-work", ", 2 too"), quotedItemId: 70}])
+    expect(run()).toMatchObject({args: ["auth", "login"], browser: "true", configDir: "/h/.claude-work"})
+    await hub.endSignIn("stopped")
+  })
+
+  it("runs claude auth login without CLAUDE_CONFIG_DIR for a session without a config folder, named ~/.claude", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    const inherited = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = join(root, "inherited")
+    try {
+      await signIn(chat, session, 70)
+    } finally {
+      if (inherited === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = inherited
+    }
+    expect(sentTo(chat, 20)).toEqual([linkText("~/.claude")])
+    expect(run().configDir).toBeNull()
+    await hub.endSignIn("stopped")
+  })
+
+  it("takes only the starter's message that is the link's code: deletes it for everyone, passes it to Claude Code, and turns the link into the result, as new", async () => {
+    const chat = new FakeChat()
+    const {session, prompts} = await signInSession(chat)
+    const link = await signIn(chat, session, 70)
+    send(session, 71, `good#${state}`, dave)
+    send(session, 72, "good#another")
+    send(session, 73, `good#${state}`)
+    await until(() => chat.updates.length === 1 && prompts.length === 2, 2_000)
+    expect(chat.moderated).toEqual([{groupId: 20, itemIds: [73]}])
+    expect(prompts).toEqual([`good#${state}`, "good#another"])
+    expect(chat.updates).toEqual([{chatId: 20, itemId: link, text: "✅ Signed in as *bob@example.com*."}])
+    expect(chat.updatePriorities).toEqual([{itemId: link, priority: 0, asNew: true}])
+  })
+
+  it("refuses /login of an admin and starts nothing", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    send(session, 70, "/login", dave)
+    await until(() => sentTo(chat, 20).length === 1)
+    expect(sentTo(chat, 20)).toEqual(["Only owners can use /login."])
+    expect(hub.signIn).toBeUndefined()
+    expect(existsSync(join(root, "run.json"))).toBe(false)
+  })
+
+  it("replaces a sign-in that waits for its code, ending its process, and refuses /login while a code is checked", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    const first = await signIn(chat, session, 70)
+    const {pid} = run()
+    await signIn(chat, session, 71)
+    await until(() => chat.updates.length === 1 && !alive(pid), 2_000)
+    expect(chat.updates).toEqual([{chatId: 20, itemId: first, text: "⏹️ Replaced by a newer /login."}])
+    expect(chat.updatePriorities).toEqual([{itemId: first, priority: -1}])
+    send(session, 72, `wait#${state}`)
+    send(session, 73, "/login")
+    await until(() => sentTo(chat, 20).length === 3)
+    expect(sentTo(chat, 20)[2]).toBe("Another sign-in is finishing.")
+    await hub.endSignIn("stopped")
+  })
+
+  it("ends a sign-in without a code in time, or without a result in time after its code, killing the process", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    hub.codeWaitMs = 200
+    hub.checkWaitMs = 200
+    const first = await signIn(chat, session, 70)
+    const waited = run().pid
+    await until(() => chat.updates.length === 1 && !alive(waited), 2_000)
+    const second = await signIn(chat, session, 71)
+    const checked = run().pid
+    send(session, 72, `wait#${state}`)
+    await until(() => chat.updates.length === 2 && !alive(checked), 2_000)
+    expect(chat.updates).toEqual([first, second].map(itemId => ({chatId: 20, itemId, text: "⏹️ Sign-in timed out."})))
+  })
+
+  it("replies to /login when claude is missing, and turns the link into Claude Code's refusal of a code", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    hub.claudeCommand = [join(root, "claude")]
+    send(session, 70, "/login")
+    await until(() => sentTo(chat, 20).length === 1, 2_000)
+    expect(chat.sent[0].messages.map(({msgContent, quotedItemId}) => ({text: msgContent.text, quotedItemId}))).toEqual([{text: "❌ claude is not on the service's PATH.", quotedItemId: 70}])
+    hub.claudeCommand = [process.execPath, "-e", fakeClaude, root]
+    const link = await signIn(chat, session, 71)
+    send(session, 72, `bad#${state}`)
+    await until(() => chat.updates.length === 1, 2_000)
+    expect(chat.updates).toEqual([{chatId: 20, itemId: link, text: "❌ That code wasn't accepted."}])
+  })
+
+  it("ends a sign-in at the service's stop", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    const link = await signIn(chat, session, 70)
+    const {pid} = run()
+    await hub.stop()
+    expect(chat.updates.filter(({itemId}) => itemId === link)).toEqual([{chatId: 20, itemId: link, text: "⏹️ Service stopped."}])
+    await until(() => !alive(pid), 2_000)
+  })
+
+  it("links the stop line at a usage limit to the organization's usage page for Team and Enterprise accounts", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    writeFileSync(session.globalConfig!, JSON.stringify({oauthAccount: {emailAddress: "alice@example.com", organizationType: "claude_team"}}))
+    await hub.showSessions()
+    await session.turn({id: id1, at: Date.now(), failure: {error: "rate_limit", text: "You've hit your weekly limit · resets Nov 18, 3am (UTC)", autoContinue: false, menu: false}})
+    expect(sentTo(chat, 20)).toEqual(["⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message after the reset, [more usage](https://claude.ai/admin-settings/usage) or /login."])
   })
 })
