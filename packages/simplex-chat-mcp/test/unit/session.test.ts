@@ -254,7 +254,7 @@ describe("session server", () => {
     const initialized = await client.initialize()
     expect(initialized.capabilities.experimental).toEqual({"claude/channel": {}, "claude/channel/permission": {}})
     expect(initialized.instructions).toContain("Members of the SimpleX group of this session talk to you in the simplex channel.\nEach of their messages is delivered to you as a prompt with these attributes:\n- `from`: the sender's name;\n- `item`: the ID of the message;\n- `file`: the path of the file they sent, when they sent one.")
-    expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it.\n`reply` sends them a file, or a message that quotes a message of the group.")
+    expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it.\n`reply` sends them a file, or a message that quotes a message of the group.\nIn your answers, write the language name after the opening backticks of every fenced code block, for example ```haskell or ```sh; use ```text for program output, logs, file trees and anything that is not code.")
     const {result} = await client.request("tools/list")
     expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^The text of your turn is posted to the members of the SimpleX group of this session by itself\.\nUse `reply` for what that text cannot do:[^]*The message is sent at once, without approval\./)
     const [attachment] = await attached

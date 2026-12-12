@@ -48,6 +48,7 @@ A reaction is delivered as a reply to the reacted message: the quote line, then 
 
 The text of your turn is posted to the group as you write it.
 \`reply\` sends them a file, or a message that quotes a message of the group.
+In your answers, write the language name after the opening backticks of every fenced code block, for example \`\`\`haskell or \`\`\`sh; use \`\`\`text for program output, logs, file trees and anything that is not code.
 
 A message that starts with your agents' \`@names\`, or replies to an agent's post, is for those agents: send it to them.
 If a name looks misspelt, ask.
