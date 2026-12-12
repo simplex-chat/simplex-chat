@@ -398,6 +398,14 @@ In step 1, a packed build is laid out in the same way.
     - a result that repeats the last text is not posted, while a repeated message is;
     - a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message;
     - a named agent's peer prompt gets no note.
+  - The sign-in tests run a fake `claude`, a Node.js script, and never the real `claude auth login`:
+    - an owner's `/login` starts it with `BROWSER=true` and the session's `CLAUDE_CONFIG_DIR`, or without one, and its link names the other running sessions of the folder;
+    - only the starter's message that is exactly the link's `CODE#STATE` is taken: it is deleted for everyone and passed to the process, and the link's message turns into the result, as new;
+    - an admin's `/login` is refused and starts nothing;
+    - a newer `/login` replaces a sign-in that waits for its code, and one while a code is checked is refused;
+    - the wait for the code and the wait for the result end a sign-in, and so does the service's stop; each kills the process;
+    - a missing `claude` and Claude Code's refusal of a code are reported;
+    - the stop line at a usage limit links to the organization's usage page for Team and Enterprise accounts.
 - `test/unit/agents.test.ts`:
   - the cards of agents and workflows;
   - the runs of named agents and teammates;
@@ -804,3 +812,14 @@ In a session started as in step 2 above:
       at Claude's next request, refused too, it shows Claude's limit.
     - After the reset, or after Claude's next answer, it shows Claude Code's state again.
     - Record `quotaLimits` of the last assistant entry of the transcript.
+35. Sign-in from the session group: this check switches the Claude account of every Claude Code session of the session's config folder on this computer.
+    To keep your account, start both sessions below with `CLAUDE_CONFIG_DIR=/tmp/claude-login-test`, after `CLAUDE_CONFIG_DIR=/tmp/claude-login-test claude auth login` in a terminal.
+    - Start a second session as in step 2 in another folder, with the same `CLAUDE_CONFIG_DIR`.
+    - Send `/login` in "1 · `<folder>`": Claude replies with the link and ``All sessions of `<config folder>` switch, 2 too.``; no browser opens on the computer.
+    - Open the link on the phone, sign in with another account, and paste the code that claude.ai shows: the code's message shows as moderated, and the link's message turns into `✅ Signed in as EMAIL.` at the end of the group.
+    - Within seconds, the short description of both groups shows the new email; send a prompt in each group, and record whether each answer came from the new account, as `/status` in its terminal shows.
+    - Send `/login` twice: the first link's message turns into `⏹️ Replaced by a newer /login.`
+      Wait 10 minutes without a code: the second turns into `⏹️ Sign-in timed out.`
+    - Send `/login` from a member who joined by `/join` as an admin: Claude replies `Only owners can use /login.`
+    - At a usage limit with Claude Code's usage menu open, the stop line asks for Esc in the terminal: `/login` with another account, Esc in the terminal, and a message continue the session.
+    - Record the Claude Code version, the date and the system; on macOS, whether the keychain item `Claude Code-credentials` with the folder's suffix changed.
