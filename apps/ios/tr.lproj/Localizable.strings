@@ -1670,9 +1670,6 @@ server test step */
 "Credential" = "Kimlik bilgisi";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Kitlesel fonlama yatırımcıları, satış başlamadan önce adları rezerve edebilir: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "Şu anki koşulların yazısı yüklenemiyor, bu bağlantıdan koşullara inceleyebilirsin:";
 
 /* No comment provided by engineer. */
@@ -2882,7 +2879,7 @@ servers warning */
 "Get notified when mentioned." = "Bahsedildiğinde bildirim alın.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "SimpleX adı al (BETA)";
+"Get SimpleX name" = "SimpleX adı ekle";
 
 /* No comment provided by engineer. */
 "GIFs and stickers" = "GİFler ve çıkartmalar";
@@ -3024,9 +3021,6 @@ servers warning */
 
 /* No comment provided by engineer. */
 "How to" = "Nasıl yapılır";
-
-/* No comment provided by engineer. */
-"How to register a test name" = "Test adı nasıl kaydedilir";
 
 /* No comment provided by engineer. */
 "How to use it" = "Nasıl kullanılır";
@@ -3387,6 +3381,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Wefunder'da daha fazla bilgi edinin";
+
+/* No comment provided by engineer. */
+"Learn more." = "Daha fazla bilgi edinin.";
 
 /* swipe action */
 "Leave" = "Ayrıl";
@@ -3780,6 +3777,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Name not found" = "Ad bulunamadı";
+
+/* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "Adlar şu adresten kaydedilebilir: [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
 "Network & servers" = "Ağ & sunucular";
@@ -4663,6 +4663,12 @@ alert button */
 /* token info */
 "Register notification token?" = "Bildirim jetonunu kaydet?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Kayıtlar açık.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Kayıtlar 12 Aralık'ta açılıyor.";
+
 /* token status text */
 "Registered" = "Kayıtlı";
 
@@ -4949,9 +4955,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Daha güvenli gruplar";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Satış 12 Aralık'ta başlıyor.";
 
 /* alert action
 alert button
@@ -5502,9 +5505,6 @@ chat item action */
 /* alert title */
 "SimpleX name not verified" = "SimpleX adı doğrulanmadı";
 
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "SimpleX adı satışının başlamasına kalan süre";
-
 /* simplex link type */
 "SimpleX one-time invitation" = "SimpleX tek kullanımlık davet";
 
@@ -5920,7 +5920,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "SimpleX adı %@ kayıtlı, ancak geçerli bir bağlantısı yok.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "SimpleX adı %@ kayıtlı, ancak profile eklenmemiş. Eğer sahibi sizseniz, lütfen adresinize veya kanal profilinize ekleyin.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "SimpleX adı %@ kayıtlı, ancak profile eklenmemiş. Eğer bu adı siz kaydettiyseniz, lütfen adresinize veya kanal profilinize ekleyin.";
 
 /* alert message */
 "The store could not be reached." = "Mağazaya ulaşılamadı.";
@@ -6234,9 +6234,6 @@ server test failure */
 /* conn error description */
 "Unsupported connection link" = "Desteklenmeyen bağlantı bağlantısı";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "sonra SimpleX alan adı kaydedebilirsiniz";
-
 /* badge alert title */
 "Unverified badge" = "Doğrulanmamış rozet";
 
@@ -6254,9 +6251,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "Update settings?" = "Ayarları güncelleyelim mi?";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "SimpleX alan adı kaydetmek için uygulamayı güncelleyin";
 
 /* alert message */
 "Update the app to use badges." = "Rozetleri kullanmak için uygulamayı güncelleyin.";

@@ -1923,9 +1923,6 @@ server test step */
 "Credential" = "Удостоверение";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Инвесторы краудфандинга могут зарезервировать имена до начала продажи: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "Текст условий использования не может быть показан, вы можете посмотреть их через ссылку:";
 
 /* No comment provided by engineer. */
@@ -3268,7 +3265,7 @@ servers warning */
 "Get notified when mentioned." = "Уведомления, когда Вас упомянули.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "Зарегистрировать SimpleX имя (BETA)";
+"Get SimpleX name" = "Зарегистрировать SimpleX имя";
 
 /* No comment provided by engineer. */
 "Get started" = "Начать";
@@ -3422,9 +3419,6 @@ servers warning */
 
 /* No comment provided by engineer. */
 "How to" = "Инфо";
-
-/* No comment provided by engineer. */
-"How to register a test name" = "Как зарегистрировать тестовое имя";
 
 /* No comment provided by engineer. */
 "How to use it" = "Как использовать";
@@ -3812,6 +3806,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Подробнее на Wefunder";
+
+/* No comment provided by engineer. */
+"Learn more." = "Узнать больше.";
 
 /* swipe action */
 "Leave" = "Выйти";
@@ -4253,6 +4250,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Name not found" = "Имя не найдено";
+
+/* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "Имена можно зарегистрировать на [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
 "Network & servers" = "Сеть и серверы";
@@ -5254,6 +5254,12 @@ alert title */
 /* token info */
 "Register notification token?" = "Зарегистрировать токен уведомлений?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Регистрация открыта.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Регистрация откроется 12 декабря.";
+
 /* token status text */
 "Registered" = "Зарегистрирован";
 
@@ -5597,9 +5603,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Более безопасные группы";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Продажа начнётся 12 декабря.";
 
 /* alert action
 alert button
@@ -6241,9 +6244,6 @@ copied message info */
 /* alert title */
 "SimpleX name not verified" = "SimpleX имя не проверено";
 
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "Продажа SimpleX имён начнётся через";
-
 /* simplex link type */
 "SimpleX one-time invitation" = "SimpleX одноразовая ссылка";
 
@@ -6737,7 +6737,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "SimpleX имя %@ зарегистрировано, но не имеет действительной ссылки.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "SimpleX имя %@ зарегистрировано, но не добавлено в профиль. Пожалуйста, добавьте его в профиль Вашего адреса или канала, если Вы владелец.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "SimpleX имя %@ зарегистрировано, но не добавлено в профиль. Если Вы его зарегистрировали, пожалуйста, добавьте его в профиль Вашего адреса или канала.";
 
 /* alert message */
 "The store could not be reached." = "Не удалось связаться с магазином.";
@@ -7085,9 +7085,6 @@ alert subtitle */
 /* conn error description */
 "Unsupported connection link" = "Ссылка не поддерживается";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "до открытия регистрации SimpleX доменов";
-
 /* badge alert title */
 "Unverified badge" = "Неподтверждённый значок";
 
@@ -7108,9 +7105,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "Update settings?" = "Обновить настройки?";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Обновите приложение, чтобы зарегистрировать SimpleX домен";
 
 /* alert message */
 "Update the app to use badges." = "Обновите приложение, чтобы использовать значки.";

@@ -1087,7 +1087,6 @@
     <string name="attempts_label">tentativas</string>
     <string name="call_service_notification_audio_call">Chamada de voz</string>
     <string name="group_member_role_author">autor</string>
-    <string name="countdown_hrs_min_sec">%1$02d h %2$02d min %3$02d s</string>
     <string name="relay_bar_active">%1$d/%2$d servidores de retransmissão ativos</string>
     <string name="relay_bar_active_with_errors">%1$d/%2$d servidores de retransmissão ativos, %3$d erros</string>
     <string name="relay_bar_active_with_failures">%1$d/%2$d servidores de retransmissão ativos, %3$d falharam</string>
@@ -1293,7 +1292,7 @@
     <string name="simplex_name_no_valid_link">Nenhum link válido</string>
     <string name="simplex_name_no_valid_link_desc">O nome SimpleX %1$s está registado, mas não tem nenhum link válido.</string>
     <string name="simplex_name_unconfirmed">Nome não confirmado</string>
-    <string name="simplex_name_unconfirmed_desc">O nome SimpleX %1$s está registado, mas não foi adicionado ao perfil. Se for o proprietário, adicione-o ao perfil do seu endereço ou canal.</string>
+    <string name="simplex_name_unconfirmed_desc">O nome SimpleX %1$s está registado, mas não foi adicionado ao perfil. Se o registou, adicione-o ao perfil do seu endereço ou canal.</string>
     <string name="channel_temporarily_unavailable">Canal temporariamente indisponível</string>
     <string name="channel_no_active_relays_try_later">O canal não tem servidores de retransmissão ativos. Tente juntar-se mais tarde.</string>
     <string name="group_link_requires_newer_version">Este grupo requer uma versão mais recente da aplicação. Atualize a aplicação para se juntar.</string>
@@ -1368,13 +1367,9 @@
     <string name="file_error_blocked">O ficheiro está bloqueado pelo operador do servidor:\n%1$s.</string>
     <string name="file_error_no_file">Ficheiro não encontrado - muito provavelmente o ficheiro foi eliminado ou cancelado.</string>
     <string name="file_error_relay">Erro no servidor de ficheiros: %1$s</string>
-    <string name="get_simplex_name_beta">Obter nome SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obter nome SimpleX</string>
     <string name="channel_simplex_name">Nome SimpleX do canal</string>
-    <string name="register_test_name">Como registar um nome de teste</string>
-    <string name="simplex_name_sales">A venda de nomes SimpleX começa em</string>
-    <string name="until_register_simplex_domain">até poder registar um domínio SimpleX</string>
-    <string name="update_app_register_simplex_domain">Atualize a aplicação para registar um domínio SimpleX</string>
-    <string name="simplex_name_sales_footer">Os investidores do financiamento colaborativo podem reservar nomes antes do início da venda:</string>
+    <string name="names_registered_at">Os nomes podem ser registados em</string>
     <string name="placeholder_search_videos">Pesquisar vídeos</string>
     <string name="placeholder_search_voice_messages">Pesquisar mensagens de voz</string>
     <string name="placeholder_search_files">Pesquisar ficheiros</string>
@@ -3051,11 +3046,12 @@
     <string name="badges_investor_offer_legend">Invista $1000+ e receba grátis um distintivo de lenda.</string>
     <string name="badges_investor_offer_supporter">Invista $100+ e receba um distintivo grátis.</string>
     <string name="v7_1_supporter_badge_descr">Ficheiros maiores disponíveis por mais tempo.</string>
-    <string name="whats_new_learn_more">Aprenda mais.</string>
+    <string name="whats_new_learn_more">Saber mais.</string>
     <string name="badges_investor_offer_learn_more">Aprenda mais no Wefunder</string>
     <string name="v7_1_invest">Seja dono de uma parte do SimpleX Chat! 🚀</string>
     <string name="v7_1_channels">Canais mais seguros</string>
-    <string name="v7_1_simplex_names_descr">A venda começa a 12 de Dezembro.</string>
+    <string name="v7_1_simplex_names_descr">O registo abre a 12 de dezembro.</string>
+    <string name="v7_1_simplex_names_open_descr">O registo está aberto.</string>
     <string name="v7_1_simplex_names">Nomes públicos SimpleX</string>
     <string name="v7_1_supporter_badge_get">Apoie o SimpleX e receba um distintivo.</string>
     <string name="v7_1_supporter_badge_have">Já tem um distintivo!</string>

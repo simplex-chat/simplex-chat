@@ -383,6 +383,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(NativeTextEditor_Previews.self),
         SnapshotScene(NetworkServersView_Previews.self),
         SnapshotScene(NewChatMenuButton_Previews.self),
+        SnapshotScene(NewFeaturesView_NamesOpen_Previews.self),
         SnapshotScene(NewFeaturesView_Previews.self),
         SnapshotScene(NewServerView_Previews.self),
         SnapshotScene(NotificationsModeView_Previews.self, device: true),

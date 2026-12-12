@@ -175,9 +175,6 @@
 /* badge alert */
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@ ha sostenuto SimpleX Chat. La targhetta è scaduta il %2$@.";
 
-/* countdown */
-"%02d hrs %02d min %02d sec" = "%1$02d ore %2$02d min %3$02d sec";
-
 /* time interval */
 "%d day" = "%d giorno";
 
@@ -1953,9 +1950,6 @@ server test step */
 "Credential" = "Credenziali";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Gli investitori della raccolta fondi possono prenotare i nomi prima che inizi la vendita: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Crowdfunding on Wefunder" = "Raccolta fondi su Wefunder";
 
 /* No comment provided by engineer. */
@@ -3349,7 +3343,7 @@ servers warning */
 "Get notified when mentioned." = "Ricevi una notifica quando menzionato.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "Ottieni nome SimpleX (BETA)";
+"Get SimpleX name" = "Ottieni nome SimpleX";
 
 /* No comment provided by engineer. */
 "Get started" = "Cominciamo";
@@ -3506,9 +3500,6 @@ servers warning */
 
 /* No comment provided by engineer. */
 "How to" = "Come si fa";
-
-/* No comment provided by engineer. */
-"How to register a test name" = "Registra un nome di prova";
 
 /* No comment provided by engineer. */
 "How to use it" = "Come si usa";
@@ -4349,6 +4340,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Name not found" = "Nome non trovato";
+
+/* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "I nomi possono essere registrati su [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
 "Network & servers" = "Rete e server";
@@ -5356,6 +5350,12 @@ alert title */
 /* token info */
 "Register notification token?" = "Registrare il token di notifica?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Registrazioni aperte.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Registrazioni aperte dal 12 dicembre.";
+
 /* token status text */
 "Registered" = "Registrato";
 
@@ -5699,9 +5699,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Gruppi più sicuri";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "In vendita dal 12 dicembre.";
 
 /* alert title */
 "Sandbox purchase" = "Acquisto sandbox";
@@ -6355,9 +6352,6 @@ copied message info */
 /* alert title */
 "SimpleX name not verified" = "Nome SimpleX non verificato";
 
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "La vendita di nomi SimpleX inizia in";
-
 /* simplex link type */
 "SimpleX one-time invitation" = "Invito SimpleX una tantum";
 
@@ -6857,7 +6851,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "Il nome SimpleX %@ è registrato, ma non ha alcun link valido.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "Il nome SimpleX %@ è registrato, ma non aggiunto al profilo. Aggiungilo al profilo del tuo indirizzo o canale, se sei il proprietario.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "Il nome SimpleX %@ è registrato, ma non aggiunto al profilo. Se l'hai registrato tu, aggiungilo al profilo del tuo indirizzo o canale.";
 
 /* alert message */
 "The store could not be reached." = "Impossibile raggiungere lo store.";
@@ -7208,9 +7202,6 @@ alert subtitle */
 /* conn error description */
 "Unsupported connection link" = "Link di connessione non supportato";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "fino a quando potrai registrare un dominio SimpleX";
-
 /* badge alert title */
 "Unverified badge" = "Targhetta non verificata";
 
@@ -7234,9 +7225,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "Update the app to open this link." = "Aggiorna l'app per aprire questo link.";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Aggiorna l'app per registrare un dominio SimpleX";
 
 /* alert message */
 "Update the app to use badges." = "Aggiorna l'app per usare i distintivi.";

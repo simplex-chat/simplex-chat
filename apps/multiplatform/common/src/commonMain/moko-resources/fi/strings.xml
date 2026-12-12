@@ -839,6 +839,7 @@
     <string name="database_backup_can_be_restored">Tietokannan tunnuslauseen muuttamista ei suoritettu loppuun.</string>
     <string name="database_migrations">Siirrot: %s</string>
     <string name="whats_new_read_more">Lue lisää</string>
+    <string name="whats_new_learn_more">Lue lisää.</string>
     <string name="v4_4_live_messages_desc">Vastaanottajat näkevät päivitykset, kun kirjoitat niitä.</string>
     <string name="v4_5_reduced_battery_usage_descr">Lisää parannuksia on tulossa pian!</string>
     <string name="v4_5_italian_interface_descr">Kiitos käyttäjille – osallistu Weblaten kautta!</string>

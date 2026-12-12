@@ -888,7 +888,7 @@
     <string name="loading_remote_file_title">Učitavanje datoteke</string>
     <string name="voice_message">Glasovna poruka</string>
     <string name="voice_message_with_duration">Glasovna poruka (%1$s)</string>
-    <string name="learn_more">Naučiti više</string>
+    <string name="learn_more">Saznajte više</string>
     <string name="mark_code_verified">Označiti da je verifikovano</string>
     <string name="mark_unread">Označiti da nije pročitano</string>
     <string name="verify_connection">Verifikovati vezu</string>
@@ -1208,6 +1208,7 @@
     <string name="send_disappearing_message">Poslati poruku koja nestaje</string>
     <string name="message_servers">Serveri za poruke</string>
     <string name="whats_new_read_more">Pročitati više</string>
+    <string name="whats_new_learn_more">Saznajte više.</string>
     <string name="xftp_server">XFTP server</string>
     <string name="error_creating_address">Greška pri pravljenju adrese</string>
     <string name="icon_descr_sent_msg_status_unauthorized_send">neovlašćeno slanje</string>

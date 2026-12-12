@@ -1139,6 +1139,7 @@
     <string name="custom_time_picker_custom">personnalisé</string>
     <string name="custom_time_picker_select">Choisir</string>
     <string name="whats_new_read_more">En savoir plus</string>
+    <string name="whats_new_learn_more">En savoir plus.</string>
     <string name="v5_1_better_messages_descr">- messages vocaux pouvant durer jusqu\'à 5 minutes. \n- délai personnalisé de disparition. \n- l\'historique de modification.</string>
     <string name="share_text_received_at">Reçu le : %s</string>
     <string name="v5_1_better_messages">Meilleurs messages</string>
@@ -2380,14 +2381,14 @@
     <string name="simplex_name_no_valid_link">Aucun lien valide</string>
     <string name="simplex_name_no_valid_link_desc">Le nom SimpleX %1$s est enregistré, mais son lien n\'est pas valide.</string>
     <string name="simplex_name_unconfirmed">Nom non confirmé</string>
-    <string name="simplex_name_unconfirmed_desc">Le nom SimpleX %1$s est enregistré, mais absent du profil. Ajoutez-le à votre adresse ou au profil du canal si vous en êtes propriétaire.</string>
+    <string name="simplex_name_unconfirmed_desc">Le nom SimpleX %1$s est enregistré, mais n\'a pas été ajouté au profil. Si vous l\'avez enregistré, ajoutez-le à votre adresse ou au profil du canal.</string>
     <string name="channel_no_active_relays_try_later">Le canal ne dispose d\'aucun relais actif. Veuillez réessayer plus tard.</string>
     <string name="app_update_required">Mise à jour de l\'application requise</string>
     <string name="group_link_requires_newer_version">Ce groupe nécessite une version plus récente de l\'application. Veuillez la mettre à jour pour le rejoindre.</string>
     <string name="error_deleting_message">Erreur lors de la suppression du message</string>
     <string name="save_simplex_name_question">Enregistrer le nom SimpleX ?</string>
-    <string name="get_simplex_name_beta">Obtenir le nom SimpleX (BÊTA)</string>
-    <string name="register_test_name">Comment enregistrer un nom de test</string>
+    <string name="get_simplex_name_beta">Obtenir un nom SimpleX</string>
+    <string name="names_registered_at">Les noms peuvent être enregistrés sur</string>
     <string name="remove_name">Supprimer le nom</string>
     <string name="placeholder_search_images">Rechercher des images</string>
     <string name="placeholder_search_videos">Rechercher des vidéos</string>
@@ -2813,11 +2814,6 @@
     <string name="badge_unverified_desc">Ce badge n’a pas pu être vérifié et peut ne pas être authentique.</string>
     <string name="badge_unknown_key_title">Le badge ne peut pas être vérifié</string>
     <string name="badge_unknown_key_desc">Le badge est signé avec une clé que cette version de l’application ne reconnaît pas. Mettez à jour l’application pour vérifier ce badge.</string>
-    <string name="simplex_name_sales">La vente du nom SimpleX commence dans</string>
-    <string name="until_register_simplex_domain">jusqu’à ce que vous puissiez enregistrer un domaine SimpleX</string>
-    <string name="update_app_register_simplex_domain">Mettez à jour l’application pour enregistrer un domaine SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d h %2$02d min %3$02d s</string>
-    <string name="simplex_name_sales_footer">Les investisseurs du financement participatif peuvent réserver des noms avant le début de la vente :</string>
     <string name="file_expired">Fichier expiré</string>
     <string name="file_error_expired">Le fichier était disponible jusqu’au %1$s.</string>
     <string name="info_row_file_expires">Fichier disponible jusqu’au</string>
@@ -3053,7 +3049,8 @@
     <string name="v7_1_supporter_badge_get">Soutenez SimpleX et obtenez un badge.</string>
     <string name="v7_1_supporter_badge_have">Vous avez déjà un badge !</string>
     <string name="v7_1_simplex_names">Noms publics SimpleX</string>
-    <string name="v7_1_simplex_names_descr">La vente commence le 12 décembre.</string>
+    <string name="v7_1_simplex_names_descr">L\'enregistrement commence le 12 décembre.</string>
+    <string name="v7_1_simplex_names_open_descr">L\'enregistrement est ouvert.</string>
     <string name="v7_1_channels">Des canaux plus sûrs</string>
     <string name="v7_1_channels_descr">Ajoutez des modérateurs et signez chaque message.</string>
     <string name="v7_1_flat_layout">Mise en page plate et Markdown</string>

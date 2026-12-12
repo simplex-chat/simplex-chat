@@ -827,6 +827,7 @@
     <string name="prohibit_sending_voice">امنع إرسال الرسائل الصوتية.</string>
     <string name="prohibit_message_reactions_group">امنع ردود فعل الرسائل.</string>
     <string name="whats_new_read_more">قراءة المزيد</string>
+    <string name="whats_new_learn_more">معرفة المزيد.</string>
     <string name="v4_5_reduced_battery_usage">انخفاض استخدام البطارية</string>
     <string name="icon_descr_record_voice_message">سجل رسالة صوتية</string>
     <string name="network_use_onion_hosts_required">‎مطلوب</string>
@@ -2766,7 +2767,7 @@
     <string name="simplex_name_error">خطأ في اسم SimpleX</string>
     <string name="simplex_name_not_verified">لم يتحقق مِن اسم SimpleX</string>
     <string name="simplex_name_no_valid_link_desc">اسم SimpleX %1$s مسجَّل، لكنه لا يحتوي على رابط صالح.</string>
-    <string name="simplex_name_unconfirmed_desc">اسم SimpleX %1$s مسجَّل، لكنه لم يُضف إلى ملف التعريف. يُرجى إضافته إلى عنوانك أو ملفك التعريفي للقناة، إذا كنت المالك.</string>
+    <string name="simplex_name_unconfirmed_desc">اسم SimpleX %1$s مسجَّل، لكنه لم يُضف إلى ملف التعريف. إذا كنت أنت من سجّله، يُرجى إضافته إلى عنوانك أو ملف تعريف قناتك.</string>
     <string name="simplex_name_owner_no_channel_link">سُجَّل الاسم %1$s في SimpleX دون رابط القناة. أضف رابط القناة إلى الاسم عبر صفحة التسجيل.</string>
     <string name="simplex_name_owner_no_address">سُجَّل الاسم %1$s في SimpleX دون عنوان SimpleX. أضف عنوان SimpleX الخاص بك إلى الاسم عبر صفحة التسجيل.</string>
     <string name="simplex_name_not_found_desc">اسم SimpleX هذا غير مُسجَّل. يُرجى التحقق من الاسم.</string>
@@ -2778,11 +2779,10 @@
     <string name="channel_simplex_name">اسم SimpleX للقناة</string>
     <string name="connect_plan_connect_to_name">اتصل بـ %s</string>
     <string name="do_not_require_message_signatures">لا تشترط التوقيع على الرسائل.</string>
-    <string name="get_simplex_name_beta">احصل على اسم SimpleX (تجريبي)</string>
+    <string name="get_simplex_name_beta">احصل على اسم SimpleX</string>
     <string name="connect_plan_join_name">انضم للقناة %s</string>
     <string name="message_signatures_are_not_required">توقيع الرسالة ليس إلزاميًا.</string>
     <string name="message_signatures_are_required">مطلوب توقيع الرسالة.</string>
-    <string name="register_test_name">كيفية تسجيل اسم اختبار</string>
     <string name="remove_name">أزِل الاسم</string>
     <string name="require_message_signatures">تطلب توقيع الرسائل.</string>
     <string name="save_simplex_name_question">احفظ اسم SimpleX؟</string>
@@ -2817,7 +2817,6 @@
     <string name="large_file_incognito">لا يمكن إرسال الملفات التي يزيد حجمها عن %1$s في الدردشات الخفية.</string>
     <string name="info_row_file_expired">الملف كان متاح حتى</string>
     <string name="file_error_expired">كان الملف متاحًا حتى %1$s.</string>
-    <string name="countdown_hrs_min_sec">%1$02d ساعة %2$02d دقيقة %3$02d ثانية</string>
     <string name="badges_price_monthly">%1$s/شهر</string>
     <string name="call_not_encrypted_desc">قَبَل %s المكالمة دون تعمية بين الطرفين.</string>
     <string name="keystore_key_storage_strongbox">عنصر الأمن</string>

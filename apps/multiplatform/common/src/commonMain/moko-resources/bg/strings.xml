@@ -826,6 +826,7 @@
     <string name="feature_offered_item">предлага %s</string>
     <string name="feature_offered_item_with_param">предлага %s: %2s</string>
     <string name="whats_new_read_more">Прочетете още</string>
+    <string name="whats_new_learn_more">Научете повече.</string>
     <string name="v5_2_disappear_one_message">Накарайте едно съобщение да изчезне</string>
     <string name="v4_4_verify_connection_security">Потвърди сигурността на връзката</string>
     <string name="v4_5_message_draft">Чернова на съобщение</string>

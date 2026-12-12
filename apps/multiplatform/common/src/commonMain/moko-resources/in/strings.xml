@@ -554,6 +554,7 @@
     <string name="v4_2_auto_accept_contact_requests_desc">Dengan pesan sambutan opsional.</string>
     <string name="v4_2_auto_accept_contact_requests">Terima permintaan kontak secara otomatis</string>
     <string name="whats_new_read_more">Selengkapnya</string>
+    <string name="whats_new_learn_more">Lebih lanjut.</string>
     <string name="v4_2_security_assessment">Penilaian keamanan</string>
     <string name="v4_3_improved_server_configuration">Konfigurasi server ditingkatkan</string>
     <string name="v4_3_improved_server_configuration_desc">Tambah server dengan pindai kode QR.</string>
@@ -2646,16 +2647,11 @@
     <string name="simplex_name_no_valid_link">Tidak ada tautan yang valid</string>
     <string name="simplex_name_no_valid_link_desc">Nama SimpleX %1$s terdaftar, tetapi tidak memiliki tautan yang valid.</string>
     <string name="simplex_name_unconfirmed">Nama belum dikonfirmasi</string>
-    <string name="simplex_name_unconfirmed_desc">Nama SimpleX %1$s terdaftar, tetapi belum ditambahkan ke profil. Harap tambahkan ke profil alamat atau saluran Anda, jika Anda pemiliknya.</string>
+    <string name="simplex_name_unconfirmed_desc">Nama SimpleX %1$s terdaftar, tetapi belum ditambahkan ke profil. Jika Anda yang mendaftarkannya, harap tambahkan ke profil alamat atau saluran Anda.</string>
     <string name="save_simplex_name_question">Simpan nama SimpleX?</string>
-    <string name="get_simplex_name_beta">Dapatkan nama SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Dapatkan nama SimpleX</string>
     <string name="channel_simplex_name">Nama SimpleX saluran</string>
-    <string name="register_test_name">Cara mendaftarkan nama uji</string>
-    <string name="simplex_name_sales">Penjualan nama SimpleX dimulai dalam</string>
-    <string name="until_register_simplex_domain">hingga Anda dapat mendaftarkan domain SimpleX</string>
-    <string name="update_app_register_simplex_domain">Perbarui aplikasi untuk mendaftarkan domain SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d jam %2$02d mnt %3$02d dtk</string>
-    <string name="simplex_name_sales_footer">Investor urun dana dapat memesan nama sebelum penjualan dimulai:</string>
+    <string name="names_registered_at">Nama dapat didaftarkan di</string>
     <string name="remove_name">Hapus nama</string>
     <string name="supporter_badge">lencana pendukung</string>
     <string name="legend_badge">lencana legenda</string>
@@ -2860,7 +2856,8 @@
     <string name="v7_1_supporter_badge_get">Dukung SimpleX dan dapatkan lencana.</string>
     <string name="v7_1_supporter_badge_have">Anda sudah memiliki lencana!</string>
     <string name="v7_1_simplex_names">Nama publik SimpleX</string>
-    <string name="v7_1_simplex_names_descr">Penjualan dimulai pada 12 Desember.</string>
+    <string name="v7_1_simplex_names_descr">Pendaftaran dibuka pada 12 Desember.</string>
+    <string name="v7_1_simplex_names_open_descr">Pendaftaran telah dibuka.</string>
     <string name="v7_1_channels">Saluran lebih aman</string>
     <string name="v7_1_channels_descr">Tambahkan moderator dan tanda tangani setiap pesan.</string>
     <string name="v7_1_flat_layout">Tata letak datar dan markdown</string>

@@ -1160,6 +1160,7 @@
     <string name="v5_1_message_reactions_descr">W końcu je mamy! 🚀</string>
     <string name="v5_1_japanese_portuguese_interface">Japoński i portugalski interfejs użytkownika</string>
     <string name="whats_new_read_more">Przeczytaj więcej</string>
+    <string name="whats_new_learn_more">Dowiedz się więcej.</string>
     <string name="v5_1_self_destruct_passcode">Pin samozniszczenia</string>
     <string name="v5_1_better_messages_descr">- wiadomości głosowe do 5 minut. \n- niestandardowy czas zniknięcia. \n- historia edycji.</string>
     <string name="item_info_no_text">brak tekstu</string>
@@ -2439,16 +2440,11 @@
     <string name="simplex_name_no_valid_link">Brak prawidłowego linku</string>
     <string name="simplex_name_no_valid_link_desc">Nazwa SimpleX %1$s jest zarejestrowana, ale nie ma prawidłowego linku.</string>
     <string name="simplex_name_unconfirmed">Niepotwierdzona nazwa</string>
-    <string name="simplex_name_unconfirmed_desc">Nazwa SimpleX %1$s jest zarejestrowana, ale nie została dodana do profilu. Jeśli jesteś właścicielem, dodaj ją do profilu swojego adresu lub kanału.</string>
+    <string name="simplex_name_unconfirmed_desc">Nazwa SimpleX %1$s jest zarejestrowana, ale nie została dodana do profilu. Jeśli nazwa została zarejestrowana przez Ciebie, dodaj ją do profilu swojego adresu lub kanału.</string>
     <string name="save_simplex_name_question">Zapisać nazwę SimpleX?</string>
-    <string name="get_simplex_name_beta">Uzyskaj nazwę SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Uzyskaj nazwę SimpleX</string>
     <string name="channel_simplex_name">Nazwa SimpleX kanału</string>
-    <string name="register_test_name">Jak zarejestrować nazwę testową</string>
-    <string name="simplex_name_sales">Sprzedaż nazw SimpleX rozpocznie się za</string>
-    <string name="until_register_simplex_domain">do możliwości rejestracji domeny SimpleX</string>
-    <string name="update_app_register_simplex_domain">Zaktualizuj aplikację, aby zarejestrować domenę SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d godz. %2$02d min %3$02d s</string>
-    <string name="simplex_name_sales_footer">Inwestorzy crowdfundingu mogą zarezerwować nazwy przed rozpoczęciem sprzedaży:</string>
+    <string name="names_registered_at">Nazwy można zarejestrować na stronie</string>
     <string name="remove_name">Usuń nazwę</string>
     <string name="onboarding_network_operators_configure_via_settings">Serwery można skonfigurować w ustawieniach.</string>
     <string name="maximum_message_size_reached_forwarding">Możesz skopiować i zmniejszyć rozmiar wiadomości, aby ją wysłać.</string>
@@ -2683,7 +2679,8 @@
     <string name="v7_1_supporter_badge_get">Wspieraj SimpleX i zdobądź odznakę.</string>
     <string name="v7_1_supporter_badge_have">Masz już odznakę!</string>
     <string name="v7_1_simplex_names">Publiczne nazwy SimpleX</string>
-    <string name="v7_1_simplex_names_descr">Sprzedaż rozpocznie się 12 grudnia.</string>
+    <string name="v7_1_simplex_names_descr">Rejestracja rozpocznie się 12 grudnia.</string>
+    <string name="v7_1_simplex_names_open_descr">Rejestracja jest otwarta.</string>
     <string name="v7_1_channels">Bezpieczniejsze kanały</string>
     <string name="v7_1_channels_descr">Dodawaj moderatorów i podpisuj każdą wiadomość.</string>
     <string name="v7_1_flat_layout">Płaski układ i markdown</string>

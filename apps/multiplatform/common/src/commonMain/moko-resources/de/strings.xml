@@ -1221,6 +1221,7 @@
     <string name="prohibit_message_reactions_group">Reaktionen auf Nachrichten nicht erlauben.</string>
     <string name="group_members_can_add_message_reactions">Mitglieder können eine Reaktion auf Nachrichten geben.</string>
     <string name="whats_new_read_more">Mehr erfahren</string>
+    <string name="whats_new_learn_more">Mehr erfahren.</string>
     <string name="v5_1_message_reactions_descr">Endlich haben wir sie! 🚀</string>
     <string name="v5_1_message_reactions">Reaktionen auf Nachrichten</string>
     <string name="v5_1_self_destruct_passcode">Selbstzerstörungs-Zugangscode</string>
@@ -2846,11 +2847,11 @@
     <string name="simplex_name_no_valid_link">Kein gültiger Link</string>
     <string name="simplex_name_resolver_error_desc">Namensauflösungs-Fehler: %1$s</string>
     <string name="simplex_name_server_no_resolver_desc">Der Server %1$s unterstützt keine Namensauflösung. Konfigurieren Sie Server oder verwenden Sie einen Verbindungslink.</string>
-    <string name="set_simplex_name">SimpleX-Name einrichten</string>
+    <string name="set_simplex_name">SimpleX-Namen einrichten</string>
     <string name="simplex_name_error">Fehler beim SimpleX-Namen</string>
     <string name="simplex_name_not_verified">SimpleX-Name ist nicht verifiziert</string>
     <string name="simplex_name_no_valid_link_desc">Der SimpleX-Name %1$s wurde registriert, aber er hat keinen gültigen Link.</string>
-    <string name="simplex_name_unconfirmed_desc">Der SimpleX‑Name %1$s wurde registriert, jedoch nicht in Ihrem Profil hinterlegt. Bitte fügen Sie ihn zu Ihrer Adresse oder zum Kanalprofil hinzu, sofern Sie der Besitzer sind.</string>
+    <string name="simplex_name_unconfirmed_desc">Der SimpleX‑Name %1$s wurde registriert, jedoch nicht im Profil hinterlegt. Wenn Sie ihn registriert haben, fügen Sie ihn bitte zu Ihrer Adresse oder zum Kanalprofil hinzu.</string>
     <string name="simplex_name_owner_no_channel_link">Der SimpleX‑Name %1$s wurde ohne Kanal‑Link registriert. Fügen Sie den Kanal‑Link über die Registrierungsseite hinzu.</string>
     <string name="simplex_name_owner_no_address">Der SimpleX‑Name %1$s wurde ohne SimpleX-Adresse registriert. Fügen Sie die SimpleX-Adresse über die Registrierungsseite hinzu.</string>
     <string name="simplex_name_not_found_desc">Dieser SimpleX-Name wurde nicht registriert. Bitte überprüfen Sie den Namen.</string>
@@ -2875,8 +2876,8 @@
     <string name="sign_messages">Nachrichten signieren</string>
     <string name="signature_missing_alert_desc">Gesendet, bevor der Kanal mit dem Signieren begann, oder gefälscht.</string>
     <string name="channel_simplex_name">Im Kanal genutzter SimpleX-Name</string>
-    <string name="get_simplex_name_beta">Einen SimpleX-Namen erhalten (BETA)</string>
-    <string name="register_test_name">Wie man einen Test-Namen registriert</string>
+    <string name="get_simplex_name_beta">SimpleX-Namen einrichten</string>
+    <string name="names_registered_at">Namen können hier registriert werden:</string>
     <string name="remove_name">Name entfernen</string>
     <string name="save_simplex_name_question">SimpleX-Name speichern?</string>
     <string name="add_description">Beschreibung hinzufügen</string>
@@ -2896,11 +2897,6 @@
     <string name="share_text_file_servers">Datei-Server: %s</string>
     <string name="group_invitations">Gruppeneinladungen</string>
     <string name="forwarded_from">weitergeleitet aus</string>
-    <string name="countdown_hrs_min_sec">%1$02d h %2$02d min %3$02d s</string>
-    <string name="simplex_name_sales_footer">Crowdfunding-Investoren können vor Verkaufsbeginn Namen reservieren:</string>
-    <string name="simplex_name_sales">Der Verkauf von SimpleX-Namen startet in</string>
-    <string name="until_register_simplex_domain">bis Sie eine SimpleX-Domain registrieren können</string>
-    <string name="update_app_register_simplex_domain">Aktualisieren Sie die App, um eine SimpleX-Domain registrieren zu können</string>
     <string name="info_row_file_expires">Datei verfügbar bis zum</string>
     <string name="file_expired">Datei nicht mehr verfügbar</string>
     <string name="info_row_file_expired">Datei war verfügbar bis zum</string>
@@ -3137,7 +3133,8 @@
     <string name="v7_1_supporter_badge_get">Unterstützen Sie SimpleX und erhalten Sie einen Badge.</string>
     <string name="v7_1_supporter_badge_have">Sie haben bereits einen Badge!</string>
     <string name="v7_1_simplex_names">Öffentliche SimpleX-Namen</string>
-    <string name="v7_1_simplex_names_descr">Der Verkauf startet am 12. Dezember.</string>
+    <string name="v7_1_simplex_names_descr">Die Registrierung startet am 12. Dezember.</string>
+    <string name="v7_1_simplex_names_open_descr">Die Registrierung ist geöffnet.</string>
     <string name="v7_1_channels">Sicherere Kanäle</string>
     <string name="v7_1_channels_descr">Moderatoren hinzufügen und jede Nachricht signieren.</string>
     <string name="v7_1_flat_layout">Flaches Layout und Markdown</string>

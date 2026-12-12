@@ -1157,6 +1157,7 @@
     <string name="v5_1_message_reactions_descr">¡Por fin los tenemos! 🚀</string>
     <string name="v5_1_message_reactions">Reacciones a los mensajes</string>
     <string name="whats_new_read_more">Saber más</string>
+    <string name="whats_new_learn_more">Más información.</string>
     <string name="v5_1_japanese_portuguese_interface">Interfaz en japonés y portugués</string>
     <string name="item_info_no_text">sin texto</string>
     <string name="non_fatal_errors_occured_during_import">Han ocurrido algunos errores no críticos durante la importación:</string>
@@ -2770,7 +2771,7 @@
     <string name="simplex_name_error">Error del nombre SimpleX</string>
     <string name="simplex_name_not_verified">Nombre SimpleX no verificado</string>
     <string name="simplex_name_no_valid_link_desc">El nombre SimpleX %1$s está registrado, pero no tiene un enlace válido.</string>
-    <string name="simplex_name_unconfirmed_desc">El nombre SimpleX %1$s está registrado, pero no se ha añadido a un perfil. Por favor, si eres el propietario, añádelo a tu dirección o al perfil del canal.</string>
+    <string name="simplex_name_unconfirmed_desc">El nombre SimpleX %1$s está registrado, pero no se ha añadido a un perfil. Por favor, si lo has registrado tú, añádelo a tu dirección o al perfil del canal.</string>
     <string name="simplex_name_owner_no_channel_link">El nombre SimpleX %1$s está registrado sin un enlace de canal. Añádelo en la página de registro.</string>
     <string name="simplex_name_owner_no_address">El nombre SimpleX %1$s está registrado sin una dirección SimpleX. Añádela en la página de registro.</string>
     <string name="simplex_name_not_found_desc">El nombre SimpleX no está registrado. Por favor, comprueba el nombre.</string>
@@ -2780,7 +2781,7 @@
     <string name="verify_simplex_names">Verificar nombres SimpleX</string>
     <string name="your_simplex_name">Mi nombre SimpleX</string>
     <string name="save_simplex_name_question">¿Guardar el nombre SimpleX?</string>
-    <string name="get_simplex_name_beta">Obtener nombre SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obtener nombre SimpleX</string>
     <string name="remove_name">Eliminar nombre</string>
     <string name="sign_message">Firmar mensaje</string>
     <string name="sign_message_desc">La firma prueba que eres el autor del mensaje sin posibilidad de repudio.</string>
@@ -2796,7 +2797,7 @@
     <string name="signature_missing_alert_title">Falta la firma</string>
     <string name="signature_missing_alert_desc">Enviado antes de que el canal empezara a firmar, o es falso.</string>
     <string name="channel_simplex_name">Nombre SimpleX del canal</string>
-    <string name="register_test_name">Cómo registrar un nombre de prueba</string>
+    <string name="names_registered_at">Los nombres se pueden registrar en</string>
     <string name="add_description">Añadir descripción</string>
     <string name="profile_description__field">Descripción</string>
     <string name="edit_description">Editar descripción</string>
@@ -2814,11 +2815,6 @@
     <string name="v7_0_simplex_names">Nombres públicos SimpleX (BETA)</string>
     <string name="forwarded_from">reenviado desde</string>
     <string name="group_invitations">Invitación de grupo</string>
-    <string name="simplex_name_sales">La venta de nombres SimpleX comienza en</string>
-    <string name="until_register_simplex_domain">hasta que puedas registrar un dominio SimpleX</string>
-    <string name="update_app_register_simplex_domain">Actualiza la app para registrar un dominio SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d hrs %2$02d min %3$02d seg</string>
-    <string name="simplex_name_sales_footer">Los inversores de crowdfunding pueden reservar nombres antes del comienzo de la venta:</string>
     <string name="badges_price_monthly">%1$s/mes</string>
     <string name="badges_price_annual">%1$s/año</string>
     <string name="badges_period_one_month">1 mes</string>
@@ -3013,7 +3009,8 @@
     <string name="v7_1_supporter_badge_get">Patrocina SimpleX y consigue una insignia.</string>
     <string name="v7_1_supporter_badge_have">¡Ya tienes una insignia!</string>
     <string name="v7_1_simplex_names">Nombres públicos SimpleX</string>
-    <string name="v7_1_simplex_names_descr">La venta comienza el 12 de diciembre.</string>
+    <string name="v7_1_simplex_names_descr">El registro se abre el 12 de diciembre.</string>
+    <string name="v7_1_simplex_names_open_descr">El registro está abierto.</string>
     <string name="v7_1_channels">Canales más seguros</string>
     <string name="v7_1_channels_descr">Añade moderadores y firma cada mensaje.</string>
     <string name="v7_1_flat_layout">Diseño plano y Markdown</string>
