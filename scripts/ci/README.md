@@ -30,6 +30,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 |---|---|---|
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
+| `reproduce` | `false` | `true` also builds the release CLI and library twice ([reproducible](#reproducible)) |
 
 When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
 
@@ -150,6 +151,20 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   python3 scripts/ci/vlc-test.py check apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   python3 scripts/ci/vlc-test.py audio apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   ```
+
+#### reproducible
+
+- Globs: `BUILD_CHANGES["reproducible"]` in packages_release.py: Dockerfile.build, cabal.project, build.yml, scripts/desktop/build-cli-deb.sh and scripts/desktop/build-lib-linux.sh.
+- CI: release-cli builds the CLI, its deb and the library of the desktop packages for ubuntu-22.04 x86_64 twice, each on its own runner, with the steps of a tag: Dockerfile.build without the image cache, without cabal caches, at -O2, with the commands of the steps "Start container", "Prepare cabal.project.local" and "Build CLI" of build-linux, then scripts/desktop/build-cli-deb.sh with the version of simplex-chat.cabal in place of the tag's, then `SKIP_VLC=1 scripts/desktop/build-lib-linux.sh`, which make-deb-linux.sh runs without `SKIP_VLC` for the desktop packages: libsimplex.so and the libraries that the script copies beside it. The build `first` runs on the runner's disk; for the build `again`, Docker's storage, the cabal directory and the project are on ext4 with another directory hash seed, so that `readdir` returns the entries of each directory in another order. reproducible fails when the CLI, its deb or one of these libraries differs between the two builds. Each build takes 52–66 minutes, 10–14 of them for the library, in parallel with the other jobs.
+
+  | Trigger | Reproducibility check |
+  |---|---|
+  | a push to master, master-914 or stable in simplex-chat/simplex-chat<br>a push of a v* tag | always |
+  | the merge queue | with a change of the core globs |
+  | a pull request ready for review, and later pushes to it | with a change of these globs |
+  | a dispatch | with the input `reproduce` |
+
+  On a push to master-914, maybe-release prints no `haskell`, so only release-cli builds the core, and in a fork no job does.
 
 #### badge-web
 
