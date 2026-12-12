@@ -168,6 +168,10 @@ android {
 
 tasks.withType<Test>().configureEach {
   testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+  val home = layout.buildDirectory.dir("test-home").get().asFile
+  environment("XDG_DATA_HOME", home.resolve("data").path)
+  environment("XDG_CONFIG_HOME", home.resolve("config").path)
+  environment("AppData", home.resolve("appdata").path)
 }
 
 multiplatformResources {

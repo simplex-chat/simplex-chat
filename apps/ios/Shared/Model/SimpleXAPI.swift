@@ -2483,10 +2483,7 @@ func startChat(refreshInvitations: Bool = true, onboarding: Bool = false) throws
     m.chatRunning = true
     chatLastStartGroupDefault.set(Date.now)
     Task { await BadgeStore.shared.presentUnfinished() }
-    if shouldDeleteDatabaseBackupsDefault.get() {
-        deleteDatabaseBackups()
-        shouldDeleteDatabaseBackupsDefault.set(false)
-    }
+    deleteDatabaseBackups()
 }
 
 func startChatWithTemporaryDatabase(ctrl: chat_ctrl) throws -> User? {
@@ -2611,7 +2608,7 @@ private func getUserChatDataAsync(keepingChatId: String?) async throws {
 
 // Spec: spec/architecture.md#ChatReceiver
 class ChatReceiver {
-    private var receiveLoop: Task<Void, Never>?
+    private(set) var receiveLoop: Task<Void, Never>?
     private var receiveMessages = true
     private var _lastMsgTime = Date.now
 

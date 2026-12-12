@@ -1,0 +1,49 @@
+package chat.simplex.app
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import chat.simplex.common.model.ChatController
+import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.ChatModel
+import chat.simplex.common.model.User
+import chat.simplex.common.platform.dbAbsolutePrefixPath
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import kotlin.test.*
+
+@OptIn(ExperimentalTestApi::class)
+class DatabaseBackupsTest : RecordedApiTest() {
+  private val chatStopped = appPrefs.chatStopped.get()
+  private val users = ChatModel.users.toList()
+  private val backups = listOf("_chat.db.bak", "_agent.db.bak").map { File(dbAbsolutePrefixPath + it) }
+
+  @BeforeTest
+  fun createBackups() {
+    ChatModel.currentUser.value = null
+    File(dbAbsolutePrefixPath).parentFile.mkdirs()
+    backups.forEach { it.writeText("backup") }
+  }
+
+  @AfterTest
+  fun deleteBackups() {
+    appPrefs.chatStopped.set(chatStopped)
+    ChatModel.users.clear()
+    ChatModel.users.addAll(users)
+    backups.forEach { it.delete() }
+  }
+
+  @Test
+  fun startDeletesBackups() = recorded("database/start", ::netCfgPlaceholder) {
+    runBlocking { ChatController.startChat(User.sampleData) }
+    assertEquals(listOf(false, false), backups.map { it.exists() })
+  }
+
+  @Test
+  fun failedStartKeepsBackups() = recorded("database/start", ::netCfgPlaceholder, unanswered = setOf("/_start main=on")) {
+    assertFails { runBlocking { ChatController.startChat(User.sampleData) } }
+    assertEquals(listOf("/_start main=on"), unrecorded.toList())
+    unrecorded.clear()
+    assertEquals(listOf(true, true), backups.map { it.exists() })
+  }
+}
+
+private fun netCfgPlaceholder(cmd: String): String = if (cmd.startsWith("/_network ")) "/_network NET_CFG" else cmd

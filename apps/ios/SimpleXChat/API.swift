@@ -139,9 +139,16 @@ public let MESSAGE_TIMEOUT: Int32 = 15_000_000
 
 @inline(__always)
 public func recvSimpleXMsg<R: ChatAPIResult>(_ ctrl: chat_ctrl? = nil, messageTimeout: Int32 = MESSAGE_TIMEOUT) -> APIResult<R>? {
-    if let cjson = chat_recv_msg_wait(ctrl ?? getChatCtrl(), messageTimeout),
-       let d = dataFromCString(cjson) {
+    if let d = recvSimpleXMsgData(ctrl, messageTimeout) {
         decodeAPIResult(d)
+    } else {
+        nil
+    }
+}
+
+public var recvSimpleXMsgData: (chat_ctrl?, Int32) -> Data? = { ctrl, messageTimeout in
+    return if let cjson = chat_recv_msg_wait(ctrl ?? getChatCtrl(), messageTimeout) {
+        dataFromCString(cjson)
     } else {
         nil
     }

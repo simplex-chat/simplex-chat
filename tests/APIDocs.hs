@@ -21,7 +21,8 @@ import qualified Data.Set as S
 import qualified Data.Text as T
 import qualified Data.Text.IO as T
 import Simplex.Messaging.Util (ifM)
-import System.Directory (doesFileExist)
+import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.FilePath (takeDirectory)
 import System.IO.Unsafe (unsafePerformIO)
 import Test.Hspec
 
@@ -159,6 +160,7 @@ changedFiles = unsafePerformIO $ newIORef []
 testGenerate :: FilePath -> T.Text -> IO ()
 testGenerate file text = do
   current <- ifM (doesFileExist file) (T.readFile file) (pure "")
+  createDirectoryIfMissing True $ takeDirectory file
   T.writeFile file text
   when (text /= current) $ atomicModifyIORef' changedFiles $ \fs -> (file : fs, ())
 
