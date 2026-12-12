@@ -2,7 +2,7 @@ import { flush, settle, timedTest } from "./boot.js";
 import assert from "node:assert/strict";
 import { AbortedError, ApiError, BACKOFF_START, readInvoice, type InvoiceView, type Sleep } from "../src/api.js";
 import { SINGLE_MONTH } from "../src/catalog.js";
-import { CODE_ATTEMPTS, DEFAULT_RETRY_AFTER_SECONDS, Flow, GIVE_UP_MS, type FlowDeps } from "../src/flow.js";
+import { CODE_ATTEMPTS, DEFAULT_RETRY_AFTER_SECONDS, Flow, GIVE_UP_MS, SCREENING_POLL_MS, type FlowDeps } from "../src/flow.js";
 import { applyView, historyRows, offlineInvoice, recordFromView, orderPhase, selectionFromOrder, viewFor, withoutCode, type PaymentView } from "../src/order.js";
 import { countdown, money, moneyCompact, startedAgo } from "../src/format.js";
 import { type OrderRecord } from "../src/domain.js";
@@ -352,6 +352,7 @@ apiTest("flow: orderPhase names every state the order screen and the history bot
   assert.equal(orderPhase({ ...open, cryptoAmountPaid: "1.475", paidInFull: true }), "processing");
   assert.equal(orderPhase({ ...open, cryptoAmountPaid: "1.482" }), "partPaid");
   assert.equal(orderPhase({ status: "paid" }), "paid");
+  assert.equal(orderPhase({ status: "paid", screening: true }), "processing");
   assert.equal(orderPhase({ status: "expired", cryptoAmountPaid: "0.7", paidInFull: false }), "expired");
 });
 
@@ -378,7 +379,7 @@ apiTest("flow: the history row names the same state the order screen shows", () 
 
 apiTest("flow: the stored record names the phase of the view it was written from", () => {
   const nowMs = Date.parse("2026-08-28T12:00:00Z");
-  const views: InvoiceView[] = [openXmr, partPaidXmr, processingXmr, paidXmr, expiredXmr, { status: "open" }];
+  const views: InvoiceView[] = [openXmr, partPaidXmr, processingXmr, paidXmr, { ...paidXmr, screening: true }, expiredXmr, { status: "open" }];
   for (const view of views) {
     const store = new Store(new Mem());
     store.saveOrder(record({ ...HELD, method: "xmr", amountPaid: 42000, cryptoAmountPaid: "1.482", paidInFull: true }));
@@ -786,6 +787,25 @@ apiTest("flow: a verdict with no figure moves the buyer off the payment screen",
     "the verdict is the whole difference between those two screens");
   w.stop();
   await w.done;
+});
+
+apiTest("flow: a paid invoice whose payers are being screened stays on the confirming screen, read again until it is released", async () => {
+  const h = harness();
+  const paidBtc = { ...paidXmr, cryptoCurrency: "btc" } as const;
+  h.store.saveOrder(record({ status: "open", code: "CODE0000000000000001", method: "btc" }));
+  h.net.script({ status: 200, body: { ...paidBtc, screening: true } }, { status: 200, body: { ...paidBtc, screening: true } }, { status: 200, body: paidBtc });
+  const w = h.flow.watch("inv_9f3a");
+  await settle();
+  assert.deepEqual(h.views.map((v) => v.screen), ["awaitingConfirmation"], "a paid invoice under screening shows no code");
+  assert.equal(h.store.order("inv_9f3a")!.screening, true, "the stored order keeps the screening");
+  assert.equal(historyRows(h.store.orders())[0]!.kind, "processing", "and the history shows it as confirming");
+  await h.clock.advance(SCREENING_POLL_MS);
+  assert.deepEqual(h.views.map((v) => v.screen), ["awaitingConfirmation", "awaitingConfirmation"]);
+  await h.clock.advance(SCREENING_POLL_MS);
+  await w.done;
+  assert.deepEqual(h.views.map((v) => v.screen), ["awaitingConfirmation", "awaitingConfirmation", "codeIssued"]);
+  assert.equal("screening" in h.store.order("inv_9f3a")!, false, "a released invoice clears the screening");
+  assert.equal(h.net.urls.every((u) => !u.includes("wait=")), true, "a paid invoice is read plainly, as its long poll answers at once");
 });
 
 apiTest("flow: the confirming screen gives up after exactly fifteen minutes, counted from its first render", async () => {

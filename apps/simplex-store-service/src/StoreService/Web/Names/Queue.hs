@@ -19,8 +19,8 @@ import Simplex.Messaging.Util (catchOwn', tshow)
 import StoreService.Config (NamesConfig (..), SaleConfig (..), ServiceConfig)
 import StoreService.Names.Orders (OrdersEnv (..))
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Sale (SaleState (..), invoiceableTester, keptRetrySeconds, saleOpen)
-import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), OrderPayment (..), OrderPhase (..), getRegistration, getSaleOn, nextWaiting, phaseCount, testersDue)
+import StoreService.Names.Sale (SaleState (..), keptRetrySeconds, saleOpen)
+import StoreService.Names.Store (NamePhase (..), NameRegistrationOrder (..), OrderPayment (..), OrderPhase (..), getRegistration, getSaleOn, nextWaiting, phaseCount, testOrdersDue)
 import StoreService.Names.Turns (withRegistrationTurn)
 import StoreService.Providers (Provider)
 import StoreService.Web.Http (HttpEnv)
@@ -53,7 +53,7 @@ runInvoiceQueue env http cfg providers sale =
       _ -> True
 
 queuePass :: OrdersEnv -> HttpEnv -> ServiceConfig -> [Provider] -> SaleConfig -> IO [QueueStep]
-queuePass env@OrdersEnv {oeStore, oeNow, oeConfig = NamesConfig {nSale}, oeSale = SaleState {ssKept, ssView}} http cfg providers sale@SaleConfig {scInvoicesAtOnce, scTestingTokens} = do
+queuePass env@OrdersEnv {oeStore, oeNow, oeConfig = NamesConfig {nSale}, oeSale = SaleState {ssKept, ssView}} http cfg providers sale@SaleConfig {scInvoicesAtOnce, scTestingToken} = do
   now <- oeNow
   kept <- M.filter (> now) <$> readTVarIO ssKept
   let due = take scInvoicesAtOnce . filter (`M.notMember` kept)
@@ -63,8 +63,8 @@ queuePass env@OrdersEnv {oeStore, oeNow, oeConfig = NamesConfig {nSale}, oeSale 
     atomically $ writeTVar ssView $ Just (saleOn, waiting)
     if
       | saleOpen sale (saleOn || isNothing nSale) now -> due <$> nextWaiting db (scInvoicesAtOnce + M.size kept)
-      | null scTestingTokens -> pure []
-      | otherwise -> due . map fst . filter (invoiceableTester sale . snd) <$> testersDue db now
+      | isNothing scTestingToken -> pure []
+      | otherwise -> due <$> testOrdersDue db now
   steps <- forConcurrently batch $ \rid -> queueStep env http cfg providers rid `catchOwn'` \e -> QSDone INKept <$ logError ("names queue: order " <> ridText rid <> " failed: " <> tshow e)
   atomically $ modifyTVar' ssKept $ \m -> foldr (keep now) (M.filter (> now) m) (zip batch steps)
   pure steps

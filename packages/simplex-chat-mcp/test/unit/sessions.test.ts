@@ -1,12 +1,12 @@
 import {execFileSync} from "child_process"
-import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "fs"
+import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
 import {CallToolResult} from "@modelcontextprotocol/server"
 import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api, core} from "simplex-chat"
 import {Action} from "../../src/actions"
-import {controlCommands} from "../../src/control"
+import {sessionCommands} from "../../src/control"
 import {SessionFile, createDataFolder, readSessionFile, sessionFolder, writeSessionFile} from "../../src/files"
 import {Hub, Session} from "../../src/hub"
 import {createMainGroup} from "../../src/main-group"
@@ -55,6 +55,7 @@ async function hubWith(chat: FakeChat, mainMembers: T.GroupMember[] = [self, ali
   const hub = new (Hub as unknown as HubConstructor)(chat.api(), user, root, 23, main, "SimpleX MCP")
   hub.machine = () => undefined
   hub.profileMs = 0
+  hub.main.summaryMs = 0
   await hub.main.load()
   await hub.main.start()
   return hub
@@ -109,7 +110,7 @@ describe("session groups", () => {
         groupProfile: {
           displayName: "1 · auth",
           fullName: "",
-          groupPreferences: {history: {enable: "on"}, directMessages: {enable: "off"}, commands: controlCommands},
+          groupPreferences: {history: {enable: "on"}, directMessages: {enable: "off"}, commands: sessionCommands},
           chatLayout: "terminal",
         },
       },
@@ -601,13 +602,14 @@ describe("session channel", () => {
     return {hub, session, lines}
   }
 
-  it("posts a card for each tool use, passes the members' verdicts to the session, whatever way they joined, and ends the open cards with the turn", async () => {
+  it("posts a card with priority 1 for each tool use, passes the members' verdicts to the session, whatever way they joined, and ends the open cards with the turn, in edits without a priority", async () => {
     const chat = new FakeChat()
     const {session, lines} = await channel(chat)
     for (const requestId of ["abcde", "fghij", "kmnop"]) session.permission({id: id1, requestId, toolName: "Bash", description: "Run shell command", inputPreview: "rm -rf build"})
     await until(() => sentTo(chat, 20).length === 3)
     const card = "I want to use `Bash`: `Run shell command`\n`rm -rf build`"
     expect(sentTo(chat, 20)).toEqual([1, 2, 3].map(n => `${card}\n/'approve ${n}', /'approve ${n} all' or /'reject ${n}'`))
+    expect(priorities(chat)).toEqual([[1], [1], [1]])
     expect(await session.control.ownerCommand(mallory, {keyword: "approve", params: "1"})).toBeUndefined()
     expect(await session.control.ownerCommand(invitedAlice, {keyword: "reject", params: "2"})).toBeUndefined()
     await until(() => chat.updates.length === 2)
@@ -616,6 +618,7 @@ describe("session channel", () => {
     await session.turn({id: id1, answer: ""})
     await until(() => chat.updates.length === 3)
     expect(chat.updates.map(({text}) => text)).toEqual([`${card}\nApproved by Mallory.`, `${card}\nRejected by Alice.`, `${card}\nEnded.`])
+    expect(chat.updatePriorities.map(({priority}) => priority)).toEqual([undefined, undefined, undefined])
     expect(lines).toHaveLength(2)
     expect(session.busy()).toBe(false)
     expect(sentTo(chat, 20)).toHaveLength(3)
@@ -745,9 +748,9 @@ describe("session channel", () => {
     await until(() => chat.updates.some(({text}) => text === "⏹️ Stopped"))
     expect(sentTo(chat, 20).filter(text => !text.startsWith("I want to use"))).toEqual([
       "",
-      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message here when the limit is lifted.\nClaude Code shows its usage menu in its terminal. It holds messages from this group until someone closes the menu there.",
-      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nClaude Code continues by itself at the reset. When the limit is lifted earlier, send a message here.",
-      "⛔ Claude Code stopped: Please run /login · API Error: 401\nSign in again in a terminal on this computer, with `/login` in Claude Code or with `claude auth login`, then send a message here.",
+      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message after the reset, or after [more usage](https://claude.ai/settings/usage) or /login.\nPress Esc in its terminal to close the usage menu first.",
+      "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nContinues at the reset; sooner after [more usage](https://claude.ai/settings/usage) or /login and a message.",
+      "⛔ Claude Code stopped: Please run /login · API Error: 401\nSend /login, then a message here.",
       "⛔ Claude Code stopped: API Error: Repeated 529 Overloaded errors\nSend a message here to try again.",
       "🔄 The usage limit has reset. Send a message here to continue.",
       "⛔ Claude Code will not continue by itself after the usage limit. Send a message here when the limit has reset.",
@@ -769,7 +772,7 @@ describe("session channel", () => {
     items.push(item(900, "!- ⏰ Scheduled prompt: Poll!", {type: "groupSnd"}))
     await session.turn({id: id1, at: Date.now(), failure})
     await session.turn({id: id1, at: Date.now(), waiting: {kind: "idle_prompt", text: "Claude is waiting for your input"}})
-    const stopped = "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)\nSend a message here when the limit is lifted."
+    const stopped = "⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)\nSend a message after the reset, or after [more usage](https://claude.ai/settings/usage) or /login."
     expect(sentTo(chat, 20)).toEqual([stopped, stopped])
     expect(logged.map(text => text.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /, "TIME "))).toEqual([
       `TIME session 1 stop rate_limit: ${failure.text} (posted)`,
@@ -1123,7 +1126,7 @@ describe("session channel", () => {
   })
 
   const received = (...items: T.ChatItem[]): ChatEvent => ({type: "newChatItems", user, chatItems: items.map(ci => event(sessionGroup, ci))}) as unknown as ChatEvent
-  const updated = (ci: T.ChatItem, edited = true): ChatEvent => ({type: "chatItemUpdated", user, chatItem: event(sessionGroup, {...ci, meta: {...ci.meta, itemEdited: edited}})}) as unknown as ChatEvent
+  const updated = (ci: T.ChatItem, edited = true): ChatEvent => ({type: "chatItemUpdated", user, chatItemUpdate: {...event(sessionGroup, {...ci, meta: {...ci.meta, itemEdited: edited}}), prevChatItem: ci}}) as unknown as ChatEvent
 
   it("passes an edit of a passed prompt with the same item and edited, with the quote line of a reply, once per new text, and nothing for an edit to a command, of a message not passed, of User's message or an update with the same text", async () => {
     const chat = new FakeChat()
@@ -1231,13 +1234,14 @@ describe("session channel", () => {
     expect(shown(chat)).toEqual([ended("Thanks.", 57), ended("Thanks again.", undefined)])
   })
 
-  it("replies that the session is not running to a reaction, quoting the reacted message", async () => {
+  it("replies with priority 1 that the session is not running to a reaction, quoting the reacted message", async () => {
     const chat = new FakeChat()
     const {hub, session, lines} = await channel(chat)
     session.onLine = undefined
     await hub["onEvent"](reaction(sessionGroup, item(57, "Tests pass.", {type: "groupSnd"}), bob, emoji("👍")))
     await until(() => answers(chat).length === 1)
     expect(answers(chat)).toEqual([[{text: "Session 1 is not running.", quotedItemId: 57}]])
+    expect(priorities(chat)).toEqual([[1]])
     expect(lines).toEqual([])
   })
 
@@ -1834,7 +1838,7 @@ describe("session channel", () => {
     expect(sentTo(chat, 20)).toHaveLength(1)
   })
 
-  it("keeps a text live after its final batch and finalizes it at the next step without the end line, or at the Stop hook with the end line and priority 1", async () => {
+  it("keeps a text live after its final batch and finalizes it at the next step without the end line, or at the Stop hook with the end line and priority 1, its other edits with priority -1", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     const opening = chat.nextItemId
@@ -1852,7 +1856,12 @@ describe("session channel", () => {
       {chatId: 20, itemId: opening + 1, text: "📖 Read build.log"},
       {chatId: 20, itemId: opening + 2, text: "All good.\n!- Done in 4 ms!"},
     ])
-    expect(chat.updatePriorities).toEqual([{itemId: opening + 2, priority: 1}])
+    expect(chat.updatePriorities).toEqual([
+      {itemId: opening, priority: -1},
+      {itemId: opening, priority: -1},
+      {itemId: opening + 1, priority: -1},
+      {itemId: opening + 2, priority: 1},
+    ])
     expect(chat.sent.filter(({chat: [, groupId]}) => groupId === 20).map(({messages, live}) => [messages[0].msgContent.text, live])).toEqual([["", true], ["📖 Read build.log", true], ["All good.", true]])
   })
 
@@ -2036,7 +2045,7 @@ describe("session channel", () => {
     ])
   })
 
-  it("ends the turn of a prompt with an empty answer by finalizing its opening message with the end line, so that a later answer without a prompt hook quotes its own prompt", async () => {
+  it("ends the turn of a prompt with an empty answer by finalizing its opening message with the end line and priority 1, so that a later answer without a prompt hook quotes its own prompt", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     await ownerPrompt(session, 42, "Fix the build")
@@ -2046,6 +2055,7 @@ describe("session channel", () => {
     await session.turn({id: id1, at: 3, answer: "Green."})
     expect(shown(chat)).toEqual([{text: "!- Done in 1 ms!", quotedItemId: 42}, endedIn("Green.", undefined, 43)])
     expect(priorities(chat)).toEqual([[-1], [1]])
+    expect(chat.updatePriorities.map(({priority}) => priority)).toEqual([1])
   })
 
   it("does not post an owner's prompt again as User when the Stop request of its turn is handled before its prompt request", async () => {
@@ -2567,9 +2577,9 @@ describe("session channel", () => {
         if (target[0] === T.ChatType.Group && target[1] === 20 && messages.some(({msgContent}) => msgContent.type === "voice")) throw refusal("Voice messages")
         return send(target, messages, live)
       }
-      chat.apiUpdateChatItem = async (type, chatId, itemId, msgContent, live) => {
+      chat.apiUpdateChatItem = async (type, chatId, itemId, msgContent, ...rest) => {
         if (chatId === 20 && msgContent.text.includes(link)) throw refusal("SimpleX links")
-        return update(type, chatId, itemId, msgContent, live)
+        return update(type, chatId, itemId, msgContent, ...rest)
       }
     }
 
@@ -2632,6 +2642,10 @@ describe("session channel", () => {
         {text: "Here is the group.\n", quotedItemId: undefined},
         {text: `Claude's text was not posted: ${off("SimpleX links")}`, quotedItemId: undefined},
         endedIn(`Claude's answer was not posted: ${off("SimpleX links")}`, "1 ms"),
+      ])
+      expect(chat.updates.flatMap(({text}, i) => (text.includes("was not posted") ? [[text.split(":")[0], chat.updatePriorities[i].priority]] : []))).toEqual([
+        ["Claude's text was not posted", 0],
+        ["Claude's answer was not posted", 1],
       ])
     })
 
@@ -2831,6 +2845,683 @@ describe("session channel", () => {
   })
 })
 
+describe("goals", () => {
+  const sessionGroup = groupChat(group(20, "1 · auth"))
+  const from = (sender: T.GroupMember): T.CIDirection => ({type: "groupRcv", groupMember: sender})
+  const message = (n: number, text: string, sender: T.GroupMember = invitedAlice, extra: object = {}): ChatEvent => ({type: "newChatItems", user, chatItems: [event(sessionGroup, {...item(n, text, from(sender)), ...extra} as T.ChatItem)]}) as unknown as ChatEvent
+  const edited = (n: number, text: string, sender: T.GroupMember = invitedAlice): ChatEvent => {
+    const ci = item(n, text, from(sender))
+    return {type: "chatItemUpdated", user, chatItemUpdate: {...event(sessionGroup, {...ci, meta: {...ci.meta, itemEdited: true}}), prevChatItem: ci}} as unknown as ChatEvent
+  }
+  const deleted = (n: number): ChatEvent => ({type: "chatItemsDeleted", user, chatItemDeletions: [{deletedChatItem: event(sessionGroup, item(n, "", from(invitedAlice)))}], byUser: false, timed: false}) as unknown as ChatEvent
+  const posts = (chat: FakeChat) => chat.sent.filter(({chat: [, id]}) => id === 20).map(({messages: [{msgContent, quotedItemId, priority}]}) => ({text: msgContent.text, quotedItemId, priority}))
+  const reminderText = "Continue working on the goal in the quoted message. If it is done, if you cannot continue until a member answers, or if it cannot be done, call the `goal` tool."
+  const checkInText = "A background command is still running. Check its output now. If it is stuck, fix it or stop it. Then continue working on the goal in the quoted message, or call the `goal` tool."
+  const ownGoal = "Claude Code's own goal is set; clear it in its terminal with /goal clear."
+
+  async function goalSession(chat: FakeChat, status = "idle") {
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "auth"))
+    await withOwner(chat, session)
+    const lines: AttachLine[] = []
+    session.onLine = line => lines.push(line)
+    session.record = join(root, "claude.json")
+    writeFileSync(session.record, JSON.stringify({status}))
+    const setStatus = (value: string): void => writeFileSync(session.record!, JSON.stringify({status: value}))
+    const send = async (...events: ChatEvent[]): Promise<void> => {
+      for (const sent of events) await hub["onEvent"](sent)
+      await session["delivery"]
+    }
+    const remind = async (): Promise<void> => {
+      const known = lines.length
+      await hub.showSessions()
+      await until(() => lines.length === known + 1)
+    }
+    const goal = () => session["data"].goal
+    return {hub, session, lines, setStatus, send, remind, goal}
+  }
+
+  it("sets a goal at /goal TEXT of an admin or owner, on one line or more, passes the message to Claude, confirms it with ✅ and keeps it in the group's custom data; refuses a member's /goal with the one refusal and ignores User's", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send} = await goalSession(chat)
+    hub.userContactId = 6
+    await send(message(40, "/goal Fix the build\nthen run the tests"), message(41, "/goal Fix the build", bob), message(42, "/goal clear", {...member(1006, "User"), memberContactId: 6}))
+    expect(lines).toEqual([{prompt: {text: "/goal Fix the build\nthen run the tests", from: "Alice", item: 40}}])
+    expect(chat.reactions).toEqual([{chatId: 20, itemId: 40, add: true, reaction: {type: "emoji", emoji: "✅"}}])
+    expect(posts(chat)).toEqual([{text: commandsApproversOnly, quotedItemId: 41, priority: undefined}])
+    await session.control["writes"]
+    const {customData} = (chat.chats.get("#20")!.chatInfo as T.ChatInfo.Group).groupInfo
+    expect(customData).toMatchObject({simplexMcpSession: {session: 1, goal: {text: "Fix the build\nthen run the tests", item: 40, from: "Alice", at: expect.any(Number), turns: 0, state: "active", resend: false, answersWithoutTools: 0}}})
+  })
+
+  it("posts the line of the goal tool's report after the answer of its turn, in place of the reminder, quoting the goal's message, also for a blocked goal", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    expect(textOf(await session.call("goal", {status: "blocked", reason: "tests need\nthe API key!"}, signal().call))).toBe("{}")
+    await session.turn({id: id1, answer: "I need the API key.", toolUses: 2})
+    await hub.showSessions()
+    expect(posts(chat).map(({text, priority}) => [text, priority])).toEqual([
+      ["I need the API key.\n!- Done!", 1],
+      ["!- goal blocked: tests need the API keyǃ!", 1],
+    ])
+    expect(posts(chat)[1].quotedItemId).toBe(40)
+    await session.turn({id: id1, answer: "Still waiting.", toolUses: 0})
+    await session.call("goal", {status: "completed"}, signal().call)
+    await session.turn({id: id1, answer: "Done anyway.", toolUses: 1})
+    await hub.showSessions()
+    expect(posts(chat).at(-1)).toEqual({text: "!- goal completed!", quotedItemId: 40, priority: 1})
+    expect(lines).toHaveLength(1)
+  })
+
+  it("applies the goal tool's report and counts the turn also when the post of the answer fails", async () => {
+    const chat = new FakeChat()
+    const {session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.call("goal", {status: "completed"}, signal().call)
+    const sendMessages = chat.apiSendMessages.bind(chat)
+    chat.apiSendMessages = async (target, messages, live) => (messages[0].msgContent.text.startsWith("Done.") ? Promise.reject(new Error("network")) : sendMessages(target, messages, live))
+    await expect(session.turn({id: id1, answer: "Done.", toolUses: 1})).rejects.toThrow("network")
+    expect(goal()).toMatchObject({state: "completed", turns: 1})
+    expect(posts(chat).at(-1)).toEqual({text: "!- goal completed!", quotedItemId: 40, priority: 1})
+  })
+
+  it("posts ↻ goal reminder small and silent, quoting the goal's message, at the first read of Claude Code's state without busy after an answer, passes the reminder as a prompt from Claude in reply to the goal's message, shows working until Claude Code is busy, and writes the goal without its reminder into the group's custom data once for the answer", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, remind} = await goalSession(chat, "busy")
+    const stored = () => chat.customData.filter(({chat: ref}) => ref === "#20").map(({customData}) => customData)
+    await send(message(40, "/goal Fix the build"))
+    await session.control["writes"]
+    const written = stored().length
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 3})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    setStatus("idle")
+    await remind()
+    expect(posts(chat).at(-1)).toEqual({text: "!- ↻ goal reminder!", quotedItemId: 40, priority: -1})
+    expect(lines[1]).toEqual({prompt: {text: `> /goal Fix the build\n${reminderText}`, from: "agent", item: expect.any(Number), replyTo: {item: 40, from: "Alice"}}})
+    expect(session.stateLine()).toBe("🟢 1 · auth: working")
+    setStatus("busy")
+    await hub.showSessions()
+    setStatus("idle")
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+    await session.control["writes"]
+    expect(stored().slice(written)).toEqual([{simplexMcpSession: {session: 1, goal: {text: "Fix the build", item: 40, from: "Alice", at: expect.any(Number), turns: 1, state: "active", resend: false, answersWithoutTools: 0}}}])
+  })
+
+  it("shows Claude Code's own state from the first read after the reminder's send, also when Claude Code is not busy then", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    await remind()
+    expect(session.stateLine()).toBe("🟢 1 · auth: working")
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+  })
+
+  it("resumes a blocked or paused goal with ▶️ Goal resumed at a person's message, reply, reaction, edit or typed terminal prompt, and not at Claude Code's own prompt or a command", async () => {
+    const chat = new FakeChat()
+    const {session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const block = async (): Promise<void> => {
+      await session.call("goal", {status: "blocked"}, signal().call)
+      await session.turn({id: id1, answer: "Blocked."})
+    }
+    const resumed = () => posts(chat).filter(({text}) => text === "!- ▶️ Goal resumed!")
+    const reacted = {type: "chatItemReaction", user, added: true, reaction: {chatInfo: sessionGroup, chatReaction: {chatDir: from(invitedAlice), chatItem: item(57, "Blocked.", {type: "groupSnd"}), sentAt: "", reaction: {type: "emoji", emoji: "👍"}}}} as unknown as ChatEvent
+    const quoted = {quotedItem: {chatDir: {type: "groupSnd"}, itemId: 57, sentAt: "", content: {type: "text", text: "Blocked."}}}
+    await block()
+    await session.turn({id: id1, prompt: "<task-notification>\n<summary>Build done</summary>\n</task-notification>", typed: false})
+    await send(message(44, "/pending"))
+    await session.control["ownerCommands"]
+    expect(resumed()).toEqual([])
+    const prompts = [() => send(message(41, "Here is the key")), () => send(message(42, "Use this one", invitedAlice, quoted)), () => send(reacted), () => send(edited(41, "Here is the new key")), () => session.turn({id: id1, prompt: "Go on", typed: true})]
+    for (const [i, prompt] of prompts.entries()) {
+      expect(goal()?.state).toBe("blocked")
+      await prompt()
+      expect(goal()).toMatchObject({state: "active", answersWithoutTools: 0})
+      expect(resumed()).toHaveLength(i + 1)
+      await block()
+    }
+    expect(resumed()[0]).toEqual({text: "!- ▶️ Goal resumed!", quotedItemId: 40, priority: -1})
+  })
+
+  it("pauses the goal at the third answer in a row to reminders without a tool use, with the pause line; a turn with a tool use sets the count to 0, an answer without its tool uses leaves it, and a message resumes the goal", async () => {
+    const chat = new FakeChat()
+    const {session, send, remind, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const counts: unknown[] = []
+    for (const toolUses of [0, 0, 2, undefined, 0, 0, 0]) {
+      await session.turn({id: id1, answer: "Working.", toolUses})
+      const current = goal()!
+      counts.push(current.state === "active" ? current.answersWithoutTools : current.state)
+      if (current.state === "active") await remind()
+    }
+    expect(counts).toEqual([0, 1, 0, 0, 1, 2, "paused"])
+    expect(posts(chat).at(-1)).toEqual({text: "!- ⏸️ Goal paused: 3 turns without a tool use. Send a message here to continue.!", quotedItemId: 40, priority: 1})
+    await send(message(45, "Continue"))
+    expect(goal()).toMatchObject({state: "active", answersWithoutTools: 0})
+  })
+
+  it("sends no reminder after an answer while a subagent or a workflow works, and one after the next answer once they ended", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "Find the tests", toolUse: "toolu_1", transcript: join(root, "a1.jsonl")}, start: true}})
+    await session.turn({id: id1, workflow: {toolUse: "toolu_2", run: "r1", name: "review", folder: root}})
+    await session.turn({id: id1, answer: "Started both.", toolUses: 2})
+    await session.turn({id: id1, task: {toolUse: "toolu_1", status: "completed"}})
+    await session.turn({id: id1, answer: "The subagent ended.", toolUses: 0})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, task: {toolUse: "toolu_2", status: "completed"}})
+    await session.turn({id: id1, answer: "The workflow ended.", toolUses: 0})
+    await remind()
+    expect(lines[1].prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+  })
+
+  it("sends no reminder after an answer while a teammate works, and one after the next answer once it is idle", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const reviewer = {role: "teammate" as const, name: "reviewer", description: "Review the diff", transcript: join(root, "t1.jsonl")}
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, answer: "Started reviewer.", toolUses: 1})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
+    await session.turn({id: id1, answer: "reviewer is idle.", toolUses: 0})
+    await remind()
+    expect(lines[1].prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+  })
+
+  it("holds the reminder while Claude Code works in the background, sends check-ins after 30 minutes, 1 hour, then every 2 hours, counts the answers to them, and sends the reminder after the answer of the job's end", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, remind, goal} = await goalSession(chat, "shell")
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Started the build in the background.", toolUses: 1})
+    const held = (): number => {
+      const current = goal()
+      const reminder = current?.state === "active" ? current.reminder : undefined
+      return reminder?.state === "held" ? reminder.until - now : NaN
+    }
+    const waits: number[] = []
+    const counts: unknown[] = []
+    for (const toolUses of [0, 1, 1]) {
+      await hub.showSessions()
+      expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+      waits.push(held())
+      now += held() - 1
+      await hub.showSessions()
+      expect(lines).toHaveLength(waits.length)
+      now += 1
+      await remind()
+      expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${checkInText}`)
+      await session.turn({id: id1, answer: "The build still runs.", toolUses})
+      const current = goal()
+      counts.push(current?.state === "active" ? current.answersWithoutTools : current?.state)
+    }
+    await hub.showSessions()
+    waits.push(held())
+    expect(waits).toEqual([30, 60, 120, 120].map(minutes => minutes * 60_000))
+    expect(counts).toEqual([1, 0, 0])
+    setStatus("idle")
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1})
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+  })
+
+  it("drops a held reminder when another turn starts, when Claude Code is busy at the time of the check-in, and when Claude reports, and sends no check-in", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, goal} = await goalSession(chat, "shell")
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    const reminder = (): string | undefined => {
+      const current = goal()
+      return current?.state === "active" ? current.reminder?.state : current?.state
+    }
+    const drops = [
+      async () => {
+        now += 1
+        await session.turn({id: id1, prompt: "<task-notification>\n<summary>Build done</summary>\n</task-notification>", typed: false, at: now})
+        await hub.showSessions()
+      },
+      async () => setStatus("busy"),
+      async () => {
+        await session.call("goal", {status: "blocked"}, signal().call)
+        await hub.showSessions()
+      },
+    ]
+    for (const drop of drops) {
+      setStatus("shell")
+      now += 1
+      await session.turn({id: id1, answer: "The build runs in the background.", toolUses: 1, at: now})
+      await hub.showSessions()
+      expect(reminder()).toBe("held")
+      await drop()
+      now += 30 * 60_000
+      await hub.showSessions()
+      expect(reminder()).toBeUndefined()
+    }
+    expect(lines).toHaveLength(1)
+  })
+
+  it("holds the reminder while a monitor of a WebSocket that Claude started runs and Claude Code is idle, showing working in the background, and sends it after the answer of a turn whose end lists the monitor no more, counting no monitor that Claude did not start", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await session.turn({id: id1, answer: "Watching the build events.", toolUses: 1, monitor: {running: ["s1", "s2"]}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+    expect(goal()).toMatchObject({state: "active", reminder: {state: "held"}})
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1, monitor: {running: ["s2"]}})
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+    expect(session.stateLine()).toBe("🟢 1 · auth: working")
+  })
+
+  it("keeps a monitor whose start came after the start of the Stop hook of an earlier turn, when that hook's list arrives later", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await goalSession(chat)
+    await session.turn({id: id1, at: 2, monitor: {start: "s2"}})
+    await session.turn({id: id1, at: 1, monitor: {running: []}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("⚙️ 1 · auth: working in the background")
+  })
+
+  it("counts no monitor whose start arrives after the list of a later Stop hook without it", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await goalSession(chat)
+    await session.turn({id: id1, at: 2, monitor: {running: []}})
+    await session.turn({id: id1, at: 1, monitor: {start: "s1"}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+  })
+
+  it("sends a check-in after 30 minutes while only a monitor of a WebSocket that Claude started holds the reminder", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await session.turn({id: id1, answer: "Watching the build events.", toolUses: 1, monitor: {running: ["s1"]}})
+    await hub.showSessions()
+    now += 30 * 60_000
+    await remind()
+    expect(lines.at(-1)!.prompt?.text).toBe(`> /goal Fix the build\n${checkInText}`)
+  })
+
+  it("sends the reminder after the answer of a turn whose Stop hook lists the monitor no more, also from a read of Claude Code's record made before that answer", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    await hub.showSessions()
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 1, monitor: {running: []}})
+    session["followReminder"]()
+    expect(goal()).toMatchObject({state: "active", reminder: {state: "sending"}})
+  })
+
+  it("keeps the monitors when the Claude Code process attaches again, and clears them at dropMonitors, which the service calls for another process", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines} = await goalSession(chat)
+    await session.turn({id: id1, monitor: {start: "s1"}})
+    session.onLine = undefined
+    session.onLine = line => lines.push(line)
+    await hub.showSessions()
+    const reattached = session.stateLine()
+    session.dropMonitors()
+    expect([reattached, session.stateLine()]).toEqual(["⚙️ 1 · auth: working in the background", "🔴 1 · auth: idle"])
+  })
+
+  it("adds The goal: and the goal's text to the first reminder after a summary of the context and after a new context, and keeps the goal across a restart of the service without a reminder or a post", async () => {
+    const chat = new FakeChat()
+    const {session, lines, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const reminded: string[] = []
+    for (const resend of [() => session.turn({id: id1, compacted: true}), async () => undefined, async () => session.resendGoal()]) {
+      await resend()
+      await session.turn({id: id1, answer: "Next step.", toolUses: 1})
+      await remind()
+      reminded.push(lines.at(-1)!.prompt!.text)
+    }
+    expect(reminded).toEqual([`> /goal Fix the build\n${reminderText}\nThe goal:\nFix the build`, `> /goal Fix the build\n${reminderText}`, `> /goal Fix the build\n${reminderText}\nThe goal:\nFix the build`])
+    await session.turn({id: id1, answer: "Next step.", toolUses: 1})
+    await session.control["writes"]
+    const sent = chat.sent.length
+    const restarted = await hubWith(chat)
+    const again = await openSession(restarted, id1, {...stored(1, "auth"), group: 20})
+    const relines: AttachLine[] = []
+    again.onLine = line => relines.push(line)
+    again.record = session.record
+    await restarted.showSessions()
+    expect(again["data"].goal).toMatchObject({text: "Fix the build", item: 40, state: "active", turns: 4})
+    expect(again["data"].goal).not.toHaveProperty("reminder")
+    expect(relines).toEqual([])
+    expect(chat.sent.slice(sent).filter(({chat: [, id]}) => id === 20)).toEqual([])
+  })
+
+  it("drops a due or held reminder when Claude Code detaches or attaches, so that no turn starts in a new Claude Code process", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send} = await goalSession(chat)
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    session.onLine = undefined
+    session.onLine = line => lines.push(line)
+    await hub.showSessions()
+    setStatus("shell")
+    await session.turn({id: id1, answer: "Step 2 started.", toolUses: 1})
+    await hub.showSessions()
+    session.onLine = line => lines.push(line)
+    now += 30 * 60_000
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    expect(posts(chat).filter(({text}) => text === "!- ↻ goal reminder!")).toEqual([])
+  })
+
+  it("replies to /goal alone with the goal's state, quoting the goal's message, and with No goal set, quoting /goal, without a goal", async () => {
+    const chat = new FakeChat()
+    const {session, send} = await goalSession(chat)
+    const start = Date.now()
+    let now = start
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    for (let i = 0; i < 9; i++) await session.turn({id: id1, answer: "Next step.", toolUses: 1})
+    now = start + (2 * 60 + 4) * 60_000
+    await send(message(41, "/goal"))
+    expect(posts(chat).at(-1)).toEqual({text: "!- goal active · 2 h 4 min · 9 turns!", quotedItemId: 40, priority: undefined})
+    await send(message(42, "/goal clear"), message(43, "/goal"))
+    expect(posts(chat).at(-1)).toEqual({text: "!- No goal set!", quotedItemId: 43, priority: undefined})
+  })
+
+  it("clears the goal at /goal clear and at stop, off, reset, none and cancel with ✅, also while Claude Code is not running, and replies No goal set without a goal", async () => {
+    const chat = new FakeChat()
+    const {session, lines, send, goal} = await goalSession(chat)
+    const writer = session.onLine
+    for (const [i, word] of ["clear", "Stop", "off", "reset", "none", "cancel"].entries()) {
+      session.onLine = writer
+      await send(message(40 + 2 * i, "/goal Fix the build"))
+      session.onLine = undefined
+      await send(message(41 + 2 * i, `/goal ${word}`))
+      expect(goal()).toBeUndefined()
+    }
+    expect(chat.reactions.map(({itemId}) => itemId)).toEqual([40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51])
+    expect(lines).toHaveLength(6)
+    await send(message(52, "/goal clear"))
+    expect(posts(chat).at(-1)).toEqual({text: "!- No goal set!", quotedItemId: 52, priority: undefined})
+  })
+
+  it("confirms /goal TEXT and /goal clear with the small replies ✅ Goal set and ✅ Goal cleared while the group's reactions are off", async () => {
+    const chat = new FakeChat()
+    const {send} = await goalSession(chat)
+    chat.reactionsOff = true
+    await send(message(40, "/goal Fix the build"), message(41, "/goal clear"))
+    expect(posts(chat)).toEqual([
+      {text: "!- ✅ Goal set!", quotedItemId: 40, priority: undefined},
+      {text: "!- ✅ Goal cleared!", quotedItemId: 41, priority: undefined},
+    ])
+    expect(chat.reactions).toEqual([])
+  })
+
+  it("refuses /goal TEXT over 4000 characters, every /goal while Claude Code's own goal is set, and /goal TEXT while Claude Code is not running, and keeps the goal", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"), message(41, `/goal ${"a".repeat(4001)}`))
+    session.transcript = join(root, "t.jsonl")
+    writeFileSync(session.transcript, `${JSON.stringify({type: "attachment", attachment: {type: "goal_status", met: false}})}\n`)
+    await hub.showSessions()
+    await send(message(42, "/goal Run the tests"), message(43, "/goal"), message(44, "/goal clear"))
+    session.transcript = join(root, "t2.jsonl")
+    await hub.showSessions()
+    session.onLine = undefined
+    await send(message(45, "/goal Run the tests"))
+    expect(posts(chat)).toEqual([
+      {text: "A goal is limited to 4000 characters (got 4001).", quotedItemId: 41, priority: undefined},
+      ...[42, 43, 44].map(quotedItemId => ({text: ownGoal, quotedItemId, priority: undefined})),
+      {text: "Session 1 is not running.", quotedItemId: 45, priority: 1},
+    ])
+    expect(goal()).toMatchObject({text: "Fix the build", item: 40, state: "active"})
+  })
+
+  it("replaces the goal at a new /goal TEXT in every state and at an edit of the goal's message into another /goal TEXT, which Claude gets as an edit; an edit to the same text, an edit of another message into /goal TEXT and an edit by an author who is no longer an admin or owner, refused, change nothing, and an edit into another text or into /goal clear, or the deletion of the goal's message, clears the goal", async () => {
+    const chat = new FakeChat()
+    const {session, lines, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.call("goal", {status: "blocked"}, signal().call)
+    await session.turn({id: id1, answer: "Blocked."})
+    await send(message(41, "/goal Fix the tests"))
+    expect(goal()).toMatchObject({text: "Fix the tests", item: 41, state: "active"})
+    await session.call("goal", {status: "completed"}, signal().call)
+    await session.turn({id: id1, answer: "Done."})
+    expect(goal()?.state).toBe("completed")
+    await send(message(42, "/goal Run the tests"))
+    expect(goal()).toMatchObject({text: "Run the tests", item: 42, state: "active", turns: 0})
+    const sent = posts(chat).length
+    await send(edited(42, "/goal Run all tests"), edited(42, "/goal Run all tests"), edited(41, "/goal Lint"))
+    expect(goal()).toMatchObject({text: "Run all tests", item: 42, state: "active"})
+    expect(lines.at(-1)).toEqual({prompt: {text: "/goal Run all tests", from: "Alice", item: 42, edited: true}})
+    expect(posts(chat).slice(sent)).toEqual([{text: "!- ✅ Goal set!", quotedItemId: 42, priority: undefined}])
+    await send(edited(42, "/goal Lint", {...invitedAlice, memberRole: T.GroupMemberRole.Member}))
+    expect(goal()).toMatchObject({text: "Run all tests", item: 42, state: "active"})
+    expect(posts(chat).at(-1)).toEqual({text: commandsApproversOnly, quotedItemId: 42, priority: undefined})
+    await send(edited(42, "Never mind"))
+    expect(goal()).toBeUndefined()
+    expect(lines.at(-1)).toEqual({prompt: {text: "Never mind", from: "Alice", item: 42, edited: true}})
+    expect(posts(chat).at(-1)).toEqual({text: "!- ✅ Goal cleared!", quotedItemId: 42, priority: undefined})
+    await send(message(43, "/goal Ship it"), edited(43, "/goal clear"))
+    expect(goal()).toBeUndefined()
+    expect(posts(chat).at(-1)).toEqual({text: "!- ✅ Goal cleared!", quotedItemId: 43, priority: undefined})
+    await send(message(44, "/goal Ship it"), deleted(44))
+    expect(goal()).toBeUndefined()
+    expect(posts(chat).at(-1)).toEqual({text: "!- ✅ Goal cleared!", quotedItemId: undefined, priority: undefined})
+    expect(lines).toHaveLength(7)
+  })
+
+  it("ends the goal at completed and at failed: no reminder after later answers, and the goal tool refused with No goal is set.", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send} = await goalSession(chat)
+    for (const [n, status] of [[40, "completed"], [41, "failed"]] as const) {
+      await send(message(n, "/goal Fix the build"))
+      await session.call("goal", {status, reason: "the build passes"}, signal().call)
+      await session.turn({id: id1, answer: "Done.", toolUses: 1})
+      await session.turn({id: id1, answer: "What changed: one file.", toolUses: 0})
+      await hub.showSessions()
+      expect(posts(chat).filter(({text}) => text.startsWith("!- goal")).at(-1)).toEqual({text: `!- goal ${status}: the build passes!`, quotedItemId: n, priority: 1})
+      const refused = await session.call("goal", {status: "completed"}, signal().call)
+      expect([textOf(refused), refused?.isError]).toEqual(["No goal is set.", true])
+    }
+    expect(lines).toHaveLength(2)
+  })
+
+  it("sends no reminder after a failed turn, after a failed post of its line, and after a turn without an answer, and then shows Claude Code's own state", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    await session.turn({id: id1, failure: {error: "rate_limit", text: "You've hit your limit", autoContinue: false, menu: false}})
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+    await session.turn({id: id1, prompt: "Go on", typed: false})
+    await hub.showSessions()
+    const send20 = chat.apiSendMessages.bind(chat)
+    chat.apiSendMessages = async (target, messages, live) => (messages[0].msgContent.text.includes("goal reminder") ? Promise.reject(new Error("network")) : send20(target, messages, live))
+    await session.turn({id: id1, answer: "Step 2 done.", toolUses: 1})
+    await hub.showSessions()
+    await until(() => session["data"].goal?.state === "active" && session["data"].goal.reminder === undefined)
+    await hub.showSessions()
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+    expect(lines).toHaveLength(1)
+  })
+
+  it("keeps the reminder of an answer while Claude Code waits for a person in its terminal, and sends none once Claude reported in the turn under way", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, goal} = await goalSession(chat, "waiting")
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    await session.call("goal", {status: "completed"}, signal().call)
+    setStatus("idle")
+    await hub.showSessions()
+    await session.turn({id: id1, answer: "All done.", toolUses: 1})
+    expect(goal()?.state).toBe("completed")
+    expect(posts(chat).filter(({text}) => text.includes("goal"))).toEqual([{text: "!- goal completed!", quotedItemId: 40, priority: 1}])
+    expect(lines).toHaveLength(1)
+  })
+
+  it("sends no reminder for an answer after which another turn started, also when that turn ends with Esc, and counts the answers to the reminders after it towards the pause", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    const at = Date.now()
+    await session.turn({id: id1, answer: "Started the build.", toolUses: 1, at})
+    await session.turn({id: id1, prompt: "<task-notification>\n<summary>Build done</summary>\n</task-notification>", typed: false, at: at + 1})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    await session.turn({id: id1, answer: "The build passed.", toolUses: 0, at: at + 2})
+    const counts: unknown[] = []
+    for (const start of [at + 3, at + 5, at + 7]) {
+      await remind()
+      const {item, text} = lines.at(-1)!.prompt!
+      await session.turn({id: id1, prompt: `<channel source="plugin:simplex:simplex" from="Claude" item="${item}">\n${text}\n</channel>`, typed: false, at: start})
+      await hub.showSessions()
+      await session.turn({id: id1, answer: "Waiting.", toolUses: 0, at: start + 1})
+      const current = goal()!
+      counts.push(current.state === "active" ? current.answersWithoutTools : current.state)
+    }
+    expect(counts).toEqual([1, 2, "paused"])
+  })
+
+  it("sends no reminder for an answer after which the hub passed a person's message to Claude, also when its turn ends with Esc before the request of its prompt hook", async () => {
+    const chat = new FakeChat()
+    const {hub, lines, send, session} = await goalSession(chat)
+    let now = Date.now()
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    await send(message(40, "/goal Fix the build"))
+    now += 1
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    now += 1
+    await send(message(41, "Stop and wait"))
+    await hub.showSessions()
+    expect(lines.map(({prompt}) => prompt?.item)).toEqual([40, 41])
+  })
+
+  it("sends no reminder for an answer after which Claude Code took a prompt typed in its terminal during the answered turn, also when that turn ends with Esc, before or after the answer's request", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send} = await goalSession(chat, "busy")
+    await send(message(40, "/goal Fix the build"))
+    const at = Date.now()
+    await session.turn({id: id1, prompt: "Also lint it.", typed: true, midTurn: true, at: at - 5_000, takenAt: at + 100})
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1, at})
+    setStatus("idle")
+    await hub.showSessions()
+    setStatus("busy")
+    await session.turn({id: id1, prompt: "Go on.", typed: true, at: at + 1_000})
+    await session.turn({id: id1, answer: "Step 2 done.", toolUses: 1, at: at + 2_000})
+    await session.turn({id: id1, prompt: "Then format it.", typed: true, midTurn: true, at: at + 1_500, takenAt: at + 2_100})
+    setStatus("idle")
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+  })
+
+  it("sends no reminder of an earlier answer while a later answer is posted, and one reminder after the later answer", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, setStatus, send, remind} = await goalSession(chat, "busy")
+    await send(message(40, "/goal Fix the build"))
+    const at = Date.now()
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1, at})
+    let post = (): void => undefined
+    const posting = new Promise<void>(resolve => (post = resolve))
+    const sendMessages = chat.apiSendMessages.bind(chat)
+    chat.apiSendMessages = async (target, messages, live) => {
+      if (messages[0].msgContent.text.startsWith("Step 2 done.")) await posting
+      return sendMessages(target, messages, live)
+    }
+    const answered = session.turn({id: id1, answer: "Step 2 done.", toolUses: 1, at: at + 1})
+    setStatus("idle")
+    await hub.showSessions()
+    post()
+    await answered
+    await remind()
+    expect(lines).toHaveLength(2)
+    expect(posts(chat).filter(({text}) => text === "!- ↻ goal reminder!")).toHaveLength(1)
+  })
+
+  it("sends no reminder while Claude Code's own goal is set, showing Claude Code's own state, and the reminder of the last answer once that goal is met", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines, send, remind} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    session.transcript = join(root, "t.jsonl")
+    const goalStatus = (met: boolean) => appendFileSync(session.transcript!, `${JSON.stringify({type: "attachment", attachment: {type: "goal_status", met}})}\n`)
+    goalStatus(false)
+    await hub.showSessions()
+    await session.turn({id: id1, answer: "Step 1 done.", toolUses: 1})
+    await hub.showSessions()
+    expect(lines).toHaveLength(1)
+    expect(session.stateLine()).toBe("🔴 1 · auth: idle")
+    goalStatus(true)
+    await remind()
+    expect(lines[1].prompt?.text).toBe(`> /goal Fix the build\n${reminderText}`)
+  })
+
+  it("applies no report made in a turn that started before the goal was replaced", async () => {
+    const chat = new FakeChat()
+    const {session, send, goal} = await goalSession(chat)
+    await send(message(40, "/goal Fix the build"))
+    await session.turn({id: id1, prompt: "Fix it", typed: false, at: Date.now() - 1_000})
+    await send(message(41, "/goal Fix the tests"))
+    expect(textOf(await session.call("goal", {status: "completed"}, signal().call))).toBe("{}")
+    await session.turn({id: id1, answer: "The build is fixed.", toolUses: 1})
+    expect(goal()).toMatchObject({item: 41, state: "active"})
+    expect(posts(chat).filter(({text}) => text.startsWith("!- goal"))).toEqual([])
+    await session.turn({id: id1, prompt: "Fix the tests", typed: false})
+    await session.call("goal", {status: "completed"}, signal().call)
+    await session.turn({id: id1, answer: "The tests are fixed.", toolUses: 1})
+    expect(goal()?.state).toBe("completed")
+  })
+
+  it("shows the goal on the board and in the short description: 🟠 while blocked or paused and attached, the goal in the details otherwise, and Claude Code's goal while it is set", async () => {
+    const chat = new FakeChat()
+    const {hub, session, send} = await goalSession(chat)
+    const board = (): string[] => session.boardSession().text.split("\n")
+    const described = (): string | undefined => chat.profiles.filter(({groupId}) => groupId === 20).at(-1)?.groupProfile.shortDescr
+    await send(message(40, "/goal Fix the build"))
+    await hub.showSessions()
+    await until(() => described() === "goal set")
+    expect(board()).toEqual(["🔴 1 · auth: idle", "goal active"])
+    await session.call("goal", {status: "blocked"}, signal().call)
+    await session.turn({id: id1, answer: "Blocked."})
+    await hub.showSessions()
+    expect([board(), described()]).toEqual([["🟠 1 · auth: goal blocked"], "goal set"])
+    session.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
+    expect(board()).toEqual(["🟠 1 · auth: goal blocked, 1 approval"])
+    session.endPermissions()
+    session.onLine = undefined
+    expect(board()).toEqual(["⚪ 1 · auth: stopped", "goal blocked"])
+    session.onLine = () => undefined
+    await send(message(41, "Go on"))
+    await session.call("goal", {status: "completed"}, signal().call)
+    await session.turn({id: id1, answer: "Done."})
+    await hub.showSessions()
+    await until(() => described() === "goal completed")
+    expect(board()).toEqual(["🔴 1 · auth: idle", "goal completed"])
+    session.transcript = join(root, "t.jsonl")
+    writeFileSync(session.transcript, `${JSON.stringify({type: "attachment", attachment: {type: "goal_status", met: false}})}\n`)
+    await hub.showSessions()
+    expect([board(), described()]).toEqual([["🔴 1 · auth: idle", "goal set"], "goal set"])
+  })
+})
+
 describe("Main group", () => {
   it("makes the first person who joins its owner, and invites the owner to the open sessions", async () => {
     const chat = new FakeChat()
@@ -2964,6 +3655,249 @@ describe("Main group", () => {
     expect(sentTo(chat, 10).filter(text => text.includes("1 · one"))).toHaveLength(1)
   })
 
+  it("shows agents working in a session's message and the summary while Claude Code's record is busy since before Claude's latest answer and no turn started after it, and working at a turn start, a later busy state or a record without its time", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const show = async (status: string, statusUpdatedAt?: number): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+    }
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 4_000, prompt: "Merge their reviews.", typed: false})
+    await show("busy", now - 6_000)
+    await one.turn({id: id1, at: now - 3_000, answer: "Merged."})
+    await show("busy", now - 6_000)
+    await show("busy")
+    await show("idle", now - 2_000)
+    await show("busy", now - 1_000)
+    expect([...sentTo(chat, 10), ...chat.updates.filter(({chatId}) => chatId === 10).map(({text}) => text)]).toEqual([
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🤖 1 · one: agents working",
+      "1 session 🤖",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🤖 1 · one: agents working",
+      "1 session 🤖",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+      "🔴 1 · one: idle",
+      "1 session 🔴",
+      "🟢 1 · one: working",
+      "1 session 🟢",
+    ])
+  })
+
+  it("shows working after Claude's answer at a step of Claude, a prompt added to a turn and a prompt taken as a turn, keeps agents working across a dialog, and shows working for a record whose time is not a number", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const states: (string | undefined)[] = []
+    const show = async (status: string, statusUpdatedAt: unknown = now - 60_000): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+      states.push(one.stateLine())
+    }
+    const added = "Also check the docs."
+    await one.turn({id: id1, at: now - 50_000, answer: "Two teammates review the diff."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 45_000, step: {id: "t1", text: "💻 Merge the reviews"}})
+    await show("busy")
+    await one.turn({id: id1, at: now - 40_000, answer: "Merged."})
+    await show("busy")
+    one.onMessage(event(groupChat(group(20, "1 · one", self)), item(5, added, {type: "groupRcv", groupMember: invitedAlice})))
+    await one["delivery"]
+    await one.turn({id: id1, at: now - 35_000, prompt: added, typed: false, midTurn: true})
+    await show("busy")
+    await one.turn({id: id1, at: now - 30_000, answer: "Checked."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 31_000, prompt: "Run the tests.", typed: false, midTurn: true, takenAt: now - 25_000})
+    await show("busy")
+    await one.turn({id: id1, at: now - 20_000, answer: "Tests pass."})
+    await show("busy")
+    await show("waiting", now - 15_000)
+    await show("busy", now - 10_000)
+    await show("busy", String(now - 60_000))
+    expect(states).toEqual([
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+      "🤖 1 · one: agents working",
+      "⛔️ 1 · one: waiting for you in Claude Code",
+      "🤖 1 · one: agents working",
+      "🟢 1 · one: working",
+    ])
+  })
+
+  it("edits a session's message silently at a change between working and agents working, either way, and normally at another change of its state", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const message = chat.nextItemId
+    const show = async (status: string): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt: now - 6_000}))
+      await hub.showSessions()
+    }
+    await show("busy")
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    await show("busy")
+    await one.turn({id: id1, at: now - 4_000, prompt: "Merge their reviews.", typed: false})
+    await show("busy")
+    await show("idle")
+    expect(chat.updatePriorities.filter(({itemId}) => itemId === message)).toEqual([
+      {itemId: message, priority: -1},
+      {itemId: message, priority: -1},
+      {itemId: message, priority: 0, asNew: true},
+    ])
+  })
+
+  it("edits a session's message at the end of the board as new at a change into ⛔️, 🟠, ⏱️, 🔴 or ⚪, and in place at a change into 🟢, ⚙️, ▶️ or 🤖", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    await withOwner(chat, one)
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    const now = Date.now()
+    const show = async (status: string, statusUpdatedAt?: number): Promise<string> => {
+      writeFileSync(one.record!, JSON.stringify({status, statusUpdatedAt}))
+      await hub.showSessions()
+      return [...one.stateLine()!][0]
+    }
+    const message = chat.nextItemId
+    const states = [await show("busy"), await show("waiting")]
+    one.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
+    states.push(await show("waiting"))
+    one.endPermissions()
+    states.push(await show("idle"), await show("busy"), await show("shell"), await show("compacting"))
+    await one.turn({id: id1, at: now - 5_000, answer: "Two agents review the diff."})
+    states.push(await show("busy", now - 6_000))
+    one.transcript = join(root, "t.jsonl")
+    writeFileSync(one.transcript, `${JSON.stringify({type: "assistant", timestamp: new Date(now).toISOString(), isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: now / 1_000 + 3_600}})}\n`)
+    states.push(await show("busy"))
+    one.onLine = undefined
+    await hub.showSessions()
+    const edits = chat.updatePriorities.filter(({itemId}) => itemId === message).map(({asNew}) => asNew === true)
+    expect([states, edits]).toEqual([["🟢", "⛔", "🟠", "🔴", "🟢", "⚙", "▶", "🤖", "⏱"], [true, true, true, false, false, false, false, true, true]])
+  })
+
+  it("shows ⏱️ with Claude's usage limit and its reset in UTC over ⛔️ and under 🟠, else with the earliest limit of the live agents and their count under ⛔️, until the reset, the agent's end or answer or, for an account's limit, Claude's next answer to a later request", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    await withOwner(chat, one)
+    one.record = join(root, "claude-1.json")
+    one.onLine = () => undefined
+    let now = Date.UTC(2026, 11, 10, 12)
+    jest.spyOn(Date, "now").mockImplementation(() => now)
+    const folder = join(root, "r1")
+    const agent = (id: string) => join(id.startsWith("w") ? folder : root, `agent-${id}.jsonl`)
+    const limited = (path: string, rateLimitType: string, resetsAt: number) => writeFileSync(path, `${JSON.stringify({type: "assistant", timestamp: new Date(now).toISOString(), isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: resetsAt / 1_000, rateLimitType}})}\n`)
+    const answered = (path: string) => appendFileSync(path, `${JSON.stringify({type: "assistant", timestamp: new Date(now).toISOString(), message: {model: "claude-opus-5"}})}\n`)
+    const states: (string | undefined)[] = []
+    const show = async (status: string): Promise<void> => {
+      writeFileSync(one.record!, JSON.stringify({status}))
+      await hub.showSessions()
+      states.push(one.stateLine())
+    }
+    mkdirSync(folder)
+    one.transcript = join(root, "t.jsonl")
+    limited(one.transcript, "seven_day", Date.UTC(2026, 11, 10, 14))
+    limited(agent("a1"), "seven_day_opus", Date.UTC(2026, 11, 11, 1))
+    limited(agent("a2"), "seven_day", Date.UTC(2026, 11, 10, 16))
+    limited(agent("a3"), "seven_day", Date.UTC(2026, 11, 11, 0))
+    limited(agent("a4"), "overage", Date.UTC(2026, 11, 10, 20))
+    limited(agent("w1"), "five_hour", Date.UTC(2026, 11, 10, 18))
+    limited(agent("w2"), "seven_day", Date.UTC(2026, 11, 10, 16))
+    limited(agent("w3"), "seven_day_opus", Date.UTC(2026, 11, 11, 0, 30))
+    const journal = [{type: "started", key: "k1", agentId: "w1"}, {type: "result", key: "k2", agentId: "w2"}, {type: "started", key: "k3", agentId: "w3"}]
+    writeFileSync(join(folder, "journal.jsonl"), journal.map(entry => `${JSON.stringify(entry)}\n`).join(""))
+    const explore = (id: string) => ({role: "subagent" as const, type: "Explore", description: `find ${id}`, transcript: agent(id)})
+    for (const id of ["a1", "a2", "a3", "a4", "a5", "a6"]) await one.turn({id: id1, agent: {id, agent: explore(id), start: true}})
+    await one.turn({id: id1, workflow: {toolUse: "toolu_2", run: "r1", name: "review", folder}})
+    await show("waiting")
+    one.permission({id: id1, requestId: "abcde", toolName: "Bash", description: "Run shell command", inputPreview: "ls"})
+    await show("waiting")
+    one.endPermissions()
+    await one.turn({id: id1, agent: {id: "a2", agent: explore("a2"), stop: "Stopped at the limit."}})
+    now = Date.UTC(2026, 11, 10, 15)
+    await show("waiting")
+    await show("busy")
+    await one.turn({id: id1, at: now, step: {id: "s1", text: "💻 Wait for the agents"}})
+    now = Date.UTC(2026, 11, 10, 15, 0, 30)
+    limited(agent("a5"), "five_hour", Date.UTC(2026, 11, 10, 21))
+    now = Date.UTC(2026, 11, 10, 15, 1)
+    await one.turn({id: id1, at: now, answer: "The agents wait for their limits."})
+    await show("busy")
+    now = Date.UTC(2026, 11, 10, 15, 2)
+    await one.turn({id: id1, at: now, prompt: "Check the agents.", typed: false})
+    now = Date.UTC(2026, 11, 10, 15, 2, 30)
+    limited(agent("a6"), "five_hour", Date.UTC(2026, 11, 10, 22))
+    now = Date.UTC(2026, 11, 10, 15, 3, 30)
+    await one.turn({id: id1, at: now, prompt: "Check them again.", typed: false})
+    await one.turn({id: id1, at: Date.UTC(2026, 11, 10, 15, 3), answer: "They still wait."})
+    await show("busy")
+    answered(agent("a6"))
+    answered(agent("w3"))
+    await show("busy")
+    now = Date.UTC(2026, 11, 11, 2)
+    await show("busy")
+    expect(states).toEqual([
+      "⏱️ 1 · one: weekly limit until 2026-12-10 14:00 UTC",
+      "🟠 1 · one: waiting for you, 1 approval",
+      "⛔️ 1 · one: waiting for you in Claude Code",
+      "⏱️ 1 · one: session limit of 5 agents until 2026-12-10 18:00 UTC",
+      "⏱️ 1 · one: session limit of 3 agents until 2026-12-10 21:00 UTC",
+      "⏱️ 1 · one: session limit of 3 agents until 2026-12-10 22:00 UTC",
+      "⏱️ 1 · one: Opus limit of 1 agent until 2026-12-11 01:00 UTC",
+      "🟢 1 · one: working",
+    ])
+  })
+
+  it("names each usage limit as Claude Code does, the Sonnet limit as weekly on the Pro and Enterprise plans of the account in Claude Code's global config", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    jest.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 10, 12))
+    const config = join(root, ".claude.json")
+    one.globalConfig = config
+    one.transcript = join(root, "t.jsonl")
+    const plan = (organizationType: string, mtime: number) => {
+      writeFileSync(config, JSON.stringify({oauthAccount: {emailAddress: "alice@example.com", organizationType}}))
+      utimesSync(config, new Date(mtime), new Date(mtime))
+    }
+    const lines: (string | undefined)[] = []
+    const show = async (rateLimitType?: string): Promise<void> => {
+      writeFileSync(one.transcript!, `${JSON.stringify({type: "assistant", timestamp: new Date(Date.now()).toISOString(), isApiErrorMessage: true, error: "rate_limit", quotaLimits: {status: "rejected", resetsAt: Date.UTC(2026, 11, 11, 1) / 1_000, rateLimitType}})}\n`)
+      await hub.showSessions()
+      lines.push(one.stateLine())
+    }
+    plan("claude_max", 1_000_000)
+    for (const kind of ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_overage_included", "overage", "seven_day_other", undefined]) await show(kind)
+    plan("claude_pro", 2_000_000)
+    await show("seven_day_sonnet")
+    plan("claude_enterprise", 3_000_000)
+    await show("seven_day_sonnet")
+    const names = ["session limit", "weekly limit", "Opus limit", "Sonnet limit", "Fable limit", "usage credit limit", "usage limit", "usage limit", "weekly limit", "weekly limit"]
+    expect(lines).toEqual(names.map(name => `⏱️ 1 · one: ${name} until 2026-12-11 01:00 UTC`))
+  })
+
   it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
@@ -2980,7 +3914,7 @@ describe("Main group", () => {
     expect(readSessionFile(sessionFolder(root, id1))).toMatchObject({account: "alice@example.com", goal: "set", recap: "Built the board.", title: "Session board", transcript: one.transcript})
   })
 
-  it("deletes the message of a stopped session 23 hours after its post, and the message of a session the hub does not have", async () => {
+  it("deletes the message of a stopped session 23 hours after its post or last move, and the message of a session the hub does not have", async () => {
     const chat = new FakeChat()
     const old = Date.now() - 23 * 3_600_000
     const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: old}, sessions: [{session: 1, item: 301, at: old}, {session: 9, item: 302, at: Date.now()}]}})
@@ -3116,7 +4050,7 @@ describe("Main group", () => {
     expect([chat.deletedItems.map(({itemIds}) => itemIds), chat.customData.at(-1)]).toEqual([[[300]], {chat: "#10", customData: {simplexMcpMain: true, simplexMcpBoard: {sessions: []}}}])
   })
 
-  it("edits once after a restart the messages of the board in the Main group's data", async () => {
+  it("edits once after a restart the messages of the board in the Main group's data, silent, in place", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: Date.now()}, sessions: [{session: 1, item: 301, at: Date.now()}]}})
     const one = await openSession(hub, id1, stored(1, "one"))
@@ -3124,6 +4058,107 @@ describe("Main group", () => {
     await hub.showSessions()
     await hub.showSessions()
     expect(chat.updates).toEqual([{chatId: 10, itemId: 301, text: "▶️ 1 · one: running"}, {chatId: 10, itemId: 300, text: "1 session ▶️"}])
+    expect(chat.updatePriorities).toEqual([{itemId: 301, priority: -1}, {itemId: 300, priority: -1}])
+  })
+
+  it("edits a message of the board as new 23 hours after its post or last move, also while only the board follows it, and keeps the time of that move", async () => {
+    const chat = new FakeChat()
+    const old = Date.now() - 23 * 3_600_000
+    const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: old}, sessions: [{session: 1, item: 301, at: old}]}})
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    const {simplexMcpBoard} = chat.customData.at(-1)!.customData as {simplexMcpBoard: {summary: {at: number}; sessions: {at: number}[]}}
+    const moves = [simplexMcpBoard.sessions[0].at, simplexMcpBoard.summary.at].map(at => at > old)
+    expect([chat.updatePriorities, moves]).toEqual([[{itemId: 301, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}], [true, true]])
+  })
+
+  it("edits an unchanged message of the board and the summary as new 23 hours after their post or last move", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: Date.now()}, sessions: [{session: 1, item: 301, at: Date.now()}]}})
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    const edits = chat.updatePriorities.length
+    const old = Date.now() - 23 * 3_600_000
+    hub.main["board"].sessions[0].at = old
+    await hub.showSessions()
+    hub.main["board"].summary!.at = old
+    await hub.showSessions()
+    expect(chat.updatePriorities.slice(edits)).toEqual([{itemId: 301, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}])
+  })
+
+  it("edits the summary as new when no session's message moved and another message follows it", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: Date.now()}, sessions: [{session: 9, item: 302, at: Date.now()}]}})
+    chat.addItem("#10", item(303, "/sessions", {type: "groupRcv", groupMember: alice}))
+    await hub.showSessions()
+    expect(chat.updatePriorities).toEqual([{itemId: 300, priority: -1, asNew: true}])
+  })
+
+  it("edits a session's message as new when what follows it can't be read", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice], {simplexMcpMain: true, simplexMcpBoard: {summary: {item: 300, at: Date.now()}, sessions: [{session: 1, item: 301, at: Date.now()}]}})
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    chat.responses.set("/_get chat #10 after=301 count=3", {type: "chatCmdError"})
+    await hub.showSessions()
+    expect(chat.updatePriorities).toEqual([{itemId: 301, priority: -1, asNew: true}, {itemId: 300, priority: -1, asNew: true}])
+  })
+
+  it("edits a session's message in place while only the board follows it, and as new once another message follows it, and then the summary as new and silent, also with the same text", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    const message = chat.nextItemId
+    await hub.showSessions()
+    chat.addItem("#10", item(message + 1, "1 session ▶️", {type: "groupSnd"}))
+    one["claude"] = {...one["claude"], recap: "Fixing the build."}
+    await hub.showSessions()
+    chat.addItem("#10", item(chat.nextItemId++, "/sessions", {type: "groupRcv", groupMember: alice}))
+    one["claude"] = {...one["claude"], recap: "Fixed the build."}
+    await hub.showSessions()
+    expect(chat.updatePriorities).toEqual([
+      {itemId: message, priority: -1},
+      {itemId: message, priority: -1, asNew: true},
+      {itemId: message + 1, priority: -1, asNew: true},
+    ])
+  })
+
+  it("moves the summary a set time after the sessions' messages that moved, so that its move is in a later second", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    hub.main.summaryMs = 200
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    const times: number[] = []
+    const update = chat.apiUpdateChatItem.bind(chat)
+    chat.apiUpdateChatItem = async (...args) => (times.push(Date.now()), update(...args))
+    one.onLine = undefined
+    await hub.showSessions()
+    expect(times).toHaveLength(2)
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(200)
+  })
+
+  it("posts a session's message again with priority 0 when the core refuses its edit at a change of its state", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.record = join(root, "claude-1.json")
+    writeFileSync(one.record, JSON.stringify({pid: 100, status: "busy"}))
+    one.onLine = () => undefined
+    await hub.showSessions()
+    chat.apiUpdateChatItem = async () => {
+      throw new core.ChatAPIError("Chat command error", {type: "error", errorType: {type: "invalidChatItemUpdate"}} as unknown as T.ChatError)
+    }
+    writeFileSync(one.record, JSON.stringify({pid: 100, status: "idle"}))
+    await hub.showSessions()
+    expect(chat.sent.filter(({chat: [, groupId]}) => groupId === 10).slice(-2).map(({messages: [{msgContent, priority}]}) => [msgContent.text, priority])).toEqual([
+      ["🔴 1 · one: idle", 0],
+      ["1 session 🔴", -1],
+    ])
   })
 
   it("posts a message and the summary again and deletes the old ones for everyone when the core refuses their edits", async () => {
@@ -3156,16 +4191,71 @@ describe("Main group", () => {
     expect(sentTo(chat, 21).slice(-2)).toEqual(["▶️ 1 · one: running", "1 session ▶️"])
   })
 
-  it("posts a silent live message of a subagent at its start, ends it with its result at its stop and with the figures of its task, and drops the note of that task", async () => {
+  it("posts a silent live message of a subagent at its start, ends it with its result at its stop and with the figures of its task in silent edits, and drops the note of that task", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
-    await session.turn({id: id1, agent: {id: "a1", start: {type: "Explore", description: "find callers", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}}})
+    const agent = {role: "subagent" as const, type: "Explore", description: "find callers", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}
+    await session.turn({id: id1, agent: {id: "a1", agent, start: true}})
     expect(chat.sent.at(-1)).toMatchObject({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text: "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"}, priority: -1}]})
-    await session.turn({id: id1, agent: {id: "a1", stop: "Found 6 callers."}})
+    await session.turn({id: id1, agent: {id: "a1", agent, stop: "Found 6 callers.\nThey are in hub.ts."}})
     await session.turn({id: id1, prompt: "<task-notification>…</task-notification>", typed: false, note: "!- ✅ Agent finished!", task: {toolUse: "toolu_1", status: "completed", tokens: 61_500, steps: 22, ms: 160_000}})
     await until(() => chat.updates.length === 2)
     expect([chat.updates, sentTo(chat, 20).filter(text => text.includes("finished"))]).toEqual([[{chatId: 20, itemId: chat.nextItemId - 1, text: "!- 🤖 Explore · find callers · ✅ 0:00 · 0 steps!\n!- Found 6 callers.!"}, {chatId: 20, itemId: chat.nextItemId - 1, text: "!- 🤖 Explore · find callers · ✅ 2:40 · 22 steps · 61.5k tokens!\n!- Found 6 callers.!"}], []])
+    expect(chat.updatePriorities).toEqual([{itemId: chat.nextItemId - 1, priority: -1}, {itemId: chat.nextItemId - 1, priority: -1}])
+  })
+
+  it("edits an agent's live message in place while only the messages of the session's agents follow it, finished ones included, and as new once another message follows it", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const explore = (id: string) => ({role: "subagent" as const, type: "Explore", description: `find ${id}`, toolUse: `toolu_${id}`, transcript: join(root, `agent-${id}.jsonl`)})
+    const first = chat.nextItemId
+    await session.turn({id: id1, agent: {id: "a1", agent: explore("a1"), start: true}})
+    await session.turn({id: id1, agent: {id: "a2", agent: explore("a2"), start: true}})
+    chat.addItem("#20", item(first + 1, "the message of a2", {type: "groupSnd"}))
+    await session.turn({id: id1, agent: {id: "a2", agent: explore("a2"), stop: "Done."}})
+    await session.turn({id: id1, agent: {id: "a1", agent: explore("a1"), stop: "Found 6 callers."}})
+    await until(() => chat.updatePriorities.length === 2)
+    chat.addItem("#20", item(chat.nextItemId++, "Thanks.", {type: "groupRcv", groupMember: invitedAlice}))
+    await session.turn({id: id1, task: {toolUse: "toolu_a1", status: "completed", tokens: 61_500, steps: 22, ms: 160_000}})
+    await until(() => chat.updatePriorities.length === 3)
+    expect(chat.updatePriorities.map(({itemId, asNew}) => [itemId - first, asNew === true])).toEqual([[1, false], [0, false], [0, true]])
+  })
+
+  it("closes the core at the hub's stop only after the edit of an agent's live message that ended before the stop", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const agent = {role: "subagent" as const, type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}
+    await session.turn({id: id1, agent: {id: "a1", agent, start: true}})
+    const events: string[] = []
+    const update = chat.apiUpdateChatItem.bind(chat)
+    const held: (() => void)[] = []
+    chat.apiUpdateChatItem = (...args) => new Promise(resolve => held.push(() => resolve(update(...args).then(item => (events.push("updated"), item)))))
+    chat.close = async () => void events.push("closed")
+    await session.turn({id: id1, agent: {id: "a1", agent, stop: "Found 6 callers."}})
+    const stopped = hub.stop()
+    await until(() => held.length === 1)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    held[0]()
+    await stopped
+    expect(events).toEqual(["updated", "closed"])
+  })
+
+  it("closes the core at the hub's stop when the last render of the board and the last edits do not end within the wait", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    hub.lastEditsMs = 100
+    const session = await openSession(hub, id1, stored(1, "one"))
+    session.onLine = () => undefined
+    await hub.showSessions()
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
+    chat.apiUpdateChatItem = () => new Promise(() => undefined)
+    const closed: boolean[] = []
+    chat.close = async () => void closed.push(true)
+    await hub.stop()
+    expect(closed).toEqual([true])
   })
 
   it("shows the working subagents in the session's board message, and ends their live messages with ⏹️ at the last detach", async () => {
@@ -3173,7 +4263,7 @@ describe("Main group", () => {
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
     session.onLine = () => undefined
-    await session.turn({id: id1, agent: {id: "a1", start: {type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}}})
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
     await hub.showSessions()
     expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n🤖 1 agent working")
     await session.endLive()
@@ -3184,7 +4274,7 @@ describe("Main group", () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
-    await session.turn({id: id1, agent: {id: "a1", start: {type: "Plan", description: "Plan the asMember switch", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}}})
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Plan", description: "Plan the asMember switch", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}, start: true}})
     const agent = "!- ⛔ Agent \"Plan the asMember switch\" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)!"
     const teammate = "!- ⛔ Teammate \"wasm-sandbox\" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)!"
     await session.turn({id: id1, prompt: "<task-notification>…</task-notification>", typed: false, note: agent, alert: true, task: {toolUse: "toolu_1", status: "failed"}})
@@ -3204,6 +4294,19 @@ describe("Main group", () => {
     expect(described()).toEqual(["claude-opus-5"])
     await until(() => described().length === 2)
     expect(described()).toEqual(["claude-opus-5", "claude-haiku-5"])
+  })
+
+  it("sets at the hub's stop the descriptions of a session's group that wait for the minute to pass, and none of another group", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    hub.profileMs = 60_000
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await openSession(hub, id2, {...stored(2, "two"), model: "claude-opus-5"})
+    await session.turn({id: id1, model: "claude-opus-5"})
+    await session.turn({id: id1, model: "claude-haiku-5", switched: true})
+    await hub.stop()
+    const described = (groupId: number) => chat.profiles.filter(profile => profile.groupId === groupId).map(({groupProfile}) => groupProfile.shortDescr)
+    expect([described(20), described(21)]).toEqual([["claude-opus-5", "claude-haiku-5"], []])
   })
 
   it("replaces the Main group at once also while owners exist, without a post there, and answers /approve reset and /reject reset as unknown commands", async () => {
@@ -3268,6 +4371,202 @@ describe("Main group", () => {
   })
 })
 
+describe("named agents", () => {
+  const reviewer = {role: "teammate" as const, name: "reviewer", description: "Review the diff", transcript: "/t/agent-t1.jsonl"}
+  const mapper = {role: "named" as const, name: "a2a-plan", description: "Plan the protocol", toolUse: "toolu_9", transcript: "/t/agent-n1.jsonl"}
+  const tester = {role: "teammate" as const, name: "tester", description: "Run the tests", transcript: "/t/agent-t2.jsonl"}
+
+  it("posts the progress message of an agent at the first event of an ID without a card, as after a restart of the service: a teammate's stop, titled @NAME, and a subagent's step", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}, step: {id: "s1", text: "📖 Read hub.ts"}}})
+    expect(chat.sent.filter(({live}) => live)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- 0 steps · 0:00!", "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
+  })
+
+  it("posts a new progress message for a finished named agent resumed by a newer event, as for a subagent, and for a teammate's turn end after its message was closed at 23 hours, and none for a turn end after a shutdown", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
+    await session.turn({id: id1, at: 1_000, agent: {id: "n1", agent: mapper, start: true}})
+    await session.turn({id: id1, at: 2_000, agent: {id: "n1", agent: mapper, stop: "Planned."}})
+    await session.turn({id: id1, at: 3_000, agent: {id: "n1", agent: mapper, step: {id: "s1", text: "📖 Read plan.md"}}})
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, at: 4_000, agent: {id: "t1", agent: reviewer, shutdown: true}})
+    await session.turn({id: id1, at: 5_000, agent: {id: "t1", agent: reviewer, stop: "Bye."}})
+    await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: tester, start: true}})
+    now.mockReturnValue(1_000 + 23 * 3_600_000)
+    await session["readAgents"]()
+    await session.turn({id: id1, at: 2_000 + 23 * 3_600_000, agent: {id: "t2", agent: tester, stop: "Tests pass."}})
+    expect(chat.sent.filter(({live}) => live).map(({messages: [{msgContent}]}) => msgContent.text.split("\n")[0])).toEqual(["!- 🤖 @a2a-plan · Plan the protocol!", "!- 🤖 @a2a-plan · Plan the protocol!", "!- 🤖 @reviewer · Review the diff!", "!- 🤖 @tester · Run the tests!", "!- 🤖 @tester · Run the tests!"])
+  })
+
+  it("shows a teammate's API error in its own progress message with ❌ and posts no alert, and keeps the alert for a usage limit, read from the teammate's transcript, and for a teammate without a progress message", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-teammates-"))
+    try {
+      const chat = new FakeChat()
+      const hub = await hubWith(chat)
+      const session = await openSession(hub, id1, stored(1, "one"))
+      const transcript = (agent: string, error: string) => {
+        const path = join(folder, `agent-${agent}.jsonl`)
+        writeFileSync(path, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error, message: {model: "<synthetic>", content: [{type: "text", text: "API Error"}]}})}\n`)
+        return path
+      }
+      await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: {...reviewer, transcript: transcript("t1", "overloaded")}, start: true}})
+      await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: {...tester, transcript: transcript("t2", "rate_limit")}, start: true}})
+      for (const [name, reason] of [["reviewer", "Overloaded"], ["tester", "You've hit your weekly limit"], ["ghost", "Overloaded"]]) {
+        await session.turn({id: id1, at: 2_000, prompt: `teammate ${name}`, typed: false, midTurn: true, note: `!- ⛔ Teammate "${name}" stopped: ${reason}!`, alert: true, teammateFailure: {name, reason}})
+      }
+      await until(() => chat.updates.some(({text}) => text.includes("❌")))
+      expect(chat.sent.flatMap(({messages}) => messages.filter(({msgContent}) => msgContent.text.includes("⛔")).map(({msgContent, priority}) => [msgContent.text, priority]))).toEqual([['!- ⛔ Teammate "tester" stopped: You\'ve hit your weekly limit!', 1], ['!- ⛔ Teammate "ghost" stopped: Overloaded!', 1]])
+      expect(chat.updates.find(({text}) => text.includes("❌"))?.text).toBe("!- 🤖 @reviewer · Review the diff · ❌ 0:01 · 0 steps!\n!- Overloaded!")
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  })
+
+  it("ends a teammate's progress message with ❌ and posts the alert for a failed idle notification without an API error in its transcript", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: tester, start: true}})
+    await session.turn({id: id1, at: 2_000, prompt: "teammate tester", typed: false, midTurn: true, note: '!- ⛔ Teammate "tester" stopped: Agent loop failed!', alert: true, teammateFailure: {name: "tester", reason: "Agent loop failed"}})
+    await until(() => chat.updates.some(({text}) => text.includes("❌")))
+    expect(chat.sent.flatMap(({messages}) => messages.filter(({msgContent}) => msgContent.text.includes("⛔")).map(({msgContent, priority}) => [msgContent.text, priority]))).toEqual([['!- ⛔ Teammate "tester" stopped: Agent loop failed!', 1]])
+  })
+
+  it("ends a teammate's progress message with ❌ at its StopFailure, keeps it idle with one alert at a usage limit, and posts neither its error as its message nor a second note for its failed idle notification, before or after it", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "simplex-mcp-teammates-"))
+    try {
+      const chat = new FakeChat()
+      const hub = await hubWith(chat)
+      const session = await openSession(hub, id1, stored(1, "one"))
+      const transcript = (agent: string, error: string) => {
+        const path = join(folder, `agent-${agent}.jsonl`)
+        writeFileSync(path, `${JSON.stringify({type: "assistant", isApiErrorMessage: true, error, message: {model: "<synthetic>", content: [{type: "text", text: "API Error"}]}})}\n`)
+        return path
+      }
+      const agents = {
+        t1: {...reviewer, transcript: transcript("t1", "overloaded")},
+        t2: {...tester, transcript: transcript("t2", "rate_limit")},
+        t3: {role: "teammate" as const, name: "checker", description: "Check the docs", transcript: transcript("t3", "rate_limit")},
+      }
+      const overloaded = "API Error: 529 Overloaded"
+      const limit = "You've hit your weekly limit"
+      const failed = (name: string, reason: string, at: number) => session.turn({id: id1, at, prompt: `teammate ${name}`, typed: false, midTurn: true, note: `!- ⛔ Teammate "${name}" stopped: ${reason}!`, alert: true, teammateFailure: {name, reason}})
+      for (const [id, agent] of Object.entries(agents)) await session.turn({id: id1, at: 1_000, agent: {id, agent, start: true}})
+      await session.turn({id: id1, at: 2_000, agent: {id: "t1", agent: agents.t1, stop: overloaded, error: "overloaded"}})
+      await session.turn({id: id1, at: 2_000, agent: {id: "t2", agent: agents.t2, stop: limit, error: "rate_limit"}})
+      await failed("reviewer", overloaded, 3_000)
+      await failed("tester", limit, 3_000)
+      await failed("checker", limit, 3_000)
+      await session.turn({id: id1, at: 3_500, agent: {id: "t3", agent: agents.t3, stop: limit, error: "rate_limit"}})
+      const posts = () => chat.sent.flatMap(({messages}) => messages.map(({msgContent, priority}) => [msgContent.text, priority]))
+      await until(() => posts().filter(([text]) => String(text).includes("⛔")).length >= 2 && chat.updates.some(({text}) => text.includes("❌")))
+      expect(posts().filter(([text]) => String(text).includes("⛔") || String(text).startsWith("*@")).sort()).toEqual([[`!- ⛔ Teammate "checker" stopped: ${limit}!`, 1], [`!- ⛔ Teammate "tester" stopped: ${limit}!`, 1]])
+      expect(chat.updates.find(({text}) => text.includes("❌"))?.text).toBe(`!- 🤖 @reviewer · Review the diff · ❌ 0:01 · 0 steps!\n!- ${overloaded}!`)
+      expect([session["agents"].named("tester")?.run, session["agents"].named("checker")?.run]).toEqual([{state: "idle", since: 2_000}, {state: "idle", since: 3_500}])
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  })
+
+  it("edits an idle teammate's progress message in place, and a working one as new, after another message", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
+    chat.addItem("#20", item(chat.nextItemId++, "Thanks.", {type: "groupRcv", groupMember: invitedAlice}))
+    now.mockReturnValue(7_000)
+    await session.turn({id: id1, at: 7_000, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
+    now.mockReturnValue(37_000)
+    await session.turn({id: id1, at: 37_000, agent: {id: "t1", agent: reviewer, step: {id: "s1", text: "📖 Read hub.ts"}}})
+    await until(() => chat.updatePriorities.length === 2)
+    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", "!- 1 step · 0:00 · now: 📖 Read hub.ts!"])
+    expect(chat.updatePriorities.map(({asNew}) => asNew === true)).toEqual([false, true])
+  })
+
+  it("edits a working agent's progress message at most once every 30 s, and at once when it goes idle", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
+    for (const [at, step] of [[30_000, "s1"], [31_000, "s2"]] as const) {
+      now.mockReturnValue(at)
+      await session.turn({id: id1, at, agent: {id: "t1", agent: reviewer, step: {id: step, text: `📖 Read ${step}.ts`}}})
+    }
+    now.mockReturnValue(32_000)
+    await session.turn({id: id1, at: 32_000, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
+    await until(() => chat.updates.length === 2)
+    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- 2 steps · 0:30 · now: 📖 Read s2.ts!", "!- idle since 00:00 UTC · 2 steps!"])
+  })
+
+  it("posts an agent's message to team-lead or to * and its report in full as *@NAME:* TEXT, silent, every part of a long text marked, the result of its turn unless it repeats its last text, and nothing for an unnamed subagent's report and stop", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const subagent = {role: "subagent" as const, type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}
+    const long = "y".repeat(20_000)
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "team-lead", text: "Two issues in hub.ts.\nThe second has no test.", summary: "Two issues"}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "*", text: "Stop editing hub.ts."}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, stop: "Stop editing hub.ts.\n"}})
+    await session.turn({id: id1, agent: {id: "n1", agent: mapper, report: long}})
+    await session.turn({id: id1, agent: {id: "a1", agent: subagent, start: true}})
+    await session.turn({id: id1, agent: {id: "a1", agent: subagent, report: "Found 6 callers."}})
+    await session.turn({id: id1, agent: {id: "a1", agent: subagent, stop: "Done."}})
+    const marked = chat.sent.filter(({messages: [{msgContent}]}) => msgContent.text.startsWith("*@"))
+    expect(marked.slice(0, 2)).toEqual(["*@reviewer:* Two issues in hub.ts.\nThe second has no test.", "*@reviewer:* Stop editing hub.ts."].map(text => ({chat: [T.ChatType.Group, 20], messages: [{msgContent: {type: "text", text}, mentions: {}, priority: -1}]})))
+    const parts = marked[2].messages.map(({msgContent}) => msgContent.text)
+    expect([marked.length, parts.length, parts.every(part => part.startsWith("*@a2a-plan:* ") && tools.fitsMessage({type: "text", text: part}, undefined, undefined)), parts.map(part => part.slice("*@a2a-plan:* ".length)).join("")]).toEqual([3, 2, true, long])
+  })
+
+  it("posts an agent's message equal to its last posted text again", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
+    for (let i = 0; i < 2; i++) await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "team-lead", text: "Yes."}}})
+    expect(chat.sent.filter(({messages: [{msgContent}]}) => msgContent.text === "*@reviewer:* Yes.").length).toBe(2)
+  })
+
+  it("posts an agent's message to another agent of the session as @FROM → @TO: SUMMARY, small and silent, also when that agent has no card, and its message to a recipient that is no agent in full", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "tester", toAgent: "tester", text: "Run the iOS snapshot tests.\nThen report.", summary: "Run the snapshot tests"}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "t2", toAgent: "tester", text: "Then the Android ones."}}})
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, message: {to: "ghost", text: "Are you there?"}}})
+    expect(sentTo(chat, 20).slice(-3)).toEqual(["!- @reviewer → @tester: Run the snapshot tests!", "!- @reviewer → @tester: Then the Android ones.!", "*@reviewer:* Are you there?"])
+    expect(chat.sent.at(-2)?.messages[0].priority).toBe(-1)
+  })
+
+  it("posts no note of a peer prompt from a named agent or a teammate with a card, whose text is posted in full, and keeps it for an unnamed subagent and another session", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, agent: {id: "n1", agent: mapper, start: true}})
+    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}, start: true}})
+    for (const peer of ["a2a-plan", "n1", "a1", "uds:/tmp/cc.sock"]) await session.turn({id: id1, prompt: "Another Claude session sent a message: …", typed: false, note: `!- 📋 Report from subagent ${peer}!`, peer})
+    expect(sentTo(chat, 20).filter(text => text.startsWith("!- 📋"))).toEqual(["!- 📋 Report from subagent a1!", "!- 📋 Report from subagent uds:/tmp/cc.sock!"])
+  })
+
+  it("names the working named agents and teammates in the session's board message", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    session.onLine = () => undefined
+    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, agent: {id: "n1", agent: mapper, start: true}})
+    await hub.showSessions()
+    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n🤖 reviewer · a2a-plan")
+  })
+})
+
 describe("User", () => {
   it("is the contact of the connection Claude created for it, not of another connection completed meanwhile", async () => {
     let deliver: ((event: CEvt.ContactConnected) => void) | undefined
@@ -3283,5 +4582,222 @@ describe("User", () => {
     deliver!({type: "contactConnected", user, contact: {...contact(6, "User"), activeConn: {connId: 77, connStatus: {type: "ready"}}} as unknown as T.Contact})
     await connecting
     expect(hub.apiSetContactCustomData.mock.calls).toEqual([[6, {simplexMcpUser: true}]])
+  })
+})
+
+describe("sign-in from the session group", () => {
+  const sessionGroup = groupChat(group(20, "1 · auth"))
+  const dave = member(1004, "Dave", T.GroupMemberRole.Admin)
+  const from = (sender: T.GroupMember): T.CIDirection => ({type: "groupRcv", groupMember: sender})
+  const state = "Q2t5aGVsbG8tc3RhdGU"
+  const url = `https://claude.ai/oauth/authorize?code=true&client_id=a&state=${state}`
+  const fakeClaude = [
+    `const fs = require("fs"), path = require("path"), [dir, ...args] = process.argv.slice(1)`,
+    `setTimeout(() => process.exit(9), 30_000)`,
+    `fs.writeFileSync(path.join(dir, "run.json"), JSON.stringify({args, pid: process.pid, cwd: process.cwd(), browser: process.env.BROWSER, configDir: process.env.CLAUDE_CONFIG_DIR ?? null}))`,
+    `process.stdout.write("Opening browser to sign in…\\nIf the browser didn't open, visit: ${url}\\nPaste code here if prompted > ")`,
+    `require("readline").createInterface({input: process.stdin}).once("line", line => {`,
+    `  if (line === "good#${state}") fs.writeFileSync(path.join(dir, ".claude.json"), JSON.stringify({oauthAccount: {emailAddress: "bob@example.com"}})), process.stdout.write("Login successful.\\n"), process.exit(0)`,
+    `  if (line === "bad#${state}") process.stderr.write("Login failed: That code wasn't accepted.\\n"), process.exit(1)`,
+    `})`,
+  ].join("\n")
+  const linkText = (folder: string, others = ""): string => `🔑 [Sign in](${url}), then paste the code here.\nAll sessions of \`${folder}\` switch${others}.`
+  const run = (): {args: string[]; pid: number; cwd: string; browser?: string; configDir: string | null} => JSON.parse(readFileSync(join(root, "run.json"), "utf8"))
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async function signInSession(chat: FakeChat, configDir?: string, project = root): Promise<{hub: Hub; session: Session; prompts: string[]}> {
+    const hub = await hubWith(chat)
+    hub.claudeCommand = [process.execPath, "-e", fakeClaude, root]
+    const session = await openSession(hub, id1, {...stored(1, "auth"), project})
+    chat.members.set(session.control.groupId, [self, invitedAlice, dave])
+    await session.control.load()
+    const prompts: string[] = []
+    session.onLine = ({prompt}) => prompt !== undefined && prompts.push(prompt.text)
+    session.configDir = configDir
+    session.globalConfig = join(root, ".claude.json")
+    return {hub, session, prompts}
+  }
+
+  function send(session: Session, n: number, text: string, sender = invitedAlice): void {
+    session.onMessage(event(sessionGroup, item(n, text, from(sender))))
+  }
+
+  async function signIn(chat: FakeChat, session: Session, n: number): Promise<number> {
+    const posts = sentTo(chat, 20).length
+    send(session, n, "/login")
+    await until(() => sentTo(chat, 20).length > posts, 2_000)
+    return chat.nextItemId - 1
+  }
+
+  it("runs claude auth login in the session's project folder with its config folder and BROWSER=true, and posts its link, quoting /login, with the other running sessions of that folder", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat, "/h/.claude-work")
+    const two = await openSession(hub, id2, stored(2, "two"))
+    two.onLine = () => undefined
+    two.configDir = "/h/.claude-work"
+    const three = await openSession(hub, "33333333-3333-4333-8333-333333333333", stored(3, "three"))
+    three.onLine = () => undefined
+    const four = await openSession(hub, "44444444-4444-4444-8444-444444444444", stored(4, "four"))
+    four.configDir = "/h/.claude-work"
+    await signIn(chat, session, 70)
+    expect(chat.sent.at(-1)!.messages.map(({msgContent, quotedItemId}) => ({text: msgContent.text, quotedItemId}))).toEqual([{text: linkText("/h/.claude-work", ", 2 too"), quotedItemId: 70}])
+    expect(run()).toMatchObject({args: ["auth", "login"], cwd: realpathSync(root), browser: "true", configDir: "/h/.claude-work"})
+    hub.signIn!.process.stop()
+  })
+
+  it("runs claude auth login without CLAUDE_CONFIG_DIR for a session without a config folder, named ~/.claude", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    const inherited = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = join(root, "inherited")
+    try {
+      await signIn(chat, session, 70)
+    } finally {
+      if (inherited === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = inherited
+    }
+    expect(sentTo(chat, 20)).toEqual([linkText("~/.claude")])
+    expect(run().configDir).toBeNull()
+    hub.signIn!.process.stop()
+  })
+
+  it("takes only the starter's message that is the link's code: deletes it for everyone, passes it to Claude Code, and turns the link into the result, as new", async () => {
+    const chat = new FakeChat()
+    const {session, prompts} = await signInSession(chat)
+    const link = await signIn(chat, session, 70)
+    send(session, 71, `good#${state}`, dave)
+    send(session, 72, "good#another")
+    send(session, 73, `good#${state}`)
+    await until(() => chat.updates.length === 1 && prompts.length === 2, 2_000)
+    expect(chat.moderated).toEqual([{groupId: 20, itemIds: [73]}])
+    expect(prompts).toEqual([`good#${state}`, "good#another"])
+    expect(chat.updates).toEqual([{chatId: 20, itemId: link, text: "✅ Signed in as *bob@example.com*."}])
+    expect(chat.updatePriorities).toEqual([{itemId: link, priority: 0, asNew: true}])
+  })
+
+  it("ignores /login of User, refuses that of an admin and in a session that is not running, and starts nothing", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    hub.userContactId = 6
+    send(session, 70, "/login", {...member(1006, "User", T.GroupMemberRole.Owner), memberContactId: 6})
+    expect(hub.signIn).toBeUndefined()
+    send(session, 71, "/login", dave)
+    session.onLine = undefined
+    send(session, 72, "/login")
+    await until(() => sentTo(chat, 20).length === 2)
+    expect(sentTo(chat, 20)).toEqual(["Only owners can use /login.", "Session 1 is not running."])
+    expect(hub.signIn).toBeUndefined()
+    expect(existsSync(join(root, "run.json"))).toBe(false)
+  })
+
+  it("replies to /login when the session's project folder is missing, and starts nothing", async () => {
+    const chat = new FakeChat()
+    const moved = join(root, "moved")
+    const {hub, session} = await signInSession(chat, undefined, moved)
+    send(session, 70, "/login")
+    expect(hub.signIn).toBeUndefined()
+    await until(() => sentTo(chat, 20).length === 1)
+    expect(sentTo(chat, 20)).toEqual([`❌ The project folder \`${moved}\` is missing.`])
+  })
+
+  it("replaces a sign-in that waits for its code, ending its process, and refuses /login while a code is checked", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    const first = await signIn(chat, session, 70)
+    const {pid} = run()
+    await signIn(chat, session, 71)
+    await until(() => chat.updates.length === 1 && !alive(pid), 2_000)
+    expect(chat.updates).toEqual([{chatId: 20, itemId: first, text: "⏹️ Replaced by a newer /login."}])
+    expect(chat.updatePriorities).toEqual([{itemId: first, priority: -1}])
+    send(session, 72, `wait#${state}`)
+    send(session, 73, "/login")
+    await until(() => sentTo(chat, 20).length === 3)
+    expect(sentTo(chat, 20)[2]).toBe("Another sign-in is finishing.")
+    hub.signIn!.process.stop()
+  })
+
+  it("ends a sign-in 10 minutes after /login without a code, and 1 minute after its code without a result, killing the process", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    const timedOut = (itemId: number): {chatId: number; itemId: number; text: string} => ({chatId: 20, itemId, text: "⏹️ Sign-in timed out."})
+    send(session, 70, "/login")
+    await hub.signIn!.shown
+    const first = chat.nextItemId - 1
+    const waited = run().pid
+    await jest.advanceTimersByTimeAsync(10 * 60_000 - 1)
+    expect(chat.updates).toEqual([])
+    await jest.advanceTimersByTimeAsync(1)
+    expect(chat.updates).toEqual([timedOut(first)])
+    send(session, 71, "/login")
+    await hub.signIn!.shown
+    const second = chat.nextItemId - 1
+    const checked = run().pid
+    send(session, 72, `wait#${state}`)
+    await jest.advanceTimersByTimeAsync(60_000 - 1)
+    expect(chat.updates).toEqual([timedOut(first)])
+    await jest.advanceTimersByTimeAsync(1)
+    expect(chat.updates).toEqual([timedOut(first), timedOut(second)])
+    jest.useRealTimers()
+    await until(() => !alive(waited) && !alive(checked), 2_000)
+  })
+
+  it("replies to /login when claude is missing or exits without a link, and turns the link into Claude Code's refusal of a code", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    hub.claudeCommand = [join(root, "claude")]
+    send(session, 70, "/login")
+    await until(() => sentTo(chat, 20).length === 1, 2_000)
+    hub.claudeCommand = [process.execPath, "-e", "process.exit(3)"]
+    send(session, 71, "/login")
+    await until(() => sentTo(chat, 20).length === 2, 2_000)
+    const replies = chat.sent.filter(({chat: [, id]}) => id === 20)
+    expect(replies.map(({messages: [{msgContent, quotedItemId}]}) => ({text: msgContent.text, quotedItemId}))).toEqual([
+      {text: "❌ claude is not on the service's PATH.", quotedItemId: 70},
+      {text: "❌ claude auth login ended with 3.", quotedItemId: 71},
+    ])
+    hub.claudeCommand = [process.execPath, "-e", fakeClaude, root]
+    const link = await signIn(chat, session, 72)
+    send(session, 73, `bad#${state}`)
+    await until(() => chat.updates.length === 1, 2_000)
+    expect(chat.updates).toEqual([{chatId: 20, itemId: link, text: "❌ That code wasn't accepted."}])
+  })
+
+  it("ends a sign-in at the service's stop", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    const link = await signIn(chat, session, 70)
+    const {pid} = run()
+    await hub.stop()
+    expect(chat.updates.filter(({itemId}) => itemId === link)).toEqual([{chatId: 20, itemId: link, text: "⏹️ Service stopped."}])
+    await until(() => !alive(pid), 2_000)
+  })
+
+  it("ends the service's stop within its wait for the last edits while claude shows no link and ignores SIGTERM", async () => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    const pidFile = join(root, "pid")
+    hub.claudeCommand = [process.execPath, "-e", `require("fs").writeFileSync(process.argv[1], String(process.pid)); process.on("SIGTERM", () => undefined); setInterval(() => undefined, 1_000)`, pidFile]
+    hub.lastEditsMs = 100
+    send(session, 70, "/login")
+    await until(() => existsSync(pidFile), 2_000)
+    await hub.stop()
+    process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL")
+  })
+
+  it.each(["claude_team", "claude_enterprise"])("links the stop line at a usage limit to the organization's usage page for an account of type %s", async organizationType => {
+    const chat = new FakeChat()
+    const {hub, session} = await signInSession(chat)
+    writeFileSync(session.globalConfig!, JSON.stringify({oauthAccount: {emailAddress: "alice@example.com", organizationType}}))
+    await hub.showSessions()
+    await session.turn({id: id1, at: Date.now(), failure: {error: "rate_limit", text: "You've hit your weekly limit · resets Nov 18, 3am (UTC)", autoContinue: false, menu: false}})
+    expect(sentTo(chat, 20)).toEqual(["⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)\nSend a message after the reset, or after [more usage](https://claude.ai/admin-settings/usage) or /login."])
   })
 })

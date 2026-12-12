@@ -23,7 +23,7 @@ expiry_minutes = 60
 speed_policy = MediumSpeed
 payment_tolerance = 0.5
 
-; optional; omit the whole [stripe] section to disable card payments
+; badge orders' Stripe account, optional; omit the whole [stripe] section to disable card payments for badges
 [stripe]
 ; restricted key (rk_): Payment Intents write + Charges read — never a full secret key (sk_)
 secret_key = rk_test_replace-me
@@ -120,12 +120,31 @@ private_key = replace-me
 ; past the start while /sale is on. Owners switch /sale on or off in the group
 ;sale_start = 2026-12-12T18:00:00Z
 ;presale_hours = 24
-; testers' tokens, <name>:<token> separated by commas, each token of 22 or more letters, digits, - and _:
-; an order with a token is taken at any time, and gets its invoice from the time its testing link
-; names, or at once, 20 such orders until the service restarts; without tokens, no order is taken
+; the token of test orders, 22 or more letters, digits, - and _:
+; an order with the token is taken at any time, and gets its invoice from the time its testing link
+; names, or at once, 20 such orders until the service restarts; without the token, no order is taken
 ; before the presale. Keep sale_start set after the sale: /sale off is the stop
-;testing_tokens = alice:<token>
+;testing_token = <token>
 ;invoices_at_once = 4
+;
+; the BTCPay store and the Stripe account of name orders, with [names] only, with the keys of
+; [btcpay] and [stripe]; badge orders use those. Without [names_btcpay] names take no Bitcoin or
+; Monero, without [names_stripe] no cards. Their webhooks are /webhooks/names/btcpay and
+; /webhooks/names/stripe. speed_policy = HighSpeed is refused here
+;[names_btcpay]
+;host = https://btcpay.example.org
+;api_key = replace-me
+;store_id = replace-me
+;webhook_secret = replace-me
+;expiry_minutes = 60
+;speed_policy = MediumSpeed
+;payment_tolerance = 0.5
+;
+;[names_stripe]
+;secret_key = rk_test_replace-me
+;publishable_key = pk_test_REPLACEME
+;webhook_secret = whsec_replace-me
+;session_minutes = 60
 ;
 ; what each community name is for, with [names] only (the name policy on chain lists the names):
 ; one line per name, `<label> = <what it is for>`, the label in

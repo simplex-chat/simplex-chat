@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UserNotifications
 @testable import SimpleX
 @testable import SimpleXChat
@@ -20,6 +21,8 @@ final class MessagePriorityTests: XCTestCase {
     @MainActor
     override func tearDown() async throws {
         for chat in ChatModel.shared.chats { ChatModel.shared.removeChat(chat.id) }
+        ChatModel.shared.im.reversedChatItems = []
+        ChatModel.shared.chatId = nil
         ChatModel.shared.currentUser = nil
         ChatModel.shared.users = []
         clearLabels()
@@ -75,6 +78,27 @@ final class MessagePriorityTests: XCTestCase {
         XCTAssertEqual(chat.unreadTag, .highPriority)
         XCTAssertEqual(chat.chatItems.last?.meta.highPriority, true)
         XCTAssertEqual(labels(), [1, 1])
+    }
+
+    @MainActor
+    func testBellIsTheUnreadMarkOfImportantMessage() async throws {
+        let events = try recordedEvents("priority/high")
+        let cInfo = try chatInfo(events[0])
+        try listChat(events[0])
+        ChatModel.shared.chatId = cInfo.id
+        await processReceivedMsg(events[0])
+        await processReceivedMsg(events[1])
+        let done = try XCTUnwrap(statusIcon("done"))
+        XCTAssertEqual(done.0, Image(systemName: "bell.fill"))
+        XCTAssertEqual(done.1, .accentColor)
+        XCTAssertEqual(statusIcon("hello")?.0, Image(systemName: "circlebadge.fill"))
+        ChatModel.shared.markChatItemsRead(ChatModel.shared.im, cInfo, ChatModel.shared.im.reversedChatItems.map(\.id), 1, 0, 1)
+        let readDone = try XCTUnwrap(statusIcon("done"))
+        XCTAssertEqual(readDone.0, Image(systemName: "bell.fill"))
+        XCTAssertEqual(readDone.1, .secondary)
+        XCTAssertNil(statusIcon("hello"))
+        let sent = CIMeta.getSample(1, .now, "", .sndSent(sndProgress: .complete), priority: 1)
+        XCTAssertEqual(sent.itemStatus.statusIcon(.secondary, .secondary, highPriority: sent.highPriority)?.0, Image("checkmark.wide"))
     }
 
     @MainActor
@@ -185,6 +209,12 @@ final class MessagePriorityTests: XCTestCase {
         let entity = try XCTUnwrap(nse.mkNotificationEntity(ntfConn: ntfConn))
         nse.notificationEntities[entity.entityId] = entity
         return entity
+    }
+
+    @MainActor
+    private func statusIcon(_ text: String) -> (Image, Color)? {
+        guard let meta = ChatModel.shared.im.reversedChatItems.first(where: { $0.text == text })?.meta else { return nil }
+        return meta.itemStatus.statusIcon(.secondary, .secondary, highPriority: meta.highPriority)
     }
 
     @MainActor

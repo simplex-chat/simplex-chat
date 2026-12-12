@@ -18,7 +18,7 @@ import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.item.FramedItemView
-import chat.simplex.common.views.chat.item.LocalTerminalLayout
+import chat.simplex.common.views.chat.item.LocalChatLayout
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import java.awt.image.BufferedImage
@@ -50,7 +50,7 @@ class FlatMediaTest {
       appPrefs.privacyMediaBlurRadius.set(0)
       simplexWindowState.windowState = WindowState(size = DpSize(rowWidth.dp, 1200.dp))
       renderScene(width = rowWidth, height = 1200) {
-        CompositionLocalProvider(LocalTerminalLayout provides flat) {
+        CompositionLocalProvider(LocalChatLayout provides if (flat) ChatLayoutMode.Terminal else ChatLayoutMode.Classic) {
           item {
             FramedItemView(
               ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData, ci, imageProvider = { error("not opened") },

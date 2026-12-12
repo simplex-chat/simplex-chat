@@ -89,6 +89,7 @@ import StoreService.Names.Store (BrokenInvariant (..), CodeInsertRefused (..), I
 import StoreService.Names.Turns (Turns, withBalanceTurn, withCodeTurn, withRegistrationTurn)
 import StoreService.Names.Unavailable (Unavailable, matchesEntry, normalizedName)
 import StoreService.Orders (RegistrationChanged (..), closeWaiting, publishRegistration)
+import StoreService.Sanctions (Sanctions)
 import StoreService.Store.Invoices (currentSecond)
 
 data OrdersEnv = OrdersEnv
@@ -100,12 +101,13 @@ data OrdersEnv = OrdersEnv
     oeNow :: IO UTCTime,
     oeReport :: Text -> IO (),
     oeUnavailable :: Unavailable,
+    oeSanctions :: Maybe Sanctions,
     oeSale :: SaleState
   }
 
 ordersEnv :: NamesEnv -> OrdersEnv
-ordersEnv NamesEnv {neStore, neConfig, neContracts, neTurns, nePhases, neReport, neUnavailable, neSale} =
-  OrdersEnv {oeStore = neStore, oeConfig = neConfig, oeContracts = neContracts, oeTurns = neTurns, oePhases = nePhases, oeNow = currentSecond, oeReport = neReport, oeUnavailable = neUnavailable, oeSale = neSale}
+ordersEnv NamesEnv {neStore, neConfig, neContracts, neTurns, nePhases, neReport, neUnavailable, neSanctions, neSale} =
+  OrdersEnv {oeStore = neStore, oeConfig = neConfig, oeContracts = neContracts, oeTurns = neTurns, oePhases = nePhases, oeNow = currentSecond, oeReport = neReport, oeUnavailable = neUnavailable, oeSanctions = neSanctions, oeSale = neSale}
 {-# INLINE ordersEnv #-}
 
 -- | The fields both kinds of order carry, with the owner's signature over them.
@@ -129,6 +131,7 @@ data OrderRefusal
     ORTermsChanged Terms (Maybe Community)
   | ORTermsUnavailable (Maybe Int)
   | ORCodesOnly
+  | ORAddressListed
   deriving (Eq, Show)
 
 newtype OrderRefused = OrderRefused OrderRefusal
