@@ -45,7 +45,7 @@ compose {
         jvmArgs += "--add-exports=java.desktop/com.apple.eawt.event=ALL-UNNAMED"
       }
       if (os.contains("win")) {
-        jvmArgs += "-Djna.boot.library.path=\$APPDIR\\resources"
+        jvmArgs += "-Djna.boot.library.path=\$APPDIR/resources"
       }
       nativeDistributions {
         copyright = "(c) 2020-2026 SimpleX Chat"
