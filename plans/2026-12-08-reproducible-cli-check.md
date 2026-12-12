@@ -4,7 +4,7 @@
 
 A change of Dockerfile.build, cabal.project, build.yml, GHC or a dependency can make the Linux CLI and desktop packages differ between machines again, as GHC 9.14.1 did before the preload of Dockerfile.build. Each CI run builds them once, so a difference shows only when a release is reproduced on another machine.
 
-With GHC 9.14.2 and without the preload, the CLI and its deb are identical across directory orders, while libsimplex.so and 63–66 libraries of cabal's store in the desktop packages differ, so a check of the CLI alone does not detect a missing preload.
+With GHC 9.14.2 and without the preload, the CLI and its deb are identical across directory orders, while libsimplex.so and 60–66 of the 148 libraries of cabal's store in the desktop packages differ, so a check of the CLI alone does not detect a missing preload.
 
 ## Decisions
 
