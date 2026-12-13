@@ -17,7 +17,7 @@ import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority,
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
-import Control.Monad (forM_, void, (>=>))
+import Control.Monad (forM_, replicateM_, void, (>=>))
 import Data.Aeson (ToJSON)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -96,6 +96,7 @@ chatDirectTests = do
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
     it "send, quote and edit long message" testLongMessage
+    it "forward long message" testForwardLongMessage
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
     it "initial chat pagination" testChatPaginationInitial
@@ -1251,6 +1252,23 @@ testLongMessage =
       bob #$> ("/_get chat @2 count=1", chat', [((1, "all read"), Just (0, replicate 999 'a' <> "\n"))])
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
       receiveMultiline bob "alice> [edited] " 'b' 16 ""
+
+testForwardLongMessage :: HasCallStack => TestParams -> IO ()
+testForwardLongMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      connectUsers alice bob
+      connectUsers bob cath
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 16)
+      receiveMultiline bob "alice> " 'a' 16 ""
+      longMsgId <- lastItemId bob
+      bob ##> ("/_forward @3 @2 " <> longMsgId)
+      bob <# "@cath <- @alice"
+      bob <## ("      " <> replicate 999 'a')
+      replicateM_ 15 $ bob <## replicate 999 'a'
+      cath <# "bob> -> forwarded"
+      cath <## ("      " <> replicate 999 'a')
+      replicateM_ 15 $ cath <## replicate 999 'a'
 
 testChainAddressesMessage :: HasCallStack => TestParams -> IO ()
 testChainAddressesMessage ps =

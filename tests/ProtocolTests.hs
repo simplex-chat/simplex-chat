@@ -17,7 +17,8 @@ import Data.Maybe (fromMaybe)
 import qualified Data.Text as T
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
-import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData)
+import Simplex.Chat.Library.Internal (blockFlags, decodeLinkUserData, encodeShortLinkData)
+import Simplex.Chat.Messages (SndMessage (..))
 import Simplex.Chat.Protocol
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
@@ -29,7 +30,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Ratchet
 import Simplex.Messaging.Encoding (smpEncode)
 import Simplex.Messaging.Encoding.String (strDecode)
-import Simplex.Messaging.Protocol (EntityId (..), supportedSMPClientVRange)
+import Simplex.Messaging.Protocol (EntityId (..), MsgFlags (..), supportedSMPClientVRange)
 import Simplex.Messaging.ServiceScheme
 import Simplex.Messaging.Version
 import Test.Hspec
@@ -56,6 +57,18 @@ longMsgTests = describe "Long messages" $ do
   it "closes a code block open at the cut before the line for older apps" $
     case splitLongMsg supportedChatVRange (msgNew $ "```\n" <> T.replicate 7000 "a\n") of
       Just (XMsgNew MsgContainer {content = MCText t}, _ : _) -> t `shouldSatisfy` T.isSuffixOf "\n```\n!- ... (long message, upgrade the app)!"
+      _ -> expectationFailure "a head and continuations expected"
+  it "closes a code block open in the received text before the line of the lost rest" $
+    case lostContinuationMsg <$> fmap fst (splitLongMsg supportedChatVRange (msgNew $ "```\n" <> T.replicate 7000 "a\n")) <*> pure [] of
+      Just (XMsgNew MsgContainer {content = MCText t}) -> t `shouldSatisfy` T.isSuffixOf "\n```\n!- ... (the rest was not received)!"
+      _ -> expectationFailure "a head expected"
+  it "requests a notification only with the last block of a long message" $ do
+    let sndMsg i = SndMessage {msgId = i, sharedMsgId = SharedMsgId "1", msgBody = "", signedMsg_ = Nothing, signedConts = []}
+        msgs = Right (sndMsg 1, [sndMsg 2, sndMsg 3]) L.:| [Right (sndMsg 4, [])]
+        notifies msgIds = let MsgFlags n = blockFlags (MsgFlags True) msgs msgIds in n
+    map notifies [[1], [2], [3], [4], [2, 3]] `shouldBe` [False, False, True, True, True]
+    case splitLongMsg supportedChatVRange (msgNew $ T.replicate 16000 "a") of
+      Just (headEvt, _ : _) -> (eventHasNotification headEvt, eventHasNotification $ msgNew "a") `shouldBe` (False, True)
       _ -> expectationFailure "a head and continuations expected"
   where
     msgNew = XMsgNew . mcSimple . MCText
