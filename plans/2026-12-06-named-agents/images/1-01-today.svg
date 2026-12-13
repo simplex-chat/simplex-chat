@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="700" viewBox="0 0 720 700" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs>
+<symbol id="person" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#cdd3da"/><circle cx="17" cy="13" r="5.6" fill="#fff"/><path d="M6.4 28.4 C8.4 23.4 12.3 20.8 17 20.8 C21.7 20.8 25.6 23.4 27.6 28.4 C24.8 31.1 21.1 32.6 17 32.6 C12.9 32.6 9.2 31.1 6.4 28.4 Z" fill="#fff"/></symbol>
+<symbol id="agent" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff"/><circle cx="17" cy="10.3" r="3.6" fill="#cdd3da"/><circle cx="9.4" cy="21.6" r="3.6" fill="#cdd3da"/><circle cx="24.6" cy="21.6" r="3.6" fill="#cdd3da"/></symbol>
+</defs>
+<rect width="720" height="700" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">Today: a teammate and a named agent in the session group</text>
+<rect x="0" y="40" width="390" height="660" fill="#e8f5ff"/>
+<rect x="0" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="0" y1="92" x2="390" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="134" cy="63" r="3.6" fill="#fff"/><path d="M127.5 74 C127.5 70 130.3 68 134 68 C137.7 68 140.5 70 140.5 74 Z" fill="#fff"/>
+<circle cx="142.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="160" y="72" font-size="17" font-weight="600" fill="#000">1 · my-project</text>
+<use href="#person" x="10" y="102.5" width="30" height="30"/>
+<text x="50.0" y="122.8" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="122.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="146.2" font-size="17" fill="#000" xml:space="preserve">Start a reviewer for the diff of</text>
+<text x="50.0" y="169.6" font-size="17" fill="#000" xml:space="preserve">#8314.</text>
+<text x="378.0" y="169.6" font-size="12" fill="#8b8786" text-anchor="end">14:01</text>
+<use href="#agent" x="10" y="180.5" width="30" height="30"/>
+<text x="50.0" y="200.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="200.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="224.2" font-size="17" fill="#000" xml:space="preserve">I started reviewer.</text>
+<text x="50.0" y="244.6" font-size="13" fill="#868b92" xml:space="preserve">Done in 21 s · 1.4K output tokens · 88K</text>
+<text x="50.0" y="263.6" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · 5 h: 12% · week: 40%</text>
+<text x="378.0" y="263.6" font-size="12" fill="#8b8786" text-anchor="end">14:02</text>
+<text x="50.0" y="290.4" font-size="13" fill="#868b92" xml:space="preserve">✉️ Message from reviewer: 2 issues found</text>
+<text x="378.0" y="290.4" font-size="12" fill="#8b8786" text-anchor="end">14:06</text>
+<use href="#person" x="10" y="299.9" width="30" height="30"/>
+<text x="50.0" y="320.2" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="320.2" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="334.4" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="349.4" font-size="14.3" fill="#0088ff">Claude</text>
+<text x="64.0" y="369.4" font-size="15" fill="rgba(0,0,0,0.7)">✉️ Message from reviewer: 2 issues found</text>
+<text x="50.0" y="399.2" font-size="17" fill="#000" xml:space="preserve">Is the second one covered by a</text>
+<text x="50.0" y="422.6" font-size="17" fill="#000" xml:space="preserve">test?</text>
+<text x="378.0" y="422.6" font-size="12" fill="#8b8786" text-anchor="end">14:07</text>
+<use href="#agent" x="10" y="433.5" width="30" height="30"/>
+<text x="50.0" y="453.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="453.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="474.2" font-size="13" fill="#868b92" xml:space="preserve">🔧 SendMessage 8 ms</text>
+<text x="50.0" y="496.2" font-size="17" fill="#000" xml:space="preserve">I asked reviewer.</text>
+<text x="50.0" y="516.6" font-size="13" fill="#868b92" xml:space="preserve">Done in 9 s · 0.3K output tokens · 90K</text>
+<text x="50.0" y="535.6" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · 5 h: 12% · week: 40%</text>
+<text x="378.0" y="535.6" font-size="12" fill="#8b8786" text-anchor="end">14:07</text>
+<text x="50.0" y="562.4" font-size="13" fill="#868b92" xml:space="preserve">✉️ Message from reviewer: no test yet</text>
+<text x="378.0" y="562.4" font-size="12" fill="#8b8786" text-anchor="end">14:09</text>
+<text x="50.0" y="589.2" font-size="13" fill="#868b92" xml:space="preserve">🤖 fork · Revert submembers in Kotlin app</text>
+<text x="50.0" y="608.2" font-size="13" fill="#868b92" xml:space="preserve">22 steps · 61.5k tokens · 4:10 · now:</text>
+<text x="50.0" y="627.2" font-size="13" fill="#868b92" xml:space="preserve">✏️ Edit ChatView.kt</text>
+<text x="378.0" y="627.2" font-size="12" fill="#8b8786" text-anchor="end">14:09</text>
+<rect x="0" y="646.2" width="390" height="54.0" fill="#e6eff5"/>
+<line x1="0" y1="646.2" x2="390" y2="646.2" stroke="rgba(0,0,0,0.12)" stroke-width="0.5"/>
+<rect x="50" y="654.2" width="328" height="38" rx="19" fill="#fff" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<text x="14" y="680.2" font-size="21" fill="#0088ff">//</text>
+<path d="M392 285.4 L404 285.4 L408 285.4" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="285.4" r="9" fill="#d9730d"/>
+<text x="418" y="289.4" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="434" y="289.9" font-size="13" fill="#3a3a3a">reviewer's start and its tool steps:</text>
+<text x="434" y="306.9" font-size="13" fill="#3a3a3a">nothing in the group.</text>
+<text x="434" y="323.9" font-size="13" fill="#3a3a3a">Its message: one small line with its</text>
+<text x="434" y="340.9" font-size="13" fill="#3a3a3a">summary; the text stays in the terminal.</text>
+<path d="M392 315.2 L404 315.2 L408 365.9" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="365.9" r="9" fill="#d9730d"/>
+<text x="418" y="369.9" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="434" y="370.4" font-size="13" fill="#3a3a3a">A reply is delivered to Claude, the lead;</text>
+<text x="434" y="387.4" font-size="13" fill="#3a3a3a">Claude decides what to pass on.</text>
+<path d="M392 448.8 L404 448.8 L408 448.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="448.8" r="9" fill="#d9730d"/>
+<text x="418" y="452.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="434" y="453.3" font-size="13" fill="#3a3a3a">Claude's message to reviewer: a step</text>
+<text x="434" y="470.3" font-size="13" fill="#3a3a3a">line without the name or the text.</text>
+<path d="M392 584.2 L404 584.2 L408 584.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="584.2" r="9" fill="#d9730d"/>
+<text x="418" y="588.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="434" y="588.7" font-size="13" fill="#3a3a3a">An agent started with the name</text>
+<text x="434" y="605.7" font-size="13" fill="#3a3a3a">kotlin-revert: the line shows its type,</text>
+<text x="434" y="622.7" font-size="13" fill="#3a3a3a">fork, in place of its name.</text>
+</svg>

@@ -16,6 +16,7 @@ module StoreService.Web.Http
     only,
     CheckoutClient (..),
     checkoutClient,
+    saltedKey,
     sockHost,
     maxBuckets,
     readLimit,
@@ -26,6 +27,7 @@ module StoreService.Web.Http
     codeLimit,
     findLimit,
     recordsLimit,
+    nameCheckLimit,
     sessionLimit,
     namesLimit,
     newSession,
@@ -62,6 +64,7 @@ module StoreService.Web.Http
     amountJSON,
     confirmationsFor,
     invoiceWindow,
+    paymentConfigs,
     providerFor,
   )
 where
@@ -92,16 +95,18 @@ import Network.Socket (SockAddr (..), hostAddressToTuple)
 import Network.Wai
 import Numeric (showHex)
 import Simplex.Chat.PaymentService.Types (CardProvider (..), CurrencyAmount (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
+import Simplex.Messaging.Crypto (sha256Hash)
 import Simplex.Messaging.Encoding.String (strDecode, strEncode, textEncode)
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, stateTVar', tshow)
-import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultExpiryMinutes, defaultSessionMinutes)
+import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), NamesConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultExpiryMinutes, defaultSessionMinutes)
 import StoreService.Providers (Provider (..), providerNamed)
-import StoreService.Store.Invoices (InvoicePayment (..), InvoiceRow (..), paymentHolds)
+import StoreService.Store.Invoices (InvoiceKind, InvoicePayment (..), InvoiceRow (..), byKind, paymentHolds)
 
 data HttpEnv = HttpEnv
   { heBuckets :: TVar (Map Text Bucket),
     heTrustForwardedFor :: Bool,
+    heClientSalt :: ByteString,
     -- | the long polls held now, of every client
     heHolds :: TVar Int,
     -- | the name searches reading the chain now, of every client
@@ -112,10 +117,11 @@ data HttpEnv = HttpEnv
 newHttpEnv :: ListenerConfig -> IO HttpEnv
 newHttpEnv ListenerConfig {lTrustForwardedFor} = do
   heBuckets <- newTVarIO Map.empty
+  heClientSalt <- getRandomBytes 32
   heHolds <- newTVarIO 0
   heSearches <- newTVarIO 0
   heSessions <- newTVarIO Map.empty
-  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heHolds, heSearches, heSessions}
+  pure HttpEnv {heBuckets, heTrustForwardedFor = lTrustForwardedFor, heClientSalt, heHolds, heSearches, heSessions}
 
 type Respond = Response -> IO ResponseReceived
 
@@ -152,7 +158,7 @@ inSlot slots most action = bracket takeSlot releaseSlot $ \taken -> if taken the
     takeSlot = atomically $ stateTVar' slots $ \n -> if n < most then (True, n + 1) else (False, n)
     releaseSlot taken = when taken $ atomically $ modifyTVar' slots (subtract 1)
 
-readLimit, configLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
+readLimit, configLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit, nameCheckLimit :: Limit
 readLimit = Limit {lmName = "read", lmPerMinute = 120}
 configLimit = Limit {lmName = "config", lmPerMinute = 120}
 createLimit = Limit {lmName = "create", lmPerMinute = 20}
@@ -161,6 +167,7 @@ previewLimit = Limit {lmName = "preview", lmPerMinute = 40}
 codeLimit = Limit {lmName = "code", lmPerMinute = 20}
 findLimit = Limit {lmName = "find", lmPerMinute = 10}
 recordsLimit = Limit {lmName = "records", lmPerMinute = 20}
+nameCheckLimit = Limit {lmName = "check", lmPerMinute = 60}
 
 sessionLimit, namesLimit :: Limit
 sessionLimit = Limit {lmName = "session", lmPerMinute = 50}
@@ -299,7 +306,7 @@ checkoutClient env req = CheckoutClient {ccNetwork = clientKey networkPrefix env
 
 -- | Every line is joined first, so a second header line a caller adds cannot leave its own line the one we read.
 clientKey :: KeyPrefix -> HttpEnv -> Request -> Text
-clientKey prefix HttpEnv {heTrustForwardedFor} req = maybe peerKey (hostKey prefix) forwarded
+clientKey prefix env@HttpEnv {heTrustForwardedFor} req = saltedKey env $ maybe peerKey (hostKey prefix) forwarded
   where
     forwarded
       | not heTrustForwardedFor = Nothing
@@ -316,6 +323,9 @@ clientKey prefix HttpEnv {heTrustForwardedFor} req = maybe peerKey (hostKey pref
       where
         s = encodeUtf8 ip
     peerKey = maybe (tshow $ remoteHost req) (hostKey prefix) $ sockHost $ remoteHost req
+
+saltedKey :: HttpEnv -> Text -> Text
+saltedKey HttpEnv {heClientSalt} key = safeDecodeUtf8 $ strEncode $ sha256Hash $ heClientSalt <> encodeUtf8 key
 
 sockHost :: SockAddr -> Maybe TransportHost
 sockHost = \case
@@ -410,12 +420,13 @@ expiryMoment InvoiceRow {irStatus, irExpiresAt, irPayment}
 
 -- | The fields every invoice view has, a badge's and a name's.
 invoicePairs :: Maybe Int -> InvoiceRow -> [Pair]
-invoicePairs confirmations InvoiceRow {irAmount, irCurrency, irDestination, irExpiresAt, irStatus, irPayment} =
+invoicePairs confirmations InvoiceRow {irAmount, irCurrency, irDestination, irExpiresAt, irStatus, irPayment, irScreening} =
   [ "status" .= (textEncode irStatus :: Text),
     "amount" .= amountJSON irAmount,
     "currency" .= irCurrency,
     "expiresAt" .= irExpiresAt
   ]
+    <> ["screening" .= True | irScreening]
     <> destinationPairs confirmations irDestination
     <> maybe [] paymentPairs irPayment
   where
@@ -442,8 +453,8 @@ amountJSON :: CurrencyAmount -> J.Value
 amountJSON (CurrencyAmount a) = J.toJSON a
 
 -- | Greenfield reports no confirmation count, so this comes from the store's speed policy.
-confirmationsFor :: ServiceConfig -> Maybe Int
-confirmationsFor cfg = speedPolicyConfirmations . bSpeedPolicy <$> btcpay cfg
+confirmationsFor :: ServiceConfig -> InvoiceKind -> Maybe Int
+confirmationsFor cfg kind = speedPolicyConfirmations . bSpeedPolicy <$> fst (paymentConfigs cfg kind)
 
 -- | BTCPay's own store setting, whose numbering is not in speed order.
 speedPolicyConfirmations :: SpeedPolicy -> Int
@@ -457,12 +468,16 @@ secondsPerMinute :: Int
 secondsPerMinute = 60
 
 -- | The expiry shown and stored must come from the same key the provider sets the invoice's real expiry from.
-invoiceWindow :: ServiceConfig -> ServicePaymentMethod -> NominalDiffTime
-invoiceWindow cfg = \case
-  SPMCard CPStripe -> minutes (maybe defaultSessionMinutes sSessionMinutes (stripe cfg))
-  SPMCrypto _ -> minutes (maybe defaultExpiryMinutes bExpiryMinutes (btcpay cfg))
+invoiceWindow :: ServiceConfig -> InvoiceKind -> ServicePaymentMethod -> NominalDiffTime
+invoiceWindow cfg kind = \case
+  SPMCard CPStripe -> minutes (maybe defaultSessionMinutes sSessionMinutes stripeCfg)
+  SPMCrypto _ -> minutes (maybe defaultExpiryMinutes bExpiryMinutes btcpayCfg)
   where
+    (btcpayCfg, stripeCfg) = paymentConfigs cfg kind
     minutes n = fromIntegral (secondsPerMinute * n)
+
+paymentConfigs :: ServiceConfig -> InvoiceKind -> (Maybe BTCPayConfig, Maybe StripeConfig)
+paymentConfigs ServiceConfig {btcpay, stripe, names} = byKind (btcpay, stripe) (nBTCPay =<< names, nStripe =<< names)
 
 providerFor :: [Provider] -> ServicePaymentMethod -> Maybe Provider
 providerFor providers method = providerNamed providers (providerOf method)

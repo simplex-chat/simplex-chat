@@ -16,7 +16,7 @@ private let quoteBarSpacing: CGFloat = 10
 struct FramedItemView: View {
     @EnvironmentObject var m: ChatModel
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     @AppStorage(DEFAULT_CHAT_ITEM_ROUNDNESS) private var roundness = defaultChatItemRoundness
     @ObservedObject var chat: Chat
     @ObservedObject var im: ItemsModel
@@ -33,6 +33,9 @@ struct FramedItemView: View {
     @Binding var allowMenu: Bool
     var endButton: AnyView? = nil
     @State private var showFullscreenGallery: Bool = false
+    @State private var voicePlaybackState: VoiceMessagePlaybackState = .noPlayback
+    @State private var voicePlaybackTime: TimeInterval? = nil
+    @State private var voicePlaybackSpeed: PlaybackSpeed = .x1
 
     var body: some View {
         let v = ItemWithMeta(
@@ -42,12 +45,22 @@ struct FramedItemView: View {
             endButton: endButton,
             lastBlockGap: terminalCardBottomGap(chatItem)
         ) {
-            CIMetaView(
-                chat: chat,
-                chatItem: chatItem,
-                metaColor: theme.colors.secondary,
-                invertedMaterial: useWhiteMetaColor && !terminal
-            )
+            if chatLayout == .terminal && voiceWithoutText {
+                TerminalVoiceMeta(chat: chat, chatItem: chatItem, speed: $voicePlaybackSpeed, inProgress: voiceSpeedShown, keepsWidth: true)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    if voiceSpeedShown {
+                        PlaybackSpeedButton(speed: $voicePlaybackSpeed, alignment: .trailing, reserve: AllPlaybackSpeeds())
+                    }
+                    CIMetaView(
+                        chat: chat,
+                        chatItem: chatItem,
+                        metaColor: theme.colors.secondary,
+                        invertedMaterial: useWhiteMetaColor && chatLayout != .terminal,
+                        statusSpacer: !voiceSpeedShown
+                    )
+                }
+            }
         } content: { inlineMeta in
             ZStack(alignment: metaPlacement.reserved ? Alignment(horizontal: .trailing, vertical: .lastTextBaseline) : .bottomTrailing) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -72,7 +85,7 @@ struct FramedItemView: View {
                         case .deleted:
                             framedItemHeader(icon: "trash", caption: Text("marked deleted").italic())
                         }
-                    } else if chatItem.meta.isLive {
+                    } else if chatItem.meta.isLive && chatLayout != .terminal {
                         framedItemHeader(caption: Text("LIVE"))
                     }
 
@@ -111,7 +124,7 @@ struct FramedItemView: View {
                                     Text(itemForwarded.chatName)
                                         .font(.subheadline)
                                         .lineLimit(1)
-                                        .if(terminal) { $0.modifier(terminalLineBox(UIFont.preferredFont(forTextStyle: .subheadline), theme.colors.secondary, theme)) }
+                                        .if(chatLayout == .terminal) { $0.modifier(terminalLineBox(UIFont.preferredFont(forTextStyle: .subheadline), theme.colors.secondary, theme)) }
                                 }
                             }
                             .simultaneousGesture(TapGesture().onEnded {
@@ -140,9 +153,9 @@ struct FramedItemView: View {
                 }
             }
         }
-            .background { if !terminal { chatItemFrameColorMaybeImageOrVideo(chatItem, theme).modifier(ChatTailPadding()) } }
+            .background { if chatLayout != .terminal { chatItemFrameColorMaybeImageOrVideo(chatItem, theme).modifier(ChatTailPadding()) } }
             .onPreferenceChange(DetermineWidth.Key.self) { msgWidth = $0 }
-            .padding(.bottom, terminal && metaPlacement.gapBelowBlock ? terminalCardBottomGap(chatItem) : 0)
+            .padding(.bottom, chatLayout == .terminal && metaPlacement.gapBelowBlock ? terminalCardBottomGap(chatItem) : 0)
 
         if let (title, text) = chatItem.meta.itemStatus.statusInfo ?? chatItem.meta.msgVerified?.sigMissingInfo {
             v.simultaneousGesture(TapGesture().onEnded {
@@ -164,7 +177,7 @@ struct FramedItemView: View {
 
     @ViewBuilder private func framedMsgContentView() -> some View {
         if Self.showsEmoji(chatItem) {
-            if terminal {
+            if chatLayout == .terminal {
                 emojiText(chatItem.content.text)
                     .modifier(MessageLastLine())
                     .padding(EdgeInsets(top: terminalCardTopGap(chatItem), leading: chatItemTextPadding, bottom: terminalCardBottomGap(chatItem), trailing: chatItemTextPadding))
@@ -184,7 +197,7 @@ struct FramedItemView: View {
             case let .image(text, _):
                 CIImageView(chatItem: chatItem, scrollToItem: scrollToItem, preview: preview, maxWidth: maxWidth, imgWidth: imgWidth, showFullScreenImage: $showFullscreenGallery)
                     .overlay(DetermineWidth())
-                    .if(terminal) { terminalBlock($0) }
+                    .if(chatLayout == .terminal) { terminalBlock($0) }
                 if text == "" && !chatItem.meta.isLive {
                     Color.clear
                         .frame(width: 0, height: 0)
@@ -200,7 +213,7 @@ struct FramedItemView: View {
             case let .video(text, _, duration):
                 CIVideoView(chatItem: chatItem, preview: preview, duration: duration, maxWidth: maxWidth, videoWidth: videoWidth, showFullscreenPlayer: $showFullscreenGallery)
                 .overlay(DetermineWidth())
-                .if(terminal) { terminalBlock($0) }
+                .if(chatLayout == .terminal) { terminalBlock($0) }
                 if text == "" && !chatItem.meta.isLive {
                     Color.clear
                     .frame(width: 0, height: 0)
@@ -214,7 +227,7 @@ struct FramedItemView: View {
                     ciMsgContentView(chatItem)
                 }
             case let .voice(text, duration):
-                FramedCIVoiceView(chat: chat, chatItem: chatItem, recordingFile: chatItem.file, duration: duration, allowMenu: $allowMenu)
+                FramedCIVoiceView(chat: chat, chatItem: chatItem, recordingFile: chatItem.file, duration: duration, playbackState: $voicePlaybackState, playbackTime: $voicePlaybackTime, playbackSpeed: $voicePlaybackSpeed, allowMenu: $allowMenu)
                     .overlay(DetermineWidth())
                 if text != "" {
                     ciMsgContentView(chatItem)
@@ -225,7 +238,7 @@ struct FramedItemView: View {
                 ciMsgContentView(chatItem, txtPrefix: reason.attrString)
             case let .link(_, preview):
                 CILinkView(linkPreview: preview, maxWidth: maxWidth)
-                    .if(terminal) { terminalBlock($0.frame(maxWidth: maxWidth).padding(.bottom, 8), chatItemFrameContextColor(chatItem, theme)) }
+                    .if(chatLayout == .terminal) { terminalBlock($0.frame(maxWidth: maxWidth).padding(.bottom, 8), chatItemFrameContextColor(chatItem, theme)) }
                 ciMsgContentView(chatItem)
             case let .chat(text, chatLink, ownerSig):
                 let hasText = text != chatLink.connLinkStr
@@ -234,7 +247,7 @@ struct FramedItemView: View {
                     .simultaneousGesture(TapGesture().onEnded {
                         planAndConnect(chatLink.connLinkStr, linkOwnerSig: ownerSig, theme: theme, dismiss: false)
                     })
-                    .if(terminal) { terminalBlock($0.frame(maxWidth: maxWidth).fixedSize(horizontal: true, vertical: false), chatItemFrameContextColor(chatItem, theme)) }
+                    .if(chatLayout == .terminal) { terminalBlock($0.frame(maxWidth: maxWidth).fixedSize(horizontal: true, vertical: false), chatItemFrameContextColor(chatItem, theme)) }
                 if hasText {
                     ciMsgContentView(chatItem, stripLink: chatLink.connLinkStr)
                 }
@@ -268,7 +281,7 @@ struct FramedItemView: View {
             caption
                 .font(.caption)
                 .lineLimit(1)
-                .if(terminal) { $0.modifier(terminalLineBox(UIFont.preferredFont(forTextStyle: .caption1), theme.colors.secondary, theme)) }
+                .if(chatLayout == .terminal) { $0.modifier(terminalLineBox(UIFont.preferredFont(forTextStyle: .caption1), theme.colors.secondary, theme)) }
         }
     }
 
@@ -276,11 +289,11 @@ struct FramedItemView: View {
         let v = content()
             .foregroundColor(theme.colors.secondary)
             .padding(.horizontal, 12)
-            .padding(.top, terminal ? terminalHeaderTopGap : 6)
-            .padding(.bottom, terminal ? terminalHeaderBottomGap : pad || (chatItem.quotedItem == nil && chatItem.meta.itemForwarded == nil) ? 6 : 0)
+            .padding(.top, chatLayout == .terminal ? terminalHeaderTopGap : 6)
+            .padding(.bottom, chatLayout == .terminal ? terminalHeaderBottomGap : pad || (chatItem.quotedItem == nil && chatItem.meta.itemForwarded == nil) ? 6 : 0)
             .overlay(DetermineWidth())
             .frame(minWidth: msgWidth, alignment: .leading)
-            .background(terminal ? Color.clear : chatItemFrameContextColor(chatItem, theme))
+            .background(chatLayout == .terminal ? Color.clear : chatItemFrameContextColor(chatItem, theme))
         if let mediaWidth = mediaLimit {
             v.frame(maxWidth: mediaWidth, alignment: .leading)
         } else {
@@ -295,26 +308,26 @@ struct FramedItemView: View {
             case let .image(_, image):
                 if let uiImage = imageFromBase64(image) {
                     quotedMsgOrGap(qi)
-                        .padding(.trailing, terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
+                        .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
                     Image(uiImage: uiImage)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 68, height: 68)
                         .clipped()
-                        .if(terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
+                        .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
                 } else {
                     ciQuotedMsgView(qi)
                 }
             case let .video(_, image, _):
                 if let uiImage = imageFromBase64(image) {
                     quotedMsgOrGap(qi)
-                    .padding(.trailing, terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
+                    .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
                     Image(uiImage: uiImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: 68, height: 68)
                     .clipped()
-                    .if(terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
+                    .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
                 } else {
                     ciQuotedMsgView(qi)
                 }
@@ -338,9 +351,9 @@ struct FramedItemView: View {
             // if enable this always, size of the framed voice message item will be incorrect after end of playback
             .overlay { if case .voice = chatItem.content.msgContent {} else { DetermineWidth() } }
             .frame(minWidth: quoteMinWidth, alignment: .leading)
-            .background(terminal ? Color.clear : backgroundColor)
-            .environment(\.containerBackground, UIColor(terminal ? terminalBackgroundColor(theme) : backgroundColor))
-            .if(terminal) { terminalQuote($0) }
+            .background(chatLayout == .terminal ? Color.clear : backgroundColor)
+            .environment(\.containerBackground, UIColor(chatLayout == .terminal ? terminalBackgroundColor(theme) : backgroundColor))
+            .if(chatLayout == .terminal) { terminalQuote($0) }
         if let mediaWidth = mediaLimit {
             v.frame(maxWidth: mediaWidth, alignment: .leading)
         } else {
@@ -349,7 +362,7 @@ struct FramedItemView: View {
     }
 
     @ViewBuilder private func quotedMsgOrGap(_ qi: CIQuote) -> some View {
-        if terminal && qi.text.isEmpty && qi.getSender(membership()) == nil {
+        if chatLayout == .terminal && qi.text.isEmpty && qi.getSender(membership()) == nil {
             Color.clear.frame(width: chatItemTextPadding - quoteBarSpacing, height: 0)
         } else {
             ciQuotedMsgView(qi)
@@ -359,12 +372,12 @@ struct FramedItemView: View {
     private func ciQuotedMsgView(_ qi: CIQuote, stripLink: String? = nil, prefix: NSAttributedString? = nil) -> some View {
         Group {
             if let sender = qi.getSender(membership()) {
-                VStack(alignment: .leading, spacing: terminal ? 0 : 2) {
+                VStack(alignment: .leading, spacing: chatLayout == .terminal ? 0 : 2) {
                     Text(sender)
-                        .font(terminal ? .system(size: terminalNameSize) : .caption)
+                        .font(chatLayout == .terminal ? .system(size: terminalNameSize) : .caption)
                         .foregroundColor(qi.chatDir == .groupSnd ? .accentColor : theme.colors.secondary)
                         .lineLimit(1)
-                        .if(terminal) { $0.modifier(terminalLineBox(UIFont.systemFont(ofSize: terminalNameSize), nil, theme)) }
+                        .if(chatLayout == .terminal) { $0.modifier(terminalLineBox(UIFont.systemFont(ofSize: terminalNameSize), nil, theme)) }
                     ciQuotedMsgTextView(qi, lines: 2, stripLink: stripLink, prefix: prefix)
                 }
             } else {
@@ -372,15 +385,15 @@ struct FramedItemView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, terminal ? 0 : 6)
-        .padding(terminal ? .trailing : .horizontal, 12)
+        .padding(.top, chatLayout == .terminal ? 0 : 6)
+        .padding(chatLayout == .terminal ? .trailing : .horizontal, 12)
     }
 
     @inline(__always)
     private func ciQuotedMsgTextView(_ qi: CIQuote, lines: Int, stripLink: String? = nil, prefix: NSAttributedString? = nil) -> some View {
-        MsgContentView(chat: chat, text: qi.text, formattedText: qi.formattedText, markdownBlocks: qi.markdownBlocks, textStyle: .subheadline, prefix: prefix, stripLink: stripLink, textColor: terminal ? theme.colors.onSurface.opacity(0.7) : theme.colors.onSurface)
+        MsgContentView(chat: chat, text: qi.text, formattedText: qi.formattedText, markdownBlocks: qi.markdownBlocks, textStyle: .subheadline, prefix: prefix, stripLink: stripLink, textColor: chatLayout == .terminal ? theme.colors.onSurface.opacity(0.7) : theme.colors.onSurface)
             .lineLimit(lines)
-            .padding(.bottom, terminal ? 0 : 6)
+            .padding(.bottom, chatLayout == .terminal ? 0 : 6)
     }
 
     private func ciQuoteIconView(_ image: Image) -> some View {
@@ -389,7 +402,7 @@ struct FramedItemView: View {
             .aspectRatio(contentMode: .fit)
             .foregroundColor(Color(uiColor: .tertiaryLabel))
             .frame(width: 18, height: 18)
-            .padding(.top, terminal ? 0 : 6)
+            .padding(.top, chatLayout == .terminal ? 0 : 6)
             .padding(.trailing, 6)
     }
 
@@ -401,7 +414,7 @@ struct FramedItemView: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.leading, chatItemTextPadding)
         .overlay { if case .voice = chatItem.content.msgContent {} else { DetermineWidth() } }
-        .padding(.top, chatItem.hasHeaderAboveQuote ? terminalParagraphGap : 0)
+        .padding(.top, chatItem.hasHeaderAboveQuote(layout: chatLayout) ? terminalParagraphGap : 0)
     }
 
     private func terminalBlock(_ block: some View, _ background: Color = .clear) -> some View {
@@ -440,12 +453,12 @@ struct FramedItemView: View {
             cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote,
             encrypted: ci.encryptedFile,
             signedFileVerified: ci.file?.loaded,
-            ruleMinWidth: terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0
+            ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0
         )
-        .environment(\.containerBackground, UIColor(terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)))
+        .environment(\.containerBackground, UIColor(chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)))
         .multilineTextAlignment(rtl ? .trailing : .leading)
-        .padding(.vertical, terminal ? 0 : 6)
-        .padding(.top, terminal ? terminalTextTopGap(ci) : 0)
+        .padding(.vertical, chatLayout == .terminal ? 0 : 6)
+        .padding(.top, chatLayout == .terminal ? terminalTextTopGap(ci) : 0)
         .padding(.horizontal, 12)
         .overlay(DetermineWidth())
         .frame(minWidth: 0, alignment: .leading)
@@ -460,7 +473,7 @@ struct FramedItemView: View {
     @ViewBuilder private func ciFileView(_ ci: ChatItem, _ text: String) -> some View {
         CIFileView(chat: chat, file: chatItem.file, meta: chatItem.meta)
             .overlay(DetermineWidth())
-            .padding(.top, terminal ? terminalCardTopGap(ci) : 0)
+            .padding(.top, chatLayout == .terminal ? terminalCardTopGap(ci) : 0)
         if text != "" || ci.meta.isLive {
             ciMsgContentView (chatItem)
         }
@@ -478,7 +491,7 @@ struct FramedItemView: View {
 
     private var mediaLimit: CGFloat? {
         guard let mediaWidth = maxMediaWidth() else { return nil }
-        return if terminal {
+        return if chatLayout == .terminal {
             captionlessMedia ? mediaWidth + chatItemTextPadding : nil
         } else {
             mediaWidth < maxWidth ? mediaWidth : nil
@@ -486,7 +499,7 @@ struct FramedItemView: View {
     }
 
     private var quoteMinWidth: CGFloat {
-        terminal ? 0 : msgWidth
+        chatLayout == .terminal ? 0 : msgWidth
     }
 
     private var captionlessMedia: Bool {
@@ -494,6 +507,17 @@ struct FramedItemView: View {
         case let .image(text, _), let .video(text, _, _): !chatItem.meta.isLive && text.isEmpty
         default: false
         }
+    }
+
+    private var voiceWithoutText: Bool {
+        switch chatItem.content.msgContent {
+        case let .voice(text, _): text.isEmpty
+        default: false
+        }
+    }
+
+    private var voiceSpeedShown: Bool {
+        voiceWithoutText && voicePlaybackState.inProgress(at: voicePlaybackTime)
     }
 
     private var metaPlacement: (reserved: Bool, gapBelowBlock: Bool) {

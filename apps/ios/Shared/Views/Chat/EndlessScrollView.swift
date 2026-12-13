@@ -299,6 +299,25 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
         snapToContent(animated: false)
     }
 
+    func anchorOnTopVisibleItem(_ items: [ScrollItem]) {
+        let visible = listState.visibleItems
+        guard let top = visible.lastIndex(where: { $0.view.frame.maxY > contentOffset.y + insetTop }) else { return }
+        let topEdge = visible[top].view.frame.minY
+        func newIndex(_ id: ScrollItem.ID) -> Int? {
+            items.firstIndex { $0.id == id }
+        }
+        for i in stride(from: top, through: 0, by: -1) {
+            let vis = visible[i]
+            guard let index = newIndex(vis.item.id) else { continue }
+            if listState.items.indices.contains(vis.index - 1), let newer = newIndex(listState.items[vis.index - 1].id), newer >= index { continue }
+            vis.view.frame.origin.y = i == top ? topEdge : max(topEdge, contentOffset.y)
+            listState.firstVisibleItemId = vis.item.id
+            listState.firstVisibleItemIndex = index
+            listState.firstVisibleItemOffset = offsetToBottom(vis.view)
+            return
+        }
+    }
+
     /// [forceReloadVisible]: reloads every item that was visible regardless of hashValue changes
     private func adaptItems(_ items: [ScrollItem], _ forceReloadVisible: Bool, overridenOffset: CGFloat? = nil) {
         let start = Date.now
@@ -358,7 +377,9 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
             if shouldBeFirstVisible == i {
                 if let vis = visible {
 
-                    if // there is auto scroll in progress and the first item has a higher offset than bottom part
+                    if !listState.isScrolling && !listState.isAnimatedScrolling && offsetsDiff == 0 && vis.view.frame.maxY <= contentOffsetY {
+                        vis.view.frame.origin.y = contentOffsetY - vis.view.frame.height
+                    } else if // there is auto scroll in progress and the first item has a higher offset than bottom part
                         // of the screen. In order to make scrolling down & up equal in time, we treat this as a sign to
                         // re-make the first visible item
                         (listState.isAnimatedScrolling && vis.view.frame.origin.y + vis.view.bounds.height < contentOffsetY + bounds.height) ||
@@ -435,6 +456,9 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
                 let vis: VisibleItem
                 if let visibleIndex {
                     let visible = oldVisible.remove(at: visibleIndex)
+                    if visible.view.bounds.width != bounds.width || visible.item.hashValue != item.hashValue {
+                        updateCell(visible.view, i, items)
+                    }
                     visible.view.frame.origin.y = offset
                     vis = VisibleItem(index: i, item: item, view: visible.view, offset: offsetToBottom(visible.view))
                 } else {

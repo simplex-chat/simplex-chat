@@ -36,7 +36,7 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, cancelImages: () -> Uni
         val content = media.content[index]
         if (content is UploadContent.Video) {
           Box(contentAlignment = Alignment.Center) {
-            val imageBitmap = base64ToBitmap(item)
+            val imageBitmap = remember(item) { base64ToBitmap(item) }
             Image(
               imageBitmap,
               "preview video",
@@ -51,7 +51,7 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, cancelImages: () -> Uni
             )
           }
         } else {
-          val imageBitmap = base64ToBitmap(item)
+          val imageBitmap = remember(item) { base64ToBitmap(item) }
           Image(
             imageBitmap,
             "preview image",

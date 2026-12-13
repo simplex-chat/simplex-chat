@@ -14,7 +14,7 @@ on:
   workflow_call:
     inputs:
       previews:
-        description: Run only the preview renders of the SimpleX Snapshots tests
+        description: Run only the preview renders and the voice playback tests of the SimpleX Snapshots tests
         type: boolean
         default: false
 
@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GHC_VER: 9.14.1
+  GHC_VER: 9.14.2
   CABAL_VER: 3.16.1.0
   CORE_PKG: pkg-ios-aarch64-swift-json.zip
   BACKEND_PKG: ios-sim-backend.zip
@@ -219,7 +219,7 @@ jobs:
 
       - name: Run smoke test
         env:
-          SNAPSHOT_TESTS: ${{ inputs.previews && 'SimpleX Snapshots/SnapshotTests/testPreviews' || '' }}
+          SNAPSHOT_TESTS: ${{ inputs.previews && 'SimpleX Snapshots/SnapshotTests/testPreviews,SimpleX Snapshots/VoicePlaybackTests' || '' }}
         run: scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SimpleX.app" "$RUNNER_TEMP/smoke-test" images
 
       - name: Stop test backend

@@ -189,17 +189,17 @@ class TerminalItemViewTest {
 
   @Test
   fun oneLineMessages() {
-    assertTrue(msg(1, CIDirection.DirectSnd(), 0).isOneLine)
-    assertTrue(msg(1, CIDirection.DirectRcv(), 0, "👍").isOneLine)
-    assertFalse(msg(1, CIDirection.DirectSnd(), 0, "hello\n").isOneLine)
-    assertTrue(msg(1, CIDirection.DirectSnd(), 0).copy(reactions = thumbsUp).isOneLine)
-    assertFalse(quoted(msg(1, CIDirection.DirectSnd(), 0)).isOneLine)
-    assertFalse(forwarded(msg(1, CIDirection.DirectSnd(), 0)).isOneLine)
-    assertFalse(withBlocks(msg(1, CIDirection.DirectSnd(), 0), heading()).isOneLine)
+    assertTrue(msg(1, CIDirection.DirectSnd(), 0).isOneLine(ChatLayoutMode.Terminal))
+    assertTrue(msg(1, CIDirection.DirectRcv(), 0, "👍").isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(msg(1, CIDirection.DirectSnd(), 0, "hello\n").isOneLine(ChatLayoutMode.Terminal))
+    assertTrue(msg(1, CIDirection.DirectSnd(), 0).copy(reactions = thumbsUp).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(quoted(msg(1, CIDirection.DirectSnd(), 0)).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(forwarded(msg(1, CIDirection.DirectSnd(), 0)).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(withBlocks(msg(1, CIDirection.DirectSnd(), 0), heading()).isOneLine(ChatLayoutMode.Terminal))
     val base = msg(1, CIDirection.DirectSnd(), 0)
-    assertFalse(base.copy(content = CIContent.SndMsgContent(MsgContent.MCImage("hello", ""))).isOneLine)
-    assertFalse(base.copy(content = CIContent.SndMsgContent(MsgContent.MCUnknown(text = "hello", json = JsonPrimitive("unknown"))), file = file).isOneLine)
-    assertFalse(featureEvent(1, 0).isOneLine)
+    assertFalse(base.copy(content = CIContent.SndMsgContent(MsgContent.MCImage("hello", ""))).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(base.copy(content = CIContent.SndMsgContent(MsgContent.MCUnknown(text = "hello", json = JsonPrimitive("unknown"))), file = file).isOneLine(ChatLayoutMode.Terminal))
+    assertFalse(featureEvent(1, 0).isOneLine(ChatLayoutMode.Terminal))
   }
 
   @Test
@@ -248,8 +248,7 @@ class TerminalItemViewTest {
     val base = msg(2, CIDirection.DirectSnd(), 10)
     listOf(
       forwarded(base),
-      base.copy(meta = base.meta.copy(itemDeleted = CIDeleted.Deleted(null))),
-      base.copy(meta = base.meta.copy(itemLive = true))
+      base.copy(meta = base.meta.copy(itemDeleted = CIDeleted.Deleted(null)))
     ).forEach {
       assertEquals(TERMINAL_LEVEL_STEP, terminalTextTop(withBlocks(it, heading())))
       assertEquals(0.sp, terminalTextTop(it))
@@ -294,7 +293,7 @@ class TerminalItemViewTest {
     val code = withBlocks(msg(2, CIDirection.DirectSnd(), 10), MarkdownBlock.CodeBlock(content = SegmentRange(0, 1)))
     assertEquals(0.sp, terminalTextTop(code))
     assertEquals(TERMINAL_PARAGRAPH_GAP, terminalTextTop(forwarded(code)))
-    assertEquals(TERMINAL_PARAGRAPH_GAP, terminalTextTop(code.copy(meta = code.meta.copy(itemLive = true))))
+    assertEquals(0.sp, terminalTextTop(code.copy(meta = code.meta.copy(itemLive = true))))
   }
 
   @Test
@@ -319,7 +318,24 @@ class TerminalItemViewTest {
     assertEquals(TERMINAL_PARAGRAPH_GAP, terminalCardTop(quoted(base)))
     assertEquals(TERMINAL_PARAGRAPH_GAP, terminalCardTop(forwarded(base)))
     assertEquals(0.sp, terminalQuoteTop(quoted(base)))
-    assertEquals(TERMINAL_PARAGRAPH_GAP, terminalQuoteTop(quoted(base).let { it.copy(meta = it.meta.copy(itemLive = true)) }))
+    assertEquals(0.sp, terminalQuoteTop(quoted(base).let { it.copy(meta = it.meta.copy(itemLive = true)) }))
+  }
+
+  @Test
+  fun liveItemHasTheGapsOfTheSameItemNotLive() {
+    val base = msg(2, CIDirection.DirectSnd(), 10)
+    listOf(
+      base,
+      quoted(base),
+      forwarded(base),
+      withBlocks(base, heading()),
+      withBlocks(base, MarkdownBlock.CodeBlock(content = SegmentRange(0, 1))),
+      base.copy(content = CIContent.SndMsgContent(MsgContent.MCImage("Caption", "")))
+    ).forEach {
+      val live = it.copy(meta = it.meta.copy(itemLive = true))
+      assertEquals(listOf(terminalTextTop(it), terminalCardTop(it), terminalQuoteTop(it)), listOf(terminalTextTop(live), terminalCardTop(live), terminalQuoteTop(live)))
+      assertEquals(it.isOneLine(ChatLayoutMode.Terminal), live.isOneLine(ChatLayoutMode.Terminal))
+    }
   }
 
   @Test
