@@ -285,6 +285,15 @@ The events and signatures of the head and its continuations are read from their 
 | R6, D5 | `Groups.hs`, "should refuse long channel post with an older relay": `CELargeMsgRelays` names the relay; the response is recorded for the app tests |
 | D6 | Kotlin `LongMessageAlertTest` (send and edit), iOS `LongMessageTests` (send): the alert on the recorded response |
 | R11, D15 | Kotlin `LongMessageAlertTest.imageWithTextOverLimit`, iOS `LongMessageTests.testImageWithTextOverLimit`: the alert's texts for an image, and Send as file calls its action |
+| R11, D15 | Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`: in `ComposeView`, Send shows the alert; Send as file sends the image without its text, then message.md, in this order |
+| R11, D15 | Kotlin `LongMessageAlertTest.imageWithTextOverLimitCancelled`: in `ComposeView`, Cancel sends nothing and keeps the text and the image |
+
+Device test plan, for what the unit tests do not reach:
+
+| Rule | Device | Check |
+|---|---|---|
+| R11, D15 | iPhone | A text over 16,000 characters with an image: Send shows the alert; Send as file sends the image without its text, then message.md; Cancel keeps the text and the image. Not a unit test: the send button has no label of its own (`SendMessageView.swift`, `sendMessageButton`), and the unit-test build links the core as stubs (`scripts/ci/ios-stub-libs.sh`), so images are not resized there. |
+| R2, R3 | iPhone, with the app in the background | A long message from a contact and a long channel post: one notification each. |
 
 ## 8. Order of work
 
