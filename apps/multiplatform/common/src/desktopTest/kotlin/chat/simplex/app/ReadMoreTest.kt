@@ -1,23 +1,30 @@
 package chat.simplex.app
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.ModalBottomSheetValue
 import androidx.compose.material.rememberModalBottomSheetState
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
@@ -118,7 +125,7 @@ class ReadMoreTest {
       for ((shown, hidden) in listOf("line 16" to "line 17", "important 16" to "important 17", "agent 4" to "agent 5")) {
         assertEquals(1 to 0, texts(shown) to texts(hidden), "$layout: $shown")
       }
-      assertEquals(1 to 3, texts("note 8") to texts("Read more"), "$layout")
+      assertEquals(Triple(1, 3, 3), Triple(texts("note 8"), texts("Read more"), onAllNodesWithContentDescription("Full screen").fetchSemanticsNodes().size), "$layout")
       tapText("line 16", "Read more")
       assertEquals(1, readMore, "$layout")
     }
@@ -163,15 +170,20 @@ class ReadMoreTest {
   }
 
   @Test
-  fun anotherChatFoldsMessageAgain() = runComposeUiTest {
+  fun readMoreKeepsTopAndAnotherChatFoldsAgain() = runComposeUiTest {
     val events = recordedEvents()
     val info = chatInfo(events[0]) as ChatInfo.Group
     val group = Chat.sampleData.copy(chatInfo = info)
     val chat = mutableStateOf<Chat?>(group)
-    showView { ChatWithItems(listOf(newItem(events[0])), chat) }
+    val (older, newer) = listOf("older", "newer").mapIndexed { i, text ->
+      ChatItem.getSampleData(1_000_001L + i, CIDirection.GroupRcv(GroupMember.sampleData), text = text, status = CIStatus.RcvRead())
+    }
+    showView { ChatWithItems(listOf(older, newItem(events[0]), newer), chat) }
+    val top = textTop("line 16")
     tapText("line 16", "Read more")
     waitForIdle()
     assertEquals(1 to 0, texts("line 17") to texts("Read more"))
+    assertEquals(top, textTop("line 17"), 0.5f)
     chat.value = group.copy(chatInfo = info.copy(groupInfo = info.groupInfo.copy(groupId = 2)))
     waitForIdle()
     chat.value = group
@@ -190,6 +202,7 @@ class ReadMoreTest {
       }
     }
     assertEquals(listOf(1, 0, 1, 0, 2), listOf(texts("first 16"), texts("first 17"), texts("second 16"), texts("second 17"), texts("Read more")))
+    onNode(hasText("first 16", substring = true), useUnmergedTree = true).performScrollTo()
     tapText("first 16", "Read more")
     waitForIdle()
     assertEquals(listOf(1, 0, 1), listOf(texts("first 30"), texts("second 17"), texts("Read more")))
@@ -229,6 +242,11 @@ class ReadMoreTest {
       val icon = onNodeWithContentDescription("Full screen").fetchSemanticsNode().boundsInRoot
       val times = onAllNodes(hasText(item.timestampText), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
       assertTrue(times.any { it.right <= icon.center.x && abs(it.center.y - icon.center.y) < 12 }, "$layout: $times, $icon")
+      val below = Offset(icon.center.x, onNodeWithTag("item").fetchSemanticsNode().boundsInRoot.bottom + 2f)
+      assertTrue(below.y < icon.center.y + with(density) { 24.dp.toPx() }, "$layout: $below, $icon")
+      onRoot().performTouchInput { click(below) }
+      waitForIdle()
+      assertFalse(ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE), "$layout")
       try {
         onNodeWithContentDescription("Full screen").performTouchInput { click(center - Offset(18.dp.toPx(), 0f)) }
         waitForIdle()
@@ -248,14 +266,17 @@ class ReadMoreTest {
     val updated = assertNotNull((events[5].result as CR.ChatItemUpdated).chatItemUpdate).chatItem
     val chat = Chat.sampleData.copy(chatInfo = chatInfo(events[0]))
     val chatsCtx = ChatModel.ChatsContext(secondaryContextFilter = null)
+    val clipboard = TestClipboard()
     runOnIdle { chatsCtx.chatItems.replaceAll(listOf(live)) }
-    setContent { SimpleXTheme { ModalManager.center.showInView() } }
+    setContent { SimpleXTheme { CompositionLocalProvider(LocalClipboardManager provides clipboard) { ModalManager.center.showInView() } } }
     try {
       runOnIdle { showFullMessage(chatsCtx, chat, live) }
       waitUntil(timeoutMillis = 5_000) { texts("live 10") == 1 }
       assertEquals(0, texts("live 11"))
       runOnIdle { chatsCtx.chatItems.replaceAll(listOf(updated)) }
       waitUntil(timeoutMillis = 5_000) { texts("live 30") == 1 }
+      onNodeWithContentDescription("Copy").performClick()
+      assertEquals(listOf(updated.content.text), clipboard.copied)
       runOnIdle { chatsCtx.chatItems.replaceAll(emptyList()) }
       waitUntil(timeoutMillis = 5_000) { !ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE) }
     } finally {
@@ -303,12 +324,18 @@ class ReadMoreTest {
   private fun ComposeUiTest.texts(text: String): Int =
     onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
 
+  private fun ComposeUiTest.textTop(nodeText: String): Float =
+    onNode(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+
   private fun ComposeUiTest.tapText(nodeText: String, target: String, long: Boolean = false) {
     val node = onNode(hasText(nodeText, substring = true), useUnmergedTree = true)
     val layouts = mutableListOf<TextLayoutResult>()
     node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
     val layout = layouts.single()
     val box = layout.getBoundingBox(layout.layoutInput.text.text.indexOf(target) + 1)
+    val point = node.fetchSemanticsNode().boundsInRoot.topLeft + box.center
+    val root = onRoot().fetchSemanticsNode().boundsInRoot
+    assertTrue(root.contains(point), "$target at $point is outside the window $root")
     node.performTouchInput { if (long) longClick(box.center) else click(box.center) }
     waitForIdle()
   }
@@ -320,11 +347,13 @@ private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, readMore: (
     BubblePreview {
       Column {
         for (ci in items) key(ci.id) {
-          FramedItemView(
-            ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData), ci,
-            linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = remember { mutableStateOf(false) }, showTimestamp = true,
-            receiveFile = {}, scrollToItemId = remember { mutableStateOf(null) }
-          )
+          Box(Modifier.testTag("item")) {
+            FramedItemView(
+              ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData), ci,
+              linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = remember { mutableStateOf(false) }, showTimestamp = true,
+              receiveFile = {}, scrollToItemId = remember { mutableStateOf(null) }
+            )
+          }
         }
       }
     }

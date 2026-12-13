@@ -117,38 +117,43 @@ fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) 
   ModalManager.center.showModalCloseable(id = ModalViewId.FULL_MESSAGE, endButtons = {
     (current() as? FullMessage.Text)?.let { MarkdownFileCopyButton(it.item.content.text, it.item.content.text.encodeToByteArray().size, maxSize = null) }
   }) { close ->
-    val m = current()
-    val item = (m as? FullMessage.Text)?.item ?: (m as? FullMessage.MarkedDeleted)?.item
-    if (item == null) {
-      LaunchedEffect(Unit) { close() }
-    } else CompositionLocalProvider(LocalChatLayout provides layout, LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal)) {
-      val chatInfo = chat.chatInfo
-      val perChatTheme = remember(chatInfo, CurrentColors.value.base) { if (chatInfo is ChatInfo.Direct) chatInfo.contact.uiThemes?.preferredMode(!CurrentColors.value.colors.isLight) else if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.uiThemes?.preferredMode(!CurrentColors.value.colors.isLight) else null }
-      val overrides = if (perChatTheme != null) ThemeManager.currentColors(null, perChatTheme, chatModel.currentUser.value?.uiThemes, appPrefs.themeOverrides.get()) else null
-      SimpleXThemeOverride(overrides ?: CurrentColors.collectAsState().value) {
-        ColumnWithScrollBar {
-          val sent = item.chatDir.sent
-          AppBarTitle(generalGetString(if (item.localNote) MR.strings.saved_message_title else if (sent) MR.strings.sent_message else MR.strings.received_message))
-          if (m is FullMessage.MarkedDeleted) {
-            MarkedDeletedItemView(chatsCtx, item, chatInfo, chatInfo.timedMessagesTTL, remember { mutableStateOf(true) }, showViaProxy = false, showTimestamp = true)
-          } else {
-            val shown = itemShownText(item)
-            MarkdownText(
-              itemText(item), shown.formattedText, shown.markdownBlocks,
-              mentions = item.mentions,
-              userMemberId = if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.membership.memberId else null,
-              messageSigned = item.messageSigned,
-              toggleSecrets = true,
-              sendCommandMsg = if (chatInfo.useCommands && chatInfo.sndReady) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
-              style = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.onBackground, lineHeight = 22.sp),
-              uriHandler = LocalUriHandler.current,
-              linkMode = chatModel.simplexLinkMode.value,
-              modifier = Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = DEFAULT_PADDING),
-              blockLayout = true,
-              cardColor = if (sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
-            )
-          }
-        }
+    val chatInfo = chat.chatInfo
+    when (val m = current()) {
+      is FullMessage.Closed -> LaunchedEffect(Unit) { close() }
+      is FullMessage.MarkedDeleted -> FullMessageScreen(chat, m.item, layout) {
+        MarkedDeletedItemView(chatsCtx, m.item, chatInfo, chatInfo.timedMessagesTTL, remember { mutableStateOf(true) }, showViaProxy = false, showTimestamp = true)
+      }
+      is FullMessage.Text -> FullMessageScreen(chat, m.item, layout) {
+        val shown = itemShownText(m.item)
+        MarkdownText(
+          itemText(m.item), shown.formattedText, shown.markdownBlocks,
+          mentions = m.item.mentions,
+          userMemberId = if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.membership.memberId else null,
+          messageSigned = m.item.messageSigned,
+          toggleSecrets = true,
+          sendCommandMsg = if (chatInfo.useCommands && chatInfo.sndReady) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
+          style = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.onBackground, lineHeight = 22.sp),
+          uriHandler = LocalUriHandler.current,
+          linkMode = chatModel.simplexLinkMode.value,
+          modifier = Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = DEFAULT_PADDING),
+          blockLayout = true,
+          cardColor = if (m.item.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun FullMessageScreen(chat: Chat, item: ChatItem, layout: ChatLayoutMode, content: @Composable () -> Unit) {
+  val chatInfo = chat.chatInfo
+  val perChatTheme = remember(chatInfo, CurrentColors.value.base) { if (chatInfo is ChatInfo.Direct) chatInfo.contact.uiThemes?.preferredMode(!CurrentColors.value.colors.isLight) else if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.uiThemes?.preferredMode(!CurrentColors.value.colors.isLight) else null }
+  val overrides = if (perChatTheme != null) ThemeManager.currentColors(null, perChatTheme, chatModel.currentUser.value?.uiThemes, appPrefs.themeOverrides.get()) else null
+  CompositionLocalProvider(LocalChatLayout provides layout, LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal)) {
+    SimpleXThemeOverride(overrides ?: CurrentColors.collectAsState().value) {
+      ColumnWithScrollBar {
+        AppBarTitle(generalGetString(if (item.localNote) MR.strings.saved_message_title else if (item.chatDir.sent) MR.strings.sent_message else MR.strings.received_message))
+        content()
       }
     }
   }

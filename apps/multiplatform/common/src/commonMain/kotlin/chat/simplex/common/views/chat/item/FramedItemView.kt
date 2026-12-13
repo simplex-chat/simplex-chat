@@ -257,6 +257,7 @@ fun FramedItemView(
     else -> !captionlessMedia
   }
   Box(Modifier
+    .then(if (fold != null) Modifier.clipToBounds() else Modifier)
     .then(
       when {
         layout != ChatLayoutMode.Terminal -> Modifier.clipChatItem(ci, tailVisible, revealed = true)
