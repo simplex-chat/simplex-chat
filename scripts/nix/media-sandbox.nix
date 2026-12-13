@@ -1,6 +1,3 @@
-# The libraries of the media sandbox and its module generated from them, for the nix builds, whose flake source has
-# no git submodules: the libraries are fetched at the commits of cbits/media-sandbox/tools/sources.json, which the
-# submodules also pin (tools/sources.py).
 { pkgs }:
 let
   lib = pkgs.lib;
@@ -31,7 +28,6 @@ let
     };
     nativeBuildInputs = lib.optional pkgs.stdenv.buildPlatform.isLinux pkgs.autoPatchelfHook;
     buildInputs = lib.optionals pkgs.stdenv.buildPlatform.isLinux [ pkgs.stdenv.cc.cc.lib pkgs.zlib pkgs.ncurses ];
-    # libedit of lldb, which the generation does not run
     autoPatchelfIgnoreMissingDeps = [ "libtinfo.so.6" ];
     dontConfigure = true;
     dontBuild = true;
@@ -63,7 +59,6 @@ let
   '';
 in
 {
-  # run in the source of simplex-chat before its library is configured
   preConfigure = ''
     ${copyLibraries "cbits/media-sandbox"}
     mkdir -p cbits/media-sandbox/generated

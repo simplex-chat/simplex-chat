@@ -3,7 +3,6 @@ import os
 import subprocess
 import sys
 
-# The submodules are the commits of sources.json, from which the nix builds fetch the same libraries.
 root = sys.argv[1]
 errors = []
 for name, source in json.load(open(os.path.join(root, "tools", "sources.json"))).items():

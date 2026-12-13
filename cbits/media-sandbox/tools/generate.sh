@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 
-# Generates the module's C into cbits/media-sandbox/generated: the picture libraries and the module's own sources
-# compiled to WebAssembly by wasi-sdk, then translated to C by wasm2c.
-# WASI_SDK is the directory of wasi-sdk (tools/wasi-sdk.sh), WASM2C the wasm2c of tools/wasm2c.sh; tools/prepare.sh
-# provides both.
-
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,7 +29,6 @@ sources() {
   sed "s|^|$root/|" "$module/$1"
 }
 
-# the 12- and 16-bit variants of mozjpeg's files, which its CMake build compiles with BITS_IN_JSAMPLE
 jpeg_sources() {
   local file bits
   while read -r file bits; do

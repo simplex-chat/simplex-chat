@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 
-# Downloads the wasi-sdk of tools/wasi-sdk.txt for this machine into the directory $1.
-
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

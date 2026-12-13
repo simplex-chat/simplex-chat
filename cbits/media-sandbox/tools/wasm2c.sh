@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 
-# Builds wasm2c of the wabt submodule with patches/wabt in the directory $1; the binary is $1/out/wasm2c.
-
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

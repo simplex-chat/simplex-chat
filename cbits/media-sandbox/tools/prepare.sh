@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 
-# Generates the sandbox module before the core is built. Without WASI_SDK and WASM2C, it downloads wasi-sdk and builds
-# wasm2c into cbits/media-sandbox/generated.
-
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
