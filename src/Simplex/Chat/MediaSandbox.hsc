@@ -306,13 +306,12 @@ prepareSource PrepareOptions {prepareLimits, prepareMaxPixels, prepareBox, prepa
               (imageHeader, _, stepMs) <- checkedHeader prepareLimits prepareMaxPixels (\ImageHeader {width, height} -> Right (width, height)) session status header
               let outputs = prepareOutputs imageHeader
                   count = length outputs
-              when (count > #{const SANDBOX_MAX_PREPARED} || any invalidOutput outputs) $ throwError $ FRefused "invalid prepare options"
-              fmap (imageHeader,) $ if count == 0 then pure [] else do
-                liftIO $ forM_ (zip [0 ..] outputs) \(i, output) -> pokeRequest (requests `plusPtr` (i * #{size sandbox_prepare_request})) output
-                deadline <- liftIO $ deadlineAfter stepMs
-                prepareStatus <- liftIO $ sandboxPrepare session (fromIntegral maxSide) boxOptions (fromIntegral count) requests deadline prepared
-                checkStatus session prepareStatus
-                liftIO $ forM [0 .. count - 1] \i -> readPrepared (prepared `plusPtr` (i * #{size sandbox_prepared}))
+              when (count < 1 || count > #{const SANDBOX_MAX_PREPARED} || any invalidOutput outputs) $ throwError $ FRefused "invalid prepare options"
+              liftIO $ forM_ (zip [0 ..] outputs) \(i, output) -> pokeRequest (requests `plusPtr` (i * #{size sandbox_prepare_request})) output
+              deadline <- liftIO $ deadlineAfter stepMs
+              prepareStatus <- liftIO $ sandboxPrepare session (fromIntegral maxSide) boxOptions (fromIntegral count) requests deadline prepared
+              checkStatus session prepareStatus
+              liftIO $ (imageHeader,) <$> forM [0 .. count - 1] \i -> readPrepared (prepared `plusPtr` (i * #{size sandbox_prepared}))
   where
     (maxSide, fitted) = case prepareBox of
       HalvedWithin side -> (side, 0)

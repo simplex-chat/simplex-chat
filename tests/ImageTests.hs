@@ -17,10 +17,10 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft)
 import qualified Data.Text as T
 import Data.Word (Word32)
-import MediaSandboxTests (jpegWithExif)
+import MediaSandboxTests (jpegOfSize, jpegWithExif)
 import qualified Simplex.Chat.Image as M
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
-import Simplex.Chat.Picture
+import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), othersLimits, pickedLimits, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
@@ -175,9 +175,9 @@ testEncryptedFilePreview = withTempDirectory "tests/tmp" "image-preview" $ \dir 
 
 testPreviewBeyondOthers :: IO ()
 testPreviewBeyondOthers = withTempDirectory "tests/tmp" "image-preview" $ \dir -> do
-  let path = dir </> "large.png"
+  let path = dir </> "large.jpg"
       f = CryptoFile path Nothing
-  B.writeFile path $ blankPng 4321 4320
+  B.writeFile path . jpegOfSize (4321, 4320) =<< encodeRGB 90 Nothing gradient
   imagePreview othersLimits f `shouldReturn` fixedImagePreview
   ImageData preview <- imagePreview pickedLimits f
   preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)

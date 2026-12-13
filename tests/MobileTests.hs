@@ -12,7 +12,7 @@ module MobileTests (mobileTests) where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import Codec.Picture (Image, Pixel8, PixelRGB8 (..), encodeBitmap, encodeGifImage, encodePng, generateImage)
+import Codec.Picture (Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodeGifImage, encodePng, generateImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
@@ -562,17 +562,16 @@ testPrepareImageStatusesCApi ps = do
   PPAnimationBeyondOthers _ <- prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") 1 0 0
   prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") 0 0 0 `shouldReturn` PPTooLarge
   forM_ unsupported $ \(name, bytes) -> do
-    path <- tmpFile name bytes
+    path <- writeTmp ps name bytes
     r <- prepareImageC (Just path) 1 0 0
     (name, r) `shouldBe` (name, PPUnsupported)
-  broken <- tmpFile "broken.jpg" "\xFF\xD8\xFF\xD9"
+  broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
   PPRefused _ <- prepareImageC (Just broken) 1 0 0
   PPRefused _ <- prepareImageC (Just "./tests/fixtures/missing.jpg") 1 0 0
   prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 17 `shouldReturn` PPTooLarge
   PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 512
   pure ()
   where
-    tmpFile name bytes = let path = tmpPath ps </> name in path <$ B.writeFile path bytes
     unsupported =
       [ ("photo.heic", "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0),
         ("photo.dng", tiffWith [(256, 3, 16), (50706, 1, 0x00040101)]),
@@ -596,8 +595,7 @@ testOthersPixelLimitCApi ps = do
           ("large.webp", webp)
         ]
   forM_ large $ \(name, bytes) -> do
-    let path = tmpPath ps </> name
-    B.writeFile path bytes
+    path <- writeTmp ps name bytes
     r <- prepareImageC (Just path) 0 0 0
     (name, r) `shouldBe` (name, PPTooLarge)
   PPPrepared _ _ <- prepareImageC (Just $ tmpPath ps </> "large.webp") 1 0 0
@@ -614,7 +612,7 @@ testImageOpenCApi ps = do
   cChatImageClose image
   duration `shouldBe` 0
   [B.index pixels i | i <- [3, 7 .. B.length pixels - 1]] `shouldSatisfy` all (== 255)
-  red <- tmpFile "red.png" $ LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 255 0 0) 2 2
+  red <- writeTmp ps "red.png" $ LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 255 0 0) 2 2
   ([0, 2, 2, 1, 1, 0, 0], redImage) <- imageOpen red Nothing 0 (4320, 4320)
   nextImageFrame redImage (2, 2) 0 `shouldReturn` (0, B.concat $ replicate 4 "\255\0\0\255")
   nextImageFrame redImage (2, 2) 1 `shouldReturn` (0, B.concat $ replicate 4 "\0\0\255\255")
@@ -629,20 +627,18 @@ testImageOpenCApi ps = do
   encryptedInfo `shouldBe` info
   cChatImageClose encryptedImage
   quadrants <- encodeRGB 100 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32
-  rotated <- tmpFile "rotated.jpg" $ jpegWithExif 6 quadrants
+  rotated <- writeTmp ps "rotated.jpg" $ jpegWithExif 6 quadrants
   ([0, 32, 64, 1, 1, 0, 0], rotatedImage) <- imageOpen rotated Nothing 1 (4320, 4320)
   cChatImageClose rotatedImage
   displayP3 <- B.readFile "src/Simplex/Chat/Image/DisplayP3-v4.icc"
-  p3 <- tmpFile "p3.jpg" $ jpegWithIcc displayP3 quadrants
+  p3 <- writeTmp ps "p3.jpg" $ jpegWithIcc displayP3 quadrants
   ([0, 64, 32, 1, 1, 0, 1], p3Image) <- imageOpen p3 Nothing 1 (4320, 4320)
   cChatImageClose p3Image
-  heic <- tmpFile "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
-  broken <- tmpFile "broken.jpg" "\xFF\xD8\xFF\xD9"
+  heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
+  broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
   forM_ [(heic, (4320, 4320), 1), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 2), ("./tests/fixtures/test.jpg", (0, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
     (info', image') <- imageOpen source Nothing 1 box
-    (source, take 1 info', image' == nullPtr) `shouldBe` (source, [status], True)
-  where
-    tmpFile name bytes = let path = tmpPath ps </> name in path <$ B.writeFile path bytes
+    (source, take 1 info', image' == nullPtr) `shouldBe` (source, [status :: Int], True)
 
 testImageOpenAnimationsCApi :: TestParams -> IO ()
 testImageOpenAnimationsCApi _ = do
@@ -664,11 +660,22 @@ testImageOpenAnimationsCApi _ = do
   refused `shouldBe` nullPtr
 
 testImageBmpHeaderCApi :: TestParams -> IO ()
-testImageBmpHeaderCApi _ = do
-  let bmp = LB.toStrict $ encodeBitmap $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 3 2
-  (dib, len) <- cBuffer $ B.drop 14 bmp
-  header <- allocaBytes 14 $ \p -> cChatImageBmpHeader dib len p >> B.packCStringLen (castPtr p, 14)
-  header `shouldBe` B.take 14 bmp
+testImageBmpHeaderCApi _ =
+  forM_ bitmaps $ \bmp -> do
+    (dib, len) <- cBuffer $ B.drop 14 bmp
+    header <- allocaBytes 14 $ \p -> cChatImageBmpHeader dib len p >> B.packCStringLen (castPtr p, 14)
+    header `shouldBe` B.take 14 bmp
+  where
+    bitmaps =
+      [ LB.toStrict $ encodeBitmap $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32,
+        LB.toStrict $ encodeBitmap $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 128 (fromIntegral $ x + y)) 37 23,
+        LB.toStrict $ encodeBitmap (generateImage (\x y -> fromIntegral $ x * 5 + y * 3) 37 23 :: Image Pixel8)
+      ]
+
+writeTmp :: TestParams -> FilePath -> ByteString -> IO FilePath
+writeTmp ps name bytes = path <$ B.writeFile path bytes
+  where
+    path = tmpPath ps </> name
 
 prepareImageC :: Maybe FilePath -> CInt -> CInt -> CInt -> IO PreparedPicture
 prepareImageC path picked share memoryMB = do
