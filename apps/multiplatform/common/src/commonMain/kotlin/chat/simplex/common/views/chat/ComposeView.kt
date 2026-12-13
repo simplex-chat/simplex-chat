@@ -1088,7 +1088,8 @@ fun ComposeView(
   fun sendMessage(ttl: Int?, sign: Boolean = false, toChat: Chat = chat, composed: ComposeState? = null) {
     val cs = composed ?: composeState.value
     val text = cs.message.text
-    val textOverLimit = (cs.contextItem is ComposeContextItem.NoContextItem || cs.contextItem is ComposeContextItem.QuotedItem) &&
+    val textOverLimit = toChat.chatInfo.chatType != ChatType.Local &&
+        (cs.contextItem is ComposeContextItem.NoContextItem || cs.contextItem is ComposeContextItem.QuotedItem) &&
         cs.liveMessage == null &&
         (cs.preview is ComposePreview.NoPreview || cs.preview is ComposePreview.CLinkPreview || cs.preview is ComposePreview.MediaPreview || cs.preview is ComposePreview.FilePreview) &&
         text.codePointCount(0, text.length) > MAX_MSG_TEXT_LENGTH

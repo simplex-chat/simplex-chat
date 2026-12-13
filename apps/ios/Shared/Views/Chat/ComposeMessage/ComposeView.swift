@@ -1582,7 +1582,7 @@ struct ComposeView: View {
         case .noPreview, .linkPreview, .mediaPreviews, .filePreview: true
         default: false
         }
-        if attachable && (composeState.contextItem == .noContextItem || composeState.quoting) && composeState.liveMessage == nil && composeState.message.unicodeScalars.count > MAX_MSG_TEXT_LENGTH {
+        if chat.chatInfo.chatType != .local && attachable && (composeState.contextItem == .noContextItem || composeState.quoting) && composeState.liveMessage == nil && composeState.message.unicodeScalars.count > MAX_MSG_TEXT_LENGTH {
             let text = composeState.message
             AlertManager.shared.showAlert(sendTextAsFileAlert(composeState.preview) {
                 Task {
