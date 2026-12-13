@@ -26,7 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import kotlin.test.*
 
@@ -65,9 +67,12 @@ class LongMessageAlertTest : RecordedApiTest() {
     runCatching { waitUntil(timeoutMillis = 5_000) { synchronized(unrecorded) { unrecorded.size == 2 } } }
     val requests = synchronized(unrecorded) { unrecorded.toList().also { unrecorded.clear() } }
     assertEquals(2, requests.size, requests.toString())
-    val (imageRequest, fileRequest) = requests
-    assertTrue(imageRequest.startsWith("/_send @1 ") && imageRequest.contains("{\"type\":\"image\",\"text\":\"\""), imageRequest)
-    assertTrue(fileRequest.startsWith("/_send @1 ") && fileRequest.contains("{\"type\":\"file\",\"text\":\"\"}") && fileRequest.contains(".md\""), fileRequest)
+    assertTrue(requests.all { it.startsWith("/_send @1 ") }, requests.toString())
+    val sent = requests.map { Json.parseToJsonElement(it.substringAfter(" json ")).jsonArray.single().jsonObject }
+    val contents = sent.map { it.getValue("msgContent").jsonObject }
+    assertEquals(listOf("image", "file"), contents.map { it.getValue("type").jsonPrimitive.content })
+    assertEquals(listOf("", ""), contents.map { it.getValue("text").jsonPrimitive.content })
+    assertTrue(sent[1].getValue("fileSource").jsonObject.getValue("filePath").jsonPrimitive.content.endsWith(".md"), sent[1].toString())
   }
 
   @Test

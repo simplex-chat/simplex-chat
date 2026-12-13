@@ -20,7 +20,7 @@ import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
-import Control.Monad (forM_, void, when)
+import Control.Monad (forM_, replicateM_, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import Data.Aeson ((.:), (.:?))
@@ -16609,16 +16609,22 @@ testChannelLongPostSigned ps =
             bob <## "updated group preferences:"
             bob <## "Sign messages: on"
         ]
-      let post = replicate 15000 '😀'
-      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> post)
-      relay <# ("#team> " <> post <> " (signed)")
-      bob <# ("#team> " <> post <> " (signed) [>>]")
+      let line = replicate 2500 '😀'
+      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> intercalate "\n" (replicate 6 line))
+      relay <# ("#team> " <> line)
+      replicateM_ 4 $ relay <## line
+      relay <## (line <> " (signed)")
+      bob <# ("#team> " <> line <> " [>>]")
+      replicateM_ 4 $ bob <## (line <> " [>>]")
+      bob <## (line <> " (signed) [>>]")
       relayConnId <- relayConnIdToMember alice "relay"
       lastSndMsgFlags alice relayConnId 4 `shouldReturn` ["F", "F", "F", "T"]
       bobConnId <- relayConnIdToMember relay "bob"
       lastSndMsgFlags relay bobConnId 4 `shouldReturn` ["F", "F", "F", "T"]
       memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
-      cath <# ("#team> " <> post <> " (signed) [>>]")
+      cath <# ("#team> " <> line <> " [>>]")
+      replicateM_ 4 $ cath <## (line <> " [>>]")
+      cath <## (line <> " (signed) [>>]")
 
 testChannelLongPostOlderRelay :: HasCallStack => TestParams -> IO ()
 testChannelLongPostOlderRelay ps =
