@@ -122,6 +122,15 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
 - **Pagination:** `PreloadItems` triggers `loadMessages` with `ChatPagination.Before` (older) or `ChatPagination.Last` (newer) when the user scrolls near list boundaries.
 - **Scroll To Item:** `scrollToItem` lambda supports animated scrolling to a specific item ID, used by search result taps and quoted message navigation.
 - **Position on changes:** [`KeepChatPosition`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2569) applies each change of the merged items, before the measure that shows it. At the bottom (`firstVisibleItemIndex == 0` before the change), the list follows new messages, messages moved down and the growth of the newest message (`scrollToItem(0)`, animated on Android). Otherwise, and at the bottom while text is being selected on desktop, the top message on the screen stays in place ([`keepTopRowInPlace`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2611), `requestScrollToItem`): a change of a message moves only the messages below it; a removed or moved top message gives its upper edge to the next message. When the selection stops, the list scrolls to the newest message if it was at the bottom when the selection changed and was not scrolled up. A new sent message scrolls the list by 39dp when it is not at the bottom. During a scroll, the top message is not kept: changes are applied by the list's key of the first visible item. After a page or a received message below a split at the newest message, the list is not scrolled to the newest message; a message the member sends is scrolled to as above.
+- **Read more:** a message text over 24 lines, 8 for a silent one, shows its first 16 lines, 4 for a silent one,
+  with "…" when the cut falls inside a line, then "Read more" on a line of its own
+  (`itemFold`, `foldedText`, `withReadMore` in `item/TextItemView.kt` and `item/FramedItemView.kt`).
+  A line is 32 characters on phones and 80 on desktop; code blocks and tables count one line per line.
+  "Read more" adds the item to `extendedItems` (per chat, `ItemContext.readMore`),
+  and the top of its row stays in place (`keepTopOfRow`, `placeTopOfRow`).
+  A long message, folded or extended, has the expand icon after the time in its meta (`CIMetaView` `onExpand`),
+  which opens the whole text in `ModalManager.center` (`showFullMessage`, `fullMessage`).
+  Item info folds each version alike; a drag selection copies a folded message as drawn.
 - **Unread Marking:** `MarkItemsReadAfterDelay` composable marks newly visible received items as read after a brief delay.
 - **Date Separators:** `DateSeparator` composable renders between messages when the date changes (via `ItemSeparation.date`).
 - **Swipe to Reply:** `SwipeToDismiss` modifier on each item (EndToStart direction, 30dp threshold) sets `ComposeContextItem.QuotedItem`.
