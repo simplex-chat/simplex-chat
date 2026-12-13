@@ -121,6 +121,7 @@ chatGroupTests = do
     it "group message delete multiple (many chat batches)" testGroupMessageDeleteMultipleManyBatches
     it "group live message" testGroupLiveMessage
     it "live message recorded for the apps" testGroupLiveRecording
+    it "read more recorded for the apps" testReadMoreRecording
     it "update group profile" testUpdateGroupProfile
     it "update member role" testUpdateMemberRole
     it "check owner role change" testOwnerRoleChange
@@ -1816,6 +1817,56 @@ testGroupLiveRecording ps = do
     seawater1 = "Seawater covers about 71 percent of the surface of the Earth and holds about 97 percent of all its water. Its average salinity is about 3.5 percent, so every kilogram of seawater contains about 35 grams of dissolved salts, mostly sodium chloride, with smaller amounts of magnesium, sulfate, calcium and potassium."
     seawater2 = seawater1 <> " The salts were carried into the oceans by rivers over hundreds of millions of years, as rain slowly dissolved minerals from rocks on land, and volcanic vents on the sea floor added more. Evaporation removes fresh water and leaves the salts behind, so seawater is saltier in warm and dry regions such as the Red Sea, and less salty near the poles and the mouths of large rivers."
     seawater3 = seawater2 <> " Seawater freezes at about minus 1.9 degrees Celsius rather than at zero, and it is densest just above its freezing point, so cold and salty water sinks near the poles and drives a slow circulation that carries heat around the whole planet over about a thousand years."
+
+testReadMoreRecording :: HasCallStack => TestParams -> IO ()
+testReadMoreRecording ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "bob" bobProfile $ \bob -> do
+      createGroup2 "team" alice bob
+      threadDelay 1000000
+      apiFixture "read-more" bob [] FixtureRequests {frMarkdown = readMoreTexts, frUris = [], frCommands = []}
+      let post n cmd = do
+            alice `send` cmd
+            (length <$> readTVarIO events) `shouldEventuallyReturn` n
+            dropOutputs [alice, bob]
+      eventsFixture "updates/group-read-more" events $ do
+        post 1 $ "/_send #1 json [" <> composed (numbered "line" 30) "" <> "]"
+        post 2 $ "/_send #1 json [" <> composed (numbered "important" 30) ", \"priority\": 1" <> "]"
+        post 3 $ "/_send #1 json [" <> composed (numbered "agent" 12) ", \"priority\": -1" <> "]"
+        post 4 $ "/_send #1 json [" <> composed (numbered "note" 8) ", \"priority\": -1" <> "]"
+        post 5 $ "/_send #1 live=on json [" <> composed (numbered "live" 10) "" <> "]"
+        liveId <- lastItemId alice
+        post 6 $ "/_update item #1 " <> liveId <> " live=on json " <> composed (numbered "live" 30) ", \"mentions\": {}"
+        post 7 $ "/_update item #1 " <> liveId <> " json " <> composed (numbered "live" 30) ", \"mentions\": {}"
+      alice `send` ("/_send #1 json [" <> composed (numbered "first" 30) "" <> "]")
+      dropOutputs [alice, bob]
+      editId <- lastItemId alice
+      alice `send` ("/_update item #1 " <> editId <> " json " <> composed (numbered "second" 30) ", \"mentions\": {}")
+      dropOutputs [alice, bob]
+      infoId <- lastItemId bob
+      apiFixture "read-more-info" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get item info #1 " <> infoId]}
+  where
+    composed ls extra = "{\"msgContent\": {\"type\": \"text\", \"text\": " <> LB.unpack (J.encode $ T.pack $ intercalate "\n" ls) <> "}" <> extra <> "}"
+    numbered w n = [w <> " " <> show i | i <- [1 .. n :: Int]]
+
+readMoreTexts :: [String]
+readMoreTexts =
+  [ intercalate "\n" (numbered 24),
+    intercalate "\n" (numbered 25),
+    unwords ["word" <> show i | i <- [1 .. 130 :: Int]],
+    "# Steps\n" <> intercalate "\n" ["- step " <> show i | i <- [1 .. 30 :: Int]],
+    "```\n" <> intercalate "\n" [show i <> replicate 97 'x' | i <- [100 .. 129 :: Int]] <> "\n```",
+    "| n | value |\n|---|---|\n" <> intercalate "\n" ["| " <> show i <> " | v" <> show i <> " |" | i <- [1 .. 30 :: Int]],
+    intercalate "\n" ([invitation, invitation] <> numbered 18),
+    intercalate "\n" (numbered 15 <> ["see https://example.com/" <> replicate 60 'a'] <> numbered 10),
+    intercalate "\n" (numbered 15 <> ["https://example.com/" <> replicate 60 'a' <> " end"] <> numbered 10),
+    "https://example.com/" <> replicate 800 'a' <> " end",
+    intercalate "\n" (numbered 23 <> [invitation])
+  ]
+  where
+    numbered n = ["line " <> show i | i <- [1 .. n :: Int]]
+    invitation = "https://simplex.chat/invitation#/?v=1&smp=smp%3A%2F%2F1234-w%3D%3D%40smp.simplex.im%3A5223%2F3456-w%3D%3D%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAjiswwI3O_NlS8Fk3HJUW870EY2bAwmttMBsvRB9eV3o%253D&e2e=v%3D2%26x3dh%3DMEIwBQYDK2VvAzkAmKuSYeQ_m0SixPDS8Wq8VBaTS1cW-Lp0n0h4Diu-kUpR-qXx4SDJ32YGEFoGFGSbGPry5Ychr6U%3D%2CMEIwBQYDK2VvAzkAmKuSYeQ_m0SixPDS8Wq8VBaTS1cW-Lp0n0h4Diu-kUpR-qXx4SDJ32YGEFoGFGSbGPry5Ychr6U%3D"
 
 testUpdateGroupProfile :: HasCallStack => TestParams -> IO ()
 testUpdateGroupProfile =
