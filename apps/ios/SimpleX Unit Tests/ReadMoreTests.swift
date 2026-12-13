@@ -74,6 +74,14 @@ final class ReadMoreTests: XCTestCase {
         XCTAssertEqual(items.map { [foldLimits($0.meta).maxLines, foldLimits($0.meta).shownLines] }, [[24, 16], [24, 16], [8, 4], [8, 4], [24, 16]])
     }
 
+    func testReadMoreIsATappableMessageModal() throws {
+        let drawn = withReadMore(try XCTUnwrap(try fold(lines(1...25))), "Read more")
+        let r = messageText("", drawn.formattedText, sender: nil, mentions: nil, userMemberId: nil, showSecrets: nil, backgroundColor: .white)
+        let at = (r.string.string as NSString).range(of: "Read more").location
+        XCTAssertTrue(r.handleTaps)
+        XCTAssertEqual(r.string.attribute(NSAttributedString.Key("chat.simplex.app.modal"), at: at, effectiveRange: nil) as? Format, .modal(modalName: Format.modalMessage, text: ""))
+    }
+
     func testRecordedItemsFoldByPriority() throws {
         let folds = try recordedEvents("updates/group-read-more").compactMap(newItem).map { itemFold($0).map(drawn) }
         XCTAssertEqual(folds, [lines(1...16, "line"), lines(1...16, "important"), lines(1...4, "agent"), nil, nil])

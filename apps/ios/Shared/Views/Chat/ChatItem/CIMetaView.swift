@@ -213,7 +213,7 @@ func ciMetaText(
     }
     if expandIcon {
         appendSpace()
-        r = r + colored(Text(Image("open.in.full")), colorMode.resolve(primaryColor))
+        r = r + colored(Text(Image("open.in.full")), colorMode.resolve(Color(uiLinkColor)))
     }
     return r.font(.caption)
 }

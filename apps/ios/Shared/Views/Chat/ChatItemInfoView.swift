@@ -21,7 +21,7 @@ struct ChatItemInfoView: View {
     @State private var alert: CIInfoViewAlert? = nil
     @State private var messageStatusLimited: Bool = true
     @State private var fileStatusLimited: Bool = true
-    @State private var extendedVersions: Set<Int64> = []
+    @State var extendedVersions: Set<Int64> = []
     @AppStorage(DEFAULT_DEVELOPER_TOOLS) private var developerTools = false
 
     enum CIInfoTab {

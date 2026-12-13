@@ -358,6 +358,22 @@ final class ChatPositionTests: XCTestCase {
     }
 
     @MainActor
+    func testOldestRowReadMoreKeepsItsTop() async throws {
+        let events = try recordedEvents("updates/group-read-more")
+        extended = []
+        try await openChat(events[0])
+        let long = try XCTUnwrap(newItem(events[0]))
+        ChatModel.shared.im.reversedChatItems = fillers(3) + [long]
+        try await update()
+        scrollView.scrollToItem(try index(of: long.id))
+        try await settle()
+        XCTAssertEqual(try index(of: long.id), scrollView.listState.items.count - 1)
+        let top = try y(long.id)
+        try await readMore(long.id)
+        XCTAssertEqual(try y(long.id), top, accuracy: 0.5)
+    }
+
+    @MainActor
     private func openChat(_ event: ChatEvent) async throws {
         try listChat(event)
         ChatModel.shared.chatId = try chatInfo(event).id

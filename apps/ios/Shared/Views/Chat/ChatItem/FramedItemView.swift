@@ -184,6 +184,7 @@ struct FramedItemView: View {
                         .frame(width: target.width, height: target.height)
                         .position(x: target.midX, y: target.midY)
                         .accessibilityLabel("Full screen")
+                        .accessibilityAddTraits(.isButton)
                         .onTapGesture { showFullMessage() }
                 }
             }

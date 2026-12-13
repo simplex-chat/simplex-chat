@@ -1043,6 +1043,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ChatItemForwardingView_Previews.self),
         SnapshotScene(ChatItemInfoView_HighPriority_Previews.self),
         SnapshotScene(ChatItemInfoView_Previews.self),
+        SnapshotScene(ChatItemInfoView_ReadMore_Previews.self, device: true),
         SnapshotScene(ChatItemView_NonMsgContentDeleted_Previews.self, allSizes: true),
         SnapshotScene(ChatItemView_Previews.self, allSizes: true),
         SnapshotScene(ChatListMoreDialog_BusinessChat_Previews.self, alert: true),
@@ -1490,6 +1491,18 @@ struct TerminalReadMore_Previews: PreviewProvider {
 struct ClassicReadMoreExtended_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().readMoreExtended()
+    }
+}
+
+struct ChatItemInfoView_ReadMore_Previews: PreviewProvider {
+    static var previews: some View {
+        let text = { (word: String) in (1...9).map { "\(word) \($0)" }.joined(separator: "\n") }
+        let versions = [("second", Int64(4)), ("first", Int64(3))].map { word, id in
+            ChatItemVersion(chatItemVersionId: id, msgContent: .text(text(word)), formattedText: nil, markdownBlocks: nil, itemVersionTs: previewDate, createdAt: previewDate)
+        }
+        let ci = ChatItem.getSample(1, .directRcv, previewDate, text("second"), .rcvRead, itemEdited: true, priority: -1)
+        let info = ChatItemInfo(itemVersions: versions, memberDeliveryStatuses: nil, forwardedFromChatItem: nil, fileXftpServers: nil)
+        return ChatItemInfoView(ci: ci, userMemberId: nil, chatItemInfo: .constant(info), extendedVersions: [3])
     }
 }
 

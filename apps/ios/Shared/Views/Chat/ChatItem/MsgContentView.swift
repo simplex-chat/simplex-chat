@@ -505,31 +505,35 @@ struct FullMessageView: View {
         switch fullMessage(im.reversedChatItems, chatItem) {
         case .closed:
             Color.clear.onAppear { close() }
-        case let .text(item):
-            messageView(item, deleted: false)
         case let .markedDeleted(item):
-            messageView(item, deleted: true)
+            screen(item, copyText: nil) {
+                MarkedDeletedItemView(chat: chat, im: im, chatItem: item)
+                    .environment(\.revealed, true)
+                    .padding()
+            }
+        case let .text(item):
+            screen(item, copyText: item.content.text) {
+                let text = itemText(item)
+                let shown = itemShownText(item)
+                let rtl = isRightToLeft(text)
+                MsgContentView(
+                    chat: chat, text: text, formattedText: shown.formattedText, markdownBlocks: shown.markdownBlocks,
+                    textStyle: .body, mentions: item.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
+                    messageSigned: item.messageSigned, rightToLeft: rtl, blockLayout: true,
+                    cardColor: item.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
+                )
+                .environment(\.containerBackground, UIColor(theme.colors.background))
+                .multilineTextAlignment(rtl ? .trailing : .leading)
+                .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
+                .padding()
+            }
         }
     }
 
-    private func messageView(_ item: ChatItem, deleted: Bool) -> some View {
+    private func screen<Content: View>(_ item: ChatItem, copyText: String?, @ViewBuilder content: () -> Content) -> some View {
         NavigationView {
             ScrollView {
-                if deleted {
-                    MarkedDeletedItemView(chat: chat, im: im, chatItem: item)
-                        .environment(\.revealed, true)
-                        .padding()
-                } else {
-                    let shown = itemShownText(item)
-                    MsgContentView(
-                        chat: chat, text: itemText(item), formattedText: shown.formattedText, markdownBlocks: shown.markdownBlocks,
-                        textStyle: .body, mentions: item.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
-                        messageSigned: item.messageSigned, blockLayout: true, cardColor: item.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
-                    )
-                    .environment(\.containerBackground, UIColor(theme.colors.background))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                }
+                content()
             }
             .modifier(ThemedBackground())
             .navigationTitle(
@@ -542,9 +546,9 @@ struct FullMessageView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    if !deleted {
+                    if let copyText {
                         Button {
-                            UIPasteboard.general.string = item.content.text
+                            UIPasteboard.general.string = copyText
                         } label: {
                             Image(systemName: "doc.on.doc")
                         }
