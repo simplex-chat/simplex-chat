@@ -144,6 +144,12 @@ final class ReadMoreTests: XCTestCase {
         guard case .closed = fullMessage([], live) else { return XCTFail("not closed") }
     }
 
+    func testExpandTargetStartsAtTheMetaAndStaysInTheMessage() {
+        let size = CGSize(width: 330, height: 124)
+        XCTAssertEqual(expandTarget(CGRect(x: 300, y: 100, width: 14, height: 16), in: size), CGRect(x: 276, y: 100, width: 54, height: 24))
+        XCTAssertEqual(expandTarget(CGRect(x: 16, y: 100, width: 14, height: 16), in: size), CGRect(x: 0, y: 100, width: 54, height: 24))
+    }
+
     func testMetaTextEndsWithTheIcon() throws {
         let meta = try XCTUnwrap(try recordedEvents("updates/group-read-more").compactMap(newItem).first).meta
         func metaText(_ icon: Bool) -> Text {

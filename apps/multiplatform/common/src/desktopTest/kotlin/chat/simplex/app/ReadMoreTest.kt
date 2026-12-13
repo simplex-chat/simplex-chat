@@ -316,9 +316,9 @@ class ReadMoreTest {
       var readMore = 0
       setContent { ItemViews(listOf(item), layout) { readMore++ } }
       val area = onNodeWithContentDescription("Full screen").fetchSemanticsNode().boundsInRoot
-      val icon = with(density) { area.bottomRight - Offset(6.dp.toPx(), 6.dp.toPx()) }
-      val times = onAllNodes(hasText(item.timestampText), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
-      assertTrue(times.any { it.right <= icon.x && abs(it.center.y - icon.y) < 12 }, "$layout: $times, $area")
+      val time = onAllNodes(hasText(item.timestampText), useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.boundsInRoot.right }.boundsInRoot
+      val icon = with(density) { Offset(time.right + 10.dp.toPx(), time.center.y) }
+      assertTrue(area.contains(icon), "$layout: $time, $area")
       val below = Offset(icon.x, onNodeWithTag("item").fetchSemanticsNode().boundsInRoot.bottom + 2f)
       assertTrue(below.y < icon.y + with(density) { 24.dp.toPx() }, "$layout: $below, $area")
       onRoot().performTouchInput { click(below) }
@@ -359,11 +359,10 @@ class ReadMoreTest {
       val link = text.layoutInput.text.text.indexOf(email).let { it until it + email.length }
       val timeLine = text.getLineForVerticalPosition(icon.y - origin.y)
       val above = (1..2).mapNotNull { k ->
-        val p = Offset(icon.x - with(density) { 18.dp.toPx() } - origin.x, text.getLineBottom(timeLine - k) - 3f)
-        val o = text.getOffsetForPosition(p)
-        if (o in link && text.getBoundingBox(o).contains(p)) "line ${timeLine - k}" to origin + p else null
+        val o = text.getLineEnd(timeLine - k, visibleEnd = true) - 2
+        if (o in link) "line ${timeLine - k}" to origin + Offset(text.getBoundingBox(o).center.x, text.getLineBottom(timeLine - k) - 3f) else null
       }
-      val points = above + ("last character, line ${text.getLineForOffset(link.last)}" to origin + text.getBoundingBox(link.last).center)
+      val points = above + ("its end, line ${text.getLineForOffset(link.last)}" to origin + text.getBoundingBox(link.last - 1).center)
       if (above.none { it.first == "line ${timeLine - 2}" }) failures += "$layout $name: no link two lines above the time line $timeLine"
       val window = onRoot().fetchSemanticsNode().boundsInRoot
       for ((where, p) in points) {

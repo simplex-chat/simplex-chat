@@ -1,6 +1,5 @@
 package chat.simplex.common.views.chat.item
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.ui.graphics.painter.Painter
@@ -10,11 +9,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -57,10 +55,10 @@ fun CIMetaView(
   lineHeightColor: Color = metaColor,
   timestampReplaced: Boolean = false,
   statusSpacer: Boolean = true,
-  onExpand: (() -> Unit)? = null,
+  expandIconPlaced: ((LayoutCoordinates) -> Unit)? = null,
 ) {
   val timeStyle = LocalTextStyle.current.merge(chatTextStyle(12.sp, lineHeightColor))
-  Row(Modifier.padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+  Row(Modifier.padding(start = 3.dp).then(if (expandIconPlaced != null) Modifier.onGloballyPositioned(expandIconPlaced) else Modifier), verticalAlignment = Alignment.CenterVertically) {
     if (chatItem.isDeletedContent) {
       Text(
         chatItem.timestampText,
@@ -84,7 +82,7 @@ fun CIMetaView(
         showTimestamp = showTimestamp && !timestampReplaced,
         layout = LocalChatLayout.current,
         signedFileVerified = chatItem.file?.loaded,
-        onExpand = onExpand
+        expandIcon = expandIconPlaced != null
       )
     }
   }
@@ -106,7 +104,7 @@ private fun CIMetaText(
   layout: ChatLayoutMode,
   showViaProxy: Boolean,
   signedFileVerified: Boolean?,
-  onExpand: (() -> Unit)?,
+  expandIcon: Boolean,
 ) {
   val showSignature = appPreferences.privacyShowSignature.state.value
   val showEncryption = appPreferences.privacyShowEncryption.state.value
@@ -158,13 +156,9 @@ private fun CIMetaText(
     Spacer(Modifier.width(4.dp))
     Text(meta.timestampText, color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = timeStyle)
   }
-  if (onExpand != null) {
+  if (expandIcon) {
     Spacer(Modifier.width(4.dp))
-    Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
-      StatusIconText(painterResource(MR.images.ic_open_in_full), MaterialTheme.colors.primary)
-      val label = stringResource(MR.strings.full_screen_view)
-      Box(Modifier.offset((-18).dp, (-18).dp).requiredSize(48.dp).clickable(role = Role.Button, onClick = onExpand).semantics { contentDescription = label })
-    }
+    StatusIconText(painterResource(MR.images.ic_open_in_full), MaterialTheme.colors.primary)
   }
 }
 

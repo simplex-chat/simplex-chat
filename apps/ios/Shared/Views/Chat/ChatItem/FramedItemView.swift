@@ -177,8 +177,7 @@ struct FramedItemView: View {
         .overlayPreferenceValue(ExpandIconBounds.self) { a in
             if let a, fold != nil {
                 GeometryReader { g in
-                    let icon = g[a]
-                    let target = CGRect(x: icon.midX - 22, y: icon.midY - 22, width: 44, height: 44).intersection(CGRect(origin: .zero, size: g.size))
+                    let target = expandTarget(g[a], in: g.size)
                     Color.clear
                         .contentShape(Rectangle())
                         .frame(width: target.width, height: target.height)
@@ -619,6 +618,10 @@ func itemShownText(_ ci: ChatItem) -> ShownText {
 
 func itemFold(_ ci: ChatItem) -> ShownText? {
     foldedText(itemShownText(ci), foldLimits(ci.meta)) { segmentDisplayText($0, mentions: ci.mentions, messageSigned: ci.messageSigned) }
+}
+
+func expandTarget(_ icon: CGRect, in size: CGSize) -> CGRect {
+    CGRect(x: icon.minX - 24, y: icon.minY, width: icon.width + 48, height: size.height - icon.minY).intersection(CGRect(origin: .zero, size: size))
 }
 
 struct FramedItemView_Previews: PreviewProvider {
