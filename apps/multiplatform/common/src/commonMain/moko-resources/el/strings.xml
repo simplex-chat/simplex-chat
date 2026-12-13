@@ -1850,6 +1850,7 @@
     <string name="v6_0_reachable_chat_toolbar">Προσβάσιμη γραμμή εργαλείων συνομιλίας</string>
     <string name="chat_bottom_bar">Προσβάσιμη γραμμή εργαλείων συνομιλίας</string>
     <string name="whats_new_read_more">Διάβασε περισσότερα</string>
+    <string name="whats_new_learn_more">Μάθε περισσότερα.</string>
     <string name="send_receipts_disabled_alert_title">Οι αναφορές παράδοσης είναι απενεργοποιημένες</string>
     <string name="callstate_received_answer">απάντηση που παραλήφθηκε…</string>
     <string name="info_row_received_at">Παραλήφθηκε στις</string>

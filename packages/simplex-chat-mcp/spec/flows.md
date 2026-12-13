@@ -1,7 +1,7 @@
 # SimpleX MCP server: flows
 
 > Sequence diagrams of the main flows of `@simplex-chat/mcp` 0.3.0, each with notes and source locations.
-> `serve` is shown in flows 1-16, and the Claude Code plugin in flows 17-45.
+> `serve` is shown in flows 1-16, and the Claude Code plugin in flows 17-46.
 >
 > Related specs: [README](README.md) | [Architecture](architecture.md) | [API](api.md)
 
@@ -73,6 +73,7 @@ Claude Code plugin ([participants](#claude-code-plugin-flows)):
 43. [A failed turn and a waiting Claude Code](#43-a-failed-turn-and-a-waiting-claude-code)
 44. [A goal in the session group](#44-a-goal-in-the-session-group)
 45. [Named agents in the session group](#45-named-agents-in-the-session-group)
+46. [A sign-in from the session group](#46-a-sign-in-from-the-session-group)
 
 ---
 
@@ -1716,12 +1717,12 @@ sequenceDiagram
   participant M as MainGroup
   participant C as Core _hub
   participant O as Owner
-  S->>D: POST /session {id, pid, project, config, record, globalConfig}
+  S->>D: POST /session {id, pid, project, config, record, globalConfig, configDir}
   K->>D: POST /title {..., transcript}
-  D->>N: record, globalConfig, transcript
+  D->>N: record, globalConfig, configDir, transcript
   CC->>R: status busy; oauthAccount; goal_status, away_summary, ai-title
   D->>N: every 2 s: readRecord, the session attached
-  N->>R: read status; the config when it changed; the transcript's new lines
+  N->>R: read status; the config when it changed; the transcript's new lines; the last API error of each transcript
   N->>G: account, goal or recap changed: short description and description
   D->>M: showBoard: each session's message, by number
   M->>C: no message of N, an owner in the group: apiSendMessages #35;M, priority -1
@@ -1731,7 +1732,7 @@ sequenceDiagram
   CC->>S: permission_request
   S->>D: POST /permission
   D->>M: showBoard: 🟠 N · NAME: waiting for you, 1 approval
-  M->>C: apiUpdateChatItem #35;M the message of N, priority 0 at a new emoji, as new at ⛔️, 🟠, 🔴 or ⚪
+  M->>C: apiUpdateChatItem #35;M the message of N, priority 0 at a new emoji, as new at ⛔️, 🟠, ⏱️, 🔴 or ⚪
   M->>C: 1 s later: apiUpdateChatItem #35;M the summary, priority -1, as new
   C->>O: both moved to the end, unread; a notification for the message of N
   Note over D,M: another edit: as new only after a message that is not of the board
@@ -1752,12 +1753,16 @@ Notes:
   the core gives moves within one second the same time and orders them by item ID;
   an invitation or a reply follows it until the next such render
   ([`MainGroup.showBoard`, `renderSummary`](../src/main-group.ts)).
-- A session's message is moved by an edit as new at a new emoji `⛔️`, `🟠`, `🔴` or `⚪`, and at any edit once a message
+- A session's message is moved by an edit as new at a new emoji `⛔️`, `🟠`, `⏱️`, `🔴` or `⚪`, and at any edit once a message
   that is not of the board follows it; otherwise it is edited in place, so the board at the end keeps its order.
   The hub reads what follows by `apiGetChat` after the message, as the core sends no event of the hub's own posts
   ([`MainGroup.renderEntry`, `mustMove`](../src/main-group.ts), [`followedByOthers`](../src/messages.ts)).
 - Claude Code writes `status` in its record at each change of its state: `busy` while a query runs or delegated work is active, `waiting` while a dialog or another request waits for the person, `idle` otherwise, and `shell` in place of `idle` while a background Bash task runs, a monitor of a command included. The hub also reads `idle` as `shell` while a monitor of a WebSocket that Claude started runs ([flow 44](#44-a-goal-in-the-session-group)). Claude Code writes the file in place, so a read can find it half written; the hub then keeps the last status. The hub opens the record without blocking and reads only a regular file, and a render waits at most 1 s for a read; a slower read keeps the last status ([`Session.readRecord`, `recordStatus`](../src/hub.ts)).
 - Every pending card counts, whatever the status: a subagent's tool-use card has no dialog in the terminal, so the status stays `busy` while it waits. A card answered in the terminal stays, and counts, until the turn ends ([`Session.state`](../src/hub.ts)).
+- A usage limit follows the cards, until its reset
+  ([`Session.readLimit`, `reachedLimit`, `sessionLimit`](../src/hub.ts)):
+  Claude's, from the last assistant entry of the lead's transcript, precedes the status;
+  else the earliest of the live agents' limits precedes every status except `waiting`.
 - When the session process detaches, the session's permissions end and its message shows `⚪ N · NAME: stopped`. At the service's stop, the hub renders the board once more, with every session stopped, before it waits for the cancelled cards ([`Hub.stop`](../src/hub.ts)).
 - The first messages wait for an owner, so they follow the greeting. The items and their times are kept in the Main group's custom data, so a new service edits the same messages. A reset of the owners creates a new Main group, which gets its own board once an owner joins ([`MainGroup.showBoard`, `saveBoard`, `replace`](../src/main-group.ts)).
 - SimpleX allows its sender to edit a message and to delete it for everyone for 30 hours after its time,
@@ -1773,7 +1778,7 @@ Notes:
   and an edit in place only when it raises the priority to 1
   (`updateHasNotification` in [`Protocol.hs`](../../../src/Simplex/Chat/Protocol.hs)).
   So of the board's edits only that of a session's message at a new emoji notifies, and not one between 🟢 and 🤖;
-  at the end of the board, only one at `⛔️`, `🟠`, `🔴` or `⚪`.
+  at the end of the board, only one at `⛔️`, `🟠`, `⏱️`, `🔴` or `⚪`.
   The board's posts carry `priority: -1`; an app without silent messages alerts for them.
 
 Source: [`Hub.showSessions`, `Hub.sessionsText`, `Session.readRecord`, `Session.stateLine`](../src/hub.ts), [`MainGroup.showList`](../src/main-group.ts).
@@ -2252,15 +2257,16 @@ sequenceDiagram
   N->>G: edit at most every 30 s, as new after a message not of the agents
   R->>K: PostToolUse SendMessage to team-lead, success
   K->>N: POST /turn agent {id, agent, message}, in full
-  N->>G: *@reviewer:* TEXT, priority -1
+  N->>N: the message held as MESSAGE until the turn ends
   alt the turn ends
     R->>K: SubagentStop last_assistant_message
     K->>N: POST /turn agent {id, agent, stop}, in full
-    N->>G: *@reviewer:* RESULT, priority -1, unless it repeats TEXT
+    N->>G: *@reviewer:* RESULT, priority -1, or MESSAGE without RESULT
     N->>G: edit in place: !- idle since HH:MM UTC · N steps · X tokens!
   else the turn ends at an API error
     R->>K: StopFailure {agent_id, error, last_assistant_message}
     K->>N: POST /turn agent {id, agent, stop: TEXT, error}
+    N->>G: *@reviewer:* MESSAGE, priority -1
     alt error rate_limit
       N->>G: edit in place: idle; !- ⛔ Teammate "reviewer" stopped: TEXT!, priority 1, once
     else another error
@@ -2301,9 +2307,59 @@ Notes:
 - A teammate killed in its turn runs SubagentStop without `last_assistant_message` at its next streamed event,
   as one interrupted by Esc does, and goes idle.
   One killed while idle runs no hook, and its card stays idle.
+- A teammate's approved shutdown aborts its loop; the SubagentStop that follows has no result.
 
 Source:
 - [`agentEvent`, `agentRole`, `agentChange`, `messageOf`, `stepText`, `recipientOf`](../src/hook.ts)
 - [`Agents`, `agentText`, `agentsLine`](../src/agents.ts)
 - [`Session.onAgent`, `postMarked`, `postBetween`](../src/hub.ts)
 - [`channelInstructions`](../src/session.ts)
+
+## 46. A sign-in from the session group
+
+An owner signs Claude Code in to another account ([API 4.3](api.md#sign-in)):
+
+```mermaid
+sequenceDiagram
+  participant O as Owner
+  participant N as Session N
+  participant P as SignIn
+  participant L as claude auth login
+  participant W as watcher
+  participant G as session group
+  O->>N: /login
+  N->>N: an owner, the session attached, no code being checked
+  N->>P: new SignIn(claudeCommand, configDir, project)
+  P->>L: spawn auth login in project: BROWSER=true, CLAUDE_CONFIG_DIR or none
+  P->>W: spawn node killOnClose PID, stdin a pipe from the service
+  L-->>P: stdout: If the browser didn't open, visit: URL
+  P-->>N: link {url, state}
+  N->>G: 🔑 [Sign in](URL) and paste the code, quoting /login
+  O->>G: CODE#STATE
+  N->>G: apiDeleteMemberChatItem: marked deleted, its text kept
+  N->>P: enter CODE#STATE
+  P->>L: stdin: the line, then the end
+  alt exit 0
+    L-->>P: Login successful.
+    N->>N: the email of the global config
+    N->>G: the link's message, as new: ✅ Signed in as *EMAIL*.
+  else exit 1
+    L-->>P: stderr: Login failed: TEXT
+    N->>G: the link's message, as new: ❌ TEXT
+  end
+  P->>W: kill at the close of the process
+```
+
+Notes:
+
+- Claude Code writes the new credentials to its config folder, or to its macOS keychain item,
+  named with a hash of the `CLAUDE_CONFIG_DIR` string when it is set,
+  and every session of the folder takes them at its next request.
+- The deadline, a newer `/login`, the service's stop and the end of the process end the sign-in once, in `Hub.endSignIn`;
+  the first three kill the process.
+- When the service exits without that, the pipe to the watcher closes, and the watcher kills the process.
+
+Source:
+- [`SignIn`, `signInCode`](../src/claude-code.ts)
+- [`Session.pass`, `signInCommand`, `showLink`, `enterCode`, `setSignInDeadline`, `signInEndText`, `showSignInEnd`, `Hub.endSignIn`](../src/hub.ts)
+- [`ServiceLink`, `startSession`](../src/session.ts), [`Service.onSession`](../src/service.ts)

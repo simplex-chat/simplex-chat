@@ -748,6 +748,7 @@ namesConfigTests = describe "StoreService names: config" $ do
   it "reads record_edits_per_year as a known setting, 3 when absent, and refuses a value outside 1-100" testNamesRecordEdits
   it "reads min_price_cents_per_year as a known setting, 5000 when absent, and refuses a value below 1" testNamesPriceFloor
   it "reads unavailable_file as a known setting, none when absent" testNamesUnavailable
+  it "reads dapp_origins as a known setting, app.simplex.domains when absent, and refuses an origin that is not https or has a path" testNamesDappOrigins
   it "accepts [issuer] dev_keys on chain 31337 only, with [names] on" testDevKeysLocalChain
   it "refuses a malformed dev_keys entry or an index named twice, quoting no secret" testDevKeysMalformed
   it "accepts [issuer] dev_keys beside Stripe test keys and a BTCPay on loopback" testDevKeysTestPayments
@@ -1068,6 +1069,18 @@ testNamesUnavailable = do
   unknownIn (namesIni ns chainSection) `shouldBe` []
   NamesConfig {nUnavailableFile} <- parsedNames ns chainSection
   nUnavailableFile `shouldBe` Just "/etc/simplex/unavailable.txt"
+
+testNamesDappOrigins :: IO ()
+testNamesDappOrigins = do
+  NamesConfig {nDappOrigins = absent} <- parsedNames namesSection chainSection
+  absent `shouldBe` "https://app.simplex.domains" :| []
+  let ns = namesSection <> ["dapp_origins = https://app.simplex.domains https://snrc-simplex-staging.pages.dev"]
+  unknownIn (namesIni ns chainSection) `shouldBe` []
+  NamesConfig {nDappOrigins} <- parsedNames ns chainSection
+  nDappOrigins `shouldBe` "https://app.simplex.domains" :| ["https://snrc-simplex-staging.pages.dev"]
+  forM_ ["http://app.simplex.domains", "https://app.simplex.domains/", "app.simplex.domains", "https://"] $ \v ->
+    namesRefusal (namesSection <> ["dapp_origins = " <> v]) chainSection
+      `shouldReturn` "names.dapp_origins must be https origins without a path, separated by spaces, such as https://app.simplex.domains"
 
 -- | Names on the local chain with no payment provider, as a run with dev keys has.
 localNamesIni :: [T.Text] -> T.Text

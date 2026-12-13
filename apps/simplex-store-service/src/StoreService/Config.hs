@@ -48,7 +48,7 @@ import Data.ByteArray.Encoding (Base (..), convertFromBase)
 import qualified Data.ByteString.Char8 as B
 import Data.Char (GeneralCategory (..), generalCategory, isAsciiLower, isAsciiUpper, isControl, isDigit, isHexDigit)
 import Data.List (intercalate, nub, partition)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
@@ -204,6 +204,7 @@ data NamesConfig = NamesConfig
     -- | What each community name is for, keyed by the label hash, as search receives a name.
     nCommunity :: Map LabelHash Text,
     nUnavailableFile :: Maybe FilePath,
+    nDappOrigins :: NonEmpty B.ByteString,
     nSale :: Maybe SaleConfig,
     nBTCPay :: Maybe BTCPayConfig,
     nStripe :: Maybe StripeConfig,
@@ -332,6 +333,9 @@ defaultMaxFeePerGas = 5_000_000_000
 defaultTermStart :: String
 defaultTermStart = "2027-01-01T00:00:00Z"
 
+defaultDappOrigin :: Text
+defaultDappOrigin = "https://app.simplex.domains"
+
 maxNameYears :: Int
 maxNameYears = 10
 
@@ -447,7 +451,7 @@ knownSettings =
     ("dev", ["accept_unverified_store_receipts", "check_store_during_coverage", "credit_test_purchases"]),
     ("issuer", ["index", "private_key", "dev_keys"]),
     ("log", ["level"]),
-    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file"] <> saleKeys),
+    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file", "dapp_origins"] <> saleKeys),
     ("names_btcpay", btcpayKeys),
     ("names_stripe", stripeKeys),
     ("sanctions", ["addresses_file"]),
@@ -712,13 +716,18 @@ parseConfig now ini = do
           nMinPriceCentsPerYear <- num "names" "min_price_cents_per_year" 1 maxBound defaultMinPriceCentsPerYear
           nCommunity <- communityList nTLD
           let nUnavailableFile = T.unpack <$> present "names" "unavailable_file"
+          nDappOrigins <- dappOrigins
           nSale <- saleSection
           nBTCPay <- btcpaySection "names_btcpay"
           when (fmap bSpeedPolicy nBTCPay == Just HighSpeed) $
             Left "names_btcpay.speed_policy = HighSpeed settles an invoice with no confirmation, which a double spend would turn into a free name, so it is refused"
           nStripe <- stripeSection "names_stripe"
           nChain <- chainSection
-          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nSale, nBTCPay, nStripe, nChain})
+          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nDappOrigins, nSale, nBTCPay, nStripe, nChain})
+    dappOrigins = case maybe [defaultDappOrigin] T.words (present "names" "dapp_origins") of
+      o : os | all isOrigin (o : os) -> Right (encodeUtf8 <$> o :| os)
+      _ -> Left ("names.dapp_origins must be https origins without a path, separated by spaces, such as " <> T.unpack defaultDappOrigin)
+    isOrigin = maybe False (\host -> not (T.null host) && T.all (/= '/') host) . T.stripPrefix "https://"
     saleSection = case present "names" "sale_start" of
       Nothing -> case filter (isJust . look "names") saleKeys of
         k : _ -> Left ("names." <> T.unpack k <> " is set but names.sale_start is absent, so nothing would use it")

@@ -314,10 +314,19 @@ In step 1, a packed build is laid out in the same way.
     A record being written keeps the last state; a missing record or another status shows `running`.
     Every pending card counts, a tool-use card also while the record says `busy`, as for a subagent's card without a dialog, and a card cancelled by a stop never; the stop's edit comes before the wait for the cancelled cards.
     A FIFO as the record shows `running`, and a read that stalls keeps the last state, ends the render within a second and is not repeated while it stalls.
+    A usage limit in the last assistant entry of the lead's transcript shows ⏱️ with its name and its reset in UTC,
+    over waiting for you in Claude Code and under waiting for you.
+    Without it, the earliest limit of the live agents, a workflow's started agent included, shows with their count,
+    under waiting for you in Claude Code; an ended agent and a workflow's finished agent are not counted.
+    Claude's answer ends an agent's session, weekly or usage credit limit reached before the lead's last step or prompt,
+    and not one reached after it or an Opus limit; an agent's and a workflow agent's own answer end theirs.
+    Claude Code's state returns once the resets passed.
+    Each limit type has Claude Code's name, the Sonnet limit `weekly limit` on the Pro and Enterprise plans,
+    and another type or none `usage limit`.
     A session's message is edited only when its text changes:
     normal at a change of its state other than one between working and agents working, and silent otherwise.
     It is edited in place while only the board follows it,
-    and as new once another message follows it, when that can't be read, at a change into ⛔️, 🟠, 🔴 or ⚪,
+    and as new once another message follows it, when that can't be read, at a change into ⛔️, 🟠, ⏱️, 🔴 or ⚪,
     not into 🟢, ⚙️, ▶️ or 🤖,
     and 23 hours after its post or last move, also with the same text, whose time is kept.
     After such a move, the summary is edited as new and silent, also with the same text, a set time later,
@@ -387,11 +396,23 @@ In step 1, a packed build is laid out in the same way.
     Texts:
     - messages and results are posted as `*@NAME:* TEXT`, each part of a long one marked;
     - a result that repeats the last text is not posted, while a repeated message is;
+    - a turn posts its result, or its last message to Claude without a result;
     - a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message;
     - a named agent's peer prompt gets no note.
+  - The sign-in tests run a fake `claude`, a Node.js script, and never the real `claude auth login`:
+    - an owner's `/login` starts it in the session's project folder with `BROWSER=true` and the session's `CLAUDE_CONFIG_DIR`, or without one, and its link names the other running sessions of the folder, without the detached ones;
+    - only the starter's message that is exactly the link's `CODE#STATE` is taken: it is moderated and passed to the process, and the link's message turns into the result, as new;
+    - `User`'s `/login` is ignored, and an admin's, one in a session that is not running and one with a missing project folder are refused; none starts a process;
+    - a newer `/login` replaces a sign-in that waits for its code, and one while a code is checked is refused;
+    - with fake timers, a sign-in ends 10 minutes after `/login` without a code and 1 minute after its code without a result; each deadline kills the process;
+    - the service's stop ends a sign-in and kills its process, and ends within its wait for the last edits while `claude` shows no link and ignores SIGTERM;
+    - the watcher, in `test/unit/claude-code.test.ts`, kills a process that ignores SIGTERM with SIGKILL at the end of its stdin;
+    - a missing `claude`, an exit without a link and without stderr, and Claude Code's refusal of a code are reported;
+    - the stop line at a usage limit links to the organization's usage page for an account of type `claude_team` and of type `claude_enterprise`.
 - `test/unit/agents.test.ts`:
   - the cards of agents and workflows;
   - the runs of named agents and teammates;
+  - the messages to Claude held until the end of their turns;
   - `named`;
   - `agentsLine` with the names of working agents.
 - `test/unit/hook.test.ts`: the hooks.
@@ -746,7 +767,7 @@ In a session started as in step 2 above:
     Ask Claude to start a teammate `reviewer` that reads a file and reports to Claude.
     The group shows:
     - `🤖 @reviewer · …`, edited with its steps;
-    - its message in full as `@reviewer: …` with the name in bold;
+    - its result, or its message without a result, in full as `@reviewer: …` with the name in bold;
     - then `idle since HH:MM UTC`.
 27. Reply to that message.
     Claude sends it to reviewer, with the step `→ @reviewer: …`.
@@ -787,3 +808,24 @@ In a session started as in step 2 above:
       Send `Run ls with Bash.` in the group: the message moves to the end with 🟠 and notifies.
     - Run `/model` twice within a minute, start an agent, and stop the service as in check 32 while it works:
       its message ends with ⏹️ and its latest steps, and the group's short description shows the second model.
+34. Reach a usage limit of a Claude subscription in a session.
+    - The session's message shows `⏱️ N · NAME: LIMIT until YYYY-MM-DD HH:MM UTC`, as `weekly limit`,
+      moved to the end of "Claude Control", with a notification.
+    - Start a teammate on a long task, and let Claude's turn end before the limit is reached:
+      when the teammate stops at the limit, the message shows `LIMIT of 1 agent until …`;
+      at Claude's next request, refused too, it shows Claude's limit.
+    - After the reset, or after Claude's next answer, it shows Claude Code's state again.
+    - Record `quotaLimits` of the last assistant entry of the transcript.
+35. Sign-in from the session group: this check switches the Claude account of every Claude Code session of the session's config folder on this computer.
+    To keep your account, start both sessions below with `CLAUDE_CONFIG_DIR=/tmp/claude-login-test`, after `CLAUDE_CONFIG_DIR=/tmp/claude-login-test claude auth login` in a terminal.
+    - Start a second session as in step 2 in another folder, with the same `CLAUDE_CONFIG_DIR`.
+    - Send `/login` in "1 · `<folder>`": Claude replies with the link and ``All sessions of `<config folder>` switch, 2 too.``; no browser opens on the computer.
+    - Open the link on the phone, sign in with another account, and paste the code that claude.ai shows: the code's message shows as moderated, and the link's message turns into `✅ Signed in as EMAIL.` at the end of the group.
+    - Within seconds, the short description of both groups shows the new email; send a prompt in each group, and record whether each answer came from the new account, as `/status` in its terminal shows.
+    - Send `/login` twice: the first link's message turns into `⏹️ Replaced by a newer /login.`
+      Wait 10 minutes without a code: the second turns into `⏹️ Sign-in timed out.`
+    - Send `/login` from a member who joined by `/join` as an admin: Claude replies `Only owners can use /login.`
+    - At a usage limit with Claude Code's usage menu open, the stop line asks for Esc in the terminal: `/login` with another account, Esc in the terminal, and a message continue the session.
+    - On macOS, start both sessions again with `CLAUDE_CONFIG_DIR=/tmp/claude-login-test/`, with the trailing slash, and sign in by `/login`: both answer from the new account.
+    - Send `/login`; before the code, run `pgrep -fl 'auth login'`: it lists the process. Run `kill -9 $(cat /tmp/simplex-mcp-test/service.lock)`: within a second, `pgrep -fl 'auth login'` lists nothing.
+    - Record the Claude Code version, the date and the system; on macOS, which keychain items `Claude Code-credentials` with a suffix changed at each sign-in.

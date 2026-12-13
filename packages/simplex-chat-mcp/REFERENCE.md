@@ -620,6 +620,14 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
   - `🟢 N · NAME: working`: Claude Code works on a turn, or the reminder of a goal follows an answer.
   - `🟠 N · NAME: goal blocked` or `goal paused`, with `, K approvals` while cards wait: the session's goal waits for your message, see [Goals](#goals).
   - `🟠 N · NAME: waiting for you, K approvals`: K cards wait in the session's group, for a decision in the chat, whatever Claude Code's state. A tool-use card answered in the terminal stays until the turn ends.
+  - `⏱️ N · NAME: weekly limit until 2026-12-11 01:00 UTC`: Claude reached a usage limit,
+    which resets at that time, whatever Claude Code's state.
+    `weekly limit of 2 agents until …`: 2 of the session's agents reached usage limits, the earliest reset shown,
+    unless Claude Code waits for you in its own window.
+    The limit is named as in Claude Code: session, weekly, Opus, Sonnet, Fable or usage credit limit.
+    The state ends at the reset, at Claude's next answer, or when those agents answer or end.
+    Claude's answer to a request sent after an agent reached its session, weekly or usage credit limit
+    also ends that limit: the account is no longer limited.
   - `⛔️ N · NAME: waiting for you in Claude Code`: Claude Code waits for an answer in its own window, such as a dialog, which the chat can't give.
   - `⚙️ N · NAME: working in the background`: Claude Code waits for the next prompt while a background command, or a monitor that Claude started with its Monitor tool, runs. The end of the command or the monitor starts a turn without a prompt.
   - `🤖 N · NAME: agents working`: Claude Code's turn has ended, and its agents still work. A turn that a teammate's message starts shows 🟢 from its first step in the session's group. The session shows 🟢 while its agents work, until Claude's next answer, after a turn ended by Esc or by an error, after a restart of the SimpleX service, and when an agent starts working while Claude Code is idle.
@@ -629,7 +637,7 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
     Claude deletes the message 23 hours after its post or last move.
 - The states are Claude Code's own: the plugin reads them from Claude Code's record of its process, `sessions/PID.json` in `CLAUDE_CONFIG_DIR` or `~/.claude`. Claude Code records a monitor of a WebSocket as `idle`, so the plugin shows working in the background itself while such a monitor that Claude started runs: from the end of Claude's Monitor tool until Claude's first answer after the monitor's end, as Claude Code lists the running monitors at each answer. A turn stopped with Esc or by an error has no answer, so after such a turn the state stays until Claude's next answer. A monitor started before a restart of the SimpleX service is not counted.
 - Claude edits a message within 2 seconds of a change.
-  A change into ⛔️, 🟠, 🔴 or ⚪, when Claude waits for you or the session stopped,
+  A change into ⛔️, 🟠, ⏱️, 🔴 or ⚪, when Claude waits for you or for a reset, or the session stopped,
   moves the message to the end of the group, unread, and notifies.
   Once a message that is not of the board follows it, any edit moves it too,
   and 23 hours after its post or last move, Claude moves it also without a change.
@@ -667,7 +675,7 @@ VERSION is the plugin's version, as in `npx -y @simplex-chat/mcp@0.3.0 link`. Th
 - `/observer #G ID` makes that member an observer, and Claude replies `NAME is an observer and can't send messages.` Admins and owners can use it on a member whose role isn't above their own. Standing approvals that the observer gave, of all messages to a chat or all files from it, stop counting while they aren't an admin or owner, and count again if they become one. For a member who was invited and hasn't joined yet, Claude replies `No member ID in this group.` That member joins with the role of the invitation, which can be changed after the join.
 - The group's description is Claude Code's latest recap of the session, empty until the first. Its short description shows the account, the model, the effort and the goal state, see [Model, effort and usage](#model-effort-and-usage).
 - The group is created in the Flat layout, which SimpleX apps from v7.1.0 show. Each member can choose another layout for it in Group info › `Chat theme` › `Chat layout`, for their own app. The Main group is shown in each member's own layout.
-- The group has the commands of the agent control chat of `serve` (see [What the owner sees](#what-the-owner-sees)), without a session prefix, such as `/approve 7`, `/receive @3 9` and `/leave #2`. It also has `/give CHAT N`, `/observer #G ID`, and `/approve N all` and `/revoke TOOL` for tools, see [Tool use](#tool-use), and `/goal`, see [Goals](#goals). Its command menu adds `/goal`, "Set a goal for Claude", to the menu of the agent control chat.
+- The group has the commands of the agent control chat of `serve` (see [What the owner sees](#what-the-owner-sees)), without a session prefix, such as `/approve 7`, `/receive @3 9` and `/leave #2`. It also has `/give CHAT N`, `/observer #G ID`, and `/approve N all` and `/revoke TOOL` for tools, see [Tool use](#tool-use), `/goal`, see [Goals](#goals), and `/login`, see [Sign-in](#sign-in). Its command menu adds `/goal`, "Set a goal for Claude", and `/login`, "Sign in to Claude", to the menu of the agent control chat.
 - A chat belongs to the session that connected it, even when the other side accepts after `connect` returned. The tools of other sessions don't show it. Their `connect` to its address returns `The chat of LINK belongs to another session; an admin or owner of that session's group can give it to this session with /give.` For example, `/give @3 2` in the group of the session that owns chat @3 gives it to session 2.
 - The Main group and the session groups belong to no session. The tools of every session don't show them: `send`, `receive`, `download` and `leave` return `No chat CHAT. list shows the agent's chats.`, and `connect` to one of them returns `The chat of LINK is the Main group or a session's group, not one of the agent's chats.`
 - `/list` and `/revoke` also work in the group of a closed session. A `/revoke` sent while the service is stopped applies when the service starts again.
@@ -688,11 +696,12 @@ With the channel, a message from a member of a session's group, other than `User
 - When you edit a prompt, Claude gets the new text as a new prompt with the same ID, marked edited, and takes it in place of the earlier text. Only an edit of one of the newest 100 prompts since the service started reaches Claude, and only when its text changed. An edit into a `/` command or a `/goal` message reaches neither the commands nor Claude, except an edit of the goal's own message, see [Goals](#goals).
 - A message you type in live mode reaches Claude once, when you send it, not at its first words. When your app closes before you send it, Claude gets its last text before your next message.
 - Prompts reach the session in the order they were sent. A later prompt waits for the file of an earlier one.
-- Every message from a member who can send is a prompt, including one that starts with `!`. Only one-line messages that start with `/`, and `/goal` messages of any length, are not prompts, see below and [Goals](#goals). Claude Code runs no command from a prompt. Claude gets the text, and runs shell commands only as tool use, such as Bash, under Claude Code's permissions, see [Tool use](#tool-use).
+- Every message from a member who can send is a prompt, including one that starts with `!`. Only one-line messages that start with `/`, `/goal` messages of any length and the code of a sign-in are not prompts, see below, [Goals](#goals) and [Sign-in](#sign-in). Claude Code runs no command from a prompt. Claude gets the text, and runs shell commands only as tool use, such as Bash, under Claude Code's permissions, see [Tool use](#tool-use).
 - A one-line message that starts with `/` is a command of the group, such as `/approve 5` or `/list`. From an admin or owner, an unknown command gets `Unknown command.` From a moderator, member or author, any such message gets `Only admins and owners of this group can send / commands.`, and it reaches neither the commands nor Claude.
 - While the service runs and the session's Claude Code doesn't, Claude replies `Session N is not running.` It also replies so when Claude Code ends while a prompt's file arrives. For 30 seconds after the service starts, a prompt waits for its session to attach again, so a prompt sent while the service was stopped still arrives.
 - When a prompt that a person typed, or a prompt from the group, starts a turn, Claude posts an empty live message at once: the apps show it under the LIVE header, with typing dots. It replies to the prompt when the prompt came from the group and other messages came after it; a prompt that is still the group's last message gets no reply, since the turn's messages follow it. The turn's first post fills it: the first line of Claude's text, a step, or the answer. If someone deletes the empty message, that post comes as a new message. A prompt that Claude Code adds to the running turn, a `/` command and Claude Code's own prompts get no such message.
 - Claude's text appears live as Claude writes it, also its remarks between steps, which the terminal shows. Each text of Claude, from its first line, is a live message that grows by whole lines, updated at most every 3 seconds. When Claude ends a text, its live message shows the whole text, and it is completed without an edited mark: with the answer's line at the end of the turn, or without it at Claude's next step or text, or 10 seconds later. A text longer than one message continues in a new live message.
+- Claude is asked, in the plugin's instructions, to write the language after the opening backticks of each code block, as ```` ```sh ```` or ```` ```haskell ````, and ```` ```text ```` for output and other text that is not code.
 - Claude's final answer of a turn is its last text. When Claude Code streams no text, as in versions without the MessageDisplay hook, Claude posts the answer at the end of the turn, in the turn's empty live message when no other post filled it. When the turn's prompt came from the group, the answer replies to it, even when the next prompt arrives while Claude answers; an answer posted as a new message, and the note that replaces it when a group preference refuses it, reply to it only when other messages came after it, as the empty live message does. Claude Code can add a prompt that arrives during a turn to that turn. Then an answer posted as a new message replies to the last message from the group added to the turn.
 - The last message of a non-blank answer ends with a line in small print with the turn's usage, such as `Done in 2 min 51 s · 16K output tokens · 673K tokens in context`, see [Model, effort and usage](#model-effort-and-usage). A refused answer gets the line at the end of the text that names the preference. The line adds no message, so the chat list keeps showing the answer. After a blank answer, the line fills the turn's empty live message, and that edit alerts as an answer does. A turn that ends without an answer, as after an interruption or an error, gets no line: its live texts are completed as they are, and its empty live message gets `⏹️ Stopped` at the end of a later turn, or when the session ends. A text or an empty live message still live 23 hours after it was sent is completed the same way, because SimpleX allows edits of a message for 24 hours.
 - Claude's replies to a prompt, its answer included, are posted without the quote when the prompt was deleted or the quote makes the message too large. An answer is also posted without the quote when the quote leaves no room for its first character.
@@ -778,6 +787,26 @@ alice: /goal Finish step 4 of plans/roadmap.md, then step 5.
 - `/goal TEXT` is refused with `A goal is limited to 4000 characters (got N).`, with `Session N is not running.` while Claude Code doesn't run, and every `/goal` with `Claude Code's own goal is set; clear it in its terminal with /goal clear.` while the goal of Claude Code's own `/goal` is set in the terminal.
 - The goal is kept in the group across restarts of the service and of Claude Code; after a restart, no turn starts by itself. On the board, a blocked or paused goal shows `🟠 N · NAME: goal blocked` or `goal paused`, and otherwise the session's details show `goal active`, `goal completed` or `goal failed`.
 
+### Sign-in
+
+Owners of a session's group sign Claude Code in to another account with `/login`, as after a usage limit:
+
+```
+alice:  /login
+Claude: 🔑 Sign in, then paste the code here.
+        All sessions of `~/.claude` switch, 2 and 5 too.
+alice:  (the code that claude.ai shows after the sign-in)
+Claude: ✅ Signed in as alice@example.com.
+```
+
+- The plugin runs Claude Code's `claude auth login` for the session's config folder, `CLAUDE_CONFIG_DIR` or `~/.claude`. `claude` must be on the PATH of the SimpleX service.
+- Every Claude Code session of that folder uses the new account from its next request; the reply names the running sessions of the folder.
+- Open the link on your phone and sign in; no browser opens on the computer.
+- Only the owner who sent `/login` can paste the code, in that group. Claude moderates the code's message at once. It is marked deleted, but its text stays in the chat databases and is passed to Claude in the quote of a reply to it. The code is useless without the sign-in's own process, which uses it at once.
+- The link's message turns into the result and moves to the end: signed in, Claude Code's refusal of the code, `⏹️ Sign-in timed out.` after 10 minutes without a code, or `⏹️ Replaced by a newer /login.`
+- One sign-in runs at a time. While a code is checked, `/login` gets `Another sign-in is finishing.` Admins get `Only owners can use /login.`
+- A session showing Claude Code's usage menu still waits until Esc closes it in its terminal.
+
 ### Named agents
 
 Claude can start an agent with a name, such as a background agent `reviewer`, or the teammates of an agent team.
@@ -789,9 +818,9 @@ Each has a live message, as a subagent has, with its name:
 ```
 
 What the agent says is posted in full, as `@reviewer: The diff is fine…` with the name in bold, silent:
-- its messages to Claude or to all teammates;
+- its messages to all teammates;
 - its report;
-- the result of each of its turns.
+- the result of each of its turns, or its last message to Claude without a result.
 
 A result that repeats the agent's last message is not posted again.
 A message to another named agent is one line in small print: `@reviewer → @tester: check the edge cases`.
@@ -884,14 +913,14 @@ Claude posts a line when Claude Code stops or waits for something the group can'
 
 ```
 Claude: ⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)
-        Send a message here when the limit is lifted.
-        Claude Code shows its usage menu in its terminal. It holds messages from this group until someone closes the menu there.
+        Send a message after the reset, or after more usage or /login.
+        Press Esc in its terminal to close the usage menu first.
 ```
 
 | When | Line |
 |---|---|
-| A turn ends at a usage limit | `⛔ Claude Code stopped: TEXT` with `Send a message here when the limit is lifted.` When Claude Code continues by itself at a reset within 24 hours, the line says so. When Claude Code opens its usage menu, the line says that the menu holds the group's messages until someone closes it in the terminal. |
-| A turn ends at a refused login | `⛔ Claude Code stopped: TEXT` with how to sign in again: `/login` in Claude Code or `claude auth login` in a terminal on that computer. Claude Code takes the new login at its next request. |
+| A turn ends at a usage limit | `⛔ Claude Code stopped: TEXT` with `Send a message after the reset, or after more usage or /login.` "more usage" links to `claude.ai/settings/usage`, or to `claude.ai/admin-settings/usage` for Team and Enterprise accounts. When Claude Code continues by itself at a reset within 24 hours, the line says so. When Claude Code opens its usage menu, the line asks for Esc in the terminal: the menu holds the group's messages until then. |
+| A turn ends at a refused login | `⛔ Claude Code stopped: TEXT` with `Send /login, then a message here.`, see [Sign-in](#sign-in). |
 | A turn ends at another API error | `⛔ Claude Code stopped: TEXT` with `Send a message here to try again.` |
 | A subagent or a workflow stops at a usage limit | `⛔ Agent "Plan the switch" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, also when the agent's own message shows its end with ❌. |
 | A teammate of an agent team stops at a usage limit, or fails without an API error | `⛔ Teammate "wasm-sandbox" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, with Claude Code's reason. |

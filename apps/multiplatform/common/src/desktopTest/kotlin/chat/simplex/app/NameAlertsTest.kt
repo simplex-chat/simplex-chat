@@ -175,7 +175,7 @@ class NameAlertsTest : RecordedApiTest() {
   @Test
   fun knownNameExpired() = recordedAlerts("names/plan-known-expired") {
     connect("@alice.simplex")
-    assertTexts("Name expired", "alice.simplex expired on January 1, 2026. Its owner can renew it until January 1, 2099.", "Open chat", "OK")
+    assertTexts("Name expired", "alice.simplex expired on January 1, 2026. It can be renewed until January 1, 2099.", "Open chat", "OK")
     assertLocalChats("@2")
     press("Open chat")
     assertRequested("/_get chat @2 initial=100")
@@ -187,7 +187,7 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("Your name has expired", "Your name alice.simplex expired on January 1, 2026. Renew it before January 1, 2099.", "Renew", "OK")
     assertLocalChats()
     press("Renew")
-    assertTexts("Open web link?", "https://simplex.domains", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
@@ -196,7 +196,7 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("Name no longer registered", "alice.simplex is available for registration.", "Register", "Open chat", "OK")
     assertLocalChats("@2")
     press("Register")
-    assertTexts("Open web link?", "https://simplex.domains", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
@@ -204,7 +204,7 @@ class NameAlertsTest : RecordedApiTest() {
     connect("@alice.simplex")
     assertTexts("Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration.", "Re-register", "OK")
     press("Re-register")
-    assertTexts("Open web link?", "https://simplex.domains", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
@@ -290,7 +290,7 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("team", "Channel has no active relays. Please try to join later.", "Connect to @team.simplex", "OK")
     assertLocalChats()
     press("Connect to @team.simplex")
-    assertTexts("Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.", "OK")
+    assertTexts("Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. If you registered it, please add it to your address or channel profile.", "OK")
   }
 
   @Test

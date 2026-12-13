@@ -135,6 +135,10 @@ idle_seconds = 60
 ; any payment; a search answers the name as any other
 ;unavailable_file = /etc/simplex-store-service/unavailable.txt
 ;
+; the origins of the names dApps that POST /api/name/check answers, https without a path, separated by
+; spaces; another Origin is answered 403 forbidden
+;dapp_origins = https://app.simplex.domains
+;
 ; the sale's start, an ISO 8601 UTC time; unset, a paid order gets its invoice at once.
 ; Set, a paid order waits without an invoice, from presale_hours (0 to 144) before the start, and the waiting
 ; orders get invoices in the order they were placed, invoices_at_once at a time, once the sale is open:

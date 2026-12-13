@@ -40,7 +40,7 @@ final class NameAlertsTests: RecordedAPITestCase {
     func testKnownNameExpired() async throws {
         try recorded("names/plan-known-expired")
         connect("@alice.simplex")
-        try await assertTexts(["Name expired", "alice.simplex expired on January 1, 2026. Its owner can renew it until January 1, 2099.", "Open chat", "Ok"])
+        try await assertTexts(["Name expired", "alice.simplex expired on January 1, 2026. It can be renewed until January 1, 2099.", "Open chat", "Ok"])
         XCTAssertEqual(shownLocalChats, ["@2"])
         try await press("Open chat")
         try await waitFor { ChatModel.shared.chatId == "@2" }
@@ -172,7 +172,7 @@ final class NameAlertsTests: RecordedAPITestCase {
         try await assertTexts(["team", "Channel has no active relays. Please try to join later.", "Connect to @team.simplex", "OK"])
         XCTAssertEqual(shownLocalChats, [])
         try await press("Connect to @team.simplex")
-        try await assertTexts(["Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.", "Ok"])
+        try await assertTexts(["Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. If you registered it, please add it to your address or channel profile.", "Ok"])
     }
 
     @MainActor

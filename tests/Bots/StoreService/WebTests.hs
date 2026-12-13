@@ -1376,7 +1376,8 @@ siteConfigJson codesOnly key namesKey = Just $ J.object ["stripePublishableKey" 
           "resolver" J..= resolverAddr,
           "sponsor" J..= sponsorAddr,
           "tld" J..= ("testing" :: Text),
-          "termStart" J..= (1798761600 :: Int)
+          "termStart" J..= (1798761600 :: Int),
+          "methods" J..= (["card" | isJust namesKey] :: [Text])
         ]
           <> ["stripePublishableKey" J..= k | Just k <- [namesKey]]
 
@@ -1396,7 +1397,7 @@ testServesSiteConfig = bounded "site config" $ do
   answers (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}}) (siteConfigJson (Just False) Nothing (Just "pk_test_names"))
   answers (\cfg -> cfg {names = Nothing}) (siteConfigJson Nothing Nothing Nothing)
   let fixture name settings = withBothSitesAs settings $ \_ namesSite -> webGet namesSite "/api/config" >>= responseFixture name
-  fixture "config" (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}, stripe = Just publishTestStripe})
+  fixture "config" (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe, nBTCPay = Just testBTCPayConfig}, stripe = Just publishTestStripe})
   fixture "config-codes-only" (\cfg -> cfg {names = Just codesOnly})
 
 testServesShellsAsBuilt :: IO ()
