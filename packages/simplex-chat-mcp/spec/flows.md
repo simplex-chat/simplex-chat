@@ -1719,7 +1719,7 @@ sequenceDiagram
   participant O as Owner
   S->>D: POST /session {id, pid, project, config, record, globalConfig, configDir}
   K->>D: POST /title {..., transcript}
-  D->>N: record, globalConfig, configDir, transcript
+  D->>N: project, record, globalConfig, configDir, transcript
   CC->>R: status busy; oauthAccount; goal_status, away_summary, ai-title
   D->>N: every 2 s: readRecord, the session attached
   N->>R: read status; the config when it changed; the transcript's new lines; the last API error of each transcript

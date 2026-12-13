@@ -277,7 +277,7 @@ export class Session {
   readonly control: Control
   readonly number: number
   private name: string
-  private readonly project: string
+  project: string
   private readonly pushed: {text: string; item: T.ChatItem; at: number; quoted?: boolean}[] = []
   private readonly prompted = new Map<number, string>()
   private readonly liveItems = new Map<number, T.AChatItem>()
