@@ -379,6 +379,36 @@ class ReadMoreTest {
   }
 
   @Test
+  fun tapOnTheCentreOfALinksLastCharacterOpensNothingAsOnMaster() {
+    val email = "a".repeat(300) + "@example.com"
+    val link = FormattedText(email, Format.Email())
+    val cases = listOf(
+      "whole, the link last" to listOf(FormattedText(lines(1..3) + "\n"), link),
+      "whole, text after the link" to listOf(FormattedText(lines(1..3) + "\n"), link, FormattedText(" end")),
+      "folded" to listOf(FormattedText(lines(1..12) + "\n"), link, FormattedText("\n" + lines(13..30))),
+      "extended" to listOf(FormattedText(lines(1..21) + "\n"), link)
+    )
+    val results = mutableListOf<String>()
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) for ((name, fts) in cases) runComposeUiTest {
+      val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = fts.joinToString("") { it.text }, status = CIStatus.RcvRead()).copy(formattedText = fts)
+      val opened = mutableListOf<String>()
+      val uriHandler = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
+      setContent { Box(Modifier.width(402.dp)) { ItemViews(listOf(item), layout, uriHandler, readMore = if (name == "extended") null else ({})) } }
+      val node = onNode(hasText("@example.com", substring = true), useUnmergedTree = true).fetchSemanticsNode()
+      val layouts = mutableListOf<TextLayoutResult>()
+      node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+      val text = layouts.single()
+      val last = text.layoutInput.text.text.indexOf(email) + email.length - 1
+      onRoot().performTouchInput { click(node.boundsInRoot.topLeft + text.getBoundingBox(last).center) }
+      waitForIdle()
+      results += "$layout $name: fold ${itemFold(item, SimplexLinkMode.DESCRIPTION) != null}, opened $opened, full screen ${ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE)}"
+      runOnIdle { ModalManager.center.closeModals() }
+    }
+    val expected = listOf(false, false, true, true).map { "fold $it, opened [], full screen false" }
+    assertEquals(expected + expected, results.map { it.substringAfter(": ") }, results.joinToString("\n"))
+  }
+
+  @Test
   fun fullMessageShowsUpdatesAndClosesWhenRemoved() = runComposeUiTest {
     val events = recordedEvents()
     val live = newItem(events[4])
