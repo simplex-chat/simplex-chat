@@ -31,6 +31,11 @@ The questionnaire of 24–25 Oct numbered its questions; an answer is named here
 - Date and place: 5 Nov 2026, conversation, question 7 of the device-link questionnaire.
 - Shapes: the Android audio choice of part 1
 
+### D16. No calls in the terminal app
+- Decision: the terminal app no longer supports calls, as its call support served testing.
+- Date and place: 13 Dec 2026, conversation.
+- Shapes: R6
+
 ### D6. Relay credentials as today
 - Decision: the credentials of the TURN relays stay static, as today (D7 of the device-link plan).
 - Date and place: 25 Oct 2026, conversation, answer 17.

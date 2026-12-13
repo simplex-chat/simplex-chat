@@ -23,7 +23,7 @@ opens the browser.
 | U4 | A user who calls a contact with an earlier app version, or is called by one | The call connects as question Q2 decides, with the encryption status shown as today |
 | U5 | A user on a lossy or slow network, or whose network changes during a call | The call connects, looks, sounds and recovers at least as on master |
 | U6 | A user who set their own ICE servers or "always use relay" | The call uses them as today |
-| U7 | A user of the terminal app | Calls through the simplex.chat/call page, as today |
+| U7 | A user of the terminal app whom a contact calls | Sees one line saying that the contact calls; calls are made in the mobile and desktop apps (D16) |
 
 ## 3. Product surface
 
@@ -113,7 +113,7 @@ disconnected (call.ts:500, 514, 550-561); the iOS client fails ICE after 30 s wi
 | R3 (U1, U2) | Every app of this change encrypts frames on every call; a call with an app that does not encrypt frames is handled as the answer to question Q2 states. |
 | R4 (U5) | Connection time, video resolution and frame rate, audio concealment and recovery after a path change are at least master's, measured in the same network scenarios before release; so are the app's start time and its memory before and after a call. |
 | R5 (U6) | ICE servers, the relay policy and the reconnection of peers from version 22 are used as on master (CallManager.kt:59-67; SimpleXAPI.kt:82). |
-| R6 (U7) | The terminal app's calls through simplex.chat/call are unchanged (View.hs:2721-2742). |
+| R6 (U7) | The terminal app makes and answers no calls (D16): its `/call` command (Commands.hs:6992) and the browser instructions and links of its call output (View.hs:2721-2758) are removed, and each call event is shown as one line; the core's call commands, which the apps use, stay. |
 | R7 (U1, U2) | Each Android and desktop app has one copy of WebRTC, with data channels built in, which the device link later uses too. |
 | R8 | Third-party code, WebRTC's source and webrtc-java included, is a git submodule with our changes as patch files (D9); the dependencies that WebRTC's DEPS file pins at that commit are fetched by gclient when it builds; the libraries built from it are pinned by hash, as question Q9 states. |
 | R9 | The change is the smallest that meets these rules: the call screens and the command and response types between the apps and the engine are kept, except the commands that only the web page uses (`permission`, `description`, `layout`; WebRTC.kt:92, 99, 100), which are removed with it (D13); code is changed where it is, never moved (D10, D11). |
@@ -177,6 +177,23 @@ The JNI library of the Android and desktop apps, `app-lib`, is linked with libsi
 of the core today, and is loaded when the app starts (cpp/android/CMakeLists.txt:17-24, 70-78;
 cpp/desktop/CMakeLists.txt:47-76; AppCommon.android.kt:69; desktop Main.kt:66).
 
+### Removed
+
+With the Android and desktop calls on the native engine and no calls in the terminal app (D16), call.js has no user,
+and these are removed:
+
+| What | Where |
+|---|---|
+| call.js, its TypeScript source, its pages and its tests | packages/simplex-chat-webrtc; apps/multiplatform/common/src/commonMain/resources/assets/www |
+| The simplex.chat/call page | website/src/call; website/copy_call.sh; the `@simplex-chat/webrtc` dependency and the call of copy_call.sh in website/package.json:10, 21 |
+| The terminal app's `/call` command and the browser instructions and links of its call output | Commands.hs:1604-1606, 6992 and its entry in bots/src/API/Docs/Commands.hs:295; View.hs:2721-2758, whose first lines stay as one line per call event |
+| The desktop app's local call server | CallView.desktop.kt:168-319; nanohttpd (common/build.gradle.kts:145; apps/multiplatform/external/nanohttpd) |
+| The Android WebView of calls | CallView.android.kt:60-71, 701-838; its call in SimplexApp.kt:341; androidx.webkit (common/build.gradle.kts:110), which only the call's WebView uses (CallView.android.kt:40-41) |
+| The rows of the webrtc scope | docs/contributing/TESTS.md:308; scripts/ci/README.md:258 |
+
+The core's call commands and events (Commands.hs:1581-1603, 1607-1677; Subscriber.hs:3137-3257) stay, as the apps use
+them; the core's call tests change only in the terminal lines they read (tests/ChatTests/Direct.hs:1590-1720).
+
 ### Parts
 
 The parts below are the design proposed with this part, under the recommended answers to the questions; the options
@@ -197,7 +214,7 @@ each part was chosen over, with their costs, are on the plan's page.
 | Windows | The WebRTC library is a DLL built with clang-cl and Microsoft's C runtime, which libwebrtc requires; `app-lib` and libsimplex stay MinGW builds; libsimplex exports `chat_free`, so that strings it returns are freed by its own C runtime (the desktop JNI frees them with `free` today, cpp/desktop/simplex-api.c:71). |
 | Linux | The WebRTC library is linked with lld: GNU ld 2.42 does not read the relocations of Chromium's objects, as measured on 23 Oct in the earlier WebRTC work; the desktop JNI is built with gcc today (cpp/desktop/toolchains/x86_64-linux-gnu-gcc.cmake). |
 | Android NDK | The WebRTC library is built with the NDK and C++ library of WebRTC's build; `app-lib` keeps NDK 23.1 (android/build.gradle.kts:127). |
-| Measurement | master's call.js in Chromium and two native engines on desktop Linux, through the relays and network scenarios of #8403, run on a Linux runner on demand (#8403's benchmark is not part of CI); Android functions in the emulator, which runs under ARM translation, so Android's call quality is measured on one real device, with approval (D14); start time, and memory before and after a call, against master on each platform. |
+| Measurement | master's call.js in Chromium, measured before call.js is removed, and two native engines on desktop Linux, through the relays and network scenarios of #8403, run on a Linux runner on demand (#8403's benchmark is not part of CI; the native engines' test has the same network scenarios in a test of its own, as packages/simplex-chat-webrtc is removed); Android functions in the emulator, which runs under ARM translation, so Android's call quality is measured on one real device, with approval (D14); start time, and memory before and after a call, against master on each platform. |
 
 ### Work this builds on
 
@@ -249,7 +266,7 @@ The platform interface of the Kotlin engine is declared in part 3, after questio
 | A desktop user without a default browser | the alert "Unable to open browser" | calls work |
 | An iPhone user | native calls | unchanged under Q8 (a), (b) and (d) |
 | A contact with an earlier version | calls work; an unencrypted answer shows the caller the alert "Call is not encrypted" | as question Q2 decides (R1) |
-| A terminal app user | simplex.chat/call | unchanged |
+| A terminal app user whom a contact calls | a link to open the call in a browser at simplex.chat/call | one line saying that the contact calls; no calls in the terminal app (D16) |
 | An Android or desktop user who installs the app | the app without WebRTC | larger by the WebRTC library: published Android builds are 11.5 MB of native code on arm64 and 6.6 MB on armv7, and a Linux x64 build without data channels and H.264 was 11.3 MB (23 Oct, earlier WebRTC work); our build is measured in the first pull request |
 | An Android or desktop user who opens the app | the app's start and memory | the same: the WebRTC library is loaded at the first call (R4) |
 | An Android or desktop user in a call | packets and media parsed and decoded in the WebView's or the browser's process | in the places that question Q8 decides (R11) |

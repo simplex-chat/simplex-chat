@@ -203,21 +203,22 @@ flowchart TD
 
 ## Q5. call.js improvements before this work
 
-- Open: whether gitsper's changes of call.js are merged before this work removes call.js from the Android and desktop
-  apps; H.264 is question Q4.
+- Open: whether gitsper's changes of call.js are merged before this work removes call.js; H.264 is question Q4.
 - Around it: gitsper measured on master's call.js (#8403): connected in 0.8 s in place of 1.6 s with STUN and TURN
   servers; media after a path change in 4.2–4.4 s in place of 7.6–8.2 s; received video 960x540 at 30 fps in place of
   720x541 at 23 fps; audio concealed at 2% loss 0.03% in place of 1.2–1.6%, as its table and its summary give.
-  D7: this work comes after link previews and video. D12: the native engines are measured against master. call.js
-  stays for the terminal app's calls through simplex.chat/call (View.hs:2721-2742).
+  D7: this work comes after link previews and video. D12: the native engines are measured against master. D16: the
+  terminal app has no calls, so call.js has no user once Android and desktop move to the native engine, and it is
+  removed in this work with its package and the simplex.chat/call page.
 - Options:
   - (a) recommended. Merged as gitsper sends them; this work then matches master with them, in the same measurements.
-    Users: the improvements arrive in the next releases, also for the terminal app's calls; this work adds the same
-    parameters to the Kotlin engine.
+    Users: Android and desktop calls connect and recover sooner, with sharper video, from the next releases until this
+    work replaces call.js; the native engine then has to match them; each change is reviewed for code that this work
+    removes later.
   - (b) Not merged; this work builds them into the native engine.
-    Users: the improvements arrive with this work, after link previews and video; the terminal app's calls do not get
-    them.
-- Recommendation: (a).
+    Users: Android and desktop calls stay as on master until this work ships, after link previews and video; the
+    review is spent once, on the native engine.
+- Recommendation: (a), as users get the improvements for all the time until this work ships.
 
 ## Q4. H.264
 
