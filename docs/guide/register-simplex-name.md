@@ -4,9 +4,9 @@ title: Registering a SimpleX name
 
 # Registering a SimpleX name
 
-With a SimpleX name, people connect to your SimpleX address by typing
-`@yourname`, or join your channel by typing `#yourname`, instead of using a
-link. One name can be used for both.
+With a SimpleX name, people connect to your SimpleX address by typing, for
+example, `@mystore.simplex`, or join your channel by typing `#mychannel`,
+instead of using a link. One name can be used for both.
 
 You register the name on [simplex.domains](https://simplex.domains), then add
 it to your address or channel in the app.
@@ -14,9 +14,9 @@ it to your address or channel in the app.
 ## What you need
 
 - The SimpleX app, with:
-  - a SimpleX address, for `@yourname`. If **Upgrade address** is shown in
-    **Your SimpleX address**, tap it first;
-  - or a channel you own, for `#yourname`.
+  - a SimpleX address, for `@mystore.simplex`. If **Upgrade address** is shown
+    in **Your SimpleX address**, tap it first;
+  - or a channel you own, for `#mychannel`.
 - A card, Bitcoin or Monero to pay.
 - Or a code from SimpleX to register a name with it: see [Register with a
   code](#register-with-a-code).
@@ -40,9 +40,9 @@ between them.
 On **Your name's links**, paste your SimpleX address or channel link. Copy it in
 the app:
 
-- your SimpleX address, for `@yourname`: **Share address** in **Your SimpleX
-  address**;
-- your channel link, for `#yourname`: **Share link** in the channel's
+- your SimpleX address, for `@mystore.simplex`: **Share address** in **Your
+  SimpleX address**;
+- your channel link, for `#mychannel`: **Share link** in the channel's
   **Channel link**.
 
 On a phone, you can also scan the link's QR code. The profile of the link is
@@ -83,7 +83,7 @@ used for it, and you change its links in app.simplex.domains. Then do Step 5.
 
 After you pay, keep the page open until the name is registered. It takes a few
 minutes: you see **Confirming your payment** or **Paying by card**, then
-**Registering yourname.simplex** with three stages, **Committing**, **Waiting**
+**Registering mystore.simplex** with three stages, **Committing**, **Waiting**
 and **Registering**. If you close the page earlier, open **Your names** and tap
 **Open** on the name to finish.
 
@@ -92,7 +92,7 @@ outside this browser. You need this key to control your name and edit its
 links, and it is stored only in this browser. Never share it with anybody. If
 you lose it, nobody can recover it or the control of the name.
 
-When the name is registered, you see **yourname.simplex is registered**, the
+When the name is registered, you see **mystore.simplex is registered**, the
 date until which it is registered, your name key and **Edit links**.
 
 <img src="./images/register-simplex-name-name-key.png" alt="Confirming your payment, with the name key shown" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-registered.png" alt="The name is registered" width="300">
@@ -101,12 +101,13 @@ date until which it is registered, your name key and **Edit links**.
 
 Add the name to the address or channel whose link you added in Step 2.
 
-- For `@yourname`: tap your profile image, then **Your SimpleX address**. Tap
-  **Get SimpleX name**, enter `@yourname` and tap **Save**. The app asks to send
-  the profile update to your contacts; tap **Save**.
-- For `#yourname`: open the channel and tap its name to open the channel
+- For `@mystore.simplex`: tap your profile image, then **Your SimpleX
+  address**. Tap **Get SimpleX name**, enter `@mystore.simplex` and tap
+  **Save**. The app asks to send the profile update to your contacts; tap
+  **Save**.
+- For `#mychannel`: open the channel and tap its name to open the channel
   information. Tap **Get SimpleX name** below **Channel link**, enter
-  `#yourname` and tap **Save**. Only channel owners see this button.
+  `#mychannel` and tap **Save**. Only channel owners see this button.
 
 The name is saved only when its links on simplex.domains include the link of
 this address or channel. Otherwise, the app shows **Error saving name**.
@@ -116,8 +117,8 @@ name** and cannot connect.
 
 ## Check that your name works
 
-On another device, type `@yourname` or `#yourname` into the search field of the
-chat list and tap **Connect to …**.
+On another device, type `@mystore.simplex` or `#mychannel` into the search
+field of the chat list and tap **Connect to …**.
 
 In the chat information of a contact or a channel, you see its name. A check
 mark next to the name means that the name is verified, and a cross means that
@@ -170,13 +171,13 @@ links within a few minutes.
 
 | Message | Meaning | What to do |
 |---|---|---|
-| **This name is no longer available**, **yourname.simplex is no longer available** or **yourname.simplex is reserved** | Somebody registered or reserved the name before your order. | Tap **Search another name** or **Choose another name**. For a paid order, you can tap **Get a refund** and contact support with the reference shown. |
+| **This name is no longer available**, **mystore.simplex is no longer available** or **mystore.simplex is reserved** | Somebody registered or reserved the name before your order. | Tap **Search another name** or **Choose another name**. For a paid order, you can tap **Get a refund** and contact support with the reference shown. |
 | **Invoice closed** | Your payment, or part of it, was received after the invoice closed. | Tap **Get a refund** on the page, or **Refund** under **Balance** in **Your names**, and contact support with the reference shown. If the page shows "To have it credited, please contact support", do that. |
 | **The name key is not in this browser** | The order was made in another browser. | Tap **Enter your name key**, paste the key you saved and tap **Add to Your names**. |
 | **Paid, not registered** or **Not registered** | The name was not registered. | If **Continue** is shown, tap it before the date shown. Otherwise, contact support with the reference shown. |
 | **Unconfirmed name** | The name is not added in the app. | Do [Step 5](#step-5-add-the-name-in-the-app). |
 | **Error saving name** | The links of the name do not include the link of this address or channel. | Add the link on simplex.domains with **Edit links** or **Add links**, then save the name again a few minutes later. |
-| **No valid link** | The name has no link of the kind typed: a contact address for `@yourname`, a channel link for `#yourname`. | Add that link on simplex.domains with **Edit links** (**Add links** for a name without links). |
+| **No valid link** | The name has no link of the kind typed: a contact address for `@mystore.simplex`, a channel link for `#mychannel`. | Add that link on simplex.domains with **Edit links** (**Add links** for a name without links). |
 | **Name not registered** | Nobody has registered this name, or it is reserved for a community. | Check the spelling, or register the name ([Step 1](#step-1-find-a-name)). For a name reserved for a community, tap **Connect to SimpleX team**. |
 | **None of your servers are set to resolve SimpleX names** | No server in the app is set to resolve names. | In **Network & servers**, open a server operator, turn on **To resolve names** and tap **Save servers**. |
 
