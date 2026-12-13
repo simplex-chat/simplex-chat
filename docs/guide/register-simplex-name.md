@@ -24,7 +24,7 @@ it to your address or channel in the app.
 ## Step 1. Find a name
 
 Open [simplex.domains](https://simplex.domains), type the name you want and tap
-the search button. A name has 6 to 63 characters: a–z, 0–9 and single hyphens
+the search button. A name has 6 to 63 letters: a–z, 0–9 and single hyphens
 between them.
 
 <img src="./images/register-simplex-name-search.png" alt="mystore.simplex, available, with Register" width="300">
@@ -47,8 +47,7 @@ On a phone, you can also scan the link's QR code. To add the other link, tap
 
 <img src="./images/register-simplex-name-links.png" alt="Your name's links with the contact address of My Store" width="300">
 
-The links are public, and so is their history: anyone can see a link you change
-or remove later in the registry's public history.
+The links are public in the registry, with their history.
 
 You can tap **Skip for now** and add the links later with **Add links**, before
 Step 5. Adding them later is counted as one of the name's edits for the year.
@@ -85,8 +84,8 @@ outside this browser. You need this key to control your name and edit its
 links, and it is stored only in this browser. Never share it with anybody. If
 you lose it, nobody can recover the key or control of the name.
 
-When the name is registered, you see **mystore.simplex is registered**, the
-date until which it is registered, your name key and **Edit links**.
+When the name is registered, you see **mystore.simplex is registered**, until
+which it is active, your name key and **Edit links**.
 
 <img src="./images/register-simplex-name-name-key.png" alt="Confirming your payment, with the name key shown" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-registered.png" alt="mystore.simplex is registered" width="300">
 
@@ -114,8 +113,8 @@ On another device, type `@mystore.simplex` or `#mychannel` into the search
 field of the chat list and tap **Connect to …**.
 
 In the chat information of a contact or a channel, you see its name. A check
-mark next to the name means that the name is verified, and a cross means that it
-is not. To verify a name, tap **Verify name** next to it. To verify
+mark next to the name means that the name is verified, and a cross means that
+the name is not verified. To verify a name, tap **Verify name** next to it. To verify
 names when you open the chat information, turn on **Verify SimpleX names** in
 **Your privacy** > **More privacy**.
 
