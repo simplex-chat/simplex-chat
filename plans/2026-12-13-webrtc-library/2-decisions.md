@@ -97,6 +97,11 @@ The questionnaire of 24–25 Oct numbered its questions; an answer is named here
 - Date and place: 7 Dec 2026, conversation.
 - Shapes: R4
 
+### D19. Battery use in calls goes down
+- Decision: battery use in calls goes down compared with master, not up.
+- Date and place: 13 Dec 2026, conversation, on Q8.
+- Shapes: R4, Q8, Q11
+
 ### D13. Built from the end state
 - Decision: only what the end architecture uses is built; a problem is removed at its source by design.
 - Date and place: 29 Nov and 7 Dec 2026, conversation.
