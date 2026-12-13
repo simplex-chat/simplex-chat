@@ -118,6 +118,11 @@ The owner's decisions, each with the words it follows. All were made on 2026-12-
 - Words: on "A waiting order meets the same refusals at its turn as at Pay": "ok, fix"
 - Shapes: P5
 
+### D25. Payment accounts per product
+- Decision: name orders are paid to the names company's BTCPay store and Stripe account, set in `[names_btcpay]` and `[names_stripe]`; badge orders keep `[btcpay]` and `[stripe]`, and names never fall back to them. The names webhooks are `/webhooks/names/btcpay` and `/webhooks/names/stripe` on api.simplex.domains. The names page reads its Stripe key from `names.stripePublishableKey` (simplex.domains#51, released first). The change is deployed while no name invoice is open; without `[names_stripe]`, name card orders are refused at Pay.
+- Words: "we need different wallets for badges and names, which likely means two btcpay servers because they don't support xmr address per storefront. The reason for that is that name sales are handled by another company."; "Multi-instance is urgent, so we'll just have per-product ini settings, propose"; on separate webhooks: "yes, separately, but why register. if we plan to discontinue the page?"; on the section names: "ok"; on deploying while no name invoice is open: "yes obviously"
+- Shapes: R1
+
 ## Hardening
 
 ### D16. Before the launch

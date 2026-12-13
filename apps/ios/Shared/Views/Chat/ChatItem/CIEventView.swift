@@ -13,15 +13,15 @@ import SimpleXChat
 // Spec: spec/client/chat-view.md#CIEventView
 struct CIEventView: View {
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var eventText: Text
 
     var body: some View {
         eventText
-        .if(terminal) { $0.modifier(terminalLineBox(UIFont.preferredFont(forTextStyle: .caption1), theme.colors.secondary, theme)) }
-        .padding(terminal ? terminalEventPadding : EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6))
+        .if(chatLayout == .terminal) { $0.modifier(terminalLineBox(UIFont.preferredFont(forTextStyle: .caption1), theme.colors.secondary, theme)) }
+        .padding(chatLayout == .terminal ? terminalEventPadding : EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6))
         .textSelection(.disabled)
-        .lineLimit(terminal ? nil : 4)
+        .lineLimit(chatLayout == .terminal ? nil : 4)
     }
 }
 

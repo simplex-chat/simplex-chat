@@ -65,6 +65,8 @@ Some files that use CPP language extension cannot be formatted as a whole, so in
 **Document and code structure:**
 - **Never move existing code or sections around** - add new content at appropriate locations without reorganizing existing structure.
 - When adding new sections to documents, continue the existing numbering scheme.
+- Markdown lines are at most 120 characters, broken at sentence or clause boundaries;
+  table rows, code blocks and lines holding one link are exempt.
 - Minimize diff size - prefer small, targeted changes over reorganization.
 - When you change what users see or do in the apps, update the user guide (docs/guide) in the same pull request.
 

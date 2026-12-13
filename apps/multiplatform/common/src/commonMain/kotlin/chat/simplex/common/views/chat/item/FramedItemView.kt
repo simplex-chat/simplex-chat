@@ -48,17 +48,18 @@ fun FramedItemView(
   scrollToItemId: MutableState<Long?>,
   scrollToQuotedItemFromItem: (Long) -> Unit = {},
   endButton: (@Composable () -> Unit)? = null,
+  voicePlayback: VoicePlayback? = null,
 ) {
   val chatInfo = chat.chatInfo
   val sent = ci.chatDir.sent
   val chatTTL = chatInfo.timedMessagesTTL
-  val terminal = LocalTerminalLayout.current
+  val layout = LocalChatLayout.current
   val cardTop = terminalCardTop(ci).toDp()
-  val mediaModifier = if (terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = cardTop, end = CHAT_ITEM_TEXT_PADDING).messageCard().clipChatItem(ci, revealed = true) else Modifier
+  val mediaModifier = if (layout == ChatLayoutMode.Terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = cardTop, end = CHAT_ITEM_TEXT_PADDING).messageCard().clipChatItem(ci, revealed = true) else Modifier
   val quoteColor = if (sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
   val cardModifier = mediaModifier.background(quoteColor)
-  val thumbnailInset = if (terminal) Modifier.padding(end = CHAT_ITEM_TEXT_PADDING) else Modifier
-  val thumbnailClip = if (terminal) Modifier.clipChatItem(ci, revealed = true) else Modifier
+  val thumbnailInset = if (layout == ChatLayoutMode.Terminal) Modifier.padding(end = CHAT_ITEM_TEXT_PADDING) else Modifier
+  val thumbnailClip = if (layout == ChatLayoutMode.Terminal) Modifier.clipChatItem(ci, revealed = true) else Modifier
   val quoteBaseStyle = MaterialTheme.typography.body1
 
   fun membership(): GroupMember? {
@@ -67,7 +68,7 @@ fun FramedItemView(
 
   @Composable
   fun ciQuotedMsgTextView(qi: CIQuote, lines: Int, showTimestamp: Boolean, stripLink: String? = null, prefix: AnnotatedString? = null) {
-    val color = if (terminal) MaterialTheme.colors.onSurface.copy(alpha = 0.7f) else MaterialTheme.colors.onSurface
+    val color = if (layout == ChatLayoutMode.Terminal) MaterialTheme.colors.onSurface.copy(alpha = 0.7f) else MaterialTheme.colors.onSurface
     MarkdownText(
       qi.text,
       qi.formattedText,
@@ -92,7 +93,7 @@ fun FramedItemView(
         // this width limitation prevents crash on calculating constraints that may happen if you post veeeery long message and then quote it.
         // Top level layout wants `IntrinsicWidth.Max` and very long layout makes the crash in this case
         .widthIn(max = 50000.dp)
-        .then(if (terminal) Modifier.padding(end = 12.dp) else Modifier.bubbleTextPadding(if (sender != null) 13.5.sp else 15.sp)),
+        .then(if (layout == ChatLayoutMode.Terminal) Modifier.padding(end = 12.dp) else Modifier.bubbleTextPadding(if (sender != null) 13.5.sp else 15.sp)),
       contentAlignment = Alignment.TopStart
     ) {
       if (sender != null) {
@@ -114,10 +115,10 @@ fun FramedItemView(
 
   @Composable
   fun RowScope.QuotedMsgOrGap(qi: CIQuote) {
-    if (terminal && qi.text.isEmpty() && qi.sender(membership()) == null) {
+    if (layout == ChatLayoutMode.Terminal && qi.text.isEmpty() && qi.sender(membership()) == null) {
       Spacer(Modifier.width(CHAT_ITEM_TEXT_PADDING - QUOTE_BAR_GAP))
     } else {
-      Box(if (terminal) Modifier.weight(1f, fill = false) else Modifier.fillMaxWidth().weight(1f)) {
+      Box(if (layout == ChatLayoutMode.Terminal) Modifier.weight(1f, fill = false) else Modifier.fillMaxWidth().weight(1f)) {
         ciQuotedMsgView(qi)
       }
     }
@@ -141,11 +142,11 @@ fun FramedItemView(
   @Composable
   fun headerModifier(pad: Boolean, onClick: (() -> Unit)? = null): Modifier {
     return Modifier
-      .then(if (terminal) Modifier else Modifier.background(quoteColor))
+      .then(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.background(quoteColor))
       .fillMaxWidth()
       .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
       .then(
-        if (terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = TERMINAL_HEADER_TOP_GAP.toDp(), end = 12.dp, bottom = TERMINAL_HEADER_BOTTOM_GAP.toDp())
+        if (layout == ChatLayoutMode.Terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = TERMINAL_HEADER_TOP_GAP.toDp(), end = 12.dp, bottom = TERMINAL_HEADER_BOTTOM_GAP.toDp())
         else Modifier.bubbleTextPadding(12.sp, bottom = if (pad || (ci.quotedItem == null && ci.meta.itemForwarded == null)) BUBBLE_TEXT_INSET else 0.dp)
       )
   }
@@ -179,7 +180,7 @@ fun FramedItemView(
     val blurred = remember { mutableStateOf(appPreferences.privacyMediaBlurRadius.get() > 0) }
     Row(
       Modifier
-        .then(if (terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = terminalQuoteTop(ci).toDp()).messageCard().quoteBar(MaterialTheme.colors.onSurface) else Modifier.background(quoteColor))
+        .then(if (layout == ChatLayoutMode.Terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = terminalQuoteTop(ci).toDp()).messageCard().quoteBar(MaterialTheme.colors.onSurface) else Modifier.background(quoteColor))
         .fillMaxWidth()
     ) {
       when (qi.content) {
@@ -211,7 +212,7 @@ fun FramedItemView(
             if (qi.content is MsgContent.MCFile) painterResource(MR.images.ic_draft_filled) else painterResource(MR.images.ic_mic_filled),
             if (qi.content is MsgContent.MCFile) stringResource(MR.strings.icon_descr_file) else stringResource(MR.strings.voice_message),
             Modifier
-              .padding(top = if (terminal) 0.dp else 6.dp, end = 4.dp)
+              .padding(top = if (layout == ChatLayoutMode.Terminal) 0.dp else 6.dp, end = 4.dp)
               .size(22.dp),
             tint = if (isInDarkTheme()) FileDark else FileLight
           )
@@ -226,7 +227,7 @@ fun FramedItemView(
           Icon(
             painterResource(qi.content.chatLink.smallIconRes),
             null,
-            Modifier.padding(top = if (terminal) 0.dp else 6.dp, end = 4.dp).size(22.dp),
+            Modifier.padding(top = if (layout == ChatLayoutMode.Terminal) 0.dp else 6.dp, end = 4.dp).size(22.dp),
             tint = if (isInDarkTheme()) FileDark else FileLight
           )
         }
@@ -257,20 +258,37 @@ fun FramedItemView(
   Box(Modifier
     .then(
       when {
-        !terminal -> Modifier.clipChatItem(ci, tailVisible, revealed = true)
+        layout != ChatLayoutMode.Terminal -> Modifier.clipChatItem(ci, tailVisible, revealed = true)
         else -> Modifier
       }
     )
     .background(
       when {
-        transparentBackground || terminal -> Color.Transparent
+        transparentBackground || layout == ChatLayoutMode.Terminal -> Color.Transparent
         sent -> sentColor
         else -> receivedColor
       }
     )) {
     var metaColor = MaterialTheme.colors.secondary
+    val voiceSpeed = voicePlayback?.takeIf { (ci.content.msgContent as? MsgContent.MCVoice)?.text == "" }
     ItemWithMeta(
-      meta = { CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp) },
+      meta = {
+        if (voiceSpeed != null) {
+          val onSpeedChanged: (PlaybackSpeed) -> Unit = { AudioPlayer.setSpeed(it, voiceSpeed.speed, ci.file?.fileSource?.filePath) }
+          if (layout == ChatLayoutMode.Terminal) {
+            TerminalVoiceMeta(ci, chatTTL, showViaProxy, showTimestamp, voiceSpeed, onSpeedChanged, keepsWidth = true)
+          } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              if (voiceSpeed.inProgress) {
+                PlaybackSpeedButton(voiceSpeed.speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
+              }
+              CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, statusSpacer = !voiceSpeed.inProgress)
+            }
+          }
+        } else {
+          CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+        }
+      },
       overlayMeta = if (captionlessMedia) { { Box(Modifier.padding(end = CHAT_ITEM_TEXT_PADDING)) { CIMetaView(ci, chatTTL, Color.White, showViaProxy = showViaProxy, showTimestamp = showTimestamp, lineHeightColor = messageTextColor()) } } } else null,
       metaReserved = metaReserved,
       gapBelowCard = terminalReactionsGap(ci).toDp(),
@@ -280,10 +298,10 @@ fun FramedItemView(
         val tailRendered = chatItemTailRendered(ci, tailVisible, revealed = true)
         Column(
           Modifier
-            .then(if (terminal && captionlessMedia) Modifier else Modifier.width(IntrinsicSize.Max))
+            .then(if (layout == ChatLayoutMode.Terminal && captionlessMedia) Modifier else Modifier.width(IntrinsicSize.Max))
             .padding(start = if (!sent && tailRendered) msgTailWidthDp else 0.dp, end = if (sent && tailRendered) msgTailWidthDp else 0.dp)
         ) {
-          PriorityLayout(Modifier, CHAT_IMAGE_LAYOUT_ID, limitToPriorityWidth = !terminal || captionlessMedia) {
+          PriorityLayout(Modifier, CHAT_IMAGE_LAYOUT_ID, limitToPriorityWidth = layout != ChatLayoutMode.Terminal || captionlessMedia) {
             @Composable
             fun Header() {
               if (ci.isReport) {
@@ -317,7 +335,7 @@ fun FramedItemView(
                     FramedItemHeader(stringResource(MR.strings.marked_deleted_description), true, painterResource(MR.images.ic_delete))
                   }
                 }
-              } else if (ci.meta.isLive) {
+              } else if (ci.meta.isLive && layout != ChatLayoutMode.Terminal) {
                 FramedItemHeader(stringResource(MR.strings.live), false)
               }
             }
@@ -380,13 +398,13 @@ fun FramedItemView(
               }
             }
             if (ci.file == null && ci.formattedText == null && !ci.meta.isLive && isShortEmoji(ci.content.text)) {
-              Box(if (terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = cardTop, end = CHAT_ITEM_TEXT_PADDING).messageCard() else Modifier.padding(bubbleTextBoxPadding())) {
+              Box(if (layout == ChatLayoutMode.Terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = cardTop, end = CHAT_ITEM_TEXT_PADDING).messageCard() else Modifier.padding(bubbleTextBoxPadding())) {
                 Column(
-                  if (terminal) Modifier.messageLastLine() else Modifier.fillMaxWidth(),
+                  if (layout == ChatLayoutMode.Terminal) Modifier.messageLastLine() else Modifier.fillMaxWidth(),
                   horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                   EmojiText(ci.content.text)
-                  if (!terminal) {
+                  if (layout != ChatLayoutMode.Terminal) {
                     Text(
                       metaReserveCopy(ci.meta, chatTTL, encrypted = null, signedFileVerified = null, secondaryColor = MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp),
                       color = Color.Transparent,
@@ -403,7 +421,7 @@ fun FramedItemView(
                     CIImageView(image = mc.image, file = ci.file, provider, showMenu, false, receiveFile)
                   }
                   if (mc.text == "" && !ci.meta.isLive) {
-                    if (!terminal) metaColor = Color.White
+                    if (layout != ChatLayoutMode.Terminal) metaColor = Color.White
                   } else {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
                   }
@@ -414,13 +432,13 @@ fun FramedItemView(
                     CIVideoView(image = mc.image, mc.duration, file = ci.file, provider, showMenu, smallView = false, receiveFile = receiveFile)
                   }
                   if (mc.text == "" && !ci.meta.isLive) {
-                    if (!terminal) metaColor = Color.White
+                    if (layout != ChatLayoutMode.Terminal) metaColor = Color.White
                   } else {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
                   }
                 }
                 is MsgContent.MCVoice -> {
-                  CIVoiceView(mc.duration, ci.file, ci.meta.itemEdited, ci.chatDir.sent, hasText = true, ci, timedMessagesTTL = chatTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, longClick = { onLinkLongClick("") }, receiveFile = receiveFile)
+                  CIVoiceView(mc.duration, ci.file, ci.meta.itemEdited, ci.chatDir.sent, hasText = true, ci, timedMessagesTTL = chatTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, playback = voicePlayback, longClick = { onLinkLongClick("") }, receiveFile = receiveFile)
                   if (mc.text != "") {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
                   }
@@ -433,17 +451,17 @@ fun FramedItemView(
                     ciFileView(ci, mc.text)
                   }
                 is MsgContent.MCLink -> {
-                  Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(if (terminal) cardModifier.padding(bottom = 8.dp) else Modifier)) {
+                  Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(if (layout == ChatLayoutMode.Terminal) cardModifier.padding(bottom = 8.dp) else Modifier)) {
                     ChatItemLinkView(mc.preview, showMenu, onLongClick = { showMenu.value = true })
                   }
-                  Box(if (terminal) Modifier else Modifier.widthIn(max = DEFAULT_MAX_IMAGE_WIDTH)) {
+                  Box(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.widthIn(max = DEFAULT_MAX_IMAGE_WIDTH)) {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
                   }
                 }
                 is MsgContent.MCChat -> {
                   val hasText = mc.text != mc.chatLink.connLinkStr
                   Box(
-                    Modifier.then(if (terminal) cardModifier.width(IntrinsicSize.Max) else Modifier).combinedClickable(
+                    Modifier.then(if (layout == ChatLayoutMode.Terminal) cardModifier.width(IntrinsicSize.Max) else Modifier).combinedClickable(
                       onClick = {
                         withBGApi { planAndConnect(chat.remoteHostId, mc.chatLink.connLinkStr, linkOwnerSig = mc.ownerSig, close = null) }
                       },
@@ -503,12 +521,12 @@ fun CIMarkdownText(
   val text = if (ci.meta.isLive) ci.content.msgContent?.text ?: ci.text else ci.text
   val bases = remember(ci, linkMode) { itemDisplay(ci, linkMode)?.bases ?: listOf(0) }
   val selection = setupItemSelection(LocalSelectionManager.current, LocalItemContext.current.selectionIndex, ci.meta.isLive == true, bases)
-  val terminal = LocalTerminalLayout.current
+  val layout = LocalChatLayout.current
 
   Box(
     Modifier
       .padding(
-        if (terminal) PaddingValues(start = CHAT_ITEM_TEXT_PADDING, top = terminalTextTop(ci).toDp(), end = CHAT_ITEM_TEXT_PADDING)
+        if (layout == ChatLayoutMode.Terminal) PaddingValues(start = CHAT_ITEM_TEXT_PADDING, top = terminalTextTop(ci).toDp(), end = CHAT_ITEM_TEXT_PADDING)
         else bubbleTextBoxPadding()
       )
   ) {

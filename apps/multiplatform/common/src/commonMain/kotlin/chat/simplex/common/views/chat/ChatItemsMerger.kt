@@ -14,6 +14,9 @@ data class MergedItems (
   val indexInParentItems: Map<Long, Int>,
 ) {
   companion object {
+    fun create(chatsCtx: ChatModel.ChatsContext, unreadCount: State<Int>, revealedItems: Set<Long>, developerTools: Boolean): MergedItems =
+      create(chatsCtx.chatItems.value.toList().asReversed(), unreadCount, revealedItems, chatsCtx.chatState, developerTools)
+
     fun create(items: List<ChatItem>, unreadCount: State<Int>, revealedItems: Set<Long>, chatState: ActiveChatState, developerTools: Boolean): MergedItems {
       if (items.isEmpty()) return MergedItems(emptyList(), emptyList(), emptyMap())
 

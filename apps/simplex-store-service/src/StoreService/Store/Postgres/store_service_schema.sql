@@ -191,7 +191,11 @@ CREATE TABLE test_store_service_schema.sx_badge_service_invoices (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     product text DEFAULT 'badge'::text NOT NULL,
-    provider_ref text NOT NULL
+    provider_ref text NOT NULL,
+    screening_since timestamp with time zone,
+    screened_at timestamp with time zone,
+    sanctions_read_at timestamp with time zone,
+    held_for text
 );
 
 
@@ -370,7 +374,8 @@ CREATE TABLE test_store_service_schema.sx_badge_service_name_registrations (
     read_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
-    tester_opens_at timestamp with time zone
+    tester_opens_at timestamp with time zone,
+    sanctions_read_at timestamp with time zone
 );
 
 
@@ -672,6 +677,10 @@ CREATE INDEX sx_badge_service_idx_invoices_created ON test_store_service_schema.
 
 
 CREATE UNIQUE INDEX sx_badge_service_idx_invoices_provider_ref ON test_store_service_schema.sx_badge_service_invoices USING btree (provider_ref);
+
+
+
+CREATE INDEX sx_badge_service_idx_invoices_screening ON test_store_service_schema.sx_badge_service_invoices USING btree (screening_since) WHERE ((screening_since IS NOT NULL) AND (screened_at IS NULL));
 
 
 
