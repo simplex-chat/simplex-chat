@@ -105,7 +105,7 @@ stateDiagram-v2
 |---|---|---|
 | R1 (U1, U2) | A message is sent in up to 4 blocks: a head and up to 3 continuations. Each block fits one message as today, with room for a signature; the forward header of relays and admins fits in the 161 bytes kept for it (`Protocol.hs:997-1003`). To a contact with post-quantum encryption, a block over 13,380 bytes is compressed on delivery, as today (`Library/Internal.hs:2557-2563, 2639-2649`). A message over 4 blocks is refused with today's alert. | D2, D7 |
 | R10 (U1, U2) | The text of a new or edited message to a contact or a group has at most 16,000 characters, counted as code points, whatever its attachment; a longer text is refused. Notes keep no limit, as today. Where 16,000 characters need over 4 blocks, as emoji alone or Han-only Chinese beside an image, R1 refuses them: such a text fits up to the numbers of section 6. | D8, D13 |
-| R2 | The head is today's `x.msg.new` or `x.msg.update`, with the attachment, the quote, the start of the text and the number of continuations. A continuation, `x.msg.cont`, contains the message ID of the head it continues, its number and the next text. The blocks are sent in order in one agent call; only the last block of a message requests a push notification, from the sender and from relays. | D3, D7 |
+| R2 | The head is today's `x.msg.new` or `x.msg.update`, with the attachment, the quote, the start of the text and the number of continuations. A continuation, `x.msg.cont`, contains the message ID of the head it continues, its number and the next text. The blocks are sent in order in one agent call; only the last block of a message requests a push notification, from the sender and from relays. A message whose rest was lost requests none; the author's next message requests its own. | D3, D7 |
 | R3 (U4) | The recipient's core keeps the head, and creates or updates the item when the last continuation is received, as for one message today: one item, one notification, the whole text. It accepts up to 4 blocks, as sent; a head that announces more is shown as its head, as older apps show it. | D7, D14 |
 | R4 (U3) | An edit and a live message update send the whole text, as a new head and continuations. | D3 |
 | R5 (U7) | A forward to another chat and history use up to 4 blocks; a forward that a forward link makes longer than 4 blocks is refused as today. | D14 |
@@ -121,7 +121,7 @@ Threat model:
 |---|---|---|
 | A relay or an admin | Delivery and order, not the content of signed messages | A continuation names the message ID of its head; for a signed message, the signatures cover these IDs, so continuations are bound to the message they continue. A signed head takes only signed continuations. |
 | Relays of one channel | Delivery of their own copies | A channel post without an author is kept per relay, so a message from another relay does not release it. |
-| Any sender | Nothing beyond their own messages | One head is kept for each author in a chat, or for each relay for a channel post without an author; at most 3 continuations are kept; a head that announces more is shown as received; rows are deleted with the message, member, connection or group. |
+| Any sender | Nothing beyond their own messages | One head is kept for each author in a chat, or for each relay for a channel post without an author; at most 2 continuations are kept, as the third completes the message; a head that announces more is shown as received; rows are deleted with the message, member, connection or group. |
 
 ## 6. System design
 
