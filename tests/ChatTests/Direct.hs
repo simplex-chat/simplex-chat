@@ -1239,18 +1239,18 @@ testLongMessage =
   testChat2 aliceProfile bobProfile $
     \alice bob -> do
       connectUsers alice bob
-      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 20)
-      receiveMultiline bob "alice> " 'a' 20 ""
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 16)
+      receiveMultiline bob "alice> " 'a' 16 ""
       longMsgId <- lastItemId alice
-      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 21)
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 17)
       bob `send` "> @alice (aaa) all read"
       bob <# ("@alice > " <> replicate 120 'a' <> "...")
       bob <## "      all read"
       alice <# ("bob> > " <> replicate 120 'a' <> "...")
       alice <## "      all read"
       bob #$> ("/_get chat @2 count=1", chat', [((1, "all read"), Just (0, replicate 999 'a' <> "\n"))])
-      Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 20)
-      receiveMultiline bob "alice> [edited] " 'b' 20 ""
+      Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
+      receiveMultiline bob "alice> [edited] " 'b' 16 ""
 
 testChainAddressesMessage :: HasCallStack => TestParams -> IO ()
 testChainAddressesMessage ps =

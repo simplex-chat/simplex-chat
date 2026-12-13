@@ -46,23 +46,23 @@ protocolTests = do
 
 longMsgTests :: Spec
 longMsgTests = describe "Long messages" $ do
-  it "joins 20,000 characters sent in 2 blocks" $
-    joinedFromBlocks 2 $ MCText $ T.replicate 20000 "a"
-  it "joins 20,000 Cyrillic characters beside an image sent in 4 blocks" $
-    joinedFromBlocks 4 $ MCImage (T.replicate 20000 "ж") $ ImageData $ "data:image/jpg;base64," <> T.replicate 13978 "A"
+  it "joins 16,000 characters sent in 2 blocks" $
+    joinedFromBlocks 2 $ MCText $ T.replicate 16000 "a"
+  it "joins 12,000 Chinese characters beside an image sent in 4 blocks" $
+    joinedFromBlocks 4 $ MCImage (T.replicate 12000 "中") $ ImageData $ "data:image/jpg;base64,/9j/" <> T.replicate 13974 "A"
   it "sends 15,000 emoji in 4 blocks, and refuses 16,000" $ do
     joinedFromBlocks 4 $ MCText $ T.replicate 15000 "😀"
-    splitLongMsg supportedChatVRange maxSndContinuations (msgNew $ T.replicate 16000 "😀") `shouldBe` Nothing
+    splitLongMsg supportedChatVRange (msgNew $ T.replicate 16000 "😀") `shouldBe` Nothing
   it "closes a code block open at the cut before the line for older apps" $
-    case splitLongMsg supportedChatVRange maxSndContinuations (msgNew $ "```\n" <> T.replicate 9000 "a\n") of
+    case splitLongMsg supportedChatVRange (msgNew $ "```\n" <> T.replicate 7000 "a\n") of
       Just (XMsgNew MsgContainer {content = MCText t}, _ : _) -> t `shouldSatisfy` T.isSuffixOf "\n```\n!- ... (long message, upgrade the app)!"
       _ -> expectationFailure "a head and continuations expected"
   where
     msgNew = XMsgNew . mcSimple . MCText
-    joinedFromBlocks n mc = case splitLongMsg supportedChatVRange maxSndContinuations (XMsgNew $ mcSimple mc) of
+    joinedFromBlocks n mc = case splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc) of
       Just (headEvt, conts) -> do
-        length conts + 1 `shouldBe` n
         joinLongMsg headEvt conts `shouldBe` XMsgNew (mcSimple mc)
+        length conts + 1 `shouldBe` n
       Nothing -> expectationFailure "a head and continuations expected"
 
 connectTargetTests :: Spec

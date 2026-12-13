@@ -837,7 +837,6 @@ processChatCommand cxt nm = \case
               if changed || fromMaybe False itemLive || priority' /= priority
                 then do
                   let event = XMsgUpdate itemSharedMId mc M.empty (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) Nothing Nothing priority' Nothing Nothing
-                  assertSndBlocks event
                   SndMessage {msgId} <- sendDirectContactMessages user ct (event :| []) >>= \case
                     [r] -> liftEither r
                     _ -> throwChatError $ CEInternalError "updateChatItem: expected 1 message"
@@ -878,7 +877,8 @@ processChatCommand cxt nm = \case
                           event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender) priority' (justTrue $ isJust newTs_) Nothing
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
                           msgFlags = MsgFlags {notification = updateHasNotification (isJust newTs_) priority' (Just priority)}
-                      assertSndBlocks event
+                      vr <- chatVersionRange
+                      when (isNothing $ splitLongMsg vr event) $ throwError $ ChatErrorStore SELargeMsg
                       assertRelaysLongMsgs gInfo recipients (event :| [])
                       SndMessage {msgId, signedMsg_, signedConts} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
                       (cInfo, ci') <- withFastStore' $ \db -> do
@@ -5059,10 +5059,6 @@ processChatCommand cxt nm = \case
     assertAllowedContent = \case
       MCReport {} -> throwCmdError "sending reports via this API is not supported"
       mc -> when (T.length (msgContentText mc) > maxMsgTextLength) $ throwError $ ChatErrorStore SELargeMsg
-    assertSndBlocks :: ChatMsgEvent 'Json -> CM ()
-    assertSndBlocks evt = do
-      vr <- chatVersionRange
-      when (isNothing $ splitLongMsg vr maxSndContinuations evt) $ throwError $ ChatErrorStore SELargeMsg
     assertRelaysLongMsgs :: GroupInfo -> [GroupMember] -> NonEmpty (ChatMsgEvent 'Json) -> CM ()
     assertRelaysLongMsgs gInfo recipients evts = when (useRelays' gInfo) $ do
       vr <- chatVersionRange
@@ -5092,8 +5088,6 @@ processChatCommand cxt nm = \case
           (fInvs_, ciFiles_) <- L.unzip <$> setupSndFileTransfers
           timed_ <- sndContactCITimed live ct itemTTL
           (msgContainers, quotedItems_) <- L.unzip <$> prepareMsgs (L.zip cmrs' fInvs_) timed_
-          forM_ (L.zip cmrs' msgContainers) $ \((_, itemForwarded, _, _), mc) ->
-            unless (isJust itemForwarded) $ assertSndBlocks (XMsgNew mc)
           msgs_ <- sendDirectContactMessages user ct $ L.map XMsgNew msgContainers
           let itemsData = prepareSndItemsData (L.toList cmrs') (L.toList ciFiles_) (L.toList quotedItems_) msgs_
           when (length itemsData /= length cmrs) $ logError "sendContactContentMessages: cmrs and itemsData length mismatch"
@@ -5179,8 +5173,6 @@ processChatCommand cxt nm = \case
           (fInvs_, ciFiles_) <- L.unzip <$> setupSndFileTransfers (length recipients)
           timed_ <- sndGroupCITimed live gInfo itemTTL
           (chatMsgEvents, quotedItems_) <- L.unzip <$> prepareMsgs (L.zip cmrs' fInvs_) timed_
-          forM_ (L.zip cmrs' chatMsgEvents) $ \((_, itemForwarded, _, _), evt) ->
-            unless (isJust itemForwarded) $ assertSndBlocks evt
           assertRelaysLongMsgs gInfo recipients chatMsgEvents
           (msgs_, gsr) <- sendGroupMessages user g Nothing showGroupAsSender recipients signMsgs chatMsgEvents
           let itemsData = prepareSndItemsData (L.toList cmrs') (L.toList ciFiles_) (L.toList quotedItems_) (L.toList msgs_)

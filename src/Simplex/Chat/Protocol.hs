@@ -1080,14 +1080,11 @@ encodeChatMessage maxSize msg = do
         else ECMEncoded body
     AMBinary m -> ECMEncoded $ strEncode m
 
-maxSndContinuations :: Int
-maxSndContinuations = 3
-
-maxRcvContinuations :: Int
-maxRcvContinuations = 7
+maxContinuations :: Int
+maxContinuations = 3
 
 maxMsgTextLength :: Int
-maxMsgTextLength = 20000
+maxMsgTextLength = 16000
 
 maxQuotedTextLength :: Int
 maxQuotedTextLength = 1000
@@ -1112,10 +1109,10 @@ msgEventContinues = \case
 
 validContinues :: MsgContinues -> Bool
 validContinues MsgContinues {continuations, olderAppsLength} =
-  continuations >= 1 && continuations <= maxRcvContinuations && olderAppsLength >= 0
+  continuations >= 1 && continuations <= maxContinuations && olderAppsLength >= 0
 
-splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
-splitLongMsg vr maxConts evt
+splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
+splitLongMsg vr evt
   | fitsBlock evt = Just (evt, [])
   | otherwise = do
       (c, setContent) <- eventContent evt
@@ -1123,9 +1120,9 @@ splitLongMsg vr maxConts evt
       let headEvt n start =
             let older = maybe "" ("\n" <>) (openFenceClose start) <> olderAppsLine
              in setContent (c {text = start <> older} :: MsgContent) (Just MsgContinues {continuations = n, olderAppsLength = T.length older})
-      k <- largestSatisfying (fitsBlock . headEvt maxConts . (`T.take` t)) (T.length t)
+      k <- largestSatisfying (fitsBlock . headEvt maxContinuations . (`T.take` t)) (T.length t)
       let start = T.take (lineCut k t) t
-      conts <- contTexts maxConts (T.drop (T.length start) t)
+      conts <- contTexts maxContinuations (T.drop (T.length start) t)
       pure (headEvt (length conts) start, conts)
   where
     fitsBlock = fitsOneBlock vr
@@ -1134,7 +1131,7 @@ splitLongMsg vr maxConts evt
       | T.null r = Just []
       | n <= 0 = Nothing
       | otherwise = do
-          k <- largestSatisfying (fitsBlock . XMsgCont placeholderMsgId maxConts . (`T.take` r)) (T.length r)
+          k <- largestSatisfying (fitsBlock . XMsgCont placeholderMsgId maxContinuations . (`T.take` r)) (T.length r)
           if k == 0 then Nothing else (T.take k r :) <$> contTexts (n - 1) (T.drop k r)
     lineCut k t = case T.breakOnEnd "\n" (T.take k t) of
       (beforeBreak, afterBreak) | not (T.null beforeBreak) && T.length afterBreak <= lineCutRange -> T.length beforeBreak

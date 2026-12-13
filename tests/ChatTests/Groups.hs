@@ -726,10 +726,10 @@ testGroupLongMessage =
   testChat3 aliceProfile bobProfile cathProfile $
     \alice bob cath -> do
       createGroup3 "team" alice bob cath
-      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 20)
+      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
       concurrently_
-        (receiveMultiline bob "#team alice> " 'a' 20 "")
-        (receiveMultiline cath "#team alice> " 'a' 20 "")
+        (receiveMultiline bob "#team alice> " 'a' 16 "")
+        (receiveMultiline cath "#team alice> " 'a' 16 "")
 
 testGroupLongMessageLost :: HasCallStack => TestParams -> IO ()
 testGroupLongMessageLost =
@@ -16554,11 +16554,11 @@ testChannelLongPost ps =
     test alice bob cath = withRelay ps $ \relay -> do
       (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
       memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
-      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 20)
-      receiveMultiline relay "#team> " 'a' 20 ""
-      receiveMultiline bob "#team> " 'a' 20 " [>>]"
+      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
+      receiveMultiline relay "#team> " 'a' 16 ""
+      receiveMultiline bob "#team> " 'a' 16 " [>>]"
       memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
-      receiveMultiline cath "#team> " 'a' 20 " [>>]"
+      receiveMultiline cath "#team> " 'a' 16 " [>>]"
 
 testChannelLongPostSigned :: HasCallStack => TestParams -> IO ()
 testChannelLongPostSigned ps =
@@ -16580,13 +16580,13 @@ testChannelLongPostSigned ps =
             bob <## "updated group preferences:"
             bob <## "Sign messages: on"
         ]
-      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 20)
-      receiveMultiline relay "#team> " 'a' 19 ""
+      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
+      receiveMultiline relay "#team> " 'a' 15 ""
       relay <## (replicate 999 'a' <> " (signed)")
-      receiveMultiline bob "#team> " 'a' 19 " [>>]"
+      receiveMultiline bob "#team> " 'a' 15 " [>>]"
       bob <## (replicate 999 'a' <> " (signed) [>>]")
       memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
-      receiveMultiline cath "#team> " 'a' 19 " [>>]"
+      receiveMultiline cath "#team> " 'a' 15 " [>>]"
       cath <## (replicate 999 'a' <> " (signed) [>>]")
 
 testChannelLongPostOlderRelay :: HasCallStack => TestParams -> IO ()

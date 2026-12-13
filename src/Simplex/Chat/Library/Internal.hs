@@ -1571,7 +1571,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
     signedVM :: SignedMsg -> Maybe (VerifiedMsg 'Json)
     signedVM sm@SignedMsg {signedBody} = VMSigned MSSVerified sm <$> eitherToMaybe (J.eitherDecodeStrict' signedBody)
     unsignedBlocks :: VersionRangeChat -> Maybe SharedMsgId -> ChatMsgEvent 'Json -> CM [VerifiedMsg 'Json]
-    unsignedBlocks senderVRange itemSharedMsgId evt = case (itemSharedMsgId, splitLongMsg senderVRange maxRcvContinuations evt) of
+    unsignedBlocks senderVRange itemSharedMsgId evt = case (itemSharedMsgId, splitLongMsg senderVRange evt) of
       (Just itemId, Just (headEvt, texts@(_ : _))) -> do
         contMsgIds <- replicateM (length texts) (SharedMsgId <$> drgRandomBytes 12)
         pure $ blockVM itemSharedMsgId headEvt : zipWith (blockVM . Just) contMsgIds (contEvents (contItemMsgId headEvt itemId) texts)
@@ -2426,7 +2426,7 @@ createSndLongMessages idsEvents = do
     createLongMsg :: DB.Connection -> TVar ChaChaDRG -> VersionRangeChat -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> ExceptT ChatError IO (SndMessage, [SndMessage])
     createLongMsg db g vr (cg, signing, evt) = case encoding @e of
       SJson -> do
-        let (headEvt, texts) = fromMaybe (evt, []) $ splitLongMsg vr maxRcvContinuations evt
+        let (headEvt, texts) = fromMaybe (evt, []) $ splitLongMsg vr evt
         headMsg@SndMessage {sharedMsgId} <- createSndMsg db g vr (cg, signing, headEvt)
         conts <- mapM (createSndMsg db g vr . (cg,signing,)) $ contEvents (contItemMsgId headEvt sharedMsgId) texts
         pure ((headMsg :: SndMessage) {signedConts = mapMaybe (\SndMessage {signedMsg_} -> signedMsg_) conts}, conts)
