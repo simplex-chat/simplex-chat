@@ -17,7 +17,7 @@ Citations: `mq:` is simplexmq `src/Simplex/` at `d38bcf50`; other paths are in t
 | D5 | The pairing QR is a one-time invitation with a new link path (`/d`), recognised without reading link data; link data contains the first offer; later handshakes use the duplex connection | item 171, answer 14 |
 | D6 | Direct path with relay fallback; the local path through WebRTC host candidates, without a separate local mechanism unless experiments require one | item 171, answer 16 |
 | D7 | Relay credentials static, as today | item 171, answer 17 |
-| D8 | WebRTC in the app's existing JNI library, never in libsimplex or a browser | item 171, answers 4 and 10; item 3747 |
+| D8 | WebRTC never in libsimplex or a browser; the library and process that hold it are open, asked in the WebRTC library plan | item 171, answers 4 and 10; item 3747 |
 | D9 | simplex-chat opens the data channel and passes a stream to simplexmq; HTTP/2 over that stream | ep-messages-2.md, item 159; item 171, answer 11 |
 | D10 | No new LAN pairings | item 31 ("I think no") |
 | D11 | An existing LAN pairing keeps working with a deprecation notice; its upgrade requires a confirmation and a QR scan | items 31 and 35 |
