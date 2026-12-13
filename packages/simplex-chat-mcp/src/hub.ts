@@ -735,12 +735,11 @@ export class Session {
   // spec: spec/architecture.md#hub-session-readagents
   private showCard(card: Card, now: number): void {
     const text = cardText(card, now)
-    const shown = cardState(card, now)
-    const {state} = card.run
+    const state = cardState(card, now)
     const live = state !== "ended"
-    if (card.item === undefined || text === card.sent || (live && shown === card.sentState && now - card.sentAt < cardEditMs)) return
+    if (card.item === undefined || text === card.sent || (live && state === card.sentState && now - card.sentAt < cardEditMs)) return
     card.sent = text
-    card.sentState = shown
+    card.sentState = state
     card.sentAt = now
     card.edits = card.edits
       .then(async () => {
@@ -1480,7 +1479,7 @@ export class Session {
     const started = this.steps.get(id)
     if (end !== true) {
       const sentAt = this.openingFor(at)?.sentAt ?? Date.now()
-      const step: LiveStep = {at, text, sentAt, timer: setTimeout(() => (step.item = this.queueLive(() => this.startLine(text, at, stepLines))), stepPostMs).unref()}
+      const step: LiveStep = {at, text, sentAt, timer: setTimeout(() => this.showStep(step), stepPostMs).unref()}
       this.steps.set(id, step)
       this.watchLive()
       await this.queueLive(() => this.endComplete())
@@ -1490,6 +1489,17 @@ export class Session {
     } else {
       await this.endStep(id, started, text)
     }
+  }
+
+  // spec: spec/architecture.md#hub-session-step
+  private showSteps(before: number): void {
+    for (const step of this.steps.values()) if (step.item === undefined && step.at < before) this.showStep(step)
+  }
+
+  // spec: spec/architecture.md#hub-session-step
+  private showStep(step: LiveStep): void {
+    clearTimeout(step.timer)
+    step.item = this.queueLive(() => this.startLine(step.text, step.at, stepLines))
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -1581,6 +1591,7 @@ export class Session {
   // spec: spec/architecture.md#hub-session-text
   private text(batch: TextBatch, at: number): void {
     const answeredAt = this.answeredAt
+    this.showSteps(at)
     void this.queueLive(() => this.addBatch(batch, at, answeredAt))
   }
 

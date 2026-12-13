@@ -269,6 +269,7 @@ In step 1, a packed build is laid out in the same way.
     A message typed in live mode reaches the session once, at its first version after live, and a later edit reaches it as an edit.
     A pending live message reaches the session at its current text before the same member's next message, and not before another member's message; its later final version reaches the session as an edit.
   - The hub posts a step's line once at its end, silent, or 10 s after its start as a silent live line, updated at the step's end with live off, also while that send is in flight, and posts an end that arrives before its start as a silent line, and nothing for that start.
+    A text whose first batch arrives before the end of an earlier step follows that step's live line.
     Steps without an end are completed, or posted, with their own text at an answer, at a prompt that starts a turn, at the last detach and at the hub's stop, not at a prompt added to the running turn, and the hub posts nothing for their later ends.
     A line still live 23 hours after its start is completed with its text, and the later end is posted as a new silent line.
     When the wall clock moves 23 hours on while the timers stand still, as in a sleep, the line is completed at the next check of the minute or at its step's end.

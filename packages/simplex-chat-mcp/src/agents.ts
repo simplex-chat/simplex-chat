@@ -328,8 +328,8 @@ function agentText(agent: Agent, now: number): string {
   if (run.state === "idle") return `${small(title)}\n${small([`idle since ${utcTime(run.since)}`, stepsText(agent.steps), tokensText(agent.tokens)].filter(part => part !== undefined).join(" · "))}`
   const stalled = stalledFor(agent, now)
   const open = [...agent.open.values()].at(-1)
-  const activity = stalled !== undefined ? [`⚠️ no step since ${utcTime(agent.lastEventAt)}`, last(agent)] : open !== undefined ? [`now: ${open}`] : [last(agent)]
-  const line = [stepsText(agent.steps), tokensText(agent.tokens), minutesText(now - agent.startedAt), ...activity].filter(part => part !== undefined).join(" · ")
+  const activity = stalled !== undefined ? [`⚠️ no step since ${utcTime(agent.lastEventAt)}`, last(agent)] : [minutesText(now - agent.startedAt), open !== undefined ? `now: ${open}` : last(agent)]
+  const line = [stepsText(agent.steps), tokensText(agent.tokens), ...activity].filter(part => part !== undefined).join(" · ")
   return `${small(title)}\n${small(line)}`
 }
 
@@ -358,16 +358,16 @@ export function agentsLine(cards: Card[], now: number): string | undefined {
   const workflows = working.filter((card): card is Workflow => card.kind === "workflow")
   const names = agents.flatMap(agent => (agent.role === "subagent" ? [] : [viewName(agent.name)]))
   const counted = agents.length - names.length + workflows.reduce((sum, {journal}) => sum + [...journal.values()].filter(({state}) => state === "started").length, 0)
-  const stalls = agents.flatMap(agent => stalledFor(agent, now) ?? [])
+  const stalled = agents.filter(agent => stalledFor(agent, now) !== undefined)
   const workingParts = [...names, ...(counted === 0 ? [] : [`${counted} agent${counted === 1 ? "" : "s"} working`])]
-  const stalledText = stalls.length === 0 ? undefined : `${stalls.length} stalled`
+  const stalledText = stalled.length === 0 ? undefined : `${stalled.length} stalled`
   const phases = workflows.map(workflow => {
     const phase = workflow.phases.at(-1)
     const started = [...workflow.journal.values()].filter(entry => entry.phase === phase)
     const done = started.filter(({state}) => state !== "started").length
     return `⚙️ ${workflow.name}${phase === undefined ? "" : ` ${phase === "" ? "" : `${phase} `}${done}/${started.length}`}`
   })
-  const line = [workingParts.length === 0 ? undefined : `🤖 ${workingParts.join(" · ")}`, stalledText === undefined ? undefined : `${stalledText} since ${utcTime(now - Math.max(...stalls))}`, ...phases].filter(part => part !== undefined).join(" · ")
+  const line = [workingParts.length === 0 ? undefined : `🤖 ${workingParts.join(" · ")}`, stalledText === undefined ? undefined : `${stalledText} since ${utcTime(Math.min(...stalled.map(({lastEventAt}) => lastEventAt)))}`, ...phases].filter(part => part !== undefined).join(" · ")
   return line === "" ? undefined : line
 }
 
