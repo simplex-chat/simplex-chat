@@ -131,7 +131,7 @@ kept {n, rs}             another event of the author, not a forward       none; 
 kept {n, rs}             the head's messages row deleted (cleanup)        none; by the foreign key; the item stays as it is
 ```
 
-A second head of the same author, while one is kept, is "another event" of the last row but one. For a channel post without an author, "another event" is one of the same relay; a continuation finds its head by the head's msgId, from any relay. In the terminal, an item with restExpected is printed when it is complete, as the terminal cannot update it in place.
+A second head of the same author, while one is kept, is "another event" of the last row but one. For a channel post without an author, "another event" is one of the same relay; a continuation finds its head by the head's msgId, from any relay. In the terminal, the head is printed at once, as any message, and each continuation prints only its added text, as lines under the message without the time and the sender, with the message's marks ([>>], (signed)).
 
 A kept head that is verified takes only verified continuations, as `requireVerifiedEdit` does for edits (`Library/Subscriber.hs`): an unsigned one creates the item "message rejected: bad signature" (`RGEMsgBadSignature`) and is dropped; a signed one without a key to verify it is dropped with a log. The item stores the signed continuations when the head and all of them are signed and received.
 
@@ -280,7 +280,7 @@ The events and signatures of the head and its continuations are read from their 
 | `Library/Internal.hs` | `quoteContent` | the quoted text cut to `maxQuotedTextLength` |
 | `Library/Internal.hs` | `sendHistory` | a signed item: its head and stored signed continuations; otherwise the content split again with new message IDs; all batches in one agent call |
 | `Library/Subscriber.hs` | direct dispatch, group `processEvent`, `processForwardedMsg` | `receiveBlock`; the item to continue through `continueDirectMessage` or `continueGroupMessage`, then each message to process through the existing dispatch; a relay's delivery task for each block as it arrives |
-| `View.hs` | `viewChatItem`, `CEvtChatItemUpdated` | a received item with `restExpected` is not printed; its update without `restExpected` is printed as a new message |
+| `View.hs` | `CEvtChatItemUpdated`, `viewItemContinued` | an update of an item with `restExpected` prints the added text only, under the message |
 | `Messages.hs`, `Library/Internal.hs` | `CIMeta`, `mkCIMeta`, `mkChatItem_`, `saveRcvChatItem'` | `restExpected`: set for an item created from a head with continuations |
 | `Library/Subscriber.hs` | `groupMessageUpdate` | the signed continuations stored with the item |
 | `Store/Messages.hs` | 1.3 | kept heads; `createNewChatItem_` stores `signedConts` with a signed head stored for history; `updateChatItemSignedMsg` replaces them; the item queries read `restExpected` from kept heads |
