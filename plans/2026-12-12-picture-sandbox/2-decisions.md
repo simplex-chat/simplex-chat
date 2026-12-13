@@ -91,3 +91,7 @@ The user's decisions, made in the conversation of this work from 2026-11-27 to 2
 - Decision: the sandbox is `cbits/media-sandbox` at the top level of simplex-chat, compiled by the core's library;
   its libraries are git submodules there.
 - Shapes: R9, R10
+
+### D18 (Q2). The earlier pull requests stay open
+- Decision: simplex-chat #8315 and hs-jpeg-turbo #4 stay open until this work is merged.
+- Shapes: none in this plan

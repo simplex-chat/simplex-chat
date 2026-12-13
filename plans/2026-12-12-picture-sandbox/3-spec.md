@@ -152,7 +152,7 @@ library's `c-sources` (simplexmq.cabal:348-371).
 
 | Path | Contents |
 |---|---|
-| `cbits/media-sandbox/<library>` | submodules: mozjpeg, libspng, miniz, libwebp, wuffs, libtiff, zlib, skcms, stb, wabt (wasm2c runtime), simde |
+| `cbits/media-sandbox/<library>` | submodules: mozjpeg, libspng, miniz, libwebp, wuffs, libtiff, zlib, skcms, stb, wabt (wasm2c runtime), simde, Compact-ICC-Profiles (sRGB, Display P3 and grey profiles), emscripten (SSE2 headers for libwebp, kept only with a measurable gain, D11) |
 | `cbits/media-sandbox/patches/<library>/*.patch` | patches with a measurable gain (D11), applied when the module is generated |
 | `cbits/media-sandbox/module/*.c` | the module's own sources: one reader per format (decode within a box, header), colour profiles converted for display, frames, master's pipeline in C (resize, sharpen, size and quality search, encode), the entries `header`, `decode`, `frames_open`, `frames_next`, `prepare` |
 | `cbits/media-sandbox/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address |
@@ -202,6 +202,10 @@ library's `c-sources` (simplexmq.cabal:348-371).
 The module is generated before the core is compiled, in each environment: `flake.nix` (iOS, Android,
 macOS and Linux libraries), `Dockerfile.build` (Linux CLI and desktop), the Windows build script,
 and CI. wasi-sdk and wabt are pinned in each.
+
+The generated C is the same for every target. `generate.sh` writes the hash of its inputs (the submodule commits,
+the patches, the module's sources, the tool versions and itself) beside the generated C,
+and skips the generation when the hash matches. CI caches `cbits/media-sandbox/generated` by that hash.
 
 ## 7. Tests
 
