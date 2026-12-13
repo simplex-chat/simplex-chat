@@ -113,9 +113,9 @@ disconnected (call.ts:500, 514, 550-561); the iOS client fails ICE after 30 s wi
 | R3 (U1, U2) | Every app of this change encrypts frames on every call; a call with an app that does not encrypt frames is handled as the answer to question Q2 states. |
 | R4 (U5) | Connection time, video resolution and frame rate, audio concealment and recovery after a path change are at least master's, measured in the same network scenarios before release; so are the app's start time and its memory before and after a call. |
 | R5 (U6) | ICE servers, the relay policy and the reconnection of peers from version 22 are used as on master (CallManager.kt:59-67; SimpleXAPI.kt:82). |
-| R6 (U7) | The terminal app makes and answers no calls (D16): its `/call` command (Commands.hs:6992) and the browser instructions and links of its call output (View.hs:2721-2758) are removed, and each call event is shown as one line; the core's call commands, which the apps use, stay. |
+| R6 (U7) | The terminal app's `/call` command (Commands.hs:6992) and the browser instructions and links of its call output (View.hs:2721-2758) are removed (D16), and each call event is shown as one line; the core's `/_call` commands, which the apps use, stay in the parser that the terminal app shares (Commands.hs:6991, 6993-6999). |
 | R7 (U1, U2) | Each Android and desktop app has one copy of WebRTC, with data channels built in, which the device link later uses too. |
-| R8 | Third-party code, WebRTC's source and webrtc-java included, is a git submodule with our changes as patch files (D9); the dependencies that WebRTC's DEPS file pins at that commit are fetched by gclient when it builds; the libraries built from it are pinned by hash, as question Q9 states. |
+| R8 | Third-party code, WebRTC's source and webrtc-java included, is a git submodule with our changes as patch files (D9); the dependencies that WebRTC's DEPS file pins at that commit, git repositories and 39 CIPD packages of prebuilt tools, are fetched by gclient when it builds, not as git submodules; the libraries built from it are pinned by hash, as question Q9 states. |
 | R9 | The change is the smallest that meets these rules: the call screens and the command and response types between the apps and the engine are kept, except the commands that only the web page uses (`permission`, `description`, `layout`; WebRTC.kt:92, 99, 100), which are removed with it (D13); code is changed where it is, never moved (D10, D11). |
 | R10 (U2) | Desktop keeps everything the browser call has: screen sharing, choice of devices, audio and video calls; on macOS the system asks for the app's permission to record the screen, as it asks for the browser's today; on Linux, screens are captured with PipeWire under Wayland and with X11 otherwise. |
 | R11 (U1, U2, U3) | The packets of a call are parsed and its VP8 and Opus decoded in the places that question Q8 decides; on master this is the WebView's or the browser's own process on Android and desktop, and the app's process on iOS. |
@@ -157,7 +157,7 @@ flowchart LR
   REPO --> CI["its CI"]
   CI --> X1["iOS: xcframework, as today"]
   CI --> X2["Android arm64, armv7:<br>library, SDK classes"]
-  CI --> X3["Linux x64, arm64; macOS x64, arm64;<br>Windows x64: libraries"]
+  CI --> X3["Linux x64, arm64; macOS x64, arm64;<br>Windows x64: libraries, webrtc-java classes"]
   X1 -->|"revision and checksum"| APP1["iOS app target"]
   X2 -->|"hash"| APP2["Android app"]
   X3 -->|"hash"| APP3["desktop apps"]
@@ -185,14 +185,16 @@ and these are removed:
 | What | Where |
 |---|---|
 | call.js, its TypeScript source, its pages and its tests | packages/simplex-chat-webrtc; apps/multiplatform/common/src/commonMain/resources/assets/www |
-| The simplex.chat/call page | website/src/call; website/copy_call.sh; the `@simplex-chat/webrtc` dependency and the call of copy_call.sh in website/package.json:10, 21 |
-| The terminal app's `/call` command and the browser instructions and links of its call output | Commands.hs:1604-1606, 6992 and its entry in bots/src/API/Docs/Commands.hs:295; View.hs:2721-2758, whose first lines stay as one line per call event |
-| The desktop app's local call server | CallView.desktop.kt:168-319; nanohttpd (common/build.gradle.kts:145; apps/multiplatform/external/nanohttpd) |
+| The simplex.chat/call page | website/src/call; website/copy_call.sh; the `@simplex-chat/webrtc` dependency and the call of copy_call.sh in website/package.json:10, 21; the copy of src/call in website/.eleventy.js:458 |
+| The terminal app's `/call` command and the browser instructions and links of its call output | the command `SendCallInvitation` (Controller.hs:452; Commands.hs:1604-1606, 6992) and its entry in bots/src/API/Docs/Commands.hs:295; View.hs:2721-2758, whose first lines stay as one line per call event, with the types `WCCallStart`, `WCCallOffer`, `WCCallAnswer` (View.hs:89-92) and `supporedBrowsers` (View.hs:2771), which only that output uses |
+| The desktop app's local call server | CallView.desktop.kt:168-319; its tests CallServerAuthTest.kt and CallServerTokenTest.kt (common/src/desktopTest); nanohttpd (common/build.gradle.kts:145; apps/multiplatform/external/nanohttpd; its submodule in .gitmodules:1-3; `:external:nanohttpd` in apps/multiplatform/settings.gradle.kts:21; the setup note of apps/multiplatform/README.md:9-16) |
 | The Android WebView of calls | CallView.android.kt:60-71, 701-838; its call in SimplexApp.kt:341; androidx.webkit (common/build.gradle.kts:110), which only the call's WebView uses (CallView.android.kt:40-41) |
-| The rows of the webrtc scope | docs/contributing/TESTS.md:308; scripts/ci/README.md:258 |
+| The rows of the webrtc scope | docs/contributing/TESTS.md:308; scripts/ci/README.md:258; if #8403 is merged first, the webrtc scope that it adds to scripts/ci/packages_release.py, scope-tests.sh and test_packages_release.py |
 
 The core's call commands and events (Commands.hs:1581-1603, 1607-1677; Subscriber.hs:3137-3257) stay, as the apps use
-them; the core's call tests change only in the terminal lines they read (tests/ChatTests/Direct.hs:1590-1720).
+them; the core's call tests change only in the terminal lines they read (tests/ChatTests/Direct.hs:1590-1720). The user
+guide's sentence on desktop calls in a browser tab (docs/guide/audio-video-calls.md:73-74) is rewritten for the app's
+call view in the same pull request.
 
 ### Parts
 
@@ -202,12 +204,12 @@ each part was chosen over, with their costs, are on the plan's page.
 | Part | Mechanics |
 |---|---|
 | Source | Google WebRTC `branch-heads/8078` (M156), the version iOS ships, as a git submodule of simplex-chat/WebRTC at one commit, with our changes as patch files (D9). Its build runs gclient with that checkout as an unmanaged solution, so that gclient fetches the dependencies that the commit's DEPS file pins, and leaves the commit as it is. The iOS build fetches the head of the branch today and records the commit after the build (simplex-chat/WebRTC scripts/build.sh:124-126, 262). |
-| Build | simplex-chat/WebRTC builds every target from that commit and the patch files in its CI, with data channels (`rtc_enable_sctp`, on by default, webrtc.gni:272); the apps pin each artefact by hash (Q9). |
+| Build | simplex-chat/WebRTC builds every target from that commit and the patch files in its CI, with data channels (`rtc_enable_sctp`, on by default, webrtc.gni:272); its artefacts are the WebRTC library of each target and the Java classes of WebRTC's Android SDK and of webrtc-java, and the apps pin each artefact by hash (Q9). |
 | Packaging | On Android and desktop: libwebrtc, the platform SDK's JNI and the frame cryptor in one native library of their own, loaded at the first call, so that the app starts as today and `app-lib` stays as it is; once loaded it stays until the app's process ends. The device link registers its table of functions when it loads the same library at its first session, in place of the registration at start that the device-link plan describes (its 3.8). Under Q8 (b): the same library in the call process; under Q8 (c), on every platform, VP8 and Opus are decoded in the core's sandbox through decoder factories set on WebRTC, with patch files where the SDK sets only WebRTC's own audio decoders (webrtc-java and the iOS SDK); under Q8 (d) on desktop, VP8 is decoded in the video sandbox's restricted process. On iOS: WebRTC.framework in the app target only, as today (project.pbxproj:782, 1428). |
 | TLS library | question Q10. |
 | Android binding | WebRTC's Android SDK: its Java classes, and its JNI in the WebRTC library, named with `PeerConnectionFactory.InitializationOptions.Builder.setNativeLibraryName` (PeerConnectionFactory.java:116 at branch-heads/8078); under Q8 (c), audio and video decoder factories that call the core's sandbox, set with `setAudioDecoderFactoryFactory` and `setVideoDecoderFactory` (:211, 226); under Q8 (d), a video decoder factory of the SDK's `HardwareVideoDecoderFactory` and `PlatformSoftwareVideoDecoderFactory`, without libvpx. |
 | Android 8 and 9 | WebRTC's build targets Android 10 by default (`default_min_sdk_version = 29`, build/config/android/config.gni:72 in the Chromium build that branch-heads/8078 pins, DEPS:76-77); the library is built for Android 8, which the build allows (`min_supported_sdk_version = 23`, :134) and upstream does not test. The first pull request checks it; if it fails, calls on Android 8 and 9 are put to you. |
-| Desktop binding | webrtc-java of its upstream repository (devopvoid/webrtc-java) as a git submodule with patch files, its JNI in the WebRTC library. The patches load that library in place of webrtc-java's own (its `MediaDevices` loads "webrtc-java" when the class loads) and set the frame cryptor on senders and receivers, for which webrtc-java has only an encoded-frame transform (`RTCRtpSender.setTransform`); under Q8 (c), a further patch sets an audio decoder factory of our own, as webrtc-java sets only WebRTC's own audio decoders (its `AudioDecoderFactory` has a package-private constructor). The fork simplex-chat/webrtc-java of `sh/desktop-native-calls` adds Signal's WebRTC and RingRTC's cubeb as submodules, which are used only under Q7 (b). |
+| Desktop binding | webrtc-java of its upstream repository (devopvoid/webrtc-java) as a git submodule of simplex-chat/WebRTC with patch files, its JNI in the WebRTC library. The patches load that library in place of webrtc-java's own (its `MediaDevices` loads "webrtc-java" when the class loads) and set the frame cryptor on senders and receivers, for which webrtc-java has only an encoded-frame transform (`setTransform`: RTCRtpSender.java:193, RTCRtpReceiver.java:156 at `045b78d89b`); under Q8 (c), a further patch sets an audio decoder factory of our own, as webrtc-java sets only WebRTC's own audio decoders (its `AudioDecoderFactory` has a package-private constructor). The fork simplex-chat/webrtc-java of `sh/desktop-native-calls` adds Signal's WebRTC and RingRTC's cubeb as submodules, which are used only under Q7 (b). |
 | Call engine | question Q1. Under (a): one Kotlin engine in common code, on an interface of peer connections, transceivers, senders, receivers, tracks, statistics and capture, implemented over the Android SDK and over webrtc-java; it takes `WCallCommand` and returns `WCallResponse`, so the call screens stay. |
 | Frame encryption | One C++ frame cryptor in the WebRTC library calls the core's `chat_encrypt_media` and `chat_decrypt_media`, as iOS does (WebRTCClient.swift:626-660), with R12's checks. |
 | Audio | Android: WebRTC's Java audio module (D5). Desktop: question Q7. |
@@ -267,6 +269,8 @@ The platform interface of the Kotlin engine is declared in part 3, after questio
 | An iPhone user | native calls | unchanged under Q8 (a), (b) and (d); under (c), video and audio decoded in the core's sandbox |
 | A contact with an earlier version | calls work; an unencrypted answer shows the caller the alert "Call is not encrypted" | as question Q2 decides (R1) |
 | A terminal app user whom a contact calls | a link to open the call in a browser at simplex.chat/call | one line saying that the contact calls; no calls in the terminal app (D16) |
+| A user of an earlier terminal app version whom a contact calls | a link to open the call in a browser at simplex.chat/call | the link opens no call once the page is removed: the website is deployed from master when the removal is merged (.github/workflows/web.yml:3-13), before the apps' release |
+| An app user who calls a contact on the terminal app | the contact answers in a browser | the contact cannot answer, and the call stays unanswered, as when a contact does not pick up |
 | An Android or desktop user who installs the app | the app without WebRTC | larger by the WebRTC library: published Android builds are 11.5 MB of native code on arm64 and 6.6 MB on armv7, and a Linux x64 build without data channels and H.264 was 11.3 MB (23 Oct, earlier WebRTC work); our build is measured in the first pull request |
 | An Android or desktop user who opens the app | the app's start and memory | the same: the WebRTC library is loaded at the first call (R4) |
 | An Android or desktop user in a call | packets and media parsed and decoded in the WebView's or the browser's process | in the places that question Q8 decides (R11) |
