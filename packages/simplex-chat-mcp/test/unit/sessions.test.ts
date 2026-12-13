@@ -1458,18 +1458,18 @@ describe("session channel", () => {
     expect(answers(chat).flat().slice(2).map(({text}) => text)).toEqual([`${"a".repeat(5038)}\n!- Done in 1 ms!`, "Done.\n!- Done!"])
   })
 
-  it("posts the end line with the turn's usage and the plan's usage of the newest status line report, leaving out a window whose reset time has passed, in small print as the last line of the answer, as important", async () => {
+  it("posts the end line with the turn's usage and the weekly usage and the days passed of the week of the newest report, without the 5-hour window and leaving out a week whose reset time has passed, in small print as the last line of the answer, as important", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     const usage = "2 min 13 s · 1.6K output tokens · 535K tokens in context"
     const later = Date.now() / 1_000 + 3_600
     await session.turn({id: id1, at: 1, answer: "Fixed.", usage})
     await session.turn({id: id1, at: 3, effort: "high", limits: {fiveHour: {percent: 34.7, resetsAt: later}, week: {percent: 61, resetsAt: later}}})
-    await session.turn({id: id1, at: 2, limits: {fiveHour: {percent: 99, resetsAt: later}}})
+    await session.turn({id: id1, at: 2, limits: {week: {percent: 99, resetsAt: later}}})
     await session.turn({id: id1, at: 4, answer: "Tests pass.", usage})
-    await session.turn({id: id1, at: 5, limits: {fiveHour: {percent: 80, resetsAt: Date.now() / 1_000 - 1}, week: {percent: 62, resetsAt: later}}})
+    await session.turn({id: id1, at: 5, limits: {fiveHour: {percent: 80, resetsAt: later}, week: {percent: 62, resetsAt: Date.now() / 1_000 - 1}}})
     await session.turn({id: id1, at: 6, answer: "Lint passes."})
-    expect(sentTo(chat, 20)).toEqual([`Fixed.\n!- Done in ${usage}!`, `Tests pass.\n!- Done in ${usage} · 5 h: 34% · week: 61%!`, "Lint passes.\n!- Done · week: 62%!"])
+    expect(sentTo(chat, 20)).toEqual([`Fixed.\n!- Done in ${usage}!`, `Tests pass.\n!- Done in ${usage} · week:\xa061%\xa06.9d!`, "Lint passes.\n!- Done!"])
     expect(priorities(chat)).toEqual([[1], [1], [1]])
   })
 
@@ -1489,10 +1489,10 @@ describe("session channel", () => {
     await session.turn({id: id1, at: 4, answer: "Lint passes."})
     await session.turn({id: id1, at: 5, answer: "Deployed."})
     expect(sentTo(chat, 20)).toEqual([
-      "Fixed.\n!- Done in 2 min 51 s · 16K output tokens · 673K tokens in context · 5 h: 34% · week: 61% · RAM 12 GB free · disk 7.3 GB free!",
-      "Tests pass.\n!- Done · 5 h: 34% · week: 61% · RAM 1.5 GB free❗️ · disk 3.4 GB free❗️!",
-      "Lint passes.\n!- Done · 5 h: 34% · week: 61% · RAM 9.9 GB free!",
-      "Deployed.\n!- Done · 5 h: 34% · week: 61%!",
+      "Fixed.\n!- Done in 2 min 51 s · 16K output tokens · 673K tokens in context · week:\xa061%\xa06.9d · RAM 12 GB free · disk 7.3 GB free!",
+      "Tests pass.\n!- Done · week:\xa061%\xa06.9d · RAM 1.5 GB free❗️ · disk 3.4 GB free❗️!",
+      "Lint passes.\n!- Done · week:\xa061%\xa06.9d · RAM 9.9 GB free!",
+      "Deployed.\n!- Done · week:\xa061%\xa06.9d!",
     ])
     const warned = sentTo(chat, 20)[1].split("\n")[1]
     expect(warned).toMatch(/^!- [^!\n]+!$/)
@@ -3912,6 +3912,28 @@ describe("Main group", () => {
     expect(sentTo(chat, 10).slice(-2)).toEqual(["▶️ 1 · one: running\n*Session board*\nalice@example.com · claude-opus-5 · effort high · goal set\nBuilt the board.", "1 session ▶️"])
     expect(chat.profiles.filter(({groupId}) => groupId === 20).at(-1)!.groupProfile).toMatchObject({shortDescr: "alice@example.com · claude-opus-5 · effort high · goal set", description: "Built the board."})
     expect(readSessionFile(sessionFolder(root, id1))).toMatchObject({account: "alice@example.com", goal: "set", recap: "Built the board.", title: "Session board", transcript: one.transcript})
+  })
+
+  it("adds the weekly usage of each account to the summary, from the newest report of its sessions, with the account's name only for two or more accounts, and edits the summary only when its text changes", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const one = await openSession(hub, id1, {...stored(1, "one"), account: "alice@example.com"})
+    const two = await openSession(hub, id2, {...stored(2, "two"), account: "alice@example.com"})
+    one.onLine = two.onLine = () => undefined
+    const later = Date.now() / 1_000 + 3_600
+    const week = (percent: number) => ({week: {percent, resetsAt: later}})
+    await one.turn({id: id1, at: 1, limits: week(61)})
+    await two.turn({id: id2, at: 2, limits: week(62.4)})
+    await hub.showSessions()
+    expect(sentTo(chat, 10).at(-1)).toBe("2 sessions ▶️ ▶️\n!- week:\xa062%\xa06.9d!")
+    await one.turn({id: id1, at: 3, limits: week(62.9)})
+    await hub.showSessions()
+    expect(chat.updates).toEqual([])
+    two.globalConfig = join(root, ".claude.json")
+    writeFileSync(two.globalConfig, JSON.stringify({oauthAccount: {emailAddress: "bob@example.com"}}))
+    await two.turn({id: id2, at: 4, limits: week(12)})
+    await hub.showSessions()
+    expect(chat.updates.at(-1)).toEqual({chatId: 10, itemId: chat.nextItemId - 1, text: "2 sessions ▶️ ▶️\n!- alice@example.com!\n!- week:\xa062%\xa06.9d!\n!- bob@example.com!\n!- week:\xa012%\xa06.9d!"})
   })
 
   it("deletes the message of a stopped session 23 hours after its post or last move, and the message of a session the hub does not have", async () => {

@@ -69,6 +69,10 @@ describe("plugin", () => {
     expect(JSON.parse(stdout)).toEqual({hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "allow"}})
   })
 
+  it("names the hooks module that sends the plan's weekly usage", () => {
+    expect(read("hooks/hooks.json").modules).toEqual(["./usage.ts"])
+  })
+
   it("lists the plugin in the marketplace with an npm source", () => {
     const marketplace = JSON.parse(readFileSync(join(__dirname, "../../../../.claude-plugin/marketplace.json"), "utf8"))
     expect(marketplace.name).toBe("simplex-chat")

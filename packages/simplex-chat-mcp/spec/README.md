@@ -41,7 +41,7 @@ Rights in a session group follow the member's role there, however the member joi
 
 Claude posts a member's rights at each join and each role change. Claude posts the files of `reply` in a session group at once. The core sends them only while files and media are allowed in the group's preferences.
 
-The session server is also a Claude Code channel. The plugin passes each message in the session group to the running session as a prompt, except the messages of `User` and one-line `/` texts. It passes a reaction with one of the apps' eight emoji, of a member whose role sends, other than `User`, as the emoji after the quote line of the reacted message. It replies `This reaction is not supported.` to any other reaction, once for each member and reacted message. It passes a member's edit of a passed prompt as a new prompt with the same item and `edited`, and a message typed in live mode once, at its final version. Claude Code runs no command from such a prompt. The plugin posts Claude Code's permission prompts in the group as cards. An admin or owner can approve a tool for the rest of the session there, and a PreToolUse hook of the plugin then allows its uses, while Claude Code's own rules still apply. The plugin's hooks post the terminal prompts and Claude's text as Claude writes it in the group, and end each answer with the end line of its turn, with its usage. The hooks keep the model and the effort level in the group's short description, and post their switches. An optional status line command adds the plan's usage to the end line.
+The session server is also a Claude Code channel. The plugin passes each message in the session group to the running session as a prompt, except the messages of `User` and one-line `/` texts. It passes a reaction with one of the apps' eight emoji, of a member whose role sends, other than `User`, as the emoji after the quote line of the reacted message. It replies `This reaction is not supported.` to any other reaction, once for each member and reacted message. It passes a member's edit of a passed prompt as a new prompt with the same item and `edited`, and a message typed in live mode once, at its final version. Claude Code runs no command from such a prompt. The plugin posts Claude Code's permission prompts in the group as cards. An admin or owner can approve a tool for the rest of the session there, and a PreToolUse hook of the plugin then allows its uses, while Claude Code's own rules still apply. The plugin's hooks post the terminal prompts and Claude's text as Claude writes it in the group, and end each answer with the end line of its turn, with its usage. The hooks keep the model and the effort level in the group's short description, and post their switches. The plugin's hooks module, or an optional status line command, adds the plan's weekly usage to the end line and the board.
 
 ---
 
@@ -104,6 +104,8 @@ graph TD
   mainGroup --> tools
   mainGroup --> messages
   mainGroup --> log
+  mainGroup --> statusLine
+  mainGroup -.-> protocol
   user --> core
   user --> tools
   user --> log
@@ -201,7 +203,7 @@ graph TD
 | [`user.ts`](../src/user.ts) | plugin: the profile `User` |
 | [`hook.ts`](../src/hook.ts) | plugin: `hook session-start` and `hook turn` |
 | [`display.ts`](../src/display.ts) | plugin: the MessageDisplay hook, `dist/display.js` |
-| [`status-line.ts`](../src/status-line.ts) | plugin: the status line command, `dist/status-line.js`, and the plan's usage parts of the end line |
+| [`status-line.ts`](../src/status-line.ts) | plugin: the status line command, `dist/status-line.js`, and the plan's usage parts of the end line and the board |
 | [`service-request.ts`](../src/service-request.ts) | plugin: one request to the running service within a time limit; `CLAUDE_PID` |
 | [`paths.ts`](../src/paths.ts) | plugin: the data root, the socket path and the token file's name, with Node modules only |
 | [`owner.ts`](../src/owner.ts) | plugin: `link` and `reset-owners` |
@@ -211,6 +213,7 @@ Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plu
 - [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)
 - [`.mcp.json`](../.mcp.json)
 - [`hooks/hooks.json`](../hooks/hooks.json)
+- [`hooks/usage.ts`](../hooks/usage.ts), the hooks module
 - [`plugin/allow.js`](../plugin/allow.js)
 - the production packages bundled in the package's `node_modules` ([`bundleDependencies`](../package.json))
 - the marketplace [`/.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json)

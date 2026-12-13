@@ -13,9 +13,9 @@ import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
 import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, followedByOthers, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, utcMinutes, validName, viewName} from "./messages"
-import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
+import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
-import {Machine, limitParts, machineParts, machineState} from "./status-line"
+import {Machine, machineParts, machineState, weekParts} from "./status-line"
 import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
 import {User, userContact} from "./user"
 
@@ -482,7 +482,7 @@ export class Session {
     const {title, recap} = this.claude
     const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `*${title}*`
     const lines = [`${emoji} ${this.displayName}: ${text}`, titled, this.details(this.goalParts().board) || undefined, agentsLine(this.agents.all(), Date.now()), recap]
-    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), attention: attentionEmoji.includes(emoji), text: lines.filter(line => line !== undefined).join("\n")}
+    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), attention: attentionEmoji.includes(emoji), text: lines.filter(line => line !== undefined).join("\n"), account: this.claude.account, limits: this.limits}
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
@@ -2258,10 +2258,8 @@ function quoteOf(quoted: T.ChatItem | undefined, text: string): Parameters<typeo
 }
 
 // spec: spec/architecture.md#hub-quoteof
-function endLine(figures: string | undefined, {fiveHour, week}: Limits, machine: Machine | undefined): string {
-  const now = Date.now() / 1_000
-  const current = (window: LimitWindow | undefined): LimitWindow | undefined => (window !== undefined && window.resetsAt > now ? window : undefined)
-  return small([`Done${figures === undefined ? "" : ` in ${figures}`}`, ...limitParts({fiveHour: current(fiveHour), week: current(week)}), ...machineParts(machine)].join(" · "))
+function endLine(figures: string | undefined, {week}: Limits, machine: Machine | undefined): string {
+  return small([`Done${figures === undefined ? "" : ` in ${figures}`}`, ...weekParts(week, Date.now() / 1_000), ...machineParts(machine)].join(" · "))
 }
 
 // spec: spec/architecture.md#hub-quoteof

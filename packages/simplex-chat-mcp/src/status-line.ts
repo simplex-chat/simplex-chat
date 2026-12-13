@@ -13,6 +13,8 @@ const lowDiskBytes = 5_000_000_000
 const highUsagePercent = 95
 // spec: spec/architecture.md#status-line-statusline
 const warningMark = "❗️"
+// spec: spec/architecture.md#status-line-statusline
+const weekSeconds = 7 * 86_400
 const sizeUnits: [string, number][] = [
   ["TB", 1e12],
   ["GB", 1e9],
@@ -59,6 +61,14 @@ export async function statusLine(stdin: string, write: (line: string) => void, e
 export function limitParts({fiveHour, week}: {fiveHour?: Usage; week?: Usage}): string[] {
   const part = (name: string, {percent}: Usage): string => `${name}: ${Math.floor(percent)}%${percent >= highUsagePercent ? warningMark : ""}`
   return [fiveHour === undefined ? [] : [part("5 h", fiveHour)], week === undefined ? [] : [part("week", week)]].flat()
+}
+
+// spec: spec/architecture.md#status-line-statusline
+export function weekParts(week: (Usage & {resetsAt: number}) | undefined, now: number): string[] {
+  if (week === undefined || week.resetsAt <= now) return []
+  const {percent, resetsAt} = week
+  const days = Math.max(0, now - resetsAt + weekSeconds) / 86_400
+  return [`week:\xa0${Math.floor(percent)}%${percent >= highUsagePercent ? warningMark : ""}\xa0${(Math.floor(days * 10) / 10).toFixed(1)}d`]
 }
 
 // spec: spec/architecture.md#status-line-statusline

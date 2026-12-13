@@ -540,7 +540,7 @@ test("the hooks post a prompt typed in the terminal as User, also the session's 
   expect((await summarized).chatItem.meta.itemLive).toBe(true)
   const resetsAt = Date.now() / 1_000 + 3_600
   await statusLine(JSON.stringify({session_id: five, model: {display_name: "Opus 5"}, rate_limits: {five_hour: {used_percentage: 34.7, resets_at: resetsAt}, seven_day: {used_percentage: 61, resets_at: resetsAt}}}), () => undefined, {SIMPLEX_MCP_HOME: root})
-  const endLine = updated(alice.chat, matches(`^Summary:\\nAll green\\.\\n!- Done in .* · 5 h: 34% · week: 61%${machine}`))
+  const endLine = updated(alice.chat, matches(`^Summary:\\nAll green\\.\\n!- Done in .* · week:\xa061%\xa06\\.9d${machine}`))
   await turn(JSON.stringify({session_id: five, hook_event_name: "Stop", last_assistant_message: "Summary:\nAll green."}), {}, client, undefined, Date.now())
   const {meta: summary} = (await endLine).chatItem
   expect([summary.itemLive, summary.itemEdited]).toEqual([false, false])
