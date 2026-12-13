@@ -1,6 +1,6 @@
 # Withdraw a prompt
 
-Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). A rule marked with a question follows that question's recommended option until it is answered.
+Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). A rule marked Q6 follows the proposed design until Q6 is answered.
 
 ## 1. Problem
 
@@ -22,8 +22,8 @@ A member deletes a prompt in a session's group, but Claude Code already has it: 
 | Where | What |
 |---|---|
 | A session's group | Delete for everyone, on a prompt: the app's own action |
-| Claude's line | `↩️ Withdrawn before Claude read it.` in small print (Q4) |
-| Claude's answers | Claude says that it stopped, or that it will not use the prompt (Q3) |
+| Claude's line | `↩️ Withdrawn before Claude read it.` in small print (Q6) |
+| Claude's answers | Claude says that it stopped, or that it will not use the prompt (Q6) |
 
 | Not read yet | While Claude works on it | After the answer |
 |---|---|---|
@@ -58,13 +58,13 @@ sequenceDiagram
 
 | | Rule |
 |---|---|
-| R1 (U1, U2, U3) | A prompt is withdrawn when its message is deleted for everyone in the session's group, by its sender, or moderated by an admin or owner (Q2). A deletion for oneself withdraws nothing: it stays on that device. |
-| R2 (U1) | A withdrawn prompt that Claude has not read never reaches Claude, and its file is deleted from the session's folder (Q1). A prompt that starts a turn together with it still reaches Claude. |
-| R3 (U2, U3) | When Claude has read it, Claude is told at once: at its next step while it works, or by a turn of its own. Claude stops work on it, and does not use it again (Q3). |
-| R4 (U4) | A prompt withdrawn before Claude read it gets Claude's line `↩️ Withdrawn before Claude read it.`, in small print (Q4). Otherwise Claude's own answer says what it did. |
-| R5 (U2, U3) | The goal's message is a prompt too: its deletion clears the goal, as today, and withdraws it (Q2). |
-| R6 (U3) | A deletion while the session's Claude Code does not run is not passed to Claude (Q5). |
-| R7 (U4) | Claude's earlier posts stay as they are; one that replied to the prompt keeps its quote of it, as SimpleX does not change a quote (Q4). |
+| R1 (U1, U2, U3) | A prompt is withdrawn when its message is deleted for everyone in the session's group, by its sender, or moderated by an admin or owner (Q6). A deletion for oneself withdraws nothing: it stays on that device. |
+| R2 (U1) | A withdrawn prompt that Claude has not read never reaches Claude, and its file is deleted from the session's folder (Q6). A prompt that starts a turn together with it still reaches Claude. |
+| R3 (U2, U3) | When Claude has read it, Claude is told at once: at its next step while it works, or by a turn of its own. Claude stops work on it, and does not use it again (Q6). |
+| R4 (U4) | A prompt withdrawn before Claude read it gets Claude's line `↩️ Withdrawn before Claude read it.`, in small print (Q6). Otherwise Claude's own answer says what it did. |
+| R5 (U2, U3) | The goal's message is a prompt too: its deletion clears the goal, as today, and withdraws it (Q6). |
+| R6 (U3) | A deletion while the session's Claude Code does not run is not passed to Claude (Q6). |
+| R7 (U4) | Claude's earlier posts stay as they are; one that replied to the prompt keeps its quote of it, as SimpleX does not change a quote (Q6). |
 
 ## 6. System design
 
