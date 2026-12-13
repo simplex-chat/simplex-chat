@@ -16,6 +16,12 @@ module Simplex.Chat.Mobile.File
     cChatResizeImageFile,
     cChatResizeImageFdUri,
     cChatResizeImageFd,
+    cChatPrepareImage,
+    cChatImageOpen,
+    cChatImageNextFrame,
+    cChatImageClose,
+    cChatImageBmpHeader,
+    PreparedPicture (..),
     WriteFileResult (..),
     ReadFileResult (..),
     chatWriteFile,
@@ -23,7 +29,6 @@ module Simplex.Chat.Mobile.File
   )
 where
 
-import Codec.Picture (DynamicImage)
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.IO.Class
@@ -31,35 +36,46 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import qualified Data.ByteString.Base64.Lazy as LB64
+import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Lazy.Char8 as LB'
 import Data.Char (chr)
 import Data.Either (fromLeft)
+import Data.Text (Text)
+import Data.Text.Encoding (decodeLatin1)
 import Data.Word (Word32, Word8)
 import Foreign.C
 import Foreign.Marshal.Alloc (mallocBytes)
 import Foreign.Ptr
 import Foreign.StablePtr
-import Foreign.Storable (poke, pokeByteOff)
-import GHC.IO.Handle.FD (fdToHandle)
+import Foreign.Storable (poke, pokeByteOff, pokeElemOff)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile, ImageFormat (..), decodeResizable, imageFormat, maxDecodeMemoryMB, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.Shared
+import Simplex.Chat.Picture
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Util (catchAll)
-import System.Posix.Internals (c_close)
-import UnliftIO (Handle, IOMode (..), atomically, bracket, hClose, hFileSize, onException, tryIO, withBinaryFile, withFile)
+import UnliftIO (Handle, IOMode (..), atomically, withFile)
 
 data WriteFileResult
   = WFResult {cryptoArgs :: CryptoFileArgs}
   | WFError {writeError :: String}
 
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "WF") ''WriteFileResult)
+
+data PreparedPicture
+  = PPPrepared {picture :: Text, preview :: Text}
+  | PPAnimation {preview :: Text}
+  | PPAnimationBeyondOthers {preview :: Text}
+  | PPUnsupported
+  | PPTooLarge
+  | PPRefused {refusal :: String}
+  deriving (Eq, Show)
+
+$(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "PP") ''PreparedPicture)
 
 cChatWriteFile :: StablePtr ChatController -> CString -> Ptr Word8 -> CInt -> IO CJSONString
 cChatWriteFile cc cPath ptr len = do
@@ -151,10 +167,10 @@ chatDecryptFile fromPath keyStr nonceStr toPath = fromLeft "" <$> runCatchExcept
       when (size' > 0) $ decryptChunks r w size'
 
 cChatResizeImageUri :: Ptr Word8 -> CInt -> CInt -> IO CString
-cChatResizeImageUri ptr len = cResizeImageUri $ getByteString ptr len
+cChatResizeImageUri ptr len = cResizeImageUri $ InputBytes <$> getByteString ptr len
 
 cChatResizeImage :: Ptr Word8 -> CInt -> CInt -> CInt -> IO CString
-cChatResizeImage ptr len = cResizeImageData $ getByteString ptr len
+cChatResizeImage ptr len = cResizeImageData $ InputBytes <$> getByteString ptr len
 
 cChatResizeImageFileUri :: CString -> CInt -> IO CString
 cChatResizeImageFileUri = cResizeImageUri . readFilePath
@@ -168,43 +184,96 @@ cChatResizeImageFdUri = cResizeImageUri . readFd
 cChatResizeImageFd :: CInt -> CInt -> CInt -> IO CString
 cChatResizeImageFd = cResizeImageData . readFd
 
-readFilePath :: CString -> IO ByteString
-readFilePath cPath = do
-  path <- peekCString cPath
-  withBinaryFile path ReadMode hGetImage
+readFilePath :: CString -> IO Input
+readFilePath cPath = InputFile <$> peekCString cPath
 
-readFd :: CInt -> IO ByteString
-readFd fd = bracket (fdToHandle fd `onException` c_close fd) hClose hGetImage
+readFd :: CInt -> IO Input
+readFd = pure . InputFd
 
-hGetImage :: Handle -> IO ByteString
-hGetImage h =
-  tryIO (hFileSize h) >>= \case
-    Right size
-      | size > fromIntegral maxSize -> tooLarge
-      | otherwise -> B.hGet h $ fromIntegral size
-    Left _ -> do
-      s <- LB.hGet h $ maxSize + 1
-      if LB.length s > fromIntegral maxSize then tooLarge else pure $ LB.toStrict s
+cResizeImageUri :: IO Input -> CInt -> IO CString
+cResizeImageUri input maxSize = cResizeImage id (PrepareDataUri $ fromIntegral maxSize) input
+
+cResizeImageData :: IO Input -> CInt -> CInt -> IO CString
+cResizeImageData input maxSize png = cResizeImage B64.encode (PrepareFile (prepareFormat png) $ fromIntegral maxSize) input
+
+prepareFormat :: CInt -> PrepareFormat
+prepareFormat png = case compare png 0 of
+  LT -> PrepareAuto
+  EQ -> PrepareJPEG
+  GT -> PreparePNG
+
+cResizeImage :: (ByteString -> ByteString) -> PrepareOutput -> IO Input -> IO CString
+cResizeImage encode output input = do
+  r <- runCatchExceptT $ ExceptT . (\i -> prepareOne pickedLimits i False output) =<< liftIO input
+  newCStringFromBS $ either (const "") encode r
+
+cChatPrepareImage :: CString -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
+cChatPrepareImage cPath fd picked share maxSize png previewMaxSize memoryMB = do
+  input <- if cPath == nullPtr then pure (InputFd fd) else InputFile <$> peekCString cPath
+  r <- prepare limits input box False outputs `catchAll` (pure . Left . FRefused . show)
+  newCStringFromLazyBS $ J.encode $ preparedPicture r
   where
-    maxSize = maxDecodeMemoryMB * 1048576
-    tooLarge = fail "image file is too large"
+    limits
+      | picked == 0 = othersLimits
+      | share /= 0 = pickedWithin $ max 0 $ fromIntegral memoryMB - 16
+      | otherwise = pickedLimits
+    box = if share /= 0 then shareBox else displayBox
+    outputs = \case
+      OpenedStill -> [PrepareFile (prepareFormat png) (fromIntegral maxSize), previewOutput]
+      _ -> [previewOutput]
+    previewOutput = PrepareDataUri $ fromIntegral previewMaxSize
+    preparedPicture = \case
+      Right (OpenedStill, [Right file, Right uri]) -> PPPrepared {picture = decodeLatin1 $ B64.encode file, preview = decodeLatin1 uri}
+      Right (OpenedBeyondOthers, [Right uri]) -> PPAnimationBeyondOthers {preview = decodeLatin1 uri}
+      Right (_, [Right uri]) -> PPAnimation {preview = decodeLatin1 uri}
+      Right (_, results) -> PPRefused {refusal = fromLeft "invalid sandbox output" $ sequence results}
+      Left FUnsupported -> PPUnsupported
+      Left FTooLarge -> PPTooLarge
+      Left (FRefused e) -> PPRefused {refusal = e}
 
-cResizeImageUri :: IO ByteString -> CInt -> IO CString
-cResizeImageUri input maxSize = cResizeImage id (resizeImageDataUri $ fromIntegral maxSize) input
-
-cResizeImageData :: IO ByteString -> CInt -> CInt -> IO CString
-cResizeImageData input maxSize png = cResizeImage LB64.encode resize input
+cChatImageOpen :: CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
+cChatImageOpen cSource cCryptoArgs picked maxWidth maxHeight info =
+  (openSource =<< B.packCString cSource) `catchAll` (pure . Left . FRefused . show) >>= \case
+    Right (opened, Info {width, height, frameCount, loopCount, hasAlpha, profile}, frames) -> do
+      pokeInfo [openedStatus opened, width, height, frameCount, loopCount, fromEnum hasAlpha, fromEnum $ profile == CPDisplayP3]
+      castStablePtrToPtr <$> newStablePtr frames
+    Left e -> nullPtr <$ pokeInfo [if e == FUnsupported then 1 else 2, 0, 0, 0, 0, 0, 0]
   where
-    resize img = resizeImage (format img) (fromIntegral maxSize) img
-    format img = case compare png 0 of
-      LT -> imageFormat img
-      EQ -> IFJpeg
-      GT -> IFPng
+    pokeInfo = zipWithM_ (pokeElemOff info) [0 ..] . map fromIntegral
+    box = (fromIntegral maxWidth, fromIntegral maxHeight)
+    limits = if picked == 0 then othersLimits else pickedLimits
+    openSource source
+      | "data:image/" `B.isPrefixOf` source = case B.breakSubstring ";base64," source of
+          (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (\bytes -> open othersLimits (InputBytes bytes) box) $ B64.decode $ B.drop 8 encoded
+          _ -> pure $ Left $ FRefused "invalid data URI"
+      | cCryptoArgs == nullPtr = (\path -> open limits (InputFile path) box) =<< peekCString cSource
+      | otherwise = runCatchExceptT (openEncrypted =<< liftIO (peekCString cSource)) >>= either (pure . Left . FRefused) pure
+    openEncrypted path = do
+      cfArgs <- liftEither . J.eitherDecodeStrict =<< liftIO (B.packCString cCryptoArgs)
+      let file = CryptoFile path $ Just cfArgs
+      size <- liftIO $ CF.getFileContentsSize file
+      if size > toInteger (maxFileBytes limits)
+        then pure $ Left FTooLarge
+        else liftIO . (\s -> open limits (InputBytes $ LB.toStrict s) box) =<< withExceptT show (CF.readFile file)
+    openedStatus = \case
+      OpenedStill -> 0
+      OpenedAnimation -> 0
+      OpenedFirstFrame -> 3
+      OpenedBeyondOthers -> 4 :: Int
 
-cResizeImage :: (LB.ByteString -> LB.ByteString) -> (DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)) -> IO ByteString -> IO CString
-cResizeImage encode resize input = do
-  r <- runCatchExceptT $ ExceptT . uncurry resize =<< ExceptT (decodeResizable =<< input)
-  newCStringFromLazyBS $ either (const "") encode r
+cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> IO CInt
+cChatImageNextFrame image pixels rowBytes bgra = do
+  frames <- deRefStablePtr $ castPtrToStablePtr image
+  either (const (-1)) fromIntegral <$> nextFrame frames (if bgra /= 0 then PremultipliedBGRA else PremultipliedRGBA) pixels (fromIntegral rowBytes)
+
+cChatImageClose :: Ptr () -> IO ()
+cChatImageClose image = do
+  let frames = castPtrToStablePtr image
+  closeFrames =<< deRefStablePtr frames
+  freeStablePtr frames
+
+cChatImageBmpHeader :: Ptr Word8 -> CInt -> Ptr Word8 -> IO ()
+cChatImageBmpHeader dib len header = putByteString header . bmpFileHeader =<< getByteString dib len
 
 runCatchExceptT :: ExceptT String IO a -> IO (Either String a)
 runCatchExceptT action = runExceptT action `catchAll` (pure . Left . show)

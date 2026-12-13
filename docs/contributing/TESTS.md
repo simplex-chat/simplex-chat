@@ -45,7 +45,7 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 | `/Random servers/` | RandomServers.hs | the random choice of preset servers |
 | `/Operators/` | OperatorTests.hs | server operators, usage conditions, validation of user servers |
 | `/Member relations/` | MemberRelationsTests.hs | member relation vectors |
-| `/Image resize/` | ImageTests.hs | image resizing |
+| `/Image resize/` | ImageTests.hs | pictures prepared through the sandbox with the bytes of master's pipeline, which the test suite keeps as the reference in tests/Simplex/Chat/Image.hs; image previews of sent and forwarded pictures |
 | `/Media sandbox/` | MediaSandboxTests.hs | the picture sandbox of cbits/media-sandbox: its readers on the test images of its libraries, the limits and checks of its host, frames, and pictures prepared with master's bytes |
 | `/Supporter badges/` | BadgeTests.hs | badge credentials and proofs |
 | `/WebRTC encryption/` | WebRTCTests.hs | encryption of call media frames; SQLite only |
