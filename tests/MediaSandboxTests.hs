@@ -87,9 +87,9 @@ testSameAsJuicyPixels = do
       ("TIFF", BL.toStrict $ encodeTiff rgb, ImageRGB8 rgb)
     ]
     \(name, input, image) -> (name,) . fmap (rgba8 . fst) <$> sandboxed Right input `shouldReturn` (name, Right (rgba8 image))
-  gif <- either fail pure $ encodeGifImage grey
-  Right decodedGif <- pure $ decodeGif (BL.toStrict gif)
-  fmap (rgba8 . fst) <$> sandboxed Right (BL.toStrict gif) `shouldReturn` Right (rgba8 decodedGif)
+  let gif = BL.toStrict $ encodeGifImage grey
+  Right decodedGif <- pure $ decodeGif gif
+  fmap (rgba8 . fst) <$> sandboxed Right gif `shouldReturn` Right (rgba8 decodedGif)
 
 testLibraryImages :: IO ()
 testLibraryImages = do
@@ -321,8 +321,8 @@ testPrepareAsMaster
 testReaderSameAsBytes :: IO ()
 testReaderSameAsBytes = do
   progressive <- encodeRGB 90 Nothing $ photo (801, 599)
-  gif <- either fail (pure . BL.toStrict) $ encodeGifImage (generateImage (\x y -> fromIntegral (x * y)) 37 23 :: Image Pixel8)
-  let inputs = [progressive, BL.toStrict $ encodePng $ gradient (500, 300), gif, BL.toStrict $ encodeBitmap $ photo (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23)]
+  let gif = BL.toStrict $ encodeGifImage (generateImage (\x y -> fromIntegral (x * y)) 37 23 :: Image Pixel8)
+      inputs = [progressive, BL.toStrict $ encodePng $ gradient (500, 300), gif, BL.toStrict $ encodeBitmap $ photo (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23)]
       prepare = PrepareOptions defaultLimits maxImagePixels (HalvedWithin 4320) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
   forM_ inputs \input -> do
     readCalls <- newIORef (0 :: Int)
