@@ -27,7 +27,7 @@ Open [simplex.domains](https://simplex.domains), type the name you want and tap
 the search button. A name has 6 to 63 characters: a–z, 0–9 and single hyphens
 between them.
 
-<img src="./images/register-simplex-name-search.png" alt="An available name with Register" width="300">
+<img src="./images/register-simplex-name-search.png" alt="mystore.simplex, available, with Register" width="300">
 
 - An available name is shown with its price and **Register**. Tap **Register**.
 - **Taken**: somebody has registered the name.
@@ -49,7 +49,7 @@ On a phone, you can also scan the link's QR code. The profile of the link is
 shown in the field. To add the other link, tap **Add a channel link** or **Add
 a contact address**. Then tap **Continue**.
 
-<img src="./images/register-simplex-name-links.png" alt="Your name's links with a contact address and a channel link" width="300">
+<img src="./images/register-simplex-name-links.png" alt="Your name's links with the contact address of My Store" width="300">
 
 The links are public, and so is their history: a link you change or remove later
 stays in the registry's public history.
@@ -95,7 +95,7 @@ you lose it, nobody can recover it or the control of the name.
 When the name is registered, you see **mystore.simplex is registered**, the
 date until which it is registered, your name key and **Edit links**.
 
-<img src="./images/register-simplex-name-name-key.png" alt="Confirming your payment, with the name key shown" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-registered.png" alt="The name is registered" width="300">
+<img src="./images/register-simplex-name-name-key.png" alt="Confirming your payment, with the name key shown" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-registered.png" alt="mystore.simplex is registered" width="300">
 
 ## Step 5. Add the name in the app
 
@@ -133,7 +133,7 @@ simplex.domains (in the menu on a phone) and enter the code. You see what it is
 for, for example: "Use this code to register a free name with 8 or more letters,
 for 2 years." Tap **Find a name**.
 
-<img src="./images/register-simplex-name-code.png" alt="Check your code with a code from SimpleX" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-code-free.png" alt="A name shown as Free" width="300">
+<img src="./images/register-simplex-name-code.png" alt="Check your code with a code from SimpleX" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-code-free.png" alt="mychannel.simplex shown as Free" width="300">
 
 When you search, the names you can register with the code are shown as
 **Free**, and what the code is for is shown at the top of the page, in place of
@@ -165,7 +165,7 @@ key, and there is nothing to pay. Each save is counted as one edit, and the
 number of edits left this year is shown under the button. The app shows the new
 links within a few minutes.
 
-<img src="./images/register-simplex-name-edit-links.png" alt="Edit links" width="300">
+<img src="./images/register-simplex-name-edit-links.png" alt="Edit links of mychannel.simplex" width="300">
 
 ## If something doesn't work
 
