@@ -99,10 +99,6 @@ const char *sandbox_message(const sandbox *session);
 
 uint64_t sandbox_memory_bytes(const sandbox *session);
 
-void sandbox_measure_stacks(void);
-
-uint64_t sandbox_stack_bytes(const sandbox *session);
-
 int sandbox_load(const sandbox_limits *limits, uint32_t address, uint32_t *value, char *message);
 
 int sandbox_spin(const sandbox_limits *limits, char *message);

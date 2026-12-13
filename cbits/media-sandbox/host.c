@@ -41,9 +41,6 @@
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define INTERRUPT_INTERVAL_NS 50000000u
 #define WORKER_STACK ((size_t)8 << 20)
-#define CALLER_STACK ((size_t)4 << 20)
-#define UNPAINTED_STACK ((size_t)64 << 10)
-#define STACK_PAINT 0xA5
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -91,7 +88,6 @@ struct sandbox {
   uint64_t interrupt_ns;
   sandbox *next_armed;
   worker *worker;
-  uint64_t stack_bytes;
 };
 
 typedef void (*Call)(sandbox *session, void *argument);
@@ -103,9 +99,6 @@ struct worker {
   int status;
   int running;
   worker *next_idle;
-  uint8_t *stack_low;
-  uint8_t *stack_high;
-  uint8_t *painted_end;
 #ifdef _WIN32
   HANDLE thread;
   SRWLOCK lock;
@@ -189,7 +182,6 @@ static sandbox *current(void)
   return w ? w->session : NULL;
 }
 
-static int stacks_measured;
 
 static void leave_module(sandbox *session)
 {
@@ -627,13 +619,7 @@ static int start_worker(worker *w)
 {
   InitializeSRWLock(&w->lock);
   InitializeConditionVariable(&w->changed);
-  return (w->thread = CreateThread(NULL, WORKER_STACK, work, w, stacks_measured ? 0 : STACK_SIZE_PARAM_IS_A_RESERVATION, NULL)) != NULL;
-}
-
-static void find_stack(worker *w)
-{
-  w->stack_low = ((NT_TIB *)NtCurrentTeb())->StackLimit;
-  w->stack_high = ((NT_TIB *)NtCurrentTeb())->StackBase;
+  return (w->thread = CreateThread(NULL, WORKER_STACK, work, w, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL)) != NULL;
 }
 
 static void unblock_signals(void)
@@ -972,29 +958,6 @@ static int start_worker(worker *w)
   return 0;
 }
 
-#ifdef __APPLE__
-static void find_stack(worker *w)
-{
-  w->stack_high = pthread_get_stackaddr_np(pthread_self());
-  w->stack_low = w->stack_high - pthread_get_stacksize_np(pthread_self());
-}
-#else
-static void find_stack(worker *w)
-{
-  pthread_attr_t attributes;
-  void *low;
-  size_t size;
-
-  if (pthread_getattr_np(pthread_self(), &attributes) != 0)
-    return;
-  if (pthread_attr_getstack(&attributes, &low, &size) == 0) {
-    w->stack_low = low;
-    w->stack_high = w->stack_low + size;
-  }
-  pthread_attr_destroy(&attributes);
-}
-#endif
-
 #endif
 
 #if !WASM_RT_MEMCHECK_GUARD_PAGES
@@ -1157,36 +1120,12 @@ static int execute(worker *w)
   return status;
 }
 
-static void paint_stack(worker *w)
-{
-  uint8_t top;
-
-  find_stack(w);
-  if (!w->stack_low || (uintptr_t)&top < (uintptr_t)w->stack_low + UNPAINTED_STACK + 8192)
-    return;
-  w->painted_end = (uint8_t *)((uintptr_t)&top - 4096);
-  memset(w->stack_low + UNPAINTED_STACK, STACK_PAINT, (size_t)(w->painted_end - (w->stack_low + UNPAINTED_STACK)));
-}
-
-static void measure_stack(worker *w)
-{
-  uint8_t *used = w->stack_low + UNPAINTED_STACK;
-
-  while (used < w->painted_end && *used == STACK_PAINT)
-    used++;
-  if ((uint64_t)(w->stack_high - used) > w->session->stack_bytes)
-    w->session->stack_bytes = (uint64_t)(w->stack_high - used);
-  memset(used, STACK_PAINT, (size_t)(w->painted_end - used));
-}
-
 static void serve(worker *w)
 {
   set_worker(w);
 #if defined(__linux__)
   w->tid = (pid_t)syscall(SYS_gettid);
 #endif
-  if (stacks_measured)
-    paint_stack(w);
   lock_worker(w);
   for (;;) {
     while (!w->running)
@@ -1196,8 +1135,6 @@ static void serve(worker *w)
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
 #endif
     w->status = execute(w);
-    if (w->painted_end)
-      measure_stack(w);
     w->session = NULL;
     lock_worker(w);
     w->running = 0;
@@ -1232,57 +1169,11 @@ static void give_back(worker *w)
   unlock_pool();
 }
 
-#ifndef _WIN32
-static worker *caller(void)
-{
-  worker *w = this_worker();
-
-  if (w || !(w = calloc(1, sizeof(*w))))
-    return w;
-  w->thread = pthread_self();
-#ifdef __linux__
-  w->tid = (pid_t)syscall(SYS_gettid);
-#endif
-  find_stack(w);
-  if (!set_worker(w)) {
-    free(w);
-    return NULL;
-  }
-  return w;
-}
-
-static size_t stack_left(const worker *w)
-{
-  uint8_t top;
-
-  return w->stack_low && (uintptr_t)&top > (uintptr_t)w->stack_low ? (size_t)((uintptr_t)&top - (uintptr_t)w->stack_low) : 0;
-}
-
-static int run_here(worker *w, sandbox *session, Call call, void *argument)
-{
-  Mask mask;
-  int status;
-
-  save_signals(&mask);
-  w->session = session;
-  w->call = call;
-  w->argument = argument;
-  status = execute(w);
-  w->session = NULL;
-  restore_signals(&mask);
-  return status;
-}
-#endif
-
 static int guarded(sandbox *session, Call call, void *argument)
 {
   worker *w;
   int status;
 
-#ifndef _WIN32
-  if ((w = caller()) && !w->session && !stacks_measured && stack_left(w) >= CALLER_STACK)
-    return run_here(w, session, call, argument);
-#endif
   if (!(w = take_worker()))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   lock_worker(w);
@@ -1696,16 +1587,6 @@ const char *sandbox_message(const sandbox *session)
 uint64_t sandbox_memory_bytes(const sandbox *session)
 {
   return session->env.memory.size;
-}
-
-void sandbox_measure_stacks(void)
-{
-  stacks_measured = 1;
-}
-
-uint64_t sandbox_stack_bytes(const sandbox *session)
-{
-  return session->stack_bytes;
 }
 
 typedef struct {
