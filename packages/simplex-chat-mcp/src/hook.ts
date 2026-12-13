@@ -1,12 +1,12 @@
-import {open, readFile} from "fs/promises"
+import {open, readFile, readdir} from "fs/promises"
 import {homedir} from "os"
 import {isAbsolute, join, relative} from "path"
 import {ServiceClient} from "./client"
 import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
-import {duration, small} from "./messages"
-import {AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TitleReply, TurnRequest} from "./protocol"
+import {duration, firstLine, shortened, small, stopMark, teammateStopLine, usageLimit, viewName} from "./messages"
+import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TeammateFailure, TitleReply, TurnRequest} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
 import {SocketError, isNotRunning} from "./socket"
@@ -42,7 +42,6 @@ const boundaryMarker = '"compact_boundary"'
 // spec: spec/api.md#plugin-options
 const tokenCount = new Intl.NumberFormat("en", {notation: "compact"})
 const syntheticModel = "<synthetic>"
-const maxNote = 200
 const statusEmoji = new Map([["completed", "✅"], ["failed", "❌"], ["stopped", "⏹️"], ["killed", "⏹️"]])
 const teammatePrompt = /^Another Claude session sent a message[^:\n]*:\n<teammate-message /
 const teammateMessage = /<teammate-message teammate_id="([^"]*)"([^>]*)>\n([\s\S]*?)\n<\/teammate-message>/g
@@ -62,10 +61,12 @@ const handbackTool = "SubagentHandback"
 const agentRecordReads = 20
 // spec: spec/architecture.md#hook-agentstart
 const taskStatuses: TaskStatus[] = ["completed", "failed", "killed", "stopped"]
+// spec: spec/architecture.md#hook-agentstart
+const teammateKind = "in_process_teammate"
+// spec: spec/architecture.md#hook-agentstart
+const agentRecordFile = /^agent-(.+)\.meta\.json$/
 // spec: spec/architecture.md#hook-limitstop
 const limitStop = /^(.+) failed: .*?API error: (.+?) \(error type rate_limit\b/
-// spec: spec/architecture.md#hook-limitstop
-const stopMark = "⛔"
 
 // spec: spec/architecture.md#hook-agentstart
 interface AgentRecord {
@@ -73,6 +74,7 @@ interface AgentRecord {
   description?: unknown
   toolUseId?: unknown
   taskKind?: unknown
+  name?: unknown
 }
 
 // spec: spec/api.md#plugin-options
@@ -180,6 +182,8 @@ interface PromptKind {
   typed: boolean
   alert?: boolean
   note?: string
+  peer?: string
+  teammateFailure?: TeammateFailure
   midTurn?: boolean
   takenAt?: number
 }
@@ -341,8 +345,10 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
       const {model, figures} = await answerRecord(input, readMs)
       return {model: input.to_model ?? model, usage: figures?.usage, toolUses: figures?.toolUses, monitor: input.agent_id === undefined ? runningMonitors(input.background_tasks) : undefined}
     }
-    case "StopFailure":
-      return {answer: undefined, failure: await failureOf(input, readMs, env)}
+    case "StopFailure": {
+      const event = input.agent_id === undefined ? undefined : await agentEvent(input, readMs)
+      return event?.agent?.agent.role === "teammate" ? event : {answer: undefined, failure: await failureOf(input, readMs, env)}
+    }
     case "Notification":
       return input.notification_type === undefined ? undefined : {waiting: {kind: input.notification_type, text: shortened(firstLine(input.message ?? ""))}}
     case "UserPromptSubmit": {
@@ -353,15 +359,14 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
     case "PreToolUse":
     case "PostToolUse":
     case "PostToolUseFailure": {
-      if (input.agent_id !== undefined) return agentStep(input)
+      if (input.agent_id !== undefined) return agentEvent(input, readMs)
       if (input.tool_name === "Agent" || input.tool_name === "Workflow") return leadTask(input)
-      const step = stepOf(input)
+      const step = stepOf(input, input.tool_name === "SendMessage" ? await recipientOf(input.tool_input?.to, input.transcript_path) : undefined)
       return step === undefined ? undefined : {step, monitor: monitorStart(input)}
     }
     case "SubagentStart":
-      return agentStart(input, readMs)
     case "SubagentStop":
-      return input.agent_id === undefined ? undefined : {agent: {id: input.agent_id, stop: shortened(firstLine(input.last_assistant_message ?? ""))}}
+      return agentEvent(input, readMs)
     case "PostCompact": {
       const note = await compactionNote(input, at, readMs)
       return note === undefined ? undefined : {note}
@@ -373,7 +378,7 @@ async function eventFields(input: TurnInput, at: number, readMs: number, env: No
 
 // spec: spec/architecture.md#hook-failureof
 async function failureOf({error = "unknown", last_assistant_message: message = "", transcript_path: path}: TurnInput, readMs: number, env: NodeJS.ProcessEnv): Promise<Failure> {
-  const limit = error === "rate_limit"
+  const limit = error === usageLimit
   const autoContinue = limit && path !== undefined && (await findInTranscript(path, "", answerReads, readMs, tail => (continued(tail.toString()) ? true : undefined))) === true
   const menu = limit && !autoContinue && (await menuOpen(env, recordReadFactor * readMs))
   return {error, text: shortened(firstLine(message)), autoContinue, menu}
@@ -559,10 +564,12 @@ function recordText(entry: TranscriptEntry): string | undefined {
 // spec: spec/architecture.md#hook-answermodel
 function recordKind(record: TranscriptEntry, id: string | undefined, text: string): PromptKind {
   const origin = record.type === "attachment" ? (record.attachment?.origin ?? (record.attachment?.commandMode === "task-notification" ? {kind: "task-notification"} : undefined)) : record.origin
-  const note = noteOf(origin, record.turnOrigin, text)
+  const failure = origin?.kind === undefined && record.turnOrigin !== "scheduled" ? teammateFailure(text) : undefined
+  const note = noteOf(origin, record.turnOrigin, text) ?? (failure === undefined ? undefined : teammateStopLine(failure.name, failure.reason))
+  const peer = origin?.kind === "peer" ? (stringOf(origin.from) ?? stringOf(origin.name)) : undefined
   const midTurn = record.type !== "user" || (id !== undefined && record.promptId !== id)
   const takenAt = record.type === "user" && midTurn ? timeOf(record) : NaN
-  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
+  return {typed: origin?.kind === "human", ...(note === undefined ? {} : {note: small(shortened(note))}), ...(note?.startsWith(stopMark) ? {alert: true} : {}), ...(peer === undefined ? {} : {peer}), ...(failure === undefined ? {} : {teammateFailure: failure}), ...(midTurn ? {midTurn} : {}), ...(Number.isNaN(takenAt) ? {} : {takenAt})}
 }
 
 // spec: spec/architecture.md#hook-noteof
@@ -580,7 +587,7 @@ function noteOf(origin: Origin | null | undefined, turnOrigin: unknown, text: st
     case "auto-continuation":
       return `🔄 Automatic prompt: ${firstLine(text)}`
     case undefined:
-      return turnOrigin === "scheduled" ? `⏰ Scheduled prompt: ${firstLine(text)}` : teammateNote(text)
+      return turnOrigin === "scheduled" ? `⏰ Scheduled prompt: ${firstLine(text)}` : undefined
     default:
       return typeof origin?.kind === "string" ? `⚙️ Claude Code: ${firstLine(text)}` : undefined
   }
@@ -599,35 +606,17 @@ function taskNote(text: string): string {
   return `${emoji} ${summary}${event === "" ? "" : `: ${event}`}`
 }
 
-// spec: spec/architecture.md#hook-noteof
-function teammateNote(text: string): string | undefined {
+// spec: spec/architecture.md#hook-limitstop
+function teammateFailure(text: string): TeammateFailure | undefined {
   if (!teammatePrompt.test(text)) return undefined
-  const tags = [...text.matchAll(teammateMessage)]
-  const stop = tags.map(teammateStop).find(line => line !== undefined)
-  const match = tags.find(([, , , body]) => !idleNotification(body))
-  if (match === undefined) return stop
-  const [, sender, attributes, body] = match
-  const summary = /\ssummary="([^"]*)"/.exec(attributes)?.[1]
-  const message = `✉️ Message from ${oneLine(decoded(sender))}: ${firstLine(summary === undefined ? body : decoded(summary))}`
-  return stop === undefined ? message : `${stop}\n${message}`
-}
-
-// spec: spec/architecture.md#hook-noteof
-function idleNotification(body: string): boolean {
-  try {
-    return (JSON.parse(body) as {type?: unknown} | null)?.type === "idle_notification"
-  } catch {
-    return false
-  }
+  return [...text.matchAll(teammateMessage)].map(teammateStop).find(failure => failure !== undefined)
 }
 
 // spec: spec/architecture.md#hook-limitstop
-function teammateStop([, sender, , body]: RegExpMatchArray): string | undefined {
+function teammateStop([, sender, , body]: RegExpMatchArray): TeammateFailure | undefined {
   try {
     const {type, idleReason, failureReason} = (JSON.parse(body) ?? {}) as {type?: unknown; idleReason?: unknown; failureReason?: unknown}
-    if (type !== "idle_notification" || idleReason !== "failed") return undefined
-    const reason = firstLine(stringOf(failureReason) ?? "")
-    return `${stopMark} Teammate "${oneLine(decoded(sender))}" stopped${reason === "" ? "" : `: ${reason}`}`
+    return type === "idle_notification" && idleReason === "failed" ? {name: decoded(sender), reason: firstLine(stringOf(failureReason) ?? "")} : undefined
   } catch {
     return undefined
   }
@@ -639,9 +628,9 @@ function peerName(origin: Origin): string {
 }
 
 // spec: spec/architecture.md#hook-stepof
-function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_name: event, tool_input: fields = {}, cwd, is_interrupt: interrupted, duration_ms: ms}: TurnInput): Step | undefined {
+function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_name: event, tool_input: fields = {}, cwd, is_interrupt: interrupted, duration_ms: ms}: TurnInput, recipient?: string): Step | undefined {
   if (id === undefined || tool === undefined || agent !== undefined || tool.startsWith(pluginTools)) return undefined
-  const text = shortened(stepText(tool, fields, cwd))
+  const text = shortened(stepText(tool, fields, cwd, recipient))
   if (event === "PreToolUse") return {id, text: small(text)}
   if (event === "PostToolUse" && (fields.run_in_background === true || tool === "Monitor")) return {id, text: small(`${text} (in background)`), end: true}
   const outcome = event === "PostToolUse" ? "" : interrupted === true ? " ⏹️" : " ❌"
@@ -649,26 +638,82 @@ function stepOf({tool_use_id: id, tool_name: tool, agent_id: agent, hook_event_n
 }
 
 // spec: spec/architecture.md#hook-agentstart
-async function agentStart({agent_id: id, agent_type: type, transcript_path: path}: TurnInput, readMs: number): Promise<Partial<TurnRequest> | undefined> {
+async function agentEvent(input: TurnInput, readMs: number): Promise<Partial<TurnRequest> | undefined> {
+  const change = agentChange(input)
+  if (input.agent_id === undefined || change === undefined) return undefined
+  const agent = await agentRecord(input, input.hook_event_name === "SubagentStart" ? agentRecordReads : 1, readMs)
+  if (agent === undefined) return undefined
+  const message = "message" in change ? change.message : undefined
+  const toAgent = message === undefined ? undefined : await recipientOf(message.to, input.transcript_path, input.agent_id)
+  return {agent: {id: input.agent_id, agent, ...(message === undefined || toAgent === undefined ? change : {message: {...message, toAgent}})}}
+}
+
+// spec: spec/architecture.md#hook-agentstart
+async function recipientOf(to: unknown, path: string | undefined, sender?: string): Promise<string | undefined> {
+  if (typeof to !== "string") return undefined
+  const ref = to.toLowerCase()
+  return (await sessionAgents(path)).find(({id, name}) => id !== sender && (id === to || name.toLowerCase() === ref))?.name
+}
+
+// spec: spec/architecture.md#hook-agentstart
+async function sessionAgents(path: string | undefined): Promise<{id: string; name: string}[]> {
+  if (!path) return []
+  const folder = join(path.replace(/\.jsonl$/, ""), "subagents")
+  const files = await readdir(folder).catch((): string[] => [])
+  const agents = await Promise.all(
+    files.map(async file => {
+      const id = agentRecordFile.exec(file)?.[1]
+      const record = id === undefined ? null : await readFile(join(folder, file), "utf8").then(text => JSON.parse(text) as AgentRecord | null).catch(() => null)
+      const role = record === null ? undefined : agentRole(record, stringOf(record.agentType))
+      return id === undefined || role === undefined || role.role === "subagent" ? [] : [{id, name: role.name}]
+    }),
+  )
+  return agents.flat()
+}
+
+// spec: spec/architecture.md#hook-agentstart
+async function agentRecord({agent_id: id, agent_type: type, transcript_path: path}: TurnInput, reads: number, readMs: number): Promise<AgentStart | undefined> {
   if (id === undefined || !path) return undefined
   const folder = join(path.replace(/\.jsonl$/, ""), "subagents")
-  for (let read = 1; read <= agentRecordReads; read++) {
+  for (let read = 1; read <= reads; read++) {
     const record = await readFile(join(folder, `agent-${id}.meta.json`), "utf8").then(text => (JSON.parse(text) as AgentRecord | null) ?? undefined).catch(() => undefined)
     if (record !== undefined) {
-      if (record.taskKind !== undefined) return undefined
+      const role = agentRole(record, type)
       const description = typeof record.description === "string" ? shortened(firstLine(record.description)) : ""
-      return {agent: {id, start: {type: type ?? (typeof record.agentType === "string" ? record.agentType : "agent"), description, ...(typeof record.toolUseId === "string" ? {toolUse: record.toolUseId} : {}), transcript: join(folder, `agent-${id}.jsonl`)}}}
+      return role === undefined ? undefined : {description, transcript: join(folder, `agent-${id}.jsonl`), ...role}
     }
-    if (read < agentRecordReads) await new Promise(resolve => setTimeout(resolve, readMs))
+    if (read < reads) await new Promise(resolve => setTimeout(resolve, readMs))
   }
   return undefined
 }
 
 // spec: spec/architecture.md#hook-agentstart
-function agentStep({agent_id: id, tool_use_id: toolUse, tool_name: tool, hook_event_name: event, tool_input: fields = {}, cwd}: TurnInput): Partial<TurnRequest> | undefined {
-  if (id === undefined || toolUse === undefined || tool === undefined) return undefined
-  if (tool === handbackTool) return event === "PreToolUse" ? {agent: {id, report: shortened(firstLine(stringOf(fields.message) ?? ""))}} : undefined
-  return {agent: {id, step: {id: toolUse, text: shortened(stepText(tool, fields, cwd)), ...(event === "PreToolUse" ? {} : {end: true})}}}
+function agentRole({agentType, toolUseId, taskKind, name}: AgentRecord, type: string | undefined): AgentRole | undefined {
+  const named = typeof name === "string" ? name.trim() : ""
+  const toolUse = typeof toolUseId === "string" ? {toolUse: toolUseId} : {}
+  const teammate = named || type
+  if (taskKind === teammateKind) return teammate ? {role: "teammate", name: teammate} : undefined
+  if (taskKind !== undefined) return undefined
+  return named !== "" ? {role: "named", name: named, ...toolUse} : {role: "subagent", type: type ?? (typeof agentType === "string" ? agentType : "agent"), ...toolUse}
+}
+
+// spec: spec/architecture.md#hook-agentstart
+function agentChange({hook_event_name: event, tool_use_id: toolUse, tool_name: tool, tool_input: fields = {}, tool_response: response = {}, cwd, last_assistant_message: answer, error}: TurnInput): AgentChange | undefined {
+  if (event === "SubagentStart") return {start: true}
+  if (event === "SubagentStop") return {stop: cut(answer ?? "")}
+  if (event === "StopFailure") return {stop: cut(answer ?? ""), error: error ?? "unknown"}
+  if (toolUse === undefined || tool === undefined) return undefined
+  if (tool === handbackTool) return event === "PreToolUse" ? {report: cut(stringOf(fields.message) ?? "")} : undefined
+  if (tool === "SendMessage") return event === "PostToolUse" && response.success === true ? messageOf(fields) : undefined
+  return {step: {id: toolUse, text: shortened(stepText(tool, fields, cwd)), ...(event === "PreToolUse" ? {} : {end: true})}}
+}
+
+// spec: spec/architecture.md#hook-agentstart
+function messageOf({to, message, summary, ...input}: {[field: string]: unknown}): AgentChange | undefined {
+  const request = typeof message === "object" && message !== null ? (message as {[field: string]: unknown}) : input
+  if (request.type === "shutdown_response") return request.approve === true ? {shutdown: true} : undefined
+  const text = stringOf(message) ?? ""
+  return typeof to === "string" && text.trim() !== "" ? {message: {to, text: cut(text), ...(typeof summary === "string" ? {summary} : {})}} : undefined
 }
 
 // spec: spec/architecture.md#hook-agentstart
@@ -713,7 +758,7 @@ function runningMonitors(tasks: unknown): MonitorEvent | undefined {
 }
 
 // spec: spec/architecture.md#hook-stepof
-function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined): string {
+function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined, recipient?: string): string {
   const field = (name: string): string => firstLine(stringOf(fields[name]) ?? "")
   const path = (name: string): string => displayPath(field(name), cwd)
   switch (tool) {
@@ -738,6 +783,10 @@ function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string 
       return `🔍 Search ${field("query")}`
     case "Agent":
       return `🤖 Agent: ${field("description")}`
+    case "SendMessage": {
+      const summary = field("summary") || field("message")
+      return recipient !== undefined && summary !== "" ? `→ @${viewName(recipient)}: ${summary}` : "🔧 SendMessage"
+    }
     default: {
       const value = stepFields.map(field).find(text => text !== "")
       const icon = /search/i.test(tool.split("__").at(-1) ?? "") ? "🔍" : "🔧"
@@ -754,11 +803,6 @@ function displayPath(path: string, cwd: string | undefined): string {
 }
 
 // spec: spec/architecture.md#hook-noteof
-function firstLine(text: string): string {
-  return text.split("\n").map(line => oneLine(line).trim()).find(line => line !== "") ?? ""
-}
-
-// spec: spec/architecture.md#hook-noteof
 function decoded(text: string): string {
   return text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&")
 }
@@ -766,12 +810,6 @@ function decoded(text: string): string {
 // spec: spec/architecture.md#hook-noteof
 function stringOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
-}
-
-// spec: spec/architecture.md#hook-noteof
-function shortened(note: string): string {
-  const chars = [...note]
-  return chars.length <= maxNote ? note : `${chars.slice(0, maxNote - 1).join("")}…`
 }
 
 // spec: spec/api.md#plugin-options

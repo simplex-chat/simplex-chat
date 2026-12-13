@@ -180,6 +180,7 @@ library
           Simplex.Chat.Store.Postgres.Migrations.M20261021_badge_subscriptions
           Simplex.Chat.Store.Postgres.Migrations.M20261107_link_notices
           Simplex.Chat.Store.Postgres.Migrations.M20261113_item_priority
+          Simplex.Chat.Store.Postgres.Migrations.M20261124_chat_list_indexes
   else
       exposed-modules:
           Simplex.Chat.Archive
@@ -366,6 +367,7 @@ library
           Simplex.Chat.Store.SQLite.Migrations.M20261021_badge_subscriptions
           Simplex.Chat.Store.SQLite.Migrations.M20261107_link_notices
           Simplex.Chat.Store.SQLite.Migrations.M20261113_item_priority
+          Simplex.Chat.Store.SQLite.Migrations.M20261124_chat_list_indexes
   other-modules:
       Paths_simplex_chat
   hs-source-dirs:
@@ -491,6 +493,7 @@ executable simplex-store-service
       StoreService.Orders
       StoreService.Poller
       StoreService.Providers
+      StoreService.Providers.BitcoinNode
       StoreService.Providers.BTCPay
       StoreService.Providers.Stripe
       StoreService.Sanctions
@@ -878,6 +881,7 @@ test-suite simplex-chat-test
       StoreService.Orders
       StoreService.Poller
       StoreService.Providers
+      StoreService.Providers.BitcoinNode
       StoreService.Providers.BTCPay
       StoreService.Providers.Stripe
       StoreService.Sanctions

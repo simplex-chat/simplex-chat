@@ -50,6 +50,7 @@ export interface SessionLike {
   open: boolean
   record?: string
   globalConfig?: string
+  configDir?: string
   transcript?: string
   onLine?: (line: AttachLine) => void
   busy(): boolean
@@ -258,6 +259,7 @@ export class Service {
     const agent = await entry.opening
     agent.record = request.record
     agent.globalConfig = request.globalConfig
+    agent.configDir = request.configDir
     const changed = previous.pid !== request.pid || previous.started !== started
     if (previous.pid !== undefined && (changed || started === undefined)) agent.endToolApprovals()
     const folder = this.folder(id)

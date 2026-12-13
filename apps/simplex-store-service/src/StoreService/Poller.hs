@@ -15,6 +15,8 @@ module StoreService.Poller
     drainHints,
     passDue,
     runPoller,
+    runScreening,
+    screenPass,
     passDelay,
     SkipOwner (..),
     skipOwner,
@@ -39,14 +41,17 @@ import StoreService.Config (PollConfig (..))
 import StoreService.Names.LateCredits (CreditOutcome (..), LateMoney (..), creditLateInvoice)
 import StoreService.Names.Phases (Phases, RegistrationId (..))
 import StoreService.Names.Store (CleanupKept (..), CreditAmount (..), LateAlert (..), LateCredit (..), LateCreditState (..), LateFigures (..), LatePending (..), LateSupport (..), claimLateAlert, creditCents, deleteUnpaidRegistration, lateAlertDue, latePending, uncreditedLateInvoices, unpaidCleanupCandidates)
-import StoreService.Orders (cancelNameInvoices, decide, expireOverdue, publishRegistration, settleOrder, signalReceived)
+import StoreService.Orders (Release (..), cancelNameInvoices, decide, expireOverdue, finishScreening, publishRegistration, settleOrderAs, signalReceived)
 import StoreService.Providers (CryptoReceived (..), ListPass (..), PaymentSignal (..), Provider (..), ProviderError (..), Rate (..), Received (..), Uncreditable (..), expiresItself, isTimeout, providerErrorText, providerNamed, settleWindow, unitName)
-import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, unpaidRefs)
+import StoreService.Sanctions (ListedAddress (..), Sanctions, Screening (..), screenHashes)
+import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, screeningInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, publishPayment, waitingCount, waitingCountSTM)
 import Control.Applicative ((<|>))
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (filterM, foldM, forM_, forever, unless, void, when)
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition, sortOn)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
@@ -54,9 +59,10 @@ import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.Set (Set)
 import qualified Data.Set as S
 import Data.Text (Text)
+import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Numeric.Natural (Natural)
-import Simplex.Chat.PaymentService.Types (CryptoCurrency, InvoiceId (..), InvoiceStatus (..), PaymentProvider (..))
+import Simplex.Chat.PaymentService.Types (CryptoCurrency (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (textEncode)
 import Simplex.Messaging.TMap (TMap)
@@ -140,7 +146,10 @@ data PollerEnv = PollerEnv
     peCreditedAt :: TVar (Maybe UTCTime),
     peCreditPassAt :: TVar UTCTime,
     -- | The rates read in this pass or hinted read, by provider and coin.
-    peRates :: TMap (PaymentProvider, CryptoCurrency) (Either ProviderError Rate)
+    peRates :: TMap (PaymentProvider, CryptoCurrency) (Either ProviderError Rate),
+    peSanctions :: Maybe Sanctions,
+    peReport :: Text -> IO (),
+    peScreenAlerted :: TVar (Set Text)
   }
 
 newPollerEnv :: DBStore -> Waiters -> Maybe Phases -> ReadHints -> [Provider] -> [Provider] -> PollConfig -> IO PollerEnv
@@ -155,7 +164,8 @@ newPollerEnv peStore peWaiters pePhases peHints peProviders peNameProviders pePo
   peCreditedAt <- newTVarIO Nothing
   peCreditPassAt <- newTVarIO =<< currentSecond
   peRates <- TM.emptyIO
-  pure PollerEnv {peStore, peWaiters, pePhases, peHints, peProviders, peNameProviders, pePoll, peSkipped, peListedAt, peListedOk, peStrayEvery = strayListInterval, peCancelFailed, peReadFailed, peCleanedAt, peCleanupLeft, peCreditedAt, peCreditPassAt, peRates}
+  peScreenAlerted <- newTVarIO S.empty
+  pure PollerEnv {peStore, peWaiters, pePhases, peHints, peProviders, peNameProviders, pePoll, peSkipped, peListedAt, peListedOk, peStrayEvery = strayListInterval, peCancelFailed, peReadFailed, peCleanedAt, peCleanupLeft, peCreditedAt, peCreditPassAt, peRates, peSanctions = Nothing, peReport = \_ -> pure (), peScreenAlerted}
 
 -- | Read providers before the sweep, and leave out of the sweep every invoice whose read or settlement failed,
 -- so an invoice with money in it is never expired. After a list that cannot account for every invoice, only overdue
@@ -303,12 +313,15 @@ moneyAfterPaid env now InvoiceRow {irProviderRef, irProduct, irPayment} signal
 -- | provider_ref is unique table-wide, not per provider, so check the product and the provider too.
 -- A name invoice's late money is credited after the settlement that recorded it commits.
 settleMoved :: PollerEnv -> (InvoiceKind, PaymentProvider) -> UTCTime -> (Text, PaymentSignal) -> IO ()
-settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders} account now (ref, signal) =
+settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders, peSanctions} account now (ref, signal) =
   getInvoiceByProviderRef peStore ref >>= \case
-    Just row@InvoiceRow {irInvoiceId, irStatus, irProvider, irProduct} | (productKind irProduct, irProvider) == account -> do
+    Just row@InvoiceRow {irInvoiceId, irStatus, irProvider, irProduct, irDestination} | (productKind irProduct, irProvider) == account -> do
       when (irStatus == ISPaid) $ moneyAfterPaid env now row signal
+      let screens = case irDestination of
+            SPDCrypto CCBtc _ _ -> isJust peSanctions && isJust (pPayers =<< accountProvider env account)
+            _ -> False
       when (isJust (decide irStatus signal)) $
-        settleOrder peStore peWaiters pePhases irInvoiceId signal now >>= \status -> do
+        settleOrderAs (if screens then Screen else Release) peStore peWaiters pePhases irInvoiceId signal now >>= \status -> do
           reportSettled irProduct irStatus status
           case irProduct of
             IPName rid | status == ISPaid && irStatus /= ISPaid -> cancelNameInvoices peStore peWaiters pePhases peNameProviders rid
@@ -330,6 +343,55 @@ settleMoved env@PollerEnv {peStore, peWaiters, pePhases, peNameProviders} accoun
           when due $ logError alert
       | before == after = pure ()
       | otherwise = logNote ("badge poller: order " <> ref <> " " <> tshow before <> " -> " <> tshow after)
+
+runScreening :: PollerEnv -> IO ()
+runScreening env = forever $ do
+  (currentSecond >>= screenPass env) `catchOwn'` \e -> logError ("payments: the payer screening pass failed; the next pass will run: " <> tshow e)
+  threadDelay screeningInterval
+
+screeningInterval :: Int
+screeningInterval = 5 * 1000000
+
+unconfirmedAlertAfter :: NominalDiffTime
+unconfirmedAlertAfter = 3600
+
+screenPass :: PollerEnv -> UTCTime -> IO ()
+screenPass env@PollerEnv {peStore, pePhases, peSanctions, peReport, peScreenAlerted} now = do
+  waiting <- screeningInvoices peStore
+  unread <- catMaybes <$> mapM (\i -> screenOne i `catchOwn'` \e -> pure (Just (waitsFor i "its screening failed", tshow e))) waiting
+  new <- atomically $ do
+    seen <- readTVar peScreenAlerted
+    writeTVar peScreenAlerted $ S.fromList $ map fst unread
+    pure $ filter ((`S.notMember` seen) . fst) unread
+  forM_ new $ \(msg, detail) -> logError (if T.null detail then msg else msg <> "; " <> detail) >> peReport msg
+  where
+    waitsFor (_, _, _, ref, _, _) reason = "payments: invoice " <> ref <> " waits for payer screening, as " <> reason
+    unreadOf i reason = waitsFor i $ "its payers cannot be read: " <> reason
+    screenOne i@(invId, kind, provider, ref, createdAt, since) = case pPayers =<< accountProvider env (kind, provider) of
+      Nothing -> pure $ Just (unreadOf i "its provider reads no payers", "")
+      Just payers ->
+        payers ref createdAt >>= \case
+          Left e -> pure $ Just (unreadOf i $ alertReason e, providerErrorText e)
+          Right Nothing
+            | diffUTCTime now since > unconfirmedAlertAfter -> pure $ Just (waitsFor i "it spends an output not yet confirmed, for over an hour", "")
+            | otherwise -> pure Nothing
+          Right (Just hashes) -> do
+            (listsAt, screening) <- screenHashes peSanctions hashes
+            finishScreening peStore pePhases invId listsAt screening now >>= mapM_ (reported ref screening)
+            pure Nothing
+    reported ref screening outcome = case screening of
+      Listed listed -> do
+        let msg = "payments: invoice " <> ref <> " was paid from a listed address, so " <> outcome <> ": " <> T.intercalate "; " (nubOrd [laAddress <> ": " <> laEntries | ListedAddress {laAddress, laEntries} <- listed])
+        logError msg
+        peReport msg
+      Screened _ -> logNote ("payments: the payers of invoice " <> ref <> " are not listed, so " <> outcome)
+    alertReason e
+      | T.null after = full
+      | otherwise = before <> T.take (T.length httpFailed + 3) after
+      where
+        full = providerErrorText e
+        (before, after) = T.breakOn httpFailed full
+        httpFailed = " failed: HTTP "
 
 serveHint :: PollerEnv -> Text -> IO ()
 serveHint env ref = do

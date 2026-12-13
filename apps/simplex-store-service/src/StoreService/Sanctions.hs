@@ -12,6 +12,7 @@ module StoreService.Sanctions
     parseSanctions,
     newSanctions,
     screenOwner,
+    screenHashes,
     sanctionsPass,
     runSanctionsReads,
   )
@@ -27,6 +28,7 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
+import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import qualified Data.Set as S
 import Data.Text (Text)
@@ -92,13 +94,17 @@ newSanctions = mapM $ \sFile -> do
   pure s
 
 screenOwner :: Maybe Sanctions -> Address -> IO Screening
-screenOwner sanctions owner = case sanctions of
-  Nothing -> pure $ Screened Nothing
+screenOwner sanctions owner = snd <$> screenHashes sanctions [LHEvm $ unAddress owner]
+
+screenHashes :: Maybe Sanctions -> [ListedHash] -> IO (Maybe UTCTime, Screening)
+screenHashes sanctions hashes = case sanctions of
+  Nothing -> pure (Nothing, Screened Nothing)
   Just Sanctions {sList} -> do
     SanctionsList {slSources, slHashes} <- readTVarIO sList
-    pure $ case M.lookup (LHEvm $ unAddress owner) slHashes of
-      Just listed -> Listed listed
-      Nothing -> Screened $ if null slSources then Nothing else Just $ minimum $ map snd slSources
+    let readAt = if null slSources then Nothing else Just $ minimum $ map snd slSources
+    pure (readAt, case concat (mapMaybe (`M.lookup` slHashes) hashes) of
+      [] -> Screened readAt
+      listed -> Listed listed)
 
 sanctionsPass :: Sanctions -> (Text -> IO ()) -> IO ()
 sanctionsPass s@Sanctions {sFile, sList, sAlerted} report = do

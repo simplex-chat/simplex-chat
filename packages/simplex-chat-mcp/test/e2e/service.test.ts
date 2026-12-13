@@ -238,7 +238,7 @@ test("an owner joins the Main group and each session's group, whose profile sets
   expect(await mainProfile()).toMatchObject(edited)
 }, 600_000)
 
-test("the Main group shows a message of each running session with its state from Claude Code's record and the cards, and a summary, edited as new, and /sessions replies with the list of sessions", async () => {
+test("the Main group shows a message of each running session with its state from Claude Code's record and the cards, and a summary, edited, and /sessions replies with the list of sessions", async () => {
   const root = join(dir, "list", "root")
   await prepareRoot(smpServer.address, root)
   const alice = await personIn("list", "Alice")
@@ -273,12 +273,13 @@ test("the Main group shows a message of each running session with its state from
   await idle
   const agentPosted = received(alice.chat, ({chatItem}) => chatItem.meta.itemText === "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!")
   const agentLine = edited(message, "🔴 1 · one: idle\n🤖 1 agent working")
-  await client.request("POST", "/turn", {id: one, agent: {id: "a1", start: {type: "Explore", description: "find callers", transcript: join(dir, "list", "agent-a1.jsonl")}}})
+  const agent = {role: "subagent", type: "Explore", description: "find callers", transcript: join(dir, "list", "agent-a1.jsonl")}
+  await client.request("POST", "/turn", {id: one, agent: {id: "a1", agent, start: true}})
   const agentItem = await agentPosted
   expect(agentItem.chatItem.formattedText).toEqual([{format: {type: "small"}, text: "🤖 Explore · find callers"}, {text: "\n"}, {format: {type: "small"}, text: "0 steps · 0:00"}])
   await agentLine
   const agentEnded = updated(alice.chat, ({chatItem}) => chatItem.meta.itemId === agentItem.chatItem.meta.itemId && chatItem.meta.itemText.startsWith("!- 🤖 Explore · find callers · ✅ ") && chatItem.meta.itemText.endsWith("!\n!- Found 6 callers.!"))
-  await client.request("POST", "/turn", {id: one, agent: {id: "a1", stop: "Found 6 callers."}})
+  await client.request("POST", "/turn", {id: one, agent: {id: "a1", agent, stop: "Found 6 callers."}})
   await agentEnded
   const ended = Promise.all([edited(message, "⚪ 1 · one: stopped"), edited(summary, "1 session ⚪")])
   controller.abort()

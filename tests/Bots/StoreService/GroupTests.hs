@@ -134,11 +134,11 @@ badgeGroupTests = describe "badge group" $ do
       p "/refund s 10000" `shouldBe` IgnoreMsg
     it "runs /sale, /sale on and /sale off only for an owner, telling others it is for owners, and answers another word with its usage to an owner" $ do
       let roles = [GRMember, GRModerator, GRAdmin, GROwner]
-          ownerOnly cmd = replicate 3 (ReplyText "Only owners can show or switch the sale.") <> [RunCmd (GCSale cmd)]
+          ownerOnly cmd = replicate 3 (ReplyText "Only owners can show or switch registration.") <> [RunCmd (GCSale cmd)]
       map (`groupCmdAction` "/sale") roles `shouldBe` ownerOnly SCStatus
       map (`groupCmdAction` "/sale on") roles `shouldBe` ownerOnly (SCSale True)
       map (`groupCmdAction` "/sale off") roles `shouldBe` ownerOnly (SCSale False)
-      map (`groupCmdAction` "/sale x") roles `shouldBe` replicate 3 (ReplyText "Only owners can show or switch the sale.") <> [ReplyText "Usage: /sale [on|off]"]
+      map (`groupCmdAction` "/sale x") roles `shouldBe` replicate 3 (ReplyText "Only owners can show or switch registration.") <> [ReplyText "Usage: /sale [on|off]"]
     it "answers a malformed /balance, /record_refund or /close with its usage" $
       map p ["/balance", "/balance s junk", "/record_refund s", "/record_refund s 0", "/record_refund s -5", "/record_refund s 100.00", "/record_refund s 99999999999999999999", "/close", "/close s junk"]
         `shouldBe` replicate 2 (ReplyText "Usage: /balance <reference>")

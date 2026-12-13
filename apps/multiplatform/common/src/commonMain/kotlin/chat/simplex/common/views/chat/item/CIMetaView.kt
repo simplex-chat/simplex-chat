@@ -51,6 +51,8 @@ fun CIMetaView(
   showTimestamp: Boolean,
   showViaProxy: Boolean,
   lineHeightColor: Color = metaColor,
+  timestampReplaced: Boolean = false,
+  statusSpacer: Boolean = true,
 ) {
   val timeStyle = LocalTextStyle.current.merge(chatTextStyle(12.sp, lineHeightColor))
   Row(Modifier.padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -71,9 +73,10 @@ fun CIMetaView(
         paleMetaColor,
         timeStyle,
         showStatus = shownStatus(showStatus, chatItem.meta, showTimestamp),
+        statusSpacer = statusSpacer,
         showEdited = showEdited,
         showViaProxy = showViaProxy,
-        showTimestamp = showTimestamp,
+        showTimestamp = showTimestamp && !timestampReplaced,
         layout = LocalChatLayout.current,
         signedFileVerified = chatItem.file?.loaded
       )
@@ -91,6 +94,7 @@ private fun CIMetaText(
   paleColor: Color,
   timeStyle: TextStyle,
   showStatus: Boolean = true,
+  statusSpacer: Boolean = true,
   showEdited: Boolean = true,
   showTimestamp: Boolean,
   layout: ChatLayoutMode,
@@ -113,7 +117,7 @@ private fun CIMetaText(
     Spacer(Modifier.width(4.dp))
     Icon(painterResource(MR.images.ic_arrow_forward), null, Modifier.height(17.dp), tint = MaterialTheme.colors.secondary)
   }
-  if (showStatus) {
+  if (showStatus && (statusSpacer || meta.statusIcon(MaterialTheme.colors.primary, color, paleColor) != null)) {
     Spacer(Modifier.width(4.dp))
     val statusIcon = meta.statusIcon(MaterialTheme.colors.primary, color, paleColor)
     if (statusIcon != null) {

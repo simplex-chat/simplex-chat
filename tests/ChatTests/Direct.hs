@@ -194,6 +194,7 @@ chatDirectTests = do
   describe "delivery receipts" $ do
     it "should send delivery receipts" testSendDeliveryReceipts
     it "should send delivery receipts depending on configuration" testConfigureDeliveryReceipts
+    it "should clear receipt overrides of one profile only" testClearReceiptOverridesOfProfile
   describe "link content filter" $ do
     it "filter chat by link content" testLinkContentFilter
   describe "negotiate connection peer chat protocol version range" $ do
@@ -3760,6 +3761,35 @@ testConfigureDeliveryReceipts ps =
       cc1 #> ("@" <> name2 <> " " <> msg)
       cc2 <# (name1 <> "> " <> msg)
       cc1 <// 50000
+
+testClearReceiptOverridesOfProfile :: HasCallStack => TestParams -> IO ()
+testClearReceiptOverridesOfProfile =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+      alice ##> "/receipts @bob on"
+      alice <## "ok"
+      alice ##> "/receipts #team on"
+      alice <## "ok"
+      alice ##> "/create user alisa"
+      showActiveUser alice "alisa"
+      createGroup2 "club" alice cath
+      alice ##> "/receipts @cath on"
+      alice <## "ok"
+      alice ##> "/receipts #club on"
+      alice <## "ok"
+      alice ##> "/_set receipts contacts 1 on clear_overrides=on"
+      alice <## "ok"
+      alice ##> "/_set receipts groups 1 on clear_overrides=on"
+      alice <## "ok"
+      overrideUserIds alice `shouldReturn` ([[2]], [[2]])
+  where
+    overrideUserIds :: TestCC -> IO ([[Int]], [[Int]])
+    overrideUserIds cc =
+      withCCTransaction cc $ \db ->
+        (,)
+          <$> DB.query_ db "SELECT user_id FROM contacts WHERE send_rcpts IS NOT NULL"
+          <*> DB.query_ db "SELECT user_id FROM groups WHERE send_rcpts IS NOT NULL"
 
 testConnInvChatVRange :: HasCallStack => VersionRangeChat -> VersionRangeChat -> TestParams -> IO ()
 testConnInvChatVRange ct1VRange ct2VRange ps =

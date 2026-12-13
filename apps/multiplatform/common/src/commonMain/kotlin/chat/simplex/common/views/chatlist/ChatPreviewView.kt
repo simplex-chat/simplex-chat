@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.*
@@ -316,6 +317,7 @@ fun ChatPreviewView(
       mutableStateOf({ providerForGallery(chat.chatItems, ci?.id ?: 0) {} })
     }
     val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboardManager.current
     // Media in the chat list has no menu, so a menu opened from it must close at once, or the media stays revealed.
     val noMenu = remember { mutableStateOf(false) }
     LaunchedEffect(noMenu.value) { noMenu.value = false }
@@ -324,7 +326,7 @@ fun ChatPreviewView(
         val image = remember(mc.preview.image) { base64ToBitmap(mc.preview.image) }
         val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
         IconButton(
-          { openBrowserAlert(mc.preview.uri, uriHandler) },
+          { openBrowserAlert(mc.preview.uri, uriHandler, clipboard) },
           Modifier.desktopPointerHoverIconHand(),
         ) {
           Image(image, null, Modifier.desktopModifyBlurredState(blurred, noMenu).privacyBlur(fullSize = false, image, blurred, chatViewScrollState.collectAsState()), contentScale = ContentScale.Crop)

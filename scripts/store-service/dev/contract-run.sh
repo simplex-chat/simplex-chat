@@ -149,6 +149,9 @@ EXCLUDED=(
   "a registration ended in its dispute period is shown as ended on its order's page, in Your names and in Edit links, and its name is available again" "$UNREGISTER"
   "a waiting order is paid another way in its place in the queue" "$SALE"
   "a presale order waits in the queue with its place, and its payment opens on its page when the sale opens" "$SALE"
+  "the home's count of waiting orders follows an order into the queue and out of it, without a reload" "$SALE"
+  "in the presale the window holds the home down to its invest note, with the countdown on one line in a short window" "$SALE"
+  "when the sale opens, the countdown leaves the home, and the headline and the search stay in place" "$SALE"
   "before the presale a search is by code only, and a testing link opens the sale for its tester at its time" "$SALE"
   "the home is the countdown before the presale, and the search from it" "$SALE"
 )

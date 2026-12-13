@@ -154,9 +154,6 @@
 /* copied message info */
 "%@:" = "%@:";
 
-/* countdown */
-"%02d hrs %02d min %02d sec" = "%1$02d hod %2$02d min %3$02d sek";
-
 /* time interval */
 "%d day" = "%d den";
 
@@ -2179,6 +2176,9 @@ server test error */
 
 /* badge alert button */
 "Learn more" = "Zjistit více";
+
+/* No comment provided by engineer. */
+"Learn more." = "Zjistit více.";
 
 /* swipe action */
 "Leave" = "Opustit";
