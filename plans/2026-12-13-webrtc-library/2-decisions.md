@@ -36,6 +36,12 @@ The questionnaire of 24–25 Oct numbered its questions; an answer is named here
 - Date and place: 13 Dec 2026, conversation.
 - Shapes: R6
 
+### D18 (Q2). Calls with apps that do not encrypt frames, as today
+- Decision: a call with an app that does not encrypt frames works as today: the invitation shows "no e2e encryption",
+  and the caller chooses in the alert "Call is not encrypted"; until a release that the user names.
+- Date and place: 13 Dec 2026, the plan's page, option (a) of Q2.
+- Shapes: R3, U4
+
 ### D6. Relay credentials as today
 - Decision: the credentials of the TURN relays stay static, as today (D7 of the device-link plan).
 - Date and place: 25 Oct 2026, conversation, answer 17.
@@ -67,6 +73,12 @@ The questionnaire of 24–25 Oct numbered its questions; an answer is named here
   without the user's agreement.
 - Date and place: 12 Dec 2026, conversation.
 - Shapes: R8
+
+### D17 (Q9). WebRTC prebuilt and pinned by hash
+- Decision: WebRTC, its library and its Java classes, is built in simplex-chat/WebRTC and pinned by hash in the apps,
+  as VLC is on desktop; reproducing an app checks WebRTC by its hash, and reproducing WebRTC is a separate run.
+- Date and place: 13 Dec 2026, the plan's page, option (a) of Q9.
+- Shapes: R8, the Build part
 
 ### D10. Pull requests do not move code
 - Decision: pull requests prepared by agents do not move code from one place to another; renaming a file is allowed.
