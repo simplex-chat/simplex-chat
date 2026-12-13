@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -28,10 +29,14 @@ import chat.simplex.common.model.*
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.*
 import chat.simplex.common.views.chat.item.*
+import chat.simplex.common.views.helpers.AppBarHandler
+import chat.simplex.common.views.helpers.AppBarHeight
 import chat.simplex.common.views.helpers.AttachmentOption
+import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.ModalManager
 import chat.simplex.common.views.helpers.ModalViewId
 import chat.simplex.common.views.helpers.ParsedFormattedText
+import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.math.abs
@@ -163,7 +168,7 @@ class ReadMoreTest {
     val info = chatInfo(events[0]) as ChatInfo.Group
     val group = Chat.sampleData.copy(chatInfo = info)
     val chat = mutableStateOf<Chat?>(group)
-    setContent { ChatWithItems(listOf(newItem(events[0])), chat) }
+    showView { ChatWithItems(listOf(newItem(events[0])), chat) }
     tapText("line 16", "Read more")
     waitForIdle()
     assertEquals(1 to 0, texts("line 17") to texts("Read more"))
@@ -179,9 +184,9 @@ class ReadMoreTest {
     val response = json.decodeFromString<API>(Json.parseToJsonElement(fixtureText("read-more-info")).jsonObject.getValue("commands").jsonObject.values.single().toString())
     val info = (response as API.Result).res as CR.ApiChatItemInfo
     val clipboard = TestClipboard()
-    setContent {
+    showView {
       CompositionLocalProvider(LocalClipboardManager provides clipboard) {
-        SimpleXTheme { ChatItemInfoView(null, info.chatItem.chatItem, info.chatItemInfo, false, info.chatItem.chatInfo) }
+        ChatItemInfoView(null, info.chatItem.chatItem, info.chatItemInfo, false, info.chatItem.chatInfo)
       }
     }
     assertEquals(listOf(1, 0, 1, 0, 2), listOf(texts("first 16"), texts("first 17"), texts("second 16"), texts("second 17"), texts("Read more")))
@@ -285,6 +290,15 @@ class ReadMoreTest {
   private fun newItem(event: API): ChatItem = (event.result as CR.NewChatItems).chatItems.single().chatItem
 
   private fun chatInfo(event: API): ChatInfo = (event.result as CR.NewChatItems).chatItems.single().chatInfo
+
+  private fun ComposeUiTest.showView(content: @Composable () -> Unit) {
+    setContent {
+      SimpleXTheme {
+        AppBarHandler.appBarMaxHeightPx = with(LocalDensity.current) { AppBarHeight.roundToPx() }
+        CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler(), content = content)
+      }
+    }
+  }
 
   private fun ComposeUiTest.texts(text: String): Int =
     onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
