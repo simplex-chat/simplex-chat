@@ -84,8 +84,8 @@ outside this browser. You need this key to control your name and edit its
 links, and it is stored only in this browser. Never share it with anybody. If
 you lose it, nobody can recover the key or control of the name.
 
-When the name is registered, you see **mystore.simplex is registered**, until
-which it is active, your name key and **Edit links**.
+When the name is registered, you see **mystore.simplex is registered**, the
+date until which it is registered, your name key and **Edit links**.
 
 <img src="./images/register-simplex-name-name-key.png" alt="Confirming your payment, with the name key shown" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-registered.png" alt="mystore.simplex is registered" width="300">
 
