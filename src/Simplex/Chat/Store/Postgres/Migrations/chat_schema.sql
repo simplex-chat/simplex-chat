@@ -358,6 +358,16 @@ ALTER TABLE test_chat_schema.calls ALTER COLUMN call_id ADD GENERATED ALWAYS AS 
 
 
 
+CREATE TABLE test_chat_schema.chat_item_continuations (
+    chat_item_id bigint NOT NULL,
+    cont_part bigint NOT NULL,
+    msg_body bytea NOT NULL,
+    msg_chat_binding text NOT NULL,
+    msg_signatures bytea NOT NULL
+);
+
+
+
 CREATE TABLE test_chat_schema.chat_item_mentions (
     chat_item_mention_id bigint NOT NULL,
     chat_item_id bigint NOT NULL,
@@ -1266,6 +1276,26 @@ CREATE TABLE test_chat_schema.invoices (
 
 
 
+CREATE TABLE test_chat_schema.kept_msg_continuations (
+    message_id bigint NOT NULL,
+    cont_part bigint NOT NULL,
+    cont_message_id bigint NOT NULL,
+    cont_text text NOT NULL
+);
+
+
+
+CREATE TABLE test_chat_schema.kept_msg_heads (
+    message_id bigint NOT NULL,
+    connection_id bigint,
+    group_id bigint,
+    author_group_member_id bigint,
+    msg_signed text,
+    created_at timestamp with time zone NOT NULL
+);
+
+
+
 CREATE TABLE test_chat_schema.known_servers (
     server_id bigint NOT NULL,
     host text NOT NULL,
@@ -1895,6 +1925,11 @@ ALTER TABLE ONLY test_chat_schema.calls
 
 
 
+ALTER TABLE ONLY test_chat_schema.chat_item_continuations
+    ADD CONSTRAINT chat_item_continuations_pkey PRIMARY KEY (chat_item_id, cont_part);
+
+
+
 ALTER TABLE ONLY test_chat_schema.chat_item_mentions
     ADD CONSTRAINT chat_item_mentions_pkey PRIMARY KEY (chat_item_mention_id);
 
@@ -2092,6 +2127,16 @@ ALTER TABLE ONLY test_chat_schema.groups
 
 ALTER TABLE ONLY test_chat_schema.invoices
     ADD CONSTRAINT invoices_pkey PRIMARY KEY (invoice_id);
+
+
+
+ALTER TABLE ONLY test_chat_schema.kept_msg_continuations
+    ADD CONSTRAINT kept_msg_continuations_pkey PRIMARY KEY (message_id, cont_part);
+
+
+
+ALTER TABLE ONLY test_chat_schema.kept_msg_heads
+    ADD CONSTRAINT kept_msg_heads_pkey PRIMARY KEY (message_id);
 
 
 
@@ -2883,6 +2928,22 @@ CREATE INDEX idx_groups_via_group_link_uri_hash ON test_chat_schema.groups USING
 
 
 
+CREATE INDEX idx_kept_msg_continuations_cont_message_id ON test_chat_schema.kept_msg_continuations USING btree (cont_message_id);
+
+
+
+CREATE INDEX idx_kept_msg_heads_author_group_member_id ON test_chat_schema.kept_msg_heads USING btree (author_group_member_id);
+
+
+
+CREATE INDEX idx_kept_msg_heads_connection_id ON test_chat_schema.kept_msg_heads USING btree (connection_id);
+
+
+
+CREATE INDEX idx_kept_msg_heads_group_id ON test_chat_schema.kept_msg_heads USING btree (group_id, author_group_member_id);
+
+
+
 CREATE UNIQUE INDEX idx_link_notices_link_hash ON test_chat_schema.link_notices USING btree (link_hash);
 
 
@@ -3148,6 +3209,11 @@ ALTER TABLE ONLY test_chat_schema.calls
 
 ALTER TABLE ONLY test_chat_schema.calls
     ADD CONSTRAINT calls_user_id_fkey FOREIGN KEY (user_id) REFERENCES test_chat_schema.users(user_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.chat_item_continuations
+    ADD CONSTRAINT chat_item_continuations_chat_item_id_fkey FOREIGN KEY (chat_item_id) REFERENCES test_chat_schema.chat_items(chat_item_id) ON DELETE CASCADE;
 
 
 
@@ -3643,6 +3709,36 @@ ALTER TABLE ONLY test_chat_schema.groups
 
 ALTER TABLE ONLY test_chat_schema.groups
     ADD CONSTRAINT groups_user_id_local_display_name_fkey FOREIGN KEY (user_id, local_display_name) REFERENCES test_chat_schema.display_names(user_id, local_display_name) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.kept_msg_continuations
+    ADD CONSTRAINT kept_msg_continuations_cont_message_id_fkey FOREIGN KEY (cont_message_id) REFERENCES test_chat_schema.messages(message_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.kept_msg_continuations
+    ADD CONSTRAINT kept_msg_continuations_message_id_fkey FOREIGN KEY (message_id) REFERENCES test_chat_schema.kept_msg_heads(message_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.kept_msg_heads
+    ADD CONSTRAINT kept_msg_heads_author_group_member_id_fkey FOREIGN KEY (author_group_member_id) REFERENCES test_chat_schema.group_members(group_member_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.kept_msg_heads
+    ADD CONSTRAINT kept_msg_heads_connection_id_fkey FOREIGN KEY (connection_id) REFERENCES test_chat_schema.connections(connection_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.kept_msg_heads
+    ADD CONSTRAINT kept_msg_heads_group_id_fkey FOREIGN KEY (group_id) REFERENCES test_chat_schema.groups(group_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.kept_msg_heads
+    ADD CONSTRAINT kept_msg_heads_message_id_fkey FOREIGN KEY (message_id) REFERENCES test_chat_schema.messages(message_id) ON DELETE CASCADE;
 
 
 

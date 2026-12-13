@@ -1372,6 +1372,7 @@ export type ChatErrorType =
   | ChatErrorType.InvalidForward
   | ChatErrorType.InvalidChatItemUpdate
   | ChatErrorType.InvalidChatItemDelete
+  | ChatErrorType.LargeMsgRelays
   | ChatErrorType.HasCurrentCall
   | ChatErrorType.NoCurrentCall
   | ChatErrorType.CallContact
@@ -1453,6 +1454,7 @@ export namespace ChatErrorType {
     | "invalidForward"
     | "invalidChatItemUpdate"
     | "invalidChatItemDelete"
+    | "largeMsgRelays"
     | "hasCurrentCall"
     | "noCurrentCall"
     | "callContact"
@@ -1775,6 +1777,11 @@ export namespace ChatErrorType {
 
   export interface InvalidChatItemDelete extends Interface {
     type: "invalidChatItemDelete"
+  }
+
+  export interface LargeMsgRelays extends Interface {
+    type: "largeMsgRelays"
+    olderRelays: GroupMember[] // non-empty
   }
 
   export interface HasCurrentCall extends Interface {

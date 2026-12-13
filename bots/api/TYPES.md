@@ -1519,6 +1519,10 @@ InvalidChatItemUpdate:
 InvalidChatItemDelete:
 - type: "invalidChatItemDelete"
 
+LargeMsgRelays:
+- type: "largeMsgRelays"
+- olderRelays: [[GroupMember](#groupmember)]
+
 HasCurrentCall:
 - type: "hasCurrentCall"
 
