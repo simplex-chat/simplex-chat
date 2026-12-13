@@ -367,7 +367,8 @@ script-src 'self' https://js.stripe.com https://*.js.stripe.com;
 frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com
 ```
 
-The full policies of both sites are in [Caddy](#caddy).
+The badges site's full policy is in [Caddy](#caddy); the names page's build includes its own (its
+README, "Hosting").
 
 **Stripe Link must be disabled in the Dashboard.** Left on, it needs `link.com` in the
 CSP above and reintroduces an email prompt of its own, which this design otherwise avoids.
@@ -615,9 +616,9 @@ badge without paying.
 the repository root), `compose.yml` and the ini template `store_service.ini.example`; `dev/` holds
 the scripts of the dev setup and the webapp's cases. The service
 runs with `+client_postgres` and host networking, and serves the API and the webhooks. A second
-container, `webapps`, copies both built sites into `scripts/store-service/webapps/`, as `badges/`
-and `names/`, at every `docker compose up` and exits; one Caddy serves those folders and proxies
-the API to the service. The service writes no file of either site.
+container, `webapps`, copies the built badges site into `scripts/store-service/webapps/`, as
+`badges/`, at every `docker compose up` and exits; one Caddy serves that folder and proxies the API
+to the service. The service writes no file of the site.
 
 `webapps` is built from the same `Dockerfile` (target `webapps`) and runs
 `rsync -rlpt --delete-after --delay-updates`: every new file is renamed into place at the end, so
@@ -758,21 +759,20 @@ in a shape this service does not read. It is upgraded in two steps:
 
 ### Two sites
 
-Both images carry the badges build at `/srv/badges` and the names build at `/srv/names`: the
-`webapps` image to copy them out for Caddy, and the service's for `serve_webapp = on`, where they
-are the defaults of `badges_static_dir` and `names_static_dir`; a run outside the image sets both. The names
-site comes from the `apps/simplex-domains` submodule, the simplex.domains repository, and is
-configured beside the badges site in `[listener]`. GitHub Pages serves it at simplex.domains; the
-image's copy serves register.simplex.domains, and the build argument `NAMES_MOVED_TO`, which
-`compose.yml` sets to `https://simplex.domains` for the `webapps` image, gives it a line under its
-header that the page has moved there. Fetch the submodule before
+The service's image includes the badges build at `/srv/badges` and the names build at `/srv/names`,
+the defaults of `badges_static_dir` and `names_static_dir` for `serve_webapp = on`; a run outside the
+image sets both. The `webapps` image includes the badges build alone, for Caddy, as GitHub Pages
+serves the names site. The names
+site (simplex.domains) comes from the `apps/simplex-domains` submodule, the simplex.domains
+repository, and is configured beside the badges site in `[listener]`. Fetch the submodule before
 building the image:
 
 ```
 git submodule update --init apps/simplex-domains
 ```
 
-A new names site ships by moving the submodule to its commit and committing that here:
+A new names site is built into the image by moving the submodule to its commit and committing that
+here:
 
 ```
 git -C apps/simplex-domains fetch origin
@@ -874,9 +874,8 @@ sudo rm -rf data config
 The Caddyfile is not in this repository. Its three host blocks, with `serve_webapp = off` and the
 service at `127.0.0.1:8080`; `/path/to/webapps` stands for the folder the `webapps` container
 writes, `scripts/store-service/webapps` of the checkout. GitHub Pages serves the names page at
-simplex.domains, from the simplex.domains repository; register.simplex.domains serves the image's
-copy of it, with a line that the page has moved, and api.simplex.domains the API that the page on
-GitHub Pages calls:
+simplex.domains, from the simplex.domains repository; api.simplex.domains serves the API that the
+page calls, and register.simplex.domains, the page's earlier address, redirects to simplex.domains:
 
 ```
 badges.simplex.chat {
@@ -904,13 +903,7 @@ badges.simplex.chat {
 
 register.simplex.domains {
 	encode zstd gzip
-	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-JBoZYwUwSpbUWhdYRqgZX6lBfXYjCGbiFhbuNk+tMkU=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action https://chat.us2.list-manage.com"
-		Strict-Transport-Security "max-age=63072000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Cross-Origin-Opener-Policy "same-origin-allow-popups"
-	}
+	header Strict-Transport-Security "max-age=63072000; includeSubDomains"
 
 	@backend path /api /api/*
 	handle @backend {
@@ -918,18 +911,7 @@ register.simplex.domains {
 	}
 
 	handle {
-		@assets path /assets/*
-		header @assets {
-			Cache-Control "public, max-age=31536000, immutable"
-			match status 2xx
-		}
-		@rest not path /assets/*
-		header @rest Cache-Control "no-cache"
-		header /manifest.webmanifest Content-Type "application/manifest+json"
-
-		root * /path/to/webapps/names
-		try_files {path} {path}.html
-		file_server
+		redir https://simplex.domains{uri} permanent
 	}
 }
 
@@ -955,7 +937,7 @@ api.simplex.domains {
 		respond 204
 	}
 
-	@backend path /api /api/*
+	@backend path /api /api/* /webhooks/names /webhooks/names/*
 	handle @backend {
 		reverse_proxy 127.0.0.1:8080
 	}
@@ -966,9 +948,12 @@ api.simplex.domains {
 }
 ```
 
-- Both sites call `/api/*` on their own origin. The pages of app.simplex.domains call
-  `/api/name/check` on badges.simplex.chat, the only route whose answers have a CORS header (see
-  [Unavailable names](#unavailable-names)).
+- The badges site calls `/api/*` on its own origin. The names page calls api.simplex.domains, which
+  answers requests from simplex.domains and app.simplex.domains with `Access-Control-Allow-Origin`,
+  in place of any the service sends (`defer`), exposes `Date` and `Retry-After`, which the page
+  reads, and answers the preflight of the page's signed requests itself. The pages of
+  app.simplex.domains call `/api/name/check` on badges.simplex.chat, the only route whose answers
+  have a CORS header from the service (see [Unavailable names](#unavailable-names)).
 - `/webhooks/*` is proxied on badges.simplex.chat, where the badges BTCPay store and Stripe account
   send their events. The names BTCPay store and Stripe account send theirs to
   `https://api.simplex.domains/webhooks/names/btcpay` and `/webhooks/names/stripe`, so the
@@ -977,22 +962,25 @@ api.simplex.domains {
   missing asset is a 404 that is not cached. Everything else, the shells and `/sw.js` among them, is
   `no-cache`, since the shells name the build's hashed files and Caddy's `file_server` sends no
   `Cache-Control` of its own.
-- The names block tries `{path}.html` after `{path}`: `/register`, `/code` and `/names` are
-  `register.html`, `code.html` and `names.html`, as the service serves them with `serve_webapp = on`.
-  Neither block falls back to `index.html`, which would answer a missing `/assets/*` file with the
-  shell, status 200, kept a year under that asset's URL.
-- `file_server` sends no type for `.webmanifest`, which the names site's manifest needs.
-- The badges policy is `web/README.md`'s. The names page carries its own policy, a meta element its
-  build writes (its README, "Hosting"), so the header adds only what a meta policy cannot:
-  `frame-ancestors 'none'`.
+- The badges block does not fall back to `index.html`, which would answer a missing `/assets/*` file
+  with the shell, status 200, kept a year under that asset's URL.
+- The badges policy is `web/README.md`'s.
+- register.simplex.domains answers every path but `/api` with a redirect to the same path and query
+  on simplex.domains, and browsers keep the fragment, so an order's link `/?order=…` and a link
+  `/register#…` open the same screen there. `/api` is still proxied for the pages opened there
+  before the redirect, which call it on their own origin. Where register.simplex.domains still
+  serves `webapps/names`, change its block first: the next `docker compose up` deletes that folder,
+  as the `webapps` image no longer includes the names site.
 - Stripe.js runs on simplex.domains itself, in the document that keeps the owner codes and prepaid
   codes in `localStorage`. The owner accepted this on 2026-10-20, rather than a Checkout redirect
   or a separate card origin. Scripts and frames are allowed only from this origin and Stripe's
   hosts.
 
 With `serve_webapp = on`, the service serves both sites itself, as in development, so each host
-block proxies everything to its site's port, `badges_port` and `names_port`, keeping the security
-headers above:
+block proxies everything to its site's port, `badges_port` and `names_port`, with its site's
+security headers. The names page includes its own policy, a meta element its build writes (its
+README, "Hosting"), so its block's policy holds only what a meta policy cannot set,
+`frame-ancestors`:
 
 ```
 badges.simplex.chat {
@@ -1001,10 +989,15 @@ badges.simplex.chat {
 	# the Content-Security-Policy header of the badges.simplex.chat block above
 }
 
-register.simplex.domains {
+simplex.domains {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8081
-	# the last header { } block, the policy with it, of the register.simplex.domains block above
+	header {
+		Content-Security-Policy "frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
+	}
 }
 ```
 
