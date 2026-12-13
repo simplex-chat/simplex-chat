@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.ModalBottomSheetValue
 import androidx.compose.material.rememberModalBottomSheetState
@@ -14,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -324,6 +326,49 @@ class ReadMoreTest {
   }
 
   @Test
+  fun linksBesideTheExpandIconStayTappable() {
+    val email = "a".repeat(300) + "@example.com"
+    val folded = lines(1..12) + "\n" to lines(13..30)
+    val extended = lines(1..21) + "\n" to ""
+    val failures = mutableListOf<String>()
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) for ((name, parts) in listOf("folded" to folded, "extended" to extended)) runComposeUiTest {
+      val (before, after) = parts
+      val fts = listOf(FormattedText(before), FormattedText(email, Format.Email())) + if (after == "") emptyList() else listOf(FormattedText("\n$after"))
+      val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = fts.joinToString("") { it.text }, status = CIStatus.RcvRead()).copy(formattedText = fts)
+      val opened = mutableListOf<String>()
+      val uriHandler = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
+      setContent { Box(Modifier.width(402.dp)) { ItemViews(listOf(item), layout, readMore = if (name == "folded") ({}) else null, uriHandler = uriHandler) } }
+      val time = onAllNodes(hasText(item.timestampText), useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.boundsInRoot.right }.boundsInRoot
+      val icon = with(density) { Offset(time.right + 10.dp.toPx(), time.center.y) }
+      val node = onNode(hasText("@example.com", substring = true), useUnmergedTree = true).fetchSemanticsNode()
+      val layouts = mutableListOf<TextLayoutResult>()
+      node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+      val text = layouts.single()
+      val origin = node.boundsInRoot.topLeft
+      val link = text.layoutInput.text.text.indexOf(email).let { it until it + email.length }
+      val timeLine = text.getLineForVerticalPosition(icon.y - origin.y)
+      val above = (1..2).mapNotNull { k ->
+        val p = Offset(icon.x - with(density) { 18.dp.toPx() } - origin.x, text.getLineBottom(timeLine - k) - 3f)
+        val o = text.getOffsetForPosition(p)
+        if (o in link && text.getBoundingBox(o).contains(p)) "line ${timeLine - k}" to origin + p else null
+      }
+      val points = above + ("last character, line ${text.getLineForOffset(link.last)}" to origin + text.getBoundingBox(link.last).center)
+      if (above.none { it.first == "line ${timeLine - 2}" }) failures += "$layout $name: no link two lines above the time line $timeLine"
+      val window = onRoot().fetchSemanticsNode().boundsInRoot
+      for ((where, p) in points) {
+        opened.clear()
+        if (!window.contains(p)) { failures += "$layout $name: $where at $p is outside the window $window"; continue }
+        onRoot().performTouchInput { click(p) }
+        waitForIdle()
+        val full = ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE)
+        if (opened != listOf("mailto:$email") || full) failures += "$layout $name: a tap on the link, $where, at $p opened $opened, full screen $full; icon at $icon, area ${onNodeWithContentDescription("Full screen").fetchSemanticsNode().boundsInRoot}"
+        runOnIdle { ModalManager.center.closeModals() }
+      }
+    }
+    assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+  }
+
+  @Test
   fun fullMessageShowsUpdatesAndClosesWhenRemoved() = runComposeUiTest {
     val events = recordedEvents()
     val live = newItem(events[4])
@@ -420,14 +465,14 @@ class ReadMoreTest {
 }
 
 @Composable
-private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, readMore: (() -> Unit)?) = SimpleXTheme {
+private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, readMore: (() -> Unit)?, uriHandler: UriHandler? = null) = SimpleXTheme {
   CompositionLocalProvider(LocalChatLayout provides layout, LocalItemContext provides ItemContext(readMore = readMore)) {
     BubblePreview {
       Column {
         for (ci in items) key(ci.id) {
           Box(Modifier.testTag("item")) {
             FramedItemView(
-              ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData), ci,
+              ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData), ci, uriHandler = uriHandler,
               linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = remember { mutableStateOf(false) }, showTimestamp = true,
               receiveFile = {}, scrollToItemId = remember { mutableStateOf(null) }
             )
