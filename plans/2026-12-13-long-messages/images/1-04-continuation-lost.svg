@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="620" viewBox="0 0 868 620">
+<rect width="868" height="620" fill="#ffffff"/>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. The head, and a line in small font</text>
+<text x="446" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">B. The head, and a warning beside the time</text>
+<text x="20" y="54" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Android and desktop app</text>
+<clipPath id="l00"><rect x="20" y="64" width="402" height="196" rx="8"/></clipPath>
+<g clip-path="url(#l00)">
+<rect x="32" y="82" width="314" height="160" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="107" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="46" y="129" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="46" y="151" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="46" y="173" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="46" y="195" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › order</text>
+<text x="46" y="217" font-family="Inter, 'Liberation Sans', Arial, sans-serif" font-size="14" fill="#8B8786" xml:space="preserve">... (the rest was not received)</text>
+<text x="332" y="217" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="20" y="64" width="402" height="196" rx="8" fill="none" stroke="#D6D9E0"/>
+<clipPath id="l01"><rect x="446" y="64" width="402" height="196" rx="8"/></clipPath>
+<g clip-path="url(#l01)">
+<rect x="458" y="82" width="314" height="138" rx="13.5" fill="#F5F5F6"/>
+<text x="472" y="107" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="472" y="129" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="472" y="151" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="472" y="173" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="472" y="195" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › order</text>
+<text x="758" y="195" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<path d="M 694 184 L 700.5 195 H 687.5 Z" fill="#FF7F00" stroke="#FF7F00" stroke-width="1" stroke-linejoin="round"/><rect x="693.3" y="187.4" width="1.4" height="4.2" rx="0.7" fill="#ffffff"/><circle cx="694" cy="193.1" r="0.85" fill="#ffffff"/>
+</g>
+<rect x="446" y="64" width="402" height="196" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="20" y="286" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">iOS app</text>
+<clipPath id="l10"><rect x="20" y="296" width="402" height="196" rx="8"/></clipPath>
+<g clip-path="url(#l10)">
+<rect x="36" y="314" width="310.8" height="160" rx="13.5" fill="#F5F5F6"/>
+<text x="48" y="339" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="48" y="361" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="48" y="383" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="48" y="405" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="48" y="427" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › order</text>
+<text x="48" y="449" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-size="13" fill="#3C3C43" fill-opacity="0.6" xml:space="preserve">... (the rest was not received)</text>
+<text x="334.8" y="449" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="20" y="296" width="402" height="196" rx="8" fill="none" stroke="#D6D9E0"/>
+<clipPath id="l11"><rect x="446" y="296" width="402" height="196" rx="8"/></clipPath>
+<g clip-path="url(#l11)">
+<rect x="462" y="314" width="310.8" height="138" rx="13.5" fill="#F5F5F6"/>
+<text x="474" y="339" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="474" y="361" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="474" y="383" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="474" y="405" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="474" y="427" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › order</text>
+<text x="760.8" y="427" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<path d="M 696.8 416.2 L 702.9 427 H 690.6999999999999 Z" fill="#FF9500" stroke="#FF9500" stroke-width="1.2" stroke-linejoin="round"/><rect x="696.15" y="419.6" width="1.3" height="4.2" rx="0.65" fill="#ffffff"/><circle cx="696.8" cy="425.3" r="0.8" fill="#ffffff"/>
+</g>
+<rect x="446" y="296" width="402" height="196" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="20" y="520" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">The author sent the head and its continuation; the continuation was lost, and the author's next message arrived.</text>
+<text x="20" y="540" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A: the core adds the line to the text; Copy, bots and Claude get it too. Apps: unchanged.</text>
+<text x="20" y="560" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">B: a tap on the warning shows "Message part lost": "The end of this message didn't arrive." (as D39, D47 of the earlier plan).</text>
+<text x="20" y="580" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">C, not drawn: the head is not shown.</text>
+<text x="20" y="600" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
+</svg>

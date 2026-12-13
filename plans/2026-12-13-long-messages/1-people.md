@@ -4,7 +4,7 @@ Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Ope
 
 It replaces `plans/2026-12-05-message-parts/` of the branch `ep/message-parts` (D1). Read more has its own plan, `plans/2026-12-07-read-more/` of the branch `ep/read-more-ui`.
 
-Paths: core `src/Simplex/Chat/`, Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, iOS `apps/ios/`, simplexmq at the commit of `cabal.project`, 475c496e. Lines are of master e574221e1.
+Paths: core `src/Simplex/Chat/`, Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, iOS `apps/ios/`. Lines are of master e574221e1.
 
 ## 1. Problem
 
@@ -17,24 +17,27 @@ A message contains at most 15,602 bytes of JSON (`Protocol.hs:997-1000`); a long
 | U1 | Anyone posting an image with a long text, in a channel, a group or a contact chat | Sends it as one message |
 | U2 | Anyone sending a long text, such as a log or an article, up to two times today's size | Sends it as one message |
 | U3 | The author of a long message | Edits it; recipients get the new text |
-| U4 | A recipient with an older app | Sees the whole message |
+| U4 | A recipient | Gets one message with one notification; bots and Claude get the whole text |
 | U5 | Anyone replying to a long message | The reply is sent |
 | U6 | A channel owner whose relay has an older version | Is told which relay prevents a long post |
+| U7 | Anyone forwarding a long message to another chat; a new member getting it in history | It is received whole |
 
 ## 3. Product surface
 
 | Where | Today | After |
 |---|---|---|
-| Compose, a message over 15,602 bytes of JSON | Refused: "Message is too large!" on Android and desktop (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" on iOS (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`) | Sent when it has up to 31,204 bytes and compresses into one message; otherwise refused as today |
-| Edit, live message, forward | As compose | As compose (D3) |
+| Compose, a message over one message | Refused: "Message is too large!" on Android and desktop (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" on iOS (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`) | Sent as a head and one continuation; over two messages refused as today |
+| Edit, live message | As compose | The whole text again, as a head and a continuation (D3) |
+| Forward to another chat | As compose | Up to a head and three continuations |
 | Reply | The quote contains the whole quoted text (`Library/Internal.hs:374-400`) | The quote contains its first 1,000 characters |
-| A post over one message to a channel with an older relay | Refused as above | Refused with the alert of D6 |
-| Older apps | — | Show the whole message, since 5.7 |
-| The message in the chat | Drawn whole | As today |
+| The recipient | One message, one notification | The same, when the continuation is received |
+| A lost continuation | — | Q4 |
+| Older apps | — | Q5 |
+| A long post to a channel with an older relay | Refused as above | Refused with the alert of D6 |
 
-What fits, measured:
+What fits:
 
-![Characters in one message](images/1-01-what-fits.svg)
+![Characters in a long message](images/1-01-what-fits.svg)
 
 The alert of D6, decided for the earlier plan:
 
@@ -42,115 +45,162 @@ The alert of D6, decided for the earlier plan:
 
 ## 4. Flows
 
-### 4.1. A long message (U1, U2, U3)
+### 4.1. A long message (U1, U2, U4)
 
 ```mermaid
 sequenceDiagram
   participant A as Sender's app
   participant SC as Sender's core
   participant N as SMP server, channel relay
-  participant RC as Recipient's core, any app since 5.7
-  participant B as Recipient's app
-  A->>SC: a message of up to 31,204 bytes of JSON, new or edited
-  SC->>SC: over 15,602 bytes: compressed; refused when it does not fit one message
-  SC->>N: one message
-  N->>RC: one message; a relay forwards it compressed
-  RC->>RC: decompressed, up to 65,536 bytes
-  RC->>B: one item with the whole text
+  participant RC as Recipient's core
+  participant B as Recipient's app, bot or Claude
+  A->>SC: a message over one message, new or edited
+  SC->>SC: the head: attachment, quote, start of the text, 1 continuation; the continuation: the rest
+  SC->>N: the head, then the continuation, in one agent call; notification with the continuation
+  N->>RC: the head
+  RC->>RC: the head is kept
+  N->>RC: the continuation; a relay forwards each as received
+  RC->>B: one item with the whole text, one notification
 ```
 
-### 4.2. The sender's check (R1, R4)
+### 4.2. The sender's check (R1, R6)
 
 ```mermaid
 flowchart LR
-  M["Encoded message"] --> S{"Size of its JSON"}
-  S -->|"up to 15,602 bytes"| T["Sent as today"]
-  S -->|"15,603 to 31,204 bytes"| C{"Compressed, fits one message?"}
-  S -->|"over 31,204 bytes"| E["Refused, today's alert"]
-  C -->|"no"| E
-  C -->|"yes, to a contact or a group"| Z["Sent compressed"]
-  C -->|"yes, to a channel"| R{"Every relay of the new version?"}
-  R -->|"yes"| Z
+  M["Encoded message"] --> S{"Size"}
+  S -->|"one message"| T["Sent as today"]
+  S -->|"two messages"| C{"To a channel?"}
+  S -->|"more"| E["Refused, today's alert"]
+  C -->|"no"| H["Head and continuation"]
+  C -->|"yes"| R{"Every relay of the new version?"}
+  R -->|"yes"| H
   R -->|"no"| AL["Refused, alert of D6"]
 ```
 
-One message: 15,602 bytes; 13,380 to a contact with post-quantum encryption.
+A forward to another chat and history allow three continuations in place of one.
+
+### 4.3. The recipient (R3, R9, Q4)
+
+```mermaid
+stateDiagram-v2
+  [*] --> Held: a head with continuations
+  [*] --> Shown: a message without continuations
+  Held --> Held: a continuation, not the last
+  Held --> Shown: the last continuation, one item with the whole text
+  Held --> Lost: another message of the same author in the same chat
+  Lost --> Shown: as Q4 decides
+```
 
 ## 5. Principles and rules
 
 | | Principle | Source |
 |---|---|---|
-| P1 | A long message is one message, compressed: it is sent, edited and received as a message is today. | D1, D2, D3 |
+| P1 | A message longer than one message is a head and continuations, sent in order and joined by the recipient's core into one message. | D2, D3, D7 |
 
 | | Rule | Source |
 |---|---|---|
-| R1 (U1, U2) | A message of up to 31,204 bytes of JSON, two times 15,602, is sent when its compressed body fits one message: 15,602 bytes, or 13,380 to a contact with post-quantum encryption, the limits with which messages are compressed on delivery today (`Library/Internal.hs:2557-2563, 2639-2649`). Otherwise it is refused before its item is saved, with today's alert. | D2 |
-| R2 (U3) | An edit, a live message and a forward send the whole message, within R1. | D3 |
-| R3 (U4) | Recipients accept up to 65,536 bytes after decompression, about four times one message, as every app since 6.4.10 does (`Protocol.hs:1014-1015, 1092-1099`); unchanged. | D2 |
-| R4 (U1, U6) | Channel relays forward such a message, and send it in history, compressed. A post over 15,602 bytes to a channel whose relay has an older version is refused with the alert of D6. | D5, D6 |
-| R5 | Group admins forward such a message compressed to members not yet connected to its author, and send it in history compressed. | D2 |
-| R6 (U5) | A quote contains the first 1,000 characters of the quoted text. | D2 |
+| R1 (U1, U2) | A message over one message is sent as a head and one continuation. Each fits one message as today: 15,602 bytes with room for a signature; the forward header of relays and admins fits in the 161 bytes kept for it (`Protocol.hs:997-1003`). To a contact with post-quantum encryption, a message over 13,380 bytes is compressed on delivery, as today (`Library/Internal.hs:2557-2563, 2639-2649`). A message over two messages is refused with today's alert. | D2, D7 |
+| R2 | The head is today's `x.msg.new` or `x.msg.update`, with the attachment, the quote, the start of the text and the number of continuations. A continuation, `x.msg.cont`, contains the message ID of the item, its number and the next text. The head and its continuations are sent in order in one agent call; the push notification is requested with the last continuation. | D3, D7 |
+| R3 (U4) | The recipient's core keeps the head, and creates or updates the item when the last continuation is received, as for one message today: one item, one notification, the whole text. It accepts up to three continuations. | D2, D7 |
+| R4 (U3) | An edit and a live message update send the whole text, as a new head and continuation. | D3 |
+| R5 (U7) | A forward to another chat and history may use up to three continuations, so that a forward link or a signature added in another chat does not make them fail. | D2 |
+| R6 (U1, U6) | Relays and admins forward the head and each continuation as received, and send them in history. A long post to a channel with a relay of an older version is refused with the alert of D6. | D5, D6 |
+| R7 | In a chat whose messages are signed, the head and each continuation are signed; the item shows as signed when all of them are verified. | — |
+| R8 (U5) | A quote contains the first 1,000 characters of the quoted text. | D2 |
+| R9 | A continuation is placed only after the head kept for its author, and in its number's order; otherwise it is dropped. | D3 |
 
 ## 6. System design
 
 ```mermaid
 flowchart LR
   subgraph S["Sender's device"]
-    SA["App: unchanged, but the alert of D6"] --> SC["Core: compresses a message over 15,602 bytes; refuses one that does not fit"]
+    SA["App: the alert of D6"] --> SC["Core: splits a message over one message; refuses one over two"]
   end
-  SC -->|"one message"| N["SMP servers"]
-  N --> F["Channel relay, group admin: forwards and sends history compressed"]
-  N --> RC["Recipient's core: decompresses, as since 5.7"]
+  SC -->|"head, then continuation"| N["SMP servers"]
+  N --> F["Channel relay, group admin: forward each as received; history"]
+  N --> RC["Recipient's core: keeps the head until its last continuation"]
   F --> RC
-  RC --> RA["App: unchanged"]
+  RC --> RA["App, bot, Claude: one message with the whole text"]
 ```
 
-The paths, beside option B of Q1:
+The paths:
 
 ![The paths](images/1-02-paths.svg)
 
 Older apps and relays:
 
-| Apps | A message over 15,602 bytes, compressed |
+| Who | Receives |
 |---|---|
-| 5.6 and older | Not read: 5.6 decompresses up to 15,610 bytes (v5.6.0 `Protocol.hs:577`) |
-| 5.7 to 6.4.8 | Read, without a size limit (v6.4.8 `Protocol.hs:711`) |
-| 6.4.10 and later | Read, up to 65,536 bytes (v6.4.10 `Protocol.hs:676, 715`) |
-| Relays and group admins of released versions | Not forwarded: 6.4.11 encodes a forward within 15,602 bytes (v6.4.11 `Library/Subscriber.hs:1000-1006`); 7.1.6 marks such a forward "large" (v7.1.6 `Library/Subscriber.hs:4257-4263`) |
+| Older apps | The head, as a message. The continuation is an unknown event: master reports such an event as an error event and creates no item (`Library/Subscriber.hs:617, 1142, 1977-1978`). What the head shows: Q5. |
+| Older relays and admins | Forward the head; an unknown event creates no delivery task (`Library/Subscriber.hs:1142`), so the continuation is dropped. Channels: refused before sending (D5, D6). |
 
-The chat versions of the core start at 9, of 6.0 (`Types.hs:2303-2304`).
+What fits, in characters, a head and one continuation, with room for a signature. Texts: blog posts (Latin), a CI log, the website and app translations (Cyrillic, Arabic, Chinese, Japanese), emoji of 4 bytes.
 
-What fits, in characters. Texts: blog posts (Latin), a CI log, the website and app translations (Cyrillic, Arabic, Chinese, Japanese), random base64. Image: 12 JPEG files of the repository cut to 14,000 bytes as previews; ranges are by image. Compression: zstd level 3, as the core compresses (simplexmq `src/Simplex/Messaging/Compression.hs:31, 43-45`).
-
-| Text | Today | Today, image | R1 | R1, image | R1, image, to a contact |
+| Text | Today | Today, image | Two messages | Two messages, image | Two messages, image of 10,000 bytes (Q3 B) |
 |---|---|---|---|---|---|
-| Latin | 15,100 | 1,300 | 30,500 | 10,200–16,500 | 5,000–14,800 |
-| CI log | 13,900 | 1,200 | 28,000 | 15,200 | 7,800–15,200 |
-| Cyrillic | 9,000 | 750 | 18,200 | 6,300–9,800 | 2,600–9,700 |
-| Arabic | 9,200 | 740 | 18,700 | 6,500–10,000 | 2,800–9,600 |
-| Chinese | 7,200 | 510 | 14,000 (13,400 to a contact) | 2,900–6,800 | 1,100–4,500 |
-| Japanese | 6,600 | 540 | 13,500 | 3,700–7,200 | 1,800–5,600 |
-| Random base64 | 15,500 | 1,300 | 20,600 (17,600 to a contact) | 6,400–11,300 | 3,400–8,400 |
+| Latin | 15,100 | 1,300 | 30,200 | 16,300 | 20,200 |
+| CI log | 13,900 | 1,200 | 27,800 | 14,900 | 18,600 |
+| Cyrillic | 9,000 | 750 | 18,100 | 9,600 | 11,900 |
+| Arabic | 9,200 | 740 | 18,600 | 9,800 | 12,300 |
+| Chinese | 7,200 | 510 | 13,900 | 7,800 | 9,900 |
+| Japanese | 6,600 | 540 | 13,400 | 7,100 | 8,800 |
+| Emoji | 3,900 | 340 | 7,700 | 4,200 | 5,200 |
 
-One SMP message cannot be larger: the block is 16,384 bytes (simplexmq `src/Simplex/Messaging/Transport.hs:155-156`), and an agent message within it is at most 15,840 bytes, or 13,618 with post-quantum encryption (simplexmq `src/Simplex/Messaging/Agent/Protocol.hs:352-356`); a larger block changes every server and client.
+## 7. Core types and signatures
 
-## 7. Core types
+For confirmation (D7). Names follow the code beside them.
 
 ```haskell
 -- Protocol.hs
-maxSndMsgLength :: Int
-maxSndMsgLength = 2 * maxEncodedMsgLength -- 31,204 bytes of JSON, before compression
+newtype Continuations = Continuations Int -- 1 to maxRcvContinuations, checked when parsed
 
-compressedFwdVersion :: VersionChat
-compressedFwdVersion = VersionChat 24 -- relays forward messages over one message, compressed
+maxSndContinuations :: Int
+maxSndContinuations = 1 -- a new message, an edit (D2)
+
+maxRcvContinuations :: Int
+maxRcvContinuations = 3 -- received; a forward to another chat; history
+
+msgContVersion :: VersionChat
+msgContVersion = VersionChat 24
 
 maxQuotedTextLength :: Int
 maxQuotedTextLength = 1000 -- characters
 
+data MsgContainer = MsgContainer {..., continues :: Maybe Continuations}
+
+data ChatMsgEvent (e :: MsgEncoding) where
+  ...
+  XMsgUpdate :: {..., continues :: Maybe Continuations} -> ChatMsgEvent 'Json
+  XMsgCont :: {msgId :: SharedMsgId, part :: Int, text :: Text} -> ChatMsgEvent 'Json -- "x.msg.cont"; msgId: the item's
+
+-- Library/Internal.hs, the sender
+-- the event with the start of its text and `continues`, and the texts of its continuations;
+-- the event as it is and [] when it fits one message; SELargeMsg over the given number of continuations
+splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Either StoreError (ChatMsgEvent 'Json, [Text])
+
+contEvents :: SharedMsgId -> [Text] -> [ChatMsgEvent 'Json] -- XMsgCont, numbered from 1
+
+-- Store/Messages.hs, the recipient: one kept head for each author in a chat
+data KeptHead = KeptHead
+  { headMessageId :: MessageId,
+    itemMsgId :: SharedMsgId,
+    continues :: Continuations,
+    received :: [Text]
+  }
+
+keepMsgHead :: DB.Connection -> ConnOrGroupId -> Maybe GroupMemberId -> MessageId -> SharedMsgId -> Continuations -> IO ()
+getKeptHead :: DB.Connection -> ConnOrGroupId -> Maybe GroupMemberId -> IO (Maybe KeptHead)
+addContinuation :: DB.Connection -> MessageId -> Text -> IO ()
+deleteKeptHead :: DB.Connection -> MessageId -> IO ()
+
+-- Library/Subscriber.hs
+-- the head's event with the continuations' text appended
+joinLongMsg :: ChatMsgEvent 'Json -> [Text] -> ChatMsgEvent 'Json
+
 -- Controller.hs
 data ChatErrorType
   = ...
-  | CELargeMsgRelays {relays :: NonEmpty GroupMember} -- relays below compressedFwdVersion
+  | CELargeMsgRelays {relays :: NonEmpty GroupMember} -- relays below msgContVersion
 ```
 
-Unchanged: `maxEncodedMsgLength`, 15,602; `maxEncodedMsgLengthPQ`, 13,380; `maxDecompressedMsgLength`, 65,536; the protocol messages; the API types, but the error.
+`Maybe GroupMemberId` is the author: `Nothing` for a contact and for a channel post without a member. A kept head is stored in a new table and keeps the head's message row, so that it outlasts a restart. Unchanged: `maxEncodedMsgLength`, the API types, but the error.

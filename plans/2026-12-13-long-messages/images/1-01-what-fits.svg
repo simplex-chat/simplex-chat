@@ -1,79 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="868" height="576" viewBox="0 0 868 576">
-<rect width="868" height="576" fill="#ffffff"/>
-<text x="20" y="30" font-size="16" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Characters in one message</text>
-<text x="20" y="50" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Text alone, and text beside an image preview of 14,000 bytes; groups and channels</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="534" viewBox="0 0 868 534">
+<rect width="868" height="534" fill="#ffffff"/>
+<text x="20" y="30" font-size="16" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Characters in a long message</text>
+<text x="20" y="50" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">A head and one continuation, two messages; an image preview of 14,000 bytes as today, or 10,000 (Q3 B)</text>
 <rect x="20.0" y="64" width="12.0" height="12" fill="#9aa3ae"/>
-<text x="38" y="75" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Today</text>
-<rect x="95.0" y="64" width="12.0" height="12" fill="#0a64d6"/>
-<text x="113" y="75" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">A · one compressed message</text>
-<rect x="308.6" y="64" width="12.0" height="12" fill="#a9c9f3"/>
-<text x="326.6" y="75" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">A · range by image</text>
-<rect x="469.4" y="64" width="12.0" height="12" fill="#d9822b"/>
-<text x="487.4" y="75" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">B · two messages</text>
-<line x1="537.5" y1="92" x2="537.5" y2="488" stroke="#8a2f9e" stroke-dasharray="4 3"/>
+<text x="38" y="75" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Today, one message</text>
+<rect x="180.8" y="64" width="12.0" height="12" fill="#0a64d6"/>
+<text x="198.8" y="75" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Head and continuation</text>
+<rect x="361.4" y="64" width="12.0" height="12" fill="#7fb0ee"/>
+<text x="379.4" y="75" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">With a 10,000-byte preview, Q3 B</text>
+<line x1="537.5" y1="92" x2="537.5" y2="446" stroke="#8a2f9e" stroke-dasharray="4 3"/>
 <text x="20" y="108" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Text alone</text>
-<text x="20" y="145" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Latin</text>
+<text x="20" y="136" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Latin</text>
 <rect x="200.0" y="120" width="255.6" height="11" fill="#9aa3ae"/>
 <text x="461.6" y="130" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">15,100</text>
-<rect x="200.0" y="134" width="514.5" height="11" fill="#0a64d6"/>
-<text x="720.5" y="144" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">30,500</text>
-<rect x="200.0" y="148" width="512.5" height="11" fill="#d9822b"/>
-<text x="718.5" y="158" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">30,400</text>
-<text x="20" y="201" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Cyrillic</text>
-<rect x="200.0" y="176" width="151.2" height="11" fill="#9aa3ae"/>
-<text x="357.2" y="186" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">9,000</text>
-<rect x="200.0" y="190" width="307.4" height="11" fill="#0a64d6"/>
-<text x="513.4" y="200" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">18,200</text>
-<rect x="200.0" y="204" width="306.4" height="11" fill="#d9822b"/>
-<text x="512.4" y="214" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">18,200</text>
-<text x="20" y="257" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Chinese</text>
-<rect x="200.0" y="232" width="121.4" height="11" fill="#9aa3ae"/>
-<text x="327.4" y="242" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">7,200</text>
-<rect x="200.0" y="246" width="236.3" height="11" fill="#0a64d6"/>
-<text x="442.3" y="256" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">14,000</text>
-<rect x="200.0" y="260" width="235.5" height="11" fill="#d9822b"/>
-<text x="441.5" y="270" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">14,000</text>
-<text x="20" y="302" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">With an image</text>
-<text x="20" y="339" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Latin</text>
-<rect x="200.0" y="314" width="22.3" height="11" fill="#9aa3ae"/>
-<text x="228.3" y="324" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">1,300</text>
-<rect x="200.0" y="328" width="171.5" height="11" fill="#0a64d6"/>
-<rect x="371.5" y="328" width="107.7" height="11" fill="#a9c9f3"/>
-<text x="485.2" y="338" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">10,200–16,500</text>
-<rect x="200.0" y="342" width="277.2" height="11" fill="#d9822b"/>
-<text x="483.2" y="352" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">16,400</text>
-<text x="20" y="395" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Cyrillic</text>
-<rect x="200.0" y="370" width="12.7" height="11" fill="#9aa3ae"/>
-<text x="218.7" y="380" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">800</text>
-<rect x="200.0" y="384" width="106.9" height="11" fill="#0a64d6"/>
-<rect x="306.9" y="384" width="57.7" height="11" fill="#a9c9f3"/>
-<text x="370.6" y="394" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">6,300–9,800</text>
-<rect x="200.0" y="398" width="163.6" height="11" fill="#d9822b"/>
-<text x="369.6" y="408" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">9,700</text>
-<text x="20" y="451" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Chinese</text>
-<rect x="200.0" y="426" width="8.6" height="11" fill="#9aa3ae"/>
-<text x="214.6" y="436" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">500</text>
-<rect x="200.0" y="440" width="48.6" height="11" fill="#0a64d6"/>
-<rect x="248.6" y="440" width="66.1" height="11" fill="#a9c9f3"/>
-<text x="320.7" y="450" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">2,900–6,800</text>
-<rect x="200.0" y="454" width="132.0" height="11" fill="#d9822b"/>
-<text x="338" y="464" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">7,800</text>
-<line x1="200" y1="488" x2="740" y2="488" stroke="#dde2ea"/>
-<line x1="200" y1="488" x2="200" y2="492" stroke="#5d6878"/>
-<text x="200" y="505" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">0</text>
-<line x1="284.375" y1="488" x2="284.375" y2="492" stroke="#5d6878"/>
-<text x="284.4" y="505" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">5,000</text>
-<line x1="368.75" y1="488" x2="368.75" y2="492" stroke="#5d6878"/>
-<text x="368.8" y="505" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">10,000</text>
-<line x1="453.125" y1="488" x2="453.125" y2="492" stroke="#5d6878"/>
-<text x="453.1" y="505" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">15,000</text>
-<line x1="537.5" y1="488" x2="537.5" y2="492" stroke="#5d6878"/>
-<text x="537.5" y="505" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">20,000</text>
-<line x1="621.875" y1="488" x2="621.875" y2="492" stroke="#5d6878"/>
-<text x="621.9" y="505" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">25,000</text>
-<line x1="706.25" y1="488" x2="706.25" y2="492" stroke="#5d6878"/>
-<text x="706.3" y="505" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">30,000</text>
+<rect x="200.0" y="134" width="510.1" height="11" fill="#0a64d6"/>
+<text x="716.1" y="144" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">30,200</text>
+<text x="20" y="178" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Cyrillic</text>
+<rect x="200.0" y="162" width="151.2" height="11" fill="#9aa3ae"/>
+<text x="357.2" y="172" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">9,000</text>
+<rect x="200.0" y="176" width="305.1" height="11" fill="#0a64d6"/>
+<text x="511.1" y="186" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">18,100</text>
+<text x="20" y="220" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Chinese</text>
+<rect x="200.0" y="204" width="121.4" height="11" fill="#9aa3ae"/>
+<text x="327.4" y="214" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">7,200</text>
+<rect x="200.0" y="218" width="234.4" height="11" fill="#0a64d6"/>
+<text x="440.4" y="228" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">13,900</text>
+<text x="20" y="260" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">With an image</text>
+<text x="20" y="295" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Latin</text>
+<rect x="200.0" y="272" width="22.3" height="11" fill="#9aa3ae"/>
+<text x="228.3" y="282" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">1,300</text>
+<rect x="200.0" y="286" width="274.8" height="11" fill="#0a64d6"/>
+<text x="480.8" y="296" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">16,300</text>
+<rect x="200.0" y="300" width="340.6" height="11" fill="#7fb0ee"/>
+<text x="546.6" y="310" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">20,200</text>
+<text x="20" y="351" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Cyrillic</text>
+<rect x="200.0" y="328" width="12.7" height="11" fill="#9aa3ae"/>
+<text x="218.7" y="338" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">800</text>
+<rect x="200.0" y="342" width="162.3" height="11" fill="#0a64d6"/>
+<text x="368.3" y="352" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">9,600</text>
+<rect x="200.0" y="356" width="200.4" height="11" fill="#7fb0ee"/>
+<text x="406.4" y="366" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">11,900</text>
+<text x="20" y="407" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">Chinese</text>
+<rect x="200.0" y="384" width="8.6" height="11" fill="#9aa3ae"/>
+<text x="214.6" y="394" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">500</text>
+<rect x="200.0" y="398" width="131.1" height="11" fill="#0a64d6"/>
+<text x="337.1" y="408" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">7,800</text>
+<rect x="200.0" y="412" width="166.5" height="11" fill="#7fb0ee"/>
+<text x="372.5" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" stroke="#ffffff" stroke-width="4" paint-order="stroke">9,900</text>
+<line x1="200" y1="446" x2="740" y2="446" stroke="#dde2ea"/>
+<line x1="200" y1="446" x2="200" y2="450" stroke="#5d6878"/>
+<text x="200" y="463" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">0</text>
+<line x1="284.375" y1="446" x2="284.375" y2="450" stroke="#5d6878"/>
+<text x="284.4" y="463" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">5,000</text>
+<line x1="368.75" y1="446" x2="368.75" y2="450" stroke="#5d6878"/>
+<text x="368.8" y="463" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">10,000</text>
+<line x1="453.125" y1="446" x2="453.125" y2="450" stroke="#5d6878"/>
+<text x="453.1" y="463" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">15,000</text>
+<line x1="537.5" y1="446" x2="537.5" y2="450" stroke="#5d6878"/>
+<text x="537.5" y="463" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">20,000</text>
+<line x1="621.875" y1="446" x2="621.875" y2="450" stroke="#5d6878"/>
+<text x="621.9" y="463" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">25,000</text>
+<line x1="706.25" y1="446" x2="706.25" y2="450" stroke="#5d6878"/>
+<text x="706.3" y="463" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878" text-anchor="middle">30,000</text>
 <text x="541.5" y="94" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#8a2f9e">20,000 characters, proposed</text>
-<text x="20" y="532" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">To a contact, with post-quantum encryption, A beside an image: Latin 5,000–14,800; Cyrillic 2,600–9,700; Chinese 1,100–4,500.</text>
-<text x="20" y="550" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Measured with zstd level 3, as the core compresses; texts from the repository; 12 JPEG images cut to 14,000 bytes as previews.</text>
+<text x="20" y="490" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Whatever the content. Each message leaves room for a signature and for the forward header of relays and admins.</text>
+<text x="20" y="508" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Forwards to another chat and history may use up to three continuations. Texts: blog posts, website and app translations.</text>
 </svg>
