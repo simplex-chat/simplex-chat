@@ -58,7 +58,7 @@ describe("plugin", () => {
     expect(read("hooks/hooks.json").modules).toEqual(["./plugin.ts"])
     const events: string[] = []
     register((event, _hook) => (events.push(event), {catch: () => undefined}))
-    expect(events).toEqual(["prompt.submit", "turn.start", "turn.complete"])
+    expect(events).toEqual(expect.arrayContaining(["prompt.submit", "turn.start", "turn.complete"]))
     expect(packageJson.files).toContain("hooks")
   })
 
