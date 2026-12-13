@@ -3,14 +3,15 @@
 Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions:
 [questions.md](questions.md). The specification (part 3) follows the answers to the questions.
 
-Citations are files of this repository at master `e574221e16` (13 Dec 2026), unless another repository is named.
+Citations are files of this repository at master `e574221e16` (13 Dec 2026), unless another repository is named;
+"branch-heads/8078" is Google's WebRTC M156 at webrtc.googlesource.com.
 
 ## 1. Problem
 
 Calls run on four different WebRTC engines: the WebRTC library in the iOS app, the system WebView on Android, the
 user's browser on desktop, and the simplex.chat/call page for the terminal app. On Android and desktop, frame
 encryption, quality and reconnection depend on the WebView or the browser that the user has, and each desktop call
-opens a browser tab.
+opens the browser.
 
 ## 2. User stories
 
@@ -19,7 +20,7 @@ opens a browser tab.
 | U1 | An Android user who makes or receives an audio or video call, also from the lock screen, in the background or in picture-in-picture | The call works as today, with frame encryption on every phone, whatever its WebView |
 | U2 | A desktop user who makes or receives a call | The call shows in the app, with the microphone, speaker, camera and shared screen chosen in the app; no browser opens |
 | U3 | An iPhone user | Calls work as today, with CallKit and VoIP pushes, also with contacts on Android and desktop |
-| U4 | A user who calls a contact with an earlier app version, or is called by one | The call connects as today, with the encryption status shown as today |
+| U4 | A user who calls a contact with an earlier app version, or is called by one | The call connects as question Q2 decides, with the encryption status shown as today |
 | U5 | A user on a lossy or slow network, or whose network changes during a call | The call connects, looks, sounds and recovers at least as on master |
 | U6 | A user who set their own ICE servers or "always use relay" | The call uses them as today |
 | U7 | A user of the terminal app | Calls through the simplex.chat/call page, as today |
@@ -29,7 +30,7 @@ opens a browser tab.
 | Where | Master | With this change |
 |---|---|---|
 | Android call screen | a WebView page under the app's controls (CallView.android.kt:701-784) | the same controls; videos drawn by the app |
-| Desktop call | a browser tab at `localhost:50395` (CallView.desktop.kt:26-28, 179) | the app's own call view: videos, controls, a menu of microphone, speaker and camera, a picker of screens and windows to share; its place is question Q3 |
+| Desktop call | the call page at `localhost:50395` in the default browser, in a tab or a window as the browser chooses (CallView.desktop.kt:26-28, 179) | the app's own call view: videos, controls, a menu of microphone, speaker and camera, a picker of screens and windows to share; its place is question Q3 |
 | iOS call screen | WebRTC's iOS SDK (WebRTCClient.swift) | unchanged |
 | Settings | ICE servers, relay, CallKit | unchanged |
 | Alerts | "Error initializing WebView" on Android (CallView.android.kt:772-778), "Unable to open browser" on desktop (CallView.desktop.kt:180-186) | removed, as nothing they report remains |
@@ -91,7 +92,7 @@ WebRTCClient.swift:20-21, 311-346).
 stateDiagram-v2
   [*] --> Connecting: offer or answer set
   Connecting --> Connected: ICE connected
-  Connecting --> Ended: not connected in 30 s
+  Connecting --> Ended: ICE failed or disconnected
   Connected --> Reconnecting: ICE disconnected or failed, peer from version 22
   Connected --> Ended: ICE disconnected or failed, earlier peer
   Reconnecting --> Connected: ICE restart succeeded
@@ -99,24 +100,30 @@ stateDiagram-v2
   Connected --> Ended: end, either party
 ```
 
+Before the first connection, call.js reports the state after 30 s and ends the call only in the states failed or
+disconnected (call.ts:500, 514, 550-561); the iOS client fails ICE after 30 s without a response
+(WebRTCClient.swift:163).
+
 ## 5. Principles and rules
 
 | | Rule |
 |---|---|
-| R1 (U3, U4) | Calls are compatible with master in both directions: the `x.call.*` messages, SDP in LZ-string JSON, the 4 transceivers by mid (microphone, camera, screen audio, screen video), VP8 and Opus, and the frame format: clear header of 1 byte (audio), 10 bytes (VP8 key frame) or 3 bytes (VP8 delta frame), AES-256-GCM ciphertext, 16-byte tag, 12-byte IV (Mobile/WebRTC.hs:46-79; call.ts:1768-1833). |
-| R2 (U1, U2) | The Android and desktop apps use no WebView or browser for calls; every app runs one version of WebRTC, built by one pipeline from the same source and patch files. |
+| R1 (U3, U4) | Calls are compatible with master in both directions: the `x.call.*` messages, SDP in LZ-string JSON, the 4 transceivers by mid (microphone, camera, screen audio, screen video), peers of earlier versions with 2 transceivers (call.ts:765, 793, 1589-1614; WebRTCClient.swift:225, 256, 473-490), VP8 and Opus, and the frame format: clear header of 1 byte (audio), 10 bytes (VP8 key frame) or 3 bytes (VP8 delta frame), AES-256-GCM ciphertext, 16-byte tag, 12-byte IV (Mobile/WebRTC.hs:46-79; call.ts:1768-1833). |
+| R2 (U1, U2) | The Android and desktop apps use no WebView or browser for calls; every app runs one version of WebRTC, built by one pipeline from the same source commit and patch files. |
 | R3 (U1, U2) | Every app of this change encrypts frames on every call; a call with an app that does not encrypt frames is handled as the answer to question Q2 states. |
-| R4 (U5) | Connection time, video resolution and frame rate, audio concealment and recovery after a path change are at least master's, measured in the same network scenarios before release. |
+| R4 (U5) | Connection time, video resolution and frame rate, audio concealment and recovery after a path change are at least master's, measured in the same network scenarios before release; so are the app's start time and memory. |
 | R5 (U6) | ICE servers, the relay policy and the reconnection of peers from version 22 are used as on master (CallManager.kt:59-67; SimpleXAPI.kt:82). |
 | R6 (U7) | The terminal app's calls through simplex.chat/call are unchanged (View.hs:2721-2742). |
-| R7 (U1, U2) | Each Android and desktop app has one copy of WebRTC, inside its existing JNI library, so that the device link later uses the same copy (D2). |
-| R8 | Third-party code is a git submodule with our changes as patch files; the libraries built from it are made by our CI and pinned by hash (D9). |
-| R9 | The change is the smallest that meets these rules: the call screens and the command and response types between the apps and the engine are kept; code is changed where it is, never moved (D10, D11). |
-| R10 (U2) | Desktop keeps everything the browser call has: screen sharing, choice of devices, audio and video calls. |
+| R7 (U1, U2) | Each Android and desktop app has one copy of WebRTC, with data channels built in, which the device link later uses too. |
+| R8 | Third-party code is a git submodule with our changes as patch files (D9); WebRTC's own source is fetched by its build at a pinned commit, and the libraries built from it are pinned by hash, as question Q9 states. |
+| R9 | The change is the smallest that meets these rules: the call screens and the command and response types between the apps and the engine are kept, except the commands that only the web page uses (`permission`, `description`, `layout`; WebRTC.kt:92, 99, 100), which are removed with it (D13); code is changed where it is, never moved (D10, D11). |
+| R10 (U2) | Desktop keeps everything the browser call has: screen sharing, choice of devices, audio and video calls; on macOS the system asks for the app's permission to record the screen, as it asks for the browser's today; on Linux, screens are captured with PipeWire under Wayland and with X11 otherwise. |
+| R11 (U1, U2) | On Android and desktop, contacts' call media is parsed and decoded in the place that question Q8 decides; on master this is the WebView's or the browser's own process, and on iOS the app's process. |
+| R12 (U1, U2) | The frame cryptor checks a frame's length before it decrypts the frame, and drops a frame that fails to decrypt, as the iOS client does (WebRTCClient.swift:626-642). |
 
 ## 6. System design
 
-Today and with this change, per platform:
+Today and with this change, per platform, under the recommended answers:
 
 ```mermaid
 flowchart TB
@@ -127,12 +134,12 @@ flowchart TB
   subgraph AND["Android"]
     AV["Compose call views"] --> AE["call engine, Kotlin<br>was: call.js in WebView"]
     AE --> AS["WebRTC Android SDK"]
-    AS --> AL["app-lib: JNI, libwebrtc,<br>frame cryptor"]
+    AS --> AL["WebRTC library: libwebrtc,<br>SDK JNI, frame cryptor"]
   end
   subgraph DSK["Desktop"]
-    DV["Compose call view<br>was: browser tab"] --> DE["call engine, Kotlin<br>was: call.js in a browser"]
+    DV["Compose call view<br>was: browser"] --> DE["call engine, Kotlin<br>was: call.js in a browser"]
     DE --> DJ["webrtc-java"]
-    DJ --> DL["app-lib: JNI, libwebrtc,<br>frame cryptor"]
+    DJ --> DL["WebRTC library: libwebrtc,<br>webrtc-java JNI, frame cryptor"]
   end
   CORE["libsimplex: x.call.* signalling,<br>media key, chat_encrypt_media"]
   IF -->|"frames"| CORE
@@ -140,20 +147,20 @@ flowchart TB
   DL -->|"frames"| CORE
 ```
 
-The Android and desktop engine in this diagram is the recommended answer to question Q1; part 3 follows the answer.
+The Android and desktop engine follows question Q1, and the place of the WebRTC library and of decoding question Q8.
 
 One build of WebRTC for every app:
 
 ```mermaid
 flowchart LR
-  SRC["Google WebRTC<br>branch-heads/8078, M156"] --> REPO["simplex-chat/WebRTC:<br>build scripts, patch files"]
+  SRC["Google WebRTC<br>branch-heads/8078, pinned commit"] --> REPO["simplex-chat/WebRTC:<br>build scripts, patch files"]
   REPO --> CI["its CI"]
   CI --> X1["iOS: xcframework, as today"]
-  CI --> X2["Android: static libraries per ABI,<br>Android SDK classes"]
-  CI --> X3["Linux, macOS, Windows:<br>static libraries"]
+  CI --> X2["Android arm64, armv7:<br>library, SDK classes"]
+  CI --> X3["Linux x64, arm64; macOS x64, arm64;<br>Windows x64: libraries"]
   X1 -->|"revision and checksum"| APP1["iOS app target"]
-  X2 -->|"hash"| APP2["Android app-lib"]
-  X3 -->|"hash"| APP3["desktop app-lib"]
+  X2 -->|"hash"| APP2["Android app"]
+  X3 -->|"hash"| APP3["desktop apps"]
 ```
 
 What exists today, in code:
@@ -166,29 +173,31 @@ What exists today, in code:
 | Terminal | call.js on simplex.chat/call, commands pasted by the user | the browser's | WebCrypto | View.hs:2721-2742; packages/simplex-chat-webrtc/src/webcall.html |
 | Core | signalling `x.call.*`, call versions, media key by HKDF | none | `chat_encrypt_media`, `chat_decrypt_media` | Call.hs:47-91; Commands.hs:1581-1677; Subscriber.hs:3137-3257; Mobile.hs:158-160; Mobile/WebRTC.hs:46-79 |
 
-The JNI library of the Android and desktop apps, `app-lib`, is linked with libsimplex and contains only the JNI
-functions of the core today (cpp/android/CMakeLists.txt:17-24, 70-78; cpp/desktop/CMakeLists.txt:47-76;
-AppCommon.android.kt:69; desktop Main.kt:66).
+The JNI library of the Android and desktop apps, `app-lib`, is linked with libsimplex, contains only the JNI functions
+of the core today, and is loaded when the app starts (cpp/android/CMakeLists.txt:17-24, 70-78;
+cpp/desktop/CMakeLists.txt:47-76; AppCommon.android.kt:69; desktop Main.kt:66).
 
 ### Parts
 
-The parts below are the design proposed for approval with this part; the options each part was chosen over, with
-their costs, are on the plan's page.
+The parts below are the design proposed with this part, under the recommended answers to the questions; the options
+each part was chosen over, with their costs, are on the plan's page.
 
 | Part | Mechanics |
 |---|---|
-| Source | Google WebRTC `branch-heads/8078` (M156), the version iOS ships, with our patch files. |
-| Build | simplex-chat/WebRTC builds every target from that source and the patch files in its CI; the apps pin each artefact by hash. |
-| Packaging | On Android and desktop, libwebrtc is linked statically into `app-lib`, which exports only its JNI functions; iOS keeps WebRTC.framework in the app target only (project.pbxproj:782, 1428). |
-| TLS library | WebRTC's BoringSSL stays inside `app-lib` with hidden symbols; a build of WebRTC against the app's OpenSSL is measured in the first pull request and replaces it if it needs no patches of WebRTC's sources. |
-| Android binding | WebRTC's Android SDK: its Java classes, and its JNI compiled into `app-lib`. |
-| Desktop binding | webrtc-java as a git submodule with patch files, its JNI compiled into `app-lib` against our libwebrtc. |
-| Call engine | One Kotlin engine in common code (question Q1), on a platform interface implemented over the Android SDK and over webrtc-java; it takes `WCallCommand` and returns `WCallResponse`, so the call screens stay. |
-| Frame encryption | One C++ frame cryptor in `app-lib` calls the core's `chat_encrypt_media` and `chat_decrypt_media`, as iOS does (WebRTCClient.swift:626-660). |
-| Audio | Android: WebRTC's Java audio module (D5). Desktop: WebRTC's own audio modules, measured against master on each OS. |
-| Windows | `app-lib` built with clang-cl and Microsoft's C runtime; libsimplex exports `chat_free` for the strings that `app-lib` frees (cpp/desktop/simplex-api.c:71). |
-| Android NDK | `app-lib` built with the NDK and C++ library of the libwebrtc build, in place of NDK 23.1 (android/build.gradle.kts:127); the minimum stays Android 8 (common/build.gradle.kts:163). |
-| Measurement | master's call.js in Chromium and two native engines on desktop Linux, through the relays and network scenarios of #8403, in CI; then the Android emulator and the iOS simulator; a real device only with approval (D14). |
+| Source | Google WebRTC `branch-heads/8078` (M156), the version iOS ships, at one pinned commit, fetched with its dependencies by the build of simplex-chat/WebRTC; nothing of it is copied into our repositories, and our changes are patch files (D9). The iOS build fetches the head of the branch today and records the commit after the build (simplex-chat/WebRTC scripts/build.sh:124-126, 262). |
+| Build | simplex-chat/WebRTC builds every target from that commit and the patch files in its CI, with data channels (`rtc_enable_sctp`, on by default, webrtc.gni:272); the apps pin each artefact by hash (Q9). |
+| Packaging | On Android and desktop: libwebrtc, the platform SDK's JNI and the frame cryptor in one native library of their own, loaded at the first call, so that the app starts as today and `app-lib` stays as it is; the device link's table of functions later points into the same library. Under Q8 (b): the same library in the call process. On iOS: WebRTC.framework in the app target only, as today (project.pbxproj:782, 1428). |
+| TLS library | question Q10. |
+| Android binding | WebRTC's Android SDK: its Java classes, and its JNI in the WebRTC library, named with `PeerConnectionFactory.InitializationOptions.Builder.setNativeLibraryName` (PeerConnectionFactory.java:116 at branch-heads/8078). |
+| Android 8 and 9 | WebRTC's build targets Android 10 by default (`default_min_sdk_version = 29`, build/config/android/config.gni:72 in the Chromium build that branch-heads/8078 pins, DEPS:76-77); the library is built for Android 8, which the build allows (`min_supported_sdk_version = 23`, :134) and upstream does not test. The first pull request checks it; if it fails, calls on Android 8 and 9 are put to you. |
+| Desktop binding | webrtc-java as a git submodule with patch files, its JNI in the WebRTC library. |
+| Call engine | question Q1. Under (a): one Kotlin engine in common code, on an interface of peer connections, transceivers, senders, receivers, tracks, statistics and capture, implemented over the Android SDK and over webrtc-java; it takes `WCallCommand` and returns `WCallResponse`, so the call screens stay. |
+| Frame encryption | One C++ frame cryptor in the WebRTC library calls the core's `chat_encrypt_media` and `chat_decrypt_media`, as iOS does (WebRTCClient.swift:626-660), with R12's checks. |
+| Audio | Android: WebRTC's Java audio module (D5). Desktop: question Q7. |
+| Windows | The WebRTC library is a DLL built with clang-cl and Microsoft's C runtime, which libwebrtc requires; `app-lib` and libsimplex stay MinGW builds; libsimplex exports `chat_free`, so that strings it returns are freed by its own C runtime (the desktop JNI frees them with `free` today, cpp/desktop/simplex-api.c:71). |
+| Linux | The WebRTC library is linked with lld: GNU ld 2.42 does not read the relocations of Chromium's objects, as measured on 23 Oct in the earlier WebRTC work; the desktop JNI is built with gcc today (cpp/desktop/toolchains/x86_64-linux-gnu-gcc.cmake). |
+| Android NDK | The WebRTC library is built with the NDK and C++ library of WebRTC's build; `app-lib` keeps NDK 23.1 (android/build.gradle.kts:127). |
+| Measurement | master's call.js in Chromium and two native engines on desktop Linux, through the relays and network scenarios of #8403, run on a Linux runner on demand (#8403's benchmark is not part of CI); Android functions in the emulator, which runs under ARM translation, so Android's call quality is measured on one real device, with approval (D14); start time and memory against master on each platform. |
 
 ### Work this builds on
 
@@ -196,15 +205,18 @@ their costs, are on the plan's page.
 |---|---|---|
 | iOS, master (`c16200e57`, 5 Nov) | native calls on M156, VP8 and Opus only | unchanged; the same build feeds Android and desktop |
 | simplex-chat/WebRTC | build scripts and the frame encryption patch for iOS | extended to Android and desktop targets |
-| `sh/desktop-native-calls` (shum, 22–24 Oct, not merged) | a Kotlin engine on webrtc-java with today's commands and responses, a desktop call view, device menu, screen picker; Signal's M154, cubeb audio, Java frame encryption | the engine and views, taken into common code on our libwebrtc; frame encryption through the core |
-| #8403 and the series on `calls/tip` (gitsper, 30 Nov–9 Dec, open) | measurements of call setup and quality; changes of call.js, of the iOS client and of the core | the measurements as master's baseline; the changes: questions Q4 and Q5 |
+| #8086 (draft, 9 Nov) | a proposed plan of the device link and native calls: its steps 2, 3c and 7 build WebRTC for Android and desktop and move their calls to it | this plan replaces those steps; the device link stays with its own plan |
+| Device-link plan (`ep/device-link`), its pull request 3 | WebRTC builds per target, linking, export checks, Windows clang-cl and `chat_free`, and a C wrapper for the core | the builds and the linking are done here; the C wrapper and the table of functions stay with the device link |
+| `sh/desktop-native-calls` (shum, 22–24 Oct, not merged) | a Kotlin engine on webrtc-java with today's commands and responses, a desktop call view, device menu, screen picker; Signal's M154, cubeb audio, Java frame encryption | the engine's logic and the views are taken into common code on our WebRTC; frame encryption through the core; audio as Q7 decides |
+| #8403 and the series on `calls/tip` (gitsper, 30 Nov–9 Dec, open) | measurements of call setup and quality; changes of call.js, of the Android call view and commands, of the iOS client and of the core | the measurements as master's baseline; the changes: questions Q4 and Q5; the Android call view and the commands that `c42829c425` and `4719764501` change are implemented in the native engine if they are merged first; the ICE server test in settings (`454cf70b23`) can then use WebRTC's own gathering of candidates, the code that calls use, in place of its own STUN and TURN client |
 
 ## 7. Core types
 
 Unchanged types that cross components:
 
 ```kotlin
-// call screens ↔ call engine, as JSON (WebRTC.kt:89-117; iOS: WebRTC.swift:119-325, without the last four commands)
+// call screens ↔ call engine, as JSON (WebRTC.kt:89-117; iOS: WebRTC.swift:119-126, the first seven commands)
+// the commands permission, description and layout are removed with the web page (R9)
 @Serializable sealed class WCallCommand   // capabilities, start, offer, answer, ice, media, end, camera, description, layout, permission
 @Serializable sealed class WCallResponse  // capabilities, offer, answer, ice, connection, connected, peerMedia, end, ended, ok, error
 ```
@@ -221,7 +233,7 @@ extern char *chat_decrypt_media(char *key, char *frame, int len);
 data CallCapabilities = CallCapabilities {encryption :: Bool}
 ```
 
-The platform interface of the Kotlin engine is declared in part 3, after question Q1.
+The platform interface of the Kotlin engine is declared in part 3, after questions Q8 and Q1.
 
 ## 8. What users see, compared with master
 
@@ -230,11 +242,14 @@ The platform interface of the Kotlin engine is declared in part 3, after questio
 | An Android user in a call | call.js in the WebView; video in the page | the same screens and controls; video from the native engine; picture-in-picture as today |
 | An Android user whose WebView has no encoded streams | the call without frame encryption, shown as "no e2e encryption" | the call with frame encryption |
 | An Android user whose WebView fails to start | the alert "Error initializing WebView" | calls work |
-| A desktop user who makes or answers a call | a browser tab; the browser asks for the microphone and camera; frame encryption where the browser supports it | the app's call view; the system asks once for the app's microphone and camera on macOS; frame encryption always |
+| An Android 8 or 9 user | calls in the WebView | calls on the native engine, if the library built for Android 8 passes the first pull request's tests; otherwise this is put to you |
+| A desktop user who makes or answers a call | the browser opens the call page from a local server; the browser asks for the microphone and camera; frame encryption where the browser supports it | the app's call view; on macOS the system asks once for the app's microphone and camera; frame encryption always; no local server |
 | A desktop user who chooses devices | the browser's default devices | a menu of microphone, speaker and camera in the call |
-| A desktop user who shares the screen | the browser's picker | the app's picker of screens and windows |
+| A desktop user who shares the screen | the browser's picker; on macOS the browser's permission to record the screen | the app's picker of screens and windows; on macOS the app's permission to record the screen |
 | A desktop user without a default browser | the alert "Unable to open browser" | calls work |
-| An iPhone user | native calls | unchanged |
-| A contact with an earlier version | calls work | calls work (R1); without frame encryption, question Q2 |
+| An iPhone user | native calls | unchanged, or with decoding in the media sandbox under Q8 (c) |
+| A contact with an earlier version | calls work; an unencrypted answer shows the caller the alert "Call is not encrypted" | as question Q2 decides (R1) |
 | A terminal app user | simplex.chat/call | unchanged |
-| An Android or desktop user who installs the app | the app without WebRTC | larger by WebRTC: about 11.5 MB on Android arm64, 6.6 MB on armv7 and 11.3 MB on Linux x64, as measured on 24 Oct in the earlier WebRTC work; measured again in the first pull request |
+| An Android or desktop user who installs the app | the app without WebRTC | larger by the WebRTC library: published Android builds are 11.5 MB of native code on arm64 and 6.6 MB on armv7, and a Linux x64 build without data channels and H.264 was 11.3 MB (23 Oct, earlier WebRTC work); our build is measured in the first pull request |
+| An Android or desktop user who opens the app | the app's start and memory | the same: the WebRTC library is loaded at the first call (R4) |
+| An Android or desktop user in a call | contacts' media parsed and decoded in the WebView's or the browser's process | as question Q8 decides (R11) |

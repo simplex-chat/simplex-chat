@@ -1,60 +1,130 @@
 # WebRTC library for all calls: open questions
 
-Principles first, then the questions that concern the work of other contributors. Each question names the decisions
-around it; the recommended option is marked.
+Principles first, then the questions that depend on them, then those that concern the work of other contributors.
+Each question names the decisions around it; the recommended option is marked. Identifiers are stable, so the order
+of the tree is not the order of the numbers.
 
 ```mermaid
 flowchart TD
-  Q1["Q1. Who runs calls on Android and desktop"] --> Q6["Q6. Release"]
+  Q8["Q8. Where contacts' call media is parsed and decoded"] --> Q1["Q1. Who runs calls on Android and desktop"]
+  Q9["Q9. What users can reproduce from source"]
+  Q1 --> Q6["Q6. Release"]
+  Q1 --> Q7["Q7. Desktop audio"]
   Q2["Q2. Calls with apps that do not encrypt frames"]
   Q3["Q3. The desktop call view"]
-  Q4["Q4. H.264 in this work"]
-  Q5["Q5. call.js improvements before this work"] --> Q6
+  Q10["Q10. The TLS library of WebRTC"]
+  Q5["Q5. call.js improvements before this work"] --> Q4["Q4. H.264"]
+  Q5 --> Q6
 ```
+
+## Q8. Where contacts' call media is parsed and decoded
+
+- Open: which process parses what contacts send in a call (packets, then VP8 and Opus frames) and decodes their audio
+  and video, on Android and desktop.
+- Around it: on master the Android app does this in the WebView (CallView.android.kt:736-767), which Android runs in a
+  separate, isolated process from Android 8, the app's minimum (common/build.gradle.kts:163), except on devices with
+  little memory; the desktop app does it in the user's browser (CallView.desktop.kt:179). The iOS app does it in the
+  app's process (project.pbxproj:782, 1428). The app's process contains the core, the database and its key. The native
+  library of the Android and desktop apps is loaded when the app starts (AppCommon.android.kt:69; desktop Main.kt:66).
+  D1 and D2: neither a WebView nor a browser, and not inside libsimplex. The device link's WebRTC is driven by the
+  core (device-link plan). The camera, the microphone and the audio devices need the app's permissions, so they stay
+  in the app's process in every option.
+- Options:
+  - (a) In the app's process, as on iOS.
+    Users: contacts' call media is parsed and decoded in the process that contains the app's data, as on iOS today and
+    unlike master on Android and desktop. One process: the least memory and battery. WebRTC's code is loaded with the
+    app, or at the first call when it is a separate library. The smallest work. The device link later uses the same
+    copy.
+  - (b) In a separate process with the restrictions of each OS, as the WebView and browsers do today.
+    Users: contacts' call media is parsed and decoded in a process without access to the app's data, as on master on
+    Android and desktop. One more process during a call: memory as the WebView's process today. A call starts after
+    that process starts. More battery for the frames copied between the processes: captured frames to it, decoded
+    frames back. The largest work: a process and its restrictions on Android, Linux, macOS and Windows; the network
+    sockets and the audio devices in the app's process, with their data passed through shared memory and a pipe; the
+    frame encryption in that process with the call's key only, a second implementation of the format. The device link
+    either uses the same process, with its data passed to the core as a byte stream, or has its own copy of WebRTC in
+    the app.
+  - (c) In the app's process, with contacts' VP8 and Opus decoded inside the core's media sandbox, as pictures are,
+    on every platform, iOS included.
+    Users: packets are parsed in the app's process; the decoding of contacts' audio and video is isolated from the
+    app's data on Android, desktop and iOS. One process. Contacts' video is decoded in software only, slower than
+    native code: frame rate, resolution and battery are measured against master first. Medium work: decoders of VP8
+    and Opus in the sandbox, and decoder factories per platform, with a patch of the iOS SDK for audio. It depends on
+    the media sandbox being merged.
+- Recommendation: (c), if the measurement of the first pull request shows master's frame rate and resolution;
+  otherwise (b). Option (a) lowers the isolation of master on Android and desktop, which D12 accepts only as a
+  trade-off you choose.
+
+## Q9. What users can reproduce from source
+
+- Open: how a release of the Android and Linux desktop apps with WebRTC is reproduced from source.
+- Around it: today anyone can rebuild the Android APKs and the Linux desktop apps from source and compare them bit for
+  bit with a release (docs/REPRODUCE.md; scripts/simplex-chat-reproduce-builds-android.sh:175-198;
+  scripts/simplex-chat-reproduce-builds.sh). The desktop apps already include one pinned prebuilt library, VLC,
+  checked by hash (scripts/desktop/prepare-vlc-linux.sh:15-26). WebRTC is built from Google's checkout with its own
+  toolchains, which takes hours. D9: third-party code as submodules with patch files.
+- Options:
+  - (a) The WebRTC library as a release artefact of simplex-chat/WebRTC, pinned by hash in the app, as VLC; a script
+    in simplex-chat/WebRTC reproduces that artefact from source.
+    Users: reproducing an app takes as long as today and checks WebRTC by its hash; reproducing WebRTC itself is a
+    second, longer run.
+  - (b) The app's reproduction scripts build WebRTC from source.
+    Users: one run verifies everything, and it takes hours more, with the disk of WebRTC's checkout.
+- Recommendation: (a).
 
 ## Q1. Who runs calls on Android and desktop
 
 - Open: which code drives WebRTC for calls in the Android and desktop apps, once the WebView and the browser are gone
   (D1, D2).
 - Around it: iOS drives WebRTC from Swift through WebRTC's iOS SDK, and the core does the signalling and the frame
-  encryption (WebRTCClient.swift; Mobile/WebRTC.hs). On 24 Oct you wrote that the core needs to do only the signalling
-  and the frame encryption; on 25 Oct, answer 7, you asked for the pros and cons of the options.
+  encryption (WebRTCClient.swift; Mobile/WebRTC.hs). On 24 Oct you wrote that the core needs to do only that; on
+  25 Oct you asked for the pros and cons of the options. The device link later drives WebRTC from the core through a
+  table of functions (device-link plan). Under Q8 (b) the call engine runs in the call process.
 - Options:
   - (a) recommended. Each app through its platform's WebRTC layer: iOS as today; Android and desktop share one call
-    engine in Kotlin, the logic of call.js, over WebRTC's Android SDK and over webrtc-java. The core signals and
-    encrypts frames.
+    engine in Kotlin, the logic of call.js, over an interface of peer connections, transceivers, senders, receivers,
+    tracks, statistics and capture, implemented once over WebRTC's Android SDK and once over webrtc-java. The core
+    signals and encrypts frames.
     Users: iOS calls stay as they are. Android and desktop calls behave the same as each other. A change of call
-    behaviour is made twice, in Swift and in Kotlin, as today in Swift and in JavaScript. The desktop engine of
-    `sh/desktop-native-calls` is reused, so the first release comes soonest.
-  - (b) One call engine in C++ inside the native library, under all three apps.
+    behaviour is made twice, in Swift and in Kotlin, as today in Swift and in JavaScript. Three layers drive WebRTC
+    in the end: Swift for iOS calls, Kotlin for Android and desktop calls, the core for the device link. The desktop
+    engine of `sh/desktop-native-calls`, written on webrtc-java, is rewritten over the interface.
+  - (b) One call engine in C++ in the native library, under all three apps.
     Users: the same behaviour on every platform, and a change made once. iOS calls, which work today, are rewritten
     and tested again. Android's camera, audio and video views still come from WebRTC's Android SDK. The first release
-    comes latest.
-  - (c) The core runs the call through WebRTC, as it will for the device link.
-    Users: as (b); in addition, every event of the media passes through the core, and calls depend on its threads.
+    comes later. Under Q8 (b) this engine fits the desktop call process, which has no Kotlin.
+  - (c) The core runs the call through WebRTC, with the device link's table of functions.
+    Users: as (b), and one layer drives WebRTC for calls and the device link. The media stays on WebRTC's threads;
+    the control events of calls reach the core, which already encrypts every frame in each option.
 - Recommendation: (a).
 
 ## Q2. Calls with apps that do not encrypt frames
 
-- Open: what the new apps do when the other app reports that it does not encrypt frames.
+- Open: what the new apps do when the other app does not encrypt frames.
 - Around it: every app of this work encrypts frames (R3). Today the Android app encrypts only where the WebView has
-  encoded streams (call.ts:690, 1509-1514), and the desktop app only where the browser has them; otherwise the call
-  connects and shows "no e2e encryption" (WebRTC.kt:35-43; Call.hs:180-184). D1: frame encryption becomes mandatory
-  once old devices are no longer supported.
+  encoded streams (call.ts:690, 1509-1514), and the desktop app only where the browser has them. A call invitation
+  without encryption is shown as an audio or video call "no e2e encryption" (WebRTC.kt:132-135). When the contact
+  answers an encrypted call without encryption, the caller's app shows the alert "Call is not encrypted" with "End
+  call" and "Continue" (Subscriber.hs:3182; SimpleXAPI.kt:3521-3523, 3799-3816; SimpleXAPI.swift:3081-3084). Rejecting
+  an invitation sends nothing to the caller (Commands.hs:1607-1618). D1: frame encryption becomes mandatory once old
+  devices are no longer supported.
 - Options:
-  - (a) recommended. Allowed and shown as "no e2e encryption", as today, until a later release that you name.
-    Users: calls with contacts whose earlier app does not encrypt keep working.
+  - (a) recommended. As today: the invitation shows "no e2e encryption", and the caller chooses in the alert; until a
+    later release that you name.
+    Users: calls with contacts whose earlier app does not encrypt keep working, after the caller's choice.
   - (b) Refused from this release.
-    Users: a contact with an earlier app on such a WebView or browser can neither call nor be called until they
-    update; both see an error that asks to update.
+    Users: an invitation from such an app is rejected, and its caller sees a call that nobody answers; when the new
+    app calls and the contact answers without encryption, the new app ends the call, which the contact's app shows
+    as ended. Only the new app can tell its user why; the contact sees no request to update.
 - Recommendation: (a).
 
 ## Q3. The desktop call view
 
 - Open: where a call shows on desktop.
-- Around it: today each call opens a browser window (CallView.desktop.kt:179), which users can place beside the chats.
-  D2: not in a browser. `sh/desktop-native-calls` shows the call over the main window, collapsible to the floating call
-  avatar, as on Android. The two options are drawn in images/1-01-desktop-call.svg.
+- Around it: today each call opens the call page in the default browser (CallView.desktop.kt:179), in a tab or a
+  window as the browser chooses, which users can place beside the chats. D2: not in a browser.
+  `sh/desktop-native-calls` shows the call over the main window, collapsible to the floating call avatar. The two
+  options are drawn in images/1-01-desktop-call.svg.
 - Options:
   - (a) recommended. A separate window of the app, closed when the call ends.
     Users: the call and the chats side by side, as with the browser today; the window can be moved to another screen.
@@ -63,46 +133,98 @@ flowchart TD
     collapsed.
 - Recommendation: (a), as it keeps what desktop users have today (R10).
 
-## Q4. H.264 in this work
+## Q7. Desktop audio
 
-- Open: whether this work adds H.264 video.
-- Around it: D4: VP8 and Opus, as today. gitsper's series on `calls/tip` adds H.264 when both apps support it: a
-  frame format of H.264 for the frame encryption, an optional list of codecs in `x.call.inv` and `x.call.offer`
-  (`fb8824af84`), and code in call.js and in the iOS client (`97f1ed7bfa`, `70d25fad6b`, `ce3c6f3e8f`). Phones encode
-  H.264 in their hardware and VP8 in software.
+- Open: which audio module the desktop apps use for calls.
+- Around it: on 25 Oct you wrote that calls need an audio module, and that Signal keeps it apart from WebRTC (answer
+  3). On 5 Nov question 7 proposed WebRTC's Java module on Android and Signal's cubeb module on desktop; you answered
+  that Oboe is not used, and only that is recorded (D5). Google's WebRTC has its own audio modules for Linux, macOS
+  and Windows, built by default (modules/audio_device/linux, mac and win; webrtc.gni:287 at branch-heads/8078).
+  `sh/desktop-native-calls` uses the cubeb module of Signal's RingRTC, built with Signal's fork of WebRTC; its device
+  menu, its fallback to the system's default device and its notices of disconnected devices use that module
+  (NativeCallEngine.kt:34-46, 89-94).
 - Options:
-  - (a) recommended. VP8 and Opus in this work, as D4 decided; H.264 a separate change after it, written once in the
-    Kotlin engine and once in the iOS client.
-    Users: video calls on phones are encoded in software, as today, until that change.
-  - (b) H.264 in this work.
-    Users: video calls between new phones with hardware H.264 use less battery and heat the phone less; this work is
-    larger and its first release later; calls between new phones and earlier apps use VP8.
+  - (a) recommended. WebRTC's own audio modules.
+    Users: devices listed and chosen in the call, and changes of devices reported, through webrtc-java's device
+    functions (MediaDevices.java:38-48; AudioDeviceModuleBase.java:169-194); the fallback to the default device is
+    written in the call engine. Echo cancellation, device choice and devices plugged in during a call are measured
+    against master on each OS before release.
+  - (b) RingRTC's cubeb module, as proposed on 5 Nov.
+    Users: Signal Desktop's audio code and the device behaviour of the desktop branch; Rust and RingRTC in the
+    desktop build; its use with Google's WebRTC is not checked.
+- Recommendation: (a), and (b) only where (a) measures worse than master.
+
+## Q10. The TLS library of WebRTC
+
+- Open: which library WebRTC uses for the DTLS of calls.
+- Around it: WebRTC builds with its own copy of BoringSSL by default (webrtc.gni:280 at branch-heads/8078). On 24 and
+  25 Oct you asked whether it can use the OpenSSL that the app already includes, and said that this is worth trying
+  (answer 5). In WebRTC M156, DTLS 1.3 and the choice of key-exchange groups compile only with BoringSSL
+  (rtc_base/openssl_stream_adapter.cc:108-112, 960-967, 1443-1449); the apps use OpenSSL 3.0
+  (scripts/desktop/prepare-openssl-windows.sh:12-17). D9: patch files are allowed.
+- Options:
+  - (a) recommended. BoringSSL inside the WebRTC library, its symbols hidden from the core.
+    Users: the DTLS of calls can use version 1.3 and the key-exchange groups that WebRTC chooses; the app contains a
+    second TLS library, of a size measured in the first pull request.
+  - (b) The app's OpenSSL.
+    Users: one TLS library in the app; the DTLS of calls stays at version 1.2, without the choice of groups; patches
+    of WebRTC's build files.
+- Recommendation: (a); the size of (b) is measured in the first pull request, so that the choice is yours with the
+  numbers.
+
+## Q6. Release
+
+- Open: how users get the native calls.
+- Around it: on 25 Oct you decided that the core of both the device link and the calls is built first, to show that
+  both work, and that they ship as two beta releases within one stable release, the order decided then (D15). On
+  13 Dec you expected to start with the library. Under Q1 (a) Android and desktop share one engine. D13: build from
+  the end state.
+- Options:
+  - (a) recommended. As D15: native calls on Android and desktop in one beta, the WebView and browser call code removed
+    in it; the device link in the other beta of the same stable release.
+    Users: one change of calls on both platforms; a defect of the engine reaches both.
+  - (b) As (a), with each platform in the first beta after its tests pass.
+    Users: one platform may get it a release earlier.
+  - (c) As (a), with the old call code kept behind a setting for one release.
+    Users: those with a problem can return to the old calls during the beta; both are tested in that release.
+  - (d) Native calls in a stable release of their own, before the device link is built: a change of D15.
+    Users: native calls sooner; the device link later.
 - Recommendation: (a).
 
 ## Q5. call.js improvements before this work
 
 - Open: whether gitsper's changes of call.js are merged before this work removes call.js from the Android and desktop
-  apps.
-- Around it: gitsper measured, on master's call.js: connected in 0.8 s in place of 1.6 s with STUN and TURN servers;
-  media after a path change in 4.2–4.4 s in place of 7.6–8.2 s; received video 960x540 at 30 fps in place of
-  720x541 at 23 fps; audio concealed at 2% loss 0.03% in place of 1.6% (#8403). D7: this work is built after link
-  previews and video. D12: the native engines are measured against master.
+  apps; H.264 is question Q4.
+- Around it: gitsper measured on master's call.js (#8403): connected in 0.8 s in place of 1.6 s with STUN and TURN
+  servers; media after a path change in 4.2–4.4 s in place of 7.6–8.2 s; received video 960x540 at 30 fps in place of
+  720x541 at 23 fps; audio concealed at 2% loss 0.03% in place of 1.2–1.6%, as its table and its summary give.
+  D7: this work comes after link previews and video. D12: the native engines are measured against master. call.js
+  stays for the terminal app's calls through simplex.chat/call (View.hs:2721-2742).
 - Options:
   - (a) recommended. Merged as gitsper sends them; this work then matches master with them, in the same measurements.
-    Users: the improvements arrive in the next releases; this work adds the same parameters to the Kotlin engine.
+    Users: the improvements arrive in the next releases, also for the terminal app's calls; this work adds the same
+    parameters to the Kotlin engine.
   - (b) Not merged; this work builds them into the native engine.
-    Users: the improvements arrive with this work, after link previews and video.
+    Users: the improvements arrive with this work, after link previews and video; the terminal app's calls do not get
+    them.
 - Recommendation: (a).
 
-## Q6. Release
+## Q4. H.264
 
-- Open: how Android and desktop users get the native engine.
-- Around it: under Q1 (a) Android and desktop share one engine. D13: build from the end state.
+- Open: whether calls use H.264 video, in master's call.js and in this work.
+- Around it: D4: VP8 and Opus, as today. gitsper's series adds H.264 when both apps support it: a frame format of
+  H.264 for the frame encryption, an optional list of codecs in `x.call.inv` and `x.call.offer` (`fb8824af84`), and
+  code in call.js and in the iOS client (`97f1ed7bfa`, `70d25fad6b`, `ce3c6f3e8f`). The iOS app encodes VP8 in software
+  (WebRTCClient.swift:1276-1288). WebRTC's Android SDK encodes VP8 in hardware where the phone reports a hardware VP8
+  encoder (HardwareVideoEncoderFactory.java:187-214 at branch-heads/8078). If Q5 (a) merged gitsper's H.264 commits,
+  removing H.264 later would be a regression against master (D12).
 - Options:
-  - (a) recommended. Android and desktop in the same beta release; the WebView and browser call code is removed in it.
-    Users: one change of calls on both platforms; a defect of the engine reaches both.
-  - (b) Each platform in the first beta after its tests pass.
-    Users: one platform may get it a release earlier.
-  - (c) As (a), with the old call code kept behind a setting for one release.
-    Users: those with a problem can return to the old calls during the beta; both are tested in that release.
+  - (a) recommended. VP8 and Opus, as D4: gitsper's H.264 commits are not merged under Q5 (a); H.264 is a separate
+    change after this work, written once in the Kotlin engine and once in the iOS client.
+    Users: iPhones encode video in software, as today; Android phones with a hardware VP8 encoder use it once on the
+    native engine.
+  - (b) H.264 now: gitsper's commits merged, and this work implements H.264 too.
+    Users: video calls between iPhones, and between phones with hardware H.264 and without a hardware VP8 encoder, use
+    less battery and heat the phone less; this work is larger and its first release later; calls with earlier apps use
+    VP8.
 - Recommendation: (a).

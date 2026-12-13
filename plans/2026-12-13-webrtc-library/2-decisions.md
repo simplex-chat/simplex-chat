@@ -11,9 +11,8 @@ The questionnaire of 24–25 Oct numbered its questions; an answer is named here
 - Date and place: 25 Oct 2026, conversation, answer 9.
 - Shapes: R2, R3
 
-### D2. Not a browser, not inside libsimplex, in the existing JNI library
-- Decision: desktop calls do not run in a browser; WebRTC is not linked into libsimplex; it goes into the app's existing
-  JNI library that links libsimplex (D8 of the device-link plan).
+### D2. Not a browser, not inside libsimplex
+- Decision: desktop calls do not run in a browser, and WebRTC is not linked into libsimplex.
 - Date and place: 25 Oct 2026, conversation, answers 4 and 10.
 - Shapes: R2, R7
 
@@ -39,10 +38,17 @@ The questionnaire of 24–25 Oct numbered its questions; an answer is named here
 
 ## Order
 
-### D7. Planned now, built after link previews and video
-- Decision: this plan is written now; the library is built after the link previews and the video sandbox.
+### D7. After link previews and video, planned now
+- Decision: this work comes after link previews and video; its plan and page are made now, and the work may proceed
+  in parallel with them, as they do not overlap.
 - Date and place: 13 Dec 2026, conversation.
 - Shapes: none in this plan
+
+### D15. Both cores first, two betas in one stable release
+- Decision: the core of the device link and the core of the calls are both built first, to show that both work; they
+  are released as two beta releases within one stable release, in an order decided then.
+- Date and place: 25 Oct 2026, conversation, answer 2.
+- Shapes: Q6
 
 ### D8. Calls and the device link before the in-app browser
 - Decision: work on the in-app browser waits; calls and the device link come first.
