@@ -1,7 +1,7 @@
 # Pictures decoded in a sandbox
 
-Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions:
-[questions.md](questions.md).
+Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Specification:
+[3-spec.md](3-spec.md).
 
 ## 1. Problem
 

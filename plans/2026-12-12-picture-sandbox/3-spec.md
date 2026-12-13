@@ -1,10 +1,7 @@
 # Pictures decoded in a sandbox: specification
 
 Part 3 of the plan, for the agents who implement it and for code reviewers. Part 1:
-[1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
-
-This specification follows the recommended answer of Q1 (the module generated during each build).
-A different answer changes only the build steps of section 6.5.
+[1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
 ## 1. Types
 
@@ -170,6 +167,7 @@ library's `c-sources` (simplexmq.cabal:348-371).
 | `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:399-401); the test suite keeps them as master's reference |
 | `cabal.project` | the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
 | `.gitmodules` | the submodules of cbits/media-sandbox |
+| `.gitignore` | `cbits/media-sandbox/generated` |
 
 ### 6.3 iOS
 
@@ -199,13 +197,9 @@ library's `c-sources` (simplexmq.cabal:348-371).
 
 ### 6.5 Builds
 
-The module is generated before the core is compiled, in each environment: `flake.nix` (iOS, Android,
-macOS and Linux libraries), `Dockerfile.build` (Linux CLI and desktop), the Windows build script,
-and CI. wasi-sdk and wabt are pinned in each.
-
-The generated C is the same for every target. `generate.sh` writes the hash of its inputs (the submodule commits,
-the patches, the module's sources, the tool versions and itself) beside the generated C,
-and skips the generation when the hash matches. CI caches `cbits/media-sandbox/generated` by that hash.
+The module is generated before the core is compiled, in each build of each environment (D19): `flake.nix` (iOS,
+Android, macOS and Linux libraries), `Dockerfile.build` (Linux CLI and desktop), the Windows build script, and CI.
+wasi-sdk and wabt are pinned in each.
 
 ## 7. Tests
 
