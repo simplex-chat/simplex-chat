@@ -253,7 +253,7 @@ cmdLabel = \case
   CTClose -> "Close a failed order"
   CTUnavailable -> "Make a name unavailable"
   CTAvailable -> "Make a name available again"
-  CTSale -> "Show or switch the sale"
+  CTSale -> "Show or switch registration"
 
 -- The menu hints and the usage replies are built from the same kinds, options and bounds, so they cannot drift apart.
 cmdParams :: CmdSource -> CmdTag -> Text
@@ -345,4 +345,4 @@ cmdRefusal = \case
   CTClose -> "Only owners can close a failed order."
   CTUnavailable -> "Only admins can make a name unavailable."
   CTAvailable -> "Only admins can make a name available again."
-  CTSale -> "Only owners can show or switch the sale."
+  CTSale -> "Only owners can show or switch registration."

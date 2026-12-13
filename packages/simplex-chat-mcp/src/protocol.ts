@@ -31,6 +31,7 @@ export interface SessionRequest {
   config: Config
   record?: string
   globalConfig?: string
+  configDir?: string
 }
 
 // spec: spec/architecture.md#protocol-sessionrequest

@@ -348,6 +348,14 @@ export async function getChat(chat: api.ChatApi, ref: string, pagination: T.Chat
   throw new api.ChatCommandError("error getting chat", r)
 }
 
+// spec: spec/architecture.md#messages-followedbyothers
+export function followedByOthers(chat: api.ChatApi, ref: string, itemId: number, block: number[]): Promise<boolean> {
+  return getChat(chat, ref, {type: "after", chatItemId: itemId, count: block.length + 1}).then(
+    ({chatItems}) => chatItems.some(({meta}) => !block.includes(meta.itemId)),
+    () => true,
+  )
+}
+
 // spec: spec/architecture.md#messages-getchat
 export async function receivingFiles(chat: api.ChatApi, ref: string): Promise<number[]> {
   const fileIds: number[] = []

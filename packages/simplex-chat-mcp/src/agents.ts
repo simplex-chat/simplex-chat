@@ -1,5 +1,5 @@
 import {join} from "path"
-import {AppendedLines} from "./claude-code"
+import {AppendedLines, QuotaLimit} from "./claude-code"
 import {firstLine, liveLineMs, shortened, small, utcMinutes, viewName} from "./messages"
 import type {AgentStart, Step, TaskEnd, TaskStatus, WorkflowRun} from "./protocol"
 
@@ -15,6 +15,7 @@ const statusEmoji: {[status in TaskStatus]: string} = {completed: "✅", failed:
 // spec: spec/architecture.md#agents-agents
 export interface Live {
   item?: Promise<number | undefined>
+  edits: Promise<void>
   sent: string
   sentAt: number
   postedAt: number
@@ -46,12 +47,20 @@ export type Agent = Live & AgentStart & {
   open: Map<string, string>
   last?: string
   tokens?: number
+  limit?: QuotaLimit
   result?: string
   alerted?: true
 } & ({role: "subagent" | "named"; run: Run} | {role: "teammate"; run: Run | Idle})
 
 // spec: spec/architecture.md#agents-agents
 export type NamedAgent = Agent & {role: "named" | "teammate"}
+
+// spec: spec/architecture.md#agents-agents
+interface Turn {
+  held: {text: string; at: number}[]
+  endedAt: number
+  postAt: number
+}
 
 // spec: spec/architecture.md#agents-agents
 export interface JournalEntry {
@@ -70,6 +79,7 @@ export interface Workflow extends Live {
   journal: Map<string, JournalEntry>
   phases: string[]
   tokens: Map<string, number>
+  limits: Map<string, QuotaLimit>
   counted: Set<string>
   lines: AppendedLines
   run: Run
@@ -81,6 +91,7 @@ export type Card = Agent | Workflow
 // spec: spec/architecture.md#agents-agents
 export class Agents {
   private cards: Card[] = []
+  private readonly turns = new Map<string, Turn>()
 
   all(): Card[] {
     return this.cards
@@ -111,13 +122,13 @@ export class Agents {
       return known
     }
     if (known?.role === "subagent" && known.run.state === "working") return known
-    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), sent: "", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
+    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
     this.add(agent)
     return agent
   }
 
   workflow({toolUse, name, folder}: WorkflowRun, now: number): Workflow {
-    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), counted: new Set(), lines: new AppendedLines(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
+    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), limits: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
     this.add(workflow)
     return workflow
   }
@@ -139,13 +150,48 @@ export class Agents {
 
   newText(id: string, text: string): NamedAgent | undefined {
     const agent = this.newest(id)
-    if (agent === undefined || !isNamed(agent) || text.trim() === "") return undefined
+    if (agent === undefined || !isNamed(agent) || blank(text)) return undefined
     agent.result = text
     return agent
   }
 
   repeats(id: string, text: string): boolean {
     return this.newest(id)?.result?.trim() === text.trim()
+  }
+
+  hold(id: string, text: string, at: number): void {
+    const turn = this.turn(id)
+    if (turn !== undefined) turn.held = [...turn.held, {text, at}].sort((a, b) => a.at - b.at)
+  }
+
+  endTurn(id: string, text: string, at: number): boolean {
+    const turn = this.turn(id)
+    const final = !blank(text)
+    if (turn !== undefined && at >= turn.endedAt) {
+      turn.endedAt = at
+      if (final) turn.postAt = at
+    }
+    return final
+  }
+
+  closeTurn(id: string, at: number): void {
+    const agent = this.newest(id)
+    if (agent !== undefined && (this.turns.get(id)?.endedAt ?? -Infinity) < agent.startedAt) this.endTurn(id, "", at)
+  }
+
+  closeTurns(at: number): void {
+    for (const card of this.cards) if (isNamed(card)) this.closeTurn(card.id, at)
+  }
+
+  release(): {id: string; text: string}[] {
+    return [...this.turns].flatMap(([id, turn]) => {
+      const {held, endedAt, postAt} = turn
+      turn.held = held.filter(message => message.at >= endedAt)
+      const newest = held.filter(message => message.at < endedAt).at(-1)
+      if (newest === undefined || newest.at <= postAt) return []
+      turn.postAt = newest.at
+      return [{id, text: newest.text}]
+    })
   }
 
   shutdown(id: string, at: number): Agent | undefined {
@@ -198,6 +244,14 @@ export class Agents {
 
   private agent(id: string): Agent | undefined {
     return [...this.cards].reverse().find((card): card is Agent => card.kind === "agent" && card.id === id && card.run.state === "working")
+  }
+
+  private turn(id: string): Turn | undefined {
+    const agent = this.newest(id)
+    if (agent === undefined || !isNamed(agent)) return undefined
+    const turn = this.turns.get(id) ?? {held: [], endedAt: -Infinity, postAt: -Infinity}
+    this.turns.set(id, turn)
+    return turn
   }
 
   private add(card: Card): void {
@@ -340,6 +394,10 @@ export function clock(ms: number): string {
 
 function fiveSeconds(ms: number): number {
   return Math.floor(ms / 5_000) * 5_000
+}
+
+function blank(text: string): boolean {
+  return text.trim() === ""
 }
 
 function parsed(line: string): unknown {

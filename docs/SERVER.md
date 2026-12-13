@@ -367,7 +367,7 @@ This configuration provides quick and easy way to setup your SMP server: Caddy w
 
 2. Create `docker-compose.yml` file with the following content:
 
-  You can also grab it from here - [docker-compose-smp-complete.yml](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-complete.yml). Don't forget to rename it to `docker-compose.yml`.
+  This file can also be downloaded from [docker-compose-smp-complete.yml](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-complete.yml); the downloaded file must be renamed to `docker-compose.yml`.
 
   ```yaml
   name: SimpleX Chat - smp-server
@@ -441,7 +441,7 @@ This configuration provides quick and easy way to setup your SMP server: Caddy w
 
 3. In the same directory, create `.env` file with the following content:
 
-  You can also grab it from here - [docker-compose-smp-complete.env](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-complete.env). Don't forget to rename it to `.env`.
+  This file can also be downloaded from [docker-compose-smp.env](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp.env); the downloaded file must be renamed to `.env`.
 
   Change variables according to your preferences.
 
@@ -473,7 +473,7 @@ This configuration allows you to retain the ability to manage 80 and 443 ports y
 
 2. Create `docker-compose.yml` file with the following content:
 
-  You can also grab it from here - [docker-compose-smp-manual.yml](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-manual.yml). Don't forget to rename it to `docker-compose.yml`.
+  This file can also be downloaded from [docker-compose-smp-manual.yml](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-manual.yml); the downloaded file must be renamed to `docker-compose.yml`.
 
   ```yaml
   name: SimpleX Chat - smp-server
@@ -495,7 +495,7 @@ This configuration allows you to retain the ability to manage 80 and 443 ports y
 
 3. In the same directory, create `.env` file with the following content:
 
-  You can also grab it from here - [docker-compose-smp-manual.env](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp-manual.env). Don't forget to rename it to `.env`.
+  This file can also be downloaded from [docker-compose-smp.env](https://raw.githubusercontent.com/simplex-chat/simplexmq/refs/heads/stable/scripts/docker/docker-compose-smp.env); the downloaded file must be renamed to `.env`. `WEB_MANUAL=1` is commented out in docker-compose-smp.env; if `WEB_MANUAL` is not set in `.env`, Docker Compose will use the default value 1 from `${WEB_MANUAL:-1}` in `docker-compose.yml`.
 
   Change variables according to your preferences.
 

@@ -791,13 +791,13 @@ describe("command menu", () => {
     expect(chat.profiles).toHaveLength(1)
   })
 
-  it("has /goal, labelled Set a goal for Claude, with empty params, after these entries in the group of a plugin session only", async () => {
+  it("has /goal, labelled Set a goal for Claude, with empty params, and /login, labelled Sign in to Claude, after these entries in the group of a plugin session only", async () => {
     const chat = agentChats()
     const actions = actionsWith("requests", fakeHooks())
     const tools = new AgentTools({chat: chat.api(), user, actions, watch: new ChatItemsWatch(), controlChat: () => undefined, standingApprover: () => undefined, refusedFile: () => undefined, data}, "requests")
     const session = {approves: () => true, ownerOf: () => undefined, isUser: () => false, toolsChanged: () => undefined}
     await new Control(chat.api(), group(10, "1 · auth"), {displayName: "1 · auth", session, registerHint: "", qrCode: "small"}, actions, tools).load()
-    expect(chat.profiles.map(({groupProfile}) => groupProfile.groupPreferences?.commands)).toEqual([[...menu, {type: "command", keyword: "goal", label: "Set a goal for Claude", params: ""}]])
+    expect(chat.profiles.map(({groupProfile}) => groupProfile.groupPreferences?.commands)).toEqual([[...menu, {type: "command", keyword: "goal", label: "Set a goal for Claude", params: ""}, {type: "command", keyword: "login", label: "Sign in to Claude"}]])
   })
 
   it("answers the /leave template sent unedited with the list of commands", async () => {

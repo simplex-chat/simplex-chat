@@ -1727,9 +1727,6 @@ server test step */
 "Credential" = "Посвідчення";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Інвестори краудфандингу можуть зарезервувати імена до початку продажу: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "Текст поточних умов не вдалося завантажити, ви можете переглянути умови за цим посиланням:";
 
 /* No comment provided by engineer. */
@@ -2930,7 +2927,7 @@ servers warning */
 "Get notified when mentioned." = "Отримуйте сповіщення, коли вас згадують.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "Отримати ім'я SimpleX (BETA)";
+"Get SimpleX name" = "Отримати ім'я SimpleX";
 
 /* No comment provided by engineer. */
 "GIFs and stickers" = "GIF-файли та наклейки";
@@ -3072,9 +3069,6 @@ servers warning */
 
 /* No comment provided by engineer. */
 "How to" = "Як зробити";
-
-/* No comment provided by engineer. */
-"How to register a test name" = "Як зареєструвати тестове ім'я";
 
 /* No comment provided by engineer. */
 "How to use it" = "Як ним користуватися";
@@ -3431,10 +3425,13 @@ servers warning */
 "Last attempt" = "Остання спроба";
 
 /* badge alert button */
-"Learn more" = "Дізнайтеся більше";
+"Learn more" = "Дізнатися більше";
 
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Докладніше на Wefunder";
+
+/* No comment provided by engineer. */
+"Learn more." = "Дізнатися більше.";
 
 /* swipe action */
 "Leave" = "Залишити";
@@ -3825,6 +3822,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Name not found" = "Ім'я не знайдено";
+
+/* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "Імена можна зареєструвати на [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
 "Network & servers" = "Мережа та сервери";
@@ -4693,6 +4693,12 @@ alert button */
 /* token info */
 "Register notification token?" = "Зареєструвати токен сповіщення?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Реєстрацію відкрито.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Реєстрація відкриється 12 грудня.";
+
 /* token status text */
 "Registered" = "Зареєстровано";
 
@@ -4970,9 +4976,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Безпечніші групи";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Продаж почнеться 12 грудня.";
 
 /* alert action
 alert button
@@ -5523,9 +5526,6 @@ chat item action */
 /* alert title */
 "SimpleX name not verified" = "Ім'я SimpleX не перевірено";
 
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "Продаж імен SimpleX почнеться через";
-
 /* simplex link type */
 "SimpleX one-time invitation" = "Одноразове запрошення SimpleX";
 
@@ -5938,7 +5938,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "Ім'я SimpleX %@ зареєстроване, але не має дійсного посилання.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "Ім'я SimpleX %@ зареєстроване, але не додане до профілю. Будь ласка, додайте його до профілю вашої адреси або каналу, якщо ви власник.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "Ім'я SimpleX %@ зареєстроване, але не додане до профілю. Якщо ви зареєстрували це ім'я, будь ласка, додайте його до профілю вашої адреси або каналу.";
 
 /* alert message */
 "The store could not be reached." = "Не вдалося зв'язатися з магазином.";
@@ -6249,9 +6249,6 @@ server test failure */
 /* conn error description */
 "Unsupported connection link" = "Несумісне посилання для підключення";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "до відкриття реєстрації доменів SimpleX";
-
 /* badge alert title */
 "Unverified badge" = "Неперевірений значок";
 
@@ -6269,9 +6266,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "Update settings?" = "Оновити налаштування?";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Оновіть додаток, щоб зареєструвати домен SimpleX";
 
 /* alert message */
 "Update the app to use badges." = "Оновіть додаток, щоб використовувати значки.";

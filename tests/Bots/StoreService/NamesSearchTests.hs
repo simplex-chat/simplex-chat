@@ -19,9 +19,9 @@ import Bots.StoreService.NamesContractsTests
     now,
     otherResolver,
     registrarOf,
-    rentPriceAnswer,
-    rentPriceCall,
     reservedNamesCall,
+    resolutionPriceAnswer,
+    resolutionPriceCall,
     resolverOf,
     withContracts,
     year,
@@ -310,8 +310,8 @@ setPhase st phase = withTransaction st $ \db -> do
 testAvailable :: TVar ChaChaDRG -> IO ()
 testAvailable g = withSearch g id id $ \s@Search {node} -> do
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
-  answerCall node fakeController (rentPriceCall 6) $ Returns $ rentPriceAnswer 40000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 6) $ Returns $ resolutionPriceAnswer 40000
   searchFixture "search-available" s 12 `shouldReturn` availableAnswer 10000
   searchAlice s 6 `shouldReturn` availableAnswer 40000
 
@@ -327,10 +327,10 @@ testTaken g = withSearch g id id $ \s@Search {node, store} -> do
   setPhase store $ OFailed t0 FRRegistryRefused
   searchAlice s 12 `shouldReturn` takenAnswer
   setPhase store $ OFailed t0 FRMonthEnded
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   searchAlice s 12 `shouldReturn` availableAnswer 10000
   setPhase store $ ORegistered (RoundedSystemTime 1861833600) Nothing t0
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   searchAlice s 12 `shouldReturn` availableAnswer 10000
 
 testRegistered :: TVar ChaChaDRG -> IO ()
@@ -355,7 +355,7 @@ testSearchSlot g = withSearch g id id $ \s@Search {node, searches, searchesAtFet
 testCommunity :: TVar ChaChaDRG -> IO ()
 testCommunity g = withSearch g listAlice id $ \s@Search {node, store} -> do
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   -- an ini line for a name the policy does not list: a plain name
   searchAlice s 12 `shouldReturn` availableAnswer 10000
   listCommunityName node alice
@@ -381,7 +381,7 @@ testCommunity g = withSearch g listAlice id $ \s@Search {node, store} -> do
 testTermsUnavailable :: TVar ChaChaDRG -> IO ()
 testTermsUnavailable g = withSearch g listAlice id $ \s@Search {node} -> do
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   setGeneralTerms node ""
   searchFixture "search-available-without-terms" s 12 `shouldReturn` withTerms Nothing (availableAnswer 10000)
   listCommunityName node alice
@@ -430,7 +430,7 @@ testCommunityWithoutText :: TVar ChaChaDRG -> IO ()
 testCommunityWithoutText g = withSearch g id id $ \s@Search {node} -> do
   listCommunityName node alice
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   answer <- searchAlice s 12
   (snd answer >>= JT.parseMaybe (J..: "community")) `shouldBe` Just (communityEntry Nothing)
 
@@ -438,7 +438,7 @@ testCommunityYears :: TVar ChaChaDRG -> IO ()
 testCommunityYears g = withSearch g threeYears id $ \s@Search {node} -> do
   listCommunityName node alice
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   answer <- searchAlice s 12
   (snd answer >>= JT.parseMaybe (\o -> (,,) <$> (o J..: "found" >>= (J..: "years")) <*> (o J..: "found" >>= (J..: "price")) <*> (o J..: "community" >>= (J..: "years")))) `shouldBe` Just (2 :: Int, 10000 :: Int, 2 :: Int)
 
@@ -476,9 +476,9 @@ testFailedReads g = withSearch g id id $ \s@Search {node} -> do
   let unavailable = refusedWith 503 "provider_unavailable"
   available node
   searchFixture "search-provider-unavailable" s 12 `shouldReturn` unavailable
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 9999
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 9999
   searchAlice s 12 `shouldReturn` unavailable
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   searchAlice s 12 `shouldReturn` availableAnswer 10000
   setFault node "eth_getBlockByNumber" HttpFailure
   searchAlice s 12 `shouldReturn` unavailable
@@ -514,7 +514,7 @@ testOneDeadline g = withSearch g id (\ct -> ct {ctDeadline = deadline}) $ \s@Sea
 testSlowTerms :: TVar ChaChaDRG -> IO ()
 testSlowTerms g = withSearch g id (\ct -> ct {ctDeadline = deadline}) $ \s@Search {node} -> do
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   setFault node "GET" $ Slow $ deadline * 3 `div` 2
   (answer, elapsed) <- timed $ searchAlice s 12
   answer `shouldBe` refusedWith 503 "provider_unavailable"
