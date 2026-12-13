@@ -1,6 +1,8 @@
 # Long messages: decisions
 
-The owner's decisions. D1 to D4 and D7 were made for this plan. D5 and D6 were made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9 and D38, for the case that this plan has too: a channel relay of an older version.
+The owner's decisions. D1 to D4, D7 and D8 were made for this plan. D5 and D6 were made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9 and D38, for the case that this plan has too: a channel relay of an older version.
+
+A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ## The design
 
@@ -10,17 +12,23 @@ The owner's decisions. D1 to D4 and D7 were made for this plan. D5 and D6 were m
 - Place: the SimpleX group of the session.
 - Shapes: P1, the whole plan.
 
-### D2. Two times one message when sent, four times when received
-- Decision: the size of a long message is reduced: a sender sends at most two times one message, and a recipient accepts up to four times one message, so that the sending limit can be raised later.
-- Date: 2026-12-13.
-- Place: the SimpleX group of the session.
-- Shapes: R1, R3, R5, R8, section 7.
-
 ### D7 (Q1). Continuations
-- Decision: a message longer than one message is sent as a head and continuations, in order. One compressed message, option A of Q1, is not used.
+- Decision: a message longer than one block is sent as a head and continuations, in order. One compressed message, option A of Q1, is not used.
 - Date: 2026-12-13.
 - Place: the decision page of this plan, a note on Q1.
-- Shapes: P1, R1, R2, R3, R6, R7, section 7.
+- Shapes: P1, R1, R2, R3, R6, R7, part 3.
+
+### D2. Blocks: four sent, more received
+- Decision: a message is sent in at most 4 blocks: a head and up to 3 continuations. A recipient accepts more blocks than a sender sends, so that the sending limit can be raised later; the number: Q8.
+- Date: 2026-12-13.
+- Place: the SimpleX group of the session.
+- Shapes: R1, R3, R5, part 3.
+
+### D8. 20,000 characters
+- Decision: the text of a message is limited to 20,000 characters, in addition to the limit of blocks, whether the message has an image or a file or not. How characters are counted: Q7.
+- Date: 2026-12-13.
+- Place: the SimpleX group of the session.
+- Shapes: R1, R10, part 3.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message. Edits of the changes only, and delivery out of order, are not built.
@@ -32,7 +40,7 @@ The owner's decisions. D1 to D4 and D7 were made for this plan. D5 and D6 were m
 - Decision: an image with a long text is the main case of long messages.
 - Date: 2026-12-13.
 - Place: the SimpleX group of the session.
-- Shapes: U1, Q3.
+- Shapes: U1, D8.
 
 ## Channels
 

@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="868" height="396" viewBox="0 0 868 396">
 <rect width="868" height="396" fill="#ffffff"/>
-<text x="20" y="28" font-size="15" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0a64d6">A head and one continuation, in order, in one agent call</text>
+<text x="20" y="28" font-size="15" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0a64d6">Up to 4 blocks: a head and up to 3 continuations, in order, in one agent call</text>
 <rect x="20" y="42" width="190" height="109" rx="8" fill="#e6f0fd" stroke="#0a64d6"/>
 <text x="30" y="62" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Sender's core</text>
 <text x="30" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">head: the attachment,</text>
 <text x="30" y="96" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the start of the text,</text>
-<text x="30" y="113" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">1 continuation follows</text>
-<text x="30" y="130" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">continuation: the rest</text>
+<text x="30" y="113" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the number to follow;</text>
+<text x="30" y="130" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">continuations: the rest</text>
 <rect x="236" y="42" width="190" height="109" rx="8" fill="#ffffff" stroke="#9aa3ae"/>
 <text x="246" y="62" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">SMP server</text>
-<text x="246" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">two messages,</text>
+<text x="246" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the blocks,</text>
 <text x="246" y="96" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">one after the other</text>
 <rect x="452" y="42" width="190" height="109" rx="8" fill="#e5f4eb" stroke="#2f7d4f"/>
 <text x="462" y="62" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Recipient's core</text>
-<text x="462" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">keeps the head;</text>
-<text x="462" y="96" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">on the continuation:</text>
-<text x="462" y="113" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">one item with the whole</text>
+<text x="462" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">keeps the head; on the</text>
+<text x="462" y="96" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">last continuation: one</text>
+<text x="462" y="113" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">item with the whole</text>
 <text x="462" y="130" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">text, one notification</text>
 <rect x="668" y="42" width="190" height="109" rx="8" fill="#ffffff" stroke="#9aa3ae"/>
 <text x="678" y="62" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Recipient's app</text>
@@ -32,11 +32,11 @@
 <path d="M331 176 l-4 -8 h8 z" fill="#9aa3ae"/>
 <rect x="236" y="176" width="190" height="75" rx="8" fill="#e5f4eb" stroke="#2f7d4f"/>
 <text x="246" y="196" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Channel relay, new</text>
-<text x="246" y="213" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">forwards each message</text>
+<text x="246" y="213" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">forwards each block</text>
 <text x="246" y="230" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">as it is received</text>
 <rect x="452" y="176" width="406" height="75" rx="8" fill="#fbe9dc" stroke="#a4511a"/>
 <text x="462" y="196" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Channel relay, older</text>
-<text x="462" y="213" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">drops the continuation, so the post is</text>
+<text x="462" y="213" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">drops continuations, so the post is</text>
 <text x="462" y="230" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">refused before sending (D5, D6)</text>
 <rect x="20" y="276" width="406" height="75" rx="8" fill="#f5e9f8" stroke="#8a2f9e"/>
 <text x="30" y="296" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Continuation lost (Q4)</text>
@@ -44,7 +44,7 @@
 <text x="30" y="330" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the head with a line, a warning, or nothing</text>
 <rect x="452" y="276" width="406" height="75" rx="8" fill="#f5e9f8" stroke="#8a2f9e"/>
 <text x="462" y="296" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Older app (Q5)</text>
-<text x="462" y="313" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">shows the head; the continuation is an</text>
+<text x="462" y="313" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">shows the head; a continuation is an</text>
 <text x="462" y="330" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">unknown event, not shown</text>
-<text x="20" y="380" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">An edit sends the whole text again, as a new head and continuation. Forwards to another chat and history may use up to three.</text>
+<text x="20" y="380" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">An edit sends the whole text again. Forwards to another chat and history may use up to the receiving limit (Q8).</text>
 </svg>

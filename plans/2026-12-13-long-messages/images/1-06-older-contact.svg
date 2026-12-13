@@ -6,7 +6,7 @@
 <clipPath id="k0"><rect x="20" y="64" width="402" height="260" rx="8"/></clipPath><g clip-path="url(#k0)">
 <rect x="20" y="64" width="402" height="260" fill="#ffffff"/><rect x="20" y="64" width="402" height="260" fill="#000000" fill-opacity="0.6"/>
 <rect x="61" y="92.5" width="320" height="203" rx="25" fill="#ffffff"/>
-<text x="221" y="132.5" font-size="20" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">Send as 2 messages?</text>
+<text x="221" y="132.5" font-size="20" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">Send as 3 messages?</text>
 <text x="221" y="193.5" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle" xml:space="preserve"><tspan font-weight="700">alice</tspan> uses an older app version.</text>
 <text x="89" y="257.5" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF">Cancel</text>
 <text x="329" y="257.5" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="middle">Send</text>
@@ -14,14 +14,14 @@
 <clipPath id="k1"><rect x="446" y="64" width="402" height="260" rx="8"/></clipPath><g clip-path="url(#k1)">
 <rect x="446" y="64" width="402" height="260" fill="#ffffff"/><rect x="446" y="64" width="402" height="260" fill="#000000" fill-opacity="0.2"/>
 <rect x="512" y="132" width="270" height="124" rx="14" fill="#F2F2F2"/>
-<text x="647" y="168" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000" text-anchor="middle">Send as 2 messages?</text>
+<text x="647" y="168" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000" text-anchor="middle">Send as 3 messages?</text>
 <text x="647" y="188" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">alice uses an older app version.</text>
 <line x1="512" y1="212" x2="782" y2="212" stroke="#C8C8CC" stroke-width="0.66"/>
 <line x1="647" y1="212" x2="647" y2="256" stroke="#C8C8CC" stroke-width="0.66"/>
 <text x="579.5" y="240" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0088FF" text-anchor="middle">Cancel</text>
 <text x="714.5" y="240" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="middle">Send</text>
 </g><rect x="446" y="64" width="402" height="260" rx="8" fill="none" stroke="#D6D9E0"/>
-<text x="20" y="354" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Send sends the text as 2 ordinary messages; Cancel keeps it in the compose box (D48, D50 of the earlier plan).</text>
+<text x="20" y="354" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Send sends the text as 3 ordinary messages, 3 being the number needed; Cancel keeps it in the compose box (D48, D50 there).</text>
 <text x="20" y="374" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Android and desktop: AlertManager, the name in bold. iOS: the system alert.</text>
 <text x="20" y="394" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
 </svg>
