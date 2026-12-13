@@ -1110,6 +1110,9 @@ validContinues :: MsgContinues -> Bool
 validContinues MsgContinues {continuations, olderAppsLength} =
   continuations >= 1 && continuations <= maxContinuations && olderAppsLength >= 0
 
+cmRestExpected :: AChatMsgEvent -> Bool
+cmRestExpected (ACME _ ev) = maybe False validContinues $ msgEventContinues ev
+
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
 splitLongMsg vr evt
   | fitsBlock evt = Just (evt, [])
@@ -1148,18 +1151,21 @@ placeholderMsgId = SharedMsgId $ B.replicate 16 'A'
 contEvents :: SharedMsgId -> [Text] -> [ChatMsgEvent 'Json]
 contEvents headMsgId = zipWith (XMsgCont headMsgId) [1 ..]
 
+headStart :: ChatMsgEvent 'Json -> ChatMsgEvent 'Json
+headStart evt = setHeadText (msgEventContinues evt) evt id
+
 joinLongMsg :: ChatMsgEvent 'Json -> [Text] -> ChatMsgEvent 'Json
-joinLongMsg evt conts = completeHead evt (<> T.concat conts)
+joinLongMsg evt conts = setHeadText Nothing evt (<> T.concat conts)
 
 lostContinuationMsg :: ChatMsgEvent 'Json -> [Text] -> ChatMsgEvent 'Json
-lostContinuationMsg evt conts = completeHead evt $ \start ->
+lostContinuationMsg evt conts = setHeadText Nothing evt $ \start ->
   let received = start <> T.concat conts
    in received <> maybe "" ("\n" <>) (openFenceClose received) <> lostContinuationLine
 
-completeHead :: ChatMsgEvent 'Json -> (Text -> Text) -> ChatMsgEvent 'Json
-completeHead evt complete = case (eventContent evt, msgEventContinues evt) of
+setHeadText :: Maybe MsgContinues -> ChatMsgEvent 'Json -> (Text -> Text) -> ChatMsgEvent 'Json
+setHeadText continues' evt setText = case (eventContent evt, msgEventContinues evt) of
   (Just (c, setContent), Just MsgContinues {olderAppsLength})
-    | Just t <- splittableText c -> setContent (c {text = complete $ T.dropEnd olderAppsLength t} :: MsgContent) Nothing
+    | Just t <- splittableText c -> setContent (c {text = setText $ T.dropEnd olderAppsLength t} :: MsgContent) continues'
   _ -> evt
 
 eventContent :: ChatMsgEvent 'Json -> Maybe (MsgContent, MsgContent -> Maybe MsgContinues -> ChatMsgEvent 'Json)
@@ -1559,7 +1565,7 @@ hasNotification = \case
 
 eventHasNotification :: ChatMsgEvent e -> Bool
 eventHasNotification = \case
-  XMsgNew MsgContainer {priority, continues} -> priority /= MPSilent && maybe True (not . validContinues) continues
+  XMsgNew MsgContainer {priority} -> priority /= MPSilent
   ev -> hasNotification $ toCMEventTag ev
 
 msgHasNotification :: VerifiedMsg e -> Bool

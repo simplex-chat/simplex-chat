@@ -62,15 +62,14 @@ longMsgTests = describe "Long messages" $ do
     case lostContinuationMsg <$> fmap fst (splitLongMsg supportedChatVRange (msgNew $ "```\n" <> T.replicate 7000 "a\n")) <*> pure [] of
       Just (XMsgNew MsgContainer {content = MCText t}) -> t `shouldSatisfy` T.isSuffixOf "\n```\n!- ... (the rest was not received)!"
       _ -> expectationFailure "a head expected"
-  it "requests a notification only with the last block of a long message" $ do
+  it "requests a notification with the first and the last block of a long message" $ do
     let sndMsg i = SndMessage {msgId = i, sharedMsgId = SharedMsgId "1", msgBody = "", signedMsg_ = Nothing, signedConts = []}
         msgs = Right (sndMsg 1, [sndMsg 2, sndMsg 3]) L.:| [Right (sndMsg 4, [])]
         notifies msgIds = let MsgFlags n = blockFlags (MsgFlags True) msgs msgIds in n
-    map notifies [[1], [2], [3], [4], [2, 3]] `shouldBe` [False, False, True, True, True]
+    map notifies [[1], [2], [3], [4], [2, 3]] `shouldBe` [True, False, True, True, True]
     case splitLongMsg supportedChatVRange (msgNew $ T.replicate 16000 "a") of
-      Just (headEvt, _ : _) -> (eventHasNotification headEvt, eventHasNotification $ msgNew "a") `shouldBe` (False, True)
+      Just (headEvt, _ : _) -> eventHasNotification headEvt `shouldBe` True
       _ -> expectationFailure "a head and continuations expected"
-    eventHasNotification (XMsgNew ((mcSimple (MCText "a") :: MsgContainer) {continues = Just MsgContinues {continuations = maxContinuations + 1, olderAppsLength = 0}})) `shouldBe` True
   where
     msgNew = XMsgNew . mcSimple . MCText
     joinedFromBlocks n mc = case splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc) of

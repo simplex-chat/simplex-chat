@@ -454,7 +454,9 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
     | testView && showReceipts ->
         ttyUser u [sShow (length chatItems) <> " message statuses updated"]
     | otherwise -> []
-  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item _) -> ttyUser u $ unmuted u chat item $ viewItemUpdate chat item liveItems ts tz
+  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item ChatItem {meta = CIMeta {restExpected}}) -> ttyUser u $ unmuted u chat item $ case restExpected of
+    Just True -> viewChatItem chat item False ts tz
+    _ -> viewItemUpdate chat item liveItems ts tz
   CEvtChatItemNotChanged u ci -> ttyUser u $ viewItemNotChanged ci
   CEvtChatItemReaction u added (ACIReaction _ _ chat reaction) -> ttyUser u $ unmutedReaction u chat reaction $ viewItemReaction showReactions chat reaction added ts tz
   CEvtChatItemsDeleted u deletions byUser timed -> ttyUser u $ viewChatItemsDeleted (unmuted u) deletions byUser timed ts tz testView
@@ -724,7 +726,7 @@ viewChatItem chat ci@ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, forwa
           where
             to = ttyToContact' c
         CIDirectRcv -> case content of
-          CIRcvMsgContent mc -> withRcvFile from $ rcvMsg from context mc
+          CIRcvMsgContent mc -> hideRestExpected meta $ withRcvFile from $ rcvMsg from context mc
           CIRcvIntegrityError err -> viewRcvIntegrityError from err ts tz meta
           CIRcvMsgError err -> viewRcvMsgError from err ts tz meta
           CIRcvGroupEvent {} -> showRcvItemProhibited from
@@ -747,7 +749,7 @@ viewChatItem chat ci@ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, forwa
         CIChannelRcv -> rcvGroupItem Nothing
         where
           rcvGroupItem m_ = case content of
-            CIRcvMsgContent mc -> withRcvFile from $ rcvMsg from context mc
+            CIRcvMsgContent mc -> hideRestExpected meta $ withRcvFile from $ rcvMsg from context mc
             CIRcvIntegrityError err -> viewRcvIntegrityError from err ts tz meta
             CIRcvMsgError err -> viewRcvMsgError from err ts tz meta
             CIRcvModerated {} -> receivedWithTime_ ts tz (ttyFromGroup g scopeInfo m_) context meta [plainContent content] False
@@ -915,6 +917,10 @@ viewItemUpdate chat ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, itemEd
 hideLive :: CIMeta c d -> [StyledString] -> [StyledString]
 hideLive CIMeta {itemLive = Just True} _ = []
 hideLive _ s = s
+
+hideRestExpected :: CIMeta c d -> [StyledString] -> [StyledString]
+hideRestExpected CIMeta {restExpected = Just True} _ = []
+hideRestExpected _ s = s
 
 viewItemNotChanged :: AChatItem -> [StyledString]
 viewItemNotChanged (AChatItem _ msgDir _ _) = case msgDir of
