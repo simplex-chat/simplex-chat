@@ -11,6 +11,12 @@ The owner's decisions, each with its date and place. D1, D2, D10, D11, D12 and D
 - Shapes: P1, R1 to R8, part 1 section 6, part 3
 - Note: it replaces the decision that the core folds long texts and that "Read more" and the full-screen view load the whole text from the core (D37 of the plan of long messages).
 
+### D17 (Q12). The types confirmed
+- Decision: the types and signatures of section 1 of part 3 are confirmed, in both apps; the code follows them.
+- Date: 2026-12-13
+- Place: the decision page of this plan, Q12, option A.
+- Shapes: part 3
+
 ## The fold
 
 ### D1. Read more
