@@ -140,6 +140,18 @@ sequenceDiagram
 | R7 | session.test.ts: without a call of the module, a withdrawn queued item gets its notice at once |
 | docs | spec.test.ts, plugin.test.ts: hooks.json names the module |
 
+The hooks module's behaviour in Claude Code rests on its code, 2.1.311, until the manual checks of the pull request run on a machine that deploys the merged plugin. Byte offsets in `/usr/local/bin/claude`:
+
+| Fact | Offset |
+|---|---|
+| a channel message is queued at once, with no hook and no ID | 276064320 |
+| a queued prompt goes through the prompt hooks at the step that adds it to the turn, one at a time | 257320885 |
+| a hook's drop removes the prompt from the queue | 249027924 |
+| `$.turn.abort` cancels the running turn and its tools | 252391607, 275894116 |
+| a background agent has an abort of its own | 253129016, 256787648 |
+| a backgrounded command leaves the turn's abort | 248738757, 248735251 |
+| hooks.json names a hooks module under `modules` | 239332000 |
+
 ## 7. Order of work
 
 One pull request: the types, the service, the session server, the module, the tests and the docs.
