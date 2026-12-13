@@ -3,9 +3,8 @@
 Part 3 of the plan, for the agents who implement it and for code reviewers. Part 1:
 [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-This specification follows the recommended answers of Q1 (the module generated during each build) and Q3
-(cbits/media-sandbox in the simplex-chat package). A different answer changes only section 6.1, the cabal rows of
-section 6.2 and the build steps of section 6.5.
+This specification follows the recommended answer of Q1 (the module generated during each build).
+A different answer changes only the build steps of section 6.5.
 
 ## 1. Types
 
@@ -146,7 +145,7 @@ No change.
 
 ## 6. Changes by module
 
-### 6.1 The sandbox, `cbits/media-sandbox` of the simplex-chat package (Q3)
+### 6.1 The sandbox, `cbits/media-sandbox` of the simplex-chat package (D17)
 
 The layout of simplexmq's cbits: our C files beside the third-party libraries as submodules, compiled through the
 library's `c-sources` (simplexmq.cabal:348-371).

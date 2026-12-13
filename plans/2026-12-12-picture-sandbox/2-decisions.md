@@ -1,6 +1,6 @@
 # Pictures decoded in a sandbox: decisions
 
-The user's decisions, made in the conversation of this work from 2026-11-27 to 2026-12-12.
+The user's decisions, made in the conversation of this work from 2026-11-27 to 2026-12-13.
 
 ## Scope
 
@@ -86,3 +86,8 @@ The user's decisions, made in the conversation of this work from 2026-11-27 to 2
   every change is checked for duplication and kept close to master's code,
   and existing APIs change only where necessary.
 - Shapes: R9
+
+### D17 (Q3). The sandbox in cbits/media-sandbox
+- Decision: the sandbox is `cbits/media-sandbox` at the top level of simplex-chat, compiled by the core's library;
+  its libraries are git submodules there.
+- Shapes: R9, R10
