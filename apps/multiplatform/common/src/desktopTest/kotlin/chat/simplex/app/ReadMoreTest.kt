@@ -12,8 +12,11 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -175,15 +178,17 @@ class ReadMoreTest {
     val info = chatInfo(events[0]) as ChatInfo.Group
     val group = Chat.sampleData.copy(chatInfo = info)
     val chat = mutableStateOf<Chat?>(group)
-    val (older, newer) = listOf("older", "newer").mapIndexed { i, text ->
-      ChatItem.getSampleData(1_000_001L + i, CIDirection.GroupRcv(GroupMember.sampleData), text = text, status = CIStatus.RcvRead())
-    }
-    showView { ChatWithItems(listOf(older, newItem(events[0]), newer), chat) }
+    val (olders, newer) = (1..21).map { i ->
+      ChatItem.getSampleData(1_000_000L + i, CIDirection.GroupRcv(GroupMember.sampleData), text = if (i <= 20) "older $i" else "newer", status = CIStatus.RcvRead())
+    }.let { it.dropLast(1) to it.last() }
+    showView { ChatWithItems(olders + newItem(events[0]) + newer, chat) }
+    fun positions() = "window ${onRoot().fetchSemanticsNode().boundsInRoot}, 'older 20' at ${textTopOrNull("older 20")}, 'newer' at ${textTopOrNull("newer")}"
     val top = textTop("line 16")
+    val before = positions()
     tapText("line 16", "Read more")
     waitForIdle()
     assertEquals(1 to 0, texts("line 17") to texts("Read more"))
-    assertEquals(top, textTop("line 17"), 0.5f)
+    assertEquals(top, textTop("line 17"), 0.5f, "before: $before; after: ${positions()}")
     chat.value = group.copy(chatInfo = info.copy(groupInfo = info.groupInfo.copy(groupId = 2)))
     waitForIdle()
     chat.value = group
@@ -206,7 +211,11 @@ class ReadMoreTest {
     tapText("first 16", "Read more")
     waitForIdle()
     assertEquals(listOf(1, 0, 1), listOf(texts("first 30"), texts("second 17"), texts("Read more")))
-    tapText("second 16", "Read more", long = true)
+    val point = tapText("second 16", "Read more", long = true)
+    assertTrue(
+      onAllNodesWithText("Copy").fetchSemanticsNodes().isNotEmpty(),
+      "no menu after a long press at $point; window ${onRoot().fetchSemanticsNode().boundsInRoot}; second version ${texts("second 17")} extended; nodes there: ${nodesAt(point)}"
+    )
     onNodeWithText("Copy").performClick()
     assertEquals(listOf((1..30).joinToString("\n") { "second $it" }), clipboard.copied)
   }
@@ -327,7 +336,18 @@ class ReadMoreTest {
   private fun ComposeUiTest.textTop(nodeText: String): Float =
     onNode(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
 
-  private fun ComposeUiTest.tapText(nodeText: String, target: String, long: Boolean = false) {
+  private fun ComposeUiTest.textTopOrNull(nodeText: String): Float? =
+    onAllNodes(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
+
+  private fun ComposeUiTest.nodesAt(point: Offset): String =
+    onAllNodes(SemanticsMatcher("any node") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+      .filter { it.boundsInRoot.contains(point) }
+      .joinToString("; ") { node ->
+        val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text.take(20) }
+        "${node.boundsInRoot} text=$text description=${node.config.getOrNull(SemanticsProperties.ContentDescription)}"
+      }
+
+  private fun ComposeUiTest.tapText(nodeText: String, target: String, long: Boolean = false): Offset {
     val node = onNode(hasText(nodeText, substring = true), useUnmergedTree = true)
     val layouts = mutableListOf<TextLayoutResult>()
     node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
@@ -338,6 +358,7 @@ class ReadMoreTest {
     assertTrue(root.contains(point), "$target at $point is outside the window $root")
     node.performTouchInput { if (long) longClick(box.center) else click(box.center) }
     waitForIdle()
+    return point
   }
 }
 
