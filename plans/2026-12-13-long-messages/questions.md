@@ -1,13 +1,13 @@
 # Long messages: open questions
 
-Q12. Confirm the rules of part 1 added since the answers:
+Q13. What a member sees when the rest of a long message does not come.
 
-- R2: one notification for a long message, with its last block; a message whose rest was lost brings none, the author's next message brings its own.
-- R7: a signed message whose rest was lost shows as signed, with the line of D9; a continuation without a valid signature is rejected as a bad signature.
-- R9: a head whose rest never comes is deleted after 30 days, without the line.
-- R9: a channel post without an author is completed by its continuation from any relay; only a message of the relay that delivered its head shows it as lost.
-- R10: notes keep no length limit, and the alert of R11 is not shown in notes.
+Built now: a message shows when its last block arrives; when the author's next message arrives first, the start shows with the line of D9; when nothing more comes, nothing shows, and the head is deleted after 30 days. The author's next message is the signal of a loss: one sender's blocks arrive in order, so the rest comes before the author's next message or never; a sender who loses the network between blocks sends the rest when back online, minutes or days later.
 
-A: confirm (recommended). B: change, with a note.
+With several relays, in every option: a channel post is completed by its rest from any relay; it shows the line only when the relay that delivered its start then delivers the channel's next post, and no relay delivered the rest.
 
-Answered: Q1 (D7), Q4 (D9), Q5 (D10), Q6 (D11), Q7 (D13), Q8 (D14), Q10 (D15), Q11 (D16). Closed by D8: Q2 and Q3. Q9: the owner reviews the types in the committed code.
+- A (recommended): shown at once, completed in place. The head shows when it arrives, marked LIVE as a live message is; the rest completes it in place, without "edited", and LIVE ends. When the author's next message arrives first, the line is added and LIVE ends; a block arriving later is dropped. When nothing comes, the start stays, marked LIVE. An edit applies when all its blocks arrive, as built. iOS (D17): one notification, with the start; the last block completes the item without an alert. Bots: the Claude plugin waits for LIVE to end (`packages/simplex-chat-mcp/src/hub.ts:793, 802`); other bots may answer the start; the directory bot treats a live message as unsupported (`apps/simplex-directory-service/src/Directory/Events.hs:106-110`). Cost: the head becomes a live item and each block a live update, with the live-message handling that the core and both apps have; relays forward each block as it arrives; no timer, and the item stays in the chat.
+- B: hidden until complete, shown when overdue. The start shows with the line when the author's next message arrives, or after 1 hour, while the app runs; a block arriving later is dropped. iOS (D17): two notifications, "message received" for the head, then the message. Cost: a timer in the core, and the code that makes an item from a received message made callable by it: that code is local to the processing of one agent message (`Library/Subscriber.hs:459-4326`), so this is a large refactor, also for relays.
+- C: hidden until the chat's next message. As B, but the start shows with the line when any later message arrives in the chat, at least 10 minutes after the head; never deleted. A quiet chat shows nothing until someone writes. iOS: as B. Cost: the receive code, and the 30-day cleanup of messages kept from deleting heads.
+
+Answered: Q1 (D7), Q4 (D9), Q5 (D10), Q6 (D11), Q7 (D13), Q8 (D14), Q10 (D15), Q11 (D16), Q12 (D17, D18, D19; R9 is Q13). Closed by D8: Q2 and Q3. Q9: the owner reviews the types in the committed code.

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="346" viewBox="0 0 868 346">
+<rect width="868" height="346" fill="#ffffff"/>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS notifications for one long message, with the first and the last part notifying</text>
+<text x="20" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. Shown at once: one notification</text>
+<text x="446" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">B and C. Hidden until complete: two notifications</text>
+<rect x="20" y="66" width="402" height="170" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<rect x="32" y="80" width="378" height="64" rx="14" fill="#ECECF0"/>
+<rect x="44" y="93" width="38" height="38" rx="9" fill="#0088FF"/>
+<text x="63" y="118" font-size="15" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">SX</text>
+<text x="94" y="107" font-size="15" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000">alice:</text>
+<text x="398" y="107" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8A8A8E" text-anchor="end">now</text>
+<text x="94" y="128" font-size="15" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test PASS chat/markdown.test.ts</text>
+<rect x="446" y="66" width="402" height="170" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<rect x="458" y="80" width="378" height="64" rx="14" fill="#ECECF0"/>
+<rect x="470" y="93" width="38" height="38" rx="9" fill="#0088FF"/>
+<text x="489" y="118" font-size="15" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">SX</text>
+<text x="520" y="107" font-size="15" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000">alice:</text>
+<text x="824" y="107" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8A8A8E" text-anchor="end">now</text>
+<text x="520" y="128" font-size="15" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test PASS chat/markdown.test.ts</text>
+<rect x="458" y="154" width="378" height="64" rx="14" fill="#ECECF0"/>
+<rect x="470" y="167" width="38" height="38" rx="9" fill="#0088FF"/>
+<text x="489" y="192" font-size="15" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">SX</text>
+<text x="520" y="181" font-size="15" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000">alice:</text>
+<text x="824" y="181" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8A8A8E" text-anchor="end">now</text>
+<text x="520" y="202" font-size="15" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">message received</text>
+<text x="20" y="266" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A: the first part creates the item, so its notification has the start of the text; the last part completes the item without an alert.</text>
+<text x="20" y="286" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">B and C: the first part creates no item, so the notification service shows its fallback, "message received" (Notifications.swift:115-118);</text>
+<text x="20" y="306" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">the last part creates the item, and its notification has the text. Android and desktop: one notification in each option, when the item shows.</text>
+<text x="20" y="326" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme; the newest notification on top; drawn with a substitute for SF Pro.</text>
+</svg>

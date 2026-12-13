@@ -80,6 +80,24 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Place: the decision page, Q5, option A.
 - Shapes: R2, part 3, section 4.
 
+### D17 (Q12). Notifications with the first and the last block
+- Decision: the head and the last continuation of a message request a push notification, from the sender and from relays; the continuations between them do not.
+- Date: 2026-12-13.
+- Place: the SimpleX group of the session, the answer to Q12 on R2.
+- Shapes: R2, images/1-13-ios-notifications.svg; built with Q13.
+
+### D18 (Q12). Signed parts
+- Decision: a signed message whose rest was lost shows as signed, with the line of D9, as each block is signed separately.
+- Date: 2026-12-13.
+- Place: the SimpleX group of the session, the answer to Q12 on R7.
+- Shapes: R7, images/1-10-signed-lost.svg.
+
+### D19 (Q12). Notes
+- Decision: notes keep no length limit, as today, and the alert of R11 is not shown in notes.
+- Date: 2026-12-13.
+- Place: the SimpleX group of the session, the answer to Q12 on R10.
+- Shapes: R10, R11.
+
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message. Edits of the changes only, and delivery out of order, are not built.
 - Date: 2026-12-13.
