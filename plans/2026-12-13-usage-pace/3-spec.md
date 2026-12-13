@@ -86,7 +86,7 @@ sequenceDiagram
 | D1 | status-line.test.ts: `weekParts` text, ❗️, days rounded down, 0.0 before the start, none from the reset |
 | D2 | sessions.test.ts: the end line has the weekly part of the newest report, no 5-hour part, none after the reset; service.test.ts end to end |
 | D3 | sessions.test.ts: one account, no name; the newest report of an account; two accounts, names; a report with the same text edits nothing |
-| transport | usage.test.ts: the module calls `session_measure` only when `rateLimits` changed and passes every measurement on; session.test.ts: `session_measure` posts `/turn`, nothing in a run that is not interactive; plugin.test.ts: hooks.json names the module |
+| transport | usage.test.ts: the module calls `session_measure` only when `rateLimits` changed and passes every measurement on; session.test.ts: `session_measure` posts `/turn`, nothing in a run that is not interactive or after the refusal; plugin.test.ts: hooks.json names the module |
 
 The module also passed `claude plugin test` of Claude Code 2.1.311 in a scratch plugin: the engine passed `session.measure` to it, the module's `mcp.call` was `{server: "plugin:simplex:simplex", tool: "session_measure", args: {week}}`, and after a failed call the measurement's result was unchanged.
 

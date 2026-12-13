@@ -237,7 +237,7 @@ In step 1, a packed build is laid out in the same way.
 - `test/unit/session.test.ts`: the session server and its channel.
   The session server sends the absolute path of Claude Code's record, from `CLAUDE_CONFIG_DIR`, also a relative one, or `~/.claude`.
   The session server answers the PreToolUse hook with `allow` for a tool approved on its current attachment, and with an empty text for other tools, after its attachment ends, and in a run that is not interactive.
-  It passes the weekly window of `session_measure` to `/turn` with the session, the process and the time, and nothing in a run that is not interactive.
+  It passes the weekly window of `session_measure` to `/turn` with the session, the process and the time, and nothing in a run that is not interactive or after the service refused its process.
   The session server must answer `server/discover` with `Method not found` and negotiate the revision 2025-11-25.
   Claude Code 2.1.319 registers no channel for a server in the modern MCP era, 2026-07-28, so this test fails after an SDK upgrade that turns that era on.
   The tool `goal` of the session server is checked too.

@@ -195,6 +195,7 @@ describe("session server", () => {
     expect((await listCall(client)).result).toEqual(refused)
     expect((await client.request("tools/call", {name: "receive", arguments: {chat: "@1"}})).result).toEqual(refused)
     client.notify("notifications/claude/channel/permission_request", {request_id: "abcde", tool_name: "Bash", description: "Run shell command", input_preview: "ls"})
+    await client.request("tools/call", {name: "session_measure", arguments: {week: {percent: 35.4, resetsAt: 1_797_588_000}}})
     await new Promise(resolve => setTimeout(resolve, 1_500))
     expect(seen).toEqual([registered])
     expect(errors).toEqual([])
