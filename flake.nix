@@ -72,6 +72,10 @@
 
           ({ lib, ... }: {
             packages.JuicyPixels-spng.package.license = lib.mkForce "BSD-3-Clause AND BSD-2-Clause AND MIT";
+          })
+
+          ({ pkgs, ... }: {
+            packages.simplex-chat.components.library.preConfigure = (import ./scripts/nix/media-sandbox.nix { pkgs = pkgs.buildPackages; }).preConfigure;
           })] ++ extra-modules;
       }; in
       # by defualt we don't need to pass extra-modules.

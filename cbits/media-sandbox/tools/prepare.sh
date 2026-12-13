@@ -11,7 +11,7 @@ if [ -z "${WASI_SDK:-}" ]; then
   [ -x "$WASI_SDK/bin/clang" ] || "$root/tools/wasi-sdk.sh" "$WASI_SDK"
 fi
 if [ -z "${WASM2C:-}" ]; then
-  "$root/tools/wasm2c.sh" "$root/generated/wasm2c"
   export WASM2C=$root/generated/wasm2c/out/wasm2c
+  [ -x "$WASM2C" ] || "$root/tools/wasm2c.sh" "$root/generated/wasm2c"
 fi
 "$root/tools/generate.sh"

@@ -1283,6 +1283,7 @@ jobs:
         shell: bash
         run: |
           scripts/ci/prune-old-builds.sh dist-newstyle
+          cbits/media-sandbox/tools/prepare.sh
           cabal build -j --enable-tests ${{ env.ghc_options }}
           path=$(cabal list-bin simplex-chat | tail -n 1)
           echo "bin_path=$path" >> $GITHUB_OUTPUT
@@ -1669,6 +1670,7 @@ jobs:
           pacboy: >-
             toolchain:p
             cmake:p
+            python:p
 
       - name: Compute cache key prefixes
         id: keys
@@ -1756,6 +1758,7 @@ jobs:
           scripts/ci/prune-old-builds.sh dist-newstyle
           rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
           sed -i "s/, unix /--, unix /" simplex-chat.cabal
+          cbits/media-sandbox/tools/prepare.sh
           cabal build -j --enable-tests ${{ env.ghc_options }}
           rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
           path=$(cabal list-bin simplex-chat | tail -n 1)

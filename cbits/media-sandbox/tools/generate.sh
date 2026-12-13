@@ -48,6 +48,7 @@ jpeg_sources() {
   done < "$module/mozjpeg.txt"
 }
 
+python3 -I "$root/tools/sources.py" "$root"
 rm -rf "$work" "$gen/image-wasm.c" "$gen/image-wasm.h" "$gen/profiles.h"
 mkdir -p "$work/jpeg"
 "$WASI_SDK/bin/clang" --version | sed -n 1p
