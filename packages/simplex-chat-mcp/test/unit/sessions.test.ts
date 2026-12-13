@@ -4186,6 +4186,24 @@ describe("Main group", () => {
     expect(times[1] - times[0]).toBeGreaterThanOrEqual(200)
   })
 
+  it("edits a session's message once when its agent stalls, and not again while the stall lasts", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
+    const agent = {role: "subagent" as const, type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}
+    await one.turn({id: id1, at: 1_000, agent: {id: "a1", agent, start: true}})
+    await hub.showSessions()
+    const board = () => chat.updates.filter(({chatId}) => chatId === 10)
+    const before = board().length
+    for (let at = 121_000; at <= 421_000; at += 2_000) {
+      now.mockReturnValue(at)
+      await hub.showSessions()
+    }
+    expect(board().slice(before).map(({text}) => text.split("\n").at(-1))).toEqual(["🤖 1 agent working · 1 stalled since 00:00 UTC"])
+  })
+
   it("posts a session's message again with priority 0 when the core refuses its edit at a change of its state", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice])
