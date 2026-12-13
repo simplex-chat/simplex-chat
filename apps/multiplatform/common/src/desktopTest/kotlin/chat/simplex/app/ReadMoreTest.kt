@@ -1,13 +1,17 @@
 package chat.simplex.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.MaterialTheme
 import androidx.compose.material.ModalBottomSheetValue
 import androidx.compose.material.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -49,6 +53,7 @@ import chat.simplex.common.views.helpers.ParsedFormattedText
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import org.jetbrains.skia.Bitmap
 import kotlin.math.abs
 import kotlin.test.*
 
@@ -232,6 +237,41 @@ class ReadMoreTest {
     }
     onNodeWithText("Copy").performClick()
     assertEquals(listOf((1..30).joinToString("\n") { "second $it" }), clipboard.copied)
+  }
+
+  @Test
+  fun terminalMessageWithFoldKeepsHeadingDescenders() {
+    fun item(entries: Int): ChatItem {
+      val fts = (1..entries).flatMap {
+        listOf(FormattedText("- ", Format.Markup(BlockToken.ListMark())), FormattedText("step $it"), FormattedText("\n", Format.Markup(BlockToken.LineBreak())))
+      } + listOf(FormattedText("# ", Format.Markup(BlockToken.HeadingMark(1))), FormattedText("Gap"))
+      val blocks = listOf(
+        MarkdownBlock.ItemList((0 until entries).map { ListEntry(null, SegmentRange(3 * it + 1, 3 * it + 2), emptyList()) }),
+        MarkdownBlock.Heading(1, SegmentRange(3 * entries + 1, 3 * entries + 2))
+      )
+      val text = (1..entries).joinToString("\n") { "- step $it" } + "\n# Gap"
+      return ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = text, status = CIStatus.RcvRead()).copy(formattedText = fts, markdownBlocks = blocks)
+    }
+    fun inkBelowItem(ci: ChatItem): Int {
+      val placed = mutableMapOf<String, Placed>()
+      val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 1200) {
+        SimpleXTheme {
+          Box(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) {
+            Box(Modifier.record(placed, "item")) { ItemViews(listOf(ci), ChatLayoutMode.Terminal, readMore = null) }
+          }
+        }
+      })
+      val bounds = placed.getValue("item")
+      val background = Color(bitmap.getColor(0, 1199)).luminance()
+      val inkBottom = (1199 downTo 0).first { y -> (0 until 402).any { x -> abs(Color(bitmap.getColor(x, y)).luminance() - background) > 0.03f } }
+      return inkBottom + 1 - (bounds.y + bounds.height)
+    }
+    val folded = item(30)
+    val whole = item(10)
+    assertNotNull(itemFold(folded, SimplexLinkMode.DESCRIPTION))
+    assertNull(itemFold(whole, SimplexLinkMode.DESCRIPTION))
+    val (wholeInk, foldedInk) = inkBelowItem(whole) to inkBelowItem(folded)
+    assertEquals(wholeInk, foldedInk, "ink of the last heading below the item: drawn whole $wholeInk px, with a fold $foldedInk px")
   }
 
   @Test
