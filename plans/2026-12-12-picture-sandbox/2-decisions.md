@@ -86,8 +86,3 @@ The user's decisions, made in the conversation of this work from 2026-11-27 to 2
   every change is checked for duplication and kept close to master's code,
   and existing APIs change only where necessary.
 - Shapes: R9
-
-### D17 (Q3). The package simplex-media-sandbox
-- Decision: the sandbox is the package `packages/simplex-media-sandbox` of simplex-chat;
-  its libraries stay git submodules. Made on 2026-12-13.
-- Shapes: R10

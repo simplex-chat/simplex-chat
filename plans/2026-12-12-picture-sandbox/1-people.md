@@ -107,7 +107,7 @@ flowchart LR
     EX["C exports<br>chat_resize_image* (master's)<br>chat_resize_image_share<br>chat_image_decode<br>chat_image_frames_*"]
     IM["Image.hs, Mobile/File.hs"]
   end
-  subgraph Package["packages/simplex-media-sandbox"]
+  subgraph Package["Sandbox, cbits/media-sandbox"]
     API["Haskell API"]
     H["Host: instance, input callback,<br>output checks, guard pages,<br>watchdog, call threads"]
     M["Module, generated during the build:<br>decoders, master's pipeline in C,<br>frames"]

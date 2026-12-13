@@ -12,6 +12,21 @@
     the generated file is kept as a CI artefact outside git.
 - Recommendation: (a).
 
+## Q3. Where the sandbox lives
+
+- Open: the earlier work put the sandbox in simplex-chat/hs-jpeg-turbo as the package JuicyPixels-sandbox.
+  Its only users are in simplex-chat: pictures, then link previews and video.
+- Options:
+  - (a) `cbits/media-sandbox` at the top level of simplex-chat, compiled by the core's library:
+    simplexmq's layout, with our C files beside the libraries as submodules (simplexmq.cabal:348-371);
+    the API is the core module `Simplex.Chat.MediaSandbox`; simplex-chat.cabal gets its first C settings;
+  - (b) `src/media-sandbox`: C sources and submodules in the library's Haskell source tree,
+    where only `src/Simplex` is kept now;
+  - (c) `packages/simplex-media-sandbox`: a new cabal package and a line in cabal.project,
+    in the folder of the packages for others (TypeScript, Node.js, Python, MCP, WebRTC), none of them a cabal package;
+  - (d) its own repository: a pin in cabal.project updated after each change.
+- Recommendation: (a).
+
 ## Q2. The earlier pull requests
 
 - Open: https://github.com/simplex-chat/simplex-chat/pull/8315 and https://github.com/simplex-chat/hs-jpeg-turbo/pull/4

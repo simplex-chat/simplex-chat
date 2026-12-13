@@ -3,12 +3,13 @@
 Part 3 of the plan, for the agents who implement it and for code reviewers. Part 1:
 [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-This specification follows the recommended answer of Q1 (the module generated during each build).
-A different answer changes only the build steps of section 6.5.
+This specification follows the recommended answers of Q1 (the module generated during each build) and Q3
+(cbits/media-sandbox in the simplex-chat package). A different answer changes only section 6.1, the cabal rows of
+section 6.2 and the build steps of section 6.5.
 
 ## 1. Types
 
-The sandbox's Haskell API, module `Simplex.Media.Sandbox` of the package simplex-media-sandbox (D17):
+The sandbox's Haskell API, module `Simplex.Chat.MediaSandbox`:
 
 ```haskell
 data Input = InputBytes ByteString | InputHandle Handle | InputFd Fd
@@ -145,19 +146,19 @@ No change.
 
 ## 6. Changes by module
 
-### 6.1 The sandbox, package `packages/simplex-media-sandbox` of simplex-chat (D17)
+### 6.1 The sandbox, `cbits/media-sandbox` of the simplex-chat package (Q3)
 
-The package is listed in cabal.project's `packages`; the core depends on it as on a local package. Its paths are
-relative to `packages/simplex-media-sandbox`.
+The layout of simplexmq's cbits: our C files beside the third-party libraries as submodules, compiled through the
+library's `c-sources` (simplexmq.cabal:348-371).
 
 | Path | Contents |
 |---|---|
-| `lib/<library>` | submodules: mozjpeg, libspng, miniz, libwebp, wuffs, libtiff, zlib, stb, wabt (wasm2c runtime), simde |
-| `patches/<library>/*.patch` | patches with a measurable gain (D11), applied when the module is generated |
-| `module/*.c` | the module's own sources: one reader per format (decode within a box, header), frames, master's pipeline in C (resize, sharpen, size and quality search, encode), the entries `header`, `decode`, `frames_open`, `frames_next`, `prepare` |
-| `generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into the build directory; checks that no memory access can end more than 2 MiB past its address |
-| `cbits/host.c`, `cbits/host.h` | an instance per call; the input callback; output copies checked for size; memory with guard pages (4 GiB + 2 MiB per instance; bounds checks on 32-bit); one watchdog thread; host threads for calls |
-| `src/Simplex/Media/Sandbox.hsc`, `simplex-media-sandbox.cabal` | the API of section 1, and the package |
+| `cbits/media-sandbox/<library>` | submodules: mozjpeg, libspng, miniz, libwebp, wuffs, libtiff, zlib, skcms, stb, wabt (wasm2c runtime), simde |
+| `cbits/media-sandbox/patches/<library>/*.patch` | patches with a measurable gain (D11), applied when the module is generated |
+| `cbits/media-sandbox/module/*.c` | the module's own sources: one reader per format (decode within a box, header), colour profiles converted for display, frames, master's pipeline in C (resize, sharpen, size and quality search, encode), the entries `header`, `decode`, `frames_open`, `frames_next`, `prepare` |
+| `cbits/media-sandbox/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address |
+| `cbits/media-sandbox/host.c`, `host.h` | an instance per call; the input callback; output copies checked for size; memory with guard pages (4 GiB + 2 MiB per instance; bounds checks on 32-bit); one watchdog thread; host threads for calls |
+| `src/Simplex/Chat/MediaSandbox.hsc` | the API of section 1 |
 
 ### 6.2 Core
 
@@ -167,9 +168,9 @@ relative to `packages/simplex-media-sandbox`.
 | `src/Simplex/Chat/Mobile/File.hs` | `cResizeImage` (:204) calls `prepare`; `readFilePath`, `readFd` (:171-177) give an `Input` in place of reading the whole file; `hGetImage` (:179) goes |
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `imagePreview` (:232) call `prepare` |
-| `simplex-chat.cabal` | the library depends on simplex-media-sandbox and drops JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:399-401); the test suite keeps them as master's reference |
-| `cabal.project` | `packages: . packages/simplex-media-sandbox` (:1); the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
-| `.gitmodules` | the submodules of `packages/simplex-media-sandbox/lib` |
+| `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:399-401); the test suite keeps them as master's reference |
+| `cabal.project` | the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
+| `.gitmodules` | the submodules of cbits/media-sandbox |
 
 ### 6.3 iOS
 
