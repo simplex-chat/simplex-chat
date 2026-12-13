@@ -60,6 +60,12 @@ The owner's decisions, each with its date and place. D1, D2, D10, D11, D12 and D
 - Shapes: R7
 - Note: agents' messages in Claude Code sessions are sent silent.
 
+### D19 (Q14). The typing dots of a folded live message
+- Decision: a folded live message draws its typing dots at the end of its last shown line, before "Read more" on its own line, as an unfolded live message draws them at the end of its text.
+- Date: 2026-12-13
+- Place: the decision page of this plan, a note on Q14, without an option.
+- Shapes: R4, part 1 section 3
+
 ### D12. The terminal layout folds as the classic one
 - Decision: the terminal layout folds messages at the same numbers as the classic layout; a message of up to 500 lines is no longer shown whole there.
 - Date: 2026-12-08
@@ -81,6 +87,12 @@ The owner's decisions, each with its date and place. D1, D2, D10, D11, D12 and D
 - Date: 2026-12-12
 - Place: the decision page of the plan of long messages, Q31, lines 4 to 6, option B (its D53).
 - Shapes: R3, part 1 section 3
+
+### D18 (Q13). A chat shorter than the window on Android and desktop
+- Decision: on Android and desktop, while the chat is shorter than the window, "Read more" may move the part on the screen up, with the message above it; D14 holds in a chat longer than the window. iOS keeps the part in place.
+- Date: 2026-12-13
+- Place: the decision page of this plan, Q13, option A.
+- Shapes: R3
 
 ### D6. A full-screen view as the second control
 - Decision: a folded message can also be opened in a full-screen view, with the whole message and Copy, for large messages and Markdown. The view is opened by a control of its own, an icon, as the second option; it is never the default of the fold.
