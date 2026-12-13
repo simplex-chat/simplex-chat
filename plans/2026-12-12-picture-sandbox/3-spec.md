@@ -62,7 +62,7 @@ stateDiagram-v2
 | State | Owner | Exit |
 |---|---|---|
 | Waiting | the caller's thread, blocked | a host thread takes the request |
-| Running | a host thread, with a stack sized from the module's call-graph bound | the module returns, traps, or the watchdog interrupts it |
+| Running | a host thread with an 8 MiB stack, which holds wasm2c's call depth limit of 128 | the module returns, traps, or the watchdog interrupts it |
 | Done, Refused | the caller's thread | the result is returned |
 
 An animation in an app:
@@ -152,7 +152,7 @@ library's `c-sources` (simplexmq.cabal:348-371).
 | `cbits/media-sandbox/<library>` | submodules: mozjpeg, libspng, miniz, libwebp, wuffs, libtiff, zlib, skcms, stb, wabt (wasm2c runtime), simde, Compact-ICC-Profiles (sRGB, Display P3 and grey profiles), emscripten (SSE2 headers for libwebp, kept only with a measurable gain, D11) |
 | `cbits/media-sandbox/patches/<library>/*.patch` | patches with a measurable gain (D11), applied when the module is generated |
 | `cbits/media-sandbox/module/*.c` | the module's own sources: one reader per format (decode within a box, header), colour profiles converted for display, frames, master's pipeline in C (resize, sharpen, size and quality search, encode), the entries `header`, `decode`, `frames_open`, `frames_next`, `prepare` |
-| `cbits/media-sandbox/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address |
+| `cbits/media-sandbox/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
 | `cbits/media-sandbox/host.c`, `host.h` | an instance per call; the input callback; output copies checked for size; memory with guard pages (4 GiB + 2 MiB per instance; bounds checks on 32-bit); one watchdog thread; host threads for calls |
 | `src/Simplex/Chat/MediaSandbox.hsc` | the API of section 1 |
 
@@ -205,7 +205,7 @@ wasi-sdk and wabt are pinned in each.
 
 | Rule | Test |
 |---|---|
-| R1 | sandbox tests: every format reader on valid, truncated and altered inputs returns a picture or a refusal; a module trap and a guard-page fault return `RTrap` |
+| R1 | sandbox tests: every format reader on valid, truncated and altered inputs returns a picture or a refusal; a module trap, a guard-page fault and a recursion past the call depth limit return `RTrap` |
 | R2 | app tests on recorded responses: the funnels draw pixels from the core and call no platform decoder; a refusal shows the placeholder |
 | R3 | `/Image resize/`: `prepare` equals master's pipeline byte for byte, with master's packages as the reference, on tests/fixtures pictures and on generated ones |
 | R4 | iOS unit test of the share extension: a picture over the memory left gives `tooLarge` and the alert |
