@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "juicypixels_spng.h"
+#include "png_rows.h"
 
 struct span {
   uint32_t first;
@@ -86,7 +86,7 @@ static void add_row(struct scaler *s, const unsigned char *row, uint32_t y)
       s->next_sums[i] += (uint64_t)(s->scaled_height - rows.weight) * s->row_sums[i];
 }
 
-int juicypixels_spng_decode(spng_ctx *ctx, int fmt, unsigned char *out, uint32_t width, uint32_t height)
+int png_scaled_rows(spng_ctx *ctx, int fmt, unsigned char *out, uint32_t width, uint32_t height)
 {
   struct spng_ihdr ihdr;
   struct scaler s = {0};

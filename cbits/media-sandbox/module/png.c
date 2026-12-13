@@ -1,7 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "guest.h"
-#include "juicypixels_spng.h"
+#include "png_rows.h"
 
 #define MAX_PROFILE_SIZE 8000000
 
@@ -92,7 +92,7 @@ const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_ch
     error = spng_error(rc);
   if (!error && !(image->pixels = malloc((size_t)width * height * channels)))
     error = "image is too large";
-  if (!error && ((rc = juicypixels_spng_decode(ctx, format, image->pixels, width, height)) || ((rc = spng_decode_chunks(ctx)) && rc != SPNG_IO_EOF)))
+  if (!error && ((rc = png_scaled_rows(ctx, format, image->pixels, width, height)) || ((rc = spng_decode_chunks(ctx)) && rc != SPNG_IO_EOF)))
     error = spng_error(rc);
   if (!error)
     read_icc_profile(&iccp, image);
