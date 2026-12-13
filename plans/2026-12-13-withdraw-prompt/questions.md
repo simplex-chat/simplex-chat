@@ -1,6 +1,6 @@
 # Withdraw a prompt: open questions
 
-Q2 and Q5 are answered: D2 and D3. Q1, Q3 and Q4 came back with notes; Q7 and Q8 answer them. Q6 is withdrawn.
+Q2, Q5, Q4 and Q8 are answered: D2, D3 and D4. Q1 and Q3 came back with notes; Q7 answers them. Q6 is withdrawn.
 
 ## What Claude Code 2.1.311 allows
 
@@ -20,13 +20,11 @@ Offsets are bytes in `/usr/local/bin/claude` 2.1.311.
 The plugin today:
 
 - A deletion reaches the session, which only clears a goal whose message was deleted ([hub.ts:1065](../../packages/simplex-chat-mcp/src/hub.ts#L1065)).
-- The group shows no read state of a prompt.
-- A deleted message shows "marked deleted" to every member, because session groups keep full deletion off ([hub.ts:2074](../../packages/simplex-chat-mcp/src/hub.ts#L2074), [Preferences.hs:606](../../src/Simplex/Chat/Types/Preferences.hs#L606), [Subscriber.hs:2587](../../src/Simplex/Chat/Library/Subscriber.hs#L2587)).
-- The plugin marks only its own messages unread, by moving them as new ([hub.ts:1743](../../packages/simplex-chat-mcp/src/hub.ts#L1743)); it can't change a member's message.
+- A message deleted for everyone is removed while the group's preference "Delete for everyone" is on, and marked deleted otherwise ([Subscriber.hs:2590](../../src/Simplex/Chat/Library/Subscriber.hs#L2590)). Session groups are created without it ([hub.ts:2074](../../packages/simplex-chat-mcp/src/hub.ts#L2074)), so it is off by default ([Preferences.hs:606](../../src/Simplex/Chat/Types/Preferences.hs#L606)); owners can turn it on.
 
 ## Q7. The design
 
-Open: the design that answers the notes of Q1 and Q3. D2: only the newest prompt.
+Open: the design that answers the notes of Q1 and Q3. D2: only the newest prompt. D4: Claude replies only when it had the prompt.
 
 | Case | Design |
 |---|---|
@@ -45,16 +43,5 @@ Consequences:
 |---|---|
 | A. Confirm | Built as above. |
 | B. Change, with a note | Shown again before the build. |
-
-Recommendation: A.
-
-## Q8. What the group shows
-
-Open: the note of Q4. A deleted prompt already shows "marked deleted" to every member.
-
-| Option | Consequences |
-|---|---|
-| A. "marked deleted" alone | No post of the plugin. Claude's answer confirms when it had read the prompt. |
-| B. Also `↩️ Withdrawn before Claude read it.` for a dropped prompt | A small silent post; members see that Claude never read it. |
 
 Recommendation: A.

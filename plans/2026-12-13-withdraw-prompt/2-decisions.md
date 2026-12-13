@@ -18,3 +18,10 @@ The user's decisions.
 - Decision: a deletion while the session's Claude Code does not run is not passed to Claude.
 - Date and place: 2026-12-13, on the plan's decision page.
 - Shapes: R6
+
+## The group
+
+### D4 (Q4, Q8). A reply only when Claude had the prompt
+- Decision: a prompt withdrawn before it reached Claude gets no post in the group; the app's own deletion shows it, marked deleted or removed as the group's "Delete for everyone" preference sets. Claude replies only when it had the prompt: its turn was stopped, or had ended.
+- Date and place: 2026-12-13, in conversation.
+- Shapes: R5

@@ -44,12 +44,14 @@
 <circle cx="418" cy="222.6" r="9" fill="#d9730d"/>
 <text x="418" y="226.6" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
 <text x="434" y="227.1" font-size="13" fill="#3a3a3a">alice deletes her newest prompt while</text>
-<text x="434" y="244.1" font-size="13" fill="#3a3a3a">Claude Code still holds it. Only</text>
-<text x="434" y="261.1" font-size="13" fill="#3a3a3a">"marked deleted" shows (Q8).</text>
-<path d="M392 277.2 L404 277.2 L408 286.1" fill="none" stroke="#d9730d" stroke-width="1.2"/>
-<circle cx="418" cy="286.1" r="9" fill="#d9730d"/>
-<text x="418" y="290.1" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
-<text x="434" y="290.6" font-size="13" fill="#3a3a3a">Claude Code drops it at the step that</text>
-<text x="434" y="307.6" font-size="13" fill="#3a3a3a">would pass it on: Claude never reads</text>
-<text x="434" y="324.6" font-size="13" fill="#3a3a3a">it, and answers the first prompt alone.</text>
+<text x="434" y="244.1" font-size="13" fill="#3a3a3a">Claude Code still holds it. No reply:</text>
+<text x="434" y="261.1" font-size="13" fill="#3a3a3a">"marked deleted" shows it, or removal</text>
+<text x="434" y="278.1" font-size="13" fill="#3a3a3a">when the group's "Delete for</text>
+<text x="434" y="295.1" font-size="13" fill="#3a3a3a">everyone" is on.</text>
+<path d="M392 277.2 L404 277.2 L408 320.1" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="320.1" r="9" fill="#d9730d"/>
+<text x="418" y="324.1" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="434" y="324.6" font-size="13" fill="#3a3a3a">Claude Code drops it at the step that</text>
+<text x="434" y="341.6" font-size="13" fill="#3a3a3a">would pass it on: Claude never reads</text>
+<text x="434" y="358.6" font-size="13" fill="#3a3a3a">it, and answers the first prompt alone.</text>
 </svg>
