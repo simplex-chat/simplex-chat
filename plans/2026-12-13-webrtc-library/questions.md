@@ -32,12 +32,14 @@ flowchart TD
     Keeps today's separation on Android and desktop; iOS unchanged. Costs another process in each call: more memory
     and battery, a slower start of the call, and the most work.
   - (c) recommended. Video and audio decoded in the core's WebAssembly sandbox, iOS included.
-    Decoders kept apart from the database on every platform, in one process. Costs: more battery and heat than master
-    on phones where master decodes VP8 in hardware, a trade-off under D12; frame rate and call audio on the oldest
-    phones, settled by the condition below; a change of the video-sandbox plan's D1 for calls.
+    Decoders kept apart from the database on every platform, in one process. Costs: more battery and heat than master,
+    on iPhones by the sandbox's cost and more on phones where master decodes VP8 in hardware, a trade-off under D12;
+    frame rate and call audio on the oldest phones, settled by the condition below; the core larger by the VP8 and
+    Opus decoders, in the app and its iOS extensions; a change of the video-sandbox plan's D1 for calls.
   - (d) Video as the video-sandbox plan decides; packets and audio in the app's process.
     Hardware video decoding on Android; video apart from the database on Android and desktop. Costs: audio stays in the
-    app's process, as call audio is decoded as it plays, unlike voice messages (its D8); iOS unchanged.
+    app's process, as call audio is decoded as it plays, unlike voice messages (its D8); iOS unchanged; on desktop,
+    another process for a call's video: more memory, and the first video frame later.
 - Under (a), (c) and (d) packets are read in the app's process, because WebRTC's network code needs threads and sockets
   that the sandbox does not provide.
 - Recommendation: (c), if the first pull request shows frame rate, call audio and battery use no worse than master's
@@ -98,7 +100,8 @@ flowchart TD
   - (b) The app's OpenSSL.
     Calls without DTLS 1.3 and with OpenSSL's handshake timers, so a lost handshake packet may delay the connection;
     the app is smaller by BoringSSL and larger by OpenSSL's TLS library; WebRTC's build files are patched.
-- Recommendation: (a); you choose with the sizes that the first pull request measures.
+- Recommendation: (a), as (b) may delay connections by OpenSSL's handshake timers; the first pull request measures the
+  sizes.
 
 ## Q7. Desktop audio
 
@@ -120,7 +123,8 @@ flowchart TD
   the app shows the call itself; the desktop branch `sh/desktop-native-calls` shows it over the main window.
 - Options:
   - (a) recommended. A separate window, closed when the call ends.
-    The call and the chats side by side, as with the browser today; the window can be moved to another screen.
+    The call and the chats side by side, as with the browser today; the window can be moved to another screen. Costs
+    a second window to place, which other windows can cover.
   - (b) Over the main window, collapsible to the floating call avatar.
     One window; the chats are hidden while the call is open, and the video while it is collapsed.
 - Recommendation: (a), as it keeps what desktop users have today (R10).
@@ -161,8 +165,9 @@ flowchart TD
   once it is merged, removing it would be a regression against master (D12).
 - Options:
   - (a) recommended. VP8 and Opus only (D4); H.264 after this work.
-    iPhones keep encoding video in software; Android phones use a hardware VP8 encoder where they have one.
-  - (b) H.264 now, with gitsper's commits.
+    iPhones keep encoding video in software; Android phones use a hardware VP8 encoder where they have one. Costs no
+    battery saving from hardware H.264 until after this work.
+  - (b) H.264 now, with gitsper's commits: a change of D4.
     Less battery for video between phones with hardware H.264, also to decode under Q8 (a) or (d); this work grows
     and ships later.
 - Recommendation: (a).
@@ -180,7 +185,7 @@ Google's WebRTC M156.
 | Q8 (a) | WebRTC's own decoders: on Android, a hardware VP8 decoder with libvpx as its fallback, and libvpx where the phone has no hardware VP8 decoder (DefaultVideoDecoderFactory.java:42-54 at branch-heads/8078); libvpx on desktop. The device link uses the same copy of WebRTC. |
 | Q8 (b) | The process and its restrictions on Android (an isolated service), Linux, macOS and Windows (with the video sandbox's desktop process); the network sockets and the audio devices stay in the app's process, with their data passed through shared memory and a pipe; the frame encryption in that process with the call's key, a second implementation of the format. The device link uses the same process, with its data passed to the core as a byte stream, or has its own copy of WebRTC in the app. |
 | Q8 (c) | VP8 and Opus decoders compiled into the core's sandbox module, reached through decoder factories in the WebRTC library. Android's SDK takes both factories (PeerConnectionFactory.java:211, 226 at branch-heads/8078); upstream webrtc-java takes a video decoder factory of our own (PeerConnectionFactory.java:544 at `045b78d89b`) but only WebRTC's own audio decoders (AudioDecoderFactory.java), and the iOS SDK takes only a video decoder factory (RTCPeerConnectionFactory.h:44-60 at branch-heads/8078), so the audio decoder needs patch files on desktop and iOS. On desktop, a video decoder of our own in Java receives each frame through JNI (`VideoDecoderWrapper`), and webrtc-java creates natively only WebRTC's own decoders (VideoDecoderFactoryWrapper.cpp:72-80 at `045b78d89b`), so the same patch also sets a native video decoder factory. Each Opus frame is decoded by a blocking call on the path that plays sound (audio_transport_impl.cc:214, 235; neteq_impl.cc:437, 668 at branch-heads/8078), for 10 ms of audio per callback (audio_transport_impl.cc:230-231); a sandbox request waits until a host thread is free and then runs to its end (picture-sandbox plan, 3-spec.md:57-77), a picture's call may run until its deadline (:50-51), and a VP8 frame's decode may take longer than 10 ms; so a call's audio gets a host thread of its own, apart from the call's video and from pictures. On 32-bit phones the sandbox checks bounds in software (:252). The work follows the media sandbox. |
-| Q8 (c), measured | With the 32-bit app (armeabi-v7a) on one real, older Android phone on Device Farm (D14), which runs the sandbox with its bounds checks in software (picture-sandbox plan, 3-spec.md:252), the worst case, whether or not the phone also runs 64-bit code: the frame rate; the gaps in a video call's audio, with and without pictures decoded during the call; and, as battery use, the CPU time per decoded second of all the app's processes, against master's app and the WebView's processes that run its calls. The iPhone: the CPU time in the simulator on Apple silicon, which runs arm64 code natively; master already decodes VP8 in software in the app's process (WebRTCClient.swift:1276-1288), so (c) changes there only the cost of the sandbox. The Android emulator is not used for these, as it runs the app under ARM translation. A newer phone passes for frame rate and audio where the oldest passes, while its battery use against master depends on the VP8 decoder that master uses on that phone. |
+| Q8 (c), measured | With the 32-bit app (armeabi-v7a) on one real, older Android phone on Device Farm (D14), which runs the sandbox with its bounds checks in software (picture-sandbox plan, 3-spec.md:252), the worst case, whether or not the phone also runs 64-bit code: the frame rate; the gaps in a video call's audio, with and without pictures decoded during the call; and, as battery use, the CPU time per decoded second of all the app's processes, against master's app and the WebView's processes that run its calls. The iPhone: the CPU time in the simulator on Apple silicon, which runs arm64 code natively; master already decodes VP8 in software in the app's process (WebRTCClient.swift:1276-1288), so (c) changes there only the cost of the sandbox, in which libvpx has no SIMD code (its vpx_dsp has SIMD code for Arm, x86, MIPS, PowerPC and LoongArch only, at libvpx main); the first pull request reports this CPU time against master beside the condition, as a trade-off under D12. The Android emulator is not used for these, as it runs the app under ARM translation. A newer phone passes for frame rate and audio where the oldest passes, while its battery use against master depends on the VP8 decoder that master uses on that phone. The size that the VP8 and Opus decoders add to the core is measured in the first pull request; the core is linked by the app and by its iOS notification and share extensions (SimpleX NSE/NotificationService.swift, SimpleX SE/ShareAPI.swift). |
 | Q8 (d) | Android: a video decoder of the SDK's hardware decoder, with Android's software decoder as its fallback (`VideoDecoderFallback`, as DefaultVideoDecoderFactory.java:48-51 composes them, with `PlatformSoftwareVideoDecoderFactory` in place of libvpx at branch-heads/8078); MediaCodec runs both outside the app's process. Codec2 codecs report the colour formats that WebRTC accepts (Codec2InfoBuilder.cpp:259, 311-312 at AOSP main; MediaCodecUtils.java:43-44 at branch-heads/8078); a decoder with other formats, possible among the OMX codecs of Android 8 and 9, is not used (MediaCodecVideoDecoderFactory.java:102-111). A phone shows no video only where neither its hardware nor Android's software VP8 decoder can be used. Desktop: VP8 decoded in the video sandbox's restricted process, which decodes VP8 with FFmpeg (video-sandbox plan, 3-spec.md:242), through a video decoder factory of our own in upstream webrtc-java (PeerConnectionFactory.java:544 at `045b78d89b`); the decoded frames are copied back, and the process starts at a call's first video frame. Contacts' audio stays in the app's process: the video-sandbox plan's D8 plays voice messages from others as videos, from files; a call's audio is decoded on the path that plays sound (audio_transport_impl.cc:214, 235; neteq_impl.cc:437, 668 at branch-heads/8078), so decoded in the desktop process or by MediaCodec, each audio frame would wait for another process there, and each platform would need an audio decoder of its own. |
 | Q9 | docs/REPRODUCE.md; scripts/simplex-chat-reproduce-builds-android.sh:175-198; scripts/simplex-chat-reproduce-builds.sh. The desktop apps include VLC, pinned and checked by hash (scripts/desktop/prepare-vlc-linux.sh:15-26); the Android APK has no prebuilt native code today. gclient downloads WebRTC's toolchains from Google (clang, the NDK, the sysroot). #8086 had reproducible builds as a done-criterion. D9: third-party code as submodules with patch files. Under (a), the artefacts are the WebRTC library of each target and the Java classes of WebRTC's Android SDK and of webrtc-java, and a script in simplex-chat/WebRTC rebuilds them. |
 | Q2 | Android encrypts frames only where the WebView has encoded streams, and desktop only where the browser has them (call.ts:690, 1509-1514). An invitation without encryption is shown as an audio or video call "no e2e encryption" (WebRTC.kt:132-135). When the contact answers an encrypted call without encryption, the caller sees the alert "Call is not encrypted" with "End call" and "Continue" (Subscriber.hs:3182; SimpleXAPI.kt:3521-3523, 3799-3816; SimpleXAPI.swift:3081-3084). Rejecting an invitation sends nothing to the caller (Commands.hs:1607-1618). |
