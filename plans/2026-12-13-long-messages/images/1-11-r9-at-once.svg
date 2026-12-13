@@ -1,18 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="868" height="638" viewBox="0 0 868 638">
 <rect width="868" height="638" fill="#ffffff"/>
-<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. Shown at once, completed in place (recommended)</text>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Shown at once, completed in place (D20)</text>
 <text x="20" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">1. The first part arrived</text>
 <text x="301.3333333333333" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">2. All parts arrived</text>
 <text x="582.6666666666666" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">3. The author's next message came first</text>
 <text x="20" y="80" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Android and desktop app</text>
 <clipPath id="a0"><rect x="20" y="88" width="265.3333333333333" height="214" rx="8"/></clipPath>
 <g clip-path="url(#a0)">
-<rect x="28" y="104" width="249.33333333333331" height="104" rx="13.5" fill="#F5F5F6"/>
-<path d="M 28 130 V 117.5 A 13.5 13.5 0 0 1 41.5 104 H 263.8333333333333 A 13.5 13.5 0 0 1 277.3333333333333 117.5 V 130 Z" fill="#E7E7EA"/>
-<text x="40" y="121" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786">LIVE</text>
-<text x="42" y="156" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
-<text x="42" y="178" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts <tspan font-weight="700">.</tspan>..</text>
-<text x="263.3333333333333" y="196" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<rect x="28" y="104" width="249.33333333333331" height="78" rx="13.5" fill="#F5F5F6"/>
+<text x="42" y="130" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="42" y="152" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="263.3333333333333" y="170" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
 </g>
 <rect x="20" y="88" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
 <clipPath id="a1"><rect x="301.3333333333333" y="88" width="265.3333333333333" height="214" rx="8"/></clipPath>
@@ -38,12 +36,10 @@
 <text x="20" y="328" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">iOS app</text>
 <clipPath id="i0"><rect x="20" y="336" width="265.3333333333333" height="214" rx="8"/></clipPath>
 <g clip-path="url(#i0)">
-<rect x="28" y="352" width="249.33333333333331" height="104" rx="13.5" fill="#F5F5F6"/>
-<path d="M 28 378 V 365.5 A 13.5 13.5 0 0 1 41.5 352 H 263.8333333333333 A 13.5 13.5 0 0 1 277.3333333333333 365.5 V 378 Z" fill="#E7E7EA"/>
-<text x="40" y="369" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786">LIVE</text>
-<text x="40" y="404" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
-<text x="40" y="426" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts <tspan font-weight="700">.</tspan>..</text>
-<text x="265.3333333333333" y="444" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<rect x="28" y="352" width="249.33333333333331" height="78" rx="13.5" fill="#F5F5F6"/>
+<text x="40" y="378" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="40" y="400" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="265.3333333333333" y="418" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
 </g>
 <rect x="20" y="336" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
 <clipPath id="i1"><rect x="301.3333333333333" y="336" width="265.3333333333333" height="214" rx="8"/></clipPath>
@@ -66,7 +62,7 @@
 <text x="828" y="440" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
 </g>
 <rect x="582.6666666666666" y="336" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
-<text x="20" y="578" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">1: the start shows at once, marked LIVE with moving dots, as a live message is today; it stays so while the rest is missing.</text>
-<text x="20" y="598" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">2: the rest completes it in place, without "edited"; LIVE ends. 3: the line is added and LIVE ends; a part arriving later is dropped.</text>
+<text x="20" y="578" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">1: the start shows at once, as an ordinary message; it stays so when the rest never comes. Bots and Claude see it marked restExpected.</text>
+<text x="20" y="598" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">2: the rest completes it in place, without "edited" and without a notification. 3: the line is added; a part arriving later is dropped.</text>
 <text x="20" y="618" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
 </svg>

@@ -84,7 +84,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Decision: the head and the last continuation of a message request a push notification, from the sender and from relays; the continuations between them do not.
 - Date: 2026-12-13.
 - Place: the SimpleX group of the session, the answer to Q12 on R2.
-- Shapes: R2, images/1-13-ios-notifications.svg; built with Q13.
+- Shapes: R2, images/1-13-ios-notifications.svg.
 
 ### D18 (Q12). Signed parts
 - Decision: a signed message whose rest was lost shows as signed, with the line of D9, as each block is signed separately.
@@ -97,6 +97,12 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Date: 2026-12-13.
 - Place: the SimpleX group of the session, the answer to Q12 on R10.
 - Shapes: R10, R11.
+
+### D20 (Q13). Shown at once, completed in place
+- Decision: the head of a new message is shown at once as an ordinary message, with no LIVE mark and no typing dots; each continuation completes the same item in place, with no "edited" mark and no notification; when the rest never comes, the start stays as it is; the line of D9 follows the author's next message. Relays forward each block as it arrives. While the rest is expected, the item carries a mark in the API, so that bots and Claude act on the whole text.
+- Date: 2026-12-13.
+- Place: the decision page, Q13, option A, with a note that a LIVE mark misleads and that a message is shown before it is complete.
+- Shapes: U4, R3, R6, R9, flows 4.1 and 4.3, images/1-11-r9-at-once.svg without its LIVE mark.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message. Edits of the changes only, and delivery out of order, are not built.
