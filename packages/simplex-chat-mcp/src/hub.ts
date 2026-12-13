@@ -104,6 +104,8 @@ const stoppedState: [string, string] = ["⚪", "stopped"]
 const profileEveryMs = 60_000
 // spec: spec/api.md#agent-messages
 const cardEditMs = 30_000
+// spec: spec/api.md#named-agents
+const claudeRecipients = ["team-lead", "main"]
 // spec: spec/architecture.md#hub-hub-stop
 const lastEditsWaitMs = 10_000
 // spec: spec/api.md#goals
@@ -275,7 +277,7 @@ export class Session {
   readonly control: Control
   readonly number: number
   private name: string
-  private readonly project: string
+  project: string
   private readonly pushed: {text: string; item: T.ChatItem; at: number; quoted?: boolean}[] = []
   private readonly prompted = new Map<number, string>()
   private readonly liveItems = new Map<number, T.AChatItem>()
@@ -586,7 +588,11 @@ export class Session {
     if (event !== undefined) this.onAgent(event, at, now)
     const ended = task === undefined ? undefined : this.agents.task(task, at)
     if (ended?.kind === "workflow") void this.readWorkflow(ended).then(() => this.showCard(ended, Date.now()))
-    else if (ended !== undefined) this.showCard(ended, now)
+    else if (ended !== undefined) {
+      if (task?.status !== "completed") this.agents.closeTurn(ended.id, at)
+      this.showCard(ended, now)
+    }
+    this.postReleased()
     return ended !== undefined
   }
 
@@ -614,15 +620,26 @@ export class Session {
       return undefined
     }
     if ("message" in event) {
-      const {toAgent} = event.message
+      const {to, toAgent} = event.message
       if (agent.role !== "subagent" && toAgent !== undefined) this.postBetween(agent.name, toAgent, event.message)
+      else if (claudeRecipients.includes(to)) this.agents.hold(id, event.message.text, at)
       else this.postMarked(id, event.message.text)
       return undefined
     }
     if ("shutdown" in event) return this.agents.shutdown(id, at)
-    if (event.error !== undefined && agent.role === "teammate") return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
-    if (!this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
+    if (event.error !== undefined && agent.role === "teammate") {
+      this.agents.endTurn(id, "", at)
+      this.postReleased()
+      return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
+    }
+    const final = this.agents.endTurn(id, event.stop, at)
+    if (final && !this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
     return this.agents.stop(id, event.stop, at)
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private postReleased(): Promise<void>[] {
+    return this.agents.release().map(({id, text}) => this.postMarked(id, text))
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -639,6 +656,8 @@ export class Session {
   private async failTeammate({name, reason}: TeammateFailure, at: number): Promise<Agent | undefined> {
     const teammate = this.agents.named(name)
     if (teammate?.role !== "teammate") return undefined
+    this.agents.closeTurn(teammate.id, at)
+    this.postReleased()
     if (teammate.run.state === "ended" && teammate.run.end.status === "failed") return teammate
     const error = lastApiError(await tailLines(teammate.transcript))?.error
     if (error === usageLimit) {
@@ -652,11 +671,11 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-readagents
-  private postMarked(id: string, text: string): void {
+  private async postMarked(id: string, text: string): Promise<void> {
     const said = this.agents.newText(id, text)
     if (said === undefined) return
     const mark = `*@${viewName(said.name)}:* `
-    this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
+    await this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -1328,8 +1347,10 @@ export class Session {
     this.endSteps()
     this.closeOpenings(() => true)
     const now = Date.now()
+    this.agents.closeTurns(now)
+    const posts = this.postReleased()
     for (const card of this.agents.endAll(now)) this.showCard(card, now)
-    return Promise.all([this.endTexts(Infinity), ...this.agents.all().map(({edits}) => edits)]).then(() => this.finalizing)
+    return Promise.all([this.endTexts(Infinity), ...posts, ...this.agents.all().map(({edits}) => edits)]).then(() => this.finalizing)
   }
 
   // spec: spec/architecture.md#hub-session-endpermissions
