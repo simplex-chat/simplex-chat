@@ -647,10 +647,22 @@ func apiReportMessage(groupId: Int64, chatItemId: Int64, reportReason: ReportRea
 
 private func sendMessageErrorAlert(_ r: ChatError) {
     logger.error("send message error: \(String(describing: r))")
-    AlertManager.shared.showAlertMsg(
-        title: "Error sending message",
-        message: "Error: \(responseError(r))"
-    )
+    if let alert = largeMsgRelaysAlert(r) {
+        AlertManager.shared.showAlert(alert)
+    } else {
+        AlertManager.shared.showAlertMsg(
+            title: "Error sending message",
+            message: "Error: \(responseError(r))"
+        )
+    }
+}
+
+func largeMsgRelaysAlert(_ r: ChatError) -> Alert? {
+    if case let .error(.largeMsgRelays(olderRelays)) = r, let relay = olderRelays.first {
+        mkAlert(title: "Long message not sent", message: "Relay **\(relay.displayName)** of this channel uses an older version.")
+    } else {
+        nil
+    }
 }
 
 private func createChatItemsErrorAlert(_ r: ChatError) {

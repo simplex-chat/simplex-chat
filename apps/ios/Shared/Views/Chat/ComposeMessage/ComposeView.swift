@@ -1694,7 +1694,11 @@ struct ComposeView: View {
                     }
                 } catch {
                     logger.error("ChatView.sendMessage error: \(error.localizedDescription)")
-                    AlertManager.shared.showAlertMsg(title: "Error updating message", message: "Error: \(responseError(error))")
+                    if let e = error as? ChatError, let alert = largeMsgRelaysAlert(e) {
+                        AlertManager.shared.showAlert(alert)
+                    } else {
+                        AlertManager.shared.showAlertMsg(title: "Error updating message", message: "Error: \(responseError(error))")
+                    }
                 }
             }
             return nil

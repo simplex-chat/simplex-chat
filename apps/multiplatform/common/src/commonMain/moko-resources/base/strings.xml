@@ -653,6 +653,8 @@
   <string name="maximum_message_size_reached_text">Please reduce the message size and send again.</string>
   <string name="maximum_message_size_reached_non_text">Please reduce the message size or remove media and send again.</string>
   <string name="maximum_message_size_reached_forwarding">You can copy and reduce the message size to send it.</string>
+  <string name="long_message_not_sent">Long message not sent</string>
+  <string name="relay_of_channel_uses_older_version"><![CDATA[Relay <b>%s</b> of this channel uses an older version.]]></string>
   <string name="report_compose_reason_header_spam">Report spam: only group moderators will see it.</string>
   <string name="report_compose_reason_header_profile">Report member profile: only group moderators will see it.</string>
   <string name="report_compose_reason_header_community">Report violation: only group moderators will see it.</string>

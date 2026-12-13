@@ -1283,6 +1283,10 @@ object ChatController {
     val r = sendCmd(rh, cmd)
     return when {
       r is API.Result && r.res is CR.NewChatItems -> r.res.chatItems
+      r is API.Error && r.err is ChatError.ChatErrorChat && r.err.errorType is ChatErrorType.LargeMsgRelays -> {
+        largeMsgRelaysAlert(r.err.errorType)
+        null
+      }
       r is API.Error && r.err is ChatError.ChatErrorStore && r.err.storeError is StoreError.LargeMsg && cmd is CC.ApiSendMessages -> {
         val mc = cmd.composedMessages.last().msgContent
         AlertManager.shared.showAlertMsg(
@@ -1310,6 +1314,12 @@ object ChatController {
       }
     }
   }
+
+  private fun largeMsgRelaysAlert(e: ChatErrorType.LargeMsgRelays) =
+    AlertManager.shared.showAlertMsg(
+      generalGetString(MR.strings.long_message_not_sent),
+      String.format(generalGetString(MR.strings.relay_of_channel_uses_older_version), e.olderRelays.first().displayName)
+    )
 
   suspend fun apiCreateChatItems(rh: Long?, noteFolderId: Long, composedMessages: List<ComposedMessage>): List<AChatItem>? {
     val cmd = CC.ApiCreateChatItems(noteFolderId, composedMessages)
@@ -1364,6 +1374,10 @@ object ChatController {
     when {
       r is API.Result && r.res is CR.ChatItemUpdated && r.res.chatItem != null -> return r.res.chatItem
       r is API.Result && r.res is CR.ChatItemNotChanged -> return r.res.chatItem
+      r is API.Error && r.err is ChatError.ChatErrorChat && r.err.errorType is ChatErrorType.LargeMsgRelays -> {
+        largeMsgRelaysAlert(r.err.errorType)
+        return null
+      }
       r is API.Error && r.err is ChatError.ChatErrorStore && r.err.storeError is StoreError.LargeMsg -> {
         val mc = updatedMessage.msgContent
         AlertManager.shared.showAlertMsg(
@@ -8154,6 +8168,7 @@ sealed class ChatErrorType {
       is InvalidForward -> "invalidForward"
       is InvalidChatItemUpdate -> "invalidChatItemUpdate"
       is InvalidChatItemDelete -> "invalidChatItemDelete"
+      is LargeMsgRelays -> "largeMsgRelays"
       is HasCurrentCall -> "hasCurrentCall"
       is NoCurrentCall -> "noCurrentCall"
       is CallContact -> "callContact"
@@ -8240,6 +8255,7 @@ sealed class ChatErrorType {
   @Serializable @SerialName("invalidForward") object InvalidForward: ChatErrorType()
   @Serializable @SerialName("invalidChatItemUpdate") object InvalidChatItemUpdate: ChatErrorType()
   @Serializable @SerialName("invalidChatItemDelete") object InvalidChatItemDelete: ChatErrorType()
+  @Serializable @SerialName("largeMsgRelays") class LargeMsgRelays(val olderRelays: List<GroupMember>): ChatErrorType()
   @Serializable @SerialName("hasCurrentCall") object HasCurrentCall: ChatErrorType()
   @Serializable @SerialName("noCurrentCall") object NoCurrentCall: ChatErrorType()
   @Serializable @SerialName("callContact") class CallContact(val contactId: Long): ChatErrorType()
