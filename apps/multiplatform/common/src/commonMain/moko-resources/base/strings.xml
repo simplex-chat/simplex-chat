@@ -653,6 +653,12 @@
   <string name="maximum_message_size_reached_text">Please reduce the message size and send again.</string>
   <string name="maximum_message_size_reached_non_text">Please reduce the message size or remove media and send again.</string>
   <string name="maximum_message_size_reached_forwarding">You can copy and reduce the message size to send it.</string>
+  <string name="message_too_long">Message is too long</string>
+  <string name="send_text_as_file">Send the text as a file?</string>
+  <string name="send_image_and_text_as_file">Send the image, and the text as a file?</string>
+  <string name="send_video_and_text_as_file">Send the video, and the text as a file?</string>
+  <string name="send_file_and_text_as_file">Send the file, and the text as a file?</string>
+  <string name="send_as_file">Send as file</string>
   <string name="long_message_not_sent">Long message not sent</string>
   <string name="relay_of_channel_uses_older_version"><![CDATA[Relay <b>%s</b> of this channel uses an older version.]]></string>
   <string name="report_compose_reason_header_spam">Report spam: only group moderators will see it.</string>

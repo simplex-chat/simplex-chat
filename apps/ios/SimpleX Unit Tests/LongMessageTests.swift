@@ -10,4 +10,13 @@ final class LongMessageTests: RecordedAPITestCase {
         _ = await apiSendMessages(type: .group, id: 1, scope: nil, sendAsGroup: true, composedMessages: [ComposedMessage(msgContent: .text("long"))])
         try await assertTexts(["Long message not sent", "Relay bob of this channel uses an older version.", "OK"])
     }
+
+    @MainActor
+    func testImageWithTextOverLimit() async throws {
+        var sentAsFile = false
+        AlertManager.shared.showAlert(sendTextAsFileAlert(.mediaPreviews(mediaPreviews: [("", nil)])) { sentAsFile = true })
+        try await assertTexts(["Message is too long", "Send the image, and the text as a file?", "Cancel", "Send as file"])
+        try await press("Send as file")
+        XCTAssertTrue(sentAsFile)
+    }
 }

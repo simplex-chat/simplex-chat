@@ -210,6 +210,30 @@ fun saveImage(uri: URI): CryptoFile? {
   }
 }
 
+fun saveTextFile(text: String): CryptoFile? {
+  return try {
+    val data = text.toByteArray()
+    if (chatModel.currentRemoteHost.value != null) {
+      val destFile = File(tmpDir, uniqueCombine("message.md", tmpDir))
+      destFile.writeBytes(data)
+      CryptoFile.plain(destFile.absolutePath)
+    } else {
+      val destFileName = uniqueCombine("message.md", File(getAppFilePath("")))
+      val destPath = getAppFilePath(destFileName)
+      if (chatController.appPrefs.privacyEncryptLocalFiles.get()) {
+        CryptoFile(destFileName, writeCryptoFile(destPath, data))
+      } else {
+        File(destPath).writeBytes(data)
+        CryptoFile.plain(destFileName)
+      }
+    }
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt saveTextFile error: ${e.stackTraceToString()}")
+    AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.error), text = e.stackTraceToString())
+    null
+  }
+}
+
 fun desktopSaveImageInTmp(uri: URI): CryptoFile? {
   return try {
     val (dataResized, ext) = resizeImageFromUri(uri) ?: return null
