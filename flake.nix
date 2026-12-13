@@ -39,6 +39,7 @@
       # `appendOverlays` with a singleton is identical to `extend`.
       let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
       let pkgs8107 = haskellNix-ghc8107.legacyPackages.${system}.appendOverlays [android26]; in
+      let mediaSandbox = import ./scripts/nix/media-sandbox.nix { inherit pkgs; }; in
       let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
         index-state = "2023-12-12T00:00:00Z";
@@ -72,6 +73,10 @@
 
           ({ lib, ... }: {
             packages.JuicyPixels-spng.package.license = lib.mkForce "BSD-3-Clause AND BSD-2-Clause AND MIT";
+          })
+
+          (_: {
+            packages.simplex-chat.components.library.preConfigure = mediaSandbox.preConfigure;
           })] ++ extra-modules;
       }; in
       # by defualt we don't need to pass extra-modules.

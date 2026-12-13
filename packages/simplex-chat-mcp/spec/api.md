@@ -1128,14 +1128,14 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
 <a id="named-agents"></a>Named agents and teammates.
 What they say is Claude's message, marked with the agent's name by the plugin.
 Source:
-- [`Session.onAgent`, `changeAgent`, `postMarked`, `postBetween`](../src/hub.ts)
-- [`Agents.newText`, `Agents.named`](../src/agents.ts)
+- [`Session.onAgent`, `changeAgent`, `postReleased`, `postMarked`, `postBetween`, `claudeRecipients`](../src/hub.ts)
+- [`Agents.newText`, `Agents.named`, `Agents.hold`, `endTurn`, `closeTurn`, `closeTurns`, `release`](../src/agents.ts)
 - [`agentChange`, `messageOf`, `stepText`](../src/hook.ts)
 
 | Post | Text | Priority |
 |---|---|---|
-| an agent's message to Claude (`team-lead`), to all teammates (`*`), or to a recipient that is no agent of the session | `*@NAME:* TEXT` | -1 |
-| an agent's hand-back, and the result of each of its turns | `*@NAME:* TEXT` | -1 |
+| an agent's message to all teammates (`*`), or to a recipient that is neither Claude nor an agent of the session | `*@NAME:* TEXT` | -1 |
+| an agent's hand-back, and the result of each of its turns, or its last message to Claude without a result | `*@NAME:* TEXT` | -1 |
 | an agent's message to another agent of the session | `!- @FROM → @TO: SUMMARY!` | -1 |
 | Claude's message to an agent of the session, the step line of the lead's `SendMessage` | `!- → @TO: SUMMARY!` | -1 |
 
@@ -1148,6 +1148,9 @@ Source:
   so a result that repeats its message is posted once.
   A message or a report is posted each time.
   Blank texts are not posted.
+- A message to Claude (`team-lead` or `main`) is held until the end of its turn.
+  A turn without a result posts it when the turn ends, fails or is stopped, also at the last detach and the hub's stop.
+- A message that arrives after a later turn's end with a result is not posted.
 - An agent's `SendMessage` gets no step on its message. At its PostToolUse with success:
   - a string `message` is its message, in full;
   - a `shutdown_response` with `approve` true, in `message` or in the input, ends a teammate;
@@ -1352,6 +1355,7 @@ Channel instructions, in Markdown ([`channelInstructions`](../src/session.ts)):
 - edits;
 - reactions;
 - the posts of a turn and of `reply`;
+- the language name after the opening backticks of every code block, and `text` for output and other text that is not code;
 - messages to Claude's agents: a message that starts with their `@names` or replies to an agent's post is for them;
   Claude sends it to them, and asks when a name looks misspelt;
 - goals:

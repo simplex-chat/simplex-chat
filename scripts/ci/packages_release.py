@@ -49,11 +49,12 @@ PYTHON_DIR = "packages/simplex-chat-python"
 RELEASE_FILE = f"{NODEJS_DIR}/src/release.ts"
 PYTHON_VERSION_FILE = f"{PYTHON_DIR}/src/simplex_chat/_version.py"
 ADDON_SOURCES = [f"{NODEJS_DIR}/binding.gyp", f"{NODEJS_DIR}/cpp"]
-CORE_SOURCES = ["src", "simplex-chat.cabal", "cabal.project"]
+CORE_SOURCES = ["src", "cbits", "simplex-chat.cabal", "cabal.project"]
 # ":!" excludes a path from its build.
 BUILD_CHANGES = {
     "haskell": [
         "src/**",
+        "cbits/**",
         "apps/simplex-chat/**",
         "apps/simplex-bot/**",
         "apps/simplex-bot-advanced/**",

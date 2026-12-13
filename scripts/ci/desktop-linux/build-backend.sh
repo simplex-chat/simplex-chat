@@ -22,6 +22,7 @@ package direct-sqlcipher
     flags: +openssl
 EOF
 
+cbits/media-sandbox/tools/prepare.sh
 cabal build exe:simplex-chat exe:simplex-directory-service
 
 simplexmq_tag=$(sed -n '/simplex-chat\/simplexmq.git/{n;s/^ *tag: *//p}' cabal.project)

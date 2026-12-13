@@ -41,6 +41,7 @@ package entropy
     flags: +DoNotGetEntropy
 EOF
 
+cbits/media-sandbox/tools/prepare.sh
 cabal build -j lib:simplex-chat
 
 build_dir=dist-newstyle/build/aarch64-osx/ghc-$ghc_ver/simplex-chat-$version/build

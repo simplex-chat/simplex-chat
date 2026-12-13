@@ -47,7 +47,7 @@ ARG CABAL
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential ca-certificates curl git libgmp3-dev libnuma-dev \
+        build-essential ca-certificates cmake curl git libgmp3-dev libnuma-dev python3 \
         libpq-dev libssl-dev llvm pkg-config zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
 
@@ -65,6 +65,7 @@ WORKDIR /src
 COPY cabal.project simplex-chat.cabal README.md PRIVACY.md ./
 COPY scripts/cabal.project.local.linux ./cabal.project.local
 COPY src ./src
+COPY cbits ./cbits
 # Excluding web/ keeps a webapp edit from invalidating this layer and re-running the cabal build,
 # and the binary does not depend on it.
 COPY --exclude=web apps/simplex-store-service ./apps/simplex-store-service
@@ -74,6 +75,7 @@ COPY --exclude=web apps/simplex-store-service ./apps/simplex-store-service
 RUN --mount=type=cache,target=/root/.cabal \
     --mount=type=cache,target=/src/dist-newstyle \
     set -eu; \
+    cbits/media-sandbox/tools/prepare.sh; \
     cabal update; \
     cabal build --flags="+client_postgres" exe:simplex-store-service; \
     mkdir -p /out; \
