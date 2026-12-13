@@ -48,6 +48,7 @@ struct ChatView: View {
     @EnvironmentObject var chatModel: ChatModel
     @StateObject private var connectProgressManager = ConnectProgressManager.shared
     @State var revealedItems: Set<Int64> = Set()
+    @State var extendedItems: Set<Int64> = Set()
     @State var theme: AppTheme = buildTheme()
     @Environment(\.dismiss) var dismiss
     @Environment(\.colorScheme) var colorScheme
@@ -370,6 +371,7 @@ struct ChatView: View {
             showChatInfoSheet = false
             selectedChatItems = nil
             revealedItems = Set()
+            extendedItems = Set()
             stopAudioPlayer()
             if let cId {
                 if let c = chatModel.getChat(cId) {
@@ -889,6 +891,11 @@ struct ChatView: View {
         .padding(.vertical, 8)
     }
 
+    private func readMore(_ id: Int64) {
+        extendedItems.insert(id)
+        updateItemsKeepingTop(of: id, scrollView, mergedItems.boxedValue.items)
+    }
+
     private func voiceWithoutFrame(_ ci: ChatItem) -> Bool {
         ci.content.msgContent?.isVoice == true && ci.content.text.count == 0 && ci.quotedItem == nil && ci.meta.itemForwarded == nil
     }
@@ -962,6 +969,7 @@ struct ChatView: View {
                             selectedMember: $selectedMember,
                             showChatInfoSheet: $showChatInfoSheet,
                             revealedItems: $revealedItems,
+                            readMore: extendedItems.contains(ci.id) ? nil : { readMore(ci.id) },
                             selectedChatItems: $selectedChatItems,
                             forwardedChatItems: $forwardedChatItems,
                             searchText: $searchText,
@@ -1755,6 +1763,7 @@ struct ChatView: View {
         @Binding var selectedMember: GMember?
         @Binding var showChatInfoSheet: Bool
         @Binding var revealedItems: Set<Int64>
+        let readMore: (() -> Void)?
 
         @State private var deletingItem: ChatItem? = nil
         @State private var showDeleteMessage = false
@@ -2312,6 +2321,7 @@ struct ChatView: View {
                             endButton: chatLayout == .terminal && !searchIsNotBlank && ci.meta.itemForwarded?.chatTypeApiIdMsgId != nil ? AnyView(goToItemButton(false)) : nil
                         )
                         .environment(\.revealed, revealed)
+                        .environment(\.readMore, readMore)
                         .environment(\.showTimestamp, itemSeparation.timestamp)
                         .if(chatLayout != .terminal) { $0.modifier(ChatItemClipped(ci, tailVisible: itemSeparation.largeGap && (ci.meta.itemDeleted == nil || revealed))) }
                         .contextMenu { menu(ci, range, live: live) }
@@ -3506,6 +3516,17 @@ func updateItemsKeepingPosition(_ scrollView: EndlessScrollView<MergedItem>, _ i
         } else if sent {
             scrollView.scroll(by: 34)
         }
+    }
+}
+
+func updateItemsKeepingTop(of id: Int64, _ scrollView: EndlessScrollView<MergedItem>, _ items: [MergedItem]) {
+    func top() -> CGFloat? {
+        scrollView.listState.visibleItems.first { $0.item.newest().item.id == id }?.view.frame.minY
+    }
+    let y0 = top()
+    scrollView.updateItems(items, true)
+    if let y0, let y1 = top() {
+        scrollView.scroll(by: y1 - y0, animated: false)
     }
 }
 

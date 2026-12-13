@@ -17,6 +17,7 @@ struct FramedItemView: View {
     @EnvironmentObject var m: ChatModel
     @EnvironmentObject var theme: AppTheme
     @Environment(\.chatLayout) private var chatLayout
+    @Environment(\.readMore) private var readMore
     @AppStorage(DEFAULT_CHAT_ITEM_ROUNDNESS) private var roundness = defaultChatItemRoundness
     @ObservedObject var chat: Chat
     @ObservedObject var im: ItemsModel
@@ -38,6 +39,7 @@ struct FramedItemView: View {
     @State private var voicePlaybackSpeed: PlaybackSpeed = .x1
 
     var body: some View {
+        let fold = itemFold(chatItem)
         let v = ItemWithMeta(
             showMeta: chatItem.content.msgContent != nil,
             metaReserved: metaPlacement.reserved,
@@ -139,7 +141,7 @@ struct FramedItemView: View {
                         }
                     }
 
-                    ChatItemContentView(chat: chat, im: im, chatItem: chatItem, msgContentView: framedMsgContentView)
+                    ChatItemContentView(chat: chat, im: im, chatItem: chatItem, msgContentView: { framedMsgContentView(fold) })
                         .padding(chatItem.content.msgContent != nil ? 0 : 4)
                         .overlay(DetermineWidth())
                 }
@@ -175,7 +177,7 @@ struct FramedItemView: View {
         ci.formattedText == nil && ci.file == nil && !ci.meta.isLive && isShortEmoji(ci.content.text)
     }
 
-    @ViewBuilder private func framedMsgContentView() -> some View {
+    @ViewBuilder private func framedMsgContentView(_ fold: ShownText?) -> some View {
         if Self.showsEmoji(chatItem) {
             if chatLayout == .terminal {
                 emojiText(chatItem.content.text)
@@ -208,7 +210,7 @@ struct FramedItemView: View {
                             useWhiteMetaColor = false
                         }
                 } else {
-                    ciMsgContentView(chatItem)
+                    ciMsgContentView(chatItem, fold: fold)
                 }
             case let .video(text, _, duration):
                 CIVideoView(chatItem: chatItem, preview: preview, duration: duration, maxWidth: maxWidth, videoWidth: videoWidth, showFullscreenPlayer: $showFullscreenGallery)
@@ -224,22 +226,22 @@ struct FramedItemView: View {
                         useWhiteMetaColor = false
                     }
                 } else {
-                    ciMsgContentView(chatItem)
+                    ciMsgContentView(chatItem, fold: fold)
                 }
             case let .voice(text, duration):
                 FramedCIVoiceView(chat: chat, chatItem: chatItem, recordingFile: chatItem.file, duration: duration, playbackState: $voicePlaybackState, playbackTime: $voicePlaybackTime, playbackSpeed: $voicePlaybackSpeed, allowMenu: $allowMenu)
                     .overlay(DetermineWidth())
                 if text != "" {
-                    ciMsgContentView(chatItem)
+                    ciMsgContentView(chatItem, fold: fold)
                 }
             case let .file(text):
-                ciFileView(chatItem, text)
+                ciFileView(chatItem, text, fold: fold)
             case let .report(text, reason):
-                ciMsgContentView(chatItem, txtPrefix: reason.attrString)
+                ciMsgContentView(chatItem, fold: fold, txtPrefix: reason.attrString)
             case let .link(_, preview):
                 CILinkView(linkPreview: preview, maxWidth: maxWidth)
                     .if(chatLayout == .terminal) { terminalBlock($0.frame(maxWidth: maxWidth).padding(.bottom, 8), chatItemFrameContextColor(chatItem, theme)) }
-                ciMsgContentView(chatItem)
+                ciMsgContentView(chatItem, fold: fold)
             case let .chat(text, chatLink, ownerSig):
                 let hasText = text != chatLink.connLinkStr
                 CIChatLinkHeader(chatItem: chatItem, chatLink: chatLink, ownerSig: ownerSig, hasText: hasText)
@@ -249,16 +251,16 @@ struct FramedItemView: View {
                     })
                     .if(chatLayout == .terminal) { terminalBlock($0.frame(maxWidth: maxWidth).fixedSize(horizontal: true, vertical: false), chatItemFrameContextColor(chatItem, theme)) }
                 if hasText {
-                    ciMsgContentView(chatItem, stripLink: chatLink.connLinkStr)
+                    ciMsgContentView(chatItem, fold: fold, stripLink: chatLink.connLinkStr)
                 }
             case let .unknown(_, text: text):
                 if chatItem.file == nil {
-                    ciMsgContentView(chatItem)
+                    ciMsgContentView(chatItem, fold: fold)
                 } else {
-                    ciFileView(chatItem, text)
+                    ciFileView(chatItem, text, fold: fold)
                 }
             default:
-                ciMsgContentView(chatItem)
+                ciMsgContentView(chatItem, fold: fold)
             }
         }
     }
@@ -432,15 +434,17 @@ struct FramedItemView: View {
         }
     }
     
-    @ViewBuilder private func ciMsgContentView(_ ci: ChatItem, txtPrefix: NSAttributedString? = nil, stripLink: String? = nil) -> some View {
-        let text = ci.meta.isLive ? ci.content.msgContent?.text ?? ci.text : ci.text
+    @ViewBuilder private func ciMsgContentView(_ ci: ChatItem, fold: ShownText?, txtPrefix: NSAttributedString? = nil, stripLink: String? = nil) -> some View {
+        let text = itemText(ci)
         let rtl = isRightToLeft(text)
-        let ft = text == "" ? [] : ci.formattedText
+        let drawn: ShownText? = if let fold, readMore != nil { withReadMore(fold, NSLocalizedString("Read more", comment: "profile description teaser")) } else { nil }
+        let ft = text == "" ? [] : drawn?.formattedText ?? ci.formattedText
+        let blocks = text == "" ? nil : drawn == nil ? ci.markdownBlocks : drawn?.markdownBlocks
         let v = MsgContentView(
             chat: chat,
             text: text,
             formattedText: ft,
-            markdownBlocks: text == "" ? nil : ci.markdownBlocks,
+            markdownBlocks: blocks,
             textStyle: .body,
             meta: ci.meta,
             mentions: ci.mentions,
@@ -453,7 +457,8 @@ struct FramedItemView: View {
             cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote,
             encrypted: ci.encryptedFile,
             signedFileVerified: ci.file?.loaded,
-            ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0
+            ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0,
+            openModal: drawn == nil ? nil : { if case .modal(Format.modalMessage, _) = $0 { readMore?() } }
         )
         .environment(\.containerBackground, UIColor(chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)))
         .multilineTextAlignment(rtl ? .trailing : .leading)
@@ -470,12 +475,12 @@ struct FramedItemView: View {
         }
     }
 
-    @ViewBuilder private func ciFileView(_ ci: ChatItem, _ text: String) -> some View {
+    @ViewBuilder private func ciFileView(_ ci: ChatItem, _ text: String, fold: ShownText?) -> some View {
         CIFileView(chat: chat, file: chatItem.file, meta: chatItem.meta)
             .overlay(DetermineWidth())
             .padding(.top, chatLayout == .terminal ? terminalCardTopGap(ci) : 0)
         if text != "" || ci.meta.isLive {
-            ciMsgContentView (chatItem)
+            ciMsgContentView(chatItem, fold: fold)
         }
     }
 
@@ -569,6 +574,23 @@ func chatItemFrameContextColor(_ ci: ChatItem, _ theme: AppTheme) -> Color {
     ci.chatDir.sent
     ? theme.appColors.sentQuote
     : theme.appColors.receivedQuote
+}
+
+func itemText(_ ci: ChatItem) -> String {
+    ci.meta.isLive ? ci.content.msgContent?.text ?? ci.text : ci.text
+}
+
+func itemShownText(_ ci: ChatItem) -> ShownText {
+    let fts = ci.formattedText ?? FormattedText.plain(itemText(ci))
+    return if case let .chat(_, chatLink, _) = ci.content.msgContent {
+        ShownText(formattedText: stripFormattedTextLink(fts, chatLink.connLinkStr) ?? [], markdownBlocks: ci.markdownBlocks)
+    } else {
+        ShownText(formattedText: fts, markdownBlocks: ci.markdownBlocks)
+    }
+}
+
+func itemFold(_ ci: ChatItem) -> ShownText? {
+    foldedText(itemShownText(ci), foldLimits(ci.meta)) { segmentDisplayText($0, mentions: ci.mentions, messageSigned: ci.messageSigned) }
 }
 
 struct FramedItemView_Previews: PreviewProvider {

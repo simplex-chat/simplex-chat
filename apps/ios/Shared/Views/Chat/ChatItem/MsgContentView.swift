@@ -49,6 +49,7 @@ struct MsgContentView: View {
     var signedFileVerified: Bool? = nil
     var textColor: Color? = nil
     var ruleMinWidth: CGFloat = 0
+    var openModal: ((Format) -> Void)? = nil
     @State private var showSecrets: Set<Int> = []
     @State private var typingIdx = 0
     @State private var timer: Timer?
@@ -202,7 +203,7 @@ struct MsgContentView: View {
     }
 
     @ViewBuilder private func msgTextView(_ r: MsgTextResult, _ t: Text, _ box: TerminalLineBox?) -> some View {
-        let v = msgTextResultView(r, t, showSecrets: $showSecrets, sendCommand: { cmd in sendCommandMsg(chat, cmd) }, lineSpacing: box?.spacing ?? 0)
+        let v = msgTextResultView(r, t, showSecrets: $showSecrets, sendCommand: { cmd in sendCommandMsg(chat, cmd) }, openModal: openModal, lineSpacing: box?.spacing ?? 0)
         if let box {
             v.modifier(box)
         } else {
@@ -842,6 +843,7 @@ struct MarkdownView: View {
     var userMemberId: String? = nil
     var backgroundColor: Color
     var cardColor: Color
+    var openModal: ((Format) -> Void)? = nil
     @Binding var showSecrets: Set<Int>
 
     var body: some View {
@@ -859,13 +861,13 @@ struct MarkdownView: View {
                         showSecrets: showSecrets, backgroundColor: UIColor(backgroundColor), range: range, baseFont: font, secretStart: secretStart,
                         textColor: UIColor(messageTextColor(theme))
                     )
-                    msgTextResultView(r, Text(AttributedString(r.string)), showSecrets: $showSecrets)
+                    msgTextResultView(r, Text(AttributedString(r.string)), showSecrets: $showSecrets, openModal: openModal)
                 },
                 metaLine: { EmptyView() }
             )
         } else {
             let r = messageText(text, formattedText, sender: sender, mentions: mentions, userMemberId: userMemberId, showSecrets: showSecrets, backgroundColor: UIColor(backgroundColor), textColor: UIColor(messageTextColor(theme)))
-            msgTextResultView(r, Text(AttributedString(r.string)), showSecrets: $showSecrets)
+            msgTextResultView(r, Text(AttributedString(r.string)), showSecrets: $showSecrets, openModal: openModal)
         }
     }
 }

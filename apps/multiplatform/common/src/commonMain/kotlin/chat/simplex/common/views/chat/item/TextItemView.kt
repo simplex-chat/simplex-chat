@@ -346,7 +346,8 @@ fun MarkdownText (
   range: IntRange? = null,
   softWrap: Boolean = true,
   cardColor: Color? = null,
-  parentDirection: LayoutDirection? = null
+  parentDirection: LayoutDirection? = null,
+  onReadMore: (() -> Unit)? = null
 ) {
   val text = if (stripLink != null) stripTextLink(text.toString(), stripLink) else text
   val formattedText = if (stripLink != null) stripFormattedTextLink(formattedText, stripLink) else formattedText
@@ -374,7 +375,8 @@ fun MarkdownText (
             mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
-            selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction
+            selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction,
+            onReadMore = onReadMore
           )
         },
         metaLine = if (layout == ChatLayoutMode.Terminal && meta?.isLive != true && trailingEmptyLines == 0) null else {
@@ -636,14 +638,15 @@ fun MarkdownText (
         val icon = remember { mutableStateOf(PointerIcon.Text) }
         ClickableText(annotatedText, style = style, selectionRange = clampedRange, modifier = textModifier.pointerHoverIcon(icon.value), softWrap = softWrap, maxLines = maxLines, overflow = overflow,
           onLongClick = { offset ->
+            val withAnnotation: (String, (Range<String>) -> Unit) -> Unit = { tag, f ->
+              annotatedText.getStringAnnotations(tag, start = offset, end = offset).firstOrNull()?.let(f)
+            }
             if (hasLinks) {
-              val withAnnotation: (String, (Range<String>) -> Unit) -> Unit = { tag, f ->
-                annotatedText.getStringAnnotations(tag, start = offset, end = offset).firstOrNull()?.let(f)
-              }
               withAnnotation("WEB_URL") { a -> onLinkLongClick(a.item) }
               withAnnotation("SIMPLEX_URL") { a -> onLinkLongClick(a.item) }
               withAnnotation("OTHER_URL") { a -> onLinkLongClick(a.item) }
             }
+            if (hasModals) withAnnotation("MODAL") { onLinkLongClick("") }
           },
           onClick = { offset ->
             val withAnnotation: (String, (Range<String>) -> Unit) -> Unit = { tag, f ->
@@ -676,7 +679,9 @@ fun MarkdownText (
             }
             if (hasModals) {
               withAnnotation("MODAL") { a ->
-                (a.item.toIntOrNull()?.let { formattedText.getOrNull(it)?.format } as? Format.Modal)?.let { openMarkdownModal(it) }
+                (a.item.toIntOrNull()?.let { formattedText.getOrNull(it)?.format } as? Format.Modal)?.let { modal ->
+                  if (modal.modalName == Format.Modal.Message) onReadMore?.invoke() else openMarkdownModal(modal)
+                }
               }
             }
           },

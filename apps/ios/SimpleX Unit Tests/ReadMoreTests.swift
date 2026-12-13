@@ -73,6 +73,47 @@ final class ReadMoreTests: XCTestCase {
         XCTAssertEqual(items.map { [foldLimits($0.meta).maxLines, foldLimits($0.meta).shownLines] }, [[24, 16], [24, 16], [8, 4], [8, 4], [24, 16]])
     }
 
+    func testRecordedItemsFoldByPriority() throws {
+        let folds = try recordedEvents("updates/group-read-more").compactMap(newItem).map { itemFold($0).map(drawn) }
+        XCTAssertEqual(folds, [lines(1...16, "line"), lines(1...16, "important"), lines(1...4, "agent"), nil, nil])
+    }
+
+    func testLiveMessageFoldsAfterItsUpdate() throws {
+        let events = try recordedEvents("updates/group-read-more")
+        let updated = try XCTUnwrap(events.compactMap { event -> ChatItem? in
+            if case let .chatItemUpdated(_, update) = event { update.chatItem } else { nil }
+        }.first)
+        XCTAssertNil(itemFold(try XCTUnwrap(newItem(events[4]))))
+        XCTAssertEqual(itemFold(updated).map(drawn), lines(1...16, "live"))
+    }
+
+    func testChatCardFoldsWithoutItsLink() throws {
+        let (text, parsed) = try XCTUnwrap(try recordedMarkdown().first { $0.key.hasPrefix("line 1\n") && $0.key.contains("invitation") })
+        let fts = try XCTUnwrap(parsed.formattedText)
+        let link = MsgChatLink.invitation(invLink: try XCTUnwrap(fts.last).text, profile: Profile.sampleData)
+        var card = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, text, .rcvRead), content: .rcvMsgContent(msgContent: .chat(text: text, chatLink: link, ownerSig: nil)), formattedText: fts)
+        XCTAssertNil(itemFold(card))
+        card.content = .rcvMsgContent(msgContent: .text(text))
+        XCTAssertNotNil(itemFold(card))
+    }
+
+    func testItemInfoFoldsEachVersion() throws {
+        let commands = try XCTUnwrap((try fixtureJSON("read-more-info") as? [String: [String: Any]])?["commands"])
+        let decoded: APIResult<ChatResponse0> = decodeAPIResult(try JSONSerialization.data(withJSONObject: singleFieldJSON(try XCTUnwrap(commands.values.first))))
+        let recorded: (ChatItem, ChatItemInfo)? = if case let .result(.chatItemInfo(_, aci, info)) = decoded { (aci.chatItem, info) } else { nil }
+        let (ci, info) = try XCTUnwrap(recorded, "not item info: \(decoded.responseType)")
+        let folds = info.itemVersions.map { v in
+            foldedText(ShownText(formattedText: v.formattedText ?? FormattedText.plain(v.msgContent.text), markdownBlocks: v.markdownBlocks), foldLimits(ci.meta)) {
+                segmentDisplayText($0, mentions: ci.mentions, messageSigned: nil)
+            }
+        }
+        XCTAssertEqual(folds.map { $0.map(drawn) }, [lines(1...16, "second"), lines(1...16, "first")])
+    }
+
+    private func newItem(_ event: ChatEvent) -> ChatItem? {
+        if case let .newChatItems(_, items) = event { items.first?.chatItem } else { nil }
+    }
+
     private func fold(_ text: String) throws -> ShownText? {
         let parsed = try XCTUnwrap(try recordedMarkdown()[text], "not recorded: \(text.prefix(40))")
         return foldedText(ShownText(formattedText: parsed.formattedText ?? FormattedText.plain(text), markdownBlocks: parsed.markdownBlocks), phone) {
@@ -84,8 +125,8 @@ final class ReadMoreTests: XCTestCase {
         text.formattedText.map { segmentDisplayText($0, mentions: nil, messageSigned: true) }.joined()
     }
 
-    private func lines(_ range: ClosedRange<Int>) -> String {
-        range.map { "line \($0)" }.joined(separator: "\n")
+    private func lines(_ range: ClosedRange<Int>, _ word: String = "line") -> String {
+        range.map { "\(word) \($0)" }.joined(separator: "\n")
     }
 
     private func codeLines(_ range: ClosedRange<Int>) -> String {

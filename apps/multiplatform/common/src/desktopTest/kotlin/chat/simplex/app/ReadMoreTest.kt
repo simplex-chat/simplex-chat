@@ -1,7 +1,27 @@
 package chat.simplex.app
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.ModalBottomSheetValue
+import androidx.compose.material.rememberModalBottomSheetState
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import chat.simplex.common.model.*
+import chat.simplex.common.ui.theme.SimpleXTheme
+import chat.simplex.common.views.chat.*
 import chat.simplex.common.views.chat.item.*
+import chat.simplex.common.views.helpers.AttachmentOption
 import chat.simplex.common.views.helpers.ParsedFormattedText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -11,6 +31,7 @@ private val phone = FoldLimits(maxLines = 24, shownLines = 16, lineChars = 32)
 
 private val longLink = "https://example.com/" + "a".repeat(60)
 
+@OptIn(ExperimentalTestApi::class)
 class ReadMoreTest {
   @Test
   fun foldsOver24LinesTo16() {
@@ -51,7 +72,7 @@ class ReadMoreTest {
 
   @Test
   fun cutsBeforeLinkInsideLine() {
-    assertEquals(lines(1..15) + "\nsee…", drawn(fold(lines(1..15) + "\nsee " + longLink + "\n" + lines(1..10))))
+    assertEquals(lines(1..15) + "\nsee…", drawn(fold(linkInsideLine())))
   }
 
   @Test
@@ -66,11 +87,100 @@ class ReadMoreTest {
   }
 
   @Test
-  fun desktopLinesHave80Characters() = recorded("updates/group-read-more") { events ->
-    val limits = events.mapNotNull { (it.result as? CR.NewChatItems)?.chatItems?.single()?.chatItem }.map { foldLimits(it.meta) }
+  fun desktopLinesHave80Characters() {
+    val limits = recordedItems().map { foldLimits(it.meta) }
     assertEquals(listOf(24 to 16, 24 to 16, 8 to 4, 8 to 4, 24 to 16), limits.map { it.maxLines to it.shownLines })
     assertEquals(setOf(80), limits.map { it.lineChars }.toSet())
     assertNull(fold((1..130).joinToString(" ") { "word$it" }, limits.first()))
+  }
+
+  @Test
+  fun recordedMessagesShowTheirFirstLines() {
+    val items = recordedItems().take(4)
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest {
+      var readMore = 0
+      setContent { ItemViews(items, layout) { readMore++ } }
+      for ((shown, hidden) in listOf("line 16" to "line 17", "important 16" to "important 17", "agent 4" to "agent 5")) {
+        assertEquals(1 to 0, texts(shown) to texts(hidden), "$layout: $shown")
+      }
+      assertEquals(1 to 3, texts("note 8") to texts("Read more"), "$layout")
+      tapText("line 16", "Read more")
+      assertEquals(1, readMore, "$layout")
+    }
+  }
+
+  @Test
+  fun chatCardIsFoldedWithoutItsLink() = runComposeUiTest {
+    val (text, parsed) = recordedMarkdown().entries.single { it.key.startsWith("line 1\n") && it.key.contains("invitation") }
+    val fts = assertNotNull(parsed.formattedText)
+    val card = ChatItem.getSampleData(1, CIDirection.GroupRcv(GroupMember.sampleData), text = text, status = CIStatus.RcvRead())
+      .copy(content = CIContent.RcvMsgContent(MsgContent.MCChat(text, MsgChatLink.Invitation(fts.last().text, Profile.sampleData))), formattedText = fts)
+    val drawnText: (FormattedText) -> String = { segmentDisplayText(it, null, SimplexLinkMode.DESCRIPTION) }
+    assertNotNull(foldedText(ShownText(fts, null), phone, drawnText))
+    assertNull(foldedText(itemShownText(card), phone, drawnText))
+    setContent { ItemViews(listOf(card), ChatLayoutMode.Classic) {} }
+    assertEquals(1 to 0, texts("line 23") to texts("Read more"))
+  }
+
+  @Test
+  fun liveMessageFoldsAfterItGrows() = runComposeUiTest {
+    val events = recordedEvents()
+    val item = mutableStateOf(newItem(events[4]))
+    setContent { ItemViews(listOf(item.value), ChatLayoutMode.Classic) {} }
+    assertEquals(1 to 0, texts("live 10") to texts("Read more"))
+    item.value = assertNotNull((events[5].result as CR.ChatItemUpdated).chatItemUpdate).chatItem
+    waitForIdle()
+    assertEquals(Triple(1, 0, 1), Triple(texts("live 16"), texts("live 17"), texts("Read more")))
+  }
+
+  @Test
+  fun selectionCopiesFoldedMessageAsDrawn() {
+    val text = linkInsideLine()
+    val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = text, status = CIStatus.RcvRead()).copy(formattedText = recordedMarkdown().getValue(text).formattedText)
+    val items = MergedItems.create(listOf(item), mutableStateOf(0), emptySet(), ChatModel.ChatsContext(secondaryContextFilter = null).chatState, false)
+    val manager = SelectionManager()
+    manager.mergedItemsState = mutableStateOf(items)
+    manager.startSelection(0, 0f, 0f)
+    manager.setAnchorOffset(0)
+    manager.updateFocusOffset(Int.MAX_VALUE)
+    assertEquals(lines(1..15) + "\nsee…", manager.getSelectedCopiedText(items.items, emptySet(), emptySet(), SimplexLinkMode.DESCRIPTION))
+    assertEquals(text, manager.getSelectedCopiedText(items.items, emptySet(), setOf(item.id), SimplexLinkMode.DESCRIPTION))
+  }
+
+  @Test
+  fun anotherChatFoldsMessageAgain() = runComposeUiTest {
+    val events = recordedEvents()
+    val info = chatInfo(events[0]) as ChatInfo.Group
+    val group = Chat.sampleData.copy(chatInfo = info)
+    val chat = mutableStateOf<Chat?>(group)
+    setContent { ChatWithItems(listOf(newItem(events[0])), chat) }
+    tapText("line 16", "Read more")
+    waitForIdle()
+    assertEquals(1 to 0, texts("line 17") to texts("Read more"))
+    chat.value = group.copy(chatInfo = info.copy(groupInfo = info.groupInfo.copy(groupId = 2)))
+    waitForIdle()
+    chat.value = group
+    waitForIdle()
+    assertEquals(0 to 1, texts("line 17") to texts("Read more"))
+  }
+
+  @Test
+  fun itemInfoFoldsEachVersion() = runComposeUiTest {
+    val response = json.decodeFromString<API>(Json.parseToJsonElement(fixtureText("read-more-info")).jsonObject.getValue("commands").jsonObject.values.single().toString())
+    val info = (response as API.Result).res as CR.ApiChatItemInfo
+    val clipboard = TestClipboard()
+    setContent {
+      CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+        SimpleXTheme { ChatItemInfoView(null, info.chatItem.chatItem, info.chatItemInfo, false, info.chatItem.chatInfo) }
+      }
+    }
+    assertEquals(listOf(1, 0, 1, 0, 2), listOf(texts("first 16"), texts("first 17"), texts("second 16"), texts("second 17"), texts("Read more")))
+    tapText("first 16", "Read more")
+    waitForIdle()
+    assertEquals(listOf(1, 0, 1), listOf(texts("first 30"), texts("second 17"), texts("Read more")))
+    tapText("second 16", "Read more", long = true)
+    onNodeWithText("Copy").performClick()
+    assertEquals(listOf((1..30).joinToString("\n") { "second $it" }), clipboard.copied)
   }
 
   private fun fold(text: String, limits: FoldLimits = phone): ShownText? {
@@ -87,7 +197,109 @@ class ReadMoreTest {
 
   private fun codeLines(range: IntRange): String = range.joinToString("\n") { "$it" + "x".repeat(97) }
 
+  private fun linkInsideLine(): String = lines(1..15) + "\nsee " + longLink + "\n" + lines(1..10)
+
   private fun recordedMarkdown(): Map<String, ParsedFormattedText> =
     Json.parseToJsonElement(fixtureText("read-more")).jsonObject.getValue("markdown").jsonObject
       .mapValues { (_, parsed) -> json.decodeFromString(ParsedFormattedText.serializer(), parsed.toString()) }
+
+  private fun recordedEvents(): List<API> = json.decodeFromString(fixtureText("updates/group-read-more"))
+
+  private fun recordedItems(): List<ChatItem> = recordedEvents().mapNotNull { (it.result as? CR.NewChatItems)?.chatItems?.single()?.chatItem }
+
+  private fun newItem(event: API): ChatItem = (event.result as CR.NewChatItems).chatItems.single().chatItem
+
+  private fun chatInfo(event: API): ChatInfo = (event.result as CR.NewChatItems).chatItems.single().chatInfo
+
+  private fun ComposeUiTest.texts(text: String): Int =
+    onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
+
+  private fun ComposeUiTest.tapText(nodeText: String, target: String, long: Boolean = false) {
+    val node = onNode(hasText(nodeText, substring = true), useUnmergedTree = true)
+    val layouts = mutableListOf<TextLayoutResult>()
+    node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    val layout = layouts.single()
+    val box = layout.getBoundingBox(layout.layoutInput.text.text.indexOf(target) + 1)
+    node.performTouchInput { if (long) longClick(box.center) else click(box.center) }
+    waitForIdle()
+  }
+}
+
+@Composable
+private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, readMore: (() -> Unit)?) = SimpleXTheme {
+  CompositionLocalProvider(LocalChatLayout provides layout, LocalItemContext provides ItemContext(readMore = readMore)) {
+    BubblePreview {
+      Column {
+        for (ci in items) key(ci.id) {
+          FramedItemView(
+            ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData), ci,
+            linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = remember { mutableStateOf(false) }, showTimestamp = true,
+            receiveFile = {}, scrollToItemId = remember { mutableStateOf(null) }
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ChatWithItems(chatItems: List<ChatItem>, chat: State<Chat?>) = BubblePreview {
+  SimpleXTheme {
+    ChatLayout(
+      chatsCtx = remember { ChatModel.ChatsContext(secondaryContextFilter = null).also { it.chatItems.replaceAll(chatItems) } },
+      remoteHostId = remember { mutableStateOf(null) },
+      chat = chat,
+      unreadCount = remember { mutableStateOf(0) },
+      composeState = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) },
+      composeView = { _ -> },
+      scrollToItemId = remember { mutableStateOf(null) },
+      attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
+      attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden),
+      remember { mutableStateOf("") },
+      useLinkPreviews = true,
+      linkMode = SimplexLinkMode.DESCRIPTION,
+      selectedChatItems = remember { mutableStateOf(null) },
+      back = {},
+      info = {},
+      showReports = {},
+      showSupportChats = {},
+      showMemberInfo = { _, _ -> },
+      loadMessages = { _, _, _ -> },
+      deleteMessage = { _, _ -> },
+      deleteMessages = {},
+      archiveReports = { _, _ -> },
+      receiveFile = { _ -> },
+      cancelFile = {},
+      joinGroup = { _, _ -> },
+      startCall = {},
+      endCall = {},
+      acceptCall = { _ -> },
+      acceptFeature = { _, _, _ -> },
+      openDirectChat = { _ -> },
+      forwardItem = { _, _ -> },
+      updateContactStats = { },
+      updateMemberStats = { _, _ -> },
+      syncContactConnection = { },
+      syncMemberConnection = { _, _ -> },
+      findModelChat = { null },
+      findModelMember = { null },
+      setReaction = { _, _, _, _ -> },
+      showItemDetails = { _, _ -> },
+      addMembers = { _ -> },
+      openGroupLink = {},
+      markItemsRead = { _ -> },
+      markChatRead = {},
+      changeNtfsState = { _ -> },
+      onSearchValueChanged = {},
+      closeSearch = {},
+      onComposed = {},
+      developerTools = false,
+      showViaProxy = false,
+      showSearch = remember { mutableStateOf(false) },
+      showCommandsMenu = remember { mutableStateOf(false) },
+      contentFilter = remember { mutableStateOf(null) },
+      availableContent = remember { mutableStateOf(ContentFilter.initialList) },
+      searchPlaceholder = null
+    )
+  }
 }

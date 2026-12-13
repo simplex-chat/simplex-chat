@@ -54,6 +54,7 @@ fun FramedItemView(
   val sent = ci.chatDir.sent
   val chatTTL = chatInfo.timedMessagesTTL
   val layout = LocalChatLayout.current
+  val fold = remember(ci, linkMode) { itemFold(ci, linkMode) }
   val cardTop = terminalCardTop(ci).toDp()
   val mediaModifier = if (layout == ChatLayoutMode.Terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = cardTop, end = CHAT_ITEM_TEXT_PADDING).messageCard().clipChatItem(ci, revealed = true) else Modifier
   val quoteColor = if (sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
@@ -240,7 +241,7 @@ fun FramedItemView(
   fun ciFileView(ci: ChatItem, text: String) {
     CIFileView(ci.file, ci.meta, chatTTL, showViaProxy, showTimestamp, showMenu, false, cardTop, receiveFile)
     if (text != "" || ci.meta.isLive) {
-      CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode = linkMode, uriHandler, showViaProxy = showViaProxy,  showTimestamp = showTimestamp)
+      CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode = linkMode, uriHandler, showViaProxy = showViaProxy,  showTimestamp = showTimestamp, fold = fold)
     }
   }
 
@@ -423,7 +424,7 @@ fun FramedItemView(
                   if (mc.text == "" && !ci.meta.isLive) {
                     if (layout != ChatLayoutMode.Terminal) metaColor = Color.White
                   } else {
-                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp, fold = fold)
                   }
                 }
                 is MsgContent.MCVideo -> {
@@ -434,19 +435,19 @@ fun FramedItemView(
                   if (mc.text == "" && !ci.meta.isLive) {
                     if (layout != ChatLayoutMode.Terminal) metaColor = Color.White
                   } else {
-                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp, fold = fold)
                   }
                 }
                 is MsgContent.MCVoice -> {
                   CIVoiceView(mc.duration, ci.file, ci.meta.itemEdited, ci.chatDir.sent, hasText = true, ci, timedMessagesTTL = chatTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, playback = voicePlayback, longClick = { onLinkLongClick("") }, receiveFile = receiveFile)
                   if (mc.text != "") {
-                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp, fold = fold)
                   }
                 }
                 is MsgContent.MCFile -> ciFileView(ci, mc.text)
                 is MsgContent.MCUnknown ->
                   if (ci.file == null) {
-                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, fold = fold)
                   } else {
                     ciFileView(ci, mc.text)
                   }
@@ -455,7 +456,7 @@ fun FramedItemView(
                     ChatItemLinkView(mc.preview, showMenu, onLongClick = { showMenu.value = true })
                   }
                   Box(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.widthIn(max = DEFAULT_MAX_IMAGE_WIDTH)) {
-                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, fold = fold)
                   }
                 }
                 is MsgContent.MCChat -> {
@@ -471,7 +472,7 @@ fun FramedItemView(
                     CIChatLinkHeader(chatLink = mc.chatLink, ownerSig = mc.ownerSig, hasText = hasText)
                   }
                   if (hasText) {
-                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp, stripLink = mc.chatLink.connLinkStr)
+                    CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp, stripLink = mc.chatLink.connLinkStr, fold = fold)
                   }
                 }
                 is MsgContent.MCReport -> {
@@ -480,9 +481,9 @@ fun FramedItemView(
                       append(itemPrefixText(ci))
                     }
                   }
-                  CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = prefix)
+                  CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = prefix, fold = fold)
                 }
-                else -> CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                else -> CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, fold = fold)
               }
             }
           }
@@ -515,12 +516,18 @@ fun CIMarkdownText(
   showViaProxy: Boolean,
   showTimestamp: Boolean,
   prefix: AnnotatedString? = null,
-  stripLink: String? = null
+  stripLink: String? = null,
+  fold: ShownText?
 ) {
   val chatInfo = chat.chatInfo
-  val text = if (ci.meta.isLive) ci.content.msgContent?.text ?: ci.text else ci.text
-  val bases = remember(ci, linkMode) { itemDisplay(ci, linkMode)?.bases ?: listOf(0) }
-  val selection = setupItemSelection(LocalSelectionManager.current, LocalItemContext.current.selectionIndex, ci.meta.isLive == true, bases)
+  val text = itemText(ci)
+  val ctx = LocalItemContext.current
+  val readMoreText = stringResource(MR.strings.whats_new_read_more)
+  val drawn = remember(ci, fold, ctx.readMore != null, readMoreText) {
+    if (fold != null && ctx.readMore != null) withReadMore(fold, readMoreText).let { ci.copy(formattedText = it.formattedText, markdownBlocks = it.markdownBlocks) } else ci
+  }
+  val bases = remember(drawn, linkMode) { itemDisplay(drawn, linkMode)?.bases ?: listOf(0) }
+  val selection = setupItemSelection(LocalSelectionManager.current, ctx.selectionIndex, ci.meta.isLive == true, bases)
   val layout = LocalChatLayout.current
 
   Box(
@@ -531,7 +538,7 @@ fun CIMarkdownText(
       )
   ) {
     MarkdownText(
-      text, if (text.isEmpty()) emptyList() else ci.formattedText, if (text.isEmpty()) null else ci.markdownBlocks, toggleSecrets = true,
+      text, if (text.isEmpty()) emptyList() else drawn.formattedText, if (text.isEmpty()) null else drawn.markdownBlocks, toggleSecrets = true,
       sendCommandMsg = if (chatInfo.useCommands && chat.chatInfo.sndReady) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
       meta = ci.meta, chatTTL = chatTTL, encrypted = ci.encryptedFile, signedFileVerified = ci.file?.loaded, linkMode = linkMode,
       style = MaterialTheme.typography.body1.copy(color = messageTextColor(), lineHeight = 22.sp).merge(chatTextStyle(MaterialTheme.typography.body1.fontSize)),
@@ -544,10 +551,22 @@ fun CIMarkdownText(
       stripLink = stripLink,
       selection = selection,
       blockLayout = true,
-      cardColor = if (ci.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
+      cardColor = if (ci.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote,
+      onReadMore = ctx.readMore
     )
   }
 }
+
+fun itemText(ci: ChatItem): String = if (ci.meta.isLive) ci.content.msgContent?.text ?: ci.text else ci.text
+
+fun itemShownText(ci: ChatItem): ShownText {
+  val fts = ci.formattedText ?: FormattedText.plain(itemText(ci))
+  val mc = ci.content.msgContent
+  return ShownText(if (mc is MsgContent.MCChat) stripFormattedTextLink(fts, mc.chatLink.connLinkStr) ?: emptyList() else fts, ci.markdownBlocks)
+}
+
+fun itemFold(ci: ChatItem, linkMode: SimplexLinkMode): ShownText? =
+  foldedText(itemShownText(ci), foldLimits(ci.meta)) { segmentDisplayText(it, ci.mentions, linkMode, ci.messageSigned) }
 
 fun sendCommandMsg(chatsCtx: ChatModel.ChatsContext, chat: Chat, msg: String) {
   if (chat.chatInfo.sndReady) {

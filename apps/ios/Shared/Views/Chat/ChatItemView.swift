@@ -22,6 +22,10 @@ extension EnvironmentValues {
         static let defaultValue: UIColor = .clear
     }
 
+    struct ReadMore: EnvironmentKey {
+        static let defaultValue: (() -> Void)? = nil
+    }
+
     var showTimestamp: Bool {
         get { self[ShowTimestamp.self] }
         set { self[ShowTimestamp.self] = newValue }
@@ -35,6 +39,11 @@ extension EnvironmentValues {
     var containerBackground: UIColor {
         get { self[ContainerBackground.self] }
         set { self[ContainerBackground.self] = newValue }
+    }
+
+    var readMore: (() -> Void)? {
+        get { self[ReadMore.self] }
+        set { self[ReadMore.self] = newValue }
     }
 }
 

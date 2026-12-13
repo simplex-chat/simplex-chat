@@ -21,6 +21,7 @@ struct ChatItemInfoView: View {
     @State private var alert: CIInfoViewAlert? = nil
     @State private var messageStatusLimited: Bool = true
     @State private var fileStatusLimited: Bool = true
+    @State private var extendedVersions: Set<Int64> = []
     @AppStorage(DEFAULT_DEVELOPER_TOOLS) private var developerTools = false
 
     enum CIInfoTab {
@@ -276,8 +277,20 @@ struct ChatItemInfoView: View {
 
     private func itemVersionView(_ itemVersion: ChatItemVersion, _ maxWidth: CGFloat, current: Bool) -> some View {
         let backgroundColor = chatItemFrameColor(ci, theme)
+        let text = itemVersion.msgContent.text
+        let fold = foldedText(ShownText(formattedText: itemVersion.formattedText ?? FormattedText.plain(text), markdownBlocks: itemVersion.markdownBlocks), foldLimits(ci.meta)) {
+            segmentDisplayText($0, mentions: ci.mentions, messageSigned: nil)
+        }
+        let folded: ShownText? = if let fold, !extendedVersions.contains(itemVersion.chatItemVersionId) {
+            withReadMore(fold, NSLocalizedString("Read more", comment: "profile description teaser"))
+        } else {
+            nil
+        }
         return VStack(alignment: .leading, spacing: 4) {
-            textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
+            textBubble(
+                text, folded?.formattedText ?? itemVersion.formattedText, folded == nil ? itemVersion.markdownBlocks : folded?.markdownBlocks, nil, backgroundColor: backgroundColor,
+                openModal: folded == nil ? nil : { if case .modal(Format.modalMessage, _) = $0 { extendedVersions.insert(itemVersion.chatItemVersionId) } }
+            )
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(backgroundColor)
@@ -305,11 +318,11 @@ struct ChatItemInfoView: View {
         .frame(maxWidth: maxWidth, alignment: .leading)
     }
 
-    @ViewBuilder private func textBubble(_ text: String, _ formattedText: [FormattedText]?, _ markdownBlocks: [MarkdownBlock]?, _ sender: String? = nil, backgroundColor: Color) -> some View {
+    @ViewBuilder private func textBubble(_ text: String, _ formattedText: [FormattedText]?, _ markdownBlocks: [MarkdownBlock]?, _ sender: String? = nil, backgroundColor: Color, openModal: ((Format) -> Void)? = nil) -> some View {
         if text != "" {
             TextBubble(
                 text: text, formattedText: formattedText, markdownBlocks: markdownBlocks, sender: sender, mentions: ci.mentions, userMemberId: userMemberId,
-                backgroundColor: backgroundColor, cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
+                backgroundColor: backgroundColor, cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote, openModal: openModal
             )
         } else {
             Text("no text")
@@ -328,12 +341,13 @@ struct ChatItemInfoView: View {
         var userMemberId: String?
         var backgroundColor: Color
         var cardColor: Color
+        var openModal: ((Format) -> Void)?
         @State private var showSecrets: Set<Int> = []
 
         var body: some View {
             MarkdownView(
                 text: text, formattedText: formattedText, markdownBlocks: markdownBlocks, sender: sender, mentions: mentions, userMemberId: userMemberId,
-                backgroundColor: backgroundColor, cardColor: cardColor, showSecrets: $showSecrets
+                backgroundColor: backgroundColor, cardColor: cardColor, openModal: openModal, showSecrets: $showSecrets
             )
         }
     }

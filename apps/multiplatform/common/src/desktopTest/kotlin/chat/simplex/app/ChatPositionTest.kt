@@ -17,6 +17,7 @@ import chat.simplex.common.model.*
 import chat.simplex.common.platform.ntfManager
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.*
+import chat.simplex.common.views.chat.item.itemFold
 import chat.simplex.common.views.helpers.withBGApi
 import kotlinx.coroutines.*
 import kotlinx.coroutines.swing.Swing
@@ -354,6 +355,39 @@ class ChatPositionTest {
     assertEquals(LIST_HEIGHT, bottom(sent.id))
   }
 
+  @Test
+  fun newestRowReadMoreKeepsItsTop() = chatList("updates/group-read-more") { events ->
+    receive(events[0])
+    val long = newItem(events[0]).id
+    place(long, TOP_PADDING + 20)
+    readMore(long)
+    assertEquals(TOP_PADDING + 20, y(long))
+  }
+
+  @Test
+  fun rowReadMoreKeepsItsTop() = chatList("updates/group-read-more") { events ->
+    receive(events[0])
+    addNewerFillers()
+    val long = newItem(events[0]).id
+    place(long, TOP_PADDING + 20)
+    val height0 = height(long)
+    readMore(long)
+    assertEquals(TOP_PADDING + 20, y(long))
+    assertTrue(height(long) > height0)
+  }
+
+  @Test
+  fun oldestRowReadMoreKeepsItsTop() = chatList("updates/group-read-more") { events ->
+    val long = newItem(events[0])
+    ChatModel.chatsContext.chatItems.replaceAll(listOf(long) + fillers(3))
+    settle()
+    listState.scrollBy(100_000f)
+    settle()
+    val top = y(long.id)
+    readMore(long.id)
+    assertEquals(top, y(long.id))
+  }
+
   private suspend fun ChatList.selectionKeepsTheScreen(events: List<API>, stop: () -> Unit) {
     receive(events[0])
     startSelection()
@@ -390,6 +424,7 @@ class ChatPositionTest {
   private class ChatList {
     val listState = LazyListState()
     val selection = SelectionManager()
+    private val extended = mutableStateOf(setOf<Long>())
     lateinit var mergedItems: State<MergedItems>
     lateinit var scope: CoroutineScope
     lateinit var scene: ImageComposeScene
@@ -411,7 +446,8 @@ class ChatPositionTest {
       LazyColumn(state = listState, reverseLayout = true, contentPadding = PaddingValues(top = TOP_PADDING.dp)) {
         itemsIndexed(items.value.items, key = { _, merged -> keyForItem(merged.newest().item) }) { _, merged ->
           val item = merged.newest().item
-          Text(item.text, Modifier.width(ROW_WIDTH.dp).record(placed, item.id.toString()))
+          val fold = if (item.id in extended.value) null else itemFold(item, SimplexLinkMode.DESCRIPTION)
+          Text(fold?.formattedText?.joinToString("") { it.text } ?: item.text, Modifier.width(ROW_WIDTH.dp).record(placed, item.id.toString()))
         }
       }
     }
@@ -439,6 +475,16 @@ class ChatPositionTest {
     suspend fun receive(vararg events: API) {
       process(*events)
       settle()
+    }
+
+    suspend fun readMore(id: Long) {
+      val top = listState.keepTopOfRow(id)
+      extended.value += id
+      settle()
+      if (top != null) {
+        scope.launch { listState.placeTopOfRow(id, top) }.join()
+        settle()
+      }
     }
 
     fun addNewerFillers(count: Int = 10) {
