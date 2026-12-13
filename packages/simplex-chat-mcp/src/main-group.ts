@@ -396,9 +396,9 @@ function summaryText(sessions: BoardSession[]): string {
 function usageLines(sessions: BoardSession[]): string[] {
   const newest = new Map<string, Limits & {at: number}>()
   for (const {account, limits} of sessions) if (account !== undefined && limits.at > (newest.get(account)?.at ?? -Infinity)) newest.set(account, limits)
+  const named = new Set(sessions.flatMap(({account}) => account ?? [])).size > 1
   const now = Date.now() / 1_000
-  const accounts = [...newest].flatMap(([account, {week}]) => weekParts(week, now).map(part => [account, part]))
-  return accounts.flatMap(([account, part]) => (accounts.length > 1 ? [account, part] : [part]).map(small))
+  return [...newest].flatMap(([account, {week}]) => weekParts(week, now).flatMap(part => (named ? [account, part] : [part]).map(small)))
 }
 
 // spec: spec/api.md#main-group-profile

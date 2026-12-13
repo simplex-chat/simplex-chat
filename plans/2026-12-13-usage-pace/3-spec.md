@@ -40,7 +40,7 @@ weekParts:   none without the window, or from its resetsAt
 end line:    "Done in FIGURES" · weekParts(week of the session's newest report) · machine parts
 summary:     "N sessions EMOJI…"
              per account of the board's sessions, from the report with the newest at:
-               [small(account), when two or more accounts have a part]
+               [small(account), when the board's sessions have two or more known accounts]
                small(weekParts)
 ```
 
@@ -69,7 +69,8 @@ sequenceDiagram
 - Tool `session_measure`, input `{week?: {percent, resetsAt}}`, an empty text. Described as for the hooks module only, like `pre_tool_use`.
 - `/turn` unchanged: `limits` `{week}` from the session server, `{fiveHour?, week?}` from the status line command.
 - `hooks/hooks.json`: `"modules": ["./plugin.ts"]`. Claude Code loads one hooks module of a plugin, so `plugin.ts` registers each module of the plugin.
-- Claude Code versions: before 2.1.242 `modules` is ignored; from 2.1.242 to 2.1.274 the whole module is refused, as `session.measure` is not an event there; from 2.1.275 it loads.
+- Claude Code versions: from 2.1.286 the module loads; from 2.1.275 to 2.1.285 only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1` or the early-access flag `tengu_plugin_hooks_modules`; with them, from 2.1.242 to 2.1.274 the whole module is refused, as `session.measure` is not an event there; before 2.1.242 `modules` is ignored.
+- The session server keeps the last measurement with the time of the call, and sends it again after each connect.
 
 ## 5. Changes by module
 
@@ -90,10 +91,10 @@ sequenceDiagram
 |---|---|
 | D1 | status-line.test.ts: `weekParts` text, ❗️, days rounded down, 0.0 before the start, none from the reset |
 | D2 | sessions.test.ts: the end line has the weekly part of the newest report, no 5-hour part, none after the reset; service.test.ts end to end |
-| D3 | sessions.test.ts: one account, no name; the newest report of an account; two accounts, names; a report with the same text edits nothing |
-| transport | usage.test.ts: the module calls `session_measure` only when `rateLimits` changed and passes every measurement on; session.test.ts: `session_measure` posts `/turn`, nothing in a run that is not interactive or after the refusal; plugin.test.ts: hooks.json names `plugin.ts`, which registers the hook of `session.measure` |
+| D3 | sessions.test.ts: one account, no name; the newest report of an account, held by the earlier session; two accounts, one without a report, names; two accounts with reports; a report with the same text edits nothing |
+| transport | usage.test.ts: the module calls `session_measure` only when `rateLimits` changed and passes every measurement on; session.test.ts: `session_measure` posts `/turn` with the time of the call, again after `/attach` starts again, nothing in a run that is not interactive or after the refusal; plugin.test.ts: hooks.json names `plugin.ts`, which registers the hook of `session.measure` |
 
-The module also passed `claude plugin test` of Claude Code 2.1.275, 2.1.311 and 2.1.346 in a scratch plugin: the engine passed `session.measure` to it, the module's `mcp.call` was `{server: "plugin:simplex:simplex", tool: "session_measure", args: {week}}`, and after a failed call the measurement's result was unchanged. Claude Code 2.1.274 refused the module (`"session.measure" is not an event`), and `claude plugin validate` of 2.1.214 and 2.1.241 reported no error for `modules`; their hooks.json schema is an object without `.strict()` (2.1.214, offset 239854447).
+The module also passed `claude plugin test` of Claude Code 2.1.275, 2.1.311 and 2.1.346 in a scratch plugin: the engine passed `session.measure` to it, the module's `mcp.call` was `{server: "plugin:simplex:simplex", tool: "session_measure", args: {week}}`, and after a failed call the measurement's result was unchanged. Claude Code 2.1.274 refused the module (`"session.measure" is not an event`), and `claude plugin validate` of 2.1.214 and 2.1.241 reported no error for `modules`; their hooks.json schema is an object without `.strict()` (2.1.214, offset 239854447). The default of `tengu_plugin_hooks_modules` is off in 2.1.275 and 2.1.285 and on in 2.1.286 (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS ?? flag`, offsets 195116763, 201363027 and 202470080 of those builds).
 
 Byte offsets in `/usr/local/bin/claude`, 2.1.311:
 

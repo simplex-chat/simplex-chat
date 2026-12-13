@@ -237,7 +237,7 @@ In step 1, a packed build is laid out in the same way.
 - `test/unit/session.test.ts`: the session server and its channel.
   The session server sends the absolute path of Claude Code's record, from `CLAUDE_CONFIG_DIR`, also a relative one, or `~/.claude`.
   The session server answers the PreToolUse hook with `allow` for a tool approved on its current attachment, and with an empty text for other tools, after its attachment ends, and in a run that is not interactive.
-  It passes the weekly window of `session_measure` to `/turn` with the session, the process and the time, and nothing in a run that is not interactive or after the service refused its process.
+  It passes the weekly window of `session_measure` to `/turn` with the session, the process and the time of the call, also when the call waits for `/attach`, sends it again with that time when `/attach` starts again, and sends nothing in a run that is not interactive or after the service refused its process.
   The session server must answer `server/discover` with `Method not found` and negotiate the revision 2025-11-25.
   Claude Code 2.1.319 registers no channel for a server in the modern MCP era, 2026-07-28, so this test fails after an SDK upgrade that turns that era on.
   The tool `goal` of the session server is checked too.
@@ -334,7 +334,7 @@ In step 1, a packed build is laid out in the same way.
     so that its move is in a later second.
     Without such a move, the summary is edited as new when another message follows it,
     and 23 hours after its post or last move, also with the same text.
-    The summary ends with the weekly usage of each account in small print, from the newest report of its sessions, with the account's email only for two accounts, and a report with the same text edits nothing.
+    The summary ends with the weekly usage of each account in small print, from the newest report of its sessions, also when an earlier session has it, with the account's email when the sessions have two accounts, also one without a report, and a report with the same text edits nothing.
     A message or the summary whose edit the core refuses is deleted for everyone and posted again, a session's message with priority 0 at a change of its state.
     The message of a stopped session is deleted 23 hours after its post or last move,
     and so is the message of a session the hub does not have.
@@ -649,7 +649,7 @@ In a session started as in step 2 above:
    - After `/model` in the terminal, the description shows the new model, and Claude posts `Model changed to MODEL` in small print.
    - A change of the effort level shows at the next tool step or answer, with `Effort changed to LEVEL` before it.
    - The end line of each answer shows the turn's time, output tokens and tokens in context.
-   - With a Claude subscription, in Claude Code 2.1.275 or later, from the second answer the end line has `week: N% D.Dd` without the status line setting, and so does the board's summary in the Main group. With a second session logged in to another account, the summary shows each account's email above its line.
+   - With a Claude subscription, in Claude Code 2.1.286 or later, in a session where Claude Code lists the plugin's tools as deferred, from the second answer the end line has `week: N% D.Dd` without the status line setting, and so does the board's summary in the Main group. With a second session logged in to another account, the summary shows each account's email above its line.
    - Then start the session with the status line setting of [REFERENCE](REFERENCE.md#status-line) in a settings file passed by `--settings`: the terminal shows the status line with the plan's usage, each end line has `week: N% D.Dd`, `/effort` posts its line at once, and a prompt with `ultrathink` posts no effort line.
    - This was checked with Claude Code 2.1.322 on 2026-11-11, in `claude -p` runs with a Stop hook from `--settings`.
      The answer's entry in the transcript, of type `assistant` with `message.model`, was written 26 to 71 ms after the hook started.

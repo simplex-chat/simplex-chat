@@ -73,7 +73,7 @@ describe("plugin", () => {
   it("names the one hooks module, which registers the hooks of the plan's weekly usage", () => {
     expect(read("hooks/hooks.json").modules).toEqual(["./plugin.ts"])
     const events: string[] = []
-    register((event: string) => (events.push(event), {catch: () => undefined}))
+    register((event: string, _hook: unknown) => (events.push(event), {catch: () => undefined}))
     expect(events).toEqual(expect.arrayContaining(["session.measure"]))
   })
 

@@ -255,9 +255,33 @@ describe("session server", () => {
     expect(await measure((await session({CLAUDE_CODE_ENTRYPOINT: "sdk-cli"}, spawn)).client)).toEqual([{type: "text", text: ""}])
     await new Promise(resolve => setTimeout(resolve, 100))
     expect([seen, turns, spawn.mock.calls]).toEqual([[], [], []])
-    expect(await measure((await session()).client)).toEqual([{type: "text", text: ""}])
+    const {client} = await session()
+    await listCall(client)
+    expect(await measure(client)).toEqual([{type: "text", text: ""}])
     await until(() => turns.length === 1)
     expect(turns).toEqual([{id, pid: process.ppid, at: expect.any(Number), limits: {week}}])
+  })
+
+  it("stamps session_measure with the time of the call, also while it waits for /attach", async () => {
+    const attachedAt: number[] = []
+    await fakeService(async res => endWithResult(res, listResult), res => void setTimeout(() => (attachedAt.push(Date.now()), attachLine(res)), 200))
+    const {client} = await session()
+    await client.request("tools/call", {name: "session_measure", arguments: {week: {percent: 35.4, resetsAt: 1_797_588_000}}})
+    await until(() => turns.length > 0, 600)
+    expect((turns as {at: number}[]).filter(({at}) => at >= attachedAt[0])).toEqual([])
+  })
+
+  it("sends the last session_measure again, with its time, when /attach starts again", async () => {
+    await fakeService(async res => endWithResult(res, listResult))
+    const attached = next("attach")
+    const {client} = await session()
+    const [res] = await attached
+    await listCall(client)
+    await client.request("tools/call", {name: "session_measure", arguments: {week: {percent: 35.4, resetsAt: 1_797_588_000}}})
+    await until(() => turns.length === 1)
+    res.destroy()
+    await until(() => turns.length === 2, 600)
+    expect(turns[1]).toEqual(turns[0])
   })
 
   it("is a channel: it passes prompts and verdicts of the service to Claude Code, and permission requests to the service", async () => {

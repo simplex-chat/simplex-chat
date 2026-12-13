@@ -134,6 +134,7 @@ class ServiceLink {
   private refused = false
   private retry = firstRetry
   private retryTimer?: NodeJS.Timeout
+  private measured?: {limits: Limits; at: number}
   private readonly approvedTools = new WeakMap<AbortController, Map<string, string>>()
 
   constructor(private readonly client: ServiceClient, private readonly request: SessionRequest, private readonly io: SessionIo, private readonly onLine: (line: unknown) => void) {}
@@ -156,7 +157,10 @@ class ServiceLink {
   // spec: spec/architecture.md#session-servicelink-connect
   start(): void {
     this.connect().then(
-      () => (this.retry = firstRetry),
+      () => {
+        this.retry = firstRetry
+        this.sendMeasured().catch(error => logError("usage relay", error))
+      },
       error => {
         if (this.closed || this.refused) return
         logError("SimpleX service", error)
@@ -191,9 +195,17 @@ class ServiceLink {
 
   // spec: spec/architecture.md#session-servicelink-measure
   async measure(limits: Limits): Promise<void> {
+    this.measured = {limits, at: Date.now()}
     if (this.refused) return
     await this.connect()
-    await this.client.request("POST", "/turn", {id: this.request.id, pid: this.request.pid, at: Date.now(), limits})
+    await this.sendMeasured()
+  }
+
+  // spec: spec/architecture.md#session-servicelink-measure
+  private async sendMeasured(): Promise<void> {
+    if (this.measured === undefined) return
+    const {limits, at} = this.measured
+    await this.client.request("POST", "/turn", {id: this.request.id, pid: this.request.pid, at, limits})
   }
 
   // spec: spec/architecture.md#session-servicelink-call

@@ -3914,7 +3914,7 @@ describe("Main group", () => {
     expect(readSessionFile(sessionFolder(root, id1))).toMatchObject({account: "alice@example.com", goal: "set", recap: "Built the board.", title: "Session board", transcript: one.transcript})
   })
 
-  it("adds the weekly usage of each account to the summary, from the newest report of its sessions, with the account's name only for two or more accounts, and edits the summary only when its text changes", async () => {
+  it("adds the weekly usage of each account to the summary, from the newest report of its sessions, with the account's name when the sessions have two or more accounts, and edits the summary only when its text changes", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const one = await openSession(hub, id1, {...stored(1, "one"), account: "alice@example.com"})
@@ -3922,18 +3922,21 @@ describe("Main group", () => {
     one.onLine = two.onLine = () => undefined
     const later = Date.now() / 1_000 + 3_600
     const week = (percent: number) => ({week: {percent, resetsAt: later}})
-    await one.turn({id: id1, at: 1, limits: week(61)})
-    await two.turn({id: id2, at: 2, limits: week(62.4)})
+    await two.turn({id: id2, at: 1, limits: week(61)})
+    await one.turn({id: id1, at: 2, limits: week(62.4)})
     await hub.showSessions()
     expect(sentTo(chat, 10).at(-1)).toBe("2 sessions ▶️ ▶️\n!- week:\xa062%\xa06.9d!")
-    await one.turn({id: id1, at: 3, limits: week(62.9)})
+    await two.turn({id: id2, at: 3, limits: week(62.9)})
     await hub.showSessions()
     expect(chat.updates).toEqual([])
-    two.globalConfig = join(root, ".claude.json")
-    writeFileSync(two.globalConfig, JSON.stringify({oauthAccount: {emailAddress: "bob@example.com"}}))
-    await two.turn({id: id2, at: 4, limits: week(12)})
+    const three = await openSession(hub, "33333333-3333-4333-8333-333333333333", {...stored(3, "three"), account: "bob@example.com"})
+    three.onLine = () => undefined
+    const summary = (): string | undefined => chat.updates.filter(({chatId}) => chatId === 10).at(-1)?.text
     await hub.showSessions()
-    expect(chat.updates.at(-1)).toEqual({chatId: 10, itemId: chat.nextItemId - 1, text: "2 sessions ▶️ ▶️\n!- alice@example.com!\n!- week:\xa062%\xa06.9d!\n!- bob@example.com!\n!- week:\xa012%\xa06.9d!"})
+    expect(summary()).toBe("3 sessions ▶️ ▶️ ▶️\n!- alice@example.com!\n!- week:\xa062%\xa06.9d!")
+    await three.turn({id: three.id, at: 4, limits: week(12)})
+    await hub.showSessions()
+    expect(summary()).toBe("3 sessions ▶️ ▶️ ▶️\n!- alice@example.com!\n!- week:\xa062%\xa06.9d!\n!- bob@example.com!\n!- week:\xa012%\xa06.9d!")
   })
 
   it("deletes the message of a stopped session 23 hours after its post or last move, and the message of a session the hub does not have", async () => {
