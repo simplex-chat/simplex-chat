@@ -135,17 +135,10 @@ struct DatabaseView: View {
                     }
                 }
             }
-
-            if let backup = databaseBackup {
-                DatabaseBackupSection(backup: backup, disabled: progressIndicator) {
-                    alert = .deleteDatabaseBackup
-                }
-            }
         }
         .onAppear {
             runChat = m.chatRunning ?? true
             appFilesCountAndSize = directoryFileCountAndSize(getAppFilesDirectory())
-            databaseBackup = readDatabaseBackup()
             currentChatItemTTL = chatItemTTL
         }
         .onChange(of: chatItemTTL) { ttl in
@@ -249,6 +242,12 @@ struct DatabaseView: View {
             }
             .disabled(progressIndicator)
 
+            if let backup = databaseBackup {
+                DatabaseBackupSection(backup: backup, disabled: progressIndicator) {
+                    alert = .deleteDatabaseBackup
+                }
+            }
+
             if case .group = dbContainer, legacyDatabase {
                 Section(header: Text("Old database").foregroundColor(theme.colors.secondary)) {
                     settingsRow("trash", color: theme.colors.secondary) {
@@ -266,6 +265,9 @@ struct DatabaseView: View {
             if progressIndicator {
                 ProgressView().scaleEffect(2)
             }
+        }
+        .onAppear {
+            databaseBackup = readDatabaseBackup()
         }
     }
 
