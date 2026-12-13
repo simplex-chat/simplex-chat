@@ -2322,11 +2322,11 @@ sendDirectContactMessages user ct events = do
   let idsEvts = L.map (ConnectionId connId,Nothing,) events
       msgFlags = MsgFlags {notification = any eventHasNotification events}
   msgs <- lift $ createSndLongMessages idsEvts
-  (sent, pqEnc_) <- batchSendConnMessagesB BMJson user conn msgFlags (msgs >>= \(h, cs) -> h :| map Right cs)
+  (sent, pqEnc_) <- batchSendConnMessagesB BMJson user conn msgFlags (msgs >>= msgBlocks)
   forM_ pqEnc_ $ \pqEnc' -> void $ createContactPQSndItem user ct conn pqEnc'
   pure $ headResults (L.toList msgs) sent
   where
-    headResults ((_, cs) : ms) (r : rs) = r : headResults ms (drop (length cs) rs)
+    headResults (m : ms) (r : rs) = r : headResults ms (drop (length (msgBlocks m) - 1) rs)
     headResults _ _ = []
 
 -- present the user's own badge on an outgoing profile: a fresh, single-use proof from the stored credential.
@@ -2417,41 +2417,36 @@ createSndMessage :: MsgEncodingI e => ChatMsgEvent e -> ConnOrGroupId -> CM SndM
 createSndMessage chatMsgEvent connOrGroupId =
   liftEither . runIdentity =<< lift (createSndMessages $ Identity (connOrGroupId, Nothing, chatMsgEvent))
 
-createSndLongMessages :: forall e. MsgEncodingI e => NonEmpty (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (NonEmpty (Either ChatError SndMessage, [SndMessage]))
+createSndLongMessages :: forall e. MsgEncodingI e => NonEmpty (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (NonEmpty (Either ChatError (SndMessage, [SndMessage])))
 createSndLongMessages idsEvents = do
+  g <- asks random
   vr <- chatVersionRange'
-  let splits = L.map (\(cg, signing, evt) -> (cg, signing, splitSndEvent vr evt)) idsEvents
-  heads <- createSndMessages $ L.map (\(cg, signing, (evt, _)) -> (cg, signing, evt)) splits
-  forM (L.zip splits heads) $ \((cg, signing, (evt, texts)), head_) -> case head_ of
-    Right headMsg@SndMessage {sharedMsgId} | not (null texts) ->
-      withConts headMsg . sequence <$> createConts cg signing evt sharedMsgId texts
-    _ -> pure (head_, [])
+  withStoreBatch $ \db -> L.map (runExceptT . createLongMsg db g vr) idsEvents
   where
-    withConts :: SndMessage -> Either ChatError [SndMessage] -> (Either ChatError SndMessage, [SndMessage])
-    withConts headMsg = \case
-      Right conts -> (Right (headMsg :: SndMessage) {signedConts = mapMaybe (\SndMessage {signedMsg_} -> signedMsg_) conts}, conts)
-      Left e -> (Left e, [])
-    splitSndEvent :: VersionRangeChat -> ChatMsgEvent e -> (ChatMsgEvent e, [Text])
-    splitSndEvent vr evt = case encoding @e of
-      SJson -> fromMaybe (evt, []) $ splitLongMsg vr maxRcvContinuations evt
-      SBinary -> (evt, [])
-    createConts :: ConnOrGroupId -> Maybe MsgSigning -> ChatMsgEvent e -> SharedMsgId -> [Text] -> CM' [Either ChatError SndMessage]
-    createConts cg signing evt headMsgId texts = case encoding @e of
-      SJson -> createSndMessages $ map (cg,signing,) $ contEvents (contItemMsgId evt headMsgId) texts
-      SBinary -> pure []
+    createLongMsg :: DB.Connection -> TVar ChaChaDRG -> VersionRangeChat -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> ExceptT ChatError IO (SndMessage, [SndMessage])
+    createLongMsg db g vr (cg, signing, evt) = case encoding @e of
+      SJson -> do
+        let (headEvt, texts) = fromMaybe (evt, []) $ splitLongMsg vr maxRcvContinuations evt
+        headMsg@SndMessage {sharedMsgId} <- createSndMsg db g vr (cg, signing, headEvt)
+        conts <- mapM (createSndMsg db g vr . (cg,signing,)) $ contEvents (contItemMsgId headEvt sharedMsgId) texts
+        pure ((headMsg :: SndMessage) {signedConts = mapMaybe (\SndMessage {signedMsg_} -> signedMsg_) conts}, conts)
+      SBinary -> (,[]) <$> createSndMsg db g vr (cg, signing, evt)
+
+msgBlocks :: Either ChatError (SndMessage, [SndMessage]) -> NonEmpty (Either ChatError SndMessage)
+msgBlocks = either ((:| []) . Left) (\(headMsg, conts) -> Right headMsg :| map Right conts)
 
 createSndMessages :: forall e t. (MsgEncodingI e, Traversable t) => t (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
 createSndMessages idsEvents = do
   g <- asks random
   vr <- chatVersionRange'
-  withStoreBatch $ \db -> fmap (createMsg db g vr) idsEvents
+  withStoreBatch $ \db -> fmap (runExceptT . createSndMsg db g vr) idsEvents
+
+createSndMsg :: MsgEncodingI e => DB.Connection -> TVar ChaChaDRG -> VersionRangeChat -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> ExceptT ChatError IO SndMessage
+createSndMsg db g vr (connOrGroupId, msgSigning_, evnt) =
+  withExceptT ChatErrorStore $ createNewSndMessage db g connOrGroupId evnt msgSigning_ encodeMessage
   where
-    createMsg :: DB.Connection -> TVar ChaChaDRG -> VersionRangeChat -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> IO (Either ChatError SndMessage)
-    createMsg db g vr (connOrGroupId, msgSigning_, evnt) = runExceptT $ do
-      withExceptT ChatErrorStore $ createNewSndMessage db g connOrGroupId evnt msgSigning_ encodeMessage
-      where
-        encodeMessage sharedMsgId =
-          encodeChatMessage maxEncodedMsgLength ChatMessage {chatVRange = vr, msgId = Just sharedMsgId, chatMsgEvent = evnt}
+    encodeMessage sharedMsgId =
+      encodeChatMessage maxEncodedMsgLength ChatMessage {chatVRange = vr, msgId = Just sharedMsgId, chatMsgEvent = evnt}
 
 groupMsgSigning :: Bool -> GroupInfoKeys -> ChatMsgEvent e -> Maybe MsgSigning
 groupMsgSigning sign (GIK gInfo@GroupInfo {membership = GroupMember {memberId}} gks) evt
@@ -2850,8 +2845,8 @@ sendGroupMessages_ _user gInfo@(GIK g _) recipientMembers sign events =
 sendGroupSignedMessages_ :: MsgEncodingI e => GroupInfo -> [GroupMember] -> MsgFlags -> NonEmpty (Maybe MsgSigning, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
 sendGroupSignedMessages_ gInfo@GroupInfo {groupId} recipientMembers msgFlags signedEvents = do
   msgs <- lift $ createSndLongMessages idsEvts
-  let sndMsgs_ = L.map fst msgs
-      blocks_ = msgs >>= \(h, cs) -> h :| map Right cs
+  let sndMsgs_ = L.map (fmap fst) msgs
+      blocks_ = msgs >>= msgBlocks
   recipientMembers' <- liftIO $ shuffleMembers recipientMembers
   let (toSend, toPending, forwarded, _, dups) =
         foldr' (addMember recipientMembers') (([], []), [], [], S.empty, 0 :: Int) recipientMembers'
