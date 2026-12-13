@@ -15,13 +15,13 @@ describe("agents", () => {
     expect(cardText(agent, 67_000)).toBe("!- 🤖 Explore · find the suspend callers!\n!- 1 step · 38.2k tokens · 1:05 · now: 📖 Read SuspendChat.swift!")
   })
 
-  it("shows an agent stalled 2 minutes after its last step ended, and 10 minutes while a step runs", () => {
+  it("shows an agent stalled 2 minutes after its last step ended, and 10 minutes while a step runs, with the time of its last step", () => {
     const agents = new Agents()
     const agent = agents.start("a1", start, 0)
     agents.step("a1", {id: "s1", text: "💻 cabal build"}, 0)
     const running = cardText(agent, 590_000)
     agents.step("a1", {id: "s1", text: "💻 cabal build", end: true}, 600_000)
-    expect([running, cardText(agent, 730_000)]).toEqual(["!- 🤖 Explore · find the suspend callers!\n!- 1 step · 9:50 · now: 💻 cabal build!", "!- 🤖 Explore · find the suspend callers!\n!- 1 step · 12:10 · ⚠️ no step for 2:10 · last: 💻 cabal build!"])
+    expect([running, cardText(agent, 730_000)]).toEqual(["!- 🤖 Explore · find the suspend callers!\n!- 1 step · 9:50 · now: 💻 cabal build!", "!- 🤖 Explore · find the suspend callers!\n!- 1 step · 12:10 · ⚠️ no step since 00:10 UTC · last: 💻 cabal build!"])
   })
 
   it("shows an ended agent with its status, time, steps and tokens of its task, and its report with ǃ for each !", () => {

@@ -739,7 +739,7 @@ With the channel, a message from a member of a session's group, other than `User
   ```
   Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps.
   A subagent with no step for 2 minutes, or 10 minutes while a step runs,
-  shows `⚠️ no step for 2:10 · last: 💻 cabal build` instead of `now:`.
+  shows `⚠️ no step since 10:13 UTC · last: 💻 cabal build` instead of `now:`.
   When it ends, the message is completed with its time, steps and tokens and the first line of its result,
   such as `🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens`,
   with ❌ for a failure and ⏹️ for a stop.

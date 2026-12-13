@@ -728,7 +728,7 @@ In a session started as in step 2 above:
       `/sessions` replies with the list of sessions, the stopped one in its last line, `⚪ Not running: `.
     - Ask Claude for a background Explore agent and a foreground agent: each gets a live message in small print in the session group, `🤖 TYPE · DESCRIPTION` with its steps, tokens, time and current step, matching the terminal; the board message shows `🤖 2 agents working`.
       After Claude's turn ends while the background agent works, the board message's first line shows 🤖 agents working, and the summary 🤖.
-      Pause one agent on a long `sleep` without a timeout: after 10 minutes it shows `⚠️ no step for`, and the board message `1 stalled since HH:MM UTC`, the time of that step's start.
+      Pause one agent on a long `sleep` without a timeout: after 10 minutes it shows `⚠️ no step since HH:MM UTC`, and the board message `1 stalled since HH:MM UTC`, both the time of that step's start.
       Each message ends with ✅, its time, steps, tokens and result, and the agent's notification posts no line.
     - Run a two-phase workflow: one message shows its phases with done/total, and ends with ✅.
 21. Send `Read README.md, say what you are doing before each step, and then summarize it in 30 lines.` in the group.

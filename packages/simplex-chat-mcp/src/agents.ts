@@ -325,10 +325,10 @@ function agentText(agent: Agent, now: number): string {
     const result = shortened(firstLine(agent.result ?? ""))
     return [[title, ...figures].filter(part => part !== undefined).join(" · "), ...(result === "" ? [] : [result])].map(small).join("\n")
   }
-  if (run.state === "idle") return `${small(title)}\n${small([`idle since ${utcMinutes(run.since).slice(11)}`, stepsText(agent.steps), tokensText(agent.tokens)].filter(part => part !== undefined).join(" · "))}`
+  if (run.state === "idle") return `${small(title)}\n${small([`idle since ${utcTime(run.since)}`, stepsText(agent.steps), tokensText(agent.tokens)].filter(part => part !== undefined).join(" · "))}`
   const stalled = stalledFor(agent, now)
   const open = [...agent.open.values()].at(-1)
-  const activity = stalled !== undefined ? [`⚠️ no step for ${clock(fiveSeconds(stalled))}`, last(agent)] : open !== undefined ? [`now: ${open}`] : [last(agent)]
+  const activity = stalled !== undefined ? [`⚠️ no step since ${utcTime(agent.lastEventAt)}`, last(agent)] : open !== undefined ? [`now: ${open}`] : [last(agent)]
   const line = [stepsText(agent.steps), tokensText(agent.tokens), clock(fiveSeconds(now - agent.startedAt)), ...activity].filter(part => part !== undefined).join(" · ")
   return `${small(title)}\n${small(line)}`
 }
@@ -367,7 +367,7 @@ export function agentsLine(cards: Card[], now: number): string | undefined {
     const done = started.filter(({state}) => state !== "started").length
     return `⚙️ ${workflow.name}${phase === undefined ? "" : ` ${phase === "" ? "" : `${phase} `}${done}/${started.length}`}`
   })
-  const line = [workingParts.length === 0 ? undefined : `🤖 ${workingParts.join(" · ")}`, stalledText === undefined ? undefined : `${stalledText} since ${utcMinutes(now - Math.max(...stalls)).slice(11)}`, ...phases].filter(part => part !== undefined).join(" · ")
+  const line = [workingParts.length === 0 ? undefined : `🤖 ${workingParts.join(" · ")}`, stalledText === undefined ? undefined : `${stalledText} since ${utcTime(now - Math.max(...stalls))}`, ...phases].filter(part => part !== undefined).join(" · ")
   return line === "" ? undefined : line
 }
 
@@ -403,6 +403,11 @@ export function clock(ms: number): string {
 
 function fiveSeconds(ms: number): number {
   return Math.floor(ms / 5_000) * 5_000
+}
+
+// spec: spec/architecture.md#agents-agenttext
+function utcTime(time: number): string {
+  return utcMinutes(time).slice(11)
 }
 
 function blank(text: string): boolean {

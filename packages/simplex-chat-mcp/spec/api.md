@@ -1072,7 +1072,7 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
 | a subagent working | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · M:SS · now: STEP!`, or `· last: STEP` with no open step | on |
 | a named agent or a teammate | as a subagent, with `@NAME` in place of TYPE | on |
 | a teammate idle between its turns | `!- 🤖 @NAME · DESCRIPTION!`, then `!- idle since HH:MM UTC · N steps · X tokens!` | on |
-| stalled: no event for over 2 min with no open step, or 10 min with one | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · M:SS · ⚠️ no step for M:SS · last: STEP!` | on |
+| stalled: no event for over 2 min with no open step, or 10 min with one | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · M:SS · ⚠️ no step since HH:MM UTC · last: STEP!` | on |
 | ended | `!- 🤖 TYPE · DESCRIPTION · ✅ M:SS · N steps · X tokens!`, then `!- RESULT!`, the first line of its hand-back or its answer; `❌` for a failure, `⏹️` for a kill, a stop, the last detach, the hub's stop or 23 hours | off |
 | a workflow working | `!- ⚙️ NAME · PHASE d/t · … · K working · X tokens · M:SS!`, d the ended agents of the phase and t its started ones, ` ✅` after a phase that is done when a later one started | on |
 | a workflow ended | `!- ⚙️ NAME · ✅ M:SS · PHASE d/t · … · X tokens!` | off |
@@ -1098,7 +1098,7 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
   - X is the input, cache and output tokens of its latest request in its transcript, read every 2 s,
     and at the end the figures of the lead's result or task notification;
   - M:SS is the time since its start or its resumption, in 5 s steps while live;
-  - HH:MM is the time of an idle teammate's last turn's end; its message has no clock and no stall;
+  - HH:MM is the time of an idle teammate's last turn's end, whose message has no clock and no stall, or of a stalled agent's last event;
   - RESULT of a failed teammate is its error.
 - A live message is edited at once when its state changes between working, stalled and a teammate's idle state.
   Its other changes, of the counts and the times, are edited at most once a minute.

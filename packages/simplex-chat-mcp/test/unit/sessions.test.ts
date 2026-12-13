@@ -4541,7 +4541,7 @@ describe("named agents", () => {
       "!- idle since 00:01 UTC · 2 steps!",
       "!- 3 steps · 0:00 · now: 📖 Read s3.ts!",
       "!- 3 steps · 1:00 · last: 📖 Read s3.ts!",
-      "!- 3 steps · 2:00 · ⚠️ no step for 2:00 · last: 📖 Read s3.ts!",
+      "!- 3 steps · 2:00 · ⚠️ no step since 00:01 UTC · last: 📖 Read s3.ts!",
     ])
   })
 
