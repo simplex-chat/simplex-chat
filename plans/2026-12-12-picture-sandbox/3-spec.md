@@ -3,6 +3,8 @@
 Part 3 of the plan, for the agents who implement it and for code reviewers. Part 1:
 [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
+Line numbers are of master 50008600cd. Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
+
 ## 1. Types
 
 The sandbox's Haskell API, module `Simplex.Chat.MediaSandbox`:
@@ -10,37 +12,44 @@ The sandbox's Haskell API, module `Simplex.Chat.MediaSandbox`:
 ```haskell
 data Input = InputBytes ByteString | InputHandle Handle | InputFd Fd
 
-data Source = SourceReceived | SourcePicked
+data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int}
 
-data PictureFormat = PFJpeg | PFPng | PFWebp | PFGif | PFBmp | PFTiff
+pickedLimits :: Limits -- 2^28 pixels; maxDecodeMemoryMB (Image.hs:318) for the file and the memory
+othersLimits :: Limits -- 4320 × 4320 pixels; 128 MiB for the file and the memory
 
-data Header = Header {width :: Int, height :: Int, format :: PictureFormat, animated :: Bool}
+data Opened
+  = OpenedStill
+  | OpenedAnimation
+  | OpenedFirstFrame -- an animation outside the bounds of animations
+  | OpenedBeyondOthers -- a picked animation beyond othersLimits, opened as OpenedFirstFrame
 
-data Picture = Picture {width :: Int, height :: Int, rgba :: ByteString}
+data Info = Info
+  { width :: Int, -- after the EXIF orientation, fitted to the box
+    height :: Int,
+    frameCount :: Int,
+    loopCount :: Int, -- 0 for an endless animation
+    hasAlpha :: Bool,
+    profile :: ColourProfile -- of the pixels after the colour conversion
+  }
 
-data OutputFormat = OFAuto | OFJpeg | OFPng
+data Failure = FUnsupported | FRefused Text
 
-data Output
-  = OutputFile {maxBytes :: Int, format :: OutputFormat}
-  | OutputDataUri {maxChars :: Int, square :: Bool}
+data Box = HalvedWithin Int | FittedWithin Int -- master's display size, 4320; the share extension's 2000
 
-data Refusal = RTooLarge | RDeadline | RMemory | RTrap | RFormat | RInvalid Text
+data Output = OutputFile {maxBytes :: Int64, format :: Maybe ImageFormat} | OutputDataUri {maxChars :: Int64}
 
-readHeader :: Source -> Input -> IO (Either Refusal Header)
-decode :: Source -> Input -> Int -> IO (Either Refusal Picture) -- the longest side of the box
-prepare :: Source -> Input -> [Output] -> Maybe Int -> IO (Either Refusal [ByteString]) -- the memory left, in MB
-openFrames :: Source -> Input -> Int -> IO (Either Refusal Frames)
-nextFrame :: Frames -> IO (Either Refusal (Maybe (Picture, Int))) -- the frame and its delay in ms
-closeFrames :: Frames -> IO ()
+open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Info, Frames))
+nextFrame :: Frames -> PixelOrder -> Ptr Word8 -> Int -> IO (Either Text Int) -- the frame's duration in ms
+close :: Frames -> IO ()
+prepare :: Limits -> Input -> Box -> Bool -> [Output] -> IO (Either Failure [Either Text ByteString]) -- Bool: square
+bmpFileHeader :: ByteString -> ByteString -- the 14 bytes before a DIB of the Windows clipboard
 ```
 
-Limits, computed by the API from the source and the header (R5):
+`ImageFormat` and `ColourProfile` stay master's types (Image.hs:46, :48).
 
-| | Received | Picked |
-|---|---|---|
-| Memory | `maxDecodeMemoryMB` of Image.hs: 512 MB on mobile, 1024 MB elsewhere; the share extension's memory left, when lower | as received |
-| Deadline | 10 s + 2 µs per pixel of the header | 10 s + 50 µs per pixel of the header |
-| Sides | master's: JPEG 65,500 px, PNG 16,384 px, 268 MP | as received |
+Deadlines: reading the header 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel; `prepare`, 10 s and 50 µs per
+pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
+most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB, 2 to 1,000 frames.
 
 ## 2. State machines
 
@@ -51,53 +60,58 @@ stateDiagram-v2
   [*] --> Waiting: request from any thread
   Waiting --> Running: a host thread is free; deadline armed
   Running --> Done: outputs copied and size-checked
-  Running --> Refused: memory limit (RMemory)
-  Running --> Refused: watchdog at the deadline (RDeadline)
-  Running --> Refused: trap or guard-page fault (RTrap)
-  Running --> Refused: unsupported or invalid input (RFormat, RInvalid)
+  Running --> Refused: memory limit
+  Running --> Refused: watchdog at the deadline
+  Running --> Refused: trap, guard-page fault, call depth limit
+  Running --> Refused: invalid input
+  Running --> Unsupported: no signature of a decoded format, a camera RAW file, a BigTIFF
   Done --> [*]
   Refused --> [*]
+  Unsupported --> [*]
 ```
 
 | State | Owner | Exit |
 |---|---|---|
 | Waiting | the caller's thread, blocked | a host thread takes the request |
 | Running | a host thread with an 8 MiB stack, which holds wasm2c's call depth limit of 128 | the module returns, traps, or the watchdog interrupts it |
-| Done, Refused | the caller's thread | the result is returned |
+| Done, Refused, Unsupported | the caller's thread | the result is returned |
 
-An animation in an app:
+An animation in an app, by the timing of master's desktop player (AnimatedImage.desktop.kt:24-31, :130-141, :194):
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Closed
-  Closed --> Open: shown, and fewer than five open (R7)
-  Open --> Open: next frame at its delay
-  Open --> Closed: hidden, ended, or refused
-  Closed --> Still: five already open: the first frame is shown
+  [*] --> Waiting: shown
+  Waiting --> Playing: fewer than five playing (R7)
+  Waiting --> Waiting: five playing; the first frame shown
+  Playing --> Playing: next frame at its duration; debt + 2 for a decode over 100 ms, - 1 otherwise
+  Playing --> Stopped: debt 4, a decode over 1 s, or a refusal
+  Playing --> Waiting: hidden or covered
+  Stopped --> [*]
 ```
 
-A refused picture in a funnel (R6): the funnel keeps the key (data URI, or file and size) in a set for the session;
-a key in the set returns the error placeholder without a call. The set is cleared when the app returns to the
-foreground (iOS) or the system wakes (Android, desktop).
+A refused picture in a funnel (R6): the funnel keeps the key (data URI, or file and box) in a set;
+a key in the set returns the error placeholder without a call. The set is cleared when the iOS app returns to the
+foreground and when the system wakes (Android, desktop); a refusal during a decode across a sleep is not kept.
 
 ## 3. Flows
 
-Display, data URI or received file:
+Display, data URI or file:
 
 ```mermaid
 sequenceDiagram
   participant F as App funnel
   participant C as Core export
   participant A as Sandbox API
-  participant H as Host thread
   participant M as Module
   F->>F: cache hit, or key in the refused set?
-  F->>C: chat_decode_image(source, crypto args, max side)
-  C->>A: decode SourceReceived input side
-  A->>H: header, then decode, with limits
-  H->>M: decode within the box
-  M-->>H: RGBA, or trap
-  H-->>F: width, height, RGBA, or refusal
+  F->>C: chat_image_open(source, crypto args, picked, box)
+  C->>A: open limits input box
+  A->>M: header, then the first frame's decode
+  M-->>F: info, or status 1 or 2
+  F->>F: bitmap of info's size
+  F->>C: chat_image_next_frame(bitmap's pixels)
+  C-->>F: pixels written into the bitmap
+  F->>C: chat_image_close
   F->>F: bitmap into master's cache, or key into the refused set
 ```
 
@@ -108,33 +122,75 @@ sequenceDiagram
   participant E as Entry point
   participant C as Core export
   participant M as Module
-  E->>C: chat_prepare_image(path or fd, sizes, memory left)
+  participant P as Platform
+  E->>C: chat_prepare_image(path or fd, sizes, share, memory left)
   C->>M: one call: decode, resize, sharpen, search, encode both outputs
-  M-->>C: sent picture and preview data URI, or refusal
+  M-->>C: sent picture and preview data URI, or status
   C-->>E: JSON
-  E->>E: compose shows the preview through its funnel
+  alt status 1, unsupported format
+    E->>P: convert (HEIC, camera RAW, BigTIFF)
+    P-->>E: the app's own JPEG or PNG
+    E->>C: master's chat_resize_image
+  else status 3 or 4, an animation
+    E->>E: the file sent as it is, or as a file attachment
+  end
+  E->>E: compose shows the preview; the sent picture waits in a temporary file
 ```
 
-The CLI and bots: `loadImageData` (Commands.hs:208) and `imagePreview` (Commands.hs:232) call `prepare` with one output.
+Desktop paste or drop of a picture without a file:
+
+```mermaid
+sequenceDiagram
+  participant A as Desktop app
+  participant J as JDK clipboard
+  participant C as Core
+  A->>J: bytes of PNG, JPEG, GIF, WebP, BMP or TIFF, else of CF_DIB
+  J-->>A: bytes
+  A->>C: chat_image_bmp_header(DIB), for CF_DIB
+  C-->>A: 14 bytes
+  A->>A: temporary file
+  A->>C: chat_prepare_image of the file, as a picked file
+```
+
+The CLI and bots: `loadImageData` (Commands.hs:208) and `SendImage` (Commands.hs:3640) call `prepare` with
+`pickedLimits`; `ForwardImage` (Commands.hs:3650), with `othersLimits`, and `fixedImagePreview` (Commands.hs:229)
+beyond them.
 
 ## 4. API
 
-Core exports in Mobile.hs, by the decision to keep existing APIs (D16):
+Core exports in Mobile.hs, declared in SimpleXChat/SimpleX.h, Core.kt and libsimplex.dll.def:
 
-| Export | Status | Behaviour |
-|---|---|---|
-| `chat_resize_image`, `chat_resize_image_uri` | kept (Mobile.hs:167, :169) | one `prepare` call with one output; same arguments and results |
-| `chat_resize_image_file`, `chat_resize_image_file_uri` | kept (Mobile.hs:171, :173) | as above, the file read by handle |
-| `chat_resize_image_fd`, `chat_resize_image_fd_uri` | kept (Mobile.hs:175, :177) | as above, the file read by fd |
-| `chat_prepare_image(char *path, int fd, int maxSize, int png, int maxPreviewSize, int memoryMB)` | new | one `prepare` call with both outputs; JSON `{"image": base64, "preview": dataUri}` or `{"error": text, "tooLarge": bool}`; `fd` is used when `path` is NULL |
-| `chat_decode_image(char *source, char *cryptoArgs, int maxSide, int *width, int *height, uint8_t **rgba)` | new | `source` is a data URI or a file path; returns 0, or a refusal code; the caller frees `rgba` with `chat_free` |
-| `chat_open_frames(char *path, char *cryptoArgs, int maxSide)` | new | a handle, or 0 |
-| `chat_next_frame(int64 handle, int *width, int *height, uint8_t **rgba, int *delayMs)` | new | 1 for a frame, 0 at the end, a refusal code otherwise |
-| `chat_close_frames(int64 handle)` | new | |
+```c
+typedef struct {
+  int32_t status; // 0 opened; 1 unsupported format; 2 refused; 3 the first frame of an animation outside the bounds;
+                  // 4 a picked animation beyond the limits of pictures from others, opened as 3
+  int32_t width;
+  int32_t height;
+  int32_t frame_count;
+  int32_t loop_count;
+  int32_t has_alpha;
+  int32_t colour_profile; // 1 Display P3
+} chat_image_info;
 
-Why the new exports are necessary: master's exports return one encoded output per call,
-so the two outputs of a sent picture would decode it twice, against D8; display needs pixels,
-which no master export returns.
+void *chat_image_open(const char *source, const char *crypto_args, int picked, int max_w, int max_h, chat_image_info *info);
+int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
+void chat_image_close(void *image);
+char *chat_prepare_image(const char *path, int fd, int picked, int share, int max_size, int png, int preview_max_size, int memory_mb);
+void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
+```
+
+| Export | Behaviour |
+|---|---|
+| `chat_resize_image*` (Mobile.hs:167-177) | kept: one `prepare` call with one output and `pickedLimits`; same arguments and results |
+| `chat_image_open` | `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `crypto_args`, with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4 |
+| `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows |
+| `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
+| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL, with `pickedLimits`, or with `othersLimits` when `picked` is 0, as for the website picture of a link preview; with `share` 1, `FittedWithin 2000` and the memory `memory_mb` less 16 MiB, else `HalvedWithin 4320`; JSON `{"image": base64, "preview": dataUri}` or `{"status": 1-4, "error": text, "tooLarge": bool}` |
+| `chat_image_bmp_header` | writes the 14-byte file header of a BMP whose remaining `len` bytes are `dib` |
+
+Why the new exports are necessary: master's exports return one encoded output per call and no pixels;
+`open` and `next_frame` write pixels into the app's own bitmap, one copy for stills and frames alike;
+`prepare` makes both outputs of a sent picture from one decode (D8, D12); a Windows bitmap has no file header.
 
 ## 5. Database
 
@@ -149,70 +205,130 @@ library's `c-sources` (simplexmq.cabal:348-371).
 
 | Path | Contents |
 |---|---|
-| `cbits/media-sandbox/<library>` | submodules: mozjpeg, libspng, miniz, libwebp, wuffs, libtiff, zlib, skcms, stb, wabt (wasm2c runtime), simde, Compact-ICC-Profiles (sRGB, Display P3 and grey profiles), emscripten (SSE2 headers for libwebp, kept only with a measurable gain, D11) |
+| `cbits/media-sandbox/<library>` | the submodules of the table below |
 | `cbits/media-sandbox/patches/<library>/*.patch` | patches with a measurable gain (D11), applied when the module is generated |
-| `cbits/media-sandbox/module/*.c` | the module's own sources: one reader per format (decode within a box, header), colour profiles converted for display, frames, master's pipeline in C (resize, sharpen, size and quality search, encode), the entries `header`, `decode`, `frames_open`, `frames_next`, `prepare` |
+| `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), the entries `header`, `open`, `next_frame`, `prepare` |
 | `cbits/media-sandbox/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
-| `cbits/media-sandbox/host.c`, `host.h` | an instance per call; the input callback; output copies checked for size; memory with guard pages (4 GiB + 2 MiB per instance; bounds checks on 32-bit); one watchdog thread; host threads for calls |
+| `cbits/media-sandbox/host.c`, `host.h` | the host of the table below |
 | `src/Simplex/Chat/MediaSandbox.hsc` | the API of section 1 |
+
+Submodules:
+
+| Library | Commit | Use |
+|---|---|---|
+| mozjpeg | `08265790`, master's (hs-jpeg-turbo `d0a4d954`) | JPEG decode and master's encoder |
+| libspng, miniz | `fb768002`, `77d0dce8`, master's | PNG decode and master's encoder |
+| stb | `1ee679ca`, master's (JuicyPixels-stbir `e0090e14`) | master's resize |
+| libwebp | `68dd1c30`, Chrome 158 and 159, fork in simplex-chat (D29) | WebP stills and animations |
+| Wuffs | `3bbda65f`, 0.3.6, Chrome 158's | GIF and BMP |
+| libtiff, zlib | `d01a94be` (4.7.2), `99623ef7` | TIFF |
+| skcms | `f0bbebbe`, Chrome 158's | colour conversion |
+| Compact-ICC-Profiles | `bdd84663` | sRGB, Display P3 and grey profiles |
+| wabt | 1.0.42 | wasm2c and its runtime, with simde |
+| emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, kept only with a measurable gain (D11) |
+
+Readers, by the signature of the bytes:
+
+| Format | Reads | Decode size | Behaviour |
+|---|---|---|---|
+| JPEG | in parts, 64 KiB at a time | the smallest DCT scale, 1/8 to 1/2, that covers the box in the EXIF orientation; full size otherwise | past libjpeg-turbo's warnings; missing blocks grey; refused before the first scan; at most 500 scans; Adobe CMYK inverted, other CMYK as Chrome (D26) |
+| PNG | in parts | fitted to the box | the rows before a cut-off end (D26) |
+| WebP | whole | covering the box in either orientation | EXIF orientation as Android's decoder; animations by libwebp's animation decoder |
+| GIF, BMP | whole | fitted to the box | |
+| TIFF | in parts: header, directory, a strip or tile at a time | fitted to the box in its orientation | codecs none, LZW, PackBits, Deflate, CCITT RLE, Group 3 and 4, NeXT, SGILog, JPEG and old-style JPEG; floating-point samples to 8 bits, linear light to sRGB; LZMA, ZSTD and 24- or 64-bit floats refused; camera RAW and BigTIFF unsupported |
+| Any | | | ICC profiles other than sRGB and Display P3 converted to sRGB or Display P3 (D27); a PNG profile over 8,000,000 bytes, or one that does not fit in the memory beside the pixels, ignored; a frame after the first that fails written as the last frame decoded |
+
+`prepare` with `HalvedWithin` decodes the picture as Image.hs decodes it (Image.hs:69-104), halved until both sides are
+within 4320, then fits each output as `fitImage` (Image.hs:222-308): master's bytes. With `FittedWithin 2000`,
+the picture
+is decoded at the smallest DCT scale, or size, that covers it within twice the box and fits in the memory limit, down to
+the largest scale M/8 whose phases fit, and resized by stb's Catmull-Rom filter, as ImageIO's thumbnail.
+
+Host:
+
+| Part | Behaviour |
+|---|---|
+| Instance | one per call or animation; the input read through a callback while the instance opens, decodes, prepares or starts frames |
+| Memory | 64-bit: 4 GiB and 2 MiB of address space reserved, pages committed as the call grows, guard pages; 32-bit: the module's initial size, grown within the limit, bounds checks |
+| Threads | calls run on host threads with 8 MiB stacks; wasm2c's call depth limit, 128 |
+| Deadline | one watchdog thread; at the deadline it interrupts the host thread, again every 50 ms until the call ends: `SIGUSR1` on Apple platforms, `SIGRTMAX - 4` on Linux and Android, whose handler ends the call; on Windows, `SuspendThread`, then the trap flag by `SetThreadContext`, caught by a vectored exception handler; a call is refused when another handler replaced the host's handler of the signal |
+| Outputs | pixels, frames and encoded bytes copied out of the instance and checked against their sizes |
 
 ### 6.2 Core
 
 | File | Change |
 |---|---|
-| `src/Simplex/Chat/Image.hs` | `decodeResizable` (:69), `resizeImage` (:216), `resizeImageDataUri` (:219) and the pipeline under them (:222-460) are replaced by `prepare`; `maxDecodeMemoryMB` stays |
-| `src/Simplex/Chat/Mobile/File.hs` | `cResizeImage` (:204) calls `prepare`; `readFilePath`, `readFd` (:171-177) give an `Input` in place of reading the whole file; `hGetImage` (:179) goes |
+| `src/Simplex/Chat/Image.hs` | `decodeResizable` (:69) and the pipeline under it (:79-461) replaced by the sandbox API; `maxDecodeMemoryMB` (:318), `ImageFormat` (:46) and `ColourProfile` (:48) stay |
+| `src/Simplex/Chat/Mobile/File.hs` | `cResizeImage` (:204) calls `prepare`; `readFilePath`, `readFd` (:171-178) give an `Input`; `hGetImage` (:179) goes; the new exports |
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
-| `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `imagePreview` (:232) call `prepare` |
+| `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
+| `libsimplex.dll.def` | the new exports |
 | `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:399-401); the test suite keeps them as master's reference |
-| `cabal.project` | the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
-| `.gitmodules` | the submodules of cbits/media-sandbox |
-| `.gitignore` | `cbits/media-sandbox/generated` |
+| `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`); the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
+| `.gitmodules`, `.gitignore` | the submodules of cbits/media-sandbox; `cbits/media-sandbox/generated` |
 
 ### 6.3 iOS
 
 | File | Change |
 |---|---|
-| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) call `chat_decode_image` and make a `UIImage` from the pixels; master's `imageCache` stays; the refused set (R6) |
-| `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` | frames from `chat_open_frames` and `chat_next_frame` in place of SwiftyGif's GIF data; at most five open (R7) |
-| `Shared/Views/Chat/ComposeMessage/ComposeView.swift` | `loadFromURL` (:366-381) keeps the file and calls `chat_prepare_image`; the compose view shows the returned preview |
-| `Shared/Views/Chat/ComposeMessage/NativeTextEditor.swift` | a pasted GIF (:241) is kept as a file, as picked ones are |
-| `SimpleX SE/ShareModel.swift` | the picture (:435) goes to `chat_prepare_image` with the memory left; `tooLarge` shows the alert of part 1 (D13) |
-| `SimpleXChat/ImageUtils.swift` | `downsampleImage` (:199) goes |
-| `Shared/Views/Chat/ChatItem/MarkdownFileView.swift` | the size of an embedded picture (:124) from `chat_decode_image` |
-| `SimpleXChat/Theme/ChatWallpaperTypes.swift` | a wallpaper file (:335) through `chat_decode_image` |
+| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` 0; `downsampleImage` (:199) used only after status 1 |
+| `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` | the view of core frames in place of `SwiftyGif` (:52), with the timing of section 2 and at most five playing (R7) |
+| `Shared/Views/Chat/ChatItem/CIImageView.swift`, `FullScreenMediaView.swift` | the core frames view in place of `SwiftyGif` (:110, :128; :127) |
+| `Shared/Views/Chat/ComposeMessage/ComposeView.swift` | `loadFromURL` (:366-381) and the preview (:345) from `chat_prepare_image`; status 1 decoded by `UIImage`, as now; status 3 and 4 as animations; sending (:1669) uses the prepared file |
+| `Shared/Views/Chat/ComposeMessage/NativeTextEditor.swift` | a pasted attachment (:241) kept as a file and prepared as a picked one |
+| `Shared/Views/Helpers/ImagePicker.swift` | `loadObject(ofClass: UIImage.self)` (:71, :99) replaced by the file representation |
+| `Shared/Views/UserSettings/UserProfile.swift`, `Shared/Views/Chat/Group/GroupProfileView.swift` | a pasted picture (:115; :96) written as its data to a temporary file and prepared, in place of `UIPasteboard.general.image` |
+| `Shared/Views/Chat/ChatItem/MarkdownFileView.swift` | each picture of `imagesWithinBudget` (:114-130) opened in the sandbox, at most 100, and re-encoded from its pixels: opaque as JPEG, others as PNG |
+| `SimpleXChat/Theme/ChatWallpaperTypes.swift` | a wallpaper file (:335) through `chat_image_open` with `picked` 1 |
+| `SimpleX SE/ShareModel.swift`, `ShareView.swift` | the picture (:435) through `chat_prepare_image` with `share` 1 and the memory left; `tooLarge` shows the alert of part 1 (D13); the chats listed before their pictures are decoded (:111; :151, :166) |
+| `SimpleX SE/SimpleX SE.entitlements` | `com.apple.developer.kernel.extended-virtual-addressing` (D7) |
+| `SimpleXChat/SimpleX.h`, `SimpleX.xcodeproj` | the exports; SwiftyGif removed |
 
 ### 6.4 Android and desktop
 
 | File | Change |
 |---|---|
-| `common/src/androidMain/.../platform/Images.android.kt` | `base64ToBitmap` (:37) from `chatDecodeImage` pixels; master's caches stay; the refused set |
-| `common/src/desktopMain/.../platform/Images.desktop.kt` | `base64ToBitmap` (:37) and `loadImageBitmap` (:180) from `chatDecodeImage` pixels |
-| `common/src/androidMain/.../helpers/Utils.android.kt` | `getLoadedImage` (:209) from `chatDecodeImage`; `getBitmapFromUri` (:317-343) replaced by `chatPrepareImage` on the content URI's fd |
-| `common/src/desktopMain/.../helpers/Utils.desktop.kt` | `getLoadedImage` (:136) from `chatDecodeImage` |
-| `common/src/androidMain/.../item/CIImageView.android.kt`, `ImageFullScreenView.android.kt` | Coil's GIF and image decoders (:37-60, :33-74) replaced by frames from the core |
-| `common/src/desktopMain/.../platform/AnimatedImage.desktop.kt` | `rememberAnimatedImage` (:47) takes frames from the core in place of Skia's `Codec` (:76) |
-| `common/src/androidMain/.../chat/ComposeView.android.kt` | the picked picture (:26) through `chatPrepareImage` |
-| `common/src/commonMain/.../platform/Core.kt`, `cpp/android/simplex-api.c`, `cpp/desktop/simplex-api.c` | the JNI of the new exports |
+| `androidMain/.../platform/Images.android.kt`, `desktopMain/.../platform/Images.desktop.kt` | `base64ToBitmap` (:37), `decodeBase64Image` (:58; :64) and `loadImageBitmap` (:122; :180) through `chatImageOpen`; the refused set |
+| `androidMain/.../helpers/Utils.android.kt` | `getLoadedImage` (:209) and `boundedImageSize` (:255) through `chatImageOpen`; `getBitmapFromUri`, `getBitmapFromByteArray` and `getDrawableFromUri` (:314-358) used only after status 1; Coil's `imageMemoryCache` (:180) replaced by an `LruCache` of bitmaps |
+| `desktopMain/.../helpers/Utils.desktop.kt` | `getLoadedImage` (:136) and `getBitmapFromByteArray` (:177) through `chatImageOpen`; `getBitmapFromUri` (:163) used only after status 1 |
+| `androidMain/.../item/CIImageView.android.kt`, `ImageFullScreenView.android.kt` | Coil's painters (:36-60; :29-35) replaced by the player of `AnimatedImage.kt` |
+| `desktopMain/.../platform/AnimatedImage.desktop.kt` | renamed to `commonMain/.../platform/AnimatedImage.kt`, a file rename (D15); frames from the core in place of Skia's `Codec` (:76); at most five playing |
+| `desktopMain/.../item/ImageFullScreenView.desktop.kt` | the still (:42) through `chatImageOpen` |
+| `commonMain/.../chat/ComposeView.kt`, `androidMain/.../chat/ComposeView.android.kt`, `commonMain/.../helpers/Utils.kt` | picked media (:379-393; :25-26) through `chatPrepareImage`; status 1 through the platform, as now; status 3 and 4 as animations; sending (:934; :188-235) uses the prepared file |
+| `androidMain/.../helpers/GetImageView.android.kt`, `desktopMain/.../helpers/GetImageView.desktop.kt` | the profile picture (:151; :38) through `chatPrepareImage` |
+| `desktopMain/.../platform/PlatformTextField.desktop.kt`, `Modifier.desktop.kt` | a pasted (:178) or dropped (:40-63) picture without a file: the bytes of section 3 |
+| `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1; a website picture (:128) written to a temporary file and prepared with `picked` 0 |
+| `commonMain/.../platform/Core.kt`, `commonMain/cpp/android/simplex-api.c`, `commonMain/cpp/desktop/simplex-api.c` | the JNI of the new exports |
+| `common/build.gradle.kts` | Coil removed (:113-114) |
 
-### 6.5 Builds
+### 6.5 Builds and documents
 
-The module is generated before the core is compiled, in each build of each environment (D19): `flake.nix` (iOS,
-Android, macOS and Linux libraries), `Dockerfile.build` (Linux CLI and desktop), the Windows build script, and CI.
-wasi-sdk and wabt are pinned in each.
+- The module is generated before the core is compiled, in each build of each environment (D19): `flake.nix` (iOS,
+  Android, macOS and Linux libraries), `Dockerfile.build` (Linux CLI and desktop, with clang), the Windows build script,
+  and CI. wasi-sdk and wabt are pinned in each.
+- `docs/dependencies/README.md` and `docs/dependencies/licences/apps/<library>`: the notices of each library compiled
+  into the module, of wasi-libc (musl, cloudlibc) and of wasm2c and simde.
+- `docs/guide/send-messages.md`: the share sheet's alert, animations sent as files, pictures in other formats.
+- `docs/CHAT-RELAY.md`, `Options.hs`: `.webp` for profile pictures.
 
 ## 7. Tests
 
 | Rule | Test |
 |---|---|
-| R1 | sandbox tests: every format reader on valid, truncated and altered inputs returns a picture or a refusal; a module trap, a guard-page fault and a recursion past the call depth limit return `RTrap` |
-| R2 | app tests on recorded responses: the funnels draw pixels from the core and call no platform decoder; a refusal shows the placeholder |
-| R3 | `/Image resize/`: `prepare` equals master's pipeline byte for byte, with master's packages as the reference, on tests/fixtures pictures and on generated ones |
-| R4 | iOS unit test of the share extension: a picture over the memory left gives `tooLarge` and the alert |
-| R5 | sandbox tests: an endless loop ends at its deadline, an allocation over the limit is refused, on every CI platform |
+| R1 | sandbox tests: every reader on valid, truncated and altered inputs returns a picture, a refusal or "unsupported"; a module trap, a guard-page fault and a recursion past the call depth limit return a refusal; sanitizers; iOS `check-picture-decoders.py` and Kotlin `PlatformDecodersTest`: the platform decodes only at the sites of part 1, section 8 |
+| R2 | app tests on recorded responses (tests/fixtures/api): the funnels draw pixels from the core; a refusal shows the placeholder |
+| R3 | `/Image resize/`: `prepare` equals master's pipeline byte for byte, with master's packages as the reference, on tests/fixtures pictures and on generated ones; `/Mobile API Tests/` for each export and status |
+| R4 | SimpleX SE Tests: a picture over the memory left gives the alert; the chats listed before their pictures are decoded |
+| R5 | sandbox tests: an endless loop ends at its deadline and an allocation over the limit is refused, on every CI platform, the core's Android and iOS compilers included |
 | R6 | app tests: a refused key is not decoded again until the foreground or the wake |
-| R7 | app tests: a sixth animation shows its first frame |
-| R8 | a benchmark job, A/B on one runner against master, reported in the pull request; library patches each with their own A/B |
+| R7 | desktopTest and SimpleX Unit Tests: a sixth animation shows its first frame; the timing of section 2 |
+| R8 | a benchmark job, A/B on one runner against master, reported in the pull request; library patches each with their own A/B; memory of 10, 20 and 40 animations on desktop and Android |
+| R11 | `/Mobile API Tests/`: both limit sets, the pixel limit of pictures from others in every format, picked animations of status 4 |
+| R12 | `/Mobile API Tests/` and app tests: HEIC, a DNG and a NEF return status 1 and are converted by the platform |
+| R13 | `/Image resize/` and the sandbox tests: JPEGs past warnings and cut off, PNGs cut off, Adobe CMYK, colours of other profiles, TIFF codecs |
+| App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: Google Photos and the system photo picker, the 32-bit core; ios-sim: picked pictures and an animation |
+
+Before a release: a bitmap copied on Windows from another app, such as Paint, is pasted and sent.
 
 ## 8. Order of work
 

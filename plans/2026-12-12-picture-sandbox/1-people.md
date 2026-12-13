@@ -13,19 +13,24 @@ and send these pictures as it does today, while their bytes are parsed only insi
 | | Who, when | Outcome |
 |---|---|---|
 | U1 | A user who receives a picture in a chat | Sees its preview at once and the picture after download, as today |
-| U2 | A user who sees contacts' and groups' pictures, and link previews | Sees them as today |
-| U3 | A user who receives a GIF or WebP animation | Sees it play as today, with at most five playing at once |
+| U2 | A user who sees contacts' and groups' pictures, link previews, quotes, themes and Markdown files with pictures | Sees them as today |
+| U3 | A user who receives a GIF or WebP animation | Sees it play on every platform, with at most five playing at once |
 | U4 | A user who sends a picture picked from the gallery or files, pasted, dropped or taken with the camera | Recipients get the picture and the preview that the app sends today |
 | U5 | An iPhone user who shares a picture from another app into SimpleX | It is sent from the share sheet; a picture too large to prepare there is offered to send as a file |
 | U6 | A user who receives a picture that cannot be decoded within its limits | Sees the app's error placeholder; the app stays responsive and does not decode the picture again each time it is shown |
-| U7 | A desktop user who pastes or drops a picture, TIFF from macOS included | Sends it as a picture |
+| U7 | A desktop user who pastes or drops a picture, a bitmap of Windows or a TIFF of macOS included | Sends it as a picture |
+| U8 | A user who picks or shares a HEIC photo or a camera RAW file | Sends it as a picture, as today |
+| U9 | A user who receives a damaged or cut-off JPEG or PNG, an Adobe CMYK JPEG or a photo with a colour profile | Sees it as browsers show it |
+| U10 | A user who picks a GIF or WebP animation | Sends it as its file, as today |
+| U11 | A user of the terminal app who sends or forwards a picture | Recipients get its preview, as today |
 
 ## 3. Product surface
 
 | Where | What |
 |---|---|
 | Chats, chat list, profiles, link previews, full screen, gallery | unchanged |
-| A picture refused by its limits | the existing error placeholder |
+| A picture from others that is refused by its limits or is in a format the sandbox does not decode | the existing error placeholder |
+| A picked animation beyond the limits of pictures from others | sent as a file attachment |
 | The iOS share sheet, a picture too large to prepare there | an alert: "Picture is too large" / "It is too large to prepare here. You can send it as a picture from SimpleX." / Send as file, Cancel |
 
 ## 4. Flows
@@ -40,8 +45,8 @@ sequenceDiagram
   participant S as Sandbox
   V->>F: picture (data URI or received file)
   F->>F: cached bitmap or refusal?
-  F->>C: decode within the view's size
-  C->>S: one call: decode
+  F->>C: open within the view's size
+  C->>S: header, then the first frame
   S-->>C: pixels, or refused
   C-->>F: pixels, or refused
   F-->>V: bitmap, or the error placeholder
@@ -54,10 +59,14 @@ sequenceDiagram
   participant A as App entry point
   participant C as Core
   participant S as Sandbox
+  participant P as Platform
   A->>C: the picked file
   C->>S: one call: decode, resize, sharpen, search size and quality, encode
   S-->>C: sent file and preview, or refused
-  C-->>A: sent file and preview
+  C-->>A: sent file and preview, or "unsupported format"
+  A->>P: HEIC or camera RAW, after "unsupported format": convert
+  P-->>A: pixels
+  A->>C: master's resize of the app's own JPEG or PNG
   A->>A: compose shows the preview
 ```
 
@@ -68,7 +77,7 @@ sequenceDiagram
   participant V as Animation view
   participant C as Core
   participant S as Sandbox
-  V->>C: open (at most five open)
+  V->>C: open (at most five playing)
   C->>S: open the animation
   loop each frame
     V->>C: next frame
@@ -82,29 +91,32 @@ sequenceDiagram
 
 | | Rule |
 |---|---|
-| R1 (U1–U7) | The bytes of a picture that the app did not make are parsed only inside the sandbox. |
-| R2 (U1, U2, U3, U6) | The apps draw these pictures from the pixels and frames that the core returns. |
-| R3 (U4, U5, U7) | A sent picture and its preview are the bytes that master's pipeline produces, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. |
+| R1 (U1–U11) | The bytes of a picture that the app did not make are parsed only inside the sandbox, except picked files in formats the sandbox does not decode (R12). |
+| R2 (U1, U2, U3, U6, U9) | The apps draw these pictures from the pixels and frames that the core returns. |
+| R3 (U4, U5, U7, U11) | A sent picture and its preview are the bytes that master's pipeline produces, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. |
 | R4 (U5) | The share extension passes the memory it has left; a picture that does not fit is refused, and the extension offers to send it as a file. |
 | R5 (U6) | Each sandbox call has a memory limit and a deadline in proportion to the picture's pixels; a call over either is refused. |
 | R6 (U6) | A refused picture is not decoded again in the same session at the same size. |
 | R7 (U3) | At most five animations play at once. |
-| R8 (U1–U7) | Pictures are prepared and shown at least as fast as before this change, and the app uses less memory than master to prepare them. |
+| R8 (U1–U11) | Pictures are prepared and shown at least as fast as before this change, and the app uses less memory than master to prepare them. |
 | R9 | The change is the smallest that meets these rules: no duplication, master's code and APIs kept wherever they serve, code changed where it is. |
 | R10 | Third-party code is included only as git submodules, and our changes to it as patch files; nothing generated is stored in git. |
+| R11 (U1–U11) | Pictures from others and pictures the user picks have separate limits (section 9). |
+| R12 (U8) | A picked file in a format the sandbox does not decode, such as HEIC or a camera RAW file, is converted by the platform, as today; a picture from others in such a format shows the error placeholder. |
+| R13 (U9) | The sandbox shows what browsers show: JPEGs past the warnings of libjpeg-turbo, what was received of a cut-off picture, Adobe CMYK JPEGs in their colours, and other colour profiles converted to sRGB, or to Display P3 when the picture's gamut is wider. |
 
 ## 6. System design
 
 ```mermaid
 flowchart LR
   subgraph Apps
-    FN["Display funnels<br>iOS imageFromBase64, getLoadedImage<br>Kotlin base64ToBitmap, getLoadedImage"]
+    FN["Display funnels<br>iOS imageFromBase64, getLoadedImage<br>Kotlin base64ToBitmap, decodeBase64Image,<br>getLoadedImage, loadImageBitmap"]
     AV["Animation views"]
     EP["Sending entry points<br>pick, paste, drop, camera"]
     SE["iOS share extension"]
   end
   subgraph Core
-    EX["C exports<br>chat_resize_image* (master's)<br>chat_resize_image_share<br>chat_image_decode<br>chat_image_frames_*"]
+    EX["C exports<br>chat_resize_image* (master's)<br>chat_prepare_image<br>chat_image_open, _next_frame, _close<br>chat_image_bmp_header"]
     IM["Image.hs, Mobile/File.hs"]
   end
   subgraph Package["Sandbox, cbits/media-sandbox"]
@@ -138,32 +150,61 @@ stateDiagram-v2
 
 ## 7. Core types
 
-```haskell
-data Input = InputHandle Handle | InputFd Fd | InputBytes ByteString
+The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 
-data Limits = Limits {memoryMB :: Int, deadlineMs :: Int}
+## 8. What users see, compared with master
 
-data Box = Box {maxWidth :: Int, maxHeight :: Int}
+| Who | Master | With this change |
+|---|---|---|
+| A user shown a picture from others | decoded by the platform | the same picture, decoded in the sandbox |
+| A user shown a picture from others that the sandbox refuses, that is in another format, or that has more pixels than 4320 × 4320 | the platform's behaviour | the error placeholder; on desktop and Android it is decoded again after the system wakes, on iOS after the app returns to the foreground |
+| A user shown an animation | played by Coil (Android), Skia (desktop) or SwiftyGif (iOS, GIF only) | played from the sandbox's frames on every platform, by the timing of the desktop app (section 10) |
+| A user shown more than 5 animations at once | each played | at most 5 play; the others show their first frame until a playing one leaves the screen, in the order they wait; a hidden or covered animation stops at once |
+| A user shown a Display P3 photo | colour-managed by the platform | colour-managed by the platform, from the core's profile |
+| A user shown a photo with another colour profile, such as Adobe RGB | colour-managed by the platform | converted in the sandbox to sRGB, or to Display P3 when its gamut is wider; kept in a picture sent from it |
+| A user shown or sending a JPEG that libjpeg-turbo warns of, such as a Galaxy photo | shown by the platform; sent from the platform's decode | shown and sent from the sandbox's decode past the warnings, as browsers decode it |
+| A user shown a cut-off JPEG or PNG | the platform's behaviour | what was received: grey blocks of a JPEG without data, the rows of a PNG before its end; a JPEG cut off before its first scan is refused |
+| A user shown or sending an Adobe CMYK JPEG, such as an Illustrator export | shown by the platform; sent nearly black | shown and sent in its colours; a CMYK JPEG of other encoders is shown inverted, as in Chrome |
+| A user shown a GIF, WebP, BMP or TIFF picture in a profile, a quote or a link preview | shown where the platform decodes the format | decoded in the sandbox on every platform |
+| A user who shares to SimpleX from another iOS app | the chats listed after the platform decoded the pictures of all of them | the chats listed at once; the picture of each chat decoded when its row is shown |
+| A user who picks HEIC or another format the sandbox does not decode, or a camera RAW file (DNG, NEF, ARW, CR2, PEF) | converted by the platform | converted by the platform after the core's "unsupported format" |
+| A user who picks a TIFF | decoded by the platform where it decodes TIFF | decoded in the sandbox; refused for LZMA or ZSTD compression and 24- or 64-bit floating-point samples; a BigTIFF is converted by the platform |
+| A user who picks a GIF or WebP animation outside the bounds of animations | sent as its file | sent as its file, shown as its first frame |
+| A user who picks a GIF or WebP animation beyond the limits of pictures from others | sent as its file | sent as a file attachment, shown as its first frame |
+| A user who opens a Markdown file with pictures on iOS | its JPEG and PNG pictures shown, within the pixel budget of a file | at most 100 shown, within the same budget, re-encoded from the sandbox's pixels: opaque ones as JPEG, others as PNG |
+| A user who imports a theme whose wallpaper is beyond the limits of pictures from others | imported | not imported |
+| A user who pastes a link whose website picture is beyond the limits of pictures from others | a link preview with the picture | the message without a link preview, until link previews move into the core (#8297) |
+| A user who pastes a link to a page with only ICO or SVG icons, or to an ICO, AVIF or HEIC picture | a link preview where the platform decodes the format | the message without a link preview, until the work on link previews |
+| A user of the terminal app who forwards a picture (`/imgf`) | its preview made from the picture | its preview made within the limits of pictures from others, or the fixed preview beyond them |
+| A user who picks, pastes or takes with the camera a still picture to send | its file and preview resized by the core, each from its own decode | both from one sandbox call, with master's bytes |
+| A user who shares a still picture from another iOS app | decoded by ImageIO as a thumbnail within 2000 pixels | prepared in the sandbox, fitted within 2000 pixels as ImageIO's thumbnail, within the memory the extension has left less 16 MiB; beyond it, the alert of section 3 |
+| A desktop user who pastes or drops a picture that the source app offers only as a bitmap | decoded by Java | its clipboard bytes decoded in the sandbox: a Windows bitmap as BMP, a macOS one as TIFF; a floating-point TIFF of macOS converted to 8 bits, from linear light to sRGB when its profile is linear |
 
-data Output = OutputFile {maxBytes :: Int, format :: OutputFormat} | OutputDataUri {maxChars :: Int}
+Decoded by the platform, as in master: picked, pasted and shared files in formats the sandbox does not decode (R12),
+converted before they are sent; videos and their frames, until the video sandbox; icons and preset wallpapers that the
+apps ship; QR codes; photos that the iOS camera returns as pixels. Decodes in other processes, such as the system share
+sheet, are out of scope.
 
-data Picture = Picture {width :: Int, height :: Int, rgba :: ByteString}
+## 9. Limits
 
-data Frame = Frame {picture :: Picture, delayMs :: Int}
+| Limit | Pictures the user picks | Pictures from others |
+|---|---|---|
+| Pixels | 2^28 | 4320 × 4320, the largest picture the apps send |
+| File | the memory limit | 128 MiB |
+| Memory of a call, the input included | 512 MiB in the phone apps, 1024 MiB on desktop; in the iOS share extension, the memory it has left less 16 MiB | 128 MiB |
+| Deadline of reading the header | 10 s | 10 s |
+| Deadline of a decode and of each frame | 10 s and 2 µs per pixel | 10 s and 2 µs per pixel |
+| Deadline of preparing a picture to send | 10 s and 50 µs per pixel | 10 s and 50 µs per pixel |
 
-data Refusal = RefusedMemory | RefusedDeadline | RefusedTrap | RefusedFormat String
-```
+Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB,
+and 2 to 1,000 frames. Any other animation is shown as its first frame.
 
-```c
-// master's exports, kept: one sandbox call
-char *chat_resize_image_file(char *path, int maxSize, int png);
-char *chat_resize_image_file_uri(char *path, int maxSize);
-char *chat_resize_image_fd(int fd, int maxSize, int png);
-char *chat_resize_image_fd_uri(int fd, int maxSize);
-// new
-char *chat_resize_image_share(char *path, int maxSize, int maxPreviewSize, int memoryMB);
-char *chat_image_decode(char *source, char *cryptoArgs, int maxSide, int received);
-char *chat_image_frames_open(char *path, char *cryptoArgs, int maxSide);
-char *chat_image_frames_next(char *handle);
-void chat_image_frames_close(char *handle);
-```
+## 10. Animation timing
+
+The rules of the desktop app, on every platform:
+
+- A frame declared at 10 ms or less is shown for 100 ms; any other frame for its delay, at least 20 ms.
+- A frame decoded in more than 100 ms adds 2 to a debt, any other takes 1 from it; the animation stops on its frame at a
+  debt of 4, or after a frame decoded in more than 1 s.
+- A frame after the first that fails to decode, and each frame after it, is shown as the last frame decoded, so that a
+  loop keeps its frame count and a finite loop count is kept.

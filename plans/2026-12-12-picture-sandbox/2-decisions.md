@@ -1,6 +1,8 @@
 # Pictures decoded in a sandbox: decisions
 
-The user's decisions, made in the conversation of this work from 2026-11-27 to 2026-12-13.
+The user's decisions, made in the conversation of this work from 2026-11-24 to 2026-12-13. D20–D29 are the decisions
+of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-28-core-image-sandbox.md and
+2026-11-29-image-sandbox-apps.md), with their identifiers there.
 
 ## Scope
 
@@ -99,4 +101,53 @@ The user's decisions, made in the conversation of this work from 2026-11-27 to 2
 ### D19 (Q1). The module generated in each build
 - Decision: the module's C is generated during each build of the core, from the submodules and patch files,
   without a cache: the generation took 32–102 s in CI.
+- Shapes: R10
+
+## Behaviour carried over from the earlier plans
+
+### D20 (D14, 28 Nov). Two sets of limits
+- Decision: two sets of limits, the same for every format: higher for pictures the user picks,
+  lower for pictures from others.
+- Shapes: R11
+
+### D21 (D15, 28 Nov). Stopped decodes shown as failed
+- Decision: a decode stopped at a limit shows the picture as failed.
+- Shapes: R6
+
+### D22 (R5, 4 Dec). Camera formats
+- Decision: picked HEIC and camera RAW files are converted by the platform after the core's "unsupported format".
+- Shapes: R12
+
+### D23 (C3, 28 Nov; C3-TIFF, 1 Dec). Desktop bitmaps
+- Decision: on desktop, a picture that the source app offers only as a bitmap is read as its clipboard bytes and decoded
+  in the sandbox: a Windows bitmap as BMP, a macOS one as TIFF, limited to the codecs that macOS apps write.
+- Shapes: R1
+
+### D24 (C5, 30 Nov; R22, 5 Dec). Picked animations
+- Decision: a picked animation outside the bounds of animations is sent as its file, without resizing;
+  one beyond the limits of pictures from others is sent as a file attachment.
+- Shapes: R11
+
+### D25 (C7, 30 Nov). Frames of animations
+- Decision: animations of 2 to 1,000 frames are played.
+- Shapes: R7
+
+### D26 (R3, R4, R30, 5 Dec). Damaged pictures and CMYK
+- Decision: JPEGs are decoded past the warnings of libjpeg-turbo, as browsers decode them; of a cut-off JPEG, and of a
+  PNG cut off after its pixels, what was received is shown; Adobe CMYK JPEGs are shown and sent in their colours.
+- Shapes: R13
+
+### D27 (Q4, 5 Dec). Colour profiles
+- Decision: the colours of pictures with ICC profiles other than sRGB and Display P3 are converted in the sandbox into
+  sRGB, or into Display P3 when the picture's gamut is wider than sRGB.
+- Shapes: R13
+
+### D28 (Q9, 6 Dec). Five animations
+- Decision: at most 5 animations play at once in each app, on every platform; the others show their first frame until a
+  playing one leaves the screen.
+- Shapes: R7
+
+### D29 (Q1 and Q4 of the WebP plan, 24 and 30 Nov; R11, 6 Dec). libwebp and link previews
+- Decision: libwebp is commit `68dd1c30`, the commit of Chrome 158 and 159, from a fork in simplex-chat, without later
+  commits; link-preview icons in ICO and SVG wait for the work on link previews.
 - Shapes: R10
