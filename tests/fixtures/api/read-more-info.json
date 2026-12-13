@@ -242,7 +242,7 @@
             {
               "chatItemVersionId": 4,
               "createdAt": "1970-01-01T00:00:00Z",
-              "itemVersionTs": "2026-12-13T10:30:19Z",
+              "itemVersionTs": "1970-01-01T00:00:00Z",
               "msgContent": {
                 "text": "second 1\nsecond 2\nsecond 3\nsecond 4\nsecond 5\nsecond 6\nsecond 7\nsecond 8\nsecond 9\nsecond 10\nsecond 11\nsecond 12\nsecond 13\nsecond 14\nsecond 15\nsecond 16\nsecond 17\nsecond 18\nsecond 19\nsecond 20\nsecond 21\nsecond 22\nsecond 23\nsecond 24\nsecond 25\nsecond 26\nsecond 27\nsecond 28\nsecond 29\nsecond 30",
                 "type": "text"
@@ -251,7 +251,7 @@
             {
               "chatItemVersionId": 3,
               "createdAt": "1970-01-01T00:00:00Z",
-              "itemVersionTs": "2026-12-13T10:30:17Z",
+              "itemVersionTs": "1970-01-01T00:00:00Z",
               "msgContent": {
                 "text": "first 1\nfirst 2\nfirst 3\nfirst 4\nfirst 5\nfirst 6\nfirst 7\nfirst 8\nfirst 9\nfirst 10\nfirst 11\nfirst 12\nfirst 13\nfirst 14\nfirst 15\nfirst 16\nfirst 17\nfirst 18\nfirst 19\nfirst 20\nfirst 21\nfirst 22\nfirst 23\nfirst 24\nfirst 25\nfirst 26\nfirst 27\nfirst 28\nfirst 29\nfirst 30",
                 "type": "text"
