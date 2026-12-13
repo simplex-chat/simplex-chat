@@ -1,34 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="868" height="292" viewBox="0 0 868 292">
-<rect width="868" height="292" fill="#ffffff"/>
-<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text>
-<clipPath id="cut-0"><rect x="20" y="44" width="402" height="190" rx="8"/></clipPath>
-<rect x="20" y="44" width="402" height="190" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
-<g clip-path="url(#cut-0)">
-<rect x="32" y="-191" width="313.61" height="404" rx="13.5" fill="#F5F5F6"/>
-<text x="46" y="70" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">restarted before the test, so I think</text>
-<text x="46" y="92" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">the queue is drained twice after the</text>
-<text x="46" y="114" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">resubscription. I also checked the</text>
-<text x="46" y="136" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">logs of the relay, and they show the</text>
-<text x="46" y="158" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">same message forwarded twice</text>
-<text x="46" y="180" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">within a few milliseconds, which…</text>
-<text x="46" y="202" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
-<text x="331.61" y="202" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-</g>
-<text x="412" y="226" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="end">lines 11 to 16 of 26 in the bubble</text>
-<text x="446" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
-<clipPath id="cut-1"><rect x="446" y="44" width="402" height="190" rx="8"/></clipPath>
-<rect x="446" y="44" width="402" height="190" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
-<g clip-path="url(#cut-1)">
-<rect x="462" y="-190" width="310.33" height="401.5" rx="13.5" fill="#F5F5F6"/>
-<text x="474" y="70" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">restarted before the test, so I think the</text>
-<text x="474" y="92" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">queue is drained twice after the</text>
-<text x="474" y="114" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">resubscription. I also checked the</text>
-<text x="474" y="136" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">logs of the relay, and they show the</text>
-<text x="474" y="158" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">same message forwarded twice</text>
-<text x="474" y="180" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">within a few milliseconds, which…</text>
-<text x="474" y="202" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
-<text x="760.33" y="202" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-</g>
-<text x="838" y="226" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="end">lines 11 to 16 of 26 in the bubble</text>
-<text x="20" y="260" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A message of one line of 907 characters, wrapped in the bubble, folded to its first 16 lines; the cut falls inside the line, so "…" ends the 16th line (D5).</text><text x="20" y="278" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="874" height="518" viewBox="0 0 874 518">
+<rect width="874" height="518" fill="#ffffff"/>
+<text x="20.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">Android and desktop app</text><text x="452.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">iOS app</text>
+<rect x="20" y="44" width="402" height="396" rx="8" fill="#ffffff" stroke="#D6D9E0"/><rect x="452" y="44" width="402" height="396" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<rect x="96.39" y="60" width="313.61" height="364" rx="13.5" fill="#E9F7FF"/>
+<text x="110.39" y="83.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">I looked at the failing test again this</text>
+<text x="110.39" y="105.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">morning. The relay was restarted</text>
+<text x="110.39" y="127.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">before the test, so I think the queue</text>
+<text x="110.39" y="149.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">is drained twice after the</text>
+<text x="110.39" y="171.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">resubscription. I also checked the</text>
+<text x="110.39" y="193.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">logs of the relay, and they show the</text>
+<text x="110.39" y="215.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">same message forwarded twice</text>
+<text x="110.39" y="237.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">within a few milliseconds, which</text>
+<text x="110.39" y="259.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">matches what the member saw: two</text>
+<text x="110.39" y="281.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">copies of one message, both with the</text>
+<text x="110.39" y="303.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">same shared ID. The second copy</text>
+<text x="110.39" y="325.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">should have been discarded as a</text>
+<text x="110.39" y="347.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">duplicate, but the check runs only</text>
+<text x="110.39" y="369.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">after the message is stored, and by</text>
+<text x="110.39" y="391.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">then the delivery task is already…</text>
+<text x="110.39" y="413.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<path transform="translate(384.00 414.60) scale(0.012500)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
+<text x="380.00" y="413.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="322.50" y="413.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">✓✓</text>
+<rect x="531.67" y="60" width="310.33" height="361.5" rx="13.5" fill="#E9F7FF"/>
+<text x="543.67" y="82.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">I looked at the failing test again this</text>
+<text x="543.67" y="104.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">morning. The relay was restarted</text>
+<text x="543.67" y="126.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">before the test, so I think the queue is</text>
+<text x="543.67" y="148.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">drained twice after the resubscription.</text>
+<text x="543.67" y="170.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">I also checked the logs of the relay,</text>
+<text x="543.67" y="192.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">and they show the same message</text>
+<text x="543.67" y="214.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">forwarded twice within a few</text>
+<text x="543.67" y="236.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">milliseconds, which matches what the</text>
+<text x="543.67" y="258.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">member saw: two copies of one</text>
+<text x="543.67" y="280.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">message, both with the same shared</text>
+<text x="543.67" y="302.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ID. The second copy should have</text>
+<text x="543.67" y="324.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">been discarded as a duplicate, but</text>
+<text x="543.67" y="346.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">the check runs only after the</text>
+<text x="543.67" y="368.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">message is stored, and by then the</text>
+<text x="543.67" y="390.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">delivery task is already…</text>
+<text x="543.67" y="412.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<path transform="translate(819.00 412.00) scale(0.011458)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
+<text x="815.67" y="412.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="760.94" y="412.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">✓✓</text>
+<text x="20.00" y="466.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A sent message of one line of 923 characters. The fold counts it as 29 lines of 32 characters and cuts it at the last space before character 512,</text><text x="20.00" y="484.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">so the cut falls inside the line and "…" ends the shown text (D5); at this bubble width the shown text is drawn in 15 lines.</text><text x="20.00" y="502.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">The delivery checkmarks, the time and the expand icon, in this order. Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
 </svg>

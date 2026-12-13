@@ -1,6 +1,6 @@
 # Read more for long messages: decisions
 
-The owner's decisions, each with its date and place. D1, D2 and D9 to D14 were made for the plan of long messages, `plans/2026-12-05-message-parts/2-decisions.md` on the branch `ep/message-parts` of `evgeny-simplex/simplex-chat`, whose decisions D15, D21, D37, D46, D51, D52 and D53 they record; that plan is not built (D13).
+The owner's decisions, each with its date and place. D1, D2, D10, D11, D12 and D14 were made for the plan of long messages, `plans/2026-12-05-message-parts/2-decisions.md` on the branch `ep/message-parts` of `evgeny-simplex/simplex-chat`, whose decisions D15, D21, D37, D46, D51 and D53 they record; that plan is not built (D13).
 
 ## Scope
 
@@ -25,7 +25,7 @@ The owner's decisions, each with its date and place. D1, D2 and D9 to D14 were m
 - Place: the SimpleX group of the Claude Code session; option A of Q9 of the plan of long messages, recorded there as D21.
 - Shapes: P1, P2, R1, R4
 - Note: option A also proposed a viewer for the whole message; the viewer was the plan author's proposal, and D4 and D6 replace it.
-- Note: the numbers of the terminal layout are replaced by D12; silent messages have their own numbers (D10). The 1,000 characters were set for texts of up to 120 KB, which are not built (D13): Q10 asks to keep previews, quotes, the compose context and notifications as they are.
+- Note: the numbers of the terminal layout are replaced by D12; silent messages have their own numbers (D10). The 1,000 characters are replaced by D15: previews, quotes, the compose context and notifications stay as they are.
 
 ### D3 (Q1). The control on a line of its own
 - Decision: the control of the fold is drawn on a line of its own below the 16th line, in the style of links, as "Read more" after a profile description; the time is on that line.
@@ -33,6 +33,13 @@ The owner's decisions, each with its date and place. D1, D2 and D9 to D14 were m
 - Place: the decision page of this plan, Q1, option A.
 - Shapes: R1, R2
 - Note: the control on that line is "Read more" (D7).
+
+### D15 (Q10). Changes of part 1 confirmed
+- Decision: chat previews, quotes, the compose context and notifications stay as they are, without a cut to 1,000 characters; lines are counted as drawn, a line of a code block or a table row as one line and a link as its shown text; item info has no expand icon; on desktop, a drag selection copies a folded message as it is shown, up to "…".
+- Date: 2026-12-13
+- Place: the decision page of this plan, Q10, option A.
+- Shapes: R1, R8, part 1 section 3
+- Note: R5, the cut to 1,000 characters of D2, is removed.
 
 ### D5 (Q3). The mark of the cut
 - Decision: the 16th line ends with "…" only when the cut falls inside a line. A long line wrapped over many lines counts as many lines, of 32 or 80 characters each, so a message of one such line is folded.
@@ -74,20 +81,27 @@ The owner's decisions, each with its date and place. D1, D2 and D9 to D14 were m
 - Date: 2026-12-07
 - Place: the SimpleX group of the Claude Code session, items 40725 and 40748.
 - Shapes: R6
-- Note: the control is the expand icon in the message's top right corner (D7, D9); on desktop the view is shown over the chat (D8). Copy is also in the message menu, as now (Kotlin `views/chat/item/ChatItemView.kt:452-455`; iOS `Shared/Views/Chat/ChatView.swift:2666-2678`).
+- Note: the control is the expand icon to the right of the time (D7, D9, D16); on desktop the view is shown over the chat (D8). Copy is also in the message menu, as now (Kotlin `views/chat/item/ChatItemView.kt:452-455`; iOS `Shared/Views/Chat/ChatView.swift:2666-2678`).
 
 ### D7 (Q5). "Read more", and an expand icon
 - Decision: the fold line has "Read more", which shows the whole message in place. An expand icon beside the time opens the full-screen view; it is shown on folded messages and on messages extended in place. An extended message is folded again only when the chat is opened again. The icon is diagonal, the common expand symbol, not a vertical arrow.
 - Date: 2026-12-07
 - Place: the decision page of this plan, Q5, option B, with the note on the diagonal icon.
 - Shapes: R1, R2, R3, R6
-- Note: the icon is in the message's top right corner since D9.
+- Note: the icon is to the right of the time since D9.
 
-### D9. The expand icon in the top right corner
-- Decision: the expand icon, which opens the full-screen view, is in the message's top right corner, in place of beside the time.
-- Date: 2026-12-12
-- Place: the decision page of the plan of long messages, a note in "Anything else" (its D52).
-- Shapes: R1, R3, R6
+### D9 (Q11). The expand icon in the meta, to the right of the time
+- Decision: the expand icon, which opens the full-screen view, is in the meta of the message, at its bottom right corner, to the right of the time.
+- Date: 2026-12-13
+- Place: the decision page of this plan, a note on Q11, without an option.
+- Shapes: R1, R2, R3, R6, R7
+- Note: it replaces the top right corner, decided on 2026-12-12 for the plan of long messages (its D52), and the two places in that corner that Q11 offered.
+
+### D16. The same expand icon in both apps
+- Decision: both apps draw the same expand icon, with the arrows pointing up-right and down-left, as the icon of the Android app.
+- Date: 2026-12-13
+- Place: the decision page of this plan, a note on Q10.
+- Shapes: R1
 
 ### D8 (Q6). The full-screen view over the chat on desktop
 - Decision: on desktop, the full-screen view is shown over the chat, as a Markdown file is.
