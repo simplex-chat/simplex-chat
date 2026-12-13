@@ -128,7 +128,7 @@ fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) 
       SimpleXThemeOverride(overrides ?: CurrentColors.collectAsState().value) {
         ColumnWithScrollBar {
           val sent = item.chatDir.sent
-          AppBarTitle(stringResource(if (item.localNote) MR.strings.saved_message_title else if (sent) MR.strings.sent_message else MR.strings.received_message))
+          AppBarTitle(generalGetString(if (item.localNote) MR.strings.saved_message_title else if (sent) MR.strings.sent_message else MR.strings.received_message))
           if (m is FullMessage.MarkedDeleted) {
             MarkedDeletedItemView(chatsCtx, item, chatInfo, chatInfo.timedMessagesTTL, remember { mutableStateOf(true) }, showViaProxy = false, showTimestamp = true)
           } else {
