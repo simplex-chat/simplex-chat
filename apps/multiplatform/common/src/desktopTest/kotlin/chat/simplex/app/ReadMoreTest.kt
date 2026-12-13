@@ -197,6 +197,20 @@ class ReadMoreTest {
   }
 
   @Test
+  fun readMoreInChatShorterThanWindow() = runComposeUiTest {
+    val events = recordedEvents()
+    val chat = mutableStateOf<Chat?>(Chat.sampleData.copy(chatInfo = chatInfo(events[0])))
+    val older = ChatItem.getSampleData(1_000_001L, CIDirection.GroupRcv(GroupMember.sampleData), text = "older", status = CIStatus.RcvRead())
+    showView { ChatWithItems(listOf(older, newItem(events[0])), chat) }
+    val (olderTop, top) = textTop("older") to textTop("line 16")
+    tapText("line 16", "Read more")
+    waitForIdle()
+    val (olderMove, move) = olderTop - textTop("older") to top - textTop("line 17")
+    val observed = "window ${onRoot().fetchSemanticsNode().boundsInRoot}; 'older' at $olderTop, moved up $olderMove; the message at $top, moved up $move"
+    assertTrue(move > 0.5f && abs(move - olderMove) < 0.5f, observed)
+  }
+
+  @Test
   fun itemInfoFoldsEachVersion() = runComposeUiTest {
     val response = json.decodeFromString<API>(Json.parseToJsonElement(fixtureText("read-more-info")).jsonObject.getValue("commands").jsonObject.values.single().toString())
     val info = (response as API.Result).res as CR.ApiChatItemInfo
@@ -213,10 +227,9 @@ class ReadMoreTest {
     assertEquals(listOf(1, 0, 1), listOf(texts("first 30"), texts("second 17"), texts("Read more")))
     onNode(hasText("second 16", substring = true), useUnmergedTree = true).performScrollTo()
     val point = tapText("second 16", "Read more", long = true)
-    assertTrue(
-      onAllNodesWithText("Copy").fetchSemanticsNodes().isNotEmpty(),
-      "no menu after a long press at $point; window ${onRoot().fetchSemanticsNode().boundsInRoot}; second version ${texts("second 17")} extended; nodes there: ${nodesAt(point)}"
-    )
+    if (onAllNodesWithText("Copy").fetchSemanticsNodes().isEmpty()) {
+      fail("no menu after a long press at $point; second version ${texts("second 17")} extended; nodes there: ${nodesAt(point)}")
+    }
     onNodeWithText("Copy").performClick()
     assertEquals(listOf((1..30).joinToString("\n") { "second $it" }), clipboard.copied)
   }
