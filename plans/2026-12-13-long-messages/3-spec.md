@@ -66,8 +66,9 @@ getGroupHistoryItems :: ... -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe
 ### 1.4. Sending, receiving and errors
 
 ```haskell
--- Library/Internal.hs: each event split with maxRcvContinuations; heads, then continuations with the head's signing
-createSndLongMessages :: MsgEncodingI e => NonEmpty (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (NonEmpty (Either ChatError SndMessage, [SndMessage]))
+-- Library/Internal.hs: each event split with maxRcvContinuations; its head, then its continuations with the head's signing,
+-- in one transaction, so that message IDs follow the order of the blocks
+createSndLongMessages :: MsgEncodingI e => NonEmpty (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (NonEmpty (Either ChatError (SndMessage, [SndMessage])))
 
 -- Library/Subscriber.hs: the messages to process for one received message, each with its continuations' message IDs
 receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> CM [(RcvMessage, [MessageId])]
