@@ -649,7 +649,7 @@ In a session started as in step 2 above:
    - After `/model` in the terminal, the description shows the new model, and Claude posts `Model changed to MODEL` in small print.
    - A change of the effort level shows at the next tool step or answer, with `Effort changed to LEVEL` before it.
    - The end line of each answer shows the turn's time, output tokens and tokens in context.
-   - With a Claude subscription, in Claude Code 2.1.311 or later, from the second answer the end line has `week: N% D.Dd` without the status line setting, and so does the board's summary in the Main group. With a second session logged in to another account, the summary shows each account's email above its line.
+   - With a Claude subscription, in Claude Code 2.1.275 or later, from the second answer the end line has `week: N% D.Dd` without the status line setting, and so does the board's summary in the Main group. With a second session logged in to another account, the summary shows each account's email above its line.
    - Then start the session with the status line setting of [REFERENCE](REFERENCE.md#status-line) in a settings file passed by `--settings`: the terminal shows the status line with the plan's usage, each end line has `week: N% D.Dd`, `/effort` posts its line at once, and a prompt with `ultrathink` posts no effort line.
    - This was checked with Claude Code 2.1.322 on 2026-11-11, in `claude -p` runs with a Stop hook from `--settings`.
      The answer's entry in the transcript, of type `assistant` with `message.model`, was written 26 to 71 ms after the hook started.

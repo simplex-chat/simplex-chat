@@ -731,7 +731,7 @@ flowchart LR
     ses["session 1, session 2"]
     hk["SessionStart, PreToolUse,<br/>PermissionRequest, Elicitation,<br/>UserPromptSubmit, Stop, StopFailure,<br/>Notification, PostModelSwitch,<br/>PostCompact hooks"]
     dh["MessageDisplay hook"]
-    hm["hooks module usage.ts<br/>session.measure"]
+    hm["hooks module plugin.ts<br/>usage.ts: session.measure"]
   end
   subgraph ps["simplex-mcp session, one per Claude Code session"]
     mcp["McpServer, stdio<br/>tools and channel"]

@@ -24,7 +24,10 @@ function usageLines(sessions: BoardSession[]): string[]
 // session.ts, ServiceLink
 measure(limits: Limits): Promise<void>
 
-// hooks/usage.ts, the hooks module
+// hooks/plugin.ts, the hooks module of the plugin
+export function register(on: UsageOn): void
+
+// hooks/usage.ts, registered by plugin.ts
 export function register(on: On): void
 ```
 
@@ -65,13 +68,15 @@ sequenceDiagram
 
 - Tool `session_measure`, input `{week?: {percent, resetsAt}}`, an empty text. Described as for the hooks module only, like `pre_tool_use`.
 - `/turn` unchanged: `limits` `{week}` from the session server, `{fiveHour?, week?}` from the status line command.
-- `hooks/hooks.json`: `"modules": ["./usage.ts"]`. Claude Code loads one hooks module of a plugin.
+- `hooks/hooks.json`: `"modules": ["./plugin.ts"]`. Claude Code loads one hooks module of a plugin, so `plugin.ts` registers each module of the plugin.
+- Claude Code versions: before 2.1.242 `modules` is ignored; from 2.1.242 to 2.1.274 the whole module is refused, as `session.measure` is not an event there; from 2.1.275 it loads.
 
 ## 5. Changes by module
 
 | Module | Change |
 |---|---|
-| `hooks/usage.ts` | the module |
+| `hooks/plugin.ts` | the module that `modules` names |
+| `hooks/usage.ts` | the module of the weekly usage |
 | `hooks/hooks.json` | `modules` |
 | `session.ts` | `measureTool`, its registration, `ServiceLink.measure` |
 | `status-line.ts` | `weekParts`, `weekSeconds` |
@@ -86,9 +91,9 @@ sequenceDiagram
 | D1 | status-line.test.ts: `weekParts` text, ❗️, days rounded down, 0.0 before the start, none from the reset |
 | D2 | sessions.test.ts: the end line has the weekly part of the newest report, no 5-hour part, none after the reset; service.test.ts end to end |
 | D3 | sessions.test.ts: one account, no name; the newest report of an account; two accounts, names; a report with the same text edits nothing |
-| transport | usage.test.ts: the module calls `session_measure` only when `rateLimits` changed and passes every measurement on; session.test.ts: `session_measure` posts `/turn`, nothing in a run that is not interactive or after the refusal; plugin.test.ts: hooks.json names the module |
+| transport | usage.test.ts: the module calls `session_measure` only when `rateLimits` changed and passes every measurement on; session.test.ts: `session_measure` posts `/turn`, nothing in a run that is not interactive or after the refusal; plugin.test.ts: hooks.json names `plugin.ts`, which registers the hook of `session.measure` |
 
-The module also passed `claude plugin test` of Claude Code 2.1.311 in a scratch plugin: the engine passed `session.measure` to it, the module's `mcp.call` was `{server: "plugin:simplex:simplex", tool: "session_measure", args: {week}}`, and after a failed call the measurement's result was unchanged.
+The module also passed `claude plugin test` of Claude Code 2.1.275, 2.1.311 and 2.1.346 in a scratch plugin: the engine passed `session.measure` to it, the module's `mcp.call` was `{server: "plugin:simplex:simplex", tool: "session_measure", args: {week}}`, and after a failed call the measurement's result was unchanged. Claude Code 2.1.274 refused the module (`"session.measure" is not an event`), and `claude plugin validate` of 2.1.214 and 2.1.241 reported no error for `modules`; their hooks.json schema is an object without `.strict()` (2.1.214, offset 239854447).
 
 Byte offsets in `/usr/local/bin/claude`, 2.1.311:
 

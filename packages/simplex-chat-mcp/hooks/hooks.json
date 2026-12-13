@@ -16,5 +16,5 @@
     "PostCompact": [{"hooks": [{"type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/cli.js\" hook turn", "async": true}]}],
     "MessageDisplay": [{"hooks": [{"type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/display.js\"", "timeout": 2}]}]
   },
-  "modules": ["./usage.ts"]
+  "modules": ["./plugin.ts"]
 }
