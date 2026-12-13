@@ -55,8 +55,9 @@ flowchart TD
   the WebView and the browser (D1, D2), they need a new place. Battery use in calls goes down against master (D19).
 - Options:
   - (a) In the app's process, as on iOS.
-    Least battery and memory, hardware video decoding where the phone has it, the least work. The process that holds
-    the database then handles everything a call receives, which on Android and desktop it does not today.
+    Least battery and memory, hardware video decoding where the phone has it, the least work. On Android and desktop,
+    a call's packets and media are then handled in the app's process, as on iOS, and no longer in a separate process as
+    today.
   - (b) In a separate restricted process: packets, video and audio.
     Keeps today's separation on Android and desktop; iOS unchanged. Costs another process in each call (more memory,
     a slower start of the call) and the most work; every captured and decoded frame is copied between the processes,
@@ -129,7 +130,7 @@ flowchart TD
     a second window to place, which other windows can cover.
   - (b) Over the main window, collapsible to the floating call avatar.
     One window; the chats are hidden while the call is open, and the video while it is collapsed.
-- Recommendation: (a), as it keeps what desktop users have today (R10).
+- Recommendation: (a), as it keeps what desktop users have today.
 
 ## Q5. call.js improvements before this work
 
@@ -140,16 +141,19 @@ flowchart TD
   call.js after link previews and video (D7), and then has to match master (D12).
 - Options:
   - (a) recommended. Merged as gitsper sends them, without H.264 (Q4).
-    Android and desktop users get faster and sharper calls from the next releases until this work ships; the native
-    engine then has to match them, and code is reviewed that this work later removes.
+    Android and desktop users get faster and sharper calls, if our measurement confirms gitsper's reported gains, from
+    the next releases until this work ships; the native engine then has to match them, and code is reviewed that this
+    work later removes.
   - (b) Not merged; built into the native engine instead.
     Calls stay as on master until this work ships, after link previews and video; the review is spent once.
-- Recommendation: (a), as users get the improvements for all the time until this work ships.
+- Recommendation: (a), if our own measurement of master's call.js with their changes (Q11) shows the gains; otherwise
+  (b).
 
 ## Q6. Release
 
 - Premise: on 25 Oct you decided that the cores of the device link and of calls are built first and ship as two beta
-  releases within one stable release (D15); on 13 Dec you expected to start with this library.
+  releases within one stable release (D15); on 13 Dec you chose to begin the WebRTC work with this library, before the
+  device link, and to build it after link previews and video (D7).
 - Options:
   - (a) recommended. Native calls on Android and desktop in one beta, with the old call code removed; the device link
     in the other beta.
