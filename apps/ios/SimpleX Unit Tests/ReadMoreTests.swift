@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UIKit
 @testable import SimpleX
 @testable import SimpleXChat
@@ -108,6 +109,29 @@ final class ReadMoreTests: XCTestCase {
             }
         }
         XCTAssertEqual(folds.map { $0.map(drawn) }, [lines(1...16, "second"), lines(1...16, "first")])
+    }
+
+    func testFullMessageFollowsTheItem() throws {
+        let events = try recordedEvents("updates/group-read-more")
+        let live = try XCTUnwrap(newItem(events[4]))
+        let updated = try XCTUnwrap(events.compactMap { event -> ChatItem? in
+            if case let .chatItemUpdated(_, update) = event { update.chatItem } else { nil }
+        }.first)
+        var deleted = updated
+        deleted.meta.itemDeleted = .deleted(deletedTs: nil)
+        guard case let .text(item) = fullMessage([updated], live) else { return XCTFail("not text") }
+        XCTAssertEqual(item.text, lines(1...30, "live"))
+        guard case .markedDeleted = fullMessage([deleted], live) else { return XCTFail("not marked deleted") }
+        guard case .text = fullMessage([deleted], deleted) else { return XCTFail("not text") }
+        guard case .closed = fullMessage([], live) else { return XCTFail("not closed") }
+    }
+
+    func testMetaTextEndsWithTheIcon() throws {
+        let meta = try XCTUnwrap(try recordedEvents("updates/group-read-more").compactMap(newItem).first).meta
+        func metaText(_ icon: Bool) -> Text {
+            ciMetaText(meta, chatTTL: nil, encrypted: nil, colorMode: .transparent, showViaProxy: false, showTimesamp: true, expandIcon: icon)
+        }
+        XCTAssertNotEqual(metaText(true), metaText(false))
     }
 
     private func newItem(_ event: ChatEvent) -> ChatItem? {

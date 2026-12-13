@@ -1,5 +1,6 @@
 package chat.simplex.common.views.chat.item
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.ui.graphics.painter.Painter
@@ -11,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -53,6 +57,7 @@ fun CIMetaView(
   lineHeightColor: Color = metaColor,
   timestampReplaced: Boolean = false,
   statusSpacer: Boolean = true,
+  onExpand: (() -> Unit)? = null,
 ) {
   val timeStyle = LocalTextStyle.current.merge(chatTextStyle(12.sp, lineHeightColor))
   Row(Modifier.padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -78,7 +83,8 @@ fun CIMetaView(
         showViaProxy = showViaProxy,
         showTimestamp = showTimestamp && !timestampReplaced,
         layout = LocalChatLayout.current,
-        signedFileVerified = chatItem.file?.loaded
+        signedFileVerified = chatItem.file?.loaded,
+        onExpand = onExpand
       )
     }
   }
@@ -100,6 +106,7 @@ private fun CIMetaText(
   layout: ChatLayoutMode,
   showViaProxy: Boolean,
   signedFileVerified: Boolean?,
+  onExpand: (() -> Unit)?,
 ) {
   val showSignature = appPreferences.privacyShowSignature.state.value
   val showEncryption = appPreferences.privacyShowEncryption.state.value
@@ -151,6 +158,14 @@ private fun CIMetaText(
     Spacer(Modifier.width(4.dp))
     Text(meta.timestampText, color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = timeStyle)
   }
+  if (onExpand != null) {
+    Spacer(Modifier.width(4.dp))
+    Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
+      StatusIconText(painterResource(MR.images.ic_open_in_full), MaterialTheme.colors.primary)
+      val label = stringResource(MR.strings.full_screen_view)
+      Box(Modifier.requiredSize(48.dp).clickable(role = Role.Button, onClick = onExpand).semantics { contentDescription = label })
+    }
+  }
 }
 
 fun reserveSpaceForMeta(
@@ -165,7 +180,7 @@ fun reserveSpaceForMeta(
   layout: ChatLayoutMode = ChatLayoutMode.Classic,
   signedFileVerified: Boolean? = null
 ): String = buildString {
-  reserveSpaceForMeta(meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, layout, signedFileVerified, tallIconSpace = "", spaces = { append(it) }, text = { append(it) })
+  reserveSpaceForMeta(meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, layout, signedFileVerified, expandIcon = false, tallIconSpace = "", spaces = { append(it) }, text = { append(it) })
 }
 
 // the conditions in this function should match CIMetaText
@@ -180,6 +195,7 @@ private fun reserveSpaceForMeta(
   showTimestamp: Boolean,
   layout: ChatLayoutMode,
   signedFileVerified: Boolean?,
+  expandIcon: Boolean,
   tallIconSpace: String,
   spaces: (String) -> Unit,
   text: (String) -> Unit
@@ -239,6 +255,11 @@ private fun reserveSpaceForMeta(
   if (showTimestamp) {
     appendSpace()
     text(meta.timestampText)
+    space = whiteSpace
+  }
+  if (expandIcon) {
+    appendSpace()
+    spaces(iconSpace)
   }
 }
 
@@ -253,7 +274,8 @@ fun metaReserveCopy(
   showEdited: Boolean = true,
   showViaProxy: Boolean,
   showTimestamp: Boolean,
-  breakBefore: Boolean = false
+  breakBefore: Boolean = false,
+  expandIcon: Boolean = false
 ): AnnotatedString =
   metaReserveCopy(
     meta, chatTTL, encrypted, signedFileVerified, secondaryColor, shownStatus(showStatus, meta, showTimestamp), showEdited, showViaProxy, showTimestamp,
@@ -261,7 +283,8 @@ fun metaReserveCopy(
     density = LocalDensity.current,
     bodyFontSize = MaterialTheme.typography.body1.fontSize,
     direction = LocalLayoutDirection.current,
-    breakBefore = breakBefore
+    breakBefore = breakBefore,
+    expandIcon = expandIcon
   )
 
 fun metaReserveCopy(
@@ -278,14 +301,15 @@ fun metaReserveCopy(
   density: Density,
   bodyFontSize: TextUnit,
   direction: LayoutDirection,
-  breakBefore: Boolean = false
+  breakBefore: Boolean = false,
+  expandIcon: Boolean = false
 ): AnnotatedString {
   val spaceStyle = SpanStyle(fontSize = with(density) { bodyFontSize.value.dp.toSp() }, fontWeight = FontWeight.Normal)
   val textStyle = SpanStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)
   return buildAnnotatedString {
     append((if (breakBefore) " " else "\u2060") + if (direction == LayoutDirection.Ltr) "\u200E" else "\u200F")
     reserveSpaceForMeta(
-      meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, layout, signedFileVerified, tallIconSpace = "\u00A0",
+      meta, chatTTL, encrypted, secondaryColor, showStatus, showEdited, showViaProxy, showTimestamp, layout, signedFileVerified, expandIcon, tallIconSpace = "\u00A0",
       spaces = { withStyle(spaceStyle) { append(it.replace(' ', '\u00A0')) } },
       text = { withStyle(textStyle) { append(it.replace(' ', '\u00A0')) } }
     )

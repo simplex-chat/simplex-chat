@@ -287,7 +287,7 @@ fun FramedItemView(
             }
           }
         } else {
-          CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+          CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, onExpand = if (fold != null) { { showFullMessage(chatsCtx, chat, ci) } } else null)
         }
       },
       overlayMeta = if (captionlessMedia) { { Box(Modifier.padding(end = CHAT_ITEM_TEXT_PADDING)) { CIMetaView(ci, chatTTL, Color.White, showViaProxy = showViaProxy, showTimestamp = showTimestamp, lineHeightColor = messageTextColor()) } } } else null,
@@ -552,7 +552,8 @@ fun CIMarkdownText(
       selection = selection,
       blockLayout = true,
       cardColor = if (ci.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote,
-      onReadMore = ctx.readMore
+      onReadMore = ctx.readMore,
+      expandIcon = fold != null
     )
   }
 }

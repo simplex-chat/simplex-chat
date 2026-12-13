@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material.ModalBottomSheetValue
 import androidx.compose.material.rememberModalBottomSheetState
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
@@ -12,19 +14,27 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.*
 import chat.simplex.common.views.chat.item.*
 import chat.simplex.common.views.helpers.AttachmentOption
+import chat.simplex.common.views.helpers.ModalManager
+import chat.simplex.common.views.helpers.ModalViewId
 import chat.simplex.common.views.helpers.ParsedFormattedText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlin.math.abs
 import kotlin.test.*
 
 private val phone = FoldLimits(maxLines = 24, shownLines = 16, lineChars = 32)
@@ -181,6 +191,71 @@ class ReadMoreTest {
     tapText("second 16", "Read more", long = true)
     onNodeWithText("Copy").performClick()
     assertEquals(listOf((1..30).joinToString("\n") { "second $it" }), clipboard.copied)
+  }
+
+  @Test
+  fun fullMessageFollowsTheItem() {
+    val events = recordedEvents()
+    val live = newItem(events[4])
+    val updated = assertNotNull((events[5].result as CR.ChatItemUpdated).chatItemUpdate).chatItem
+    val deleted = updated.copy(meta = updated.meta.copy(itemDeleted = CIDeleted.Deleted(deletedTs = null)))
+    assertEquals(lines(1..30).replace("line", "live"), assertIs<FullMessage.Text>(fullMessage(listOf(updated), live)).item.text)
+    assertIs<FullMessage.MarkedDeleted>(fullMessage(listOf(deleted), live))
+    assertIs<FullMessage.Text>(fullMessage(listOf(deleted), deleted))
+    assertIs<FullMessage.Closed>(fullMessage(emptyList(), live))
+  }
+
+  @Test
+  fun metaReserveHoldsTheIcon() {
+    val meta = recordedItems().first().meta
+    fun copy(icon: Boolean) = metaReserveCopy(
+      meta, null, null, null, Color.Gray, showStatus = true, showEdited = true, showViaProxy = false, showTimestamp = true,
+      density = Density(1f), bodyFontSize = 16.sp, direction = LayoutDirection.Ltr, expandIcon = icon
+    ).text
+    assertTrue(copy(true).startsWith(copy(false)) && copy(true).length > copy(false).length)
+  }
+
+  @Test
+  fun expandIconRightOfTheTimeOpensFullMessage() {
+    val item = recordedItems().first()
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest {
+      var readMore = 0
+      setContent { ItemViews(listOf(item), layout) { readMore++ } }
+      val icon = onNodeWithContentDescription("Full screen").fetchSemanticsNode().boundsInRoot
+      val times = onAllNodes(hasText(item.timestampText), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+      assertTrue(times.any { it.right <= icon.center.x && abs(it.center.y - icon.center.y) < 12 }, "$layout: $times, $icon")
+      try {
+        onNodeWithContentDescription("Full screen").performTouchInput { click(center - Offset(18.dp.toPx(), 0f)) }
+        waitForIdle()
+        assertTrue(ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE), "$layout")
+      } finally {
+        runOnIdle { ModalManager.center.closeModals() }
+      }
+      tapText("line 16", "Read more")
+      assertEquals(1, readMore, "$layout")
+    }
+  }
+
+  @Test
+  fun fullMessageShowsUpdatesAndClosesWhenRemoved() = runComposeUiTest {
+    val events = recordedEvents()
+    val live = newItem(events[4])
+    val updated = assertNotNull((events[5].result as CR.ChatItemUpdated).chatItemUpdate).chatItem
+    val chat = Chat.sampleData.copy(chatInfo = chatInfo(events[0]))
+    val chatsCtx = ChatModel.ChatsContext(secondaryContextFilter = null)
+    runOnIdle { chatsCtx.chatItems.replaceAll(listOf(live)) }
+    setContent { SimpleXTheme { ModalManager.center.showInView() } }
+    try {
+      runOnIdle { showFullMessage(chatsCtx, chat, live) }
+      waitUntil(timeoutMillis = 5_000) { texts("live 10") == 1 }
+      assertEquals(0, texts("live 11"))
+      runOnIdle { chatsCtx.chatItems.replaceAll(listOf(updated)) }
+      waitUntil(timeoutMillis = 5_000) { texts("live 30") == 1 }
+      runOnIdle { chatsCtx.chatItems.replaceAll(emptyList()) }
+      waitUntil(timeoutMillis = 5_000) { !ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE) }
+    } finally {
+      runOnIdle { ModalManager.center.closeModals() }
+    }
   }
 
   private fun fold(text: String, limits: FoldLimits = phone): ShownText? {

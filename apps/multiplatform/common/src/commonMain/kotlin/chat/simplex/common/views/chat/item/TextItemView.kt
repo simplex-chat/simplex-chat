@@ -41,8 +41,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
+import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.ui.theme.CurrentColors
 import chat.simplex.common.ui.theme.DEFAULT_PADDING
+import chat.simplex.common.ui.theme.SimpleXThemeOverride
+import chat.simplex.common.ui.theme.ThemeManager
 import chat.simplex.common.ui.theme.WarningOrange
 import chat.simplex.common.ui.theme.appColors
 import chat.simplex.common.views.chat.ItemSelection
@@ -90,6 +93,62 @@ private fun showFullProfileDescription(description: String) {
           modifier = Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = DEFAULT_PADDING),
           blockLayout = true,
         )
+      }
+    }
+  }
+}
+
+sealed class FullMessage {
+  class Text(val item: ChatItem): FullMessage()
+  class MarkedDeleted(val item: ChatItem): FullMessage()
+  object Closed: FullMessage()
+}
+
+fun fullMessage(items: List<ChatItem>, opened: ChatItem): FullMessage {
+  val item = items.firstOrNull { it.id == opened.id } ?: return FullMessage.Closed
+  return if (item.meta.itemDeleted != null && (opened.meta.itemDeleted == null || item.isDeletedContent)) FullMessage.MarkedDeleted(item)
+  else FullMessage.Text(item)
+}
+
+fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) {
+  val current = { fullMessage(chatsCtx.chatItems.value, ci) }
+  val layout = chat.chatInfo.activeChatLayout(chatModel.currentUser.value)
+  if (appPlatform.isDesktop && ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE)) ModalManager.center.closeModal()
+  ModalManager.center.showModalCloseable(id = ModalViewId.FULL_MESSAGE, endButtons = {
+    (current() as? FullMessage.Text)?.let { MarkdownFileCopyButton(it.item.content.text, it.item.content.text.encodeToByteArray().size, maxSize = null) }
+  }) { close ->
+    val m = current()
+    val item = (m as? FullMessage.Text)?.item ?: (m as? FullMessage.MarkedDeleted)?.item
+    if (item == null) {
+      LaunchedEffect(Unit) { close() }
+    } else CompositionLocalProvider(LocalChatLayout provides layout, LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal)) {
+      val chatInfo = chat.chatInfo
+      val perChatTheme = remember(chatInfo, CurrentColors.value.base) { if (chatInfo is ChatInfo.Direct) chatInfo.contact.uiThemes?.preferredMode(!CurrentColors.value.colors.isLight) else if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.uiThemes?.preferredMode(!CurrentColors.value.colors.isLight) else null }
+      val overrides = if (perChatTheme != null) ThemeManager.currentColors(null, perChatTheme, chatModel.currentUser.value?.uiThemes, appPrefs.themeOverrides.get()) else null
+      SimpleXThemeOverride(overrides ?: CurrentColors.collectAsState().value) {
+        ColumnWithScrollBar {
+          val sent = item.chatDir.sent
+          AppBarTitle(stringResource(if (item.localNote) MR.strings.saved_message_title else if (sent) MR.strings.sent_message else MR.strings.received_message))
+          if (m is FullMessage.MarkedDeleted) {
+            MarkedDeletedItemView(chatsCtx, item, chatInfo, chatInfo.timedMessagesTTL, remember { mutableStateOf(true) }, showViaProxy = false, showTimestamp = true)
+          } else {
+            val shown = itemShownText(item)
+            MarkdownText(
+              itemText(item), shown.formattedText, shown.markdownBlocks,
+              mentions = item.mentions,
+              userMemberId = if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.membership.memberId else null,
+              messageSigned = item.messageSigned,
+              toggleSecrets = true,
+              sendCommandMsg = if (chatInfo.useCommands && chatInfo.sndReady) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
+              style = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.onBackground, lineHeight = 22.sp),
+              uriHandler = LocalUriHandler.current,
+              linkMode = chatModel.simplexLinkMode.value,
+              modifier = Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = DEFAULT_PADDING),
+              blockLayout = true,
+              cardColor = if (sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
+            )
+          }
+        }
       }
     }
   }
@@ -347,7 +406,8 @@ fun MarkdownText (
   softWrap: Boolean = true,
   cardColor: Color? = null,
   parentDirection: LayoutDirection? = null,
-  onReadMore: (() -> Unit)? = null
+  onReadMore: (() -> Unit)? = null,
+  expandIcon: Boolean = false
 ) {
   val text = if (stripLink != null) stripTextLink(text.toString(), stripLink) else text
   val formattedText = if (stripLink != null) stripFormattedTextLink(formattedText, stripLink) else formattedText
@@ -355,14 +415,14 @@ fun MarkdownText (
     if (isRtl(text.subSequence(0, kotlin.math.min(50, text.length)))) LayoutDirection.Rtl else LayoutDirection.Ltr
   }
   val metaCopy = if (meta != null) {
-    metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, breakBefore = range?.isEmpty() != true)
+    metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, breakBefore = range?.isEmpty() != true, expandIcon = expandIcon)
   } else null
   if (blockLayout && formattedText != null && markdownBlocks != null && range == null && (prefix == null || blockTextRanges(markdownBlocks).isNotEmpty())) {
     val direction = LocalLayoutDirection.current
     val layout = LocalChatLayout.current
     val trailingEmptyLines = if (layout == ChatLayoutMode.Terminal) 0 else trailingEmptyLines(text, formattedText, markdownBlocks)
     val ruleMinWidth = if (layout == ChatLayoutMode.Terminal && meta != null && markdownBlocks.isNotEmpty() && markdownBlocks.all { it is MarkdownBlock.Rule }) {
-      val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+      val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, expandIcon = expandIcon)
       with(LocalDensity.current) { rememberTextMeasurer().measure(copy, style).size.width.toDp() }
     } else 0.dp
     CompositionLocalProvider(LocalLayoutDirection provides textLayoutDirection) {
@@ -376,14 +436,15 @@ fun MarkdownText (
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
             selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction,
-            onReadMore = onReadMore
+            onReadMore = onReadMore, expandIcon = expandIcon
           )
         },
         metaLine = if (layout == ChatLayoutMode.Terminal && meta?.isLive != true && trailingEmptyLines == 0) null else {
           {
             MarkdownText(
               text, formattedText, markdownBlocks, meta = meta, chatTTL = chatTTL, encrypted = encrypted, signedFileVerified = signedFileVerified, toggleSecrets = toggleSecrets, style = style,
-              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (layout == ChatLayoutMode.Terminal) direction else null
+              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (layout == ChatLayoutMode.Terminal) direction else null,
+              expandIcon = expandIcon
             )
           }
         },

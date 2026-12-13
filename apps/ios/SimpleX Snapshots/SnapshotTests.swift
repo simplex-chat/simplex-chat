@@ -1111,6 +1111,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(FramedItemView_Edited_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Previews.self, allSizes: true),
         SnapshotScene(FramedVoiceSpeed_Previews.self),
+        SnapshotScene(FullMessageView_Previews.self, device: true),
         SnapshotScene(GetStakeBanner_Previews.self),
         SnapshotScene(GroupChatInfoView_DeleteAndBan_Previews.self),
         SnapshotScene(GroupChatInfoView_Members_Previews.self),
@@ -1489,6 +1490,24 @@ struct TerminalReadMore_Previews: PreviewProvider {
 struct ClassicReadMoreExtended_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().readMoreExtended()
+    }
+}
+
+struct FullMessageView_Previews: PreviewProvider {
+    static var previews: some View {
+        let text = (1...20).map { "line \($0)" }.joined(separator: "\n") + "\nsecret: #hidden#"
+        let ci = ChatItem(
+            chatDir: .directRcv,
+            meta: CIMeta.getSample(1, previewDate, text, .rcvRead),
+            content: .rcvMsgContent(msgContent: .text(text)),
+            formattedText: [
+                FormattedText(text: (1...20).map { "line \($0)" }.joined(separator: "\n") + "\nsecret: "),
+                FormattedText(text: "hidden", format: .secret)
+            ]
+        )
+        let im = ItemsModel(secondaryIMFilter: nil)
+        im.reversedChatItems = [ci]
+        return FullMessageView(chat: Chat.sampleData, im: im, chatItem: ci, close: {})
     }
 }
 

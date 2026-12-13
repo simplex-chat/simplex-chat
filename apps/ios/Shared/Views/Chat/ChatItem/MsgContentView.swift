@@ -50,6 +50,7 @@ struct MsgContentView: View {
     var textColor: Color? = nil
     var ruleMinWidth: CGFloat = 0
     var openModal: ((Format) -> Void)? = nil
+    var expandIcon = false
     @State private var showSecrets: Set<Int> = []
     @State private var typingIdx = 0
     @State private var timer: Timer?
@@ -226,9 +227,9 @@ struct MsgContentView: View {
     private func reserveSpaceForMeta(_ mt: CIMeta, newLine: Bool = true) -> Text {
         if chatLayout == .terminal {
             let separator = rightToLeft && newLine ? textNewLine : Text(verbatim: (rightToLeft ? "\u{200F}" : "\u{200E}") + "   ")
-            return separator + ciMetaText(mt, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: encrypted, colorMode: .transparent, showStatus: terminalShowsStatus(mt.itemStatus, showTimestamp: showTimestamp), showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, layout: chatLayout, signedFileVerified: signedFileVerified, showSignature: showSignature, showFileEncryption: showFileEncryption, unbreakable: true)
+            return separator + ciMetaText(mt, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: encrypted, colorMode: .transparent, showStatus: terminalShowsStatus(mt.itemStatus, showTimestamp: showTimestamp), showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, layout: chatLayout, signedFileVerified: signedFileVerified, showSignature: showSignature, showFileEncryption: showFileEncryption, unbreakable: true, expandIcon: expandIcon)
         }
-        return (rightToLeft && newLine ? textNewLine : Text(verbatim: "   ")) + ciMetaText(mt, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: nil, colorMode: .transparent, showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, showSignature: showSignature)
+        return (rightToLeft && newLine ? textNewLine : Text(verbatim: "   ")) + ciMetaText(mt, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: nil, colorMode: .transparent, showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, showSignature: showSignature, expandIcon: expandIcon)
     }
 }
 
@@ -479,6 +480,79 @@ private struct FullProfileDescriptionView: View {
             }
         }
         .modifier(ThemedBackground(grouped: true))
+    }
+}
+
+enum FullMessage {
+    case text(ChatItem)
+    case markedDeleted(ChatItem)
+    case closed
+}
+
+func fullMessage(_ items: [ChatItem], _ opened: ChatItem) -> FullMessage {
+    guard let item = items.first(where: { $0.id == opened.id }) else { return .closed }
+    return item.meta.itemDeleted != nil && (opened.meta.itemDeleted == nil || item.isDeletedContent) ? .markedDeleted(item) : .text(item)
+}
+
+struct FullMessageView: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var chat: Chat
+    @ObservedObject var im: ItemsModel
+    let chatItem: ChatItem
+    let close: () -> Void
+
+    var body: some View {
+        switch fullMessage(im.reversedChatItems, chatItem) {
+        case .closed:
+            Color.clear.onAppear { close() }
+        case let .text(item):
+            messageView(item, deleted: false)
+        case let .markedDeleted(item):
+            messageView(item, deleted: true)
+        }
+    }
+
+    private func messageView(_ item: ChatItem, deleted: Bool) -> some View {
+        NavigationView {
+            ScrollView {
+                if deleted {
+                    MarkedDeletedItemView(chat: chat, im: im, chatItem: item)
+                        .environment(\.revealed, true)
+                        .padding()
+                } else {
+                    let shown = itemShownText(item)
+                    MsgContentView(
+                        chat: chat, text: itemText(item), formattedText: shown.formattedText, markdownBlocks: shown.markdownBlocks,
+                        textStyle: .body, mentions: item.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
+                        messageSigned: item.messageSigned, blockLayout: true, cardColor: item.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
+                    )
+                    .environment(\.containerBackground, UIColor(theme.colors.background))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                }
+            }
+            .modifier(ThemedBackground())
+            .navigationTitle(
+                item.localNote
+                ? NSLocalizedString("Saved message", comment: "message info title")
+                : item.chatDir.sent
+                ? NSLocalizedString("Sent message", comment: "message info title")
+                : NSLocalizedString("Received message", comment: "message info title")
+            )
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if !deleted {
+                        Button {
+                            UIPasteboard.general.string = item.content.text
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
     }
 }
 
