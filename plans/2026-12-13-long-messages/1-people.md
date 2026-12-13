@@ -58,7 +58,7 @@ sequenceDiagram
   participant B as Recipient's app, bot or Claude
   A->>SC: a text of up to 20,000 characters, new or edited
   SC->>SC: the head: attachment, quote, start of the text, the number of continuations; continuations: the rest
-  SC->>N: the head, then up to 3 continuations, in one agent call; notification with the last
+  SC->>N: the head, then up to 3 continuations, in one agent call
   N->>RC: the head
   RC->>RC: the head is kept
   N->>RC: the continuations; a relay forwards each block as received
@@ -105,7 +105,7 @@ stateDiagram-v2
 |---|---|---|
 | R1 (U1, U2) | A message is sent in up to 4 blocks: a head and up to 3 continuations. Each block fits one message as today, with room for a signature; the forward header of relays and admins fits in the 161 bytes kept for it (`Protocol.hs:997-1003`). To a contact with post-quantum encryption, a block over 13,380 bytes is compressed on delivery, as today (`Library/Internal.hs:2557-2563, 2639-2649`). A message over 4 blocks is refused with today's alert. | D2, D7 |
 | R10 (U1, U2) | The text of a new or edited message has at most 20,000 characters (Q7), whatever its attachment; a longer text is refused with today's alert. Where 20,000 characters need over 4 blocks, as emoji or a dense Chinese or Japanese text beside an image, R1 refuses them: such a text fits up to the numbers of section 6. | D8 |
-| R2 | The head is today's `x.msg.new` or `x.msg.update`, with the attachment, the quote, the start of the text and the number of continuations. A continuation, `x.msg.cont`, contains the message ID of the item, its number and the next text. The blocks are sent in order in one agent call; the push notification is requested with the last. | D3, D7 |
+| R2 | The head is today's `x.msg.new` or `x.msg.update`, with the attachment, the quote, the start of the text and the number of continuations. A continuation, `x.msg.cont`, contains the message ID of the item, its number and the next text. The blocks are sent in order in one agent call, each with the message's push notification request. | D3, D7 |
 | R3 (U4) | The recipient's core keeps the head, and creates or updates the item when the last continuation is received, as for one message today: one item, one notification, the whole text. It accepts up to 8 blocks (Q8). | D2, D7 |
 | R4 (U3) | An edit and a live message update send the whole text, as a new head and continuations. | D3 |
 | R5 (U7) | A forward to another chat and history may use up to the blocks a recipient accepts, so that a forward link or a signature added in another chat does not make them fail. | D2 |
@@ -158,11 +158,11 @@ Older apps and relays:
 The types and signatures are in part 3, section 1, confirmed (D11); the changes since: Q9. In short:
 
 ```haskell
-data MsgContinues = MsgContinues {count :: Int, olderAppsLength :: Int} -- in x.msg.new and x.msg.update
-XMsgCont :: {msgId :: SharedMsgId, part :: Int, text :: Text} -> ChatMsgEvent 'Json -- "x.msg.cont"
+data MsgContinues = MsgContinues {continuations :: Int, olderAppsLength :: Int} -- in x.msg.new and x.msg.update
+XMsgCont :: {msgId :: SharedMsgId, contPart :: Int, contText :: Text} -> ChatMsgEvent 'Json -- "x.msg.cont": msgId, part, text
 maxSndContinuations = 3 -- 4 blocks
 maxRcvContinuations = 7 -- 8 blocks (Q8)
 maxMsgTextLength = 20000 -- code points (Q7)
 msgContVersion = VersionChat 23 -- unreleased (D11)
-CELargeMsgRelays {relays :: NonEmpty GroupMember}
+CELargeMsgRelays {olderRelays :: NonEmpty GroupMember}
 ```

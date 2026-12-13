@@ -39,7 +39,7 @@ Either way, 20,000 emoji exceed 4 blocks: up to 15,400 are sent alone, 11,900 be
 
 ## Q9. The changes of the types since D11
 
-D11 confirmed the types of a head and one continuation sent, three received. Since then, with D2 and D8: the head's field is a record, `MsgContinues {count, olderAppsLength}`, so that new apps remove the line for older apps by its length; 3 continuations are sent and 7 received; `maxMsgTextLength = 20000`; `msgContVersion = VersionChat 23` (D11).
+D11 confirmed the types of a head and one continuation sent, three received. Since then, with D2 and D8: the head's field is a record, `MsgContinues {continuations, olderAppsLength}`, so that new apps remove the line for older apps by its length; 3 continuations are sent and 7 received; `maxMsgTextLength = 20000`; `msgContVersion = VersionChat 23` (D11).
 
 | Option | Then |
 |---|---|

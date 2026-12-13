@@ -1,134 +1,105 @@
 # Long messages: specification
 
-Part 3, for the agents who implement the work and for code reviewers. It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md); open matters are in [questions.md](questions.md), and this part is written for their recommended options: Q7 A, Q8 A. The text file of D12 waits for Q10. Paths and lines as in part 1, master e574221e1.
+Part 3, for the agents who implement the work and for code reviewers. It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md); open matters are in [questions.md](questions.md), and this part is written for their recommended options: Q7 A, Q8 A. The text file of D12 waits for Q10. Paths as in part 1; this part describes the code as built on `ep/long-messages-2x`.
 
 ## 1. Types
 
 ### 1.1. Protocol, `Protocol.hs`
 
 ```haskell
--- the head of a long message: how many continuations follow, and how many characters
--- at the end of its text are the lines for older apps (D10), removed when it is joined
 data MsgContinues = MsgContinues
-  { count :: Int,           -- 1 to maxRcvContinuations; parsed with this check
-    olderAppsLength :: Int  -- 0 to the length of the head's text
+  { continuations :: Int,    -- 1 to maxRcvContinuations, or the head is processed as one block
+    olderAppsLength :: Int   -- the characters at the end of the head's text for older apps (D10)
   }
 
-data MsgContainer = MsgContainer {..., continues :: Maybe MsgContinues} -- :759-776; Nothing in mcSimple :787-802
+data MsgContainer = MsgContainer {..., continues :: Maybe MsgContinues}
 
-data ChatMsgEvent (e :: MsgEncoding) where -- :484
+data ChatMsgEvent (e :: MsgEncoding) where
   ...
   XMsgUpdate :: {..., continues :: Maybe MsgContinues} -> ChatMsgEvent 'Json
-  XMsgCont :: {msgId :: SharedMsgId, part :: Int, text :: Text} -> ChatMsgEvent 'Json
-  -- msgId: the item's (of x.msg.new, its envelope msgId; of x.msg.update, its msgId); part: 1 to count
+  XMsgCont :: {msgId :: SharedMsgId, contPart :: Int, contText :: Text} -> ChatMsgEvent 'Json
+  -- JSON: "msgId", "part", "text"; msgId is the item's: the head's envelope msgId of x.msg.new, the msgId of x.msg.update
 
-data CMEventTag (e :: MsgEncoding) where -- :1147
-  ...
-  XMsgCont_ :: CMEventTag 'Json -- "x.msg.cont"
+XMsgCont_ :: CMEventTag 'Json -- "x.msg.cont"
 
-maxSndContinuations :: Int
-maxSndContinuations = 3 -- 4 blocks (D2)
-
-maxRcvContinuations :: Int
-maxRcvContinuations = 7 -- 8 blocks (Q8)
-
-maxMsgTextLength :: Int
-maxMsgTextLength = 20000 -- Unicode code points (D8, Q7)
-
-maxQuotedTextLength :: Int
+msgContVersion = VersionChat 23   -- unreleased (D11)
+maxSndContinuations = 3           -- 4 blocks (D2)
+maxRcvContinuations = 7           -- 8 blocks (Q8)
+maxMsgTextLength = 20000          -- code points (D8, Q7)
 maxQuotedTextLength = 1000
+maxSignaturePrefix = 69           -- '/', the binding and one Ed25519 signature
+maxBlockLength = maxEncodedMsgLength - maxSignaturePrefix   -- 15,533
 
-msgContVersion :: VersionChat
-msgContVersion = VersionChat 23 -- unreleased: v7.1.6 has 22 (D11); currentChatVersion (:98-99) is 23
+-- the event unchanged when it fits one block; otherwise the head and the texts of its continuations;
+-- Nothing over the given number of continuations, or for content without a text that can be split
+splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
+fitsOneBlock :: VersionRangeChat -> ChatMsgEvent 'Json -> Bool
+contEvents :: SharedMsgId -> [Text] -> [ChatMsgEvent 'Json]
+contItemMsgId :: ChatMsgEvent 'Json -> SharedMsgId -> SharedMsgId
+joinLongMsg :: ChatMsgEvent 'Json -> [Text] -> ChatMsgEvent 'Json          -- the line for older apps removed
+lostContinuationMsg :: ChatMsgEvent 'Json -> [Text] -> ChatMsgEvent 'Json  -- ends with the line of D9
 ```
 
-`MsgContinues` is a record, as the line for older apps is removed by its length: a new core does not parse the head's text to find it.
-
-### 1.2. Sending, `Library/Internal.hs`
+### 1.2. Messages, `Messages.hs`
 
 ```haskell
--- the signature prefix of encodeBatchElement (Messages/Batch.hs:46-49) with one Ed25519 signature:
--- '/', the binding, the count, the key reference and the signature with its length
-maxSignaturePrefix :: Int
-maxSignaturePrefix = 69
-
--- the room of one block for its JSON: one message, less a signature, signed or not
-maxBlockLength :: Int
-maxBlockLength = maxEncodedMsgLength - maxSignaturePrefix -- 15,533
-
--- the head with the start of the text, `continues` and the line for older apps, and the texts of
--- its continuations; the event unchanged and [] when it fits one block; SELargeMsg over n continuations
-splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Either StoreError (ChatMsgEvent 'Json, [Text])
-
-contEvents :: SharedMsgId -> [Text] -> [ChatMsgEvent 'Json] -- XMsgCont, numbered from 1
+data SndMessage = SndMessage {..., signedConts :: [SignedMsg]}  -- of a signed head: its signed continuations
+data RcvMessage = RcvMessage {..., signedConts :: [SignedMsg]}  -- of a joined signed head: all continuations, or []
 ```
 
-### 1.3. Receiving, `Store/Messages.hs` and `Library/Subscriber.hs`
+### 1.3. Store, `Store/Messages.hs`
 
 ```haskell
--- who a kept head belongs to; one kept head for each
-data HeadAuthor = HeadAuthor
-  { chat :: ConnOrGroupId,                  -- the contact's connection, or the group
-    author :: Maybe GroupMemberId,          -- Nothing: a contact, or a channel post without a member
-    supportScope :: Maybe GroupMemberId     -- the member of a support chat; Nothing: the main chat
-  }
+-- one kept head for each connection of a contact, or for each author in a group (Nothing: a channel post without a member)
+data KeptHead = KeptHead {headMsg :: RcvMessage, headEvent :: ChatMsgEvent 'Json, headContinues :: MsgContinues, keptConts :: [KeptCont]}
+data KeptCont = KeptCont {keptMsgId :: MessageId, keptText :: Text, keptSignedMsg :: Maybe SignedMsg}
 
-data KeptHead = KeptHead
-  { headMsg :: RcvMessage,                  -- rebuilt from its `messages` row
-    itemMsgId :: SharedMsgId,
-    continues :: MsgContinues,
-    received :: [Text]                      -- the continuations received, in order
-  }
-
-keepMsgHead :: DB.Connection -> HeadAuthor -> RcvMessage -> SharedMsgId -> MsgContinues -> IO ()
-getKeptHead :: DB.Connection -> HeadAuthor -> IO (Maybe KeptHead)
-addContinuation :: DB.Connection -> MessageId -> Text -> IO ()
+keepMsgHead :: DB.Connection -> ConnOrGroupId -> Maybe GroupMemberId -> RcvMessage -> IO ()
+getKeptHead :: DB.Connection -> ConnOrGroupId -> Maybe GroupMemberId -> IO (Maybe KeptHead)
+addKeptContinuation :: DB.Connection -> MessageId -> Int -> MessageId -> Text -> IO ()
 deleteKeptHead :: DB.Connection -> MessageId -> IO ()
 
--- the head's event with the continuations appended to its text and the line for older apps removed
-joinLongMsg :: ChatMsgEvent 'Json -> MsgContinues -> [Text] -> ChatMsgEvent 'Json
-
--- the head's event with the continuations received appended and the lines for older apps replaced by the line of D9
-lostContinuationMsg :: ChatMsgEvent 'Json -> MsgContinues -> [Text] -> ChatMsgEvent 'Json
+updateChatItemSignedMsg :: DB.Connection -> ChatItemId -> Maybe SignedMsg -> [SignedMsg] -> Maybe GroupMemberId -> IO ()
+getGroupHistoryItems :: ... -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, [SignedMsg], Maybe GroupMemberId))]
 ```
 
-### 1.4. Signed items and errors
+### 1.4. Sending, receiving and errors
 
 ```haskell
--- Store/Messages.hs: the signed continuations of a signed item, for history
-addChatItemSignedCont :: DB.Connection -> ChatItemId -> Int -> SignedMsg -> IO ()
-getGroupHistoryItems :: ... -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, [SignedMsg], Maybe GroupMemberId))] -- :3809
+-- Library/Internal.hs: each event split with maxRcvContinuations; heads, then continuations with the head's signing
+createSndLongMessages :: MsgEncodingI e => NonEmpty (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (NonEmpty (Either ChatError SndMessage, [SndMessage]))
 
--- Controller.hs, ChatErrorType :1551
-  | CELargeMsgRelays {relays :: NonEmpty GroupMember} -- relays below msgContVersion (D5, D6)
+-- Library/Subscriber.hs: the messages to process for one received message, each with its continuations' message IDs
+receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> CM [(RcvMessage, [MessageId])]
+
+-- Controller.hs
+  | CELargeMsgRelays {olderRelays :: NonEmpty GroupMember}
 ```
 
 ## 2. State machines
 
-### 2.1. A kept head, for one `HeadAuthor`
+### 2.1. A kept head, for one connection or group author
 
 ```
 state                    event                                            next
-none                     head with continues = n, 1 <= n <= 7             kept {n, received = []}
-none                     head with continues > 7                          none; the head is shown as it is, as older apps show it
-none                     x.msg.cont                                       none; dropped
-kept {n, rs}             x.msg.cont msgId == itemMsgId, part == |rs| + 1
-                           and part < n                                   kept {n, rs ++ [t]}
-kept {n, rs}             x.msg.cont msgId == itemMsgId, part == n
-                           and |rs| == n - 1                              none; joinLongMsg: one item, one notification
-kept {n, rs}             x.msg.cont of another item, or another part      kept {n, rs}; dropped
-kept {n, rs}             another event of the author                      none; lostContinuationMsg is shown (D9), then the event
+none                     head with continuations n, 1 <= n <= 7           kept {n, received = []}
+none                     head with continuations > 7                      none; the head is shown as it is, as older apps show it
+none                     x.msg.cont                                       none; dropped with a log
+kept {n, rs}             x.msg.cont of the item, part == |rs| + 1 < n     kept {n, rs ++ [t]}
+kept {n, rs}             x.msg.cont of the item, part == n == |rs| + 1    none; joinLongMsg: one item, one notification
+kept {n, rs}             x.msg.cont of another item, or another part      kept {n, rs}; dropped with a log
+kept {n, rs}             another event of the author, not a forward       none; lostContinuationMsg is processed (D9), then the event
 kept {n, rs}             the head's messages row deleted (cleanup)        none; by the foreign key
 ```
 
-A head is placed in the state for its `HeadAuthor`; a second head of the same author, while one is kept, is "another event" of the last row but one.
+A second head of the same author, while one is kept, is "another event" of the last row but one.
 
-In a signed group or channel, a kept head that is verified takes only verified continuations, as `requireVerifiedEdit` does for edits (`Library/Subscriber.hs:2439-2446`): an unsigned one creates the item "message rejected: bad signature" (`RGEMsgBadSignature`) and is dropped; a signed one without a key to verify it is dropped with a log.
+A kept head that is verified takes only verified continuations, as `requireVerifiedEdit` does for edits (`Library/Subscriber.hs`): an unsigned one creates the item "message rejected: bad signature" (`RGEMsgBadSignature`) and is dropped; a signed one without a key to verify it is dropped with a log. The joined item stores the signed continuations when the head and all of them are signed.
 
 ### 2.2. The sender
 
 ```
-text over maxMsgTextLength (new message, edit)               SELargeMsg
+text over maxMsgTextLength (new message, edit, note)          SELargeMsg
 blocks: 1                                                     sent as today
 blocks: 2 to 4 (new message, edit), 2 to 8 (forward, history)
   channel, a relay below msgContVersion                       CELargeMsgRelays
@@ -147,13 +118,12 @@ sequenceDiagram
   participant S as Store
   participant A as Agent
   C->>C: assertAllowedContent: text up to 20,000 characters
-  C->>I: splitLongMsg vr 3 for each new item or edit
-  I-->>C: heads and continuation texts, or SELargeMsg
-  C->>C: a channel: every relay at msgContVersion, or CELargeMsgRelays
-  C->>S: createSndMessages: the heads
-  C->>S: createSndMessages: contEvents of each head's item ID
-  C->>A: one call: each head, then its continuations; notification with the last continuation
-  C->>S: saveSndChatItems: one item for each head; its continuations linked
+  C->>C: assertSndBlocks: splitLongMsg vr 3, or SELargeMsg
+  C->>C: a channel: assertRelaysLongMsgs, or CELargeMsgRelays
+  C->>I: sendDirectContactMessages, sendGroupSignedMessages_
+  I->>S: createSndLongMessages: the heads, then contEvents of each head's item
+  I->>A: one call: each head, then its continuations, with the call's notification flag
+  C->>S: saveSndChatItems: one item for each head; its signed continuations stored
 ```
 
 ### 3.2. Receiving
@@ -163,14 +133,14 @@ sequenceDiagram
   participant N as Agent
   participant R as Library/Subscriber.hs
   participant S as Store
-  N->>R: the head, continues = 2
+  N->>R: the head, continuations = 2
   R->>S: saveRcvMSG as now; keepMsgHead
   N->>R: x.msg.cont part 1
-  R->>S: addContinuation
+  R->>S: addKeptContinuation
   N->>R: x.msg.cont part 2
   R->>S: getKeptHead, deleteKeptHead
   R->>R: joinLongMsg; newContentMessage, messageUpdate, newGroupContentMessage or groupMessageUpdate, as now
-  Note over R: a relay or an admin also creates a delivery task for each block, as received
+  Note over R: a relay or an admin creates a delivery task for the head and for each continuation, with the head's notification
 ```
 
 ### 3.3. A lost continuation (D9)
@@ -179,95 +149,89 @@ sequenceDiagram
 sequenceDiagram
   participant N as Agent
   participant R as Library/Subscriber.hs
-  N->>R: the head, continues = 1
-  N->>R: another message of the author in the same chat and scope
+  N->>R: the head, continuations = 1
+  N->>R: another message of the author
   R->>R: lostContinuationMsg: the text received and "... (the rest was not received)"; processed as a message
   R->>R: then the other message, as now
 ```
 
 ## 4. Protocol and API
 
-`x.msg.new` and `x.msg.update` with a continuation:
-
 ```json
-{"v":"9-24","msgId":"<item>","event":"x.msg.new","params":{"content":{"type":"text","text":"<start>\n!- ... (long message, upgrade the app)!"},"continues":{"count":1,"olderAppsLength":40}}}
-{"v":"9-24","msgId":"<own>","event":"x.msg.cont","params":{"msgId":"<item>","part":1,"text":"<rest>"}}
+{"v":"9-23","msgId":"<item>","event":"x.msg.new","params":{"content":{"type":"text","text":"<start>\n!- ... (long message, upgrade the app)!"},"continues":{"continuations":1,"olderAppsLength":40}}}
+{"v":"9-23","msgId":"<own>","event":"x.msg.cont","params":{"msgId":"<item>","part":1,"text":"<rest>"}}
 ```
 
 - `continues` is omitted for a message of one block, so such messages are encoded as now.
-- The line for older apps (D10) is a newline and `!- ... (long message, upgrade the app)!`, the small-text markdown of `Markdown.hs`; when the head's text ends inside a code block (`fenceP`, `Markdown.hs:674-679`), a line with the block's fence precedes it.
-- Properties of `XMsgCont_` (`Protocol.hs`): `hasNotification` False (:1408-1417); `hasDeliveryReceipt` False (:1434-1439); `isForwardedGroupMsg` True (:552-573); `signableContent` True (:1459-1464). The head's notification is not requested; the last continuation's is (3.1).
+- The line for older apps (D10) is a newline and `!- ... (long message, upgrade the app)!`; when the head's text ends inside a code block, a line with the block's fence precedes it.
+- `XMsgCont_`: `isForwardedGroupMsg` True, `signableContent` True; no notification or delivery receipt of its own. Each block is sent with the notification flag of the call, and relays forward each continuation with the head's notification.
 - The API: the item is unchanged, with the whole text. New error `CELargeMsgRelays`. `docs/protocol/simplex-chat.md` and `docs/protocol/simplex-chat.schema.json`: `continues` and `x.msg.cont`. The bot API types are regenerated by CI.
 
 ## 5. Database
 
-Migration `M2026MMDD_long_messages`, SQLite and PostgreSQL, registered in both `Migrations.hs`:
+Migration `M20261213_long_messages`, SQLite and PostgreSQL:
 
 ```sql
-CREATE TABLE kept_msg_heads (
-  head_message_id INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+CREATE TABLE kept_msg_heads(
+  message_id INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
   connection_id INTEGER REFERENCES connections ON DELETE CASCADE,
   group_id INTEGER REFERENCES groups ON DELETE CASCADE,
   author_group_member_id INTEGER REFERENCES group_members ON DELETE CASCADE,
-  support_scope_group_member_id INTEGER REFERENCES group_members ON DELETE CASCADE,
-  item_shared_msg_id BLOB NOT NULL,
-  continues_count INTEGER NOT NULL,
-  older_apps_length INTEGER NOT NULL,
-  received_texts TEXT NOT NULL,             -- JSON list of texts
+  msg_signed TEXT,
   created_at TEXT NOT NULL
 );
-CREATE INDEX idx_kept_msg_heads_connection_id ON kept_msg_heads(connection_id);
-CREATE INDEX idx_kept_msg_heads_group_id ON kept_msg_heads(group_id, author_group_member_id, support_scope_group_member_id);
-
-CREATE TABLE chat_item_signed_continuations (
+CREATE TABLE kept_msg_continuations(
+  message_id INTEGER NOT NULL REFERENCES kept_msg_heads ON DELETE CASCADE,
+  cont_part INTEGER NOT NULL,
+  cont_message_id INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
+  cont_text TEXT NOT NULL,
+  PRIMARY KEY (message_id, cont_part)
+);
+CREATE TABLE chat_item_continuations(
   chat_item_id INTEGER NOT NULL REFERENCES chat_items ON DELETE CASCADE,
-  part INTEGER NOT NULL,
+  cont_part INTEGER NOT NULL,
   msg_body BLOB NOT NULL,
-  msg_chat_binding BLOB NOT NULL,
+  msg_chat_binding TEXT NOT NULL,
   msg_signatures BLOB NOT NULL,
-  PRIMARY KEY (chat_item_id, part)
+  PRIMARY KEY (chat_item_id, cont_part)
 );
 ```
 
-A kept head is removed with its head's `messages` row (`deleteOldMessages`, `Store/Messages.hs:399-401`). `chat_schema.sql` and the query plans are regenerated by CI.
+The head's event and signature are read from its `messages` row. `chat_schema.sql` and the query plans are regenerated by CI.
 
 ## 6. Changes by module
 
 | Module | Function | Change |
 |---|---|---|
-| `Protocol.hs` | types, tags, `appJsonToCM` (:1492), `chatToAppMessage` (:1596-1601), properties (:552, :1408-1464), versions (:71-99) | 1.1 and section 4 |
-| `Library/Commands.hs` | `assertAllowedContent` (:5053-5056) | text over `maxMsgTextLength`: `SELargeMsg`; it is applied to `APISendMessages` (:775), `APIUpdateChatItem` (:824) and note items (:812), not to forwards |
-| `Library/Commands.hs` | `sendContactContentMessages` (:5063-5124), `sendGroupContentMessages_` (:5134-5198) | split each item's event with 3 continuations, or 7 for a forward (`itemForwarded`); in a channel, the relay check of 2.2; create heads, then continuations, and deliver them in one call (3.1) |
-| `Library/Commands.hs` | `APIUpdateChatItem` (:824-903) | as above for `XMsgUpdate`, with 3 continuations |
-| `Library/Internal.hs` | `sendDirectContactMessages` (:2306-2314), `sendGroupSignedMessages_` (:2811-2894) | each split into creating the messages and delivering created messages, so that the content paths deliver heads and continuations together; other callers unchanged |
-| `Library/Internal.hs` | `batchSendConnMessagesB` (:2531-2552), `sendGroupSignedMessages_` | a notification flag for each batch, from its messages, in place of one flag for the call (:2310, :2809) |
-| `Library/Internal.hs` | `quoteContent` (:374-400) | the quoted text cut to `maxQuotedTextLength` |
-| `Library/Internal.hs` | `saveSndChatItems` (:3067-3093), `NewSndChatItemData` (:3056-3065) | continuations' messages linked to the item (`chat_item_messages`); signed continuations stored with `addChatItemSignedCont` |
-| `Library/Internal.hs` | `sendHistory`, `processContentItem` (:1421-1567) | an unsigned long item is split again with 7 continuations; a signed one is sent as its signed head and stored signed continuations; all as forward elements, in order |
-| `Library/Subscriber.hs` | direct dispatch (:595-617), group dispatch (:1092-1142), forwarded dispatch (:4152-4175) | before an event of an author with a kept head: release it (2.1); a head with `continues`: keep it; `XMsgCont`: 2.1, then the joined head to the existing handler; in groups, a delivery task for each block |
-| `Library/Subscriber.hs` | `newGroupContentMessage`, `groupMessageUpdate` (:2282, :2373) | the joined head's continuations' signed messages stored with the item |
-| `Store/Messages.hs` | 1.3, 1.4 | new functions; `getGroupHistoryItems` with signed continuations |
-| `Controller.hs`, `View.hs` | `ChatErrorType` | `CELargeMsgRelays`; terminal text "long message not sent: relay <name> of this channel uses an older version" |
-| Kotlin `model/SimpleXAPI.kt` (:1282-1312, :1362-1379) | `processSendMessageCmd`, `apiUpdateChatItem` | the alert of D6 for `CELargeMsgRelays`; the error type in the model |
-| iOS `Shared/Model/SimpleXAPI.swift` (:565-604), `SimpleXChat/APITypes.swift` | `processSendMessageCmd`, `apiUpdateChatItem` | the same |
+| `Protocol.hs` | types, tags, parse and encode, the functions of 1.1 | 1.1 and section 4 |
+| `Messages.hs` | `SndMessage`, `RcvMessage` | `signedConts` |
+| `Library/Commands.hs` | `assertAllowedContent` | text over `maxMsgTextLength`: `SELargeMsg`, for sent messages, edits and notes, not forwards |
+| `Library/Commands.hs` | `sendContactContentMessages`, `sendGroupContentMessages_`, `APIUpdateChatItem` | `assertSndBlocks` except for forwards; `assertRelaysLongMsgs` in groups; the direct edit is sent with `sendDirectContactMessages` |
+| `Library/Internal.hs` | `sendDirectContactMessages`, `sendGroupSignedMessages_` | `createSndLongMessages`; heads and continuations delivered together; the heads returned |
+| `Library/Internal.hs` | `quoteContent` | the quoted text cut to `maxQuotedTextLength` |
+| `Library/Internal.hs` | `sendHistory` | a signed item: its head and stored signed continuations; otherwise the content split again with 7 continuations and new message IDs |
+| `Library/Subscriber.hs` | direct dispatch, group `processEvent`, `processForwardedMsg` | `receiveBlock`, then each message to process through the existing dispatch; delivery tasks for the head and each continuation |
+| `Library/Subscriber.hs` | `groupMessageUpdate` | the signed continuations stored with the item |
+| `Store/Messages.hs` | 1.3 | kept heads; `createNewSndChatItem`, `createNewRcvChatItem` and `updateChatItemSignedMsg` store `signedConts` |
+| `Controller.hs`, `View.hs` | `ChatErrorType` | `CELargeMsgRelays`; "long message not sent: relay <name> of this channel uses an older version" |
+| Kotlin `model/SimpleXAPI.kt` | `processSendMessageCmd`, `apiUpdateChatItem`, `ChatErrorType` | the alert of D6 |
+| iOS `Shared/Model/SimpleXAPI.swift`, `ComposeView.swift`, `SimpleXChat/APITypes.swift` | `sendMessageErrorAlert`, `updateMessage`, `ChatErrorType` | the alert of D6 |
 
 ## 7. Tests
 
 | Rule | Test |
 |---|---|
-| R1, D8 | `Direct.hs`: 20,000 Latin characters arrive as one item in 2 blocks; 20,001 are refused with `SELargeMsg`; 15,000 emoji in 4 blocks; 16,000 emoji refused |
-| R1 | `Direct.hs`: 20,000 Cyrillic characters beside an image arrive as one item in 4 blocks |
-| R2 | `ProtocolTests.hs`: `x.msg.cont` and `continues` encode and parse; a head with `count` 8 parses as a message of one block |
-| R3 | `Direct.hs`: one `newChatItems` event for a message of 4 blocks; the item's text is the whole text without the line for older apps |
-| R4 | `Direct.hs`, `Groups.hs`: an edit of a long item sends the whole text; the recipient's item has the new text |
-| R5 | `Groups.hs`: a long item forwarded to a channel with a forward link uses a fifth block; history gives a new member the whole item |
-| R6 | `ChatRelays.hs`: a long post through two relays arrives whole; a relay at version 23: `CELargeMsgRelays` with its name |
-| R7 | `Groups.hs`: in a group that signs messages, a long item is verified; an unsigned continuation of a signed head creates the bad-signature item |
-| R8 | `Direct.hs`: a reply to a long item has a quote of 1,000 characters |
-| R9, D9 | `Groups.hs`: a continuation without a kept head is dropped; another message of the author before the continuation shows the text received with the line of D9 |
-| D10 | `Groups.hs`: a member at version 22 receives the head with the line for older apps |
-| apps | Kotlin and iOS: the alert of D6 on a recorded `CELargeMsgRelays` response |
+| R1, R3, D8 | `ProtocolTests.hs`, "Long messages": 20,000 characters in 2 blocks, 20,000 Cyrillic characters beside an image in 4, 15,000 emoji in 4 and 16,000 refused, each joined into the original text |
+| D10 | `ProtocolTests.hs`: a code block open at the cut is closed before the line for older apps |
+| R2 | `ProtocolTests.hs`: `continues` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse |
+| R1, R3, R4, R8, R10 | `Direct.hs`, "send, quote and edit long message": 19,999 characters received whole; 20,999 refused with `SELargeMsg`; a reply quotes 1,000 characters; an edit sends the whole new text |
+| R3 | `Groups.hs`, "send long message": two members receive it whole |
+| R9, D9 | `Groups.hs`, "show the received text of a long message when the rest is lost": a head without its continuation, then another message |
+| R5, R6 | `Groups.hs`, "should send long channel post and its history": through a relay, and to a member who joins later |
+| R5, R6, R7 | `Groups.hs`, "should send signed long channel post and its history": verified, and served signed in history |
+| R6, D5 | `Groups.hs`, "should refuse long channel post with an older relay": `CELargeMsgRelays` names the relay; the response is recorded for the app tests |
+| D6 | Kotlin `LongMessageAlertTest` (send and edit), iOS `LongMessageTests` (send): the alert on the recorded response |
 
 ## 8. Order of work
 
-One pull request: the protocol, the core, the relay alert in both apps, the tests, and the protocol docs. Its CI runs the core tests `Direct`, `Groups`, `ChatRelays` and `ProtocolTests`, and the app tests of the alert.
+One pull request: the protocol, the core, the relay alert in both apps, the tests, and the protocol docs.
