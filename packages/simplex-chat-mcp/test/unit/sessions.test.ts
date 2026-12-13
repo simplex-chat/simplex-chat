@@ -2294,6 +2294,22 @@ describe("session channel", () => {
     expect(answers(chat)).toEqual([])
   })
 
+  it("ends the wait for the file of a prompt that its sender deleted during the download, and delivers the next prompt at once", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
+    const chat = new FakeChat()
+    const {session, lines} = await channel(chat)
+    const offered = fileItem(43, {type: "file", text: "See the log"}, {type: "rcvInvitation"}, {chatDir: from(invitedAlice), fileId: 8})
+    const path = join(sessionFolder(root, id1), "files", "group", "8.pdf")
+    chat.responses.set(`/freceive 8 approved_relays=on ${path}`, {type: "rcvFileAccepted", user, chatItem: event(sessionGroup, offered)})
+    session.onMessage(event(sessionGroup, offered))
+    await jest.advanceTimersByTimeAsync(1_000)
+    session.onDeleted({deletedChatItem: event(sessionGroup, offered)})
+    session.onMessage(event(sessionGroup, item(44, "Fix the build", from(invitedAlice))))
+    await jest.advanceTimersByTimeAsync(0)
+    expect(lines).toEqual([{prompt: {text: "Fix the build", from: "Alice", item: 44}}])
+    expect(answers(chat)).toEqual([])
+  })
+
   it("passes an owner's prompt without its file when the file does not arrive in 10 minutes", async () => {
     jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()

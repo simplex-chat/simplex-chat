@@ -1065,9 +1065,12 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-goal
   onDeleted(deletion: T.ChatItemDeletion): void {
-    const {itemId} = deletion.deletedChatItem.chatItem.meta
+    const {meta: {itemId}, file} = deletion.deletedChatItem.chatItem
     const sender = deletedBySender(deletion)
-    if (sender !== undefined) bounded(this.deleted.add(itemId))
+    if (sender !== undefined) {
+      bounded(this.deleted.add(itemId))
+      if (file !== undefined) this.fileDone(file.fileId, "deleted")
+    }
     this.queue(async () => {
       if (sender !== undefined) this.withdraw(sender, itemId)
       if (itemId === this.data.goal?.item) await this.dropGoal()

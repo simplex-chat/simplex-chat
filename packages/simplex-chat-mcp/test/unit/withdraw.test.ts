@@ -10,7 +10,7 @@ function engine(answers: {[tool: string]: object[]}) {
   const calls: [string, object][] = []
   const aborted: string[] = []
   const timers: {fn: () => void; cancelled: boolean}[] = []
-  const file: {mtimeMs?: number} = {}
+  const file: {text?: string} = {}
   const $: Engine = {
     mcp: {
       call: async (server, tool, args) => {
@@ -26,7 +26,7 @@ function engine(answers: {[tool: string]: object[]}) {
         return {cancel: () => void (timer.cancelled = true)}
       },
     },
-    fs: {stat: async path => (path === signal && file.mtimeMs !== undefined ? {mtimeMs: file.mtimeMs} : Promise.reject(new Error(`ENOENT: ${path}`)))},
+    fs: {read: async path => (path === signal && file.text !== undefined ? file.text : Promise.reject(new Error(`ENOENT: ${path}`)))},
   }
   return {$, calls, aborted, timers, file}
 }
@@ -55,12 +55,12 @@ describe("hooks module", () => {
     ])
   })
 
-  it("checks the running turn with the items of all its prompts each second the withdrawals file changed, stops it and reports the stop when turn_check returns a withdrawn item, ignores the turns of agents, and stops checking at the turn's end", async () => {
+  it("checks the running turn with the items of all its prompts each second the text of the withdrawals file changed, stops it and reports the stop when turn_check returns a withdrawn item, ignores the turns of agents, and stops checking at the turn's end", async () => {
     const {$, calls, aborted, timers, file} = engine({prompt_submit: [{drop: false, signal}, {drop: false, signal}, {drop: false, signal}], turn_check: [{stop: []}, {stop: [42]}, {stop: []}]})
     const on = hooks()
     const next = async (e: object) => e
-    const tick = async (mtimeMs?: number) => {
-      file.mtimeMs = mtimeMs ?? file.mtimeMs
+    const tick = async (text?: string) => {
+      file.text = text ?? file.text
       timers[0].fn()
       for (let i = 0; i < 3; i++) await settled()
     }
@@ -72,10 +72,10 @@ describe("hooks module", () => {
     expect(timers).toHaveLength(1)
     await tick()
     expect(calls).toHaveLength(3)
-    await tick(1)
+    await tick("1\n")
     await tick()
     expect(aborted).toEqual([])
-    await tick(2)
+    await tick("2\n")
     expect(aborted).toEqual(["t1"])
     expect(calls.slice(3)).toEqual([
       ["plugin:simplex:simplex turn_check", {items: [40, 41, 42]}],

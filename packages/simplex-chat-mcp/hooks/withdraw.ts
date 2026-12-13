@@ -2,7 +2,7 @@ export interface Engine {
   mcp: {call: (server: string, tool: string, args: {[key: string]: unknown}) => Promise<{content: {type: string; text?: string}[]; isError: boolean}>}
   turn: {abort: (input: {turnId: string}) => Promise<void>}
   clock: {every: (ms: number, fn: () => void) => {cancel: () => void}}
-  fs: {stat: (path: string) => Promise<{mtimeMs: number}>}
+  fs: {read: (path: string) => Promise<string>}
 }
 
 export interface Events {
@@ -19,7 +19,7 @@ interface Withdrawals {
   starting: number[]
   turn?: {id: string; items: number[]; poll: {cancel: () => void}}
   signal?: string
-  seen?: number
+  seen?: string
   checking: boolean
 }
 
@@ -74,7 +74,7 @@ async function check($: Engine, state: Withdrawals): Promise<void> {
   if (turn === undefined || signal === undefined || turn.items.length === 0 || state.checking) return
   state.checking = true
   try {
-    const seen = (await $.fs.stat(signal).catch(() => undefined))?.mtimeMs
+    const seen = await $.fs.read(signal).catch(() => undefined)
     if (seen === state.seen) return
     state.seen = seen
     const {stop} = await call<{stop: number[]}>($, "turn_check", {items: turn.items})

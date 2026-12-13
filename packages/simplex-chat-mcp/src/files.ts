@@ -60,7 +60,7 @@ export function withdrawalsFile(root: string, id: string): string {
 
 // spec: spec/architecture.md#files-withdrawalsfile
 export function touchWithdrawalsFile(file: string): void {
-  writePrivateFile(file, `${Date.now()}\n`)
+  writePrivateFile(file, `${process.hrtime.bigint()}\n`)
 }
 
 // spec: spec/architecture.md#files-sessionfile

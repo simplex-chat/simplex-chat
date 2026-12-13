@@ -52,7 +52,7 @@ The service, per member of a session's group:
 ```
 newest      the item of the member's last message passed to the session as a prompt; an edit keeps it
 deletion    by its sender: no toChatItem, a "deleted" mark, or a "moderated" mark by the sender
-            its item kept in deleted: deliver passes and posts nothing for it
+            its item kept in deleted: deliver passes and posts nothing for it; the wait for its file ends
             withdrawn when its item is the sender's newest and the session is attached: {withdrawn} line
             any other deletion, or no attachment: nothing
 ```
@@ -84,7 +84,7 @@ state     event                                                   next
 idle      prompt.submit of this channel, no turnId                idle: starting += its items, notice tags skipped
 idle      turn.start of the main loop                             running: items = starting, starting = [], poll every 1 s
 running   prompt.submit of this channel with the running turnId   running: items += its items
-running   poll: $.fs.stat of the withdrawals file, mtime changed  turn_check items
+running   poll: $.fs.read of the withdrawals file, text changed   turn_check items
 running   turn_check: stop not empty                              $.turn.abort, turn_check stopped
 running   turn.complete of the running turn                       idle: poll cancelled
 any       prompt_submit answers drop                              the prompt dropped
@@ -108,7 +108,7 @@ sequenceDiagram
     M-->>C: {drop}
   else 41 read, its turn runs
     S->>S: write the withdrawals file
-    M->>M: $.fs.stat, mtime changed
+    M->>M: $.fs.read, text changed
     M->>S: turn_check [41]
     S-->>M: stop [41]
     M->>C: $.turn.abort
@@ -146,7 +146,7 @@ sequenceDiagram
 | Rule | Test |
 |---|---|
 | R1 | sessions.test.ts: the sender's deletion of the newest prompt sends `{withdrawn}`; an older prompt, a moderation and a deletion by another member send nothing |
-| R2 | session.test.ts: `prompt_submit` drops a withdrawn queued item and every later copy, and sends the batch's other items again once; withdraw.test.ts: the module answers `{drop}` and skips notice tags; sessions.test.ts: a prompt deleted while its file is received is not passed |
+| R2 | session.test.ts: `prompt_submit` drops a withdrawn queued item and every later copy, and sends the batch's other items again once; withdraw.test.ts: the module answers `{drop}` and skips notice tags; sessions.test.ts: a prompt deleted while its file is received is not passed, and the next prompt is passed at once; files.test.ts: each touch writes a new text |
 | R3 | session.test.ts: the withdrawals file is written, `turn_check` returns the withdrawn item of the turn, also one queued again by an edit, and the notice with the stop follows `stopped`; withdraw.test.ts: the module checks a turn's items of all its prompts only after the file changed, calls `$.turn.abort` and then `turn_check` with `stopped` |
 | R4 | session.test.ts: a withdrawn read item gets its notice after 2 s without a check |
 | R5 | sessions.test.ts: a withdrawal posts nothing in the group, also for a prompt whose file is received |
@@ -167,7 +167,7 @@ The hooks module's behaviour in Claude Code rests on its code, 2.1.311, until th
 | hooks.json names a hooks module under `modules` | 239332000 |
 | a queued prompt that starts a turn passes the prompt hooks without `turnId` | 257646140 |
 | `$.mcp.call` runs `$.tool.call`, the tool pipeline with the settings hooks | 252375403, 252368066 |
-| `$.fs.stat` runs one `lstat` in the process | 252112575, 252109865 |
+| `$.fs.read` opens, reads and closes the file in the process, outside the tool pipeline | 252109865 |
 
 ## 7. Order of work
 
