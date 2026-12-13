@@ -7,6 +7,7 @@ are in the last section.
 
 ```mermaid
 flowchart TD
+  Q11["Q11. What is measured against master"] --> Q8
   Q8["Q8. Where calls' packets and media are parsed and decoded"] --> Q1["Q1. Who runs calls on Android and desktop"]
   Q8 --> Q10["Q10. The TLS library of WebRTC"]
   Q8 --> Q4["Q4. H.264"]
@@ -16,6 +17,36 @@ flowchart TD
   Q5["Q5. call.js improvements before this work"] --> Q4
   Q5 --> Q6
 ```
+
+## Q11. What is measured against master
+
+- Premise: native calls are compared with master on what users experience (D12); which measures, on which networks and
+  devices, is not yet agreed. Master is measured in the same runs as native calls.
+- Options, any number of them:
+  - (a) recommended. Time to connect, from answering to first sound and picture.
+    Tells how long users wait after answering. Costs little: timestamps of the call's own events.
+  - (b) recommended. Recovery after a network change.
+    Tells whether a call survives a switch of network or relay path, and how long sound and picture stop. Costs a
+    harness that changes the network path during a call.
+  - (c) recommended. Video resolution and frame rate.
+    Tells how sharp and smooth the contact's video is. Costs little: WebRTC's own statistics.
+  - (d) recommended. Audio gaps.
+    Tells whether speech breaks up. Costs little: WebRTC's own statistics of concealed audio.
+  - (e) recommended. CPU time, for battery.
+    Tells battery drain and heat. Costs little on desktop runners and in the iPhone simulator; on a phone it takes
+    Device Farm minutes (D14).
+  - (f) recommended. Memory, and the app's start time.
+    Tells whether the system closes the app sooner, and whether a call leaves memory behind. Costs little.
+  - (g) recommended. App size.
+    Tells the download and the storage that users give up. Costs nothing beyond the builds.
+  - (h) recommended. Networks: clean, lossy, slow, and through relays only.
+    Tells how calls behave where quality differs most. Costs network shaping in the harness, built once; each network
+    adds a run.
+  - (i) recommended. Devices: desktop runners, the Android emulator, the iPhone simulator, and one real older Android
+    phone with the 32-bit app (D14).
+    Tells phone results that the emulator cannot show. Costs Device Farm minutes for one phone.
+- Recommendation: all of (a)–(i): each shows something users notice; the costs are the harness's network shaping, built
+  once, and one phone (D14).
 
 ## Q8. Where calls' packets and media are parsed and decoded
 
@@ -102,8 +133,10 @@ flowchart TD
 
 ## Q5. call.js improvements before this work
 
-- Premise: gitsper's changes to today's call.js connect calls in half the time, recover from a network change in about
-  half the time, and give sharper, smoother video and fewer gaps in audio on lossy networks (#8403). This work replaces
+- Premise: gitsper, an outside GitHub account, has changes to today's call.js in their fork
+  ([calls/tip](https://github.com/gitsper/simplex-chat/tree/calls/tip)); in their pull request #8403 they report that
+  these connect calls in half the time, recover from a network change in about half the time, and give sharper,
+  smoother video and fewer gaps in audio on lossy networks. We have not verified these numbers. This work replaces
   call.js after link previews and video (D7), and then has to match master (D12).
 - Options:
   - (a) recommended. Merged as gitsper sends them, without H.264 (Q4).
@@ -132,13 +165,15 @@ flowchart TD
 
 ## Q4. H.264
 
-- Premise: you decided on VP8 and Opus, as today (D4). gitsper's series adds H.264 between apps that both support it;
-  once it is merged, removing it would be a regression against master (D12).
+- Premise: you decided on VP8 and Opus, as today (D4). gitsper, an outside GitHub account, has unsubmitted changes to
+  call.js in their fork ([calls/tip](https://github.com/gitsper/simplex-chat/tree/calls/tip)); one adds H.264, used when
+  both apps in a call support it. Today's master has no H.264, so native calls without it are no regression. The
+  question is whether native calls add H.264 now or after this work.
 - Options:
   - (a) recommended. VP8 and Opus only (D4); H.264 after this work.
     iPhones keep encoding video in software; Android phones use a hardware VP8 encoder where they have one. Costs no
     battery saving from hardware H.264 until after this work.
-  - (b) H.264 now, with gitsper's commits: a change of D4.
+  - (b) H.264 in native calls now: a change of D4.
     Less battery for video between phones with hardware H.264, also to decode under Q8 (a) or (d); this work grows
     and ships later.
 - Recommendation: (a).
@@ -150,6 +185,7 @@ Google's WebRTC M156.
 
 | Question | Facts and sources; how the options work |
 |---|---|
+| Q11 | D12: every change is measured against master on what users see; no measures, networks or devices have been agreed for calls. Master's calls run in the WebView on Android and in the user's browser on desktop (CallView.android.kt:736-767; CallView.desktop.kt:179), so master is measured on those paths, in the same runs and on the same devices as native calls. Proposed harness: our own, on a Linux runner, run on demand: two clients, each with master's call.js in Chromium or with the native engine, calling through relays of the harness that add loss, delay and rate limits and change the network path during a call, with statistics read from WebRTC on both sides. gitsper's harness in their pull request #8403 is another way: two Chromium peers with call.js through such relays, about 400 lines added to the call tests of packages/simplex-chat-webrtc (harness.js, quality.js, bench.js, quality.test.js); against our own, it runs call.js only, so the native engines need a client in it, and it lives in the package that this work removes (D16). Its numbers are gitsper's and are not used here. Devices: D14 allows one real device, only where the emulator and the simulator cannot answer; the Android emulator runs the app under ARM translation, so phone results come from one real older Android phone with the 32-bit app (armeabi-v7a) on Device Farm, and the iPhone runs in the simulator on Apple silicon. |
 | Q8, now | Android: the WebView, which Android runs in a separate process from Android 8, the app's minimum, except on devices with little memory (CallView.android.kt:736-767; common/build.gradle.kts:163). Desktop: the user's browser (CallView.desktop.kt:179). iOS: the app's process, VP8 by libvpx (project.pbxproj:782, 1428; WebRTCClient.swift:1276-1288). The camera, the microphone and the audio devices need the app's permissions, so they stay in the app's process in every option. The device link's WebRTC is driven by the core (device-link plan). |
 | Q8, decisions | D1 and D2: neither a WebView nor a browser, and not inside libsimplex. The video-sandbox plan: video playback is not decoded in WebAssembly (its D1); the desktop app decodes videos from others in a separate process that the OS restricts (its D3); phones play them with the platform players (its D4); voice messages are played as videos are (its D8). |
 | Q8, packets | WebRTC starts its own network thread with a socket server (pc/connection_context.cc:38-52 at branch-heads/8078). The sandbox module imports only the host's functions, and each call into it is a request that a host thread runs under a deadline (picture-sandbox plan, 3-spec.md:211, 251-254). |
@@ -162,6 +198,6 @@ Google's WebRTC M156.
 | Q10 | BoringSSL is WebRTC's default (webrtc.gni:280 at branch-heads/8078). Questions of 24 and 25 Oct, answer 5. The desktop apps ship only OpenSSL's crypto library, libcrypto (desktop Main.kt:103-111 on Windows; scripts/desktop/build-lib-mac.sh:111-115). DTLS 1.3, the choice of key-exchange groups and WebRTC's own handshake retransmission timeouts (`DTLSv1_set_initial_timeout_duration`) compile only with BoringSSL (rtc_base/openssl_stream_adapter.cc:108-112, 609-627, 960-967, 1443-1449 at branch-heads/8078); with OpenSSL, a lost handshake packet is resent on OpenSSL's own timer. Under Q8 (b), the TLS library is in the call process. D9: patch files are allowed. |
 | Q7 | Answer 3 of 25 Oct; question 7 of 5 Nov proposed WebRTC's Java module on Android and Signal's cubeb module on desktop, and only "no Oboe" is recorded (D5). WebRTC's modules: modules/audio_device/linux, mac and win, built by default (webrtc.gni:287 at branch-heads/8078). The device menu of `sh/desktop-native-calls`, its fallback to the system's default device and its notices of disconnected devices use cubeb (NativeCallEngine.kt:34-46, 89-94). Under (a), devices are listed and chosen, and their changes reported, through webrtc-java's device functions (MediaDevices.java:45-55; AudioDeviceModuleBase.java:169-210 at `045b78d89b`), and the fallback to the default device is written in the engine. webrtc-java finds a device by its id, and where no device has an id it uses the default device for any request (JNI_AudioDeviceModuleBase.cpp:50-68, 235, 272). The ids are left empty by WebRTC's PulseAudio and ALSA modules (audio_device_pulse_linux.cc:716-718, 754-756; audio_device_alsa_linux.cc:645-646, 664-665 at branch-heads/8078) and by its macOS module (audio_device_mac.cc:771-772, 790-791), and filled by its Windows module (audio_device_core_win.cc:1541-1543, 1617-1619). webrtc-java's patch_for_mac_deviceId.patch fills them on macOS; the PulseAudio module reads each device's name (:1361, 1390), which a patch of this work gives as its id; with ALSA alone, Linux calls use the default devices. A change of device is refused on most platforms while audio plays (AudioDeviceModuleBase.java:189-191, 206-208), so the engine stops and restarts audio to switch. Under (b), the cubeb module of Signal's RingRTC, built with Signal's fork of WebRTC. |
 | Q3 | The desktop app opens the call page in the default browser (CallView.desktop.kt:179). The two options are drawn in images/1-01-desktop-call.svg. |
-| Q5 | #8403, measured on master's call.js: connected in 0.8 s in place of 1.6 s with STUN and TURN servers; media after a path change in 4.2–4.4 s in place of 7.6–8.2 s; received video 960x540 at 30 fps in place of 720x541 at 23 fps; audio concealed at 2% loss 0.03% in place of 1.2–1.6%, as its table and its summary give. D16: call.js has no user once Android and desktop move to the native engine, and it is removed in this work with its package and the simplex.chat/call page. |
+| Q5 | gitsper's claims in their pull request #8403, not verified by us: connected in 0.8 s in place of 1.6 s with STUN and TURN servers; media after a path change in 4.2–4.4 s in place of 7.6–8.2 s; received video 960x540 at 30 fps in place of 720x541 at 23 fps; audio concealed at 2% loss 0.03% in place of 1.2–1.6%, as its table and its summary give. The changes are in their branch calls/tip, not submitted. D16: call.js has no user once Android and desktop move to the native engine, and it is removed in this work with its package and the simplex.chat/call page. |
 | Q6 | D15 (25 Oct, answer 2). D13: built from the end state. Under Q1 (a), Android and desktop share one engine. |
 | Q4 | gitsper's series: a frame format of H.264 for the frame encryption, an optional list of codecs in `x.call.inv` and `x.call.offer` (`fb8824af84`), and code in call.js and in the iOS client (`97f1ed7bfa`, `70d25fad6b`, `ce3c6f3e8f`). The iOS app encodes VP8 in software (WebRTCClient.swift:1276-1288); WebRTC's Android SDK encodes VP8 in hardware where the phone reports a hardware VP8 encoder (HardwareVideoEncoderFactory.java:187-214 at branch-heads/8078). H.264 decoding follows Q8: the phones' decoders under (a) and (d), a decoder in the sandbox under (c). Under (a), gitsper's H.264 commits are not merged under Q5 (a), and H.264 is later written once in the Kotlin engine and once in the iOS client; under (b), calls with earlier apps stay on VP8. |
