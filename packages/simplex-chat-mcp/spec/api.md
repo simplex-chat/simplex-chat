@@ -1359,7 +1359,7 @@ A `{tools}` line of `/attach` sends no notification. The session server keeps it
 
 A restart of the session server forgets the withdrawals and the module's calls: a prompt still queued then reaches Claude with its notice, and until the next prompt of the group passes the module, a withdrawal of a prompt in the running turn only tells Claude.
 
-Claude Code 2.1.271 or later loads the module, while its rollout flag of plugin hooks modules, `tengu_plugin_hooks_modules`, is on, as it is by default. Under managed settings with `allowManagedModsOnly`, it loads only when managed settings enable the plugin from a local marketplace that they declare, or list it in `prependPlugins` or `appendPlugins`.
+Claude Code 2.1.286 or later loads the module, while its rollout flag of plugin hooks modules, `tengu_plugin_hooks_modules`, is on, as it is by default. Under managed settings with `allowManagedModsOnly`, it loads only when managed settings enable the plugin from a local marketplace that they declare, or list it in `prependPlugins` or `appendPlugins`.
 
 Channel instructions, in Markdown ([`channelInstructions`](../src/session.ts)):
 - the attributes of a prompt;
