@@ -26,7 +26,8 @@ WORKDIR /names/webapp
 COPY apps/simplex-domains/webapp/package.json apps/simplex-domains/webapp/package-lock.json ./
 RUN npm ci
 COPY apps/simplex-domains /names
-RUN VITE_MOVED_TO="$NAMES_MOVED_TO" npm run build
+ARG VITE_MOVED_TO=https://simplex.domains
+RUN npm run build
 
 # The webapps service: copies the two builds into the folder Caddy serves, mounted at /out.
 FROM ubuntu:${UBUNTU} AS webapps

@@ -15,6 +15,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.views.chat.item.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -42,7 +43,7 @@ class TerminalMetaLayoutTest {
   ): Result {
     val drawn = mutableSetOf<String>()
     renderScene(direction) {
-      CompositionLocalProvider(LocalTerminalLayout provides true) {
+      CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
         Box(Modifier.width(rowWidth.dp).record(placed, "row")) {
           ItemWithMeta(
             meta = { Box(Modifier.record(placed, "meta").drawBehind { drawn += "meta" }.fixed(metaWidth, metaHeight, metaBaseline)) },

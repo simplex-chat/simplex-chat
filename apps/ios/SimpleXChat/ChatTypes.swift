@@ -1783,6 +1783,7 @@ public struct FullGroupPreferences: Decodable, Equatable, Hashable {
     public var history: GroupPreference
     public var support: GroupPreference
     public var signMessages: GroupPreference
+    public var msgPriority: RoleGroupPreference?
     public var commands: [ChatBotCommand]
 
     public init(
@@ -1797,6 +1798,7 @@ public struct FullGroupPreferences: Decodable, Equatable, Hashable {
         history: GroupPreference,
         support: GroupPreference,
         signMessages: GroupPreference,
+        msgPriority: RoleGroupPreference? = nil,
         commands: [ChatBotCommand]
     ) {
         self.timedMessages = timedMessages
@@ -1810,6 +1812,7 @@ public struct FullGroupPreferences: Decodable, Equatable, Hashable {
         self.history = history
         self.support = support
         self.signMessages = signMessages
+        self.msgPriority = msgPriority
         self.commands = commands
     }
 
@@ -1841,6 +1844,7 @@ public struct GroupPreferences: Codable, Hashable {
     public var history: GroupPreference?
     public var support: GroupPreference?
     public var signMessages: GroupPreference?
+    public var msgPriority: RoleGroupPreference?
     public var commands: [ChatBotCommand]?
 
     public init(
@@ -1855,6 +1859,7 @@ public struct GroupPreferences: Codable, Hashable {
         history: GroupPreference? = nil,
         support: GroupPreference? = nil,
         signMessages: GroupPreference? = nil,
+        msgPriority: RoleGroupPreference? = nil,
         commands: [ChatBotCommand]? = nil
     ) {
         self.timedMessages = timedMessages
@@ -1868,6 +1873,7 @@ public struct GroupPreferences: Codable, Hashable {
         self.history = history
         self.support = support
         self.signMessages = signMessages
+        self.msgPriority = msgPriority
         self.commands = commands
     }
 
@@ -1899,6 +1905,7 @@ public func toGroupPreferences(_ fullPreferences: FullGroupPreferences) -> Group
         history: fullPreferences.history,
         support: fullPreferences.support,
         signMessages: fullPreferences.signMessages,
+        msgPriority: fullPreferences.msgPriority,
         commands: fullPreferences.commands
     )
 }
@@ -2416,6 +2423,18 @@ public enum ChatInfo: Identifiable, Decodable, NamedChat, Hashable {
         }
     }
 
+    private var silentNotCounted: Bool {
+        chatSettings?.enableNtfs == .all
+    }
+
+    public func countedForUser(_ chatItem: ChatItem) -> Bool {
+        chatItem.isRcvNew && !(chatItem.meta.silent && silentNotCounted)
+    }
+
+    public func countedForUser(unreadCount: Int, unreadSilent: Int) -> Int {
+        silentNotCounted ? unreadCount - unreadSilent : unreadCount
+    }
+
     public var chatSettings: ChatSettings? {
         switch self {
         case let .direct(contact): return contact.chatSettings
@@ -2553,12 +2572,16 @@ public struct ChatStats: Decodable, Hashable {
     public init(
         unreadCount: Int = 0,
         unreadMentions: Int = 0,
+        unreadSilent: Int = 0,
+        unreadHighPriority: Int = 0,
         reportsCount: Int = 0,
         minUnreadItemId: Int64 = 0,
         unreadChat: Bool = false
     ) {
         self.unreadCount = unreadCount
         self.unreadMentions = unreadMentions
+        self.unreadSilent = unreadSilent
+        self.unreadHighPriority = unreadHighPriority
         self.reportsCount = reportsCount
         self.minUnreadItemId = minUnreadItemId
         self.unreadChat = unreadChat
@@ -2566,11 +2589,15 @@ public struct ChatStats: Decodable, Hashable {
 
     public var unreadCount: Int = 0
     public var unreadMentions: Int = 0
+    public var unreadSilent: Int = 0
+    public var unreadHighPriority: Int = 0
     // actual only via getChats() and getChat(.initial), otherwise, zero
     public var reportsCount: Int = 0
     public var minUnreadItemId: Int64 = 0
     // actual only via getChats(), otherwise, false
     public var unreadChat: Bool = false
+
+    public var allUnreadSilent: Bool { unreadCount > 0 && unreadCount == unreadSilent }
 }
 
 public enum GroupChatScope: Decodable {
@@ -3941,6 +3968,14 @@ public struct AChatItemUpdate: Decodable, Hashable {
     public var chatInfo: ChatInfo
     public var chatItem: ChatItem
     public var prevChatItem: ChatItem
+
+    public var showNotification: Bool {
+        (chatItem.isRaised(from: prevChatItem) || chatItem.isAsNew(from: prevChatItem)) && chatInfo.ntfsEnabled(chatItem: chatItem) && chatItem.showNotification
+    }
+
+    public var userUnreadChange: Int {
+        unreadCountChange(prevChatItem, chatItem) { chatInfo.ntfsEnabled(chatItem: $0) && chatInfo.countedForUser($0) }
+    }
 }
 
 public struct CIMentionMember: Decodable, Hashable {
@@ -4030,6 +4065,14 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
 
     public var isRcvNew: Bool { meta.isRcvNew }
 
+    public func isRaised(from prevItem: ChatItem) -> Bool {
+        meta.highPriority && !prevItem.meta.highPriority
+    }
+
+    public func isAsNew(from prevItem: ChatItem) -> Bool {
+        meta.itemTs != prevItem.meta.itemTs
+    }
+
     public var isDeletedContent: Bool {
         switch content {
         case .sndDeleted: return true
@@ -4087,7 +4130,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
     public var showNotification: Bool {
         switch content {
         case .sndMsgContent: return false
-        case .rcvMsgContent: return meta.itemDeleted == nil
+        case .rcvMsgContent: return meta.itemDeleted == nil && !meta.silent
         case .sndDeleted: return false
         case .rcvDeleted: return false
         case .sndCall: return false
@@ -4250,35 +4293,35 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         }
     }
 
-    public var hasHeaderAboveQuote: Bool {
-        isReport || meta.itemDeleted != nil || meta.isLive
+    public func hasHeaderAboveQuote(layout: ChatLayout) -> Bool {
+        isReport || meta.itemDeleted != nil || (layout != .terminal && meta.isLive)
     }
 
-    public var hasQuoteOrHeader: Bool {
-        quotedItem != nil || meta.itemForwarded != nil || hasHeaderAboveQuote
+    public func hasQuoteOrHeader(layout: ChatLayout) -> Bool {
+        quotedItem != nil || meta.itemForwarded != nil || hasHeaderAboveQuote(layout: layout)
     }
 
-    public var textAtItemTop: Bool {
+    public func textAtItemTop(layout: ChatLayout) -> Bool {
         let textContent = switch content.msgContent {
         case .text: true
         case .unknown: file == nil
         default: false
         }
-        return textContent && !hasQuoteOrHeader
+        return textContent && !hasQuoteOrHeader(layout: layout)
     }
 
     public var startsWithHeading: Bool {
         if case .heading = markdownBlocks?.first { true } else { false }
     }
 
-    public var isOneLine: Bool {
-        textAtItemTop && markdownBlocks == nil && !content.text.contains(where: \.isNewline)
+    public func isOneLine(layout: ChatLayout) -> Bool {
+        textAtItemTop(layout: layout) && markdownBlocks == nil && !content.text.contains(where: \.isNewline)
     }
 
-    public static func getSample (_ id: Int64, _ dir: CIDirection, _ ts: Date, _ text: String, _ status: CIStatus = .sndNew, quotedItem: CIQuote? = nil, file: CIFile? = nil, itemDeleted: CIDeleted? = nil, itemEdited: Bool = false, itemLive: Bool = false, deletable: Bool = true, editable: Bool = true) -> ChatItem {
+    public static func getSample (_ id: Int64, _ dir: CIDirection, _ ts: Date, _ text: String, _ status: CIStatus = .sndNew, quotedItem: CIQuote? = nil, file: CIFile? = nil, itemDeleted: CIDeleted? = nil, itemEdited: Bool = false, itemLive: Bool = false, deletable: Bool = true, editable: Bool = true, priority: Int? = nil) -> ChatItem {
         ChatItem(
             chatDir: dir,
-            meta: CIMeta.getSample(id, ts, text, status, itemDeleted: itemDeleted, itemEdited: itemEdited, itemLive: itemLive, deletable: deletable, editable: editable),
+            meta: CIMeta.getSample(id, ts, text, status, itemDeleted: itemDeleted, itemEdited: itemEdited, itemLive: itemLive, deletable: deletable, editable: editable, priority: priority),
             content: .sndMsgContent(msgContent: .text(text)),
             quotedItem: quotedItem,
             file: file
@@ -4514,10 +4557,13 @@ public struct CIMeta: Decodable, Hashable {
     public var forwardedByMember: Int64?
     public var showGroupAsSender: Bool
     public var msgVerified: MsgVerified?
+    public var priority: Int?
 
     public var timestampText: Text { Text(formatTimestampMeta(itemTs)) }
     public var recent: Bool { updatedAt + 10 > .now }
     public var isLive: Bool { itemLive == true }
+    public var silent: Bool { (priority ?? 0) < 0 }
+    public var highPriority: Bool { (priority ?? 0) > 0 }
     public var disappearing: Bool { !isRcvNew && itemTimed?.deleteAt != nil }
 
     public var isRcvNew: Bool {
@@ -4525,7 +4571,7 @@ public struct CIMeta: Decodable, Hashable {
         return false
     }
 
-    public static func getSample(_ id: Int64, _ ts: Date, _ text: String, _ status: CIStatus = .sndNew, itemDeleted: CIDeleted? = nil, itemEdited: Bool = false, itemLive: Bool = false, deletable: Bool = true, editable: Bool = true) -> CIMeta {
+    public static func getSample(_ id: Int64, _ ts: Date, _ text: String, _ status: CIStatus = .sndNew, itemDeleted: CIDeleted? = nil, itemEdited: Bool = false, itemLive: Bool = false, deletable: Bool = true, editable: Bool = true, priority: Int? = nil) -> CIMeta {
         CIMeta(
             itemId: id,
             itemTs: ts,
@@ -4540,7 +4586,8 @@ public struct CIMeta: Decodable, Hashable {
             deletable: deletable,
             editable: editable,
             showGroupAsSender: false,
-            msgVerified: nil
+            msgVerified: nil,
+            priority: priority
         )
     }
 
@@ -4656,7 +4703,7 @@ public enum CIStatus: Decodable, Hashable {
         }
     }
 
-    public func statusIcon(_ metaColor: Color, _ paleMetaColor: Color, _ primaryColor: Color = .accentColor) -> (Image, Color)? {
+    public func statusIcon(_ metaColor: Color, _ paleMetaColor: Color, _ primaryColor: Color = .accentColor, highPriority: Bool) -> (Image, Color)? {
         switch self {
         case .sndNew: nil
         case let .sndSent(sndProgress):
@@ -4669,8 +4716,8 @@ public enum CIStatus: Decodable, Hashable {
         case .sndErrorAuth: (Image(systemName: "multiply"), .red)
         case .sndError: (Image(systemName: "multiply"), .red)
         case .sndWarning: (Image(systemName: "exclamationmark.triangle.fill"), .orange)
-        case .rcvNew: (Image(systemName: "circlebadge.fill"), primaryColor)
-        case .rcvRead: nil
+        case .rcvNew: (Image(systemName: highPriority ? "bell.fill" : "circlebadge.fill"), primaryColor)
+        case .rcvRead: highPriority ? (Image(systemName: "bell.fill"), metaColor) : nil
         case .invalid: (Image(systemName: "questionmark"), metaColor)
         }
     }

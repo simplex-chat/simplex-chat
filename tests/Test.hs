@@ -120,7 +120,9 @@ main = do
               -- the index is re-created last
               "20260925_badge_store_receipts",
               -- the columns are re-added last
-              "20261012_badge_subscriptions"
+              "20261012_badge_subscriptions",
+              -- the index is re-created last
+              "20261202_names_sale"
             ]
             serviceSchemaDumpDBOpts
             "apps/simplex-store-service/src/StoreService/Store/SQLite/store_service_schema.sql"

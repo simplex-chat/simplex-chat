@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="810" viewBox="0 0 390 810" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">
+  <rect width="390" height="810" fill="#F2F2F7"/>
+  <text x="16" y="26" font-size="15" font-weight="600" fill="#000000">Flat layout: a live message</text>
+
+  <!-- TODAY -->
+  <text x="16" y="56" font-size="11" font-weight="600" letter-spacing="0.6" fill="#8B8786">TODAY</text>
+  <rect x="8" y="64" width="374" height="150" rx="10" fill="#FFFFFF" stroke="#D9D9DE"/>
+  <text x="20" y="90" font-size="17" font-weight="600" fill="#8B8786">Claude</text>
+  <text x="20" y="114" font-size="17" fill="#000000">Read notes.txt</text>
+  <text x="370" y="114" font-size="12" fill="#8B8786" text-anchor="end">12:40</text>
+  <text x="20" y="140" font-size="12" fill="#8B8786">LIVE</text>
+  <text x="20" y="164" font-size="17" fill="#000000">Seawater has an average salinity of</text>
+  <text x="20" y="187" font-size="17" fill="#000000">about 3.5%, which means<tspan fill="#8B8786" font-weight="700">...</tspan></text>
+  <text x="370" y="187" font-size="12" fill="#8B8786" text-anchor="end">12:41</text>
+
+  <!-- PROPOSED, WHILE LIVE -->
+  <text x="16" y="242" font-size="11" font-weight="600" letter-spacing="0.6" fill="#8B8786">PROPOSED, WHILE LIVE</text>
+  <rect x="8" y="250" width="374" height="128" rx="10" fill="#FFFFFF" stroke="#D9D9DE"/>
+  <text x="20" y="276" font-size="17" font-weight="600" fill="#8B8786">Claude</text>
+  <text x="20" y="300" font-size="17" fill="#000000">Read notes.txt</text>
+  <text x="370" y="300" font-size="12" fill="#8B8786" text-anchor="end">12:40</text>
+  <text x="20" y="326" font-size="17" fill="#000000">Seawater has an average salinity of</text>
+  <text x="20" y="349" font-size="17" fill="#000000">about 3.5%, which means<tspan fill="#8B8786" font-weight="700">...</tspan></text>
+  <text x="370" y="349" font-size="12" fill="#8B8786" text-anchor="end">LIVE 12:41</text>
+
+  <!-- PROPOSED, ROW WITHOUT THE TIME -->
+  <text x="16" y="406" font-size="11" font-weight="600" letter-spacing="0.6" fill="#8B8786">PROPOSED, ROW WITHOUT THE TIME</text>
+  <rect x="8" y="414" width="374" height="104" rx="10" fill="#FFFFFF" stroke="#D9D9DE"/>
+  <text x="20" y="440" font-size="17" font-weight="600" fill="#8B8786">Claude</text>
+  <text x="20" y="464" font-size="17" fill="#000000">Checking the logs<tspan fill="#8B8786" font-weight="700">...</tspan></text>
+  <text x="370" y="464" font-size="12" fill="#8B8786" text-anchor="end">LIVE</text>
+  <text x="20" y="488" font-size="17" fill="#000000">Found 3 warnings</text>
+  <text x="370" y="488" font-size="12" fill="#8B8786" text-anchor="end">12:41</text>
+
+  <!-- PROPOSED, AFTER THE MESSAGE ENDS -->
+  <text x="16" y="546" font-size="11" font-weight="600" letter-spacing="0.6" fill="#8B8786">PROPOSED, AFTER THE MESSAGE ENDS</text>
+  <rect x="8" y="554" width="374" height="128" rx="10" fill="#FFFFFF" stroke="#D9D9DE"/>
+  <text x="20" y="580" font-size="17" font-weight="600" fill="#8B8786">Claude</text>
+  <text x="20" y="604" font-size="17" fill="#000000">Read notes.txt</text>
+  <text x="370" y="604" font-size="12" fill="#8B8786" text-anchor="end">12:40</text>
+  <text x="20" y="630" font-size="17" fill="#000000">Seawater has an average salinity of</text>
+  <text x="20" y="653" font-size="17" fill="#000000">about 3.5%, which means it is salty.</text>
+  <text x="370" y="653" font-size="12" fill="#8B8786" text-anchor="end">12:41</text>
+
+  <!-- MARKERS -->
+  <g font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">
+    <circle cx="66" cy="136" r="8" fill="#E8590C"/><text x="66" y="140">1</text>
+    <circle cx="340" cy="366" r="8" fill="#E8590C"/><text x="340" y="370">2</text>
+    <circle cx="222" cy="366" r="8" fill="#E8590C"/><text x="222" y="370">3</text>
+    <circle cx="328" cy="460" r="8" fill="#E8590C"/><text x="328" y="464">4</text>
+  </g>
+
+  <!-- NOTES -->
+  <g font-size="12" fill="#3C3C43">
+    <g font-size="10" font-weight="700" fill="#FFFFFF" text-anchor="middle">
+      <circle cx="20" cy="706" r="7" fill="#E8590C"/><text x="20" y="710">1</text>
+      <circle cx="20" cy="726" r="7" fill="#E8590C"/><text x="20" y="730">2</text>
+      <circle cx="20" cy="746" r="7" fill="#E8590C"/><text x="20" y="750">3</text>
+      <circle cx="20" cy="766" r="7" fill="#E8590C"/><text x="20" y="770">4</text>
+    </g>
+    <text x="34" y="710">Today: LIVE is a line of its own above the text.</text>
+    <text x="34" y="730">LIVE left of the time, in its size and colour (D2).</text>
+    <text x="34" y="750">Typing dots after the text, as today.</text>
+    <text x="34" y="770">The time is hidden: LIVE alone at the row end (D2).</text>
+    <text x="34" y="790">Bubbles: the LIVE line above the text, as today.</text>
+  </g>
+</svg>

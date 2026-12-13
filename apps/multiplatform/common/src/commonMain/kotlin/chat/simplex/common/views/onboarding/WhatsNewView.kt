@@ -57,6 +57,7 @@ import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.badges.BadgesView
 import chat.simplex.common.views.badges.currentShownBadge
 import chat.simplex.common.views.chat.item.CIFileViewScope
+import chat.simplex.common.views.chat.item.previewDate
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.newchat.noShownBadge
 import chat.simplex.common.views.usersettings.UserAddressView
@@ -65,10 +66,12 @@ import chat.simplex.common.views.usersettings.showAddShortLinkAlert
 import chat.simplex.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.StringResource
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
 import kotlin.math.absoluteValue
 
 @Composable
-fun ModalData.WhatsNewView(updatedConditions: Boolean = false, viaSettings: Boolean = false, close: () -> Unit) {
+fun ModalData.WhatsNewView(updatedConditions: Boolean = false, viaSettings: Boolean = false, now: Instant = Clock.System.now(), close: () -> Unit) {
   val currentVersion = remember { mutableStateOf(versionDescriptions.lastIndex) }
   val rhId = chatModel.remoteHostId()
 
@@ -200,7 +203,7 @@ fun ModalData.WhatsNewView(updatedConditions: Boolean = false, viaSettings: Bool
         when (feature) {
           is VersionFeature.FeatureDescription -> {
             if (feature.show) {
-              featureDescription(feature.icon, feature.titleId, feature.descrId, feature.link, feature.learnMoreLink, feature.learnMoreLine, feature.subfeatures)
+              featureDescription(feature.icon, feature.titleId, feature.shownDescr(now), feature.link, feature.learnMoreLink, feature.learnMoreLine, feature.subfeatures)
             }
           }
           is VersionFeature.FeatureView -> {
@@ -293,8 +296,11 @@ private sealed class VersionFeature {
     val link: String? = null,
     val learnMoreLink: String? = null,
     val learnMoreLine: StringResource? = null,
-    val show: Boolean = true
-  ): VersionFeature()
+    val show: Boolean = true,
+    val descrFrom: Pair<Instant, StringResource>? = null
+  ): VersionFeature() {
+    fun shownDescr(now: Instant): StringResource? = descrFrom?.takeIf { now >= it.first }?.second ?: descrId
+  }
 
   class FeatureView(
     val icon: ImageResource?,
@@ -310,6 +316,8 @@ private data class VersionDescription(
 )
 
 private val APP_UTM_SOURCE = if (appPlatform.isAndroid) "app_android" else "app_desktop"
+
+private val simplexNamesRegistrationStart = Instant.parse("2026-12-12T18:00:00Z")
 
 private val versionDescriptions: List<VersionDescription> = listOf(
   VersionDescription(
@@ -1017,7 +1025,8 @@ private val versionDescriptions: List<VersionDescription> = listOf(
         icon = MR.images.ic_alternate_email,
         titleId = MR.strings.v7_1_simplex_names,
         descrId = MR.strings.v7_1_simplex_names_descr,
-        learnMoreLink = "https://simplex.domains/?utm_source=$APP_UTM_SOURCE"
+        learnMoreLink = "https://simplex.domains/?utm_source=$APP_UTM_SOURCE",
+        descrFrom = simplexNamesRegistrationStart to MR.strings.v7_1_simplex_names_open_descr
       ),
       VersionFeature.FeatureDescription(
         icon = MR.images.ic_bigtop_updates,
@@ -1467,6 +1476,20 @@ fun PreviewWhatsNewView() {
     val data = remember { ModalData() }
     data.WhatsNewView(
       viaSettings = true,
+      now = previewDate,
+      close = {}
+    )
+  }
+}
+
+@Preview
+@Composable
+fun PreviewWhatsNewViewNamesOpen() {
+  SimpleXTheme {
+    val data = remember { ModalData() }
+    data.WhatsNewView(
+      viaSettings = true,
+      now = simplexNamesRegistrationStart,
       close = {}
     )
   }

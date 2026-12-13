@@ -958,7 +958,7 @@ struct ChatWallpaperEditorSheet: View {
                 await save(applyToMode, newTheme, $chat)
             }
         )
-        .environment(\.terminalLayout, chat.chatInfo.activeChatLayout(profileChatLayout(ChatModel.shared.currentUser)) == .terminal)
+        .environment(\.chatLayout, chat.chatInfo.activeChatLayout(profileChatLayout(ChatModel.shared.currentUser)))
         .navigationTitle("Chat theme")
         .modifier(ThemedBackground(grouped: true))
         .navigationBarTitleDisplayMode(.inline)

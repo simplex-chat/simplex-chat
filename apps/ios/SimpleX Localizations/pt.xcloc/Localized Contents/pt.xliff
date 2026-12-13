@@ -897,10 +897,6 @@
         <source>%1$@ supported SimpleX Chat. The badge expired on %2$@.</source>
         <target state="translated">%1$@ apoiou o SimpleX Chat. O distintivo expirou em %2$@.</target>
       </trans-unit>
-      <trans-unit id="%02d hrs %02d min %02d sec" xml:space="preserve" approved="no">
-        <source>%1$02d hrs %2$02d min %3$02d sec</source>
-        <target state="translated">%1$02d h %2$02d min %3$02d s</target>
-      </trans-unit>
       <trans-unit id="%@ accepted the call without end-to-end encryption." xml:space="preserve" approved="no">
         <source>%@ accepted the call without end-to-end encryption.</source>
         <target state="translated">%@ aceitou a chamada sem cifragem ponta-a-ponta.</target>

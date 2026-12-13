@@ -19,6 +19,9 @@
             "directMessages": {
               "enable": "on"
             },
+            "editing": {
+              "enable": "off"
+            },
             "files": {
               "enable": "on"
             },
@@ -27,6 +30,10 @@
             },
             "history": {
               "enable": "on"
+            },
+            "msgPriority": {
+              "enable": "on",
+              "role": "admin"
             },
             "reactions": {
               "enable": "on"
@@ -391,6 +398,9 @@
               "directMessages": {
                 "enable": "on"
               },
+              "editing": {
+                "enable": "off"
+              },
               "files": {
                 "enable": "on"
               },
@@ -399,6 +409,10 @@
               },
               "history": {
                 "enable": "on"
+              },
+              "msgPriority": {
+                "enable": "on",
+                "role": "admin"
               },
               "reactions": {
                 "enable": "on"
@@ -853,6 +867,9 @@
             "directMessages": {
               "enable": "on"
             },
+            "editing": {
+              "enable": "off"
+            },
             "files": {
               "enable": "on"
             },
@@ -861,6 +878,10 @@
             },
             "history": {
               "enable": "on"
+            },
+            "msgPriority": {
+              "enable": "on",
+              "role": "admin"
             },
             "reactions": {
               "enable": "on"

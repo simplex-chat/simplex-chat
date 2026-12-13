@@ -226,9 +226,9 @@ textRecordAt ct tag node key = callAt ct tag (resolver ct) ("text(bytes32,string
 
 -- | Cents for a label of this length and these years. The oracle prices by length only,
 -- so a placeholder label of that length keeps the label from the RPC node. A price under the floor for these years is refused: a node
--- answering one would sell names below it while the sponsor allowance pays their rent.
+-- answering one would have names registered below it while the sponsor allowance pays their resolution price.
 chainPriceCents :: Contracts -> NameLength -> Int -> IO (Either ChainError USDCents)
-chainPriceCents ct@Contracts {ctMinPriceCentsPerYear} len years = fmap (>>= checkFloor) . call ct (controller ct) ("rentPriceUSD(string,uint256)", args) $ \ret -> do
+chainPriceCents ct@Contracts {ctMinPriceCentsPerYear} len years = fmap (>>= checkFloor) . call ct (controller ct) ("resolutionPriceUSD(string,uint256)", args) $ \ret -> do
   base <- decodeUint256 ret
   let cents = base `div` attoUsdPerCent
   if cents <= toInteger (maxBound :: Int64) then Right (fromInteger cents) else Left AERange
@@ -236,7 +236,7 @@ chainPriceCents ct@Contracts {ctMinPriceCentsPerYear} len years = fmap (>>= chec
     args = abiTuple [Dynamic $ abiBytes $ B.replicate (nameLengthInt len) 'a', Static $ uint256 $ toInteger years * secondsPerYear]
     checkFloor cents
       | toInteger cents >= toInteger ctMinPriceCentsPerYear * toInteger years = Right cents
-      | otherwise = Left $ ChainUnavailable $ "rentPriceUSD answered " <> tshow (toInteger cents) <> " cents for " <> tshow years <> " years, under names.min_price_cents_per_year"
+      | otherwise = Left $ ChainUnavailable $ "resolutionPriceUSD answered " <> tshow (toInteger cents) <> " cents for " <> tshow years <> " years, under names.min_price_cents_per_year"
 
 sponsorNonce :: Contracts -> Address -> IO (Either ChainError Word64)
 sponsorNonce ct owner = call ct (cSponsor $ chainConfig ct) ("nonces(address)", addressWord owner) decodeWord64

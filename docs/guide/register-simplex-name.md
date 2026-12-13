@@ -20,8 +20,8 @@ hash of the name and cannot link the lookup with the address.
 > In the app, **How to register a test name** on the SimpleX name screen of [Step
 > 4](#step-4-claim-the-name-in-the-app) opens
 > [simplex.domains/#testing](https://simplex.domains/#testing). Test names stop
-> working in the app when the SimpleX name sale starts, on 12 December 2026 at
-> 18:00 UTC. The app counts down to it under **SimpleX name sale starts in**.
+> working in the app when SimpleX names launch, on 12 December 2026 at
+> 18:00 UTC.
 
 ## What you need
 
