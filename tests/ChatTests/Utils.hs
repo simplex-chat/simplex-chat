@@ -26,7 +26,7 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Char (isDigit)
 import Data.Foldable (toList)
 import Data.Int (Int64)
-import Data.List (elemIndex, foldl', intercalate, isPrefixOf, isSuffixOf, nub)
+import Data.List (elemIndex, foldl', intercalate, isPrefixOf, isSuffixOf, nub, stripPrefix)
 import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
@@ -818,6 +818,20 @@ receiveMultiline cc prefix c n suffix = do
   replicateM_ (n - 1) $ cc <## (line <> suffix)
   where
     line = replicate 999 c
+
+receiveLongText :: HasCallStack => TestCC -> String -> String -> String -> Expectation
+receiveLongText cc prefix suffix text = do
+  l <- dropTime <$> getTermLine cc
+  case stripPrefix prefix l of
+    Just l' -> received [unmark l']
+    Nothing -> l `shouldBe` prefix
+  where
+    expected = filter (/= '\n') text
+    received ls
+      | length (concat ls) < length expected = getTermLine cc >>= received . (: ls) . unmark
+      | otherwise = concat (reverse ls) `shouldBe` expected
+    unmark = dropSuffix " (signed)" . dropSuffix suffix
+    dropSuffix s l = maybe l reverse $ stripPrefix (reverse s) (reverse l)
 
 showActiveUser :: HasCallStack => TestCC -> String -> Expectation
 showActiveUser cc name = do

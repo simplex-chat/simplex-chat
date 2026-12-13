@@ -454,8 +454,8 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
     | testView && showReceipts ->
         ttyUser u [sShow (length chatItems) <> " message statuses updated"]
     | otherwise -> []
-  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item ChatItem {meta = CIMeta {restExpected}}) -> ttyUser u $ unmuted u chat item $ case restExpected of
-    Just True -> viewChatItem chat item False ts tz
+  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item ChatItem {meta = CIMeta {restExpected, itemText = prevText}}) -> ttyUser u $ unmuted u chat item $ case restExpected of
+    Just True -> viewItemContinued item prevText
     _ -> viewItemUpdate chat item liveItems ts tz
   CEvtChatItemNotChanged u ci -> ttyUser u $ viewItemNotChanged ci
   CEvtChatItemReaction u added (ACIReaction _ _ chat reaction) -> ttyUser u $ unmutedReaction u chat reaction $ viewItemReaction showReactions chat reaction added ts tz
@@ -726,7 +726,7 @@ viewChatItem chat ci@ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, forwa
           where
             to = ttyToContact' c
         CIDirectRcv -> case content of
-          CIRcvMsgContent mc -> hideRestExpected meta $ withRcvFile from $ rcvMsg from context mc
+          CIRcvMsgContent mc -> withRcvFile from $ rcvMsg from context mc
           CIRcvIntegrityError err -> viewRcvIntegrityError from err ts tz meta
           CIRcvMsgError err -> viewRcvMsgError from err ts tz meta
           CIRcvGroupEvent {} -> showRcvItemProhibited from
@@ -749,7 +749,7 @@ viewChatItem chat ci@ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, forwa
         CIChannelRcv -> rcvGroupItem Nothing
         where
           rcvGroupItem m_ = case content of
-            CIRcvMsgContent mc -> hideRestExpected meta $ withRcvFile from $ rcvMsg from context mc
+            CIRcvMsgContent mc -> withRcvFile from $ rcvMsg from context mc
             CIRcvIntegrityError err -> viewRcvIntegrityError from err ts tz meta
             CIRcvMsgError err -> viewRcvMsgError from err ts tz meta
             CIRcvModerated {} -> receivedWithTime_ ts tz (ttyFromGroup g scopeInfo m_) context meta [plainContent content] False
@@ -785,9 +785,7 @@ viewChatItem chat ci@ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, forwa
     withItemDeleted item = case chatItemDeletedText ci (chatInfoMembership chat) of
       Nothing -> item
       Just t -> item <> styled (colored Red) (" [" <> t <> "]")
-    withGroupMsgForwarded item = case forwardedByMember of
-      Nothing -> item
-      Just _ -> item <> styled (colored Yellow) (" [>>]" :: String)
+    withGroupMsgForwarded = forwardedMark forwardedByMember
     withSndFile = withFile viewSentFileInvitation
     withRcvFile = withFile viewReceivedFileInvitation
     withLocalFile = withFile viewLocalFile
@@ -918,9 +916,16 @@ hideLive :: CIMeta c d -> [StyledString] -> [StyledString]
 hideLive CIMeta {itemLive = Just True} _ = []
 hideLive _ s = s
 
-hideRestExpected :: CIMeta c d -> [StyledString] -> [StyledString]
-hideRestExpected CIMeta {restExpected = Just True} _ = []
-hideRestExpected _ s = s
+viewItemContinued :: ChatItem c d -> Text -> [StyledString]
+viewItemContinued ChatItem {meta = CIMeta {itemText, msgVerified, forwardedByMember}} prevText =
+  forwardedMark forwardedByMember <$> appendLast (msgVerifiedStr msgVerified) (msgPlain addedText)
+  where
+    addedText = maybe itemText (\t -> fromMaybe t $ T.stripPrefix "\n" t) $ T.stripPrefix prevText itemText
+
+forwardedMark :: Maybe GroupMemberId -> StyledString -> StyledString
+forwardedMark forwardedByMember s = case forwardedByMember of
+  Nothing -> s
+  Just _ -> s <> styled (colored Yellow) (" [>>]" :: String)
 
 viewItemNotChanged :: AChatItem -> [StyledString]
 viewItemNotChanged (AChatItem _ msgDir _ _) = case msgDir of
