@@ -4229,7 +4229,7 @@ describe("Main group", () => {
     const session = await openSession(hub, id1, stored(1, "one"))
     const agent = {role: "subagent" as const, type: "Explore", description: "find callers", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}
     await session.turn({id: id1, agent: {id: "a1", agent, start: true}})
-    expect(chat.sent.at(-1)).toMatchObject({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text: "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"}, priority: -1}]})
+    expect(chat.sent.at(-1)).toMatchObject({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text: "!- 🤖 Explore · find callers!\n!- 0 steps · 0 min!"}, priority: -1}]})
     await session.turn({id: id1, agent: {id: "a1", agent, stop: "Found 6 callers.\nThey are in hub.ts."}})
     await session.turn({id: id1, prompt: "<task-notification>…</task-notification>", typed: false, note: "!- ✅ Agent finished!", task: {toolUse: "toolu_1", status: "completed", tokens: 61_500, steps: 22, ms: 160_000}})
     await until(() => chat.updates.length === 2)
@@ -4414,7 +4414,7 @@ describe("named agents", () => {
     const session = await openSession(hub, id1, stored(1, "one"))
     await session.turn({id: id1, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
     await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}, step: {id: "s1", text: "📖 Read hub.ts"}}})
-    expect(chat.sent.filter(({live}) => live)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- 0 steps · 0:00!", "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
+    expect(chat.sent.filter(({live}) => live)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- 0 steps · 0 min!", "!- 🤖 Explore · find callers!\n!- 0 steps · 0 min!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
   })
 
   it("posts a new progress message for a finished named agent resumed by a newer event, as for a subagent, and for a teammate's turn end after its message was closed at 23 hours, and none for a turn end after a shutdown", async () => {
@@ -4517,7 +4517,7 @@ describe("named agents", () => {
     now.mockReturnValue(37_000)
     await session.turn({id: id1, at: 37_000, agent: {id: "t1", agent: reviewer, step: {id: "s1", text: "📖 Read hub.ts"}}})
     await until(() => chat.updatePriorities.length === 2)
-    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", "!- 1 step · 0:00 · now: 📖 Read hub.ts!"])
+    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", "!- 1 step · 0 min · now: 📖 Read hub.ts!"])
     expect(chat.updatePriorities.map(({asNew}) => asNew === true)).toEqual([false, true])
   })
 
@@ -4537,11 +4537,11 @@ describe("named agents", () => {
     }
     await until(() => chat.updates.length === 5)
     expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual([
-      "!- 2 steps · 1:00 · now: 📖 Read s2.ts!",
+      "!- 2 steps · 1 min · now: 📖 Read s2.ts!",
       "!- idle since 00:01 UTC · 2 steps!",
-      "!- 3 steps · 0:00 · now: 📖 Read s3.ts!",
-      "!- 3 steps · 1:00 · last: 📖 Read s3.ts!",
-      "!- 3 steps · 2:00 · ⚠️ no step since 00:01 UTC · last: 📖 Read s3.ts!",
+      "!- 3 steps · 0 min · now: 📖 Read s3.ts!",
+      "!- 3 steps · 1 min · last: 📖 Read s3.ts!",
+      "!- 3 steps · 2 min · ⚠️ no step since 00:01 UTC · last: 📖 Read s3.ts!",
     ])
   })
 

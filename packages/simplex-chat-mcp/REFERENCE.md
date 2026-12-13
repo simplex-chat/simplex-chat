@@ -735,16 +735,17 @@ With the channel, a message from a member of a session's group, other than `User
 
   ```
   🤖 Explore · find the suspend callers
-  14 steps · 38.2k tokens · 1:05 · now: 📖 Read SuspendChat.swift
+  14 steps · 38.2k tokens · 1 min · now: 📖 Read SuspendChat.swift
   ```
   Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps.
+  The time shows whole minutes while the agent works, `1 h 5 min` from 1 hour.
   A subagent with no step for 2 minutes, or 10 minutes while a step runs,
   shows `⚠️ no step since 10:13 UTC · last: 💻 cabal build` instead of `now:`.
   When it ends, the message is completed with its time, steps and tokens and the first line of its result,
   such as `🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens`,
   with ❌ for a failure and ⏹️ for a stop.
   A workflow shows its phases, done agents of all started:
-  `⚙️ review-changes · Review 4/4 ✅ · Verify 3/8 · 2 working · 412k tokens · 6:30`,
+  `⚙️ review-changes · Review 4/4 ✅ · Verify 3/8 · 2 working · 412k tokens · 6 min`,
   and ends as `⚙️ review-changes · ✅ 6:30 · Review 4/4 · Verify 8/8 · 412k tokens`.
   The notification of a finished subagent or workflow gets no line, because its message shows the end.
   Tokens are those of the agent's latest request, as the terminal shows them, read from its transcript every 2 seconds.
@@ -815,7 +816,7 @@ Each has a live message, as a subagent has, with its name:
 
 ```
 🤖 @reviewer · Review the diff
-14 steps · 38.2k tokens · 1:05 · now: 📖 Read src/hub.ts
+14 steps · 38.2k tokens · 1 min · now: 📖 Read src/hub.ts
 ```
 
 What the agent says is posted in full, as `@reviewer: The diff is fine…` with the name in bold, silent:

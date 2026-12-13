@@ -329,7 +329,7 @@ function agentText(agent: Agent, now: number): string {
   const stalled = stalledFor(agent, now)
   const open = [...agent.open.values()].at(-1)
   const activity = stalled !== undefined ? [`⚠️ no step since ${utcTime(agent.lastEventAt)}`, last(agent)] : open !== undefined ? [`now: ${open}`] : [last(agent)]
-  const line = [stepsText(agent.steps), tokensText(agent.tokens), clock(fiveSeconds(now - agent.startedAt)), ...activity].filter(part => part !== undefined).join(" · ")
+  const line = [stepsText(agent.steps), tokensText(agent.tokens), minutesText(now - agent.startedAt), ...activity].filter(part => part !== undefined).join(" · ")
   return `${small(title)}\n${small(line)}`
 }
 
@@ -347,7 +347,7 @@ function workflowText(workflow: Workflow, now: number): string {
   const {run} = workflow
   if (run.state === "ended") return small([`⚙️ ${workflow.name}`, `${statusEmoji[run.end.status]} ${clock(run.end.at - workflow.startedAt)}`, ...phases, tokens].filter(part => part !== undefined).join(" · "))
   const working = entries.filter(({state}) => state === "started").length
-  return small([`⚙️ ${workflow.name}`, ...phases, working === 0 ? undefined : `${working} working`, tokens, clock(fiveSeconds(now - workflow.startedAt))].filter(part => part !== undefined).join(" · "))
+  return small([`⚙️ ${workflow.name}`, ...phases, working === 0 ? undefined : `${working} working`, tokens, minutesText(now - workflow.startedAt)].filter(part => part !== undefined).join(" · "))
 }
 
 // spec: spec/architecture.md#agents-agentsline
@@ -401,8 +401,10 @@ export function clock(ms: number): string {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${minutes}:${pad(rest)}`
 }
 
-function fiveSeconds(ms: number): number {
-  return Math.floor(ms / 5_000) * 5_000
+// spec: spec/architecture.md#agents-agenttext
+function minutesText(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000))
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
 // spec: spec/architecture.md#agents-agenttext

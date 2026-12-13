@@ -271,12 +271,12 @@ test("the Main group shows a message of each running session with its state from
   writeFileSync(record, JSON.stringify({status: "idle"}))
   await client.request("POST", "/turn", {id: one, answer: ""})
   await idle
-  const agentPosted = received(alice.chat, ({chatItem}) => chatItem.meta.itemText === "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!")
+  const agentPosted = received(alice.chat, ({chatItem}) => chatItem.meta.itemText === "!- 🤖 Explore · find callers!\n!- 0 steps · 0 min!")
   const agentLine = edited(message, "🔴 1 · one: idle\n🤖 1 agent working")
   const agent = {role: "subagent", type: "Explore", description: "find callers", transcript: join(dir, "list", "agent-a1.jsonl")}
   await client.request("POST", "/turn", {id: one, agent: {id: "a1", agent, start: true}})
   const agentItem = await agentPosted
-  expect(agentItem.chatItem.formattedText).toEqual([{format: {type: "small"}, text: "🤖 Explore · find callers"}, {text: "\n"}, {format: {type: "small"}, text: "0 steps · 0:00"}])
+  expect(agentItem.chatItem.formattedText).toEqual([{format: {type: "small"}, text: "🤖 Explore · find callers"}, {text: "\n"}, {format: {type: "small"}, text: "0 steps · 0 min"}])
   await agentLine
   const agentEnded = updated(alice.chat, ({chatItem}) => chatItem.meta.itemId === agentItem.chatItem.meta.itemId && chatItem.meta.itemText.startsWith("!- 🤖 Explore · find callers · ✅ ") && chatItem.meta.itemText.endsWith("!\n!- Found 6 callers.!"))
   await client.request("POST", "/turn", {id: one, agent: {id: "a1", agent, stop: "Found 6 callers."}})
