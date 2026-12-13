@@ -756,6 +756,7 @@ class CIMeta(TypedDict):
     itemEdited: bool
     itemTimed: NotRequired["CITimed"]
     itemLive: NotRequired[bool]
+    restExpected: NotRequired[bool]
     userMention: bool
     priority: NotRequired[int]  # int
     hasLink: bool

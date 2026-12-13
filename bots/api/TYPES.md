@@ -1078,6 +1078,7 @@ GroupLink:
 - itemEdited: bool
 - itemTimed: [CITimed](#citimed)?
 - itemLive: bool?
+- restExpected: bool?
 - userMention: bool
 - priority: int?
 - hasLink: bool

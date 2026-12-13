@@ -1078,6 +1078,7 @@ export interface CIMeta {
   itemEdited: boolean
   itemTimed?: CITimed
   itemLive?: boolean
+  restExpected?: boolean
   userMention: boolean
   priority?: number // int
   hasLink: boolean
