@@ -518,13 +518,11 @@ test("the hooks post a prompt typed in the terminal as User, also the session's 
   await until(() => attached.length === 8)
   expect(attached[7]).toEqual({prompt: {text: "Run the build", from: "Alice", item: expect.any(Number)}})
   const bash ={tool_name: "Bash", tool_input: {command: "npm test", description: "Run the tests"}, tool_use_id: "toolu_1"}
-  const started = received(alice.chat, message("!- 💻 Run the tests!", "Claude"))
+  const ended = received(alice.chat, message("!- 💻 Run the tests 2.0 s!", "Claude"))
   await hook({hook_event_name: "PreToolUse", cwd: "/p", ...bash})
-  expect((await started).chatItem.meta.itemLive).toBe(true)
-  const ended = updated(alice.chat, inGroup(groupId, ({chatItem}) => chatItem.meta.itemText === "!- 💻 Run the tests 2.0 s!"))
   await hook({hook_event_name: "PostToolUse", cwd: "/p", ...bash, tool_response: {stdout: "ok"}, duration_ms: 2018})
   const {meta: finalized} = (await ended).chatItem
-  expect([finalized.itemLive, finalized.itemEdited]).toEqual([false, false])
+  expect([finalized.itemLive ?? false, finalized.itemEdited]).toEqual([false, false])
 
   await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "Summarize")
   await until(() => attached.length === 9)

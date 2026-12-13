@@ -41,13 +41,13 @@ describe("agents", () => {
     expect(cardText(workflow, 390_000)).toBe("!- ⚙️ review-changes · Review 1/1 ✅ · Verify 0/2 · 2 working · 412k tokens · 6:30!")
   })
 
-  it("counts working agents, the agents of workflows and stalled agents, with the longest stall and each workflow's phase", () => {
+  it("counts working agents, the agents of workflows and stalled agents, with the start of the longest stall, unchanged while it lasts, and each workflow's phase", () => {
     const agents = new Agents()
     agents.start("a1", start, 0)
     agents.start("a2", start, 125_000)
     const workflow = agents.workflow({toolUse: "toolu_2", run: "wf_1", name: "review", folder: "/t/wf_1"}, 0)
     applyJournal(workflow, journal([{type: "started", key: "k1", agentId: "b1", phase: "Verify"}]))
-    expect(agentsLine(agents.all(), 130_000)).toBe("🤖 3 agents working · 1 stalled 2:10 · ⚙️ review Verify 0/1")
+    expect([130_000, 240_000].map(now => agentsLine(agents.all(), now))).toEqual(["🤖 3 agents working · 1 stalled since 00:00 UTC · ⚙️ review Verify 0/1", "🤖 3 agents working · 1 stalled since 00:00 UTC · ⚙️ review Verify 0/1"])
   })
 
   it("shows a named agent and a teammate with @NAME, an idle teammate with the time it went idle in UTC, its steps and tokens, without a clock or a stall, and an ended one with ✅ and the first line of its last text", () => {
@@ -209,9 +209,9 @@ describe("agents", () => {
     agents.stop("t2", "Done.", 1_000)
     agents.start("a1", start, 125_000)
     agents.start("a2", start, 125_000)
-    expect(agentsLine(agents.all(), 130_000)).toBe("🤖 topics-plan · a2a-plan · 2 agents working · 1 stalled 2:10")
+    expect(agentsLine(agents.all(), 130_000)).toBe("🤖 topics-plan · a2a-plan · 2 agents working · 1 stalled since 00:00 UTC")
     for (const id of ["n1", "a1", "a2"]) agents.stop(id, "Done.", 140_000)
-    expect([agentsLine(agents.all(), 150_000), agents.working().length]).toEqual(["🤖 topics-plan · 1 stalled 2:30", 1])
+    expect([agentsLine(agents.all(), 150_000), agents.working().length]).toEqual(["🤖 topics-plan · 1 stalled since 00:00 UTC", 1])
   })
 
   it("finds a named agent or a teammate by its name in any letter case and by its ID, the newest of a name, also after it ended, and no subagent", () => {

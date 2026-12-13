@@ -4,7 +4,7 @@ import {dirname, join} from "path"
 import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
-import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
+import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardState, cardText, journalPath, workflowAgentTranscript} from "./agents"
 import {AccountReader, QuotaLimit, SignIn, SignInEnd, SignInLink, TranscriptReader, TranscriptState, lastApiError, lastUsage, signInCode, tailLines} from "./claude-code"
 import {Config} from "./config"
 import {Control, GoalCommand, canSend, codeSpan, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
@@ -49,6 +49,8 @@ const noteRefused = "Claude's note was not posted"
 const maxFinished = 100
 // spec: spec/api.md#session-groups
 const stepCheckMs = 60_000
+// spec: spec/api.md#session-groups
+const stepPostMs = 10_000
 // spec: spec/architecture.md#hub-constants
 const textUpdateMs = 3_000
 // spec: spec/architecture.md#hub-constants
@@ -103,7 +105,7 @@ const stoppedState: [string, string] = ["⚪", "stopped"]
 // spec: spec/api.md#session-group-profile
 const profileEveryMs = 60_000
 // spec: spec/api.md#agent-messages
-const cardEditMs = 30_000
+const cardEditMs = 60_000
 // spec: spec/api.md#named-agents
 const claudeRecipients = ["team-lead", "main"]
 // spec: spec/architecture.md#hub-hub-stop
@@ -226,8 +228,9 @@ interface Part {
 interface LiveStep {
   at: number
   text: string
-  item: Promise<number | undefined>
+  item?: Promise<number | undefined>
   sentAt: number
+  timer: NodeJS.Timeout
 }
 
 interface LiveText {
@@ -732,10 +735,12 @@ export class Session {
   // spec: spec/architecture.md#hub-session-readagents
   private showCard(card: Card, now: number): void {
     const text = cardText(card, now)
+    const shown = cardState(card, now)
     const {state} = card.run
     const live = state !== "ended"
-    if (card.item === undefined || text === card.sent || (state === "working" && now - card.sentAt < cardEditMs)) return
+    if (card.item === undefined || text === card.sent || (live && shown === card.sentState && now - card.sentAt < cardEditMs)) return
     card.sent = text
+    card.sentState = shown
     card.sentAt = now
     card.edits = card.edits
       .then(async () => {
@@ -1475,13 +1480,10 @@ export class Session {
     const started = this.steps.get(id)
     if (end !== true) {
       const sentAt = this.openingFor(at)?.sentAt ?? Date.now()
-      const item = this.queueLive(async () => {
-        await this.endComplete()
-        return this.startLine(text, at, stepLines)
-      })
-      this.steps.set(id, {at, text, item, sentAt})
+      const step: LiveStep = {at, text, sentAt, timer: setTimeout(() => (step.item = this.queueLive(() => this.startLine(text, at, stepLines))), stepPostMs).unref()}
+      this.steps.set(id, step)
       this.watchLive()
-      await item
+      await this.queueLive(() => this.endComplete())
     } else if (started === undefined) {
       this.remember(id)
       await this.post([{text, priority: -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
@@ -1745,10 +1747,12 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private endStep(id: string, {item}: LiveStep, text: string): Promise<void> {
+  private async endStep(id: string, {at, item, timer}: LiveStep, text: string): Promise<void> {
+    clearTimeout(timer)
     this.steps.delete(id)
     this.watchLive()
-    return this.finalize(item, text, stepLines)
+    if (item === undefined) await this.queueLive(() => this.startLine(text, at, stepLines, false))
+    else await this.finalize(item, text, stepLines)
   }
 
   // spec: spec/architecture.md#hub-session-step

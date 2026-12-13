@@ -501,7 +501,7 @@ The plugin adds:
 | SessionStart hook | Checks the Node.js version and starts the service. It opens the session and its group, and shows the Main group link while the Main group has no owner. |
 | PreToolUse hook of the plugin's tools | Lets the plugin's tools run without a Claude Code prompt, because you approve them in the SimpleX app. |
 | UserPromptSubmit, Stop, PostModelSwitch and PostCompact hooks | Post your terminal prompts, Claude's answers, the usage of each turn and a line for each summary of the session's context in the session's group, keep the model and effort in its description, and post their switches. They run in the background. |
-| PreToolUse, PostToolUse and PostToolUseFailure hooks of every tool | Post a line for each step of Claude's work when it starts, and complete it when it ends. They run in the background. |
+| PreToolUse, PostToolUse and PostToolUseFailure hooks of every tool | Post a line for each step of Claude's work when it ends, or 10 seconds after its start and complete it when it ends. They run in the background. |
 | PreToolUse hook of every tool, of type `mcp_tool` | Calls the tool `pre_tool_use` of the session's MCP server, which allows a tool approved for the rest of the session, see [Tool use](#tool-use). It waits up to 5 seconds. |
 | PermissionRequest and Elicitation hooks | Post the tool prompts that the channel doesn't relay, Claude's questions, plans and MCP servers' links as cards, and answer them with the decision in the group, see [Tool use](#tool-use). They wait for the decision up to 24 hours. |
 | StopFailure and Notification hooks | Post a line when a turn fails or Claude Code waits in its terminal, see [When Claude Code waits](#when-claude-code-waits). They run in the background. |
@@ -608,8 +608,9 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
   - the effort level;
   - the state of the group's goal, or whether the goal of Claude Code's own `/goal` is set, met or failed;
   - while agents or workflows work, a line such as
-    `🤖 reviewer · tester · 2 agents working · 1 stalled 2:10 · ⚙️ review-changes Verify 3/8`,
-    with the names of the working named agents and teammates, see [Named agents](#named-agents);
+    `🤖 reviewer · tester · 2 agents working · 1 stalled since 10:15 UTC · ⚙️ review-changes Verify 3/8`,
+    with the names of the working named agents and teammates, see [Named agents](#named-agents),
+    and the time of the last step of the agent stalled longest;
   - Claude Code's latest recap.
 
   The account is the email of the login in Claude Code's global config,
@@ -721,7 +722,7 @@ With the channel, a message from a member of a session's group, other than `User
   see [Named agents](#named-agents).
   When one of Claude Code's own prompts starts a turn, Claude's answer to it is posted without a quote.
 - When Claude Code summarises the session's conversation, Claude posts one line without a quote, once the summary has replaced the conversation. A summary made by Claude Code at the context limit or in an idle session gets `⚙️ Context summarised automatically: 968K → 35K tokens`, and one after `/compact` or "Summarize from here" gets `⚙️ Context summarised on request: 399K → 25K tokens`. The numbers are the size of the context before and after the summary. The summary of a subagent's conversation posts nothing. Claude Code writes a summary made during a turn to the transcript with its next request, so the line can follow such a summary by a few seconds. It writes the summary of `/compact` and of an idle session at once.
-- Claude posts one line for each step of its work, a tool use of the main conversation, when the step starts:
+- Claude posts one line for each step of its work, a tool use of the main conversation, when the step ends:
   - Bash: `💻 ` and the command's description, or its first line without one, such as `💻 Run the tests`;
   - Read, Edit, NotebookEdit and Write: `📖 Read PATH`, `✏️ Edit PATH` for a file or a notebook, and `✏️ Write PATH`, with PATH relative to the session's folder when it is inside it;
   - Grep and Glob: `🔍 Grep PATTERN in PATH` and `🔍 Glob PATTERN in PATH`, with PATH as for Read, and without ` in PATH` when the search has no path;
@@ -729,8 +730,8 @@ With the channel, a message from a member of a session's group, other than `User
   - SendMessage to an agent: `→ @reviewer: ` and the message's summary, or its first line;
   - another tool: `🔧 TOOL`, and `: ` with the first of its description, query, URL, file path, path, pattern and command that is not blank. A tool whose name has `search`, such as ToolSearch or an MCP tool `search_threads`, gets `🔍` in place of `🔧`.
 
-  The line is a live message while the step runs. The whole line is in small print. When the step ends, Claude completes it with the step's duration, after ❌ for a failure or ⏹️ for an interruption, such as `!- 💻 Run the tests 2.0 s!`. A `!` in the text of a step is shown as `ǃ`, which looks the same, because `!` would end the small print. Claude Code reports the end of a command or an agent run in the background, and of the Monitor tool, when it is started, so its line is completed with `(in background)`, such as `!- 💻 Run the tests (in background)!`; its completion is posted later as the line of its notification. The completed line has no edited mark. A step refused at approval has no end; its line is completed without an outcome when the turn ends, when a prompt starts the next turn, or when the session ends. A line still live 23 hours after its start is completed without an outcome, because SimpleX allows edits of a message for 24 hours; the step's later end is posted as a new line. The text of a step is cut at 200 characters. Tool uses of this plugin get no line, and the starts of subagents and workflows get their own messages, below.
-- Each subagent and each workflow has one live message, silent, edited as it works, at most every 30 seconds:
+  The whole line is in small print, with the step's duration, after ❌ for a failure or ⏹️ for an interruption, such as `!- 💻 Run the tests 2.0 s!`. A step still running 10 seconds after its start is posted then, as a live message, and Claude completes it when the step ends. A `!` in the text of a step is shown as `ǃ`, which looks the same, because `!` would end the small print. Claude Code reports the end of a command or an agent run in the background, and of the Monitor tool, when it is started, so its line ends with `(in background)`, such as `!- 💻 Run the tests (in background)!`; its completion is posted later as the line of its notification. The completed line has no edited mark. A step refused at approval has no end; its line is posted or completed without an outcome when the turn ends, when a prompt starts the next turn, or when the session ends. A line still live 23 hours after its start is completed without an outcome, because SimpleX allows edits of a message for 24 hours; the step's later end is posted as a new line. The text of a step is cut at 200 characters. Tool uses of this plugin get no line, and the starts of subagents and workflows get their own messages, below.
+- Each subagent and each workflow has one live message, silent, edited as it works, at most once a minute, and at once when it stalls, goes idle, works again or ends:
 
   ```
   🤖 Explore · find the suspend callers

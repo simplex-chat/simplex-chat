@@ -17,6 +17,7 @@ export interface Live {
   item?: Promise<number | undefined>
   edits: Promise<void>
   sent: string
+  sentState: CardState
   sentAt: number
   postedAt: number
 }
@@ -122,13 +123,13 @@ export class Agents {
       return known
     }
     if (known?.role === "subagent" && known.run.state === "working") return known
-    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
+    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), edits: Promise.resolve(), sent: "", sentState: "working", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
     this.add(agent)
     return agent
   }
 
   workflow({toolUse, name, folder}: WorkflowRun, now: number): Workflow {
-    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), limits: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
+    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), limits: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentState: "working", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
     this.add(workflow)
     return workflow
   }
@@ -307,6 +308,14 @@ export function cardText(card: Card, now: number): string {
 }
 
 // spec: spec/architecture.md#agents-agenttext
+type CardState = "working" | "stalled" | "idle" | "ended"
+
+// spec: spec/architecture.md#agents-agenttext
+export function cardState(card: Card, now: number): CardState {
+  return card.kind === "agent" && card.run.state === "working" && stalledFor(card, now) !== undefined ? "stalled" : card.run.state
+}
+
+// spec: spec/architecture.md#agents-agenttext
 function agentText(agent: Agent, now: number): string {
   const title = `🤖 ${[agent.role === "subagent" ? agent.type : `@${viewName(agent.name)}`, agent.description].filter(part => part !== "").join(" · ")}`
   const {run} = agent
@@ -358,7 +367,7 @@ export function agentsLine(cards: Card[], now: number): string | undefined {
     const done = started.filter(({state}) => state !== "started").length
     return `⚙️ ${workflow.name}${phase === undefined ? "" : ` ${phase === "" ? "" : `${phase} `}${done}/${started.length}`}`
   })
-  const line = [workingParts.length === 0 ? undefined : `🤖 ${workingParts.join(" · ")}`, stalledText === undefined ? undefined : `${stalledText} ${clock(fiveSeconds(Math.max(...stalls)))}`, ...phases].filter(part => part !== undefined).join(" · ")
+  const line = [workingParts.length === 0 ? undefined : `🤖 ${workingParts.join(" · ")}`, stalledText === undefined ? undefined : `${stalledText} since ${utcMinutes(now - Math.max(...stalls)).slice(11)}`, ...phases].filter(part => part !== undefined).join(" · ")
   return line === "" ? undefined : line
 }
 
