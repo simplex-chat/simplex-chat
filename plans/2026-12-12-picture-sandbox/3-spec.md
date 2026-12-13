@@ -7,7 +7,8 @@ Line numbers are of master 50008600cd. Kotlin paths start at `apps/multiplatform
 
 ## 1. Types
 
-The sandbox's Haskell API, module `Simplex.Chat.MediaSandbox`:
+The core's API over the sandbox, built in pull request 2 on the host API of `Simplex.Chat.MediaSandbox`
+(pull request 1: header, decode, frames and prepare, each over bytes or a reader, with the limits of each call):
 
 ```haskell
 data Input = InputBytes ByteString | InputHandle Handle | InputFd Fd
@@ -208,9 +209,13 @@ library's `c-sources` (simplexmq.cabal:348-371).
 | `cbits/media-sandbox/<library>` | the submodules of the table below |
 | `cbits/media-sandbox/patches/<library>/*.patch` | patches with a measurable gain (D11), applied when the module is generated |
 | `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), the entries `header`, `open`, `next_frame`, `prepare` |
-| `cbits/media-sandbox/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
-| `cbits/media-sandbox/host.c`, `host.h` | the host of the table below |
-| `src/Simplex/Chat/MediaSandbox.hsc` | the API of section 1 |
+| `cbits/media-sandbox/tools/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
+| `cbits/media-sandbox/tools/prepare.sh` | the step each build runs before the core is compiled: wasi-sdk of `tools/wasi-sdk.txt` downloaded and checked by its hash, wasm2c built from the wabt submodule with `patches/wabt`, then `generate.sh` |
+| `cbits/media-sandbox/tools/sources.json`, `sources.py` | the commit and the hash of each submodule, for nix, whose flake builds see no submodules; checked equal to the submodules' commits in each build |
+| `cbits/media-sandbox/patches/wabt/*.patch` | wasm2c's check of the largest offset of a memory access against the 2 MiB guard |
+| `cbits/media-sandbox/host.c`, `sandbox.h` | the host of the table below |
+| `src/Simplex/Chat/MediaSandbox.hsc` | the host API, on which section 1's API is built |
+| `scripts/nix/media-sandbox.nix` | the submodules fetched from `sources.json`, wasi-sdk and wasm2c, and the generation before the core in each nix build |
 
 Submodules:
 
@@ -219,13 +224,13 @@ Submodules:
 | mozjpeg | `08265790`, master's (hs-jpeg-turbo `d0a4d954`) | JPEG decode and master's encoder |
 | libspng, miniz | `fb768002`, `77d0dce8`, master's | PNG decode and master's encoder |
 | stb | `1ee679ca`, master's (JuicyPixels-stbir `e0090e14`) | master's resize |
-| libwebp | `68dd1c30`, Chrome 158 and 159, fork in simplex-chat (D29) | WebP stills and animations |
+| libwebp | `68dd1c30`, Chrome 158 and 159, fork in simplex-chat (D29); upstream's repository until the fork exists | WebP stills and animations |
 | Wuffs | `3bbda65f`, 0.3.6, Chrome 158's | GIF and BMP |
 | libtiff, zlib | `d01a94be` (4.7.2), `99623ef7` | TIFF |
 | skcms | `f0bbebbe`, Chrome 158's | colour conversion |
 | Compact-ICC-Profiles | `bdd84663` | sRGB, Display P3 and grey profiles |
 | wabt | 1.0.42 | wasm2c and its runtime, with simde |
-| emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, kept only with a measurable gain (D11) |
+| emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, added in pull request 3 only with a measurable gain (D11) |
 
 Readers, by the signature of the bytes:
 
@@ -263,8 +268,8 @@ Host:
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
 | `libsimplex.dll.def` | the new exports |
-| `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:399-401); the test suite keeps them as master's reference |
-| `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`); the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
+| `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox in pull request 1, and drops JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:399-401) in pull request 2; the test suite keeps them as master's reference |
+| `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`), in pull request 3 with its measurements; the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
 | `.gitmodules`, `.gitignore` | the submodules of cbits/media-sandbox; `cbits/media-sandbox/generated` |
 
 ### 6.3 iOS
@@ -303,9 +308,11 @@ Host:
 
 ### 6.5 Builds and documents
 
-- The module is generated before the core is compiled, in each build of each environment (D19): `flake.nix` (iOS,
-  Android, macOS and Linux libraries), `Dockerfile.build` (Linux CLI and desktop, with clang), the Windows build script,
-  and CI. wasi-sdk and wabt are pinned in each.
+- The module is generated before the core is compiled, in each build of each environment (D19), by
+  `cbits/media-sandbox/tools/prepare.sh`: `flake.nix` (iOS, Android, macOS and Linux libraries) through
+  `scripts/nix/media-sandbox.nix`; the Dockerfiles of the CLI, the relay and the store service; the desktop and iOS
+  build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules.
+  wasi-sdk and wabt are pinned in each.
 - `docs/dependencies/README.md` and `docs/dependencies/licences/apps/<library>`: the notices of each library compiled
   into the module, of wasi-libc (musl, cloudlibc) and of wasm2c and simde.
 - `docs/guide/send-messages.md`: the share sheet's alert, animations sent as files, pictures in other formats.
