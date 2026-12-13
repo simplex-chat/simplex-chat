@@ -347,4 +347,5 @@ flowchart LR
   P2 --> P5["5. Android and desktop"]
 ```
 
-Each pull request is reviewed by an agent that did not write it, against R9 and D14-D16, before it reaches the user.
+The five parts are commits of one pull request, #8538 (D30). Each part is reviewed by an agent that did not write it,
+against R9 and D14-D16, before it reaches the user.

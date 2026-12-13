@@ -151,3 +151,8 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Decision: libwebp is commit `68dd1c30`, the commit of Chrome 158 and 159, from a fork in simplex-chat, without later
   commits; link-preview icons in ICO and SVG wait for the work on link previews.
 - Shapes: R10
+
+### D30 (13 Dec). One pull request
+- Decision: the plan's pull request, #8538, takes all the code of this work, and the plan is not merged on its own.
+- Words: "I don't think it needs merging, add all code to the same pr".
+- Shapes: section 8 of part 3
