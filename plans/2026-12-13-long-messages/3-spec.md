@@ -1,6 +1,6 @@
 # Long messages: specification
 
-Part 3, for the agents who implement the work and for code reviewers. It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md); open matters are in [questions.md](questions.md), and this part is written for their recommended options: Q7 A, Q8 A. The text file of D12 waits for Q10. Paths as in part 1; this part describes the code as built on `ep/long-messages-2x`.
+Part 3, for the agents who implement the work and for code reviewers. It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md); the open matter is in [questions.md](questions.md). The text file of D12 and D15 waits for Q11. Paths as in part 1; this part describes the code as built on `ep/long-messages-2x`.
 
 ## 1. Types
 
@@ -8,7 +8,7 @@ Part 3, for the agents who implement the work and for code reviewers. It follows
 
 ```haskell
 data MsgContinues = MsgContinues
-  { continuations :: Int,    -- 1 to maxRcvContinuations, or the head is processed as one block
+  { continuations :: Int,    -- 1 to maxContinuations, or the head is processed as one block
     olderAppsLength :: Int   -- the characters at the end of the head's text for older apps (D10)
   }
 
@@ -23,16 +23,15 @@ data ChatMsgEvent (e :: MsgEncoding) where
 XMsgCont_ :: CMEventTag 'Json -- "x.msg.cont"
 
 msgContVersion = VersionChat 23   -- unreleased (D11)
-maxSndContinuations = 3           -- 4 blocks (D2)
-maxRcvContinuations = 7           -- 8 blocks (Q8)
-maxMsgTextLength = 20000          -- code points (D8, Q7)
+maxContinuations = 3              -- 4 blocks, sent and received (D2, D14)
+maxMsgTextLength = 16000          -- code points (D8, D13)
 maxQuotedTextLength = 1000
 maxSignaturePrefix = 69           -- '/', the binding and one Ed25519 signature
 maxBlockLength = maxEncodedMsgLength - maxSignaturePrefix   -- 15,533
 
 -- the event unchanged when it fits one block; otherwise the head and the texts of its continuations;
--- Nothing over the given number of continuations, or for content without a text that can be split
-splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
+-- Nothing over maxContinuations, or for content without a text that can be split
+splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
 fitsOneBlock :: VersionRangeChat -> ChatMsgEvent 'Json -> Bool
 contEvents :: SharedMsgId -> [Text] -> [ChatMsgEvent 'Json]
 contItemMsgId :: ChatMsgEvent 'Json -> SharedMsgId -> SharedMsgId
@@ -66,8 +65,8 @@ getGroupHistoryItems :: ... -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe
 ### 1.4. Sending, receiving and errors
 
 ```haskell
--- Library/Internal.hs: each event split with maxRcvContinuations; its head, then its continuations with the head's signing,
--- in one transaction, so that message IDs follow the order of the blocks
+-- Library/Internal.hs: each event split; its head, then its continuations with the head's signing,
+-- in one transaction, so that message IDs follow the order of the blocks; an event over 4 blocks: SELargeMsg for that event
 createSndLongMessages :: MsgEncodingI e => NonEmpty (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (NonEmpty (Either ChatError (SndMessage, [SndMessage])))
 
 -- Library/Subscriber.hs: the messages to process for one received message, each with its continuations' message IDs
@@ -83,8 +82,8 @@ receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> C
 
 ```
 state                    event                                            next
-none                     head with continuations n, 1 <= n <= 7           kept {n, received = []}
-none                     head with continuations > 7                      none; the head is shown as it is, as older apps show it
+none                     head with continuations n, 1 <= n <= 3           kept {n, received = []}
+none                     head with continuations > 3                      none; the head is shown as it is, as older apps show it
 none                     x.msg.cont                                       none; dropped with a log
 kept {n, rs}             x.msg.cont of the item, part == |rs| + 1 < n     kept {n, rs ++ [t]}
 kept {n, rs}             x.msg.cont of the item, part == n == |rs| + 1    none; joinLongMsg: one item, one notification
@@ -102,10 +101,10 @@ A kept head that is verified takes only verified continuations, as `requireVerif
 ```
 text over maxMsgTextLength (new message, edit, note)          SELargeMsg
 blocks: 1                                                     sent as today
-blocks: 2 to 4 (new message, edit), 2 to 8 (forward, history)
+blocks: 2 to 4
   channel, a relay below msgContVersion                       CELargeMsgRelays
   otherwise                                                   head and continuations, in one agent call
-blocks: more                                                  SELargeMsg
+blocks: more                                                  SELargeMsg; history: the item is sent as one block, as today
 ```
 
 ## 3. Flows
@@ -118,11 +117,11 @@ sequenceDiagram
   participant I as Library/Internal.hs
   participant S as Store
   participant A as Agent
-  C->>C: assertAllowedContent: text up to 20,000 characters
-  C->>C: assertSndBlocks: splitLongMsg vr 3, or SELargeMsg
+  C->>C: assertAllowedContent: text up to 16,000 characters
+  C->>C: a group edit: splitLongMsg, or SELargeMsg
   C->>C: a channel: assertRelaysLongMsgs, or CELargeMsgRelays
   C->>I: sendDirectContactMessages, sendGroupSignedMessages_
-  I->>S: createSndLongMessages: the heads, then contEvents of each head's item
+  I->>S: createSndLongMessages: each head, then contEvents of its item; over 4 blocks: SELargeMsg for that event
   I->>A: one call: each head, then its continuations, with the call's notification flag
   C->>S: saveSndChatItems: one item for each head; its signed continuations stored
 ```
@@ -207,10 +206,10 @@ The head's event and signature are read from its `messages` row. `chat_schema.sq
 | `Protocol.hs` | types, tags, parse and encode, the functions of 1.1 | 1.1 and section 4 |
 | `Messages.hs` | `SndMessage`, `RcvMessage` | `signedConts` |
 | `Library/Commands.hs` | `assertAllowedContent` | text over `maxMsgTextLength`: `SELargeMsg`, for sent messages, edits and notes, not forwards |
-| `Library/Commands.hs` | `sendContactContentMessages`, `sendGroupContentMessages_`, `APIUpdateChatItem` | `assertSndBlocks` except for forwards; `assertRelaysLongMsgs` in groups; the direct edit is sent with `sendDirectContactMessages` |
+| `Library/Commands.hs` | `sendGroupContentMessages_`, `APIUpdateChatItem` | `assertRelaysLongMsgs` in groups; the group edit checks `splitLongMsg` before it is sent; the direct edit is sent with `sendDirectContactMessages` |
 | `Library/Internal.hs` | `sendDirectContactMessages`, `sendGroupSignedMessages_` | `createSndLongMessages`; heads and continuations delivered together; the heads returned |
 | `Library/Internal.hs` | `quoteContent` | the quoted text cut to `maxQuotedTextLength` |
-| `Library/Internal.hs` | `sendHistory` | a signed item: its head and stored signed continuations; otherwise the content split again with 7 continuations and new message IDs |
+| `Library/Internal.hs` | `sendHistory` | a signed item: its head and stored signed continuations; otherwise the content split again with new message IDs |
 | `Library/Subscriber.hs` | direct dispatch, group `processEvent`, `processForwardedMsg` | `receiveBlock`, then each message to process through the existing dispatch; delivery tasks for the head and each continuation |
 | `Library/Subscriber.hs` | `groupMessageUpdate` | the signed continuations stored with the item |
 | `Store/Messages.hs` | 1.3 | kept heads; `createNewSndChatItem`, `createNewRcvChatItem` and `updateChatItemSignedMsg` store `signedConts` |
@@ -222,11 +221,11 @@ The head's event and signature are read from its `messages` row. `chat_schema.sq
 
 | Rule | Test |
 |---|---|
-| R1, R3, D8 | `ProtocolTests.hs`, "Long messages": 20,000 characters in 2 blocks, 20,000 Cyrillic characters beside an image in 4, 15,000 emoji in 4 and 16,000 refused, each joined into the original text |
+| R1, R3, D13 | `ProtocolTests.hs`, "Long messages": 16,000 characters in 2 blocks, 12,000 Chinese characters beside an image in 4, 15,000 emoji in 4 and 16,000 refused, each joined into the original text |
 | D10 | `ProtocolTests.hs`: a code block open at the cut is closed before the line for older apps |
 | R2 | `ProtocolTests.hs`: `continues` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse |
-| R1, R3, R4, R8, R10 | `Direct.hs`, "send, quote and edit long message": 19,999 characters received whole; 20,999 refused with `SELargeMsg`; a reply quotes 1,000 characters; an edit sends the whole new text |
-| R3 | `Groups.hs`, "send long message": two members receive it whole |
+| R1, R3, R4, R8, R10 | `Direct.hs`, "send, quote and edit long message": 15,999 characters received whole; 17,000 refused with `SELargeMsg`; a reply quotes 1,000 characters; an edit sends the whole new text |
+| R3 | `Groups.hs`, "send long message": two members receive 15,999 characters whole |
 | R9, D9 | `Groups.hs`, "show the received text of a long message when the rest is lost": a head without its continuation, then another message |
 | R5, R6 | `Groups.hs`, "should send long channel post and its history": through a relay, and to a member who joins later |
 | R5, R6, R7 | `Groups.hs`, "should send signed long channel post and its history": verified, and served signed in history |

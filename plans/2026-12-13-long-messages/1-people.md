@@ -14,8 +14,8 @@ A message is one block; a longer one is refused (`Store/Messages.hs:245-249`). B
 
 | | Who, when | Outcome |
 |---|---|---|
-| U1 | Anyone posting an image with a text of up to 20,000 characters, in a channel, a group or a contact chat | Sends it as one message |
-| U2 | Anyone sending a text of up to 20,000 characters, such as a log or an article | Sends it as one message |
+| U1 | Anyone posting an image with a text of up to 16,000 characters, in a channel, a group or a contact chat | Sends it as one message |
+| U2 | Anyone sending a text of up to 16,000 characters, such as a log or an article | Sends it as one message |
 | U3 | The author of a long message | Edits it; recipients get the new text |
 | U4 | A recipient | Gets one message with one notification; bots and Claude get the whole text |
 | U5 | Anyone replying to a long message | The reply is sent |
@@ -27,19 +27,19 @@ A message is one block; a longer one is refused (`Store/Messages.hs:245-249`). B
 
 | Where | Today | After |
 |---|---|---|
-| Compose, a message over one block | Refused: "Message is too large!" on Android and desktop (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" on iOS (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`) | Sent in up to 4 blocks, with up to 20,000 characters of text; more is refused as today |
+| Compose, a message over one block | Refused: "Message is too large!" on Android and desktop (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" on iOS (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`) | Sent in up to 4 blocks, with up to 16,000 characters of text; more is refused as today |
 | Edit, live message | As compose | The whole text again, in up to 4 blocks (D3) |
-| Forward to another chat | As compose | Up to the blocks a recipient accepts (Q8) |
+| Forward to another chat | As compose | Up to 4 blocks, as a recipient accepts (D14) |
 | Reply | The quote contains the whole quoted text (`Library/Internal.hs:374-400`) | The quote contains its first 1,000 characters |
 | The recipient | One message, one notification | The same, when the last block is received |
 | A lost continuation | — | The text received, then "... (the rest was not received)" in small font (D9) |
 | Older apps | — | The head, then "... (long message, upgrade the app)" in small font (D10) |
 | A long post to a channel with an older relay | Refused as above | Refused with the alert of D6 |
-| A text over the limit | Refused as above; the app offers nothing more | The app offers to send it as a text file, after the image if there is one (D12); the look: Q10 |
+| A text over the limit | Refused as above; the app offers nothing more | An alert on Send offers to send it as a text file, after the image if there is one (D12, D15); its texts: Q11 |
 
-20,000 characters in 4 blocks:
+16,000 characters in 4 blocks:
 
-![Blocks for 20,000 characters](images/1-01-what-fits.svg)
+![Blocks for 16,000 characters](images/1-01-what-fits.svg)
 
 The alert of D6, decided for the earlier plan:
 
@@ -56,7 +56,7 @@ sequenceDiagram
   participant N as SMP server, channel relay
   participant RC as Recipient's core
   participant B as Recipient's app, bot or Claude
-  A->>SC: a text of up to 20,000 characters, new or edited
+  A->>SC: a text of up to 16,000 characters, new or edited
   SC->>SC: the head: attachment, quote, start of the text, the number of continuations; continuations: the rest
   SC->>N: the head, then up to 3 continuations, in one agent call
   N->>RC: the head
@@ -69,7 +69,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  M["Message"] --> X{"Text over 20,000 characters?"}
+  M["Message"] --> X{"Text over 16,000 characters?"}
   X -->|"yes"| E["Refused, today's alert"]
   X -->|"no"| S{"Blocks"}
   S -->|"1"| T["Sent as today"]
@@ -81,7 +81,7 @@ flowchart LR
   R -->|"no"| AL["Refused, alert of D6"]
 ```
 
-A forward to another chat and history check blocks only, up to the number a recipient accepts (Q8).
+A forward to another chat and history check blocks only, up to the 4 that a recipient accepts (D14).
 
 ### 4.3. The recipient (R3, R9, D9)
 
@@ -104,23 +104,23 @@ stateDiagram-v2
 | | Rule | Source |
 |---|---|---|
 | R1 (U1, U2) | A message is sent in up to 4 blocks: a head and up to 3 continuations. Each block fits one message as today, with room for a signature; the forward header of relays and admins fits in the 161 bytes kept for it (`Protocol.hs:997-1003`). To a contact with post-quantum encryption, a block over 13,380 bytes is compressed on delivery, as today (`Library/Internal.hs:2557-2563, 2639-2649`). A message over 4 blocks is refused with today's alert. | D2, D7 |
-| R10 (U1, U2) | The text of a new or edited message has at most 20,000 characters (Q7), whatever its attachment; a longer text is refused with today's alert. Where 20,000 characters need over 4 blocks, as emoji or a dense Chinese or Japanese text beside an image, R1 refuses them: such a text fits up to the numbers of section 6. | D8 |
+| R10 (U1, U2) | The text of a new or edited message has at most 16,000 characters, counted as code points, whatever its attachment; a longer text is refused. Where 16,000 characters need over 4 blocks, as emoji alone or Han-only Chinese beside an image, R1 refuses them: such a text fits up to the numbers of section 6. | D8, D13 |
 | R2 | The head is today's `x.msg.new` or `x.msg.update`, with the attachment, the quote, the start of the text and the number of continuations. A continuation, `x.msg.cont`, contains the message ID of the item, its number and the next text. The blocks are sent in order in one agent call, each with the message's push notification request. | D3, D7 |
-| R3 (U4) | The recipient's core keeps the head, and creates or updates the item when the last continuation is received, as for one message today: one item, one notification, the whole text. It accepts up to 8 blocks (Q8). | D2, D7 |
+| R3 (U4) | The recipient's core keeps the head, and creates or updates the item when the last continuation is received, as for one message today: one item, one notification, the whole text. It accepts up to 4 blocks, as sent; a head that announces more is shown as its head, as older apps show it. | D7, D14 |
 | R4 (U3) | An edit and a live message update send the whole text, as a new head and continuations. | D3 |
-| R5 (U7) | A forward to another chat and history may use up to the blocks a recipient accepts, so that a forward link or a signature added in another chat does not make them fail. | D2 |
+| R5 (U7) | A forward to another chat and history use up to 4 blocks; a forward that a forward link makes longer than 4 blocks is refused as today. | D14 |
 | R6 (U1, U6) | Relays and admins forward each block as received, and send long items in history. A long post to a channel with a relay of an older version is refused with the alert of D6. | D5, D6 |
 | R7 | In a chat whose messages are signed, the head and each continuation are signed; the item shows as signed when all of them are verified. | — |
 | R8 (U5) | A quote contains the first 1,000 characters of the quoted text. | D2 |
 | R9 | A continuation is placed only after the head kept for its author, and in its number's order; otherwise it is dropped. When another message of the author in the same chat arrives first, the text received is shown, then "... (the rest was not received)" in small font. | D3, D9 |
-| R11 (U8) | A text over the limit of R1 or R10 is not sent; the app offers to send it as a text file instead, and with an image or another attachment, the file is sent after it. Today the apps show only the refusal: "Message is too large!" (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`). Built after Q10. | D12 |
+| R11 (U8) | A text over the limit of R1 or R10 is not sent; an alert on Send offers to send it as a text file, message.md, instead; with an image or another attachment, the attachment is sent first without a caption, then the file; Cancel keeps the composed message. Today the apps show only the refusal: "Message is too large!" (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`). Built after Q11. | D12, D15 |
 
 ## 6. System design
 
 ```mermaid
 flowchart LR
   subgraph S["Sender's device"]
-    SA["App: the alert of D6"] --> SC["Core: checks 20,000 characters; splits into up to 4 blocks"]
+    SA["App: the alert of D6"] --> SC["Core: checks 16,000 characters; splits into up to 4 blocks"]
   end
   SC -->|"head, then continuations"| N["SMP servers"]
   N --> F["Channel relay, group admin: forward each block as received; history"]
@@ -140,29 +140,28 @@ Older apps and relays:
 | Older apps | The head, as a message. A continuation is an unknown event: master reports such an event as an error event and creates no item (`Library/Subscriber.hs:617, 1142, 1977-1978`). The head ends with "... (long message, upgrade the app)" in small font (D10). |
 | Older relays and admins | Forward the head; an unknown event creates no delivery task (`Library/Subscriber.hs:1142`), so continuations are dropped. Channels: refused before sending (D5, D6). |
 
-20,000 characters, in bytes of JSON and in blocks; room for text in 4 blocks: 61,661 bytes alone, 47,506 beside a full preview, each block leaving room for a signature. Texts: blog posts (Latin), a CI log, the website and app translations (Cyrillic, Arabic, Chinese, Japanese); Han only: the Chinese characters of those translations.
+16,000 characters, in bytes of JSON and in blocks; room for text in 4 blocks: 61,661 bytes alone, 47,506 beside a full preview, each block leaving room for a signature. Texts: blog posts (Latin), a CI log, the website and app translations (Cyrillic, Arabic, Chinese, Japanese), scaled to 16,000 characters; Han only: the Chinese characters of those translations.
 
 | Text | Bytes | Blocks, alone | Blocks, beside an image | Up to, over 4 blocks |
 |---|---|---|---|---|
-| Latin | 20,500 | 2 | 3 | |
-| CI log | 22,300 | 2 | 3 | |
-| Cyrillic | 34,200 | 3 | 4 | |
-| Arabic | 33,200 | 3 | 4 | |
-| Chinese, mixed | 47,300 | 4 | 4 | |
-| Japanese, mixed | 48,800 | 4 | 5 | 19,500 beside an image |
-| Chinese, Han only | 60,000 | 4 | 5 | 15,800 beside an image |
-| Emoji of 4 bytes | 80,000 | 6 | 7 | 15,400 alone, 11,900 beside an image |
+| Latin | 16,400 | 2 | 2 | |
+| CI log | 17,800 | 2 | 3 | |
+| Cyrillic | 27,300 | 2 | 3 | |
+| Arabic | 26,500 | 2 | 3 | |
+| Chinese, mixed | 37,900 | 3 | 4 | |
+| Japanese, mixed | 39,100 | 3 | 4 | |
+| Chinese, Han only | 48,000 | 4 | 5 | 15,800 beside an image |
+| Emoji of 4 bytes | 64,000 | 5 | 6 | 15,400 alone, 11,800 beside an image |
 
 ## 7. Core types
 
-The types and signatures are in part 3, section 1, confirmed (D11); the changes since: Q9. In short:
+The types and signatures are in part 3, section 1, confirmed (D11); the owner reviews them in the committed code (Q9). In short:
 
 ```haskell
 data MsgContinues = MsgContinues {continuations :: Int, olderAppsLength :: Int} -- in x.msg.new and x.msg.update
 XMsgCont :: {msgId :: SharedMsgId, contPart :: Int, contText :: Text} -> ChatMsgEvent 'Json -- "x.msg.cont": msgId, part, text
-maxSndContinuations = 3 -- 4 blocks
-maxRcvContinuations = 7 -- 8 blocks (Q8)
-maxMsgTextLength = 20000 -- code points (Q7)
+maxContinuations = 3 -- 4 blocks, sent and received (D2, D14)
+maxMsgTextLength = 16000 -- code points (D13)
 msgContVersion = VersionChat 23 -- unreleased (D11)
 CELargeMsgRelays {olderRelays :: NonEmpty GroupMember}
 ```

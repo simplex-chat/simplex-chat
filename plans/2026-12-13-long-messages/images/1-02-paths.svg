@@ -46,5 +46,5 @@
 <text x="462" y="296" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Older app (Q5)</text>
 <text x="462" y="313" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">shows the head; a continuation is an</text>
 <text x="462" y="330" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">unknown event, not shown</text>
-<text x="20" y="380" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">An edit sends the whole text again. Forwards to another chat and history may use up to the receiving limit (Q8).</text>
+<text x="20" y="380" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">An edit sends the whole text again. Forwards to another chat and history use up to 4 blocks too.</text>
 </svg>

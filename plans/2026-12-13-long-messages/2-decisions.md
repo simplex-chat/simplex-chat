@@ -1,6 +1,6 @@
 # Long messages: decisions
 
-The owner's decisions. D1 to D4 and D7 to D12 were made for this plan. D5 and D6 were made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9 and D38, for the case that this plan has too: a channel relay of an older version.
+The owner's decisions. D1 to D4 and D7 to D15 were made for this plan. D5 and D6 were made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9 and D38, for the case that this plan has too: a channel relay of an older version.
 
 A block is one SMP message, of up to 15,602 bytes of JSON.
 
@@ -18,28 +18,46 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Place: the decision page of this plan, a note on Q1.
 - Shapes: P1, R1, R2, R3, R6, R7, part 3.
 
-### D2. Blocks: four sent, more received
-- Decision: a message is sent in at most 4 blocks: a head and up to 3 continuations. A recipient accepts more blocks than a sender sends, so that the sending limit can be raised later; the number: Q8.
+### D2. Blocks: four sent
+- Decision: a message is sent in at most 4 blocks: a head and up to 3 continuations. How many a recipient accepts: D14.
 - Date: 2026-12-13.
 - Place: the SimpleX group of the session.
 - Shapes: R1, R3, R5, part 3.
 
-### D8. 20,000 characters
-- Decision: the text of a message is limited to 20,000 characters, in addition to the limit of blocks, whether the message has an image or a file or not. How characters are counted: Q7.
+### D14 (Q8). Four blocks received
+- Decision: a recipient accepts 4 blocks, as many as are sent; forwards and history are limited to 4 blocks too. A later increase of the limit shows only the heads in the apps of this release until they update.
+- Date: 2026-12-13.
+- Place: the decision page, Q8, option C.
+- Shapes: R3, R5, part 3.
+
+### D8. A character limit
+- Decision: the text of a message is limited in characters, in addition to the limit of blocks, whether the message has an image or a file or not. The number: D13.
 - Date: 2026-12-13.
 - Place: the SimpleX group of the session; Q3 of the decision page, with the note that it is closed by this decision.
 - Shapes: R1, R10, part 3.
 
-### D11 (Q6). Types and signatures
-- Decision: the types and signatures of part 3 are confirmed, to be checked in the code. The protocol version of continuations is chat version 23, as it is not released yet.
+### D13 (Q7). 16,000 code points
+- Decision: the limit is 16,000 characters, counted as Unicode code points. The table of what fits is recomputed for it.
 - Date: 2026-12-13.
-- Place: the decision page, Q6, option A, with a note.
+- Place: the decision page, Q7, option A, with a note that sets the number.
+- Shapes: R10, part 1 section 6, part 3.
+
+### D11 (Q6). Types and signatures
+- Decision: the types and signatures of part 3 are confirmed, to be checked in the code. The protocol version of continuations is chat version 23, as it is not released yet. The owner reviews the types again in the committed code (Q9).
+- Date: 2026-12-13.
+- Place: the decision page, Q6, option A, with a note; Q9, with a note.
 - Shapes: part 3, section 1.
 
 ### D12. A text over the limit as a file
-- Decision: when a text is over the limit, the app offers to send it as a text file instead; with an image, the file is sent after the image. The look: Q10.
+- Decision: when a text is over the limit, the app offers to send it as a text file instead; with an image, the file is sent after the image. The look: D15.
 - Date: 2026-12-13.
 - Place: the SimpleX group of the session.
+- Shapes: U8, R11.
+
+### D15 (Q10). An alert on Send
+- Decision: the offer is an alert on Send, with Cancel and Send as file; the file is message.md; an image or another attachment goes first, without a caption; Cancel keeps the composed message. Its texts are plain spoken English, of at most two lines: Q11.
+- Date: 2026-12-13.
+- Place: the decision page, Q10, option A, with a note on the texts.
 - Shapes: U8, R11.
 
 ## What recipients see
