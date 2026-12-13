@@ -2,7 +2,7 @@
 
 Part 3 of the plan, for the agents who implement it and for code reviewers. People: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
-Paths: Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, iOS `apps/ios/`. The core and its API are unchanged.
+Paths: Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, iOS `apps/ios/`. Lines are of master e574221e1, merged into this branch. The core and its API are unchanged (D13); core tests record the app fixtures (section 7).
 
 ## 1. Types
 
@@ -14,19 +14,15 @@ class FoldLimits(val maxLines: Int, val shownLines: Int, val lineChars: Int)
 // the part of a message's formatted text that is drawn
 class ShownText(val formattedText: List<FormattedText>, val markdownBlocks: List<MarkdownBlock>?)
 
-const val MSG_PREVIEW_CHARS = 1000
-
-fun foldLimits(layout: ChatLayoutMode): FoldLimits
+// over 24 lines to 16, a silent message over 8 to 4; 32 characters a line on phones, 80 on desktop
+fun foldLimits(meta: CIMeta): FoldLimits
 
 // the first limits.shownLines lines, with "…" when the cut falls inside a line; null: the text is within limits.maxLines
-// drawnText: the text that the item view draws for a segment
+// drawnText: the text that the view draws for a segment
 fun foldedText(text: ShownText, limits: FoldLimits, drawnText: (FormattedText) -> String): ShownText?
 
 // the folded text with "Read more" on a line of its own
 fun withReadMore(fold: ShownText, readMore: String): ShownText
-
-// the first maxChars characters, without a mark
-fun textPrefix(text: ShownText, maxChars: Int): ShownText
 
 // the item as the full-screen view draws it
 sealed class FullMessage {
@@ -47,9 +43,10 @@ fun itemText(ci: ChatItem): String
 
 // the formatted text that the item view draws, the plain text as one segment, without the link of a chat card
 fun itemShownText(ci: ChatItem): ShownText
-```
 
-`ChatLayoutMode` (`model/ChatModel.kt:2363-2383`) is the type of `LocalChatLayout` (`views/chat/item/TerminalItemView.kt:60`).
+// the fold of the item in the chat: foldedText of itemShownText with foldLimits(ci.meta) and the drawn text of its segments
+fun itemFold(ci: ChatItem, linkMode: SimplexLinkMode): ShownText?
+```
 
 Kotlin, changed signatures:
 
@@ -62,27 +59,30 @@ data class ItemContext(
   val selectionIndex: Int = -1,
   val readMore: (() -> Unit)? = null      // null: the message is drawn whole
 )
-fun getSelectedCopiedText(items: List<MergedItem>, revealedItems: Set<Long>, extendedItems: Set<Long>, layout: ChatLayoutMode, linkMode: SimplexLinkMode): String
+fun getSelectedCopiedText(items: List<MergedItem>, revealedItems: Set<Long>, extendedItems: Set<Long>, linkMode: SimplexLinkMode): String   // SelectionManager
+fun snapSelection(items: List<MergedItem>, extendedItems: Set<Long>, linkMode: SimplexLinkMode)                                         // SelectionManager
+private fun selectionItem(ci: ChatItem, extendedItems: Set<Long>, linkMode: SimplexLinkMode): ChatItem   // the item as drawn, folded without "Read more"
 fun BoxScope.SelectionHandler(manager: SelectionManager, listState: State<LazyListState>, mergedItems: State<MergedItems>, revealedItems: State<Set<Long>>, extendedItems: State<Set<Long>>, linkMode: SimplexLinkMode): Modifier
 
-// views/chat/item/TextItemView.kt: two parameters, with defaults
-fun MarkdownText(..., onReadMore: (() -> Unit)? = null, expandIcon: Boolean = false)
-
-// views/chat/item/FramedItemView.kt: one parameter, without a default
-fun CIMarkdownText(..., fold: ShownText?)
-
-// views/chat/item/CIMetaView.kt
-fun CIMetaView(..., onExpand: (() -> Unit)? = null)
-private fun CIMetaText(..., onExpand: (() -> Unit)?)
-private fun reserveSpaceForMeta(..., expandIcon: Boolean)
-fun metaReserveCopy(..., expandIcon: Boolean = false): AnnotatedString   // both overloads
+// views/chat/item/TextItemView.kt
+fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean? = true): String   // null: a chain address as its text, as MarkdownText draws it
+fun MarkdownText(..., onReadMore: (() -> Unit)? = null)
 
 // views/chat/ChatView.kt
-internal fun LazyListState.keepTopOfRow(items: MergedItems, id: Long)
+// keeps the top edge of the visible row of the item: for a row with a row above it, by a scroll request, and returns null;
+// for the oldest loaded row, returns its top edge, which placeTopOfRow restores; null when the row is not visible
+internal fun LazyListState.keepTopOfRow(id: Long): Int?
+// waits until the top edge of the row moves from top, then requests the scroll that places it at top
+internal suspend fun LazyListState.placeTopOfRow(id: Long, top: Int)
+
+// views/chat/ChatItemInfoView.kt, local to ChatItemInfoView
+fun TextBubble(..., onReadMore: (() -> Unit)? = null)
 
 // views/helpers/ModalView.kt
 enum class ModalViewId { ..., FULL_MESSAGE }
 ```
+
+`CIMarkdownText` (`views/chat/item/FramedItemView.kt:506-550`), `CIMetaView` and `metaReserveCopy` are unchanged: the fold and the icon are drawn by `CIMarkdownText` from the item and `LocalItemContext` (section 6.2).
 
 iOS, `SimpleXChat/ChatTypes.swift`:
 
@@ -100,18 +100,13 @@ public struct ShownText {
     public init(formattedText: [FormattedText], markdownBlocks: [MarkdownBlock]?)
 }
 
-public let MSG_PREVIEW_CHARS = 1000
-
-public func foldLimits(_ layout: ChatLayout) -> FoldLimits
+public func foldLimits(_ meta: CIMeta) -> FoldLimits
 public func foldedText(_ text: ShownText, _ limits: FoldLimits, _ drawnText: (FormattedText) -> String) -> ShownText?
 public func withReadMore(_ fold: ShownText, _ readMore: String) -> ShownText
-public func textPrefix(_ text: ShownText, _ maxChars: Int) -> ShownText
 
 // Format
 public static let modalMessage = "message"
 ```
-
-`ChatLayout` (`SimpleXChat/ChatTypes.swift:270-286`) is the type of the environment value `chatLayout` (`Shared/Views/Chat/ChatItem/TerminalItemView.swift:4-13`).
 
 iOS, changed and new declarations:
 
@@ -119,11 +114,8 @@ iOS, changed and new declarations:
 // Shared/Views/Chat/ChatItemView.swift, EnvironmentValues
 var readMore: (() -> Void)?      // default nil: the message is drawn whole
 
-// Shared/Views/Chat/ChatItem/MsgContentView.swift, MsgContentView
-var openModal: ((Format) -> Void)? = nil
-var expandIcon = false
-
 // Shared/Views/Chat/ChatItem/MsgContentView.swift
+var openModal: ((Format) -> Void)? = nil      // MsgContentView and MarkdownView
 // the text that messageText draws for a segment
 func segmentDisplayText(_ ft: FormattedText, mentions: [String: CIMention]?, messageSigned: Bool?) -> String
 enum FullMessage { case text(ChatItem), markedDeleted(ChatItem), closed }
@@ -133,22 +125,21 @@ struct FullMessageView: View { @ObservedObject var chat: Chat; @ObservedObject v
 // Shared/Views/Chat/ChatItem/FramedItemView.swift
 func itemText(_ ci: ChatItem) -> String
 func itemShownText(_ ci: ChatItem) -> ShownText
-private func framedMsgContentView(_ fold: ShownText?) -> some View                       // FramedItemView
-private func ciMsgContentView(_ ci: ChatItem, fold: ShownText?, txtPrefix: NSAttributedString? = nil, stripLink: String? = nil) -> some View
-private func ciFileView(_ ci: ChatItem, _ text: String, fold: ShownText?) -> some View
-
-// Shared/Views/Chat/ChatItem/CIMetaView.swift
-struct CIMetaView { ...; var expandIcon = false }
-func ciMetaText(..., expandIcon: Bool = false) -> Text
-struct ExpandIconBounds: PreferenceKey {
+func itemFold(_ ci: ChatItem) -> ShownText?
+struct ExpandIconBounds: PreferenceKey {                      // the bounds of the text box that has the expand icon
     static var defaultValue: Anchor<CGRect>? = nil
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?)
 }
+@Environment(\.readMore) private var readMore                // FramedItemView
 
 // Shared/Views/Chat/ChatView.swift
 @State var extendedItems: Set<Int64>                       // ChatView
 let readMore: (() -> Void)?                                // ChatItemWithMenu
 func updateItemsKeepingTop(of id: Int64, _ scrollView: EndlessScrollView<MergedItem>, _ items: [MergedItem])
+
+// Shared/Views/Chat/ChatItemInfoView.swift
+@State private var extendedVersions: Set<Int64>            // ChatItemInfoView
+var openModal: ((Format) -> Void)?                         // TextBubble
 ```
 
 ## 2. State machines
@@ -160,16 +151,25 @@ The fold state of a long item, per open chat:
 | Folded | tap on "Read more" | Extended; the top of the item stays where it was |
 | Extended | the chat is closed, or another chat is opened | the state is discarded; Folded on the next opening |
 | Folded or Extended | tap on the expand icon | unchanged; the full-screen view is shown |
-| Folded or Extended | the item is updated (live message, edit) | unchanged; the fold is computed from the new text |
+| Folded or Extended | the item is updated (live message, edit, a change of priority) | unchanged; the fold is computed from the new item |
 
 ```
 extendedItems: Set<ItemId>      -- empty when the chat is opened, and when another chat is opened
-fold(item)     = foldedText(itemShownText(item), foldLimits(layout), segmentDisplayText)
-readMore(item) = fold(item) != null && item.id ∉ extendedItems ? action : null
+fold(item)     = itemFold(item) = foldedText(itemShownText(item), foldLimits(item.meta), segmentDisplayText)
+readMore(item) = item.id ∉ extendedItems ? action : null          -- the fold is drawn when fold(item) != null and readMore(item) != null
 expandIcon(item) = fold(item) != null
 ```
 
-Kotlin: `ChatView.kt:1828`, beside `revealedItems`: `val extendedItems = rememberSaveable(chatInfo.id, stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }`: a rotation restores it, another chat resets it, and a closed chat discards it. iOS: `@State` beside `revealedItems` (`Shared/Views/Chat/ChatView.swift:50`), set to `Set()` in `onChange(of: chatModel.chatId)` (`:368-372`); a closed chat discards the view, since it exists only while `chatModel.chatId` is set (`Shared/Views/ChatList/ChatListView.swift:647-657`).
+Kotlin: `views/chat/ChatView.kt:1828`, beside `revealedItems`: `val extendedItems = rememberSaveable(chatInfo.id, stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }`: a rotation restores it, another chat resets it, and a closed chat discards it. The Android activity handles only `uiMode` (`apps/multiplatform/android/src/main/AndroidManifest.xml:62`), so a rotation recreates the composition; `revealedItems` is cleared on each composition (`:2632-2633`), so `extendedItems` is keyed instead. iOS: `@State` beside `revealedItems` (`Shared/Views/Chat/ChatView.swift:50`), set to `Set()` in `onChange(of: chatModel.chatId)` (`:368-372`); a closed chat discards the view, since it exists only while `chatModel.chatId` is set (`Shared/Views/ChatList/ChatListView.swift:647-657`).
+
+The fold state of a version in item info, while item info is open:
+
+```
+extendedVersions: Set<VersionId>   -- empty when item info is opened
+fold(version) = foldedText(ShownText(version.formattedText ?: plain(version text), version.markdownBlocks),
+                           foldLimits(item.meta), segmentDisplayText with messageSigned null)
+drawn(version) = fold(version) != null && version.id ∉ extendedVersions ? withReadMore(fold(version)) : version
+```
 
 ## 3. Flows
 
@@ -177,16 +177,16 @@ Kotlin: `ChatView.kt:1828`, beside `revealedItems`: `val extendedItems = remembe
 sequenceDiagram
   participant U as Reader
   participant CV as Chat view: extendedItems, list
-  participant IV as Item view: FramedItemView
+  participant IV as Item view: CIMarkdownText
   participant FS as Full-screen view
   CV->>IV: readMore (null when extended)
-  Note over IV: fold = foldedText(itemShownText(item), foldLimits(layout), segmentDisplayText): null for a short message
-  IV->>U: the first 16 or 400 lines, "…" when inside a line, Read more, the icon before the time
+  Note over IV: fold = itemFold(item): null for a short message; limits by the item's priority
+  IV->>U: the expand icon at the top right, the first 16 or 4 lines, "…" when inside a line, Read more with the time
   U->>IV: tap on Read more
   IV->>CV: readMore()
   Note over CV: the list keeps the top of the row; extendedItems += id
   CV->>IV: readMore = null
-  IV->>U: the whole text below the part already on the screen, the icon before the time
+  IV->>U: the whole text below the part already on the screen, the icon at the top right
   U->>IV: tap on the icon
   IV->>FS: the chat's items, the item
   Note over FS: on each draw, fullMessage(the chat's items, the item): Text, MarkedDeleted or Closed
@@ -208,14 +208,9 @@ Unchanged.
 The same functions in Kotlin and Swift. Characters are UTF-16 units in both apps.
 
 ```
--- foldedText counts the drawn text: drawnText(ft), the text that the item view draws for a segment:
+-- foldedText counts the drawn text: drawnText(ft), the text that the view draws for a segment:
 --   markup tokens as drawn ("\n" for line breaks, " " for a soft break, "" for marks), escapes as "",
 --   a link as its label or, for a SimpleX link in the description mode, its description and server
--- textPrefix counts the source text:
-sourceText(ft) = case ft.format of
-  markup(token) -> token.drawnText
-  escape        -> ""
-  _             -> ft.text
 
 -- the lines of the drawn text, read segment by segment, each with its start position
 -- a line is unwrapped when it starts inside a code block's content, or inside a table,
@@ -271,101 +266,78 @@ withReadMore(fold, readMore):
   blocks != null: fts + [FormattedText("\n", markup(lineBreak)), FormattedText(readMore, modal("message", ""))],
                   blocks + [paragraph(SegmentRange(count - 1, count))]
   blocks == null: fts + [FormattedText("\n", none), FormattedText(readMore, modal("message", ""))]
-
-textPrefix(text, maxChars):
-  the source text is read until maxChars characters
-  within maxChars: text
-  otherwise: keep(text, (maxChars, false)), with positions in the source text
 ```
 
-`foldedText` reads at most `limits.maxLines + 1` lines: of a wrapped line at most `(limits.maxLines + 1) × lineChars` characters, of an unwrapped line all of it, to find its end. `textPrefix` reads at most `maxChars + 1` characters. The iOS item view computes the fold in `body`.
-
-`drawnText`: Kotlin `{ segmentDisplayText(it, ci.mentions, linkMode, ci.messageSigned) }` (`views/chat/item/TextItemView.kt:117-140`), with `linkMode` as `FramedItemView` has it (`:40`); iOS `{ segmentDisplayText($0, mentions: ci.mentions, messageSigned: ci.messageSigned) }`, new beside `messageText` (`Shared/Views/Chat/ChatItem/MsgContentView.swift:552`): the strings that `messageText` appends for each format, with the SimpleX link mode it reads (`privacySimplexLinkModeDefault`, `:710`).
+`foldedText` reads at most `limits.maxLines + 1` lines: of a wrapped line at most `(limits.maxLines + 1) × lineChars` characters, of an unwrapped line all of it, to find its end. A message is within about 15,000 characters (`src/Simplex/Chat/Protocol.hs:999-1000`).
 
 Kotlin, in `views/chat/item/TextItemView.kt`, beside `segmentDisplayText` (`:117-140`):
 
 ```kotlin
-fun foldLimits(layout: ChatLayoutMode): FoldLimits {
+fun foldLimits(meta: CIMeta): FoldLimits {
   val lineChars = if (appPlatform.isDesktop) 80 else 32
-  return when (layout) {
-    ChatLayoutMode.Terminal -> FoldLimits(maxLines = 500, shownLines = 400, lineChars = lineChars)
-    ChatLayoutMode.Classic, is ChatLayoutMode.Unknown -> FoldLimits(maxLines = 24, shownLines = 16, lineChars = lineChars)
-  }
+  return if (meta.silent) FoldLimits(maxLines = 8, shownLines = 4, lineChars = lineChars)
+  else FoldLimits(maxLines = 24, shownLines = 16, lineChars = lineChars)
 }
 ```
 
 iOS, in `SimpleXChat/ChatTypes.swift`, beside `blockTextRanges` (`:6075-6077`):
 
 ```swift
-public func foldLimits(_ layout: ChatLayout) -> FoldLimits {
-    switch layout {
-    case .terminal: FoldLimits(maxLines: 500, shownLines: 400, lineChars: 32)
-    case .classic, .unknown: FoldLimits(maxLines: 24, shownLines: 16, lineChars: 32)
-    }
+public func foldLimits(_ meta: CIMeta) -> FoldLimits {
+    meta.silent
+    ? FoldLimits(maxLines: 8, shownLines: 4, lineChars: 32)
+    : FoldLimits(maxLines: 24, shownLines: 16, lineChars: 32)
 }
 ```
 
-An unknown layout is drawn as the classic one in both apps (`layout == Terminal` checks, e.g. `views/chat/item/FramedItemView.kt:57`), so it folds as the classic one. Phones and tablets run the same apps and use 32.
+`CIMeta.silent` is `(priority ?: 0) < 0` (Kotlin `model/ChatModel.kt:4219, 4225`; iOS `SimpleXChat/ChatTypes.swift:4560, 4565`). The core sends `priority` in each item's meta: `-1` for silent, `1` for high, omitted for normal (`src/Simplex/Chat/Messages.hs:538, 1514-1516`; `src/Simplex/Chat/Protocol.hs:664-692`). A received item has the priority of its sender's message, and an update with another priority changes it (`src/Simplex/Chat/Library/Subscriber.hs:2153-2167, 2448-2464`), so the fold is computed from the item's current priority. The limits do not depend on the layout (D12), so the fold has no layout parameter. Phones and tablets run the same apps and use 32.
 
-### 6.2. The fold in the item view
+`segmentDisplayText` (Kotlin `:117-140`) is the drawn text: its `messageSigned` becomes `Boolean? = true`, and a chain address link is `ft.text` when it is null, as `MarkdownText` draws it without `messageSigned` (`:432-434`), so that item info, which draws versions without it (`views/chat/ChatItemInfoView.kt:58-69`), counts what it draws. iOS `segmentDisplayText`, new beside `messageText` (`Shared/Views/Chat/ChatItem/MsgContentView.swift:552`): the strings that `messageText` appends for each format, with the SimpleX link mode it reads (`privacySimplexLinkModeDefault`, `:710`), a chain address as `ft.text` when `messageSigned` is nil (`:749-750`), and a command as `ft.text`, as Kotlin.
+
+### 6.2. The fold and the icon in the item view
+
+The fold, "Read more" and the expand icon are drawn by the one function that draws the text box of every kind of content, Kotlin `CIMarkdownText` and iOS `ciMsgContentView`, so that no call site changes: nine calls each (Kotlin `views/chat/item/FramedItemView.kt:243, 426, 437, 443, 449, 458, 474, 483, 485`; iOS `Shared/Views/Chat/ChatItem/FramedItemView.swift:211, 227, 233, 238, 242, 252, 256, 261, 478`). The meta is unchanged: the icon is not in it (D9).
 
 Kotlin, `views/chat/item/FramedItemView.kt`:
-- `itemText(ci)` is the expression at `:503`, which `CIMarkdownText` uses in its place. `itemShownText(ci)` is `ShownText(fts, ci.markdownBlocks)` with `fts = ci.formattedText ?: FormattedText.plain(itemText(ci))`, and for an `MCChat` item `stripFormattedTextLink(fts, link) ?: emptyList()` (`views/chat/item/TextItemView.kt:844-856`, which returns null for an empty result).
-- `FramedItemView`: `val readMore = stringResource(MR.strings.whats_new_read_more)`; `val fold = remember(ci.formattedText, ci.markdownBlocks, itemText(ci), ci.mentions, linkMode, layout, readMore) { foldedText(itemShownText(ci), foldLimits(layout)) { segmentDisplayText(it, ci.mentions, linkMode, ci.messageSigned) }?.let { withReadMore(it, readMore) } }`, where `layout` is `LocalChatLayout.current` (`:55`).
-- Each of the nine calls of `CIMarkdownText` (`:242, 408, 419, 425, 431, 440, 456, 465, 467`) passes `fold = fold`; their `onLinkLongClick` is unchanged. The five caption calls (`:242, 408, 419, 425, 456`) keep its default `{}`, so a long press on "Read more" in a caption does what a long press on a link in a caption does now: nothing.
-- `CIMarkdownText`: `val ctx = LocalItemContext.current`; the drawn item is `ci.copy(formattedText = fold.formattedText, markdownBlocks = fold.markdownBlocks)` when `fold != null && ctx.readMore != null`, else `ci`; `bases` (`:504`) are computed from the drawn item; `MarkdownText(..., onReadMore = ctx.readMore, expandIcon = fold != null)`.
-- The meta of `ItemWithMeta` (`:273`): `CIMetaView(..., onExpand = if (fold != null) { { showFullMessage(chatsCtx, chat, ci) } } else null)`.
-
-Kotlin, `views/chat/item/TextItemView.kt`:
-- `MarkdownText`: `onReadMore` and `expandIcon` are passed to each `MarkdownText` of the block layout (`:235-249`); `expandIcon` is passed to every `metaReserveCopy` (`:221`, `:228`).
-- The `MODAL` tap (`:541-545`): `if (modal.modalName == Format.Modal.Message) onReadMore?.invoke() else openMarkdownModal(modal)`.
-- The long press (`:502-511`) also calls `onLinkLongClick("")` on a `MODAL` annotation: in a text, report, link or unknown message it opens the message menu (`views/chat/item/ChatItemView.kt:129`).
-
-Kotlin, `views/chat/ChatView.kt`:
-- `:1828`: `extendedItems`, as in section 2; `NotifyChatListOnFinishingComposition` is unchanged.
-- `:2489`: `ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore)`, with `val readMore = remember(item.id) { { listState.value.keepTopOfRow(mergedItems.value, item.id); extendedItems.value += item.id } }`.
-- `keepTopOfRow(items, id)`, beside `keepTopRowInPlace` (`:2611-2622`), as it keeps a row's top edge: `i = items.indexInParentItems[id]`; the visible row of `i`; when `i < items.items.lastIndex`, `requestScrollToItem(i + 1, -(row.offset + row.size))`. At the next measure, the row above keeps its place, and the extended row grows downward. The oldest loaded row grows upward.
-
-iOS:
-- `Shared/Views/Chat/ChatItemView.swift`: the environment key `ReadMore` (nil), as `Revealed` (`:17-19, 30-33`).
-- `Shared/Views/Chat/ChatView.swift`: `@State var extendedItems: Set<Int64> = Set()` beside `revealedItems` (`:50`); `ChatItemWithMenu` (`:949-970`) gets `readMore: extendedItems.contains(ci.id) ? nil : { readMore(ci.id) }`, and `chatItemWithMenu` (`:2287`) adds `.environment(\.readMore, readMore)` beside `.environment(\.revealed, revealed)` (`:2314`).
-- `ChatView.readMore(id)`: `extendedItems.insert(id)`; `updateItemsKeepingTop(of: id, scrollView, mergedItems.boxedValue.items)`.
-- `updateItemsKeepingTop`, a file-scope function beside `updateItemsKeepingPosition` (`:3495-3510`): `y0` = the top of the item's visible cell (`scrollView.listState.visibleItems`, by `item.newest().item.id`); `scrollView.updateItems(items, true)`; when the cell was visible, `scrollView.scroll(by: y1 - y0, animated: false)`, where `y1` is its new top. `updateCell` changes only a cell's height (`Shared/Views/Chat/EndlessScrollView.swift:77-80`); `adaptItems` then moves the newest cell up when it is the first visible one (`:369-371`), keeps the origin of another first visible cell (`:377-424`), and stacks the cells above the first visible one upward from it (`:425-435`). The scroll by `y1 - y0` restores the top in each of the three cases, and is 0 when the top did not move.
-- `Shared/Views/Chat/ChatItem/FramedItemView.swift`: `itemText(ci)` is the expression at `:423`, which `ciMsgContentView` uses in its place; `itemShownText(ci)` as in Kotlin, with `stripFormattedTextLink(fts, link) ?? []` for `.chat` (`MsgContentView.swift:1219-1229`). `@Environment(\.readMore)`; in `body`, `let fold = foldedText(itemShownText(chatItem), foldLimits(chatLayout)) { segmentDisplayText($0, mentions: chatItem.mentions, messageSigned: chatItem.messageSigned) }.map { withReadMore($0, NSLocalizedString("Read more", comment: "profile description teaser")) }`, passed to the meta, to the tap target of the icon (6.3) and, through `msgContentView: { framedMsgContentView(fold) }` (`:129`), to `ciMsgContentView` and `ciFileView` (`:460-467`). `MsgContentView` draws the fold when `fold != nil && readMore != nil`, with `openModal: { if case .modal(Format.modalMessage, _) = $0 { readMore?() } }` and `expandIcon: fold != nil`. The meta `CIMetaView` (`:45-50`) gets `expandIcon: fold != nil`.
-- `Shared/Views/Chat/ChatItem/MsgContentView.swift`: `msgTextView` (`:204-211`) passes `openModal` to `msgTextResultView`, which handles `.modal` taps (`:243-255, 342-343`); `reserveSpaceForMeta` (`:225-231`) passes `expandIcon` to both `ciMetaText` calls.
-- A tap on "Read more" in a failed message also shows its status alert, as a tap on a link in it does now: both are simultaneous gestures (`MsgContentView.swift:272`, `FramedItemView.swift:147-155`).
-
-### 6.3. The expand icon
-
-Placed immediately before the time, after the status icon or its transparent placeholder, in the link colour (Kotlin `views/chat/item/CIMetaView.kt:116-129`; iOS `Shared/Views/Chat/ChatItem/CIMetaView.swift:153-166`). In the terminal layout, LIVE of a live message stays left of the time (#8483), so it comes before the icon: LIVE, the icon, the time.
-
-Kotlin, `views/chat/item/CIMetaView.kt`:
-- `CIMetaText`, after LIVE (`:142-145`), before the time (`:146`):
+- `itemText(ci)` is the expression at `:521`, which `CIMarkdownText` uses in its place. `itemShownText(ci)` is `ShownText(fts, ci.markdownBlocks)` with `fts = ci.formattedText ?: FormattedText.plain(itemText(ci))`, and for an `MCChat` item `stripFormattedTextLink(fts, link) ?: emptyList()` (`views/chat/item/TextItemView.kt:853-865`, which returns null for an empty result). `itemFold(ci, linkMode)` is `foldedText(itemShownText(ci), foldLimits(ci.meta)) { segmentDisplayText(it, ci.mentions, linkMode, ci.messageSigned) }`.
+- `CIMarkdownText` (`:506-550`): `val ctx = LocalItemContext.current`; `val fold = remember(ci, linkMode) { itemFold(ci, linkMode) }`; `val readMoreText = stringResource(MR.strings.whats_new_read_more)`; the drawn item is `ci.copy(formattedText = f.formattedText, markdownBlocks = f.markdownBlocks)` with `f = withReadMore(fold, readMoreText)` when `fold != null && ctx.readMore != null`, else `ci`; `bases` (`:522`) are computed from the drawn item; `MarkdownText(..., onReadMore = ctx.readMore)` with the drawn item's formatted text and blocks. The five caption calls (`:243, 426, 437, 443, 474`) use the default `onLinkLongClick = {}`, so a long press on "Read more" in a caption does what a long press on a link in a caption does now: nothing.
+- The icon, when `fold != null`: the padded `Box` (`:526-532`) is placed in an outer `Box`; `MarkdownText(..., modifier = Modifier.padding(top = 18.dp))`, and after the padded box:
   ```kotlin
-  if (onExpand != null) {
-    Spacer(Modifier.width(4.dp))
-    Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
-      Icon(painterResource(MR.images.ic_open_in_full), null, Modifier.size(14.dp), tint = MaterialTheme.colors.primary)
-      val label = stringResource(MR.strings.full_screen_view)
-      Box(Modifier.requiredSize(48.dp).clickable(role = Role.Button, onClick = onExpand).semantics { contentDescription = label })
+  if (fold != null) {
+    val label = stringResource(MR.strings.full_screen_view)
+    Box(Modifier.align(Alignment.TopEnd).size(48.dp).clickable(role = Role.Button, onClick = { showFullMessage(chatsCtx, chat, ci) }).semantics { contentDescription = label }) {
+      Icon(painterResource(MR.images.ic_open_in_full), null, Modifier.align(Alignment.TopEnd).padding(top = top + 2.dp, end = end).size(14.dp), tint = MaterialTheme.colors.primary)
     }
   }
   ```
-  The icon is drawn and laid out at 14 dp; `requiredSize(48.dp)` measures the touch area at 48 dp, centred on the icon, while the box reports 14 dp to the row. Without a clip between them, Compose hit-tests a child beyond its parent's bounds (`NodeCoordinator.hitTest`: a coordinator within its layer bounds and without pointer input tests its children; Compose UI 1.8.2).
-- The private `reserveSpaceForMeta`, after LIVE (`:230-234`), before the time (`:235`): `if (expandIcon) { appendSpace(); spaces(iconSpace); space = whiteSpace }`. The public `reserveSpaceForMeta` (`:152-165`) is used only by files (`views/chat/item/CIFileView.kt:229`), which are not folded, and passes `false`.
-- The touch area wins over the text's pointer input: the meta is placed after the text, in the classic layout as the later child of the bubble's `Box` (`views/chat/item/FramedItemView.kt:279-482`), in the terminal layout after the content (`views/chat/item/TerminalItemView.kt:305-309`), and Compose tests siblings from the last placed and stops at the first one hit (`InnerNodeCoordinator.hitTestChild`, `zSortedChildren.reversedAny`). Inside the bubble's `combinedClickable` (`views/chat/item/ChatItemView.kt:333-340`), the inner `clickable` takes the tap. So a tap within 48 dp of the icon opens only the full-screen view. The area is cut by the bubble's clip in the classic layout (`ChatItemView.kt:331`).
+  with `top` and `end` the top and end padding of the text box: `bubbleTextBoxPadding()` (`:595-601`) in the classic layout, `terminalTextTop(ci)` and `CHAT_ITEM_TEXT_PADDING` in the terminal layout (`:528-531`). The touch area is a square of 48 dp whose top end corner is the corner of the text box, so it covers the icon's line and the end of the first line of text, and stays inside the item in both layouts.
+- The area takes the tap before the text: it is the later child of the outer `Box`, and Compose tests siblings from the last placed and stops at the first one hit (`InnerNodeCoordinator.hitTestChild`, `zSortedChildren.reversedAny`; Compose UI 1.8.2, `apps/multiplatform/gradle.properties:36`). Inside the bubble's `combinedClickable` (`views/chat/item/ChatItemView.kt:333-340`), the inner `clickable` takes the tap.
 - New resource `moko-resources/images/ic_open_in_full.svg`: Material Symbols `open_in_full`, 22 by 22, viewBox `0 -960 960 960`, as the other icons; new string `full_screen_view`, "Full screen", in `moko-resources/base/strings.xml`.
 
-iOS, `Shared/Views/Chat/ChatItem/CIMetaView.swift`:
-- `ciMetaText`, after LIVE (`:181-185`), before the time (`:186`): `if expandIcon { appendSpace(); r = r + colored(Text(Image(systemName: "arrow.up.left.and.arrow.down.right")), colorMode.resolve(primaryColor)); space = separator }`.
-- `CIMetaView`: `ciMetaText(..., expandIcon: expandIcon)`; when `expandIcon`, an overlay aligned to the trailing edge holds, in an `HStack(spacing: 0)`, a clear copy of the icon with `.anchorPreference(key: ExpandIconBounds.self, value: .bounds) { $0 }` and, when the time is shown, a clear copy of the separator and the time. `ExpandIconBounds.reduce` keeps the first anchor.
+Kotlin, `views/chat/item/TextItemView.kt`:
+- `MarkdownText`: `onReadMore` is passed to each `MarkdownText` of the block layout (`:235-242`).
+- The `MODAL` tap (`:541-545`): `if (modal.modalName == Format.Modal.Message) onReadMore?.invoke() else openMarkdownModal(modal)`.
+- The long press (`:502-511`) also calls `onLinkLongClick("")` on a `MODAL` annotation, as the tap on it is consumed (`:556-562`): in a text, report, link or unknown message it opens the message menu (`views/chat/item/ChatItemView.kt:129`).
 
-iOS, the tap on the icon, `Shared/Views/Chat/ChatItem/FramedItemView.swift`:
-- The status alert of the item is a simultaneous tap gesture on the whole item view (`:147-155`), and a simultaneous gesture fires together with the gestures of the views inside it (Apple, `View.simultaneousGesture(_:including:)`). The tap target of the icon is placed outside that view.
-- The `if`/`else` of the status alert (`:147-158`) is wrapped in a `Group`, followed by `.overlayPreferenceValue(ExpandIconBounds.self) { a in if let a, fold != nil { GeometryReader { g in target } } }`. The target is `Color.clear.contentShape(Rectangle())` on the icon's bounds `g[a]` grown to 44 by 44 pt around its centre and cut to the item's bounds, with `.accessibilityLabel("Full screen")` and a tap that shows the full-screen view: `weak var sheet: UIViewController?; sheet = showAppSheet { FullMessageView(chat: chat, im: im, chatItem: chatItem, close: { sheet?.dismiss(animated: true) }).environmentObject(theme).environment(\.chatLayout, chatLayout) }`. The reference is weak, as in `showClosableAppSheet` (`Shared/Views/Helpers/AppSheet.swift:53-63`): the sheet holds `close`, so a strong one would keep every closed sheet.
-- A tap on the icon opens only the full-screen view; a tap elsewhere on a failed message shows its status alert, as now.
+Kotlin, `views/chat/ChatView.kt`:
+- `:1828`: `extendedItems`, as in section 2; `NotifyChatListOnFinishingComposition` is unchanged.
+- `:2489`: `ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore)`, with `val readMore = remember(item.id) { { val top = listState.value.keepTopOfRow(item.id); extendedItems.value += item.id; if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) } } }`, where `scope` is a `rememberCoroutineScope()` of the list.
+- `keepTopOfRow(id)`, beside `keepTopRowInPlace` (`:2611-2622`), as it keeps a row's top edge: `row` is the visible row whose key's first value is `id` (`keyForItem`, `:3743`), else null; `top = row.offset + row.size`; when `row.index < layoutInfo.totalItemsCount - 1`, `requestScrollToItem(row.index + 1, -top)` and null: at the next measure, the row above stays in place and the extended row grows downward; otherwise `top`. `placeTopOfRow(id, top)`: `snapshotFlow` of the row's top edge in `layoutInfo` until it is not `top`, or the row is not visible; then `requestScrollToItem(row.index, -(top - row.size))`, which places its top edge where it was, so the oldest loaded row also grows downward (D14).
 
-### 6.4. The full-screen view
+iOS:
+- `Shared/Views/Chat/ChatItemView.swift`: the environment key `ReadMore` (nil), as `Revealed` (`:17-19, 30-33`).
+- `Shared/Views/Chat/ChatView.swift`: `@State var extendedItems: Set<Int64> = Set()` beside `revealedItems` (`:50`); `ChatItemWithMenu` (`:949-970`, declared at `:1736`) is passed `readMore: extendedItems.contains(ci.id) ? nil : { readMore(ci.id) }`, and `chatItemWithMenu` (`:2287`) adds `.environment(\.readMore, readMore)` beside `.environment(\.revealed, revealed)` (`:2314`).
+- `ChatView.readMore(id)`: `extendedItems.insert(id)`; `updateItemsKeepingTop(of: id, scrollView, mergedItems.boxedValue.items)`.
+- `updateItemsKeepingTop`, a file-scope function beside `updateItemsKeepingPosition` (`:3495-3510`): `y0` = the top of the item's visible cell (`scrollView.listState.visibleItems`, by `item.newest().item.id`); `scrollView.updateItems(items, true)`; when the cell was visible, `scrollView.scroll(by: y1 - y0, animated: false)`, where `y1` is its new top. `updateCell` changes only a cell's height (`Shared/Views/Chat/EndlessScrollView.swift:77-80`); `adaptItems` then moves the newest cell up when it is the first visible one (`:369-371`), leaves the origin of another first visible cell unchanged (`:377-424`), and stacks the cells above the first visible one upward from it (`:425-435`). The scroll by `y1 - y0` restores the top in each of the three cases, and is 0 when the top did not move.
+- `Shared/Views/Chat/ChatItem/FramedItemView.swift`: `itemText(ci)` is the expression at `:436`, which `ciMsgContentView` uses in its place; `itemShownText(ci)` as in Kotlin, with `stripFormattedTextLink(fts, link) ?? []` for `.chat` (`MsgContentView.swift:1219-1229`); `itemFold(ci)` as in Kotlin, with `segmentDisplayText($0, mentions: ci.mentions, messageSigned: ci.messageSigned)`. `FramedItemView` reads `@Environment(\.readMore)`.
+- `ciMsgContentView` (`:435-471`): `let fold = itemFold(ci)`; when `fold != nil && readMore != nil`, `MsgContentView` draws `withReadMore(fold, NSLocalizedString("Read more", comment: "profile description teaser"))`, with `openModal: { if case .modal(Format.modalMessage, _) = $0 { readMore?() } }`. When `fold != nil`: `.padding(.top, 18)` before the vertical padding (`:460`), and after the horizontal padding (`:462`) `.overlay(alignment: .topTrailing) { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.caption).foregroundColor(theme.colors.primary).padding(.top, top + 2).padding(.trailing, 12).accessibilityHidden(true) }` and `.anchorPreference(key: ExpandIconBounds.self, value: .bounds) { $0 }`, with `top` the text's top padding: 6, or `terminalTextTopGap(ci)` in the terminal layout (`:460-461`). `ExpandIconBounds.reduce` keeps the first anchor.
+- The tap on the icon: the status alert of the item is a simultaneous tap gesture on the whole item view (`:160-168`), and a simultaneous gesture fires together with the gestures of the views inside it (Apple, `View.simultaneousGesture(_:including:)`), so the tap target is placed outside that view. The `if`/`else` of the status alert (`:160-171`) is wrapped in a `Group`, followed by `.overlayPreferenceValue(ExpandIconBounds.self) { a in if let a { GeometryReader { g in target } } }`, so that items without the icon have no `GeometryReader`. The target is `Color.clear.contentShape(Rectangle())` of 44 by 44 pt whose top trailing corner is the corner of the text box `g[a]`, with `.accessibilityLabel("Full screen")` and a tap that shows the full-screen view: `weak var sheet: UIViewController?; sheet = showAppSheet { FullMessageView(chat: chat, im: im, chatItem: chatItem, close: { sheet?.dismiss(animated: true) }).environmentObject(theme).environment(\.chatLayout, chatLayout) }`. The reference is weak, as in `showClosableAppSheet` (`Shared/Views/Helpers/AppSheet.swift:53-63`): the sheet references `close`, so a strong reference would retain every closed sheet. A tap elsewhere on a failed message shows its status alert, as now.
+- `Shared/Views/Chat/ChatItem/MsgContentView.swift`: `msgTextView` (`:204-211`) passes `openModal` to `msgTextResultView`, which handles `.modal` taps (`:243-255, 342-343`).
+- A tap on "Read more" in a failed message also shows its status alert, as a tap on a link in it does now: both are simultaneous gestures (`MsgContentView.swift:272`, `FramedItemView.swift:160-168`).
+
+The icon is drawn as part of the text box, so a quote, a forward header, an image, a video, a voice message, a file or a link card above the text stays above it.
+
+### 6.3. The full-screen view
 
 The view shows what the chat shows for the item, as it is now. On each draw, `fullMessage(the chat's items, the item as opened)` decides, in both apps:
 
@@ -399,7 +371,7 @@ showFullMessage(chatsCtx, chat, ci):
             MarkedDeleted -> MarkedDeletedItemView(chatsCtx, m.item, chat.chatInfo, chat.chatInfo.timedMessagesTTL, revealed = remember { mutableStateOf(true) }, showViaProxy = false, showTimestamp = true)
             Text -> MarkdownText(itemText(m.item), itemShownText(m.item).formattedText, itemShownText(m.item).markdownBlocks,
                                  mentions = m.item.mentions, userMemberId, messageSigned = m.item.messageSigned,
-                                 toggleSecrets = true, sendCommandMsg as CIMarkdownText (FramedItemView.kt:517), uriHandler = LocalUriHandler.current,
+                                 toggleSecrets = true, sendCommandMsg as CIMarkdownText (FramedItemView.kt:535), uriHandler = LocalUriHandler.current,
                                  linkMode = chatModel.simplexLinkMode.value, blockLayout = true, cardColor = sent ? sentQuote : receivedQuote,
                                  body1 in 22 sp lines, padding horizontal DEFAULT_PADDING)
           }
@@ -409,7 +381,7 @@ showFullMessage(chatsCtx, chat, ci):
   }
 ```
 
-The copy button is the Markdown file viewer's (`views/chat/item/MarkdownFileView.kt:170-194`): `fileSize` is the text's UTF-8 size, and `maxSize` is null, as on desktop (`:165`). A message, limited to about 120 KB (part 1, section 1), stays below the button's large-copy alert at 131,072 bytes (`:65`), so it is copied at once, with the toast "Copied" (`:174-177`). `MarkedDeletedItemView` takes `revealed` as a state (`views/chat/item/MarkedDeletedItemView.kt:21`). `chatsCtx.chatItems` (`model/ChatModel.kt:448`) holds a `SnapshotStateList`; an update replaces the item at its index (`:777-804`), so the view is drawn again. On Android `ModalManager.center` is full screen; on desktop it is shown over the chat and closed when another chat is opened (`App.kt:391-424`).
+The copy button is the Markdown file viewer's (`views/chat/item/MarkdownFileView.kt:171-195`): `fileSize` is the text's UTF-8 size, and `maxSize` is null, as on desktop (`:166`). A message, within 15,602 bytes of encoded JSON (`src/Simplex/Chat/Protocol.hs:999-1000`), stays below the button's large-copy alert at 131,072 bytes (`:66`), so it is copied at once, with the toast "Copied" (`:175-178`). `MarkedDeletedItemView` takes `revealed` as a state (`views/chat/item/MarkedDeletedItemView.kt:21`). `chatsCtx.chatItems` (`model/ChatModel.kt:448`) contains a `SnapshotStateList`; an update replaces the item at its index (`:794-804`), so the view is drawn again. On Android `ModalManager.center` is full screen; on desktop it is shown over the chat and closed when another chat is opened (`App.kt:395-428`).
 
 iOS, `Shared/Views/Chat/ChatItem/MsgContentView.swift`, beside `FullProfileDescriptionView` (`:457-482`):
 
@@ -433,52 +405,62 @@ FullMessageView(chat, im, chatItem, close):
   }
 ```
 
-`Color.clear.onAppear` runs when the item is gone at the first draw and when it goes later, as the branch appears either way. `containerBackground` is the colour that `messageText` paints hidden secrets with (`MsgContentView.swift:581, 665-666`); its default is clear (`Shared/Views/Chat/ChatItemView.swift:21-23`), which `withAlphaComponent(1)` turns to black, and the view draws on the theme's background (`ThemedBackground`), as `FullProfileDescriptionView` does (`:474`). `MsgContentView` draws commands that send (`:142`) and chain-address links with `messageSigned` (`:42`), as `ciMsgContentView` does (`FramedItemView.swift:426-444`). `im` is the `ItemsModel` of the item view (`FramedItemView.swift:22`); it publishes each change of `reversedChatItems` (`Shared/Model/ChatModel.swift:74-107`), and an update replaces the item at its index (`:904-907`). The chat's theme and layout reach the sheet through `.environmentObject(theme)` and `.environment(\.chatLayout, chatLayout)`, applied inside `showAppSheet`, whose own `AppTheme.shared` is outside them (`Shared/Views/Helpers/AppSheet.swift:35-40`).
+`Color.clear.onAppear` runs when the item is gone at the first draw and when it goes later, as the branch appears either way. `containerBackground` is the colour that `messageText` paints hidden secrets with (`MsgContentView.swift:581, 665-666`); its default is clear (`Shared/Views/Chat/ChatItemView.swift:21-23`), which `withAlphaComponent(1)` turns to black, and the view draws on the theme's background (`ThemedBackground`), as `FullProfileDescriptionView` does (`:480`). `MsgContentView` draws commands that send (`:142`) and chain-address links with `messageSigned` (`:42`), as `ciMsgContentView` does (`FramedItemView.swift:435-457`). `im` is the `ItemsModel` of the item view (`FramedItemView.swift:22`); it publishes each change of `reversedChatItems` (`Shared/Model/ChatModel.swift:74-107`), and an update replaces the item at its index (`:904-907`). The chat's theme and layout reach the sheet through `.environmentObject(theme)` and `.environment(\.chatLayout, chatLayout)`, applied inside `showAppSheet`, whose own `AppTheme.shared` is outside them (`Shared/Views/Helpers/AppSheet.swift:35-40`).
 
-### 6.5. Previews, quotes, the compose context and notifications
+### 6.4. Item info
 
-| Place | Kotlin | iOS |
-|---|---|---|
-| Chat list | `views/chatlist/ChatPreviewView.kt:262-283`: `text.take(MSG_PREVIEW_CHARS)` and `textPrefix` of `formattedText` and `markdownBlocks` | `Shared/Views/ChatList/ChatPreviewView.swift:305-320`: the same |
-| Quote | `views/chat/item/FramedItemView.kt:71-74` | `Shared/Views/Chat/ChatItem/FramedItemView.swift:381` |
-| Compose context | `views/chat/ContextItemView.kt:58-59` | `Shared/Views/Chat/ComposeMessage/ContextItemView.swift:74` |
-| Notification | `platform/NtfManager.kt:48`: `hideSecrets(cItem, cInfo.isChannel).take(MSG_PREVIEW_CHARS)` | `SimpleXChat/Notifications.swift:77`: `String(hideSecrets(cItem, isChannel: cInfo.isChannel).prefix(MSG_PREVIEW_CHARS))` |
+Each version is folded with the limits of its item (`foldLimits(ci.meta)`), counted as item info draws it: with the item's mentions, the description mode of SimpleX links, and chain addresses as text (`messageSigned` null), as Kotlin `TextBubble` and iOS `MarkdownView` draw them (Kotlin `views/chat/ChatItemInfoView.kt:58-69`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:835-871`).
 
-### 6.6. Drag selection on desktop
+Kotlin, `views/chat/ChatItemInfoView.kt`:
+- `ChatItemInfoView` (`:49`): `val extendedVersions = remember { mutableStateOf(setOf<Long>()) }`.
+- `ItemVersionView` (`:78-128`): `val fold = remember(ciVersion) { foldedText(ShownText(ciVersion.formattedText ?: FormattedText.plain(text), ciVersion.markdownBlocks), foldLimits(ci.meta)) { segmentDisplayText(it, ci.mentions, SimplexLinkMode.DESCRIPTION, messageSigned = null) } }`; when `fold != null && ciVersion.chatItemVersionId !in extendedVersions.value`, `TextBubble` is passed the formatted text and blocks of `withReadMore(fold, readMore)` and `onReadMore = { extendedVersions.value += ciVersion.chatItemVersionId }`.
+- `TextBubble` (`:55-76`): `onReadMore` is passed to `MarkdownText`.
+- Share and Copy of a version (`:114-126`) are unchanged: they use the version's whole text.
+
+iOS, `Shared/Views/Chat/ChatItemInfoView.swift`:
+- `@State private var extendedVersions: Set<Int64> = []` in `ChatItemInfoView` (`:14-24`): the versions are in a `LazyVStack` (`:259-263`), whose rows lose their own state when they are scrolled away.
+- `itemVersionView` (`:277-306`): the fold as in Kotlin, with `segmentDisplayText($0, mentions: ci.mentions, messageSigned: nil)`; when folded and not extended, `textBubble` draws `withReadMore(fold, …)` with `openModal: { if case .modal(Format.modalMessage, _) = $0 { extendedVersions.insert(itemVersion.chatItemVersionId) } }`.
+- `textBubble` and `TextBubble` (`:308-339`) pass `openModal` to `MarkdownView`, which passes it to both `msgTextResultView` calls (`MsgContentView.swift:862, 868`).
+- Share and Copy of a version (`:286-297`) are unchanged.
+
+### 6.5. Drag selection on desktop
 
 A drag selection copies a folded item as it is drawn, up to "…":
-- `getSelectedCopiedText` (`views/chat/TextSelection.kt:215-228`): for an item not in `extendedItems`, `val fold = foldedText(itemShownText(ci), foldLimits(layout)) { segmentDisplayText(it, ci.mentions, linkMode, ci.messageSigned) }`; `selectedItemCopiedText` is called with `ci.copy(formattedText = fold.formattedText, markdownBlocks = fold.markdownBlocks)` when `fold != null`. Offsets on "Read more" lie past its display parts and are not copied.
-- `SelectionHandler` (`:315-321`) takes `extendedItems` and reads `LocalChatLayout.current`; `ChatView.kt:2423` passes `extendedItems`.
+- `selectionItem(ci, extendedItems, linkMode)`: `ci` when `ci.id in extendedItems`, else `itemFold(ci, linkMode)?.let { ci.copy(formattedText = it.formattedText, markdownBlocks = it.markdownBlocks) } ?: ci`, the fold without "Read more".
+- `getSelectedCopiedText` (`views/chat/TextSelection.kt:215-228`) calls `selectedItemCopiedText` (`:265-292`) with `selectionItem(ci, ...)`, and `snapSelection` (`:122-138`) calls `snapOffset` (`:295-306`) with it, so that offsets snap to the segments as drawn. Offsets on "Read more" lie past the display parts of the fold and are not copied.
+- `SelectionHandler` (`:315-321`) takes `extendedItems` and passes it at `:340, 349, 413`; `views/chat/ChatView.kt:2423` passes `extendedItems`.
 - The bases of the drawn texts come from the drawn item (6.2), so the offsets of the shown part match the copy.
 
-### 6.7. Other places
+### 6.6. Other places
 
-- Item info is unchanged: it draws every version whole.
-- Search results are loaded into the chat's items and drawn in the same list (`views/chat/ChatView.kt:2438`, `Shared/Views/Chat/ChatView.swift:1205-1211`), so they are folded as other messages; a match below the fold is shown after "Read more".
-- The full-screen view of an image, a video, a file or a link preview with a caption shows the caption's text only.
+- The chat list, quotes, the compose context and notifications are unchanged (Q10).
+- Search results are loaded into the chat's items and drawn in the same list (`views/chat/ChatView.kt:2438`, `Shared/Views/Chat/ChatView.swift:1205-1211`), so they are folded as other messages; a match below the fold is shown after "Read more" (D14).
+- The full-screen view of an image, a video, a file or a link preview with a caption shows the caption's text only (D14).
 - A new message is followed as today, by D4 and D6 of `plans/2026-12-06-ui-jump-live-bell/2-decisions.md`: the chat is at the bottom while the newest message is the lowest one visible, also when it is taller than the screen (Kotlin `views/chat/ChatView.kt:2577, 2586`, iOS `Shared/Views/Chat/ChatView.swift:3497, 3503-3505`). So a reader inside an extended newest message is moved to the new message.
+- The Claude Code plugin sends silent: agents' messages (`packages/simplex-chat-mcp/src/hub.ts:678`), the plan of a prompt (`:932`), Claude's texts during a turn, streamed as live messages (`:1639, 1743`), and each part of a split answer except the last (`:1463, 1676-1679`). The answer of a turn ends with high priority: its last part, posted or streamed (`:1463, 1676, 1730-1739`). So a streamed answer folds at the silent numbers until the turn ends, then at the others (D10).
 
 ## 7. Tests
 
-The fixtures:
-- `tests/fixtures/api/read-more.json`: a core test records `frMarkdown` of the texts of the vectors below, with `apiFixture`, as the NameAlerts tests do.
-- `tests/fixtures/api/updates/group-read-more.json`: a core test, "read more recorded for the apps" in `tests/ChatTests/Groups.hs`, records with `eventsFixture`, as "live message recorded for the apps" does (`:1791-1818`): a received message of 30 lines, a received message of 600 lines, a chat card whose text has 20 lines, and a live message updated from 10 to 30 lines.
+The fixtures, recorded by core tests in `tests/ChatTests/Groups.hs`:
+- `tests/fixtures/api/read-more.json`: `apiFixture` with `frMarkdown` of the texts of the vectors below, as the NameAlerts tests record markdown.
+- `tests/fixtures/api/updates/group-read-more.json`: a test "read more recorded for the apps" records with `eventsFixture`, as "live message recorded for the apps" does (`:1791-1818`), with `sendWithPriority` as `testGroupPriorityRecordings` sends (`:7230-7286`): received messages of 30 lines, of 30 lines with high priority, of 12 lines silent and of 8 lines silent; a chat card whose text has 20 lines; and a live message updated from 10 to 30 lines.
+- `tests/fixtures/api/read-more-info.json`: in the same test, `apiFixture` of `/_get item info #1 <id>` of a received message of 30 lines edited to another text of 30 lines.
 
 | Rule | Kotlin (`common/src/desktopTest`) | iOS (`SimpleX Unit Tests`, `SimpleX Snapshots`) |
 |---|---|---|
-| R1, R2, D5 | `ReadMoreTest`, `foldedText` on the parses of `read-more.json`, with `segmentDisplayText` in the description mode: 24 lines, null; 25 lines, 16 and no "…"; one line of 907 characters, cut at the last space before 16 × 32 with "…" after the word; a heading and a list of 30 entries, entries 1 to 15; a code block of 30 lines of 100 characters, its fence line and 15 lines; a table of 30 rows, the header, its delimiter row and 14 rows; two full SimpleX links on lines of their own and 22 lines of text, null; a cut inside a link within a line, before the link and "…"; a line after the first that starts with a link at the cut, the cut after the line before it and no "…"; a first line that starts with a link at the cut, the link kept whole; `foldLimits(Terminal)`, 400 of 600 lines; on desktop, 80 characters a line | `ReadMoreTests`, the same vectors with 32 characters a line; `segmentDisplayText` of each segment of those parses equals the string of `messageText` for that segment alone |
-| R1 on the core's items | `ReadMoreTest` with `runComposeUiTest`, `FramedItemView` with `ItemContext(readMore = {})` on the recorded items: line 16 is drawn and line 17 is not; "Read more" is drawn; the chat card is drawn whole | `ReadMoreTests`: `itemShownText` and `foldedText` of the recorded items: folded at line 16; the chat card not folded; snapshots of the folded message, the cut inside a line and the terminal layout |
-| R3 | a tap on "Read more" calls `readMore`; `ChatPositionTest`: after `keepTopOfRow` and the growth of the row, its top is where it was, for the newest row and for a row above it; `ChatLayout` composed as `GroupChatLayoutPreview` does (`views/chat/ChatView.kt:4013-4022`) with the recorded items: Read more, another chat in the `chat` state and back, and the message is folded | `ChatPositionTests`, the set of extended ids read by the cells' content, as `ChatView` reads `extendedItems`: after the id is added and `updateItemsKeepingTop`, the cell's top is where it was, for the newest cell when it is the first visible one, for a first visible cell with an older index, and for a cell above the first visible one; a snapshot of the extended message |
+| R1, D5 | `ReadMoreTest`, `foldedText` on the parses of `read-more.json`, with `segmentDisplayText` in the description mode: 24 lines, null; 25 lines, 16 and no "…"; one line of 907 characters, cut at the last space before 16 × 32 with "…" after the word; a heading and a list of 30 entries, entries 1 to 15; a code block of 30 lines of 100 characters, its fence line and 15 lines; a table of 30 rows, the header, its delimiter row and 14 rows; two full SimpleX links on lines of their own and 22 lines of text, null; a cut inside a link within a line, before the link and "…"; a line after the first that starts with a link at the cut, the cut after the line before it and no "…"; a first line that starts with a link at the cut, the link kept whole; on desktop, 80 characters a line | `ReadMoreTests`, the same vectors with 32 characters a line; `segmentDisplayText` of each segment of those parses equals the string of `messageText` for that segment alone |
+| R1, R2, R7 on the core's items | `ReadMoreTest`: `foldLimits` of the recorded items: 24 and 16 for the normal and the high-priority message, 8 and 4 for the silent ones; with `runComposeUiTest`, `FramedItemView` with `ItemContext(readMore = {})` on the recorded items, in both layouts: the 30-line messages draw line 16 and not line 17, the 12-line silent one line 4 and not line 5, the 8-line silent one whole; "Read more" and the icon are drawn only on the folded ones, the icon above the first line; the chat card is drawn whole | `ReadMoreTests`: `itemFold` of the recorded items: folded at line 16, at line 4 for the 12-line silent one, null for the 8-line silent one and the chat card; snapshots of the folded message in both layouts with the icon at the top right, the cut inside a line, and the silent one |
+| R3 | a tap on "Read more" calls `readMore`; `ChatPositionTest`: after `keepTopOfRow` and the growth of the row, its top is where it was, for the newest row and for a row above it, and, after `placeTopOfRow`, for the oldest loaded row; `ChatLayout` composed as `GroupChatLayoutPreview` does (`views/chat/ChatView.kt:4013-4075`) with the recorded items: Read more, another chat in the `chat` state and back, and the message is folded | `ChatPositionTests`, the set of extended ids read by the cells' content, as `ChatView` reads `extendedItems`: after the id is added and `updateItemsKeepingTop`, the cell's top is where it was, for the newest cell when it is the first visible one, for a first visible cell with an older index, and for a cell above the first visible one; a snapshot of the extended message |
 | R4 | the recorded live message is drawn whole at 10 lines and folded after its update to 30 | `ReadMoreTests`: the fold of the live message after its update |
-| R5 | `runComposeUiTest`: the chat list row, a quote and the compose context of the 600-line message draw no text past its 1,000th character; `NtfManager` with a recording `displayNotification` gets 1,000 characters for it | `ReadMoreTests`: the body of `createMessageReceivedNtf` for it has 1,000 characters |
-| R6 | `fullMessage` on the recorded items: the live message after its update, `Text` of the update; marked deleted after opening, `MarkedDeleted`; marked deleted at opening, `Text`; removed, `Closed`. With `runComposeUiTest`: a tap 20 dp from the icon's centre, over the text's last line, opens `FULL_MESSAGE`; an update of the live message in `chatsCtx.chatItems` changes the open view's text; its removal closes the view; `getSelectedCopiedText` of a folded item inside a selection ends at "…" | `ReadMoreTests`: `fullMessage`, the same four cases; a snapshot of `FullMessageView` with a hidden secret |
+| R6 | `fullMessage` on the recorded items: the live message after its update, `Text` of the update; marked deleted after opening, `MarkedDeleted`; marked deleted at opening, `Text`; removed, `Closed`. With `runComposeUiTest`: a tap 20 dp from the icon's corner, over the end of the text's first line, opens `FULL_MESSAGE`; an update of the live message in `chatsCtx.chatItems` changes the open view's text; its removal closes the view; `getSelectedCopiedText` of a folded item inside a selection ends at "…" | `ReadMoreTests`: `fullMessage`, the same four cases; a snapshot of `FullMessageView` with a hidden secret |
+| R8 | `ChatItemInfoView` with `read-more-info.json` in `runComposeUiTest`: each version draws line 16 and not line 17, with "Read more" and no icon; after a tap on "Read more" of one version, it is drawn whole and the other stays folded; Copy of a folded version copies its whole text | `ReadMoreTests`: the fold of each recorded version; a snapshot of item info with a folded and an extended version |
 
-One iOS case has no automated test: a tap on the icon of a failed message opens only the full-screen view. The routing of a touch between SwiftUI gestures needs a touch, which the unit-test target that CI runs cannot deliver (`scripts/ci/README.md:101`); the plan routes it by the place of the target (6.3), which holds no state to test. It is a case of the device test plan of the pull request, run by the Claude job of the ios-sim workflow when the owner asks for it (`scripts/ci/ios-sim/README.md:3`).
+One iOS case has no automated test: a tap on the icon of a failed message opens only the full-screen view. The routing of a touch between SwiftUI gestures needs a touch, which the unit-test target that CI runs cannot deliver (`scripts/ci/README.md:101`); the plan routes it by the place of the target (6.2), which has no state to test. It is a case of the device test plan of the pull request, run by the Claude job of the ios-sim workflow when the owner asks for it (`scripts/ci/ios-sim/README.md:3`).
 
 ## 8. Order of work
 
-One pull request, `ui: Read more for long messages`, in three commits, each passing the reduced build with the haskell, kotlin and ios scopes. Its description has a `ci-tests` block with the two recording tests (`docs/CONTRIBUTING.md:93`).
+One pull request, `ui: Read more for long messages`, in three commits, each passing the reduced build with the haskell, kotlin and ios scopes. Its description has a `ci-tests` block with the recording test (`docs/CONTRIBUTING.md:93`).
 
-1. The core tests that record `read-more.json` and `group-read-more.json`; `ShownText`, the fold and prefix functions with `foldLimits` in both apps, and their tests.
-2. The fold in the item view, Read more with the top of the row kept, `extendedItems`, the drag-selection copy, the 1,000-character previews, their tests and snapshots.
+1. The core test that records `read-more.json`, `group-read-more.json` and `read-more-info.json`; `ShownText`, `FoldLimits`, `foldLimits`, `foldedText` and `withReadMore` in both apps, the iOS `segmentDisplayText`, and their tests.
+2. The fold in the item view and in item info, Read more with the top of the row kept, `extendedItems`, the drag-selection copy, their tests and snapshots.
 3. The expand icon and its tap target, the full-screen view, their tests and snapshots.

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="874" height="530" viewBox="0 0 874 530">
+<rect width="874" height="530" fill="#ffffff"/>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text><text x="452" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
+<rect x="20" y="44" width="402" height="408" rx="8" fill="#ffffff" stroke="#D6D9E0"/><rect x="452" y="44" width="402" height="408" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<text x="36" y="74" font-size="20" font-family="Inter, 'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#000000">History</text>
+<rect x="36" y="90" width="262" height="179" rx="13.5" fill="#F5F5F6"/>
+<text x="48" y="114" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="48" y="136" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.1 test</text>
+<text x="48" y="158" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; jest --ci</text>
+<line x1="37" y1="170" x2="297" y2="170" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="131.34" y="163" width="71.32" height="14" fill="#F5F5F6"/><text x="167" y="174" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 4 to 13</text>
+<text x="48" y="190" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">FAIL chat/relay.test.ts</text>
+<text x="48" y="212" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="48" y="234" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="48" y="256" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="48" y="284" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786">12/13/26, 10:45 AM   (current)</text>
+<rect x="36" y="300" width="262" height="117" rx="13.5" fill="#F5F5F6"/>
+<text x="48" y="324" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="48" y="346" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<line x1="37" y1="358" x2="297" y2="358" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="131.34" y="351" width="71.32" height="14" fill="#F5F5F6"/><text x="167" y="362" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 28</text>
+<text x="48" y="378" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Tests: 2 failed, 41 passed</text>
+<text x="48" y="400" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 12.4 s</text>
+<text x="48" y="432" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786">12/13/26, 10:40 AM</text>
+<text x="468" y="74" font-size="22" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#000000">History</text>
+<rect x="468" y="90" width="262" height="179" rx="13.5" fill="#F5F5F6"/>
+<text x="480" y="114" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="480" y="136" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.1 test</text>
+<text x="480" y="158" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; jest --ci</text>
+<line x1="469" y1="170" x2="729" y2="170" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="563.34" y="163" width="71.32" height="14" fill="#F5F5F6"/><text x="599" y="174" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 4 to 13</text>
+<text x="480" y="190" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">FAIL chat/relay.test.ts</text>
+<text x="480" y="212" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="480" y="234" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="480" y="256" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="480" y="284" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786">12/13/26, 10:45 AM (current)</text>
+<rect x="468" y="300" width="262" height="117" rx="13.5" fill="#F5F5F6"/>
+<text x="480" y="324" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="480" y="346" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<line x1="469" y1="358" x2="729" y2="358" stroke="#C8C8CE" stroke-dasharray="3 4"/>
+<rect x="563.34" y="351" width="71.32" height="14" fill="#F5F5F6"/><text x="599" y="362" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="middle">lines 3 to 28</text>
+<text x="480" y="378" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Tests: 2 failed, 41 passed</text>
+<text x="480" y="400" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 12.4 s</text>
+<text x="480" y="432" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786">12/13/26, 10:40 AM</text>
+<text x="20" y="478" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Item info of a received log of 30 lines, edited once: the current version folded to its first 16 lines with "Read more", without the expand icon;</text><text x="20" y="496" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">the earlier version after a tap on its "Read more", whole until item info is closed. Copy and Share of a version in its menu give its whole text (R8, D11).</text><text x="20" y="514" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">The dashed lines stand for lines left out of the picture. Light theme; spacing approximate; iOS drawn with a substitute for SF Pro.</text>
+</svg>

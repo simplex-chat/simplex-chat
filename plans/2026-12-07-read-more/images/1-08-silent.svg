@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="874" height="280" viewBox="0 0 874 280">
+<rect width="874" height="280" fill="#ffffff"/>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text><text x="452" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
+<rect x="20" y="44" width="402" height="158" rx="8" fill="#ffffff" stroke="#D6D9E0"/><rect x="452" y="44" width="402" height="158" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<path transform="translate(396 68.6) scale(0.014583333333333334)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
+<text x="67" y="88" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan font-weight="700">@reviewer:</tspan> Review of the plan.</text>
+<text x="67" y="110" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">F1. Read more keeps the top of</text>
+<text x="67" y="132" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">the message on the screen.</text>
+<text x="67" y="154" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">F2. Code lines count as one.</text>
+<text x="67" y="176" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="410" y="176" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<g fill="none" stroke="#0088FF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M 830 55.5 L 841 66.5"/><path d="M 830 60.12 L 830 55.5 L 834.62 55.5"/><path d="M 836.38 66.5 L 841 66.5 L 841 61.88"/></g>
+<text x="503" y="88" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan font-weight="700">@reviewer:</tspan> Review of the plan.</text>
+<text x="503" y="111.38" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">F1. Read more keeps the top of</text>
+<text x="503" y="134.75" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">the message on the screen.</text>
+<text x="503" y="158.13" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">F2. Code lines count as one.</text>
+<text x="503" y="181.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="841" y="181.5" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="20" y="228" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">An agent's message of 12 lines in a Claude Code session, sent silent: its first 4 lines, "Read more" with the time, and the expand icon at the top right (R7, D10).</text><text x="20" y="246" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A silent message of up to 8 lines is drawn whole; normal and high-priority messages fold over 24 lines to 16.</text><text x="20" y="264" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Terminal layout, light theme: text at 47 dp (Android) and 51 pt (iOS) from the left, as in the apps; iOS drawn with a substitute for SF Pro.</text>
+</svg>
