@@ -36,6 +36,12 @@ module Simplex.Chat.Store.Messages
     deletePendingGroupMessage,
     deleteOldMessages,
     deleteRcvMessage,
+    KeptHead (..),
+    KeptCont (..),
+    keepMsgHead,
+    getKeptHead,
+    addKeptContinuation,
+    deleteKeptHead,
     MemberAttention (..),
     updateChatTsStats,
     setSupportChatTs,
@@ -154,6 +160,7 @@ import Control.Monad
 import Control.Monad.Except
 import Control.Monad.IO.Class
 import Crypto.Random (ChaChaDRG)
+import qualified Data.Aeson as J
 import Data.Bifunctor (first)
 import Data.ByteString.Char8 (ByteString)
 import Data.Char (toLower)
@@ -261,7 +268,7 @@ createNewSndMessage db gVar connOrGroupId chatMsgEvent msgSigning_ encodeMessage
           ((MDSnd, toCMEventTag chatMsgEvent, DB.Binary msgBody, (\SignedMsg {chatBinding} -> chatBinding) <$> signedMsg_, DB.Binary . smpEncode . signatures <$> signedMsg_, connId_, groupId_)
            :. (DB.Binary sharedMsgId, Just (BI True), createdAt, createdAt))
         msgId <- insertedRowId db
-        pure $ Right SndMessage {msgId, sharedMsgId = SharedMsgId sharedMsgId, msgBody, signedMsg_}
+        pure $ Right SndMessage {msgId, sharedMsgId = SharedMsgId sharedMsgId, msgBody, signedMsg_, signedConts = []}
   where
     (connId_, groupId_) = case connOrGroupId of
       ConnectionId connId -> (Just connId, Nothing)
@@ -348,7 +355,7 @@ createNewRcvMessage db connOrGroupId NewRcvMessage {chatMsgEvent, verifiedMsg, b
         ((MDRcv, toCMEventTag chatMsgEvent, DB.Binary msgBody, (\SignedMsg {chatBinding} -> chatBinding) <$> signedMsg_, DB.Binary . smpEncode . signatures <$> signedMsg_, brokerTs, currentTs, currentTs, connId_, groupId_)
          :. (sharedMsgId_, authorMember, forwardedByMember))
       msgId <- insertedRowId db
-      pure RcvMessage {msgId, chatMsgEvent = ACME (encoding @e) chatMsgEvent, sharedMsgId_, msgSigned, signedMsg_, signedByGMId_ = signedMsg_ *> authorMember, forwardedByMember}
+      pure RcvMessage {msgId, chatMsgEvent = ACME (encoding @e) chatMsgEvent, sharedMsgId_, msgSigned, signedMsg_, signedConts = [], signedByGMId_ = signedMsg_ *> authorMember, forwardedByMember}
     (msgSigned, signedMsg_, msgBody) = verifiedMsgParts verifiedMsg
 
 updateSndMsgDeliveryStatus :: DB.Connection -> Int64 -> AgentMsgId -> MsgDeliveryStatus 'MDSnd -> IO ()
@@ -390,7 +397,7 @@ getPendingGroupMessages db groupMemberId =
   where
     pendingGroupMessage (msgId, sharedMsgId, msgBody, chatBinding_ :: Maybe ChatBinding, sigs_ :: Maybe ByteString) =
       let signedMsg_ = SignedMsg <$> chatBinding_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> pure msgBody
-       in SndMessage {msgId, sharedMsgId, msgBody, signedMsg_}
+       in SndMessage {msgId, sharedMsgId, msgBody, signedMsg_, signedConts = []}
 
 deletePendingGroupMessage :: DB.Connection -> Int64 -> MessageId -> IO ()
 deletePendingGroupMessage db groupMemberId messageId =
@@ -402,6 +409,91 @@ deleteOldMessages db createdAtCutoff = do
 
 deleteRcvMessage :: DB.Connection -> MessageId -> IO ()
 deleteRcvMessage db msgId = DB.execute db "DELETE FROM messages WHERE message_id = ?" (Only msgId)
+
+data KeptHead = KeptHead
+  { headMsg :: RcvMessage,
+    headEvent :: ChatMsgEvent 'Json,
+    headContinues :: MsgContinues,
+    keptConts :: [KeptCont]
+  }
+
+data KeptCont = KeptCont
+  { keptMsgId :: MessageId,
+    keptText :: Text,
+    keptSignedMsg :: Maybe SignedMsg
+  }
+
+keepMsgHead :: DB.Connection -> ConnOrGroupId -> Maybe GroupMemberId -> RcvMessage -> IO ()
+keepMsgHead db chatRef authorId_ RcvMessage {msgId, msgSigned} = do
+  currentTs <- getCurrentTime
+  DB.execute
+    db
+    "INSERT INTO kept_msg_heads (message_id, connection_id, group_id, author_group_member_id, msg_signed, created_at) VALUES (?,?,?,?,?,?)"
+    (msgId, connId_, groupId_, authorId_, msgSigned, currentTs)
+  where
+    (connId_, groupId_) = case chatRef of
+      ConnectionId connId -> (Just connId, Nothing)
+      GroupId groupId -> (Nothing, Just groupId)
+
+getKeptHead :: DB.Connection -> ConnOrGroupId -> Maybe GroupMemberId -> IO (Maybe KeptHead)
+getKeptHead db chatRef authorId_ = do
+  head_ <- join <$> maybeFirstRow toKeptHead headRows
+  forM head_ $ \(headMsg@RcvMessage {msgId}, headEvent, headContinues) -> do
+    keptConts <- map toKeptCont <$> DB.query db keptContsQuery (Only msgId)
+    pure KeptHead {headMsg, headEvent, headContinues, keptConts}
+  where
+    headRows = case (chatRef, authorId_) of
+      (ConnectionId connId, _) -> DB.query db (keptHeadQuery <> " WHERE h.connection_id = ?") (Only connId)
+      (GroupId groupId, Just authorId) -> DB.query db (keptHeadQuery <> " WHERE h.group_id = ? AND h.author_group_member_id = ?") (groupId, authorId)
+      (GroupId groupId, Nothing) -> DB.query db (keptHeadQuery <> " WHERE h.group_id = ? AND h.author_group_member_id IS NULL") (Only groupId)
+    keptHeadQuery =
+      [sql|
+        SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
+        FROM kept_msg_heads h
+        JOIN messages m ON m.message_id = h.message_id
+      |]
+    toKeptHead :: (MessageId, Maybe MsgSigStatus, Maybe SharedMsgId, ByteString, Maybe ChatBinding, Maybe ByteString, Maybe GroupMemberId, Maybe GroupMemberId) -> Maybe (RcvMessage, ChatMsgEvent 'Json, MsgContinues)
+    toKeptHead (msgId, msgSigned, sharedMsgId_, body, chatBinding_, sigs_, authorMemberId_, forwardedByMember) = do
+      ChatMessage {chatMsgEvent} <- eitherToMaybe (J.eitherDecodeStrict' body :: Either String (ChatMessage 'Json))
+      continues <- msgEventContinues chatMsgEvent
+      let signedMsg_ = rowSignedMsg chatBinding_ sigs_ body
+          rcvMsg = RcvMessage {msgId, chatMsgEvent = ACME SJson chatMsgEvent, sharedMsgId_, msgSigned, signedMsg_, signedConts = [], signedByGMId_ = signedMsg_ *> authorMemberId_, forwardedByMember}
+      pure (rcvMsg, chatMsgEvent, continues)
+    keptContsQuery =
+      [sql|
+        SELECT c.cont_message_id, c.cont_text, m.msg_body, m.msg_chat_binding, m.msg_signatures
+        FROM kept_msg_continuations c
+        JOIN messages m ON m.message_id = c.cont_message_id
+        WHERE c.message_id = ?
+        ORDER BY c.cont_part
+      |]
+    toKeptCont (keptMsgId, keptText, body, chatBinding_, sigs_) = KeptCont {keptMsgId, keptText, keptSignedMsg = rowSignedMsg chatBinding_ sigs_ body}
+
+addKeptContinuation :: DB.Connection -> MessageId -> Int -> MessageId -> Text -> IO ()
+addKeptContinuation db headMsgId contPart contMsgId t =
+  DB.execute
+    db
+    "INSERT INTO kept_msg_continuations (message_id, cont_part, cont_message_id, cont_text) VALUES (?,?,?,?)"
+    (headMsgId, contPart, contMsgId, t)
+
+deleteKeptHead :: DB.Connection -> MessageId -> IO ()
+deleteKeptHead db headMsgId = DB.execute db "DELETE FROM kept_msg_heads WHERE message_id = ?" (Only headMsgId)
+
+insertChatItemContinuations :: DB.Connection -> ChatItemId -> [SignedMsg] -> IO ()
+insertChatItemContinuations db itemId signedConts =
+  forM_ (zip [1 :: Int ..] signedConts) $ \(contPart, SignedMsg {chatBinding, signatures, signedBody}) ->
+    DB.execute
+      db
+      "INSERT INTO chat_item_continuations (chat_item_id, cont_part, msg_body, msg_chat_binding, msg_signatures) VALUES (?,?,?,?,?)"
+      (itemId, contPart, DB.Binary signedBody, chatBinding, DB.Binary $ smpEncode signatures)
+
+getChatItemContinuations :: DB.Connection -> ChatItemId -> IO [SignedMsg]
+getChatItemContinuations db itemId =
+  mapMaybe (\(body, chatBinding, sigs) -> rowSignedMsg (Just chatBinding) (Just sigs) body)
+    <$> DB.query db "SELECT msg_body, msg_chat_binding, msg_signatures FROM chat_item_continuations WHERE chat_item_id = ? ORDER BY cont_part" (Only itemId)
+
+rowSignedMsg :: Maybe ChatBinding -> Maybe ByteString -> ByteString -> Maybe SignedMsg
+rowSignedMsg chatBinding_ sigs_ body = SignedMsg <$> chatBinding_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> pure body
 
 type NewQuoteRow = (Maybe SharedMsgId, Maybe UTCTime, Maybe MsgContent, Maybe Bool, Maybe MemberId)
 
@@ -557,8 +649,10 @@ setSupportChatMemberAttention db cxt user g m memberAttention = do
       pure $ either (const m) id m_ -- Left shouldn't happen, but types require it
 
 createNewSndChatItem :: DB.Connection -> User -> ChatDirection c 'MDSnd -> ShowGroupAsSender -> SndMessage -> CIContent 'MDSnd -> Maybe (CIQuote c) -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> MsgPriority -> Bool -> UTCTime -> UTCTime -> IO ChatItemId
-createNewSndChatItem db user chatDirection showGroupAsSender SndMessage {msgId, sharedMsgId, signedMsg_} ciContent quotedItem itemForwarded timed live priority hasLink itemTs createdAt =
-  createNewChatItem_ db user chatDirection showGroupAsSender createdByMsgId (Just sharedMsgId) ciContent quoteRow itemForwarded timed live False priority hasLink itemTs Nothing (toMsgVerified (signMessagesRequired chatDirection) (MSSVerified <$ signedMsg_)) signedMsg_ Nothing createdAt
+createNewSndChatItem db user chatDirection showGroupAsSender SndMessage {msgId, sharedMsgId, signedMsg_, signedConts} ciContent quotedItem itemForwarded timed live priority hasLink itemTs createdAt = do
+  ciId <- createNewChatItem_ db user chatDirection showGroupAsSender createdByMsgId (Just sharedMsgId) ciContent quoteRow itemForwarded timed live False priority hasLink itemTs Nothing (toMsgVerified (signMessagesRequired chatDirection) (MSSVerified <$ signedMsg_)) signedMsg_ Nothing createdAt
+  insertChatItemContinuations db ciId signedConts
+  pure ciId
   where
     createdByMsgId = if msgId == 0 then Nothing else Just msgId
     quoteRow :: NewQuoteRow
@@ -573,9 +667,10 @@ createNewSndChatItem db user chatDirection showGroupAsSender SndMessage {msgId, 
           CIQGroupRcv Nothing -> (Just False, Nothing)
 
 createNewRcvChatItem :: ChatTypeQuotable c => DB.Connection -> User -> ChatDirection c 'MDRcv -> RcvMessage -> Maybe SharedMsgId -> CIContent 'MDRcv -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> MsgPriority -> Bool -> UTCTime -> UTCTime -> IO (ChatItemId, Maybe (CIQuote c))
-createNewRcvChatItem db user chatDirection RcvMessage {msgId, chatMsgEvent, msgSigned, signedMsg_, signedByGMId_, forwardedByMember} sharedMsgId_ ciContent itemForwarded timed live userMention priority hasLink itemTs createdAt = do
+createNewRcvChatItem db user chatDirection RcvMessage {msgId, chatMsgEvent, msgSigned, signedMsg_, signedConts, signedByGMId_, forwardedByMember} sharedMsgId_ ciContent itemForwarded timed live userMention priority hasLink itemTs createdAt = do
   let showAsGroup = case chatDirection of CDChannelRcv {} -> True; _ -> False
   ciId <- createNewChatItem_ db user chatDirection showAsGroup (Just msgId) sharedMsgId_ ciContent quoteRow itemForwarded timed live userMention priority hasLink itemTs forwardedByMember (toMsgVerified (signMessagesRequired chatDirection) msgSigned) signedMsg_ signedByGMId_ createdAt
+  insertChatItemContinuations db ciId signedConts
   quotedItem <- mapM (getChatItemQuote_ db user chatDirection) quotedMsg
   pure (ciId, quotedItem)
   where
@@ -2822,12 +2917,14 @@ setGroupChatItemAsNew db ci@ChatItem {meta} itemTs = do
   pure ci {meta = meta {itemTs, itemStatus = CISRcvNew}}
 
 -- overwrite the stored signed bytes and author when a signed edit is applied, so sendHistory forwards the latest signed content
-updateChatItemSignedMsg :: DB.Connection -> ChatItemId -> Maybe SignedMsg -> Maybe GroupMemberId -> IO ()
-updateChatItemSignedMsg db itemId signedMsg_ signedByGMId_ =
+updateChatItemSignedMsg :: DB.Connection -> ChatItemId -> Maybe SignedMsg -> [SignedMsg] -> Maybe GroupMemberId -> IO ()
+updateChatItemSignedMsg db itemId signedMsg_ signedConts signedByGMId_ = do
   DB.execute
     db
     "UPDATE chat_items SET item_msg_body = ?, item_chat_binding = ?, item_signatures = ?, item_signed_by_group_member_id = ? WHERE chat_item_id = ? AND include_in_history = 1"
     (body_, cb_, sigs_, author_, itemId)
+  DB.execute db "DELETE FROM chat_item_continuations WHERE chat_item_id = ?" (Only itemId)
+  insertChatItemContinuations db itemId signedConts
   where
     (body_, cb_, sigs_, author_) = case signedMsg_ of
       Just SignedMsg {chatBinding, signatures, signedBody} ->
@@ -3806,14 +3903,17 @@ getGroupSndStatusCounts db itemId =
     |]
     (Only itemId)
 
-getGroupHistoryItems :: DB.Connection -> User -> GroupInfo -> GroupMember -> Int -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId))]
+getGroupHistoryItems :: DB.Connection -> User -> GroupInfo -> GroupMember -> Int -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, [SignedMsg], Maybe GroupMemberId))]
 getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
   items <- getLastItems_
   reverse <$> mapM loadItem items
   where
     -- forward-info (stored signature + author, both NULL for unsigned/regular items) rides along with the item id,
     -- so signed items can be re-served as FwdMember (attributed, verifiable) rather than FwdChannel
-    loadItem (ciId, fwdInfo) = runExceptT $ (,fwdInfo) <$> getGroupCIWithReactions db user g ciId
+    loadItem (ciId, (signedMsg_, signedByGMId_)) = runExceptT $ do
+      cci <- getGroupCIWithReactions db user g ciId
+      signedConts <- if isJust signedMsg_ then liftIO $ getChatItemContinuations db ciId else pure []
+      pure (cci, (signedMsg_, signedConts, signedByGMId_))
     getLastItems_ :: IO [(ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId))]
     getLastItems_ =
       map toItem

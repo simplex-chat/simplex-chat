@@ -1226,7 +1226,8 @@ data SndMessage = SndMessage
   { msgId :: MessageId,
     sharedMsgId :: SharedMsgId,
     msgBody :: MsgBody,
-    signedMsg_ :: Maybe SignedMsg
+    signedMsg_ :: Maybe SignedMsg,
+    signedConts :: [SignedMsg]
   }
   deriving (Show)
 
@@ -1242,6 +1243,7 @@ data RcvMessage = RcvMessage
     sharedMsgId_ :: Maybe SharedMsgId,
     msgSigned :: Maybe MsgSigStatus,
     signedMsg_ :: Maybe SignedMsg,
+    signedConts :: [SignedMsg],
     signedByGMId_ :: Maybe GroupMemberId,
     forwardedByMember :: Maybe GroupMemberId
   }

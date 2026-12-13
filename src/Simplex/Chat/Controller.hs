@@ -1613,6 +1613,7 @@ data ChatErrorType
   | CEInvalidForward
   | CEInvalidChatItemUpdate
   | CEInvalidChatItemDelete
+  | CELargeMsgRelays {olderRelays :: NonEmpty GroupMember}
   | CEHasCurrentCall
   | CENoCurrentCall
   | CECallContact {contactId :: Int64}

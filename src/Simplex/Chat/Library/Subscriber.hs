@@ -36,7 +36,7 @@ import qualified Data.IntSet as IS
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
-import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe, maybeToList)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1)
@@ -590,12 +590,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               let tag = toCMEventTag chatMsgEvent
               atomically $ modifyTVar' tags (tshow tag :)
               logInfo $ "contact msg=" <> tshow tag <> " " <> eInfo
-              (conn'', msg@RcvMessage {chatMsgEvent = ACME _ event}) <- saveDirectRcvMSG conn' msgMeta chatMsg
+              (conn'', rcvMsg) <- saveDirectRcvMSG conn' msgMeta chatMsg
               let ct'' = ct' {activeConn = Just conn''} :: Contact
-              case event of
+              blocks <- receiveBlock (ConnectionId connId) Nothing (pure ()) rcvMsg
+              forM_ blocks $ \(msg@RcvMessage {chatMsgEvent = ACME _ event}, _) -> case event of
                 XMsgNew mc -> newContentMessage ct'' mc msg msgMeta
                 XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> messageFileDescription ct'' sharedMsgId fileDescr fileExpires fileBadge
-                XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
+                XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
                 XMsgDel sharedMsgId _ _ _ -> messageDelete ct'' sharedMsgId msg msgMeta
                 XMsgReact sharedMsgId _ _ reaction add -> directMsgReaction ct'' sharedMsgId reaction add msg msgMeta
                 -- TODO discontinue XFile
@@ -777,7 +778,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       where
         sendAutoReply ct mc = \case
           Just UserContactRequest {welcomeSharedMsgId = Just smId} ->
-            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing
+            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
           _ -> do
             (msg, _) <- sendDirectContactMessage user ct $ XMsgNew $ mcSimple mc
             ci <- saveSndChatItem user (CDDirectSnd ct) msg (CISndMsgContent mc)
@@ -1065,9 +1066,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 -- direct JSON and binary messages; binary events don't produce delivery tasks
                 _ -> do
                   logInfo $ "group msg=" <> tshow tag <> " " <> eInfo
-                  newTask_ <- join <$> withVerifiedMsg gInfo' scopeInfo m' parsedMsg brokerTs
-                    (\verifiedMsg -> processEvent gInfo' m' verifiedMsg `catchAllErrors` \e -> eToView e $> Nothing)
-                  pure $ maybe id (:) newTask_ newDeliveryTasks
+                  newTasks <- fromMaybe [] <$> withVerifiedMsg gInfo' scopeInfo m' parsedMsg brokerTs
+                    (\verifiedMsg -> processEvent gInfo' scopeInfo m' verifiedMsg `catchAllErrors` \e -> eToView e $> [])
+                  pure $ reverse newTasks <> newDeliveryTasks
             Left e -> do
               atomically $ modifyTVar' tags ("error" :)
               logInfo $ "group msg=error " <> eInfo <> " " <> tshow e
@@ -1078,80 +1079,84 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   createInternalChatItem user (CDGroupRcv gInfo' scopeInfo m') (CIRcvMsgError $ RMEParseError $ T.pack e) Nothing
                     `catchAllErrors` \_ -> pure ()
               pure newDeliveryTasks
-          processEvent :: forall e. MsgEncodingI e => GroupInfo -> GroupMember -> VerifiedMsg e -> CM (Maybe NewMessageDeliveryTask)
-          processEvent gInfo' m' verifiedMsg = do
+          processEvent :: forall e. MsgEncodingI e => GroupInfo -> Maybe GroupChatScopeInfo -> GroupMember -> VerifiedMsg e -> CM [NewMessageDeliveryTask]
+          processEvent gInfo' scopeInfo m' verifiedMsg = do
             cc <- ask
-            (m'', conn', msg@RcvMessage {msgId, sharedMsgId_, chatMsgEvent = ACME _ event}) <- saveGroupRcvMsg user groupId m' conn msgMeta verifiedMsg
-            let ctx js = DeliveryTaskContext js False False
-                checkSendAsGroup :: Maybe Bool -> CM (Maybe DeliveryTaskContext) -> CM (Maybe DeliveryTaskContext)
-                checkSendAsGroup asGroup_ a
-                  | asGroup_ == Just True && memberRole' m'' < GROwner =
-                      messageError "member is not allowed to send as group" $> Nothing
-                  | otherwise = a
-            -- ! see isForwardedGroupMsg: processing functions should return DeliveryJobScope for same events
-            deliveryTaskContext_ <- case event of
-              XMsgNew mc ->
-                checkSendAsGroup asGroup $
-                  memberCanSend (Just m'') scope $ newGroupContentMessage gInfo' (Just m'') mc msg brokerTs False
-                where
-                  MsgContainer {scope, asGroup} = mc
-              -- file description is always allowed, to allow sending files to support scope
-              XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> groupMessageFileDescription gInfo' (Just m'') sharedMsgId fileDescr fileExpires fileBadge msg
-              XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
-                checkSendAsGroup asGroup_ $
-                  memberCanSend (Just m'') msgScope $
-                    groupMessageUpdate gInfo' (Just m'') sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_
-              XMsgDel sharedMsgId memberId_ scope_ onlyHistory ->
-                groupMessageDelete gInfo' (Just m'') sharedMsgId memberId_ scope_ onlyHistory msg brokerTs
-              XMsgReact sharedMsgId memberId scope_ reaction add -> groupMsgReaction gInfo' m'' sharedMsgId memberId scope_ reaction add msg brokerTs
-              XFileCancel sharedMsgId -> xFileCancelGroup gInfo' (Just m'') sharedMsgId
-              XFileAcptInv sharedMsgId fileConnReq_ fName -> Nothing <$ xFileAcptInvGroup gInfo' m'' sharedMsgId fileConnReq_ fName
-              XInfo p mKey -> fmap ctx <$> xInfoMember gInfo' m'' p mKey msg brokerTs
-              XGrpLinkMem p mKey -> Nothing <$ xGrpLinkMem gInfo' m'' conn' p mKey msg
-              XGrpLinkAcpt acceptance role memberId -> Nothing <$ xGrpLinkAcpt (GIK gInfo' gks) m'' acceptance role memberId msg brokerTs
-              XGrpRelayNew rl -> fmap ctx <$> xGrpRelayNew gInfo' m'' rl
-              XGrpRelayCap relayCap
-                | memberRole' membership == GROwner && isRelay m'' ->
-                    Nothing <$ withStore' (\db -> updateRelayCapabilities db m'' relayCap)
-                | otherwise -> Nothing <$ messageWarning "x.grp.relay.cap: only owner should receive relay capabilities"
-              XGrpMemNew memInfo msgScope memRestrictions_ -> fmap ctx <$> xGrpMemNew (GIK gInfo' gks) m'' memInfo msgScope memRestrictions_ msg brokerTs
-              XGrpMemIntro memInfo memRestrictions_ -> Nothing <$ xGrpMemIntro gInfo' m'' memInfo memRestrictions_
-              XGrpMemInv memId introInv -> Nothing <$ xGrpMemInv gInfo' m'' memId introInv
-              XGrpMemFwd memInfo introInv -> Nothing <$ xGrpMemFwd (GIK gInfo' gks) m'' memInfo introInv
-              XGrpMemRole memId memRole memberKey rosterVer -> fmap ctx <$> xGrpMemRole (GIK gInfo' gks) Nothing m'' memId memRole memberKey rosterVer msg brokerTs
-              XGrpMemRestrict memId memRestrictions -> fmap ctx <$> xGrpMemRestrict gInfo' m'' memId memRestrictions msg brokerTs
-              XGrpMemCon memId -> Nothing <$ xGrpMemCon gInfo' m'' memId
-              XGrpMemDel (GrpMemDel memId withMessages rosterVer silent notice_) -> case encoding @e of
-                SJson -> fmap ctx <$> xGrpMemDel (GIK gInfo' gks) Nothing m'' memId withMessages rosterVer silent notice_ verifiedMsg msg brokerTs False
-                SBinary -> pure Nothing
-              XGrpLeave -> fmap ctx <$> xGrpLeave (GIK gInfo' gks) m'' msg brokerTs
-              XGrpDel -> Just (DeliveryTaskContext (DJSGroup {jobSpec = DJRelayRemoved}) False False) <$ xGrpDel gInfo' m'' msg brokerTs
-              XGrpInfo p' -> fmap ctx <$> xGrpInfo (GIK gInfo' gks) m'' p' msg brokerTs
-              XGrpPrefs ps' -> fmap ctx <$> xGrpPrefs gInfo' m'' ps' msg
-              XGrpRoster gr -> fmap ctx <$> xGrpRoster gInfo' m'' m'' gr verifiedMsg sharedMsgId_ brokerTs
-              XGrpRosterAck ackVer ackErr -> Nothing <$ xGrpRosterAck (GIK gInfo' gks) m'' ackVer ackErr
-              XGrpRosterRequest reqVer -> Nothing <$ xGrpRosterRequest (GIK gInfo' gks) m'' reqVer
-              XGrpInv gInv -> Nothing <$ xGrpInv gInfo' m'' conn' gInv msg brokerTs
-              -- TODO [knocking] why don't we forward these messages?
-              XGrpDirectInv connReq mContent_ msgScope -> memberCanSend (Just m'') msgScope $ Nothing <$ xGrpDirectInv gInfo' m'' conn' connReq mContent_ msg brokerTs
-              XGrpMsgForward fwd msg' -> Nothing <$ xGrpMsgForward (GIK gInfo' gks) Nothing m'' fwd (ParsedMsg Nothing Nothing msg') brokerTs
-              XInfoProbe probe -> Nothing <$ xInfoProbe (COMGroupMember m'') probe
-              XInfoProbeCheck probeHash -> Nothing <$ xInfoProbeCheck (COMGroupMember m'') probeHash
-              XInfoProbeOk probe -> Nothing <$ xInfoProbeOk (COMGroupMember m'') probe
-              BFileChunk sharedMsgId chunk -> Nothing <$ bFileChunkGroup (GIK gInfo' gks) m'' sharedMsgId chunk msgMeta
-              _ -> Nothing <$ messageError ("unsupported message: " <> tshow event)
-            forM (if memberStatus m'' == GSMemPendingApproval then Nothing else deliveryTaskContext_) $ \taskContext -> do
-              let contentChanged :: CM ()
-                  contentChanged = atomically $ channelContentChanged cc groupId
-              case event of
-                XMsgNew {} -> contentChanged
-                XMsgUpdate {} -> contentChanged
-                XMsgDel {} -> contentChanged
-                XMsgReact {} -> contentChanged
-                XGrpInfo p' -> atomically $ channelProfileUpdated cc groupId p'
-                XGrpDel {} -> atomically $ channelRemoved cc groupId
-                _ -> pure ()
-              pure $ NewMessageDeliveryTask {messageId = msgId, taskContext}
+            (m'', conn', rcvMsg) <- saveGroupRcvMsg user groupId m' conn msgMeta verifiedMsg
+            let badSignature = createInternalChatItem user (CDGroupRcv gInfo' scopeInfo m'') (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs)
+            blocks <- receiveBlock (GroupId groupId) (Just $ groupMemberId' m'') badSignature rcvMsg
+            fmap concat . forM blocks $ \(msg@RcvMessage {msgId, sharedMsgId_, chatMsgEvent = ACME _ event}, contIds) -> do
+              let ctx js = DeliveryTaskContext js False False
+                  checkSendAsGroup :: Maybe Bool -> CM (Maybe DeliveryTaskContext) -> CM (Maybe DeliveryTaskContext)
+                  checkSendAsGroup asGroup_ a
+                    | asGroup_ == Just True && memberRole' m'' < GROwner =
+                        messageError "member is not allowed to send as group" $> Nothing
+                    | otherwise = a
+              -- ! see isForwardedGroupMsg: processing functions should return DeliveryJobScope for same events
+              deliveryTaskContext_ <- case event of
+                XMsgNew mc ->
+                  checkSendAsGroup asGroup $
+                    memberCanSend (Just m'') scope $ newGroupContentMessage gInfo' (Just m'') mc msg brokerTs False
+                  where
+                    MsgContainer {scope, asGroup} = mc
+                -- file description is always allowed, to allow sending files to support scope
+                XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> groupMessageFileDescription gInfo' (Just m'') sharedMsgId fileDescr fileExpires fileBadge msg
+                XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ _ ->
+                  checkSendAsGroup asGroup_ $
+                    memberCanSend (Just m'') msgScope $
+                      groupMessageUpdate gInfo' (Just m'') sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_
+                XMsgDel sharedMsgId memberId_ scope_ onlyHistory ->
+                  groupMessageDelete gInfo' (Just m'') sharedMsgId memberId_ scope_ onlyHistory msg brokerTs
+                XMsgReact sharedMsgId memberId scope_ reaction add -> groupMsgReaction gInfo' m'' sharedMsgId memberId scope_ reaction add msg brokerTs
+                XFileCancel sharedMsgId -> xFileCancelGroup gInfo' (Just m'') sharedMsgId
+                XFileAcptInv sharedMsgId fileConnReq_ fName -> Nothing <$ xFileAcptInvGroup gInfo' m'' sharedMsgId fileConnReq_ fName
+                XInfo p mKey -> fmap ctx <$> xInfoMember gInfo' m'' p mKey msg brokerTs
+                XGrpLinkMem p mKey -> Nothing <$ xGrpLinkMem gInfo' m'' conn' p mKey msg
+                XGrpLinkAcpt acceptance role memberId -> Nothing <$ xGrpLinkAcpt (GIK gInfo' gks) m'' acceptance role memberId msg brokerTs
+                XGrpRelayNew rl -> fmap ctx <$> xGrpRelayNew gInfo' m'' rl
+                XGrpRelayCap relayCap
+                  | memberRole' membership == GROwner && isRelay m'' ->
+                      Nothing <$ withStore' (\db -> updateRelayCapabilities db m'' relayCap)
+                  | otherwise -> Nothing <$ messageWarning "x.grp.relay.cap: only owner should receive relay capabilities"
+                XGrpMemNew memInfo msgScope memRestrictions_ -> fmap ctx <$> xGrpMemNew (GIK gInfo' gks) m'' memInfo msgScope memRestrictions_ msg brokerTs
+                XGrpMemIntro memInfo memRestrictions_ -> Nothing <$ xGrpMemIntro gInfo' m'' memInfo memRestrictions_
+                XGrpMemInv memId introInv -> Nothing <$ xGrpMemInv gInfo' m'' memId introInv
+                XGrpMemFwd memInfo introInv -> Nothing <$ xGrpMemFwd (GIK gInfo' gks) m'' memInfo introInv
+                XGrpMemRole memId memRole memberKey rosterVer -> fmap ctx <$> xGrpMemRole (GIK gInfo' gks) Nothing m'' memId memRole memberKey rosterVer msg brokerTs
+                XGrpMemRestrict memId memRestrictions -> fmap ctx <$> xGrpMemRestrict gInfo' m'' memId memRestrictions msg brokerTs
+                XGrpMemCon memId -> Nothing <$ xGrpMemCon gInfo' m'' memId
+                XGrpMemDel (GrpMemDel memId withMessages rosterVer silent notice_) -> case encoding @e of
+                  SJson -> fmap ctx <$> xGrpMemDel (GIK gInfo' gks) Nothing m'' memId withMessages rosterVer silent notice_ verifiedMsg msg brokerTs False
+                  SBinary -> pure Nothing
+                XGrpLeave -> fmap ctx <$> xGrpLeave (GIK gInfo' gks) m'' msg brokerTs
+                XGrpDel -> Just (DeliveryTaskContext (DJSGroup {jobSpec = DJRelayRemoved}) False False) <$ xGrpDel gInfo' m'' msg brokerTs
+                XGrpInfo p' -> fmap ctx <$> xGrpInfo (GIK gInfo' gks) m'' p' msg brokerTs
+                XGrpPrefs ps' -> fmap ctx <$> xGrpPrefs gInfo' m'' ps' msg
+                XGrpRoster gr -> fmap ctx <$> xGrpRoster gInfo' m'' m'' gr verifiedMsg sharedMsgId_ brokerTs
+                XGrpRosterAck ackVer ackErr -> Nothing <$ xGrpRosterAck (GIK gInfo' gks) m'' ackVer ackErr
+                XGrpRosterRequest reqVer -> Nothing <$ xGrpRosterRequest (GIK gInfo' gks) m'' reqVer
+                XGrpInv gInv -> Nothing <$ xGrpInv gInfo' m'' conn' gInv msg brokerTs
+                -- TODO [knocking] why don't we forward these messages?
+                XGrpDirectInv connReq mContent_ msgScope -> memberCanSend (Just m'') msgScope $ Nothing <$ xGrpDirectInv gInfo' m'' conn' connReq mContent_ msg brokerTs
+                XGrpMsgForward fwd msg' -> Nothing <$ xGrpMsgForward (GIK gInfo' gks) Nothing m'' fwd (ParsedMsg Nothing Nothing msg') brokerTs
+                XInfoProbe probe -> Nothing <$ xInfoProbe (COMGroupMember m'') probe
+                XInfoProbeCheck probeHash -> Nothing <$ xInfoProbeCheck (COMGroupMember m'') probeHash
+                XInfoProbeOk probe -> Nothing <$ xInfoProbeOk (COMGroupMember m'') probe
+                BFileChunk sharedMsgId chunk -> Nothing <$ bFileChunkGroup (GIK gInfo' gks) m'' sharedMsgId chunk msgMeta
+                _ -> Nothing <$ messageError ("unsupported message: " <> tshow event)
+              fmap (fromMaybe []) . forM (if memberStatus m'' == GSMemPendingApproval then Nothing else deliveryTaskContext_) $ \taskContext@DeliveryTaskContext {updateNotification} -> do
+                let contentChanged :: CM ()
+                    contentChanged = atomically $ channelContentChanged cc groupId
+                    contContext = (taskContext :: DeliveryTaskContext) {updateNotification = updateNotification || eventHasNotification event}
+                case event of
+                  XMsgNew {} -> contentChanged
+                  XMsgUpdate {} -> contentChanged
+                  XMsgDel {} -> contentChanged
+                  XMsgReact {} -> contentChanged
+                  XGrpInfo p' -> atomically $ channelProfileUpdated cc groupId p'
+                  XGrpDel {} -> atomically $ channelRemoved cc groupId
+                  _ -> pure ()
+                pure $ NewMessageDeliveryTask {messageId = msgId, taskContext} : map (\contId -> NewMessageDeliveryTask {messageId = contId, taskContext = contContext}) contIds
           checkSendRcpt :: [AParsedMsg] -> CM Bool
           checkSendRcpt aMsgs = do
             let currentMemCount = fromIntegral $ currentMembers $ groupSummary gInfo
@@ -1355,7 +1360,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             _ -> pure Nothing
         sendGroupAutoReply mc = \case
           Just UserContactRequest {welcomeSharedMsgId = Just smId} ->
-            void $ sendGroupMessage' user g [m] $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing
+            void $ sendGroupMessage' user g [m] $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
           _ -> do
             msg <- sendGroupMessage' user g [m] $ XMsgNew $ mcSimple mc
             ci <- saveSndChatItem user (CDGroupSnd gInfo Nothing) msg (CISndMsgContent mc)
@@ -2371,7 +2376,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           groupMsgToView cInfo ci' {reactions}
 
     groupMessageUpdate :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> MsgContent -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
-    groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_} brokerTs ttl_ live_ asGroup_ priority_ asNew_
+    groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedConts, signedByGMId_} brokerTs ttl_ live_ asGroup_ priority_ asNew_
       | maybe False (blockedForUser gInfo) m_ = blockedMemberMessage gInfo msgScope_ msg
       | Just m <- m_, prohibitedSimplexLinks gInfo m mc ft_ =
           messageWarning ("x.msg.update ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> Nothing
@@ -2462,7 +2467,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     let edited = changed && itemLive /= Just True
                     ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
                     ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} content edited live $ Just msgId
-                    updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
+                    updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedConts signedByGMId_
                     ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
                     case newTs_ of
                       Just newTs -> do
@@ -4149,14 +4154,15 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         processForwardedMsg :: VerifiedMsg 'Json -> Maybe GroupMember -> CM ()
         processForwardedMsg verifiedMsg author_ = do
           rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
-          forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
+          blocks <- maybe (pure []) (receiveBlock (GroupId $ groupId' gInfo) (groupMemberId' <$> author_) badSignature) rcvMsg_
+          forM_ blocks $ \(rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event}, _) -> case event of
             XMsgNew mc ->
               void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
               where
                 MsgContainer {scope} = mc
             -- file description is always allowed, to allow sending files to support scope
             XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
-            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
+            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ _ ->
               void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
             XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
             XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor XMsgReact_ $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
@@ -4178,6 +4184,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             withAuthor tag action = case author_ of
               Just author -> action author
               Nothing -> messageError $ "x.grp.msg.forward: event " <> tshow tag <> " requires author"
+            badSignature = forM_ author_ $ \author -> createInternalChatItem user (CDGroupRcv gInfo scopeInfo author) (CIRcvGroupEvent RGEMsgBadSignature) (Just msgTs)
 
     withVerifiedMsg :: GroupInfo -> Maybe GroupChatScopeInfo -> GroupMember -> ParsedMsg e -> UTCTime -> (VerifiedMsg e -> CM a) -> CM (Maybe a)
     withVerifiedMsg gInfo@GroupInfo {membership} scopeInfo member@GroupMember {memberPubKey, memberId} (ParsedMsg _ signedMsg_ chatMsg@ChatMessage {chatMsgEvent}) ts action =
@@ -4199,6 +4206,34 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           where
             tag = toCMEventTag chatMsgEvent
             signatureOptional = not (useRelays' gInfo) || not (requiresSignature tag)
+
+    receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> CM [(RcvMessage, [MessageId])]
+    receiveBlock chatRef authorId_ badSignature msg@RcvMessage {msgId, msgSigned, signedMsg_, chatMsgEvent = ACME _ event} = case event of
+      XMsgCont {msgId = itemMsgId, contPart, contText} ->
+        withStore' (\db -> getKeptHead db chatRef authorId_) >>= \case
+          Just KeptHead {headMsg = headMsg@RcvMessage {msgId = headMsgId, sharedMsgId_, msgSigned = headSigned, signedMsg_ = headSignedMsg_}, headEvent, headContinues = MsgContinues {continuations}, keptConts}
+            | (contItemMsgId headEvent <$> sharedMsgId_) /= Just itemMsgId || contPart /= length keptConts + 1 ->
+                [] <$ logInfo "x.msg.cont: not the next continuation of the kept message, dropped"
+            | headSigned == Just MSSVerified && msgSigned /= Just MSSVerified -> [] <$ case msgSigned of
+                Nothing -> badSignature
+                Just _ -> logWarn "x.msg.cont: unverified continuation of a signed message (no key to verify), dropped"
+            | contPart < continuations -> [] <$ withStore' (\db -> addKeptContinuation db headMsgId contPart msgId contText)
+            | otherwise -> do
+                withStore' (`deleteKeptHead` headMsgId)
+                let conts = keptConts <> [KeptCont {keptMsgId = msgId, keptText = contText, keptSignedMsg = signedMsg_}]
+                    joined = (headMsg :: RcvMessage) {chatMsgEvent = ACME SJson $ joinLongMsg headEvent $ map keptText conts, signedConts = fromMaybe [] $ headSignedMsg_ *> mapM keptSignedMsg conts}
+                pure [(joined, map keptMsgId conts)]
+          Nothing -> [] <$ logInfo "x.msg.cont: no kept message, dropped"
+      XGrpMsgForward {} -> pure [(msg, [])]
+      _ -> do
+        released <- withStore' $ \db -> getKeptHead db chatRef authorId_ >>= mapM (\kept -> releasedHead kept <$ deleteKeptHead db (keptHeadMsgId kept))
+        case msgEventContinues event of
+          Just cs | validContinues cs -> maybeToList released <$ withStore' (\db -> keepMsgHead db chatRef authorId_ msg)
+          _ -> pure $ maybeToList released <> [(msg, [])]
+      where
+        keptHeadMsgId KeptHead {headMsg = RcvMessage {msgId = headMsgId}} = headMsgId
+        releasedHead KeptHead {headMsg, headEvent, keptConts} =
+          ((headMsg :: RcvMessage) {chatMsgEvent = ACME SJson $ lostContinuationMsg headEvent $ map keptText keptConts}, map keptMsgId keptConts)
 
     directMsgReceived :: Contact -> Connection -> MsgMeta -> NonEmpty MsgReceipt -> CM ()
     directMsgReceived ct conn@Connection {connId} msgMeta msgRcpts = do

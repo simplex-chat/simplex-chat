@@ -379,7 +379,7 @@ quoteContent mc qmc ciFile_
       MCFile _ -> MCFile qTextOrFile
       -- consider same for voice messages
       -- MCVoice _ voice -> MCVoice qTextOrFile voice
-      _ -> qmc
+      _ -> maybe qmc (\t -> qmc {text = T.take maxQuotedTextLength t} :: MsgContent) $ splittableText qmc
   where
     -- if the message we're quoting with is one of the "large" MsgContents
     -- we replace the quote's content with MCText
@@ -393,7 +393,7 @@ quoteContent mc qmc ciFile_
       MCReport {} -> False
       MCChat {} -> True
       MCUnknown {} -> True
-    qText = msgContentText qmc
+    qText = T.take maxQuotedTextLength $ msgContentText qmc
     getFileName :: CIFile d -> String
     getFileName CIFile {fileName} = fileName
     qFileName = maybe qText (T.pack . getFileName) ciFile_
@@ -1454,8 +1454,8 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
       | otherwise = do
           let GroupInfo {groupProfile = GroupProfile {description}} = gInfo
           fmap (\descr -> XMsgNew $ mcSimple (MCText descr)) description
-    itemForwardMsgs :: (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId)) -> CM [(GrpMsgForward, VerifiedMsg 'Json)]
-    itemForwardMsgs (cci, (signedMsg_, signedByGMId_)) = case cci of
+    itemForwardMsgs :: (CChatItem 'CTGroup, (Maybe SignedMsg, [SignedMsg], Maybe GroupMemberId)) -> CM [(GrpMsgForward, VerifiedMsg 'Json)]
+    itemForwardMsgs (cci, (signedMsg_, signedConts, signedByGMId_)) = case cci of
       (CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent mc, file})
         | not (maybe False blockedByAdmin (chatItemRcvFromMember ci)) -> do
             fInvDescr_ <- join <$> forM file getRcvFileInvDescr
@@ -1549,14 +1549,12 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                   fwdSender = maybe FwdChannel (\am -> FwdMember (memberId' am) (memberShortenedName am)) member_
                   fwd = GrpMsgForward {fwdSender, fwdBrokerTs = itemTs}
               -- signed items forward the author's original bytes so the signature stays valid; unsigned re-encode current content
-              contentVM <- case signedMsg_ of
-                Just sm@SignedMsg {signedBody}
-                  | Right chatMsg <- (J.eitherDecodeStrict' signedBody :: Either String (ChatMessage 'Json)) ->
-                      pure $ VMSigned MSSVerified sm chatMsg
+              contentVMs <- case signedMsg_ >>= (`signedBlocks` signedConts) of
+                Just vms -> pure vms
                 _ -> do
                   -- TODO [knocking] send history to other scopes too?
                   (chatMsgEvent, _) <- withStore $ \db -> prepareGroupMsg db user gInfo Nothing showGroupAsSender mc' mentions'' quotedItemId_ Nothing fInv_ itemTimed False (allowedPriority False priority)
-                  pure $ VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent}
+                  unsignedBlocks senderVRange itemSharedMsgId chatMsgEvent
               fileDescrEvents <- case (fInvDescr_, itemSharedMsgId) of
                 (Just (_, fileDescrText, fileExpires, descrBadge), Just msgId) -> do
                   partSize <- asks $ xftpDescrPartSize . config
@@ -1564,7 +1562,22 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                   pure . L.toList $ L.map (\fd@FileDescr {fileDescrComplete} -> XMsgFileDescr msgId fd fileExpires (if fileDescrComplete then descrBadge else Nothing)) parts
                 _ -> pure []
               let fileDescrVMs = map (VMUnsigned . ChatMessage senderVRange Nothing) fileDescrEvents
-              pure $ map ((,) fwd) (contentVM : fileDescrVMs)
+              pure $ map ((,) fwd) (contentVMs <> fileDescrVMs)
+    signedBlocks :: SignedMsg -> [SignedMsg] -> Maybe [VerifiedMsg 'Json]
+    signedBlocks headSignedMsg signedConts = do
+      vms@(headVM : _) <- mapM signedVM (headSignedMsg : signedConts)
+      let ChatMessage {chatMsgEvent} = verifiedChatMsg headVM
+      vms <$ guard (maybe 0 (\MsgContinues {continuations} -> continuations) (msgEventContinues chatMsgEvent) == length signedConts)
+    signedVM :: SignedMsg -> Maybe (VerifiedMsg 'Json)
+    signedVM sm@SignedMsg {signedBody} = VMSigned MSSVerified sm <$> eitherToMaybe (J.eitherDecodeStrict' signedBody)
+    unsignedBlocks :: VersionRangeChat -> Maybe SharedMsgId -> ChatMsgEvent 'Json -> CM [VerifiedMsg 'Json]
+    unsignedBlocks senderVRange itemSharedMsgId evt = case (itemSharedMsgId, splitLongMsg senderVRange maxRcvContinuations evt) of
+      (Just itemId, Just (headEvt, texts@(_ : _))) -> do
+        contMsgIds <- replicateM (length texts) (SharedMsgId <$> drgRandomBytes 12)
+        pure $ blockVM itemSharedMsgId headEvt : zipWith (blockVM . Just) contMsgIds (contEvents (contItemMsgId headEvt itemId) texts)
+      _ -> pure [blockVM itemSharedMsgId evt]
+      where
+        blockVM sharedMsgId_ chatMsgEvent = VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = sharedMsgId_, chatMsgEvent}
 
 memberShortenedName :: GroupMember -> ContactName
 memberShortenedName GroupMember {memberProfile = LocalProfile {displayName}} = fwdMemberName displayName
@@ -2308,10 +2321,13 @@ sendDirectContactMessages user ct events = do
   conn@Connection {connId} <- liftEither $ contactSendConn_ ct
   let idsEvts = L.map (ConnectionId connId,Nothing,) events
       msgFlags = MsgFlags {notification = any eventHasNotification events}
-  sndMsgs_ <- lift $ createSndMessages idsEvts
-  (sndMsgs', pqEnc_) <- batchSendConnMessagesB BMJson user conn msgFlags sndMsgs_
+  msgs <- lift $ createSndLongMessages idsEvts
+  (sent, pqEnc_) <- batchSendConnMessagesB BMJson user conn msgFlags (msgs >>= \(h, cs) -> h :| map Right cs)
   forM_ pqEnc_ $ \pqEnc' -> void $ createContactPQSndItem user ct conn pqEnc'
-  pure sndMsgs'
+  pure $ headResults (L.toList msgs) sent
+  where
+    headResults ((_, cs) : ms) (r : rs) = r : headResults ms (drop (length cs) rs)
+    headResults _ _ = []
 
 -- present the user's own badge on an outgoing profile: a fresh, single-use proof from the stored credential.
 -- the send's incognito profile (when set) suppresses it - an incognito identity must never carry the badge.
@@ -2400,6 +2416,29 @@ sendDirectMessage_ conn chatMsgEvent connOrGroupId = do
 createSndMessage :: MsgEncodingI e => ChatMsgEvent e -> ConnOrGroupId -> CM SndMessage
 createSndMessage chatMsgEvent connOrGroupId =
   liftEither . runIdentity =<< lift (createSndMessages $ Identity (connOrGroupId, Nothing, chatMsgEvent))
+
+createSndLongMessages :: forall e. MsgEncodingI e => NonEmpty (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (NonEmpty (Either ChatError SndMessage, [SndMessage]))
+createSndLongMessages idsEvents = do
+  vr <- chatVersionRange'
+  let splits = L.map (\(cg, signing, evt) -> (cg, signing, splitSndEvent vr evt)) idsEvents
+  heads <- createSndMessages $ L.map (\(cg, signing, (evt, _)) -> (cg, signing, evt)) splits
+  forM (L.zip splits heads) $ \((cg, signing, (evt, texts)), head_) -> case head_ of
+    Right headMsg@SndMessage {sharedMsgId} | not (null texts) ->
+      withConts headMsg . sequence <$> createConts cg signing evt sharedMsgId texts
+    _ -> pure (head_, [])
+  where
+    withConts :: SndMessage -> Either ChatError [SndMessage] -> (Either ChatError SndMessage, [SndMessage])
+    withConts headMsg = \case
+      Right conts -> (Right (headMsg :: SndMessage) {signedConts = mapMaybe (\SndMessage {signedMsg_} -> signedMsg_) conts}, conts)
+      Left e -> (Left e, [])
+    splitSndEvent :: VersionRangeChat -> ChatMsgEvent e -> (ChatMsgEvent e, [Text])
+    splitSndEvent vr evt = case encoding @e of
+      SJson -> fromMaybe (evt, []) $ splitLongMsg vr maxRcvContinuations evt
+      SBinary -> (evt, [])
+    createConts :: ConnOrGroupId -> Maybe MsgSigning -> ChatMsgEvent e -> SharedMsgId -> [Text] -> CM' [Either ChatError SndMessage]
+    createConts cg signing evt headMsgId texts = case encoding @e of
+      SJson -> createSndMessages $ map (cg,signing,) $ contEvents (contItemMsgId evt headMsgId) texts
+      SBinary -> pure []
 
 createSndMessages :: forall e t. (MsgEncodingI e, Traversable t) => t (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
 createSndMessages idsEvents = do
@@ -2810,18 +2849,20 @@ sendGroupMessages_ _user gInfo@(GIK g _) recipientMembers sign events =
 
 sendGroupSignedMessages_ :: MsgEncodingI e => GroupInfo -> [GroupMember] -> MsgFlags -> NonEmpty (Maybe MsgSigning, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
 sendGroupSignedMessages_ gInfo@GroupInfo {groupId} recipientMembers msgFlags signedEvents = do
-  sndMsgs_ <- lift $ createSndMessages idsEvts
+  msgs <- lift $ createSndLongMessages idsEvts
+  let sndMsgs_ = L.map fst msgs
+      blocks_ = msgs >>= \(h, cs) -> h :| map Right cs
   recipientMembers' <- liftIO $ shuffleMembers recipientMembers
   let (toSend, toPending, forwarded, _, dups) =
         foldr' (addMember recipientMembers') (([], []), [], [], S.empty, 0 :: Int) recipientMembers'
   when (dups /= 0) $ logError $ "sendGroupMessages_: " <> tshow dups <> " duplicate members"
   -- TODO PQ either somehow ensure that group members connections cannot have pqSupport/pqEncryption or pass Off's here
   -- Deliver to toSend members
-  let (sendToMemIds, msgReqs) = prepareMsgReqs sndMsgs_ toSend
+  let (sendToMemIds, msgReqs) = prepareMsgReqs blocks_ toSend
   delivered <- maybe (pure []) (fmap L.toList . deliverMessagesB) $ L.nonEmpty msgReqs
   when (length delivered /= length sendToMemIds) $ logError "sendGroupMessages_: sendToMemIds and delivered length mismatch"
   -- Save as pending for toPending members
-  let (pendingMemIds, pendingReqs) = preparePending sndMsgs_ toPending
+  let (pendingMemIds, pendingReqs) = preparePending blocks_ toPending
   stored <- lift $ withStoreBatch (\db -> map (bindRight $ createPendingMsg db) pendingReqs)
   when (length stored /= length pendingMemIds) $ logError "sendGroupMessages_: pendingMemIds and stored length mismatch"
   -- Zip for easier access to results

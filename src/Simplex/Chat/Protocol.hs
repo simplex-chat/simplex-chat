@@ -37,6 +37,7 @@ import Data.ByteString.Internal (c2w, w2c)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (fromRight)
 import Data.Int (Int64)
+import Data.List (foldl')
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
@@ -52,6 +53,7 @@ import Data.Typeable (Typeable)
 import Data.Word (Word16, Word32)
 import Simplex.Chat.Badges (BadgeProof, LocalBadge)
 import Simplex.Chat.Call
+import Simplex.Chat.Markdown (closingFence, fenceLine)
 import Simplex.Chat.Options.DB (FromField (..), ToField (..))
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
@@ -90,7 +92,7 @@ import Simplex.Messaging.Version hiding (version)
 -- 20 - p2p group member keys for signing (2026-07-26)
 -- 21 - command keywords with any characters (2026-09-27)
 -- 22 - owner-signed relay invitations, group invitations via member connections (2026-10-10)
--- 23 - link notices restricting reconnection via links, chain address links, message priority, updates as new, edit time limits (2026-10-20)
+-- 23 - link notices restricting reconnection via links, chain address links, message priority, updates as new, edit time limits (2026-10-20), long messages in continuations (2026-12-13)
 
 -- This should not be used directly in code, instead use `maxVersion chatVRange` from ChatConfig.
 -- This indirection is needed for backward/forward compatibility testing.
@@ -152,6 +154,9 @@ groupInvVersion = VersionChat 22
 
 linkNoticeVersion :: VersionChat
 linkNoticeVersion = VersionChat 23
+
+msgContVersion :: VersionChat
+msgContVersion = VersionChat 23
 
 data ConnectionEntity
   = RcvDirectMsgConnection {entityConnection :: Connection, contact :: Maybe Contact}
@@ -484,7 +489,8 @@ signChatMsgBody MsgSigning {bindingTag, bindingData, keyRef, privKey} msgBody =
 data ChatMsgEvent (e :: MsgEncoding) where
   XMsgNew :: MsgContainer -> ChatMsgEvent 'Json
   XMsgFileDescr :: {msgId :: SharedMsgId, fileDescr :: FileDescr, fileExpires :: Maybe UTCTime, fileBadge :: Maybe BadgeProof} -> ChatMsgEvent 'Json
-  XMsgUpdate :: {msgId :: SharedMsgId, content :: MsgContent, mentions :: Map MemberName MsgMention, ttl :: Maybe Int, live :: Maybe Bool, scope :: Maybe MsgScope, asGroup :: Maybe Bool, priority :: MsgPriority, asNew :: Maybe Bool} -> ChatMsgEvent 'Json
+  XMsgUpdate :: {msgId :: SharedMsgId, content :: MsgContent, mentions :: Map MemberName MsgMention, ttl :: Maybe Int, live :: Maybe Bool, scope :: Maybe MsgScope, asGroup :: Maybe Bool, priority :: MsgPriority, asNew :: Maybe Bool, continues :: Maybe MsgContinues} -> ChatMsgEvent 'Json
+  XMsgCont :: {msgId :: SharedMsgId, contPart :: Int, contText :: Text} -> ChatMsgEvent 'Json
   XMsgDel :: {msgId :: SharedMsgId, memberId :: Maybe MemberId, scope :: Maybe MsgScope, onlyHistory :: Bool} -> ChatMsgEvent 'Json
   XMsgDeleted :: ChatMsgEvent 'Json
   XMsgReact :: {msgId :: SharedMsgId, memberId :: Maybe MemberId, scope :: Maybe MsgScope, reaction :: MsgReaction, add :: Bool} -> ChatMsgEvent 'Json
@@ -556,6 +562,7 @@ isForwardedGroupMsg ev = case ev of
     _ -> True
   XMsgFileDescr {} -> True
   XMsgUpdate {} -> True
+  XMsgCont {} -> True
   XMsgDel {} -> True
   XMsgReact {} -> True
   XFileCancel _ -> True
@@ -771,7 +778,14 @@ data MsgContainer = MsgContainer
     quote :: Maybe QuotedMsg,
     parent :: Maybe MsgRef,
     forward :: Maybe Bool,
-    forwardLink :: Maybe ForwardLink
+    forwardLink :: Maybe ForwardLink,
+    continues :: Maybe MsgContinues
+  }
+  deriving (Eq, Show)
+
+data MsgContinues = MsgContinues
+  { continuations :: Int,
+    olderAppsLength :: Int
   }
   deriving (Eq, Show)
 
@@ -798,7 +812,8 @@ mcSimple content =
       quote = Nothing,
       parent = Nothing,
       forward = Nothing,
-      forwardLink = Nothing
+      forwardLink = Nothing,
+      continues = Nothing
     }
 
 mcQuote :: QuotedMsg -> MsgContent -> MsgContainer
@@ -992,6 +1007,8 @@ instance ToJSON MsgContent where
 
 $(JQ.deriveJSON defaultJSON ''ForwardLink)
 
+$(JQ.deriveJSON defaultJSON ''MsgContinues)
+
 $(JQ.deriveJSON defaultJSON ''MsgContainer)
 
 -- this limit reserves space for metadata in forwarded messages
@@ -1062,6 +1079,133 @@ encodeChatMessage maxSize msg = do
         then ECMLarge
         else ECMEncoded body
     AMBinary m -> ECMEncoded $ strEncode m
+
+maxSndContinuations :: Int
+maxSndContinuations = 3
+
+maxRcvContinuations :: Int
+maxRcvContinuations = 7
+
+maxMsgTextLength :: Int
+maxMsgTextLength = 20000
+
+maxQuotedTextLength :: Int
+maxQuotedTextLength = 1000
+
+maxSignaturePrefix :: Int
+maxSignaturePrefix = 69
+
+maxBlockLength :: Int
+maxBlockLength = maxEncodedMsgLength - maxSignaturePrefix
+
+olderAppsLine :: Text
+olderAppsLine = "\n!- ... (long message, upgrade the app)!"
+
+lostContinuationLine :: Text
+lostContinuationLine = "\n!- ... (the rest was not received)!"
+
+msgEventContinues :: ChatMsgEvent e -> Maybe MsgContinues
+msgEventContinues = \case
+  XMsgNew MsgContainer {continues} -> continues
+  XMsgUpdate {continues} -> continues
+  _ -> Nothing
+
+validContinues :: MsgContinues -> Bool
+validContinues MsgContinues {continuations, olderAppsLength} =
+  continuations >= 1 && continuations <= maxRcvContinuations && olderAppsLength >= 0
+
+splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
+splitLongMsg vr maxConts evt
+  | fitsBlock evt = Just (evt, [])
+  | otherwise = do
+      (c, setContent) <- eventContent evt
+      t <- splittableText c
+      let headEvt n start =
+            let older = maybe "" ("\n" <>) (openFenceClose start) <> olderAppsLine
+             in setContent (c {text = start <> older} :: MsgContent) (Just MsgContinues {continuations = n, olderAppsLength = T.length older})
+      k <- largestSatisfying (fitsBlock . headEvt maxConts . (`T.take` t)) (T.length t)
+      let start = T.take (lineCut k t) t
+      conts <- contTexts maxConts (T.drop (T.length start) t)
+      pure (headEvt (length conts) start, conts)
+  where
+    fitsBlock = fitsOneBlock vr
+    contTexts :: Int -> Text -> Maybe [Text]
+    contTexts n r
+      | T.null r = Just []
+      | n <= 0 = Nothing
+      | otherwise = do
+          k <- largestSatisfying (fitsBlock . XMsgCont placeholderMsgId maxConts . (`T.take` r)) (T.length r)
+          if k == 0 then Nothing else (T.take k r :) <$> contTexts (n - 1) (T.drop k r)
+    lineCut k t = case T.breakOnEnd "\n" (T.take k t) of
+      (beforeBreak, afterBreak) | not (T.null beforeBreak) && T.length afterBreak <= lineCutRange -> T.length beforeBreak
+      _ -> k
+    lineCutRange = 1000
+
+fitsOneBlock :: VersionRangeChat -> ChatMsgEvent 'Json -> Bool
+fitsOneBlock vr evt = case encodeChatMessage maxBlockLength ChatMessage {chatVRange = vr, msgId = Just placeholderMsgId, chatMsgEvent = evt} of
+  ECMEncoded _ -> True
+  ECMLarge -> False
+
+placeholderMsgId :: SharedMsgId
+placeholderMsgId = SharedMsgId $ B.replicate 16 'A'
+
+contEvents :: SharedMsgId -> [Text] -> [ChatMsgEvent 'Json]
+contEvents itemMsgId = zipWith (XMsgCont itemMsgId) [1 ..]
+
+contItemMsgId :: ChatMsgEvent 'Json -> SharedMsgId -> SharedMsgId
+contItemMsgId evt headMsgId = case evt of
+  XMsgUpdate {msgId} -> msgId
+  _ -> headMsgId
+
+joinLongMsg :: ChatMsgEvent 'Json -> [Text] -> ChatMsgEvent 'Json
+joinLongMsg evt conts = appendToHead evt (T.concat conts)
+
+lostContinuationMsg :: ChatMsgEvent 'Json -> [Text] -> ChatMsgEvent 'Json
+lostContinuationMsg evt conts = appendToHead evt (T.concat conts <> lostContinuationLine)
+
+appendToHead :: ChatMsgEvent 'Json -> Text -> ChatMsgEvent 'Json
+appendToHead evt rest = case (eventContent evt, msgEventContinues evt) of
+  (Just (c, setContent), Just MsgContinues {olderAppsLength})
+    | Just t <- splittableText c -> setContent (c {text = T.dropEnd olderAppsLength t <> rest} :: MsgContent) Nothing
+  _ -> evt
+
+eventContent :: ChatMsgEvent 'Json -> Maybe (MsgContent, MsgContent -> Maybe MsgContinues -> ChatMsgEvent 'Json)
+eventContent = \case
+  XMsgNew mc@MsgContainer {content} -> Just (content, \c cs -> XMsgNew (mc :: MsgContainer) {content = c, continues = cs})
+  XMsgUpdate {msgId, content, mentions, ttl, live, scope, asGroup, priority, asNew} ->
+    Just (content, \c cs -> XMsgUpdate {msgId, content = c, mentions, ttl, live, scope, asGroup, priority, asNew, continues = cs})
+  _ -> Nothing
+
+splittableText :: MsgContent -> Maybe Text
+splittableText = \case
+  MCText t -> Just t
+  MCLink {text} -> Just text
+  MCImage {text} -> Just text
+  MCVideo {text} -> Just text
+  MCFile t -> Just t
+  MCChat {text} -> Just text
+  MCVoice {} -> Nothing
+  MCReport {} -> Nothing
+  MCUnknown {} -> Nothing
+
+openFenceClose :: Text -> Maybe Text
+openFenceClose = fmap (\(n, ch) -> T.replicate n (T.singleton ch)) . foldl' fenceState Nothing . T.lines
+  where
+    fenceState open l = case open of
+      Nothing -> (\(_, n, ch, _) -> (n, ch)) <$> fenceLine l
+      Just (n, ch) -> if closingFence n ch l then Nothing else open
+
+largestSatisfying :: (Int -> Bool) -> Int -> Maybe Int
+largestSatisfying p maxN
+  | not (p 0) = Nothing
+  | otherwise = Just $ go 0 maxN
+  where
+    go lo hi
+      | lo >= hi = lo
+      | p mid = go mid hi
+      | otherwise = go lo (mid - 1)
+      where
+        mid = (lo + hi + 1) `div` 2
 
 parseChatMessages :: ByteString -> [Either String AParsedMsg]
 parseChatMessages "" = [Left "empty string"]
@@ -1148,6 +1292,7 @@ data CMEventTag (e :: MsgEncoding) where
   XMsgNew_ :: CMEventTag 'Json
   XMsgFileDescr_ :: CMEventTag 'Json
   XMsgUpdate_ :: CMEventTag 'Json
+  XMsgCont_ :: CMEventTag 'Json
   XMsgDel_ :: CMEventTag 'Json
   XMsgDeleted_ :: CMEventTag 'Json
   XMsgReact_ :: CMEventTag 'Json
@@ -1211,6 +1356,7 @@ instance MsgEncodingI e => StrEncoding (CMEventTag e) where
     XMsgNew_ -> "x.msg.new"
     XMsgFileDescr_ -> "x.msg.file.descr"
     XMsgUpdate_ -> "x.msg.update"
+    XMsgCont_ -> "x.msg.cont"
     XMsgDel_ -> "x.msg.del"
     XMsgDeleted_ -> "x.msg.deleted"
     XMsgReact_ -> "x.msg.react"
@@ -1275,6 +1421,7 @@ instance StrEncoding ACMEventTag where
         "x.msg.new" -> XMsgNew_
         "x.msg.file.descr" -> XMsgFileDescr_
         "x.msg.update" -> XMsgUpdate_
+        "x.msg.cont" -> XMsgCont_
         "x.msg.del" -> XMsgDel_
         "x.msg.deleted" -> XMsgDeleted_
         "x.msg.react" -> XMsgReact_
@@ -1335,6 +1482,7 @@ toCMEventTag msg = case msg of
   XMsgNew _ -> XMsgNew_
   XMsgFileDescr {} -> XMsgFileDescr_
   XMsgUpdate {} -> XMsgUpdate_
+  XMsgCont {} -> XMsgCont_
   XMsgDel {} -> XMsgDel_
   XMsgDeleted -> XMsgDeleted_
   XMsgReact {} -> XMsgReact_
@@ -1460,6 +1608,7 @@ signableContent :: CMEventTag e -> Bool
 signableContent = \case
   XMsgNew_ -> True
   XMsgUpdate_ -> True
+  XMsgCont_ -> True
   XMsgDel_ -> True
   _ -> False
 
@@ -1513,7 +1662,9 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
         asGroup <- opt "asGroup"
         priority <- fromMaybe MPNormal <$> opt "priority"
         asNew <- opt "asNew"
-        pure XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup, priority, asNew}
+        continues <- opt "continues"
+        pure XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup, priority, asNew, continues}
+      XMsgCont_ -> XMsgCont <$> p "msgId" <*> p "part" <*> p "text"
       XMsgDel_ -> XMsgDel <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> (fromMaybe False <$> opt "onlyHistory")
       XMsgDeleted_ -> pure XMsgDeleted
       XMsgReact_ -> XMsgReact <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> p "reaction" <*> p "add"
@@ -1598,7 +1749,8 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
         J.Object obj -> obj
         _ -> JM.empty
       XMsgFileDescr msgId' fileDescr fileExpires fileBadge -> o $ ("fileExpires" .=? fileExpires) $ ("fileBadge" .=? fileBadge) ["msgId" .= msgId', "fileDescr" .= fileDescr]
-      XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup, priority, asNew} -> o $ ("asNew" .=? asNew) $ ("priority" .=? mfilter (/= MPNormal) (Just priority)) $ ("asGroup" .=? asGroup) $ ("ttl" .=? ttl) $ ("live" .=? live) $ ("scope" .=? scope) $ ("mentions" .=? nonEmptyMap mentions) ["msgId" .= msgId', "content" .= content]
+      XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup, priority, asNew, continues} -> o $ ("continues" .=? continues) $ ("asNew" .=? asNew) $ ("priority" .=? mfilter (/= MPNormal) (Just priority)) $ ("asGroup" .=? asGroup) $ ("ttl" .=? ttl) $ ("live" .=? live) $ ("scope" .=? scope) $ ("mentions" .=? nonEmptyMap mentions) ["msgId" .= msgId', "content" .= content]
+      XMsgCont {msgId = msgId', contPart, contText} -> o ["msgId" .= msgId', "part" .= contPart, "text" .= contText]
       XMsgDel msgId' memberId scope onlyHistory -> o $ ("memberId" .=? memberId) $ ("scope" .=? scope) $ ("onlyHistory" .=? justTrue onlyHistory) ["msgId" .= msgId']
       XMsgDeleted -> JM.empty
       XMsgReact msgId' memberId scope reaction add -> o $ ("memberId" .=? memberId) $ ("scope" .=? scope) ["msgId" .= msgId', "reaction" .= reaction, "add" .= add]

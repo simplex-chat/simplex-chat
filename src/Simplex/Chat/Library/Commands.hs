@@ -836,8 +836,11 @@ processChatCommand cxt nm = \case
                   priority' = allowedPriority False priority_
               if changed || fromMaybe False itemLive || priority' /= priority
                 then do
-                  let event = XMsgUpdate itemSharedMId mc M.empty (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) Nothing Nothing priority' Nothing
-                  (SndMessage {msgId}, _) <- sendDirectContactMessage user ct event
+                  let event = XMsgUpdate itemSharedMId mc M.empty (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) Nothing Nothing priority' Nothing Nothing
+                  assertSndBlocks event
+                  SndMessage {msgId} <- sendDirectContactMessages user ct (event :| []) >>= \case
+                    [r] -> liftEither r
+                    _ -> throwChatError $ CEInternalError "updateChatItem: expected 1 message"
                   ci' <- withFastStore' $ \db -> do
                     when changed $
                       addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
@@ -872,16 +875,18 @@ processChatCommand cxt nm = \case
                       ciMentions <- withFastStore $ \db -> getCIMentions db user gInfo ft_ mentions
                       let msgScope = toMsgScope gInfo <$> chatScopeInfo
                           mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
-                          event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender) priority' (justTrue $ isJust newTs_)
+                          event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender) priority' (justTrue $ isJust newTs_) Nothing
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
                           msgFlags = MsgFlags {notification = updateHasNotification (isJust newTs_) priority' (Just priority)}
-                      SndMessage {msgId, signedMsg_} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
+                      assertSndBlocks event
+                      assertRelaysLongMsgs gInfo recipients (event :| [])
+                      SndMessage {msgId, signedMsg_, signedConts} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
                       (cInfo, ci') <- withFastStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
                         let edited = changed && itemLive /= Just True
                         ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}} (CISndMsgContent mc) edited live $ Just msgId
-                        updateChatItemSignedMsg db itemId signedMsg_ Nothing
+                        updateChatItemSignedMsg db itemId signedMsg_ signedConts Nothing
                         ci'' <- updateGroupCIMentions db gInfo ci' ciMentions
                         cInfo <- case newTs_ of
                           Just newTs -> do
@@ -1548,7 +1553,7 @@ processChatCommand cxt nm = \case
       sendWelcomeMsg user ct ucl UserContactRequest {welcomeSharedMsgId} =
         forM_ (autoReply $ addressSettings ucl) $ \mc -> case welcomeSharedMsgId of
           Just smId ->
-            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing
+            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
           Nothing -> do
             (msg, _) <- sendDirectContactMessage user ct $ XMsgNew $ mcSimple mc
             ci <- saveSndChatItem user (CDDirectSnd ct) msg (CISndMsgContent mc)
@@ -5053,7 +5058,17 @@ processChatCommand cxt nm = \case
     assertAllowedContent :: MsgContent -> CM ()
     assertAllowedContent = \case
       MCReport {} -> throwCmdError "sending reports via this API is not supported"
-      _ -> pure ()
+      mc -> when (T.length (msgContentText mc) > maxMsgTextLength) $ throwError $ ChatErrorStore SELargeMsg
+    assertSndBlocks :: ChatMsgEvent 'Json -> CM ()
+    assertSndBlocks evt = do
+      vr <- chatVersionRange
+      when (isNothing $ splitLongMsg vr maxSndContinuations evt) $ throwError $ ChatErrorStore SELargeMsg
+    assertRelaysLongMsgs :: GroupInfo -> [GroupMember] -> NonEmpty (ChatMsgEvent 'Json) -> CM ()
+    assertRelaysLongMsgs gInfo recipients evts = when (useRelays' gInfo) $ do
+      vr <- chatVersionRange
+      let oldRelays = filter (\m -> isRelay m && not (m `supportsVersion` msgContVersion)) recipients
+      forM_ (L.nonEmpty oldRelays) $ \relays ->
+        when (any (not . fitsOneBlock vr) evts) $ throwChatError $ CELargeMsgRelays relays
     assertAllowedContent' :: ComposedMessage -> CM ()
     assertAllowedContent' ComposedMessage {msgContent} = assertAllowedContent msgContent
     assertNoMentions :: ComposedMessage -> CM ()
@@ -5077,6 +5092,8 @@ processChatCommand cxt nm = \case
           (fInvs_, ciFiles_) <- L.unzip <$> setupSndFileTransfers
           timed_ <- sndContactCITimed live ct itemTTL
           (msgContainers, quotedItems_) <- L.unzip <$> prepareMsgs (L.zip cmrs' fInvs_) timed_
+          forM_ (L.zip cmrs' msgContainers) $ \((_, itemForwarded, _, _), mc) ->
+            unless (isJust itemForwarded) $ assertSndBlocks (XMsgNew mc)
           msgs_ <- sendDirectContactMessages user ct $ L.map XMsgNew msgContainers
           let itemsData = prepareSndItemsData (L.toList cmrs') (L.toList ciFiles_) (L.toList quotedItems_) msgs_
           when (length itemsData /= length cmrs) $ logError "sendContactContentMessages: cmrs and itemsData length mismatch"
@@ -5162,6 +5179,9 @@ processChatCommand cxt nm = \case
           (fInvs_, ciFiles_) <- L.unzip <$> setupSndFileTransfers (length recipients)
           timed_ <- sndGroupCITimed live gInfo itemTTL
           (chatMsgEvents, quotedItems_) <- L.unzip <$> prepareMsgs (L.zip cmrs' fInvs_) timed_
+          forM_ (L.zip cmrs' chatMsgEvents) $ \((_, itemForwarded, _, _), evt) ->
+            unless (isJust itemForwarded) $ assertSndBlocks evt
+          assertRelaysLongMsgs gInfo recipients chatMsgEvents
           (msgs_, gsr) <- sendGroupMessages user g Nothing showGroupAsSender recipients signMsgs chatMsgEvents
           let itemsData = prepareSndItemsData (L.toList cmrs') (L.toList ciFiles_) (L.toList quotedItems_) (L.toList msgs_)
           cis_ <- saveSndChatItems user (CDGroupSnd gInfo chatScopeInfo) showGroupAsSender itemsData timed_ live

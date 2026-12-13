@@ -2923,6 +2923,7 @@ viewChatError isCmd logLevel testView = \case
     CEInvalidForward -> ["cannot forward message(s)"]
     CEInvalidChatItemUpdate -> ["cannot update this item"]
     CEInvalidChatItemDelete -> ["cannot delete this item"]
+    CELargeMsgRelays (r :| rs) -> ["long message not sent: relay " <> plain (T.intercalate ", " $ map viewMemberName (r : rs)) <> " of this channel uses an older version"]
     CEHasCurrentCall -> ["call already in progress"]
     CENoCurrentCall -> ["no call in progress"]
     CECallContact _ -> []
