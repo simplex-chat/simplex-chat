@@ -6,11 +6,13 @@
 
 module MediaSandboxTests where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
-import qualified Codec.Picture as JP
-import Codec.Picture.Gif (GifDelay, GifLooping (..))
+import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), convertRGBA8, generateImage, pixelMap)
+import Codec.Picture.Bitmap (encodeBitmap)
+import Codec.Picture.Gif (GifDelay, GifLooping (..), decodeGif, decodeGifImages, encodeGifImage, encodeGifImages)
 import Codec.Picture.JPEGTurbo (encodeRGB)
-import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata)
+import Codec.Picture.Jpg (decodeJpeg, encodeDirectJpegAtQualityWithMetadata)
+import Codec.Picture.Png (encodePng)
+import Codec.Picture.Tiff (encodeTiff)
 import Control.Concurrent (forkIO, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Monad (forM, forM_, replicateM, void)
@@ -73,20 +75,20 @@ testSameAsJuicyPixels :: IO ()
 testSameAsJuicyPixels = do
   let grey = generateImage (\x y -> fromIntegral (x * 3 + y * 5)) 37 23 :: Image Pixel8
       rgba = gradient (37, 23)
-      rgb = JP.pixelMap (\(PixelRGBA8 r g b _) -> PixelRGB8 r g b) rgba
+      rgb = pixelMap (\(PixelRGBA8 r g b _) -> PixelRGB8 r g b) rgba
       jpeg = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty grey
-  Right (ImageY8 expected) <- pure $ JP.decodeJpeg jpeg
+  Right (ImageY8 expected) <- pure $ decodeJpeg jpeg
   Right (ImageY8 actual, _) <- sandboxed Right jpeg
   (imageWidth actual, imageHeight actual) `shouldBe` (37, 23)
   V.and (V.zipWith (\a b -> abs (fromIntegral a - fromIntegral b :: Int) <= 3) (imageData actual) (imageData expected)) `shouldBe` True
   forM_
-    [ ("PNG", BL.toStrict $ JP.encodePng rgba, ImageRGBA8 rgba),
-      ("BMP", BL.toStrict $ JP.encodeBitmap rgb, ImageRGB8 rgb),
-      ("TIFF", BL.toStrict $ JP.encodeTiff rgb, ImageRGB8 rgb)
+    [ ("PNG", BL.toStrict $ encodePng rgba, ImageRGBA8 rgba),
+      ("BMP", BL.toStrict $ encodeBitmap rgb, ImageRGB8 rgb),
+      ("TIFF", BL.toStrict $ encodeTiff rgb, ImageRGB8 rgb)
     ]
     \(name, input, image) -> (name,) . fmap (rgba8 . fst) <$> sandboxed Right input `shouldReturn` (name, Right (rgba8 image))
-  gif <- either fail pure $ JP.encodeGifImage grey
-  Right decodedGif <- pure $ JP.decodeGif (BL.toStrict gif)
+  gif <- either fail pure $ encodeGifImage grey
+  Right decodedGif <- pure $ decodeGif (BL.toStrict gif)
   fmap (rgba8 . fst) <$> sandboxed Right (BL.toStrict gif) `shouldReturn` Right (rgba8 decodedGif)
 
 testLibraryImages :: IO ()
@@ -115,7 +117,7 @@ testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
 testCutOff :: IO ()
 testCutOff = do
   let jpeg = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty $ photo (64, 64)
-      png = BL.toStrict $ JP.encodePng $ gradient (16, 16)
+      png = BL.toStrict $ encodePng $ gradient (16, 16)
       decode = fmap (fmap (samples . fst)) . sandboxed Right
       row (_, w, _, v) y = V.slice (y * w * 3) (w * 3) v
       headerEnd = scanStart jpeg
@@ -135,7 +137,7 @@ testMalformed = do
   jpeg <- encodeRGB 100 Nothing $ photo (37, 23)
   let withWidth w = jpegOfSize (w, 23) jpeg
       header = decodeImage DecodeOptions {limits = defaultLimits, maxPixels = maxImagePixels, outputSize = Left . show}
-      inputs = [jpeg, BL.toStrict $ JP.encodePng $ gradient (37, 23), BL.toStrict $ JP.encodeTiff $ photo (37, 23), BL.toStrict $ JP.encodeBitmap $ photo (37, 23)]
+      inputs = [jpeg, BL.toStrict $ encodePng $ gradient (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23), BL.toStrict $ encodeBitmap $ photo (37, 23)]
   forM_ [B.empty, "not a JPEG", "\xFF\xD8\xFF\xD9", withWidth 0, withWidth 65501] \input ->
     sandboxed Right input >>= (`shouldSatisfy` isLeft)
   void <$> sandboxed Right "\xFF\xD8\xFF\xD9" `shouldReturn` Left "no image in JPEG"
@@ -148,7 +150,7 @@ testMalformed = do
 
 testLimits :: IO ()
 testLimits = do
-  let png = BL.toStrict $ JP.encodePng $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 0 255) 4096 4096
+  let png = BL.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 0 255) 4096 4096
   void <$> sandboxedWith defaultLimits {memoryLimitMB = 16} Right png `shouldReturn` Left "image is too large"
   sandboxedWith defaultLimits Right png >>= (`shouldSatisfy` isRight)
   progressive <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral $ x + y)) 3000 1500
@@ -165,7 +167,7 @@ testTraps = do
   loadSandboxByte small 0 `shouldReturn` Right 0
   loadSandboxByte small maxBound `shouldReturn` Left "sandbox trap 1"
   treeSandbox small 200 `shouldReturn` Left "sandbox trap 10"
-  let png = BL.toStrict $ JP.encodePng (generateImage (\_ _ -> 0) 16 16 :: Image Pixel8)
+  let png = BL.toStrict $ encodePng (generateImage (\_ _ -> 0) 16 16 :: Image Pixel8)
   trapAfterFailures small (flipByte 32 png) `shouldReturn` Left "sandbox trap 1"
   where
     small = defaultLimits {memoryLimitMB = 16}
@@ -269,7 +271,7 @@ testStillFrames :: IO ()
 testStillFrames = do
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
   pngs <- mapM (B.readFile . (pngDir </>)) ["basn6a08.png", "basn2c08.png", "basn0g08.png", "tbrn2c08.png", "basn2c16.png", "basn3p08.png", "basi2c08.png"]
-  let inputs = jpeg : pngs <> [BL.toStrict $ JP.encodeBitmap $ photo (37, 23), BL.toStrict $ JP.encodeTiff $ photo (37, 23)]
+  let inputs = jpeg : pngs <> [BL.toStrict $ encodeBitmap $ photo (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23)]
   forM_ inputs \input -> forM_ [id, halve] \scale -> do
     let decodeOptions = options defaultLimits (Right . scale)
     (header, image, metadata) <- either fail pure =<< decodeImage decodeOptions input
@@ -288,8 +290,8 @@ testGifFrames = do
   let size = (40, 30)
       frames = [generateImage (\x y -> fromIntegral ((x + y + i * 7) `mod` 4)) 40 30 :: Image Pixel8 | i <- [0 .. 3]]
       delays = [10, 20, 30, 40] :: [GifDelay]
-  gif <- either fail (pure . BL.toStrict) $ JP.encodeGifImages LoopingForever [(greyPalette, d, f) | (d, f) <- zip delays frames]
-  Right expected <- pure $ JP.decodeGifImages gif
+  gif <- either fail (pure . BL.toStrict) $ encodeGifImages LoopingForever [(greyPalette, d, f) | (d, f) <- zip delays frames]
+  Right expected <- pure $ decodeGifImages gif
   opened <- either fail pure =<< openFrames (options defaultLimits Right) (const Animation) gif
   frameCount (framesHeader opened) `shouldBe` 4
   decoded <- replicateM 4 $ readFrame opened PremultipliedRGBA size
@@ -319,8 +321,8 @@ testPrepareAsMaster
 testReaderSameAsBytes :: IO ()
 testReaderSameAsBytes = do
   progressive <- encodeRGB 90 Nothing $ photo (801, 599)
-  gif <- either fail (pure . BL.toStrict) $ JP.encodeGifImage (generateImage (\x y -> fromIntegral (x * y)) 37 23 :: Image Pixel8)
-  let inputs = [progressive, BL.toStrict $ JP.encodePng $ gradient (500, 300), gif, BL.toStrict $ JP.encodeBitmap $ photo (37, 23), BL.toStrict $ JP.encodeTiff $ photo (37, 23)]
+  gif <- either fail (pure . BL.toStrict) $ encodeGifImage (generateImage (\x y -> fromIntegral (x * y)) 37 23 :: Image Pixel8)
+  let inputs = [progressive, BL.toStrict $ encodePng $ gradient (500, 300), gif, BL.toStrict $ encodeBitmap $ photo (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23)]
       prepare = PrepareOptions defaultLimits maxImagePixels (HalvedWithin 4320) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
   forM_ inputs \input -> do
     readCalls <- newIORef (0 :: Int)
@@ -338,7 +340,7 @@ testReaderSameAsBytes = do
 testReaderFailures :: IO ()
 testReaderFailures = do
   progressive <- encodeRGB 90 Nothing $ photo (801, 599)
-  let inputs = [progressive, BL.toStrict $ JP.encodePng $ gradient (500, 300), BL.toStrict $ JP.encodeTiff $ photo (37, 23)]
+  let inputs = [progressive, BL.toStrict $ encodePng $ gradient (500, 300), BL.toStrict $ encodeTiff $ photo (37, 23)]
   forM_ inputs \input -> forM_ [0, B.length input `div` 3, B.length input - 1] \cut -> do
     let failing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then pure False else inputRead (bytesInput input) offset p n}
         throwing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then fail "read failed" else inputRead (bytesInput input) offset p n}
@@ -374,7 +376,7 @@ samples = \case
   _ -> ("other", 0, 0, V.empty)
 
 rgba8 :: DynamicImage -> V.Vector Word8
-rgba8 = imageData . JP.convertRGBA8
+rgba8 = imageData . convertRGBA8
 
 gradient :: (Int, Int) -> Image PixelRGBA8
 gradient (w, h) = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 7 + y * 3) (fromIntegral $ x * y) (fromIntegral $ x + y * 11) (fromIntegral $ x * 5 + y * 13)) w h
