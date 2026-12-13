@@ -47,8 +47,8 @@ On a phone, you can also scan the link's QR code. To add the other link, tap
 
 <img src="./images/register-simplex-name-links.png" alt="Your name's links with the contact address of My Store" width="300">
 
-The links are public, and so is their history: a link you change or remove later
-stays in the registry's public history.
+The links are public, and so is their history: anyone can see a link you change
+or remove later in the registry's public history.
 
 You can tap **Skip for now** and add the links later with **Add links**, before
 Step 5. Adding them later is counted as one of the name's edits for the year.
@@ -63,7 +63,8 @@ accept the SimpleX Names Conditions of Use** and tap **Pay**.
 
 - **Card**: enter your card and tap **Pay**.
 - **Bitcoin** or **Monero**: send the amount shown to the address shown before
-  the invoice expires. Use **Copy**, the QR code or **Open in wallet**.
+  the invoice expires. Use **Copy**, **Open in wallet** or, on a computer, the QR
+  code.
 
 Until you pay, you can cancel the invoice with **Cancel this invoice**.
 
@@ -113,8 +114,8 @@ On another device, type `@mystore.simplex` or `#mychannel` into the search
 field of the chat list and tap **Connect to …**.
 
 In the chat information of a contact or a channel, you see its name. A check
-mark next to the name means that the name is verified, and a cross means that
-the verification failed. To verify a name, tap **Verify name** next to it. To verify
+mark next to the name means that the name is verified, and a cross means that it
+is not. To verify a name, tap **Verify name** next to it. To verify
 names when you open the chat information, turn on **Verify SimpleX names** in
 **Your privacy** > **More privacy**.
 
@@ -163,7 +164,8 @@ links within a few minutes.
 | Message | Meaning | What to do |
 |---|---|---|
 | **This name is no longer available** or **mystore.simplex is no longer available** | Somebody registered the name before your order. | Tap **Search another name** or **Choose another name**. For a paid order, you can tap **Get a refund** and contact support with the reference shown. |
-| **Invoice closed** | Your payment, or part of it, was received after the invoice closed. | Tap **Get a refund** on the page, or **Refund** under **Balance** in **Your names**, and contact support with the reference shown. If the page shows "To have it credited, please contact support", do that. |
+| **Invoice closed**: "No payment was received." | The invoice expired or was cancelled before you paid. | Tap **Get a new invoice** or **Order again**. |
+| **Invoice closed**: "The payment was received after the invoice closed." | Your payment, or part of it, arrived after the invoice closed. | Once it is in your balance, tap **Get a new invoice** or **Get a refund** on the page, or **Refund** under **Balance** in **Your names**, and contact support with the reference shown. If the page shows "To have it credited, please contact support", do that. |
 | **The name key is not in this browser** | The order was made in another browser. | Tap **Enter your name key**, paste the key you saved and tap **Add to Your names**. |
 | **Paid, not registered** or **Not registered** | The name was not registered. | If **Continue** is shown, tap it before the date shown. Otherwise, contact support with the reference shown. |
 | **Unconfirmed name** | The name is not added in the app. | Do [Step 5](#step-5-add-the-name-in-the-app). |
