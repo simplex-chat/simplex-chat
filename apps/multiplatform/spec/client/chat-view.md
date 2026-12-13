@@ -127,7 +127,8 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
   (`itemFold`, `foldedText`, `withReadMore` in `item/TextItemView.kt` and `item/FramedItemView.kt`).
   A line is 32 characters on phones and 80 on desktop; code blocks and tables count one line per line.
   "Read more" adds the item to `extendedItems` (per chat, `ItemContext.readMore`),
-  and the top of its row stays in place (`keepTopOfRow`, `placeTopOfRow`).
+  and the top of its row stays in place (`keepTopOfRow`, `placeTopOfRow`); in a chat shorter than the window, the row may move up.
+  A folded live message draws its typing dots at the end of its last shown line (`MarkdownText` `liveMeta`, `readMoreTypingIndex`).
   A long message, folded or extended, has the expand icon after the time in its meta (`CIMetaView` `onExpand`),
   which opens the whole text in `ModalManager.center` (`showFullMessage`, `fullMessage`).
   Item info folds each version alike; a drag selection copies a folded message as drawn.

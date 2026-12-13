@@ -194,6 +194,7 @@ with "…" when the cut falls inside a line, then "Read more" on a line of its o
 A line is 32 characters; code blocks and tables count one line per line.
 "Read more" adds the item to `ChatView.extendedItems` (environment `readMore`),
 and the top of its cell stays in place (`updateItemsKeepingTop`).
+A folded live message draws its typing dots at the end of its last shown line (`typingDotsAt`, `readMoreTypingIndex`).
 A long message, folded or extended, has the expand icon `open.in.full` after the time in its meta
 (`CIMetaView` `expandIcon`); a tap on it opens `FullMessageView` with the whole text.
 `ChatItemInfoView` folds each version alike.

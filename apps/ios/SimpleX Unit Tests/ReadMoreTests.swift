@@ -82,6 +82,16 @@ final class ReadMoreTests: XCTestCase {
         XCTAssertEqual(r.string.attribute(NSAttributedString.Key("chat.simplex.app.modal"), at: at, effectiveRange: nil) as? Format, .modal(modalName: Format.modalMessage, text: ""))
     }
 
+    func testLiveTypingDotsEndTheLastShownLine() throws {
+        let text = withReadMore(try XCTUnwrap(try fold(lines(1...25))), "Read more")
+        let r = messageText("", text.formattedText, sender: nil, mentions: nil, userMemberId: nil, showSecrets: nil, backgroundColor: .white)
+        XCTAssertTrue((r.string.string as NSString).substring(to: typingDotsAt(r.string, text.formattedText)).hasSuffix("line 16"))
+        let list = withReadMore(try XCTUnwrap(try fold("# Steps\n" + (1...30).map { "- step \($0)" }.joined(separator: "\n"))), "Read more")
+        let blocks = try XCTUnwrap(list.markdownBlocks)
+        let last = blockTextRanges(blocks)[try XCTUnwrap(readMoreTypingIndex(list.formattedText, blocks))].range
+        XCTAssertEqual(list.formattedText[last.from..<last.to].map { segmentDisplayText($0, mentions: nil, messageSigned: true) }.joined(), "step 15")
+    }
+
     func testRecordedItemsFoldByPriority() throws {
         let folds = try recordedEvents("updates/group-read-more").compactMap(newItem).map { itemFold($0).map(drawn) }
         XCTAssertEqual(folds, [lines(1...16, "line"), lines(1...16, "important"), lines(1...4, "agent"), nil, nil])

@@ -166,6 +166,17 @@ class ReadMoreTest {
   }
 
   @Test
+  fun liveTypingDotsEndTheLastShownLine() = runComposeUiTest {
+    val live = assertNotNull((recordedEvents()[5].result as CR.ChatItemUpdated).chatItemUpdate).chatItem
+    val steps = recordedMarkdown().entries.single { it.key.startsWith("# Steps") }.value
+    val listed = live.copy(meta = live.meta.copy(itemId = live.meta.itemId + 1), formattedText = steps.formattedText, markdownBlocks = steps.markdownBlocks)
+    setContent { ItemViews(listOf(live, listed), ChatLayoutMode.Classic) {} }
+    fun drawnText(line: String) = onNode(hasText(line, substring = true), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
+    assertTrue(Regex("live 16[ .]{3}\nRead more").containsMatchIn(drawnText("live 16")), drawnText("live 16"))
+    assertTrue(Regex("step 15[ .]{3}").matches(drawnText("step 15")), drawnText("step 15"))
+  }
+
+  @Test
   fun selectionCopiesFoldedMessageAsDrawn() {
     val text = linkInsideLine()
     val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = text, status = CIStatus.RcvRead()).copy(formattedText = recordedMarkdown().getValue(text).formattedText)
@@ -465,7 +476,7 @@ class ReadMoreTest {
 }
 
 @Composable
-private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, readMore: (() -> Unit)?, uriHandler: UriHandler? = null) = SimpleXTheme {
+private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, uriHandler: UriHandler? = null, readMore: (() -> Unit)?) = SimpleXTheme {
   CompositionLocalProvider(LocalChatLayout provides layout, LocalItemContext provides ItemContext(readMore = readMore)) {
     BubblePreview {
       Column {

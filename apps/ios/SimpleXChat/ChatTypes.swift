@@ -6251,6 +6251,14 @@ public func withReadMore(_ fold: ShownText, _ readMore: String) -> ShownText {
     return ShownText(formattedText: fold.formattedText + [FormattedText(text: "\n"), link], markdownBlocks: nil)
 }
 
+public func endsWithReadMore(_ fts: [FormattedText]?) -> Bool {
+    if case .modal(Format.modalMessage, _)? = fts?.last?.format { true } else { false }
+}
+
+public func readMoreTypingIndex(_ fts: [FormattedText], _ blocks: [MarkdownBlock]) -> Int? {
+    endsWithReadMore(fts) && blocks.count > 1 && !blocks[blocks.count - 2].isCard ? blockTextRanges(blocks).count - 2 : nil
+}
+
 public func headingSegments(_ size: Int, _ blocks: [MarkdownBlock]) -> [Bool] {
     var bold = [Bool](repeating: false, count: size)
     for case let .heading(_, content) in blocks {

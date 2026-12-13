@@ -150,11 +150,11 @@ struct MsgContentView: View {
             textColor: UIColor(messageColor)
         )
         let s = r.string
+        if let mt = meta, mt.isLive, readMoreTypingIndex(fts, blocks).map({ $0 == index }) ?? last {
+            s.append(typingIndicator(mt.recent))
+        }
         let t: Text
         if last, let mt = meta {
-            if mt.isLive {
-                s.append(typingIndicator(mt.recent))
-            }
             t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
         } else {
             t = Text(AttributedString(s))
@@ -193,7 +193,7 @@ struct MsgContentView: View {
         let t: Text
         if let mt = meta {
             if mt.isLive {
-                s.append(typingIndicator(mt.recent))
+                s.insert(typingIndicator(mt.recent), at: typingDotsAt(s, formattedText))
             }
             t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
         } else {
@@ -231,6 +231,10 @@ struct MsgContentView: View {
         }
         return (rightToLeft && newLine ? textNewLine : Text(verbatim: "   ")) + ciMetaText(mt, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: nil, colorMode: .transparent, showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, showSignature: showSignature, expandIcon: expandIcon)
     }
+}
+
+func typingDotsAt(_ s: NSAttributedString, _ fts: [FormattedText]?) -> Int {
+    if endsWithReadMore(fts), let readMore = fts?.last { s.length - (readMore.text as NSString).length - 1 } else { s.length }
 }
 
 private func withLineSpacing(_ s: NSAttributedString, _ lineSpacing: CGFloat) -> NSAttributedString {

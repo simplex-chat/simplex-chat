@@ -339,6 +339,11 @@ fun withReadMore(fold: ShownText, readMore: String): ShownText {
   }
 }
 
+fun endsWithReadMore(fts: List<FormattedText>): Boolean = (fts.lastOrNull()?.format as? Format.Modal)?.modalName == Format.Modal.Message
+
+fun readMoreTypingIndex(fts: List<FormattedText>, blocks: List<MarkdownBlock>): Int? =
+  if (endsWithReadMore(fts) && blocks.getOrNull(blocks.size - 2)?.isCard == false) blockTextRanges(blocks).size - 2 else null
+
 class ItemDisplay(val parts: List<Pair<String, String>>, val bases: List<Int>)
 
 fun itemDisplay(ci: ChatItem, linkMode: SimplexLinkMode): ItemDisplay? {
@@ -383,6 +388,7 @@ fun MarkdownText (
   markdownBlocks: List<MarkdownBlock>? = null,
   sender: String? = null,
   meta: CIMeta? = null,
+  liveMeta: CIMeta? = meta,
   chatTTL: Int? = null,
   encrypted: Boolean? = null,
   signedFileVerified: Boolean? = null,
@@ -426,6 +432,7 @@ fun MarkdownText (
     val direction = LocalLayoutDirection.current
     val layout = LocalChatLayout.current
     val trailingEmptyLines = if (layout == ChatLayoutMode.Terminal) 0 else trailingEmptyLines(text, formattedText, markdownBlocks)
+    val typingAt = readMoreTypingIndex(formattedText, markdownBlocks)
     val ruleMinWidth = if (layout == ChatLayoutMode.Terminal && meta != null && markdownBlocks.isNotEmpty() && markdownBlocks.all { it is MarkdownBlock.Rule }) {
       val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, expandIcon = expandIcon)
       with(LocalDensity.current) { rememberTextMeasurer().measure(copy, style).size.width.toDp() }
@@ -435,7 +442,8 @@ fun MarkdownText (
         formattedText, markdownBlocks, trailingEmptyLines, style, modifier, cardColor ?: MaterialTheme.appColors.receivedQuote,
         blockText = { index, r, blockStyle, blockModifier, blockSoftWrap, last ->
           MarkdownText(
-            text, formattedText, markdownBlocks, sender = if (index == 0) sender else null, meta = if (last) meta else null, chatTTL = chatTTL,
+            text, formattedText, markdownBlocks, sender = if (index == 0) sender else null, meta = if (last) meta else null,
+            liveMeta = liveMeta.takeIf { typingAt?.let { it == index } ?: last }, chatTTL = chatTTL,
             encrypted = encrypted, signedFileVerified = signedFileVerified,
             mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
@@ -480,7 +488,7 @@ fun MarkdownText (
       timer = null
     }
     fun switchTyping() {
-      if (meta != null && meta.isLive && meta.recent) {
+      if (liveMeta != null && liveMeta.isLive && liveMeta.recent) {
         timer = timer ?: scope.launch {
           while (isActive) {
             typingIdx = (typingIdx + 1) % typingIndicators.size
@@ -491,8 +499,8 @@ fun MarkdownText (
         stopTyping()
       }
     }
-    if (meta?.isLive == true) {
-      LaunchedEffect(meta.recent, meta.isLive) {
+    if (liveMeta?.isLive == true) {
+      LaunchedEffect(liveMeta.recent, liveMeta.isLive) {
         switchTyping()
       }
       DisposableEffectOnGone(
@@ -511,8 +519,8 @@ fun MarkdownText (
         if (text is String) append(text)
         else if (text is AnnotatedString) append(text)
         selectableEnd = this.length
-        if (meta?.isLive == true) {
-          append(typingIndicator(meta.recent, typingIdx))
+        if (liveMeta?.isLive == true) {
+          append(typingIndicator(liveMeta.recent, typingIdx))
         }
         if (reserve != null) withStyle(reserveTimestampStyle) { append(reserve) }
       }
@@ -535,6 +543,7 @@ fun MarkdownText (
         appendSender(this, sender, senderBold)
         if (prefix != null) append(prefix)
         val headings = if (range == null && markdownBlocks != null) headingSegments(formattedText.size, markdownBlocks) else null
+        val typingBefore = if (range == null && endsWithReadMore(formattedText)) formattedText.lastIndex - 1 else null
         fun appendSecret(s: String) {
           val start = length
           withStyle(hiddenSecretStyle) { append(s) }
@@ -542,6 +551,7 @@ fun MarkdownText (
         }
         for (i in range?.let { it.first.coerceAtLeast(0) .. minOf(it.last, formattedText.lastIndex) } ?: formattedText.indices) {
           val ft = formattedText[i]
+          if (i == typingBefore && liveMeta?.isLive == true) append(typingIndicator(liveMeta.recent, typingIdx))
           val heading = headings?.get(i) == true
           if (heading) pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
           if (ft.format == null) append(ft.text)
@@ -680,8 +690,8 @@ fun MarkdownText (
           if (heading) pop()
         }
         selectableEnd = this.length
-        if (meta?.isLive == true) {
-          append(typingIndicator(meta.recent, typingIdx))
+        if (liveMeta?.isLive == true && typingBefore == null) {
+          append(typingIndicator(liveMeta.recent, typingIdx))
         }
         // With RTL language set globally links looks bad sometimes, better to add a new line to bo sure everything looks good
         /*if (metaText != null && hasLinks && LocalLayoutDirection.current == LayoutDirection.Rtl)
