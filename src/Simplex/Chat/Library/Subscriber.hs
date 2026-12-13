@@ -1082,7 +1082,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           processEvent :: forall e. MsgEncodingI e => GroupInfo -> Maybe GroupChatScopeInfo -> GroupMember -> VerifiedMsg e -> CM [NewMessageDeliveryTask]
           processEvent gInfo' scopeInfo m' verifiedMsg = do
             cc <- ask
-            (m'', conn', rcvMsg) <- saveGroupRcvMsg user groupId m' conn msgMeta verifiedMsg
+            (m'', conn', rcvMsg@RcvMessage {msgId = rcvMsgId}) <- saveGroupRcvMsg user groupId m' conn msgMeta verifiedMsg
             let badSignature = createInternalChatItem user (CDGroupRcv gInfo' scopeInfo m'') (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs)
             blocks <- receiveBlock (GroupId groupId) (Just $ groupMemberId' m'') badSignature rcvMsg
             fmap concat . forM blocks $ \(msg@RcvMessage {msgId, sharedMsgId_, chatMsgEvent = ACME _ event}, contIds) -> do
@@ -1159,6 +1159,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   XGrpDel {} -> atomically $ channelRemoved cc groupId
                   _ -> pure ()
                 pure $ case L.nonEmpty contIds of
+                  _ | rcvMsgId `notElem` (msgId : contIds) -> map (blockTask silentContext) (msgId : contIds)
                   Nothing -> [blockTask taskContext msgId]
                   Just conts -> map (blockTask silentContext) (msgId : L.init conts) <> [blockTask lastContext (L.last conts)]
           checkSendRcpt :: [AParsedMsg] -> CM Bool

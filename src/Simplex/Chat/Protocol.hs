@@ -1559,7 +1559,7 @@ hasNotification = \case
 
 eventHasNotification :: ChatMsgEvent e -> Bool
 eventHasNotification = \case
-  XMsgNew MsgContainer {priority, continues} -> priority /= MPSilent && isNothing continues
+  XMsgNew MsgContainer {priority, continues} -> priority /= MPSilent && maybe True (not . validContinues) continues
   ev -> hasNotification $ toCMEventTag ev
 
 msgHasNotification :: VerifiedMsg e -> Bool
