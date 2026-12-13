@@ -58,7 +58,7 @@ sequenceDiagram
 
 | | Rule |
 |---|---|
-| R1 (U1, U2, U3) | A prompt is withdrawn when its message is deleted for everyone in the session's group, by its sender, or moderated by an admin or owner (Q6). A deletion for oneself withdraws nothing: it stays on that device. |
+| R1 (U1, U2, U3) | A prompt is withdrawn when its message is deleted for everyone in the session's group by its sender, or moderated (Q6). The plugin checks no role: SimpleX accepts a moderation only from a moderator or a higher role. A deletion for oneself withdraws nothing: it stays on that device. |
 | R2 (U1) | A withdrawn prompt that Claude has not read never reaches Claude, and its file is deleted from the session's folder (Q6). A prompt that starts a turn together with it still reaches Claude. |
 | R3 (U2, U3) | When Claude has read it, Claude is told at once: at its next step while it works, or by a turn of its own. Claude stops work on it, and does not use it again (Q6). |
 | R4 (U4) | A prompt withdrawn before Claude read it gets Claude's line `↩️ Withdrawn before Claude read it.`, in small print (Q6). Otherwise Claude's own answer says what it did. |

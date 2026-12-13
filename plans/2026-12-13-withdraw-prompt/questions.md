@@ -14,7 +14,7 @@ Open: the design as a whole. Proposed:
 |---|---|---|
 | Not read yet | It never reaches Claude: the plugin's prompt hook drops it, and Claude Code waits for that hook's local answer before every prompt. Its file is deleted from the session's folder. A prompt that starts a turn together with it is passed again, after the prompts queued since. The group shows `↩️ Withdrawn before Claude read it.`, in small print and silent. | Q1, Q4 |
 | Already read | Claude is told at once. While Claude works, it stops that work at its next step and says so; a running command finishes first. After the answer, Claude confirms in short, in a turn of its own. | Q3 |
-| What counts | Any prompt deleted for everyone by its sender, or moderated by an admin or owner. The goal's message as well: the goal is cleared, as today, and Claude is told. A removed reaction stays as today: Claude is not told. | Q2 |
+| What counts | Any prompt deleted for everyone by its sender, or moderated. The plugin checks no role: the core accepts a moderation only from a moderator or a higher role, not below the sender's role ([Subscriber.hs:2567](../../src/Simplex/Chat/Library/Subscriber.hs#L2567)). The goal's message as well: the goal is cleared, as today, and Claude is told. A removed reaction stays as today: Claude is not told. | Q2 |
 | What stays | Claude's earlier posts; one that replied to the prompt keeps its quote, as SimpleX does not change a quote. | Q4 |
 | A detail | A deletion while the session's Claude Code does not run is not passed to Claude; after `claude --resume`, Claude still has the prompt. | Q5 |
 
@@ -29,6 +29,6 @@ The main alternatives, for a change:
 - Not read yet: the prompt reaches Claude marked withdrawn; a secret sent by mistake then reaches Claude.
 - Already read: Claude Code stops the turn at once, as Esc does, through a hooks module, an early-access interface of Claude Code; work on the other prompts of that turn stops too.
 - Already read: Claude is told with the next message in the group; until then, a goal's reminder can still act on the prompt.
-- What counts: deletions by the sender only, or the sender's newest prompt only.
+- What counts: moderation by admins and owners only, deletions by the sender only, or the sender's newest prompt only.
 - The group: no line for a prompt Claude never read.
 - A detail: the withdrawal is kept and passed when the session's Claude Code runs again.
