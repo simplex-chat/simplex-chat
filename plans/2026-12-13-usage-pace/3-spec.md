@@ -1,0 +1,105 @@
+# Weekly usage pace: specification
+
+Part 3, for the agents who implement and review. Part 2 holds the decisions.
+
+## 1. Types
+
+```ts
+// status-line.ts
+function weekParts(week: {percent: number; resetsAt: number} | undefined, now: number): string[]
+
+// main-group.ts
+interface BoardSession {
+  session: number
+  running: boolean
+  emoji: string
+  working: boolean
+  attention: boolean
+  text: string
+  account?: string
+  limits: Limits & {at: number}
+}
+function usageLines(sessions: BoardSession[]): string[]
+
+// session.ts, ServiceLink
+measure(limits: Limits): Promise<void>
+
+// hooks/usage.ts, the hooks module
+export function register(on: On): void
+```
+
+## 2. Text
+
+```
+weekParts:   none without the window, or from its resetsAt
+             "week:" NBSP floor(percent) "%" ["❗️" at 95 or more] NBSP days "d"
+             days = max(0, now - (resetsAt - 7 days)) in days, rounded down to one decimal
+end line:    "Done in FIGURES" · weekParts(week of the session's newest report) · machine parts
+summary:     "N sessions EMOJI…"
+             per account of the board's sessions, from the report with the newest at:
+               [small(account), when two or more accounts have a part]
+               small(weekParts)
+```
+
+## 3. Flows
+
+```mermaid
+sequenceDiagram
+  participant CC as Claude Code
+  participant M as hooks/usage.ts
+  participant S as Session server
+  participant H as Service, Session N
+  participant B as Board
+  CC->>M: session.measure, changed has rateLimits
+  M->>S: $.mcp.call session_measure {week}, not awaited
+  M->>CC: next(e)
+  S-->>M: empty text
+  S->>H: POST /turn {id, pid, at, limits: {week}}
+  H->>H: limits kept when at is not older
+  Note over CC,H: the status line command sends limits as before
+  H->>H: Stop: end line with weekParts
+  B->>B: every 2 s: summary text, edited only when it differs
+```
+
+## 4. Protocol and API
+
+- Tool `session_measure`, input `{week?: {percent, resetsAt}}`, an empty text. Described as for the hooks module only, like `pre_tool_use`.
+- `/turn` unchanged: `limits` `{week}` from the session server, `{fiveHour?, week?}` from the status line command.
+- `hooks/hooks.json`: `"modules": ["./usage.ts"]`. Claude Code loads one hooks module of a plugin.
+
+## 5. Changes by module
+
+| Module | Change |
+|---|---|
+| `hooks/usage.ts` | the module |
+| `hooks/hooks.json` | `modules` |
+| `session.ts` | `measureTool`, its registration, `ServiceLink.measure` |
+| `status-line.ts` | `weekParts`, `weekSeconds` |
+| `hub.ts` | `endLine` with `weekParts`; `boardSession` with the account and the limits |
+| `main-group.ts` | `BoardSession.account`, `limits`; `usageLines` in `summaryText` |
+| REFERENCE.md, spec, TESTING.md | the rules, in master's phrase length |
+
+## 6. Tests
+
+| Rule | Test |
+|---|---|
+| D1 | status-line.test.ts: `weekParts` text, ❗️, days rounded down, 0.0 before the start, none from the reset |
+| D2 | sessions.test.ts: the end line has the weekly part of the newest report, no 5-hour part, none after the reset; service.test.ts end to end |
+| D3 | sessions.test.ts: one account, no name; the newest report of an account; two accounts, names; a report with the same text edits nothing |
+| transport | usage.test.ts: the module calls `session_measure` only when `rateLimits` changed and passes every measurement on; session.test.ts: `session_measure` posts `/turn`, nothing in a run that is not interactive; plugin.test.ts: hooks.json names the module |
+
+The module also passed `claude plugin test` of Claude Code 2.1.311 in a scratch plugin: the engine passed `session.measure` to it, the module's `mcp.call` was `{server: "plugin:simplex:simplex", tool: "session_measure", args: {week}}`, and after a failed call the measurement's result was unchanged.
+
+Byte offsets in `/usr/local/bin/claude`, 2.1.311:
+
+| Fact | Offset |
+|---|---|
+| after a turn, `session.measure` is queued after `turn.complete` | 256569037 |
+| the engine raises a measurement after a turn when a unit changed, and at a change of the limits only when `rateLimits` changed | 274180605, 274181381 |
+| `rateLimits` counts as changed at a whole point of a window, at a window that appears or leaves, and at a change of the limit status | 274179844 |
+| `modules` is limited to one path; with two hooks files that each name one, the engine loads neither | 239332053, 252937614 |
+| `$.mcp.call` calls `$.tool.call`, the tool pipeline with the settings hooks | 252375403, 252368066 |
+
+## 7. Order of work
+
+One pull request: the module, the session server, the hub, the tests and the docs.
