@@ -54,7 +54,7 @@ class LongMessageAlertTest : RecordedApiTest() {
     setContent { AlertManager.shared.showInView() }
     var sentAsFile = false
     showSendTextAsFileAlert(ComposePreview.MediaPreview(listOf(""), listOf())) { sentAsFile = true }
-    assertTexts("Message is too long", "Send the image, and the text as a file?", "Cancel", "Send as file")
+    assertTexts("Message is too long", "Over 16,000 characters. Send the image, and the text as a file?", "Cancel", "Send as file")
     press("Send as file")
     assertTrue(sentAsFile)
   }
@@ -97,7 +97,7 @@ class LongMessageAlertTest : RecordedApiTest() {
         }
       }
       onAllNodesWithContentDescription("Send Message").onFirst().performClick()
-      waitUntil(timeoutMillis = 5_000) { shownTexts().containsAll(listOf("Message is too long", "Send the image, and the text as a file?", "Send as file")) }
+      waitUntil(timeoutMillis = 5_000) { shownTexts().containsAll(listOf("Message is too long", "Over 16,000 characters. Send the image, and the text as a file?", "Send as file")) }
       test(composeState)
     } finally {
       ChatController.appPrefs.privacyEncryptLocalFiles.set(encryptFiles)

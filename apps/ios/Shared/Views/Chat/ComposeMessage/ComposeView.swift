@@ -326,19 +326,21 @@ func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
     }
 }
 
-func sendTextAsFileAlert(_ preview: ComposePreview, _ sendAsFile: @escaping () -> Void) -> Alert {
-    let message: LocalizedStringKey = switch preview {
+func showSendTextAsFileAlert(_ preview: ComposePreview, _ sendAsFile: @escaping () -> Void) {
+    let message = switch preview {
     case let .mediaPreviews(media):
-        if case .video = media.last?.1 { "Send the video, and the text as a file?" } else { "Send the image, and the text as a file?" }
-    case .filePreview: "Send the file, and the text as a file?"
-    default: "Send the text as a file?"
+        if case .video = media.last?.1 {
+            NSLocalizedString("Over 16,000 characters. Send the video, and the text as a file?", comment: "alert message")
+        } else {
+            NSLocalizedString("Over 16,000 characters. Send the image, and the text as a file?", comment: "alert message")
+        }
+    case .filePreview: NSLocalizedString("Over 16,000 characters. Send the file, and the text as a file?", comment: "alert message")
+    default: NSLocalizedString("Over 16,000 characters. Send the text as a file?", comment: "alert message")
     }
-    return Alert(
-        title: Text("Message is too long"),
-        message: Text(message),
-        primaryButton: .cancel(),
-        secondaryButton: .default(Text("Send as file"), action: sendAsFile)
-    )
+    let sendAction = UIAlertAction(title: NSLocalizedString("Send as file", comment: "alert action"), style: .default) { _ in sendAsFile() }
+    let alert = alertController(NSLocalizedString("Message is too long", comment: "alert title"), message: message, actions: [cancelAlertAction, sendAction])
+    alert.preferredAction = sendAction
+    getTopViewController()?.present(alert, animated: true)
 }
 
 // Spec: spec/client/compose.md#UploadContent
@@ -1584,13 +1586,13 @@ struct ComposeView: View {
         }
         if chat.chatInfo.chatType != .local && attachable && (composeState.contextItem == .noContextItem || composeState.quoting) && composeState.liveMessage == nil && composeState.message.unicodeScalars.count > MAX_MSG_TEXT_LENGTH {
             let text = composeState.message
-            AlertManager.shared.showAlert(sendTextAsFileAlert(composeState.preview) {
+            showSendTextAsFileAlert(composeState.preview) {
                 Task {
                     if let textFile = saveTextFile(text) {
                         _ = await sendMessageAsync("", live: false, ttl: ttl, sign: sign, textFile: textFile)
                     }
                 }
-            })
+            }
             return
         }
         Task {
