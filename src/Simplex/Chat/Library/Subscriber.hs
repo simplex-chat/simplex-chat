@@ -2199,7 +2199,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             withStore (\db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId) >>= \case
               CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent _} -> do
                 ci' <- withStore' $ \db -> updateDirectChatItem' db user contactId ci (CIRcvMsgContent mc) False False Nothing Nothing
-                toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) (withMsgRest rest ci') ci)
+                toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) (withMsgRest rest ci') (withMsgRest MRExpected ci))
               _ -> pure ()
       _ -> messageError "x.msg.cont: continued message has no text to continue"
 
@@ -2536,7 +2536,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   ci' <- updateGroupChatItem db user groupId ci (CIRcvMsgContent mc) False False Nothing
                   when (rest == MRReceived && isJust signedMsg_) $ updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedConts signedByGMId_
                   updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
-                toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) (withMsgRest rest ci') ci)
+                toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) (withMsgRest rest ci') (withMsgRest MRExpected ci))
                 pure $ Just $ taskContext chatDir
               CChatItem SMDRcv ChatItem {chatDir, content = CIRcvBlocked} -> pure $ Just $ taskContext chatDir
               _ -> pure Nothing

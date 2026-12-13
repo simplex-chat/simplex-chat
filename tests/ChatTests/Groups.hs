@@ -16718,6 +16718,7 @@ testChannelLongPostUnsignedContinuation ps =
               Right (SndMessage _ headMsgId _ _ _) :| [] -> void $ sendGroupMessages_ user g relays False (XMsgCont headMsgId 1 " rest" :| [])
               _ -> fail "signed head not sent"
       runExceptT sendHeadAndContinuation `runReaderT` chatController alice >>= either (fail . show) pure
+    relay <# "#team alice> start (signed)"
     (relay ##> "/_get chat #1 count=100 search=bad signature" >> chat <$> getTermLine relay) `shouldEventuallyReturn` [(0, "message rejected: bad signature")]
 
 testChannelUnsignedHistory :: HasCallStack => TestParams -> IO ()
