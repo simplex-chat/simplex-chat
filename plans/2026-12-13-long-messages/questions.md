@@ -1,6 +1,18 @@
 # Long messages: open questions
 
-Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Answered: Q1 (D7). Closed by D8: Q2, as the text limit is 20,000 characters; Q3, as 4 blocks hold 20,000 characters beside a full preview in Latin, Cyrillic, Arabic and mixed Chinese text (part 1, section 6), and a smaller preview does not make room for 20,000 emoji or Han characters.
+Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Answered: Q1 (D7), Q4 (D9), Q5 (D10), Q6 (D11). Closed by D8: Q2 and Q3.
+
+## Q10. The look of the offer to send a text as a file
+
+Today: a text over the limit is refused by the core; the apps show "Message is too large!", "Please reduce the message size and send again." on Android and desktop (Kotlin `model/SimpleXAPI.kt:1286-1296`), and "Error sending message" with the error on iOS (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`). D12: the app offers to send the text as a file, after the image if there is one.
+
+| Option | The look |
+|---|---|
+| A. An alert on Send: "Message is too large", "23,512 characters; a message has up to 20,000. Send the text as a file?", with Cancel and "Send as file". The file is Markdown, `message.md`, which the apps open in their Markdown viewer. With an image, the image is sent without a caption, then the file. Cancel keeps the composed message. | One alert in each app; the file has the whole text |
+| B. As A; with an image, the image keeps the first paragraph of the text as its caption, up to 1,000 characters | The image is understood without opening the file; the text is in both |
+| C. A button "Send as file" under the compose box while the text is over the limit, in place of the alert | Shown before Send; one more control in the compose box |
+
+Mockups: [images/1-07-text-file.svg](images/1-07-text-file.svg). Built after the answer. Recommendation: A.
 
 ## Q8. How many blocks a recipient accepts
 
@@ -12,7 +24,7 @@ Today: one block. D2: a recipient accepts more blocks than a sender sends, 4.
 | B. 16 blocks | Room for a larger increase; a kept head holds up to 15 continuations, about 230 KB |
 | C. 4 blocks, as sent | A later increase shows only heads in the apps of this release until they update |
 
-Recommendation: A.
+Built with A. Recommendation: A.
 
 ## Q7. How 20,000 characters are counted
 
@@ -23,45 +35,15 @@ Today: the core counts text in Unicode code points (`Data.Text`'s `length`).
 | A. Unicode code points | An emoji of one code point counts 1, a flag 2, a family of three people 5. The core counts with `T.length`; the apps can count the same (Kotlin `codePointCount`, Swift `unicodeScalars.count`). |
 | B. Characters as people see them, grapheme clusters | Every emoji counts 1. The core needs a Unicode segmentation library; its dependencies have `unicode-transforms` only, for normalization (`simplex-chat.cabal:726`). |
 
-Either way, 20,000 emoji exceed 4 blocks: up to 15,400 are sent alone, 11,900 beside an image (part 1, section 6). Recommendation: A.
+Either way, 20,000 emoji exceed 4 blocks: up to 15,400 are sent alone, 11,900 beside an image (part 1, section 6). Built with A. Recommendation: A.
 
-## Q4. A lost continuation
+## Q9. The changes of the types since D11
 
-Today: a message is one block, so it is received whole or not at all. The agent reports a gap in the messages of a connection as skipped messages (simplexmq `src/Simplex/Messaging/Agent.hs:4378-4380`, at the commit of `cabal.project`).
-
-The case: the head is kept, and another message of its author in the same chat arrives before the last continuation. If none arrives, the head stays kept, in every option.
-
-| Option | The recipient sees | Work |
-|---|---|---|
-| A. The received text, then a line in small font: "... (the rest was not received)" | The start of the text and the line; Copy, bots and Claude get the line too | Core, about 20 lines |
-| B. The received text, with a warning beside the time; a tap shows "Message part lost": "The end of this message didn't arrive." | The start of the text and the warning, as D39 and D47 of the earlier plan decided for lost parts | Core: a field of the item. Each app: the icon and the alert, about 60 lines |
-| C. Nothing: the head is deleted | No message | Core, about 10 lines |
-
-Mockups: [images/1-04-continuation-lost.svg](images/1-04-continuation-lost.svg). Recommendation: A.
-
-## Q5. What older apps show
-
-Today: an unknown event is reported as an error event, without an item (part 1, section 6), so an older app shows the head only.
-
-| Option | Older apps see | Work |
-|---|---|---|
-| A. In every chat, the head ends with a line in small font: "... (long message, upgrade the app)"; a code block open at the cut is closed before it; new apps remove both | The start of the text and the line: small and grey from 6.5, with its marks before 6.5 | Core, about 40 lines |
-| B. As A in groups and channels; to a contact whose app is older, the text is sent as ordinary messages, as many as it needs, after "Send as 3 messages?", "**alice** uses an older app version.", with Cancel and Send | Groups as A; a contact gets the whole text | A, and in each app the alert, about 150 lines |
-| C. The head as it is | The start of the text, cut without a mark | None |
-
-A and B are the looks of D32, D35, D48 and D50 of the earlier plan. Mockups: [images/1-05-older-apps.svg](images/1-05-older-apps.svg), [images/1-06-older-contact.svg](images/1-06-older-contact.svg). Recommendation: A.
-
-## Q9. The types and signatures
-
-It replaces Q6, as the types changed with D2 and D8.
-
-Today: a message is one `x.msg.new` or `x.msg.update`.
-
-Part 3, section 1: `MsgContinues` in the head, the event `x.msg.cont`, the limits, the sender's split, the recipient's kept head, signed continuations for history, and the error of D6.
+D11 confirmed the types of a head and one continuation sent, three received. Since then, with D2 and D8: the head's field is a record, `MsgContinues {count, olderAppsLength}`, so that new apps remove the line for older apps by its length; 3 continuations are sent and 7 received; `maxMsgTextLength = 20000`; `msgContVersion = VersionChat 23` (D11).
 
 | Option | Then |
 |---|---|
-| A. Confirmed | The code is written on them |
+| A. Confirmed | The code continues on them |
 | B. Changed as the owner notes | Parts 1 and 3 are revised first |
 
 Recommendation: A.

@@ -1,6 +1,6 @@
 # Long messages: decisions
 
-The owner's decisions. D1 to D4, D7 and D8 were made for this plan. D5 and D6 were made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9 and D38, for the case that this plan has too: a channel relay of an older version.
+The owner's decisions. D1 to D4 and D7 to D12 were made for this plan. D5 and D6 were made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9 and D38, for the case that this plan has too: a channel relay of an older version.
 
 A block is one SMP message, of up to 15,602 bytes of JSON.
 
@@ -27,8 +27,34 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 ### D8. 20,000 characters
 - Decision: the text of a message is limited to 20,000 characters, in addition to the limit of blocks, whether the message has an image or a file or not. How characters are counted: Q7.
 - Date: 2026-12-13.
-- Place: the SimpleX group of the session.
+- Place: the SimpleX group of the session; Q3 of the decision page, with the note that it is closed by this decision.
 - Shapes: R1, R10, part 3.
+
+### D11 (Q6). Types and signatures
+- Decision: the types and signatures of part 3 are confirmed, to be checked in the code. The protocol version of continuations is chat version 23, as it is not released yet.
+- Date: 2026-12-13.
+- Place: the decision page, Q6, option A, with a note.
+- Shapes: part 3, section 1.
+
+### D12. A text over the limit as a file
+- Decision: when a text is over the limit, the app offers to send it as a text file instead; with an image, the file is sent after the image. The look: Q10.
+- Date: 2026-12-13.
+- Place: the SimpleX group of the session.
+- Shapes: U8, R11.
+
+## What recipients see
+
+### D9 (Q4). A lost continuation
+- Decision: when a continuation is lost, the recipient sees the text received, then a line in small font: "... (the rest was not received)".
+- Date: 2026-12-13.
+- Place: the decision page, Q4, option A.
+- Shapes: R9, part 3, section 2.1.
+
+### D10 (Q5). Older apps
+- Decision: in every chat, the head ends with a line in small font: "... (long message, upgrade the app)"; a code block open at the cut is closed before it; new apps remove both lines.
+- Date: 2026-12-13.
+- Place: the decision page, Q5, option A.
+- Shapes: R2, part 3, section 4.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message. Edits of the changes only, and delivery out of order, are not built.

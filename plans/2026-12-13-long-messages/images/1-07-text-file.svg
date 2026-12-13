@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="760" viewBox="0 0 868 760">
+<rect width="868" height="760" fill="#ffffff"/>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. An alert on Send</text>
+<text x="20" y="54" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Android and desktop app</text>
+<text x="446" y="54" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">iOS app</text>
+<clipPath id="f0"><rect x="20" y="64" width="402" height="290" rx="8"/></clipPath><g clip-path="url(#f0)">
+<rect x="20" y="64" width="402" height="290" fill="#ffffff"/><rect x="20" y="64" width="402" height="290" fill="#000000" fill-opacity="0.6"/>
+<rect x="61" y="96" width="320" height="226" rx="25" fill="#ffffff"/>
+<text x="221" y="136" font-size="20" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">Message is too large</text>
+<text x="221" y="184" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle">23,512 characters; a message has</text>
+<text x="221" y="204" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle">up to 20,000. Send the text as a file?</text>
+<text x="89" y="284" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF">Cancel</text>
+<text x="353" y="284" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="end">Send as file</text>
+</g><rect x="20" y="64" width="402" height="290" rx="8" fill="none" stroke="#D6D9E0"/>
+<clipPath id="f1"><rect x="446" y="64" width="402" height="290" rx="8"/></clipPath><g clip-path="url(#f1)">
+<rect x="446" y="64" width="402" height="290" fill="#ffffff"/><rect x="446" y="64" width="402" height="290" fill="#000000" fill-opacity="0.2"/>
+<rect x="512" y="132" width="270" height="154" rx="14" fill="#F2F2F2"/>
+<text x="647" y="168" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000" text-anchor="middle">Message is too large</text>
+<text x="647" y="190" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">23,512 characters; a message has up to</text>
+<text x="647" y="206" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">20,000. Send the text as a file?</text>
+<line x1="512" y1="242" x2="782" y2="242" stroke="#C8C8CC" stroke-width="0.66"/>
+<line x1="647" y1="242" x2="647" y2="286" stroke="#C8C8CC" stroke-width="0.66"/>
+<text x="579.5" y="270" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="middle">Cancel</text>
+<text x="714.5" y="270" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0088FF" text-anchor="middle">Send as file</text>
+</g><rect x="446" y="64" width="402" height="290" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="20" y="390" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A, after Send as file, with an image: the image without a caption, then the file</text>
+<clipPath id="f2"><rect x="20" y="400" width="402" height="250" rx="8"/></clipPath><g clip-path="url(#f2)">
+<rect x="20" y="400" width="402" height="250" fill="#ffffff"/>
+<rect x="166" y="414" width="240" height="160" rx="13.5" fill="#E8F0FB"/>
+<rect x="172" y="420" width="228" height="148" rx="9" fill="#9DB4CF"/>
+<path d="M 200 548 L 250 480 L 290 528 L 320 498 L 380 548 Z" fill="#6F8AAB"/><circle cx="352" cy="458" r="14" fill="#E9EEF4"/>
+<text x="394" y="560" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#ffffff" text-anchor="end">10:42 AM</text>
+<rect x="166" y="584" width="240" height="56" rx="13.5" fill="#E8F0FB"/>
+<rect x="178" y="596" width="30" height="32" rx="4" fill="#ffffff" stroke="#0088FF"/><text x="193" y="617" font-size="10" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="middle">MD</text>
+<text x="218" y="609" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">message.md</text>
+<text x="218" y="628" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786">23.5 KB</text>
+<text x="394" y="628" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g><rect x="20" y="400" width="402" height="250" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="446" y="390" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">C. A button in the compose box, in place of the alert</text>
+<clipPath id="f3"><rect x="446" y="400" width="402" height="250" rx="8"/></clipPath><g clip-path="url(#f3)">
+<rect x="446" y="400" width="402" height="250" fill="#ffffff"/>
+<rect x="446" y="540" width="402" height="110" fill="#F5F5F6"/>
+<text x="462" y="566" font-size="13" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786">23,512 of 20,000 characters</text>
+<rect x="700" y="550" width="134" height="26" rx="13" fill="#E6F0FD" stroke="#0088FF"/><text x="767" y="568" font-size="13" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="middle">Send as file</text>
+<rect x="458" y="586" width="340" height="52" rx="20" fill="#ffffff" stroke="#D6D9E0"/>
+<text x="474" y="609" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Release notes, v7.2</text>
+<text x="474" y="629" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">The new channels let you ...</text>
+<circle cx="822" cy="612" r="18" fill="#B0B4BA"/><path d="M 815 612 L 829 612 M 823 605 L 829 612 L 823 619" stroke="#ffffff" stroke-width="2" fill="none"/>
+</g><rect x="446" y="400" width="402" height="250" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="20" y="680" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A: Cancel keeps the composed message; the file is Markdown, message.md, shown in the apps' Markdown viewer.</text>
+<text x="20" y="700" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">B, not drawn: as A, and the image keeps the first paragraph of the text as its caption.</text>
+<text x="20" y="720" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">C: the counter and the button show while the text is over the limit; Send is not available then.</text>
+<text x="20" y="740" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
+</svg>

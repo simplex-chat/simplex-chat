@@ -21,6 +21,7 @@ A message is one block; a longer one is refused (`Store/Messages.hs:245-249`). B
 | U5 | Anyone replying to a long message | The reply is sent |
 | U6 | A channel owner whose relay has an older version | Is told which relay prevents a long post |
 | U7 | Anyone forwarding a long message to another chat; a new member getting it in history | It is received whole |
+| U8 | Anyone sending a text over the limit, with an image or without | Is offered to send the text as a file; with an image, the file follows the image |
 
 ## 3. Product surface
 
@@ -31,9 +32,10 @@ A message is one block; a longer one is refused (`Store/Messages.hs:245-249`). B
 | Forward to another chat | As compose | Up to the blocks a recipient accepts (Q8) |
 | Reply | The quote contains the whole quoted text (`Library/Internal.hs:374-400`) | The quote contains its first 1,000 characters |
 | The recipient | One message, one notification | The same, when the last block is received |
-| A lost continuation | — | Q4 |
-| Older apps | — | Q5 |
+| A lost continuation | — | The text received, then "... (the rest was not received)" in small font (D9) |
+| Older apps | — | The head, then "... (long message, upgrade the app)" in small font (D10) |
 | A long post to a channel with an older relay | Refused as above | Refused with the alert of D6 |
+| A text over the limit | Refused as above; the app offers nothing more | The app offers to send it as a text file, after the image if there is one (D12); the look: Q10 |
 
 20,000 characters in 4 blocks:
 
@@ -81,7 +83,7 @@ flowchart LR
 
 A forward to another chat and history check blocks only, up to the number a recipient accepts (Q8).
 
-### 4.3. The recipient (R3, R9, Q4)
+### 4.3. The recipient (R3, R9, D9)
 
 ```mermaid
 stateDiagram-v2
@@ -90,7 +92,7 @@ stateDiagram-v2
   Kept --> Kept: a continuation, not the last
   Kept --> Shown: the last continuation, one item with the whole text
   Kept --> Lost: another message of the same author in the same chat
-  Lost --> Shown: as Q4 decides
+  Lost --> Shown: the text received and "... (the rest was not received)"
 ```
 
 ## 5. Principles and rules
@@ -110,7 +112,8 @@ stateDiagram-v2
 | R6 (U1, U6) | Relays and admins forward each block as received, and send long items in history. A long post to a channel with a relay of an older version is refused with the alert of D6. | D5, D6 |
 | R7 | In a chat whose messages are signed, the head and each continuation are signed; the item shows as signed when all of them are verified. | — |
 | R8 (U5) | A quote contains the first 1,000 characters of the quoted text. | D2 |
-| R9 | A continuation is placed only after the head kept for its author, and in its number's order; otherwise it is dropped. | D3 |
+| R9 | A continuation is placed only after the head kept for its author, and in its number's order; otherwise it is dropped. When another message of the author in the same chat arrives first, the text received is shown, then "... (the rest was not received)" in small font. | D3, D9 |
+| R11 (U8) | A text over the limit of R1 or R10 is not sent; the app offers to send it as a text file instead, and with an image or another attachment, the file is sent after it. Today the apps show only the refusal: "Message is too large!" (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`). Built after Q10. | D12 |
 
 ## 6. System design
 
@@ -134,7 +137,7 @@ Older apps and relays:
 
 | Who | Receives |
 |---|---|
-| Older apps | The head, as a message. A continuation is an unknown event: master reports such an event as an error event and creates no item (`Library/Subscriber.hs:617, 1142, 1977-1978`). What the head shows: Q5. |
+| Older apps | The head, as a message. A continuation is an unknown event: master reports such an event as an error event and creates no item (`Library/Subscriber.hs:617, 1142, 1977-1978`). The head ends with "... (long message, upgrade the app)" in small font (D10). |
 | Older relays and admins | Forward the head; an unknown event creates no delivery task (`Library/Subscriber.hs:1142`), so continuations are dropped. Channels: refused before sending (D5, D6). |
 
 20,000 characters, in bytes of JSON and in blocks; room for text in 4 blocks: 61,661 bytes alone, 47,506 beside a full preview, each block leaving room for a signature. Texts: blog posts (Latin), a CI log, the website and app translations (Cyrillic, Arabic, Chinese, Japanese); Han only: the Chinese characters of those translations.
@@ -152,7 +155,7 @@ Older apps and relays:
 
 ## 7. Core types
 
-The types and signatures are in part 3, section 1, for confirmation (Q9). In short:
+The types and signatures are in part 3, section 1, confirmed (D11); the changes since: Q9. In short:
 
 ```haskell
 data MsgContinues = MsgContinues {count :: Int, olderAppsLength :: Int} -- in x.msg.new and x.msg.update
@@ -160,6 +163,6 @@ XMsgCont :: {msgId :: SharedMsgId, part :: Int, text :: Text} -> ChatMsgEvent 'J
 maxSndContinuations = 3 -- 4 blocks
 maxRcvContinuations = 7 -- 8 blocks (Q8)
 maxMsgTextLength = 20000 -- code points (Q7)
-msgContVersion = VersionChat 24
+msgContVersion = VersionChat 23 -- unreleased (D11)
 CELargeMsgRelays {relays :: NonEmpty GroupMember}
 ```
