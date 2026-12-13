@@ -35,7 +35,7 @@ A message is one block; a longer one is refused (`Store/Messages.hs:245-249`). B
 | A lost continuation | — | The text received, then "... (the rest was not received)" in small font (D9) |
 | Older apps | — | The head, then "... (long message, upgrade the app)" in small font (D10) |
 | A long post to a channel with an older relay | Refused as above | Refused with the alert of D6 |
-| A text over the limit | Refused as above; the app offers nothing more | Over 16,000 characters: an alert on Send offers to send it as a text file, after the image if there is one (D12, D15); its texts: Q11 |
+| A text over the limit | Refused as above; the app offers nothing more | Over 16,000 characters: an alert on Send offers to send it as a text file, after the image if there is one (D12, D15); its texts and buttons the same in both apps (D16) |
 
 16,000 characters in 4 blocks:
 
@@ -113,7 +113,7 @@ stateDiagram-v2
 | R7 | In a chat whose messages are signed, the head and each continuation are signed; a signed head takes only signed continuations, and an unsigned one is rejected as a bad signature. An item whose continuations were lost shows as signed, with the line of D9. | — |
 | R8 (U5) | A quote contains the first 1,000 characters of the quoted text. | D2 |
 | R9 | A continuation is placed only after the head it names, kept for its author, and in its number's order; otherwise it is dropped. When another message of the author in the same chat arrives first, the text received is shown, then "... (the rest was not received)" in small font. A channel post without an author is released only by another message of the relay that delivered it. A head kept over 30 days is deleted with its message, without the line. | D3, D9 |
-| R11 (U8) | A new message to a contact or a group with a text over 16,000 characters (R10) is not sent; an alert on Send, before anything is sent, offers to send the text as a file, message.md, instead; with an image, a video or a file, the attachment is sent first without a caption, then message.md; Cancel keeps the composed message. A text of 16,000 characters or fewer that is over 4 blocks (R1) is refused as today: "Message is too large!" (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`). The texts: Q11. | D12, D15 |
+| R11 (U8) | A new message to a contact or a group with a text over 16,000 characters (R10) is not sent; an alert on Send, before anything is sent, offers to send the text as a file, message.md, instead; with an image, a video or a file, the attachment is sent first without a caption, then message.md; Cancel keeps the composed message. A text of 16,000 characters or fewer that is over 4 blocks (R1) is refused as today: "Message is too large!" (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`). The alert, the same in both apps: "Message is too long", "Over 16,000 characters. Send the text as a file?", the attachment named when there is one; Cancel on the left, Send as file on the right as the default action. | D12, D15, D16 |
 
 Threat model:
 

@@ -1,6 +1,6 @@
 # Long messages: decisions
 
-The owner's decisions. D1 to D4 and D7 to D15 were made for this plan. D5 and D6 were made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9 and D38, for the case that this plan has too: a channel relay of an older version.
+The owner's decisions. D1 to D4 and D7 to D16 were made for this plan. D5 and D6 were made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9 and D38, for the case that this plan has too: a channel relay of an older version.
 
 A block is one SMP message, of up to 15,602 bytes of JSON.
 
@@ -55,10 +55,16 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Shapes: U8, R11.
 
 ### D15 (Q10). An alert on Send
-- Decision: the offer is an alert on Send, with Cancel and Send as file; the file is message.md; an image or another attachment goes first, without a caption; Cancel keeps the composed message. Its texts are plain spoken English, of at most two lines: Q11.
+- Decision: the offer is an alert on Send, with Cancel and Send as file; the file is message.md; an image or another attachment goes first, without a caption; Cancel keeps the composed message. Its texts are plain spoken English, of at most two lines: D16.
 - Date: 2026-12-13.
 - Place: the decision page, Q10, option A, with a note on the texts.
 - Shapes: U8, R11.
+
+### D16 (Q11). The alert's texts, the same in both apps
+- Decision: the title is "Message is too long"; the text names the limit, then asks: "Over 16,000 characters. Send the text as a file?", and with an attachment it names it: "Send the image, and the text as a file?", or the video or the file. Both apps show the same title, text and buttons: Cancel on the left closes the alert, Send as file on the right is the default action.
+- Date: 2026-12-13.
+- Place: the decision page, Q11, option C, with a note that the apps must show the same alert, as Android does.
+- Shapes: R11, images/1-09-file-alert-decided.svg.
 
 ## What recipients see
 

@@ -1,6 +1,6 @@
 # Long messages: specification
 
-Part 3, for the agents who implement the work and for code reviewers. It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md); the open matter is in [questions.md](questions.md). The text file of D12 and D15 is built with option A of Q11. Paths as in part 1; this part describes the code as built on `ep/long-messages-2x`.
+Part 3, for the agents who implement the work and for code reviewers. It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md); [questions.md](questions.md) has no open question. The text file of D12, D15 and D16 is built with the texts of Q11 C. Paths as in part 1; this part describes the code as built on `ep/long-messages-2x`.
 
 ## 1. Types
 
@@ -94,7 +94,7 @@ fun saveTextFile(text: String): CryptoFile?  // message.md: app files, encrypted
 ```swift
 // Shared/Views/Chat/ComposeMessage/ComposeView.swift
 let MAX_MSG_TEXT_LENGTH = 16_000
-func sendTextAsFileAlert(_ preview: ComposePreview, _ sendAsFile: @escaping () -> Void) -> Alert
+func showSendTextAsFileAlert(_ preview: ComposePreview, _ sendAsFile: @escaping () -> Void)  // UIAlertController: Cancel, Send as file as preferredAction
 private func sendMessageAsync(..., textFile: CryptoFile? = nil) async -> ChatItem?
 // SimpleXChat/ImageUtils.swift
 public func saveTextFile(_ text: String) -> CryptoFile?  // message.md, encrypted as set
@@ -284,7 +284,7 @@ The events and signatures of the head and its continuations are read from their 
 | R7 | `Groups.hs`, "should reject unsigned continuation of signed long channel post": the relay records a bad signature |
 | R6, D5 | `Groups.hs`, "should refuse long channel post with an older relay": `CELargeMsgRelays` names the relay; the response is recorded for the app tests |
 | D6 | Kotlin `LongMessageAlertTest` (send and edit), iOS `LongMessageTests` (send): the alert on the recorded response |
-| R11, D15 | Kotlin `LongMessageAlertTest.imageWithTextOverLimit`, iOS `LongMessageTests.testImageWithTextOverLimit`: the alert's texts for an image, and Send as file calls its action |
+| R11, D15, D16 | Kotlin `LongMessageAlertTest.imageWithTextOverLimit`, iOS `LongMessageTests.testImageWithTextOverLimit`: the same title, text and buttons for an image in both apps, and Send as file calls its action |
 | R11, D15 | Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`: in `ComposeView`, Send shows the alert; Send as file sends the image without its text, then message.md, in this order |
 | R11, D15 | Kotlin `LongMessageAlertTest.imageWithTextOverLimitCancelled`: in `ComposeView`, Cancel sends nothing and keeps the text and the image |
 
