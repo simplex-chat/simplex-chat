@@ -1431,8 +1431,8 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
   welcomeEl <- welcomeElement
   let (batches, dropped) = batchElements maxForwardBatchLength (fwdEls <> maybe [] (: []) welcomeEl)
   when (dropped > 0) $ toView $ CEvtChatErrors [ChatError $ CEInternalError ("sendHistory: dropped " <> show dropped <> " oversized history messages")]
-  forM_ batches $ \body ->
-    void $ withAgent $ \a -> sendMessages a [(aConnId conn, PQEncOff, MsgFlags False, VRValue Nothing body)]
+  unless (null batches) $
+    void $ withAgent $ \a -> sendMessages a $ zipWith (\cId body -> (cId, PQEncOff, MsgFlags False, VRValue Nothing body)) (aConnId conn : repeat "") batches
   where
     welcomeElement :: CM (Maybe ByteString)
     welcomeElement = case descrEvent_ of
@@ -1574,7 +1574,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
     unsignedBlocks senderVRange itemSharedMsgId evt = case (itemSharedMsgId, splitLongMsg senderVRange evt) of
       (Just itemId, Just (headEvt, texts@(_ : _))) -> do
         contMsgIds <- replicateM (length texts) (SharedMsgId <$> drgRandomBytes 12)
-        pure $ blockVM itemSharedMsgId headEvt : zipWith (blockVM . Just) contMsgIds (contEvents (contItemMsgId headEvt itemId) texts)
+        pure $ blockVM itemSharedMsgId headEvt : zipWith (blockVM . Just) contMsgIds (contEvents itemId texts)
       _ -> pure [blockVM itemSharedMsgId evt]
       where
         blockVM sharedMsgId_ chatMsgEvent = VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = sharedMsgId_, chatMsgEvent}
@@ -2322,12 +2322,14 @@ sendDirectContactMessages user ct events = do
   let idsEvts = L.map (ConnectionId connId,Nothing,) events
       msgFlags = MsgFlags {notification = any eventHasNotification events}
   msgs <- lift $ createSndLongMessages idsEvts
-  (sent, pqEnc_) <- batchSendConnMessagesB BMJson user conn msgFlags (msgs >>= msgBlocks)
+  (sent, pqEnc_) <- batchSendConnMessagesB BMJson user conn (blockFlags msgFlags msgs) (msgs >>= msgBlocks)
   forM_ pqEnc_ $ \pqEnc' -> void $ createContactPQSndItem user ct conn pqEnc'
-  pure $ headResults (L.toList msgs) sent
+  pure $ msgResults (L.toList msgs) sent
   where
-    headResults (m : ms) (r : rs) = r : headResults ms (drop (length (msgBlocks m) - 1) rs)
-    headResults _ _ = []
+    msgResults (m : ms) rs = case splitAt (length (msgBlocks m)) rs of
+      (r : contRs, rs') -> (r <* sequence_ contRs) : msgResults ms rs'
+      ([], _) -> []
+    msgResults [] _ = []
 
 -- present the user's own badge on an outgoing profile: a fresh, single-use proof from the stored credential.
 -- the send's incognito profile (when set) suppresses it - an incognito identity must never carry the badge.
@@ -2428,12 +2430,17 @@ createSndLongMessages idsEvents = do
       SJson -> do
         let (headEvt, texts) = fromMaybe (evt, []) $ splitLongMsg vr evt
         headMsg@SndMessage {sharedMsgId} <- createSndMsg db g vr (cg, signing, headEvt)
-        conts <- mapM (createSndMsg db g vr . (cg,signing,)) $ contEvents (contItemMsgId headEvt sharedMsgId) texts
+        conts <- mapM (createSndMsg db g vr . (cg,signing,)) $ contEvents sharedMsgId texts
         pure ((headMsg :: SndMessage) {signedConts = mapMaybe (\SndMessage {signedMsg_} -> signedMsg_) conts}, conts)
       SBinary -> (,[]) <$> createSndMsg db g vr (cg, signing, evt)
 
 msgBlocks :: Either ChatError (SndMessage, [SndMessage]) -> NonEmpty (Either ChatError SndMessage)
 msgBlocks = either ((:| []) . Left) (\(headMsg, conts) -> Right headMsg :| map Right conts)
+
+blockFlags :: MsgFlags -> NonEmpty (Either ChatError (SndMessage, [SndMessage])) -> [MessageId] -> MsgFlags
+blockFlags MsgFlags {notification} msgs msgIds = MsgFlags {notification = notification && any (`S.notMember` silentBlocks) msgIds}
+  where
+    silentBlocks = S.fromList [msgId | Right (headMsg, conts@(_ : _)) <- L.toList msgs, SndMessage {msgId} <- headMsg : init conts]
 
 createSndMessages :: forall e t. (MsgEncodingI e, Traversable t) => t (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
 createSndMessages idsEvents = do
@@ -2556,13 +2563,13 @@ sendGroupMemberMessages user g@(GIK gInfo@GroupInfo {groupId} _) conn events = d
 
 batchSendConnMessages :: GroupInfo -> User -> Connection -> MsgFlags -> NonEmpty SndMessage -> CM ([Either ChatError SndMessage], Maybe PQEncryption)
 batchSendConnMessages gInfo user conn msgFlags msgs =
-  batchSendConnMessagesB mode user conn msgFlags $ L.map Right msgs
+  batchSendConnMessagesB mode user conn (const msgFlags) $ L.map Right msgs
   where
     mode
       | useRelays' gInfo || maxVersion (peerChatVRange conn) >= relayWebCapVersion = BMBinary
       | otherwise = BMJson
 
-batchSendConnMessagesB :: BatchMode -> User -> Connection -> MsgFlags -> NonEmpty (Either ChatError SndMessage) -> CM ([Either ChatError SndMessage], Maybe PQEncryption)
+batchSendConnMessagesB :: BatchMode -> User -> Connection -> ([MessageId] -> MsgFlags) -> NonEmpty (Either ChatError SndMessage) -> CM ([Either ChatError SndMessage], Maybe PQEncryption)
 batchSendConnMessagesB mode _user conn msgFlags msgs_ = do
   let batched_ = batchSndMessagesJSON mode msgs_
   case L.nonEmpty batched_ of
@@ -2577,7 +2584,8 @@ batchSendConnMessagesB mode _user conn msgFlags msgs_ = do
   where
     msgBatchReq_ :: MsgBatch -> ChatMsgReq
     msgBatchReq_ (MsgBatch batchBody sndMsgs) =
-      (conn, msgFlags, (vrValue batchBody, map (\SndMessage {msgId} -> msgId) sndMsgs))
+      let msgIds = map (\SndMessage {msgId} -> msgId) sndMsgs
+       in (conn, msgFlags msgIds, (vrValue batchBody, msgIds))
     flattenMsgs :: Either ChatError MsgBatch -> Either ChatError ([Int64], PQEncryption) -> [Either ChatError SndMessage]
     flattenMsgs (Right (MsgBatch _ sndMsgs)) (Right _) = map Right sndMsgs
     flattenMsgs (Right (MsgBatch _ sndMsgs)) (Left ce) = replicate (length sndMsgs) (Left ce)
@@ -2712,6 +2720,7 @@ sendGroupMessageFlags user gInfo@(GIK g _) gcScope members sign msgFlags chatMsg
   sendGroupProfileUpdate user gInfo gcScope False members
   sendGroupSignedMessages_ g members msgFlags ((groupMsgSigning sign gInfo chatMsgEvent, chatMsgEvent) :| []) >>= \case
     ((Right msg) :| [], _) -> pure msg
+    ((Left e) :| [], _) -> throwError e
     _ -> throwChatError $ CEInternalError "sendGroupMessage: expected 1 message"
 
 sendGroupMessage' :: MsgEncodingI e => User -> GroupInfoKeys -> [GroupMember] -> ChatMsgEvent e -> CM SndMessage
@@ -2853,7 +2862,7 @@ sendGroupSignedMessages_ gInfo@GroupInfo {groupId} recipientMembers msgFlags sig
   when (dups /= 0) $ logError $ "sendGroupMessages_: " <> tshow dups <> " duplicate members"
   -- TODO PQ either somehow ensure that group members connections cannot have pqSupport/pqEncryption or pass Off's here
   -- Deliver to toSend members
-  let (sendToMemIds, msgReqs) = prepareMsgReqs blocks_ toSend
+  let (sendToMemIds, msgReqs) = prepareMsgReqs (blockFlags msgFlags msgs) blocks_ toSend
   delivered <- maybe (pure []) (fmap L.toList . deliverMessagesB) $ L.nonEmpty msgReqs
   when (length delivered /= length sendToMemIds) $ logError "sendGroupMessages_: sendToMemIds and delivered length mismatch"
   -- Save as pending for toPending members
@@ -2889,8 +2898,8 @@ sendGroupSignedMessages_ gInfo@GroupInfo {groupId} recipientMembers msgFlags sig
       where
         mId = groupMemberId' m
         mIds' = S.insert mId mIds
-    prepareMsgReqs :: NonEmpty (Either ChatError SndMessage) -> ([(GroupMember, Connection)], [(GroupMember, Connection)]) -> ([GroupMemberId], [Either ChatError ChatMsgReq])
-    prepareMsgReqs msgs (toSendBin, toSendJson) =
+    prepareMsgReqs :: ([MessageId] -> MsgFlags) -> NonEmpty (Either ChatError SndMessage) -> ([(GroupMember, Connection)], [(GroupMember, Connection)]) -> ([GroupMemberId], [Either ChatError ChatMsgReq])
+    prepareMsgReqs flags msgs (toSendBin, toSendJson) =
       batchReqs 1 BMBinary toSendBin <> batchReqs 2 BMJson toSendJson
       where
         batchReqs _ _ [] = ([], [])
@@ -2907,7 +2916,7 @@ sendGroupSignedMessages_ gInfo@GroupInfo {groupId} recipientMembers msgFlags sig
               where
                 addBody :: Either ChatError a -> (Int, ([GroupMemberId], [Either ChatError ChatMsgReq])) -> (Int, ([GroupMemberId], [Either ChatError ChatMsgReq]))
                 addBody mb (i, (memIds, reqs)) =
-                  let req = (conn,msgFlags,) . mkMb memIdx_ i <$> mb
+                  let req = (\(body, msgIds) -> (conn, flags msgIds, (body, msgIds))) . mkMb memIdx_ i <$> mb
                    in (i - 1, (groupMemberId : memIds, req : reqs))
         msgBatchMBR :: Maybe Int -> Int -> MsgBatch -> (ValueOrRef MsgBody, [MessageId])
         msgBatchMBR memIdx_ i (MsgBatch batchBody sndMsgs) = (vrValue_ memIdx_ i batchBody, map (\SndMessage {msgId} -> msgId) sndMsgs)
@@ -3538,7 +3547,7 @@ createLocalChatItems user cd itemsData createdAt = do
     createItem db (content, ciFile, itemForwarded, ts@(_, ParsedMarkdown ft_ _)) = do
       let hasLink_ = ciContentHasLink content ft_
           itemTs = roundDownToSecond createdAt
-      ciId <- createNewChatItem_ db user cd False Nothing Nothing content (Nothing, Nothing, Nothing, Nothing, Nothing) itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing Nothing Nothing createdAt
+      ciId <- createNewChatItem_ db user cd False Nothing Nothing content (Nothing, Nothing, Nothing, Nothing, Nothing) itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing Nothing [] Nothing createdAt
       forM_ ciFile $ \CIFile {fileId} -> updateFileTransferChatItemId db fileId ciId createdAt
       pure $ mkChatItem_ cd False ciId content ts ciFile Nothing Nothing itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing createdAt
 

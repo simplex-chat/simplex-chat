@@ -562,7 +562,6 @@ isForwardedGroupMsg ev = case ev of
     _ -> True
   XMsgFileDescr {} -> True
   XMsgUpdate {} -> True
-  XMsgCont {} -> True
   XMsgDel {} -> True
   XMsgReact {} -> True
   XFileCancel _ -> True
@@ -1147,23 +1146,20 @@ placeholderMsgId :: SharedMsgId
 placeholderMsgId = SharedMsgId $ B.replicate 16 'A'
 
 contEvents :: SharedMsgId -> [Text] -> [ChatMsgEvent 'Json]
-contEvents itemMsgId = zipWith (XMsgCont itemMsgId) [1 ..]
-
-contItemMsgId :: ChatMsgEvent 'Json -> SharedMsgId -> SharedMsgId
-contItemMsgId evt headMsgId = case evt of
-  XMsgUpdate {msgId} -> msgId
-  _ -> headMsgId
+contEvents headMsgId = zipWith (XMsgCont headMsgId) [1 ..]
 
 joinLongMsg :: ChatMsgEvent 'Json -> [Text] -> ChatMsgEvent 'Json
-joinLongMsg evt conts = appendToHead evt (T.concat conts)
+joinLongMsg evt conts = completeHead evt (<> T.concat conts)
 
 lostContinuationMsg :: ChatMsgEvent 'Json -> [Text] -> ChatMsgEvent 'Json
-lostContinuationMsg evt conts = appendToHead evt (T.concat conts <> lostContinuationLine)
+lostContinuationMsg evt conts = completeHead evt $ \start ->
+  let received = start <> T.concat conts
+   in received <> maybe "" ("\n" <>) (openFenceClose received) <> lostContinuationLine
 
-appendToHead :: ChatMsgEvent 'Json -> Text -> ChatMsgEvent 'Json
-appendToHead evt rest = case (eventContent evt, msgEventContinues evt) of
+completeHead :: ChatMsgEvent 'Json -> (Text -> Text) -> ChatMsgEvent 'Json
+completeHead evt complete = case (eventContent evt, msgEventContinues evt) of
   (Just (c, setContent), Just MsgContinues {olderAppsLength})
-    | Just t <- splittableText c -> setContent (c {text = T.dropEnd olderAppsLength t <> rest} :: MsgContent) Nothing
+    | Just t <- splittableText c -> setContent (c {text = complete $ T.dropEnd olderAppsLength t} :: MsgContent) Nothing
   _ -> evt
 
 eventContent :: ChatMsgEvent 'Json -> Maybe (MsgContent, MsgContent -> Maybe MsgContinues -> ChatMsgEvent 'Json)
@@ -1563,7 +1559,7 @@ hasNotification = \case
 
 eventHasNotification :: ChatMsgEvent e -> Bool
 eventHasNotification = \case
-  XMsgNew MsgContainer {priority} -> priority /= MPSilent
+  XMsgNew MsgContainer {priority, continues} -> priority /= MPSilent && isNothing continues
   ev -> hasNotification $ toCMEventTag ev
 
 msgHasNotification :: VerifiedMsg e -> Bool
@@ -1605,7 +1601,6 @@ signableContent :: CMEventTag e -> Bool
 signableContent = \case
   XMsgNew_ -> True
   XMsgUpdate_ -> True
-  XMsgCont_ -> True
   XMsgDel_ -> True
   _ -> False
 

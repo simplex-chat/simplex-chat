@@ -14,8 +14,7 @@ CREATE TABLE kept_msg_heads(
   connection_id BIGINT REFERENCES connections ON DELETE CASCADE,
   group_id BIGINT REFERENCES groups ON DELETE CASCADE,
   author_group_member_id BIGINT REFERENCES group_members ON DELETE CASCADE,
-  msg_signed TEXT,
-  created_at TIMESTAMPTZ NOT NULL
+  msg_signed TEXT
 );
 
 CREATE INDEX idx_kept_msg_heads_connection_id ON kept_msg_heads(connection_id);
@@ -26,7 +25,6 @@ CREATE TABLE kept_msg_continuations(
   message_id BIGINT NOT NULL REFERENCES kept_msg_heads ON DELETE CASCADE,
   cont_part BIGINT NOT NULL,
   cont_message_id BIGINT NOT NULL REFERENCES messages ON DELETE CASCADE,
-  cont_text TEXT NOT NULL,
   PRIMARY KEY (message_id, cont_part)
 );
 

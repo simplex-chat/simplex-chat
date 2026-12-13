@@ -772,7 +772,7 @@ processChatCommand cxt nm = \case
           -- TODO [knocking] getAChatItem doesn't differentiate how to read based on scope - it should, instead of using group filter
           Just <$> withFastStore (\db -> getAChatItem db cxt user (ChatRef CTGroup gId Nothing) fwdItemId)
         _ -> pure Nothing
-  APISendMessages sendRef live itemTTL sign cms -> withUser $ \user -> mapM_ assertAllowedContent' cms >> case sendRef of
+  APISendMessages sendRef live itemTTL sign cms -> withUser $ \user -> forM_ cms (\ComposedMessage {msgContent} -> assertAllowedContent msgContent >> assertMsgTextLength msgContent) >> case sendRef of
     SRDirect chatId -> do
       mapM_ assertNoMentions cms
       withContactLock "sendMessage" chatId $
@@ -823,6 +823,7 @@ processChatCommand cxt nm = \case
     processChatCommand cxt nm $ APIReportMessage gId reportedItemId reportReason ""
   APIUpdateChatItem (ChatRef cType chatId scope) itemId live asNew (UpdatedMessage mc mentions priority_) -> withUser $ \user -> assertAllowedContent mc >> case cType of
     CTDirect -> withContactLock "updateChatItem" chatId $ do
+      assertMsgTextLength mc
       unless (null mentions) $ throwCmdError "mentions are not supported in this chat"
       ct@Contact {contactId} <- withFastStore $ \db -> getContact db cxt user chatId
       assertDirectAllowed user MDSnd ct XMsgUpdate_
@@ -851,6 +852,7 @@ processChatCommand cxt nm = \case
             _ -> throwChatError CEInvalidChatItemUpdate
         CChatItem SMDRcv _ -> throwChatError CEInvalidChatItemUpdate
     CTGroup -> withGroupLock "updateChatItem" chatId $ do
+      assertMsgTextLength mc
       g@(GIK gInfo@GroupInfo {groupId, membership} _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user chatId
       when (isNothing scope) $ assertUserGroupRole gInfo GRAuthor
       let (_, ParsedMarkdown ft_ _) = msgContentTexts mc
@@ -877,8 +879,6 @@ processChatCommand cxt nm = \case
                           event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender) priority' (justTrue $ isJust newTs_) Nothing
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
                           msgFlags = MsgFlags {notification = updateHasNotification (isJust newTs_) priority' (Just priority)}
-                      vr <- chatVersionRange
-                      when (isNothing $ splitLongMsg vr event) $ throwError $ ChatErrorStore SELargeMsg
                       assertRelaysLongMsgs gInfo recipients (event :| [])
                       SndMessage {msgId, signedMsg_, signedConts} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
                       (cInfo, ci') <- withFastStore' $ \db -> do
@@ -5058,7 +5058,9 @@ processChatCommand cxt nm = \case
     assertAllowedContent :: MsgContent -> CM ()
     assertAllowedContent = \case
       MCReport {} -> throwCmdError "sending reports via this API is not supported"
-      mc -> when (T.length (msgContentText mc) > maxMsgTextLength) $ throwError $ ChatErrorStore SELargeMsg
+      _ -> pure ()
+    assertMsgTextLength :: MsgContent -> CM ()
+    assertMsgTextLength mc = when (T.length (msgContentText mc) > maxMsgTextLength) $ throwError $ ChatErrorStore SELargeMsg
     assertRelaysLongMsgs :: GroupInfo -> [GroupMember] -> NonEmpty (ChatMsgEvent 'Json) -> CM ()
     assertRelaysLongMsgs gInfo recipients evts = when (useRelays' gInfo) $ do
       vr <- chatVersionRange

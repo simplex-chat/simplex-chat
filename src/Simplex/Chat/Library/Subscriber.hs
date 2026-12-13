@@ -1147,7 +1147,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               fmap (fromMaybe []) . forM (if memberStatus m'' == GSMemPendingApproval then Nothing else deliveryTaskContext_) $ \taskContext@DeliveryTaskContext {updateNotification} -> do
                 let contentChanged :: CM ()
                     contentChanged = atomically $ channelContentChanged cc groupId
-                    contContext = (taskContext :: DeliveryTaskContext) {updateNotification = updateNotification || eventHasNotification event}
+                    blockTask ctx blockMsgId = NewMessageDeliveryTask {messageId = blockMsgId, taskContext = ctx}
+                    silentContext = (taskContext :: DeliveryTaskContext) {updateNotification = False}
+                    lastContext = (taskContext :: DeliveryTaskContext) {updateNotification = updateNotification || eventHasNotification event}
                 case event of
                   XMsgNew {} -> contentChanged
                   XMsgUpdate {} -> contentChanged
@@ -1156,7 +1158,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   XGrpInfo p' -> atomically $ channelProfileUpdated cc groupId p'
                   XGrpDel {} -> atomically $ channelRemoved cc groupId
                   _ -> pure ()
-                pure $ NewMessageDeliveryTask {messageId = msgId, taskContext} : map (\contId -> NewMessageDeliveryTask {messageId = contId, taskContext = contContext}) contIds
+                pure $ case L.nonEmpty contIds of
+                  Nothing -> [blockTask taskContext msgId]
+                  Just conts -> map (blockTask silentContext) (msgId : L.init conts) <> [blockTask lastContext (L.last conts)]
           checkSendRcpt :: [AParsedMsg] -> CM Bool
           checkSendRcpt aMsgs = do
             let currentMemCount = fromIntegral $ currentMembers $ groupSummary gInfo
@@ -4208,16 +4212,16 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             signatureOptional = not (useRelays' gInfo) || not (requiresSignature tag)
 
     receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> CM [(RcvMessage, [MessageId])]
-    receiveBlock chatRef authorId_ badSignature msg@RcvMessage {msgId, msgSigned, signedMsg_, chatMsgEvent = ACME _ event} = case event of
-      XMsgCont {msgId = itemMsgId, contPart, contText} ->
-        withStore' (\db -> getKeptHead db chatRef authorId_) >>= \case
-          Just KeptHead {headMsg = headMsg@RcvMessage {msgId = headMsgId, sharedMsgId_, msgSigned = headSigned, signedMsg_ = headSignedMsg_}, headEvent, headContinues = MsgContinues {continuations}, keptConts}
-            | (contItemMsgId headEvent <$> sharedMsgId_) /= Just itemMsgId || contPart /= length keptConts + 1 ->
+    receiveBlock chatRef authorId_ badSignature msg@RcvMessage {msgId, msgSigned, signedMsg_, forwardedByMember, chatMsgEvent = ACME _ event} = case event of
+      XMsgCont {msgId = headSharedMsgId, contPart, contText} ->
+        withStore' (\db -> getContinuedHead db chatRef authorId_ headSharedMsgId) >>= \case
+          Just KeptHead {headMsg = headMsg@RcvMessage {msgId = headMsgId, msgSigned = headSigned, signedMsg_ = headSignedMsg_}, headEvent, headContinues = MsgContinues {continuations}, keptConts}
+            | contPart /= length keptConts + 1 ->
                 [] <$ logInfo "x.msg.cont: not the next continuation of the kept message, dropped"
             | headSigned == Just MSSVerified && msgSigned /= Just MSSVerified -> [] <$ case msgSigned of
                 Nothing -> badSignature
                 Just _ -> logWarn "x.msg.cont: unverified continuation of a signed message (no key to verify), dropped"
-            | contPart < continuations -> [] <$ withStore' (\db -> addKeptContinuation db headMsgId contPart msgId contText)
+            | contPart < continuations -> [] <$ withStore' (\db -> addKeptContinuation db headMsgId contPart msgId)
             | otherwise -> do
                 withStore' (`deleteKeptHead` headMsgId)
                 let conts = keptConts <> [KeptCont {keptMsgId = msgId, keptText = contText, keptSignedMsg = signedMsg_}]
@@ -4226,7 +4230,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           Nothing -> [] <$ logInfo "x.msg.cont: no kept message, dropped"
       XGrpMsgForward {} -> pure [(msg, [])]
       _ -> do
-        released <- withStore' $ \db -> getKeptHead db chatRef authorId_ >>= mapM (\kept -> releasedHead kept <$ deleteKeptHead db (keptHeadMsgId kept))
+        released <- withStore' $ \db -> getKeptHead db chatRef authorId_ forwardedByMember >>= mapM (\kept -> releasedHead kept <$ deleteKeptHead db (keptHeadMsgId kept))
         case msgEventContinues event of
           Just cs | validContinues cs -> maybeToList released <$ withStore' (\db -> keepMsgHead db chatRef authorId_ msg)
           _ -> pure $ maybeToList released <> [(msg, [])]
