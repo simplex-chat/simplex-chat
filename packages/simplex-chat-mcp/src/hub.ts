@@ -280,6 +280,7 @@ export class Session {
   private readonly project: string
   private readonly pushed: {text: string; item: T.ChatItem; at: number; quoted?: boolean}[] = []
   private readonly prompted = new Map<number, string>()
+  private readonly newest = new Map<number, number>()
   private readonly liveItems = new Map<number, T.AChatItem>()
   private readonly receiving = new Map<number, {resolve: () => void; reject: (error: Error) => void}>()
   private description: {model?: string; effort?: string}
@@ -1062,10 +1063,19 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-goal
-  onDeleted({chatItem: {meta}}: T.AChatItem): void {
+  onDeleted(deletion: T.ChatItemDeletion): void {
+    const {itemId} = deletion.deletedChatItem.chatItem.meta
     this.queue(async () => {
-      if (meta.itemId === this.data.goal?.item) await this.dropGoal()
+      this.withdraw(deletion)
+      if (itemId === this.data.goal?.item) await this.dropGoal()
     })
+  }
+
+  // spec: spec/architecture.md#hub-session-withdraw
+  private withdraw({deletedChatItem: {chatItem}, toChatItem}: T.ChatItemDeletion): void {
+    const {chatDir, meta} = chatItem
+    if (chatDir.type !== "groupRcv" || this.newest.get(chatDir.groupMember.groupMemberId) !== meta.itemId || !bySender(chatDir.groupMember, toChatItem?.chatItem.meta.itemDeleted)) return
+    this.onLine?.({withdrawn: {item: meta.itemId, from: chatDir.groupMember.memberProfile.displayName}})
   }
 
   // spec: spec/architecture.md#hub-session-goal
@@ -1407,6 +1417,7 @@ export class Session {
     if (this.pushed.push({text: promptText, item: chatItem, at: Date.now()}) > maxPushed) this.pushed.shift()
     this.onLine({prompt: {text: promptText, from: member.memberProfile.displayName, item: chatItem.meta.itemId, ...(file === undefined ? {} : {file}), ...(replyTo === undefined ? {} : {replyTo: {item: replyTo.item, from: replyTo.from}}), ...(kind === "edit" ? {edited: true} : {})}})
     if (kind === "reaction") return true
+    if (kind === "message") this.newest.set(member.groupMemberId, chatItem.meta.itemId)
     this.prompted.delete(chatItem.meta.itemId)
     bounded(this.prompted.set(chatItem.meta.itemId, text))
     return true
@@ -2094,7 +2105,7 @@ export class Hub implements SessionGroups {
     if (event.type === "chatItemReaction") sessions.find(({control}) => isGroupMessage(event.reaction, control.groupId))?.onReaction(event)
     if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItemUpdate, control.groupId))?.onUpdate(event.chatItemUpdate)
     if (event.type === "chatItemsDeleted") {
-      for (const {deletedChatItem} of event.chatItemDeletions) sessions.find(({control}) => isGroupMessage(deletedChatItem, control.groupId))?.onDeleted(deletedChatItem)
+      for (const deletion of event.chatItemDeletions) sessions.find(({control}) => isGroupMessage(deletion.deletedChatItem, control.groupId))?.onDeleted(deletion)
     }
     const {file} = event.type === "rcvFileComplete" ? event.chatItem.chatItem : {}
     if (file !== undefined) sessions.forEach(session => session.fileDone(file.fileId))
@@ -2324,6 +2335,19 @@ function goalOf(value: unknown): Goal | undefined {
 function isReport(value: unknown): value is GoalReport {
   const {status, reason} = (value ?? {}) as {status?: unknown; reason?: unknown}
   return (status === "completed" || status === "blocked" || status === "failed") && (reason === undefined || typeof reason === "string")
+}
+
+// spec: spec/architecture.md#hub-session-withdraw
+function bySender({groupMemberId}: T.GroupMember, deleted: T.CIDeleted | undefined): boolean {
+  if (deleted === undefined) return true
+  switch (deleted.type) {
+    case "deleted":
+      return true
+    case "moderated":
+      return deleted.byGroupMember.groupMemberId === groupMemberId
+    default:
+      return false
+  }
 }
 
 // spec: spec/architecture.md#hub-session-goal
