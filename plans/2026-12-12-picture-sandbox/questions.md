@@ -12,6 +12,18 @@
     the generated file is kept as a CI artefact outside git.
 - Recommendation: (a).
 
+## Q3. Where the sandbox lives
+
+- Open: the earlier work put the sandbox in simplex-chat/hs-jpeg-turbo, beside the native bindings, as a package named
+  JuicyPixels-sandbox. The sandbox depends on the C libraries, not on those bindings,
+  and the core needs no native picture package once every picture goes through it.
+- Options:
+  - (a) a folder of simplex-chat: `sandbox/` for the module's sources, patches and submodules,
+    `cbits/sandbox/` for the host, `Simplex.Chat.Image.Sandbox` for the API;
+    one repository and one stack of pull requests, without a package pin to update after each change;
+  - (b) its own repository, pinned in cabal.project as hs-jpeg-turbo is.
+- Recommendation: (a).
+
 ## Q2. The earlier pull requests
 
 - Open: https://github.com/simplex-chat/simplex-chat/pull/8315 and https://github.com/simplex-chat/hs-jpeg-turbo/pull/4
