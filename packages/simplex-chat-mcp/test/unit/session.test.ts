@@ -337,6 +337,7 @@ describe("session server", () => {
     expect(channel()).toHaveLength(2)
     expect(await call("turn_check", {items: [], stopped: [41]})).toEqual({stop: []})
     expect(channel()[2]).toEqual({content: "Withdrawn by its sender. Your turn that worked on it was stopped.", meta: {from: "Alice", item: "41", withdrawn: "true"}})
+    expect(seen).toEqual([registered, "attach"])
   })
 
   it("tells Claude in the channel instructions, before the goals, to send a message for its agents to them", async () => {
