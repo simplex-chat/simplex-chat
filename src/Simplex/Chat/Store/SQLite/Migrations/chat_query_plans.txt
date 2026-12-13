@@ -4002,7 +4002,7 @@ SEARCH uc USING INDEX sqlite_autoindex_user_contact_links_1 (user_id=? AND local
 SEARCH c USING INDEX idx_connections_user_contact_link_id (user_contact_link_id=?)
 
 Query: 
-        SELECT c.cont_message_id, c.cont_text, m.msg_body, m.msg_chat_binding, m.msg_signatures
+        SELECT c.cont_message_id, m.msg_body, m.msg_chat_binding, m.msg_signatures
         FROM kept_msg_continuations c
         JOIN messages m ON m.message_id = c.cont_message_id
         WHERE c.message_id = ?
@@ -7249,6 +7249,60 @@ SEARCH gr USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH cr USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
+    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
+    FROM kept_msg_heads h
+    JOIN messages m ON m.message_id = h.message_id
+   WHERE h.connection_id = ?
+Plan:
+SEARCH h USING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
+    FROM kept_msg_heads h
+    JOIN messages m ON m.message_id = h.message_id
+   WHERE h.connection_id = ? AND m.shared_msg_id = ?
+Plan:
+SEARCH h USING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
+    FROM kept_msg_heads h
+    JOIN messages m ON m.message_id = h.message_id
+   WHERE h.group_id = ? AND h.author_group_member_id = ?
+Plan:
+SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
+    FROM kept_msg_heads h
+    JOIN messages m ON m.message_id = h.message_id
+   WHERE h.group_id = ? AND h.author_group_member_id = ? AND m.shared_msg_id = ?
+Plan:
+SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
+    FROM kept_msg_heads h
+    JOIN messages m ON m.message_id = h.message_id
+   WHERE h.group_id = ? AND h.author_group_member_id IS NULL AND m.forwarded_by_group_member_id IS NOT DISTINCT FROM ?
+Plan:
+SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
+    FROM kept_msg_heads h
+    JOIN messages m ON m.message_id = h.message_id
+   WHERE h.group_id = ? AND h.author_group_member_id IS NULL AND m.shared_msg_id = ?
+Plan:
+SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
     SELECT m.group_member_id, m.member_id, m.member_role, p.display_name, p.local_alias
     FROM group_members m
     JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
@@ -8301,7 +8355,10 @@ Plan:
 Query: INSERT INTO group_snd_item_statuses (chat_item_id, group_member_id, group_snd_item_status) VALUES (?,?,?)
 Plan:
 
-Query: INSERT INTO kept_msg_heads (message_id, connection_id, group_id, author_group_member_id, msg_signed, created_at) VALUES (?,?,?,?,?,?)
+Query: INSERT INTO kept_msg_continuations (message_id, cont_part, cont_message_id) VALUES (?,?,?)
+Plan:
+
+Query: INSERT INTO kept_msg_heads (message_id, connection_id, group_id, author_group_member_id, msg_signed) VALUES (?,?,?,?,?)
 Plan:
 
 Query: INSERT INTO note_folders (user_id) VALUES (?)

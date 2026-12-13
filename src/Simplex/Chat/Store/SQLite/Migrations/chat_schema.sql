@@ -1037,14 +1037,12 @@ CREATE TABLE kept_msg_heads(
   connection_id INTEGER REFERENCES connections ON DELETE CASCADE,
   group_id INTEGER REFERENCES groups ON DELETE CASCADE,
   author_group_member_id INTEGER REFERENCES group_members ON DELETE CASCADE,
-  msg_signed TEXT,
-  created_at TEXT NOT NULL
+  msg_signed TEXT
 ) STRICT;
 CREATE TABLE kept_msg_continuations(
   message_id INTEGER NOT NULL REFERENCES kept_msg_heads ON DELETE CASCADE,
   cont_part INTEGER NOT NULL,
   cont_message_id INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
-  cont_text TEXT NOT NULL,
   PRIMARY KEY(message_id, cont_part)
 ) STRICT;
 CREATE TABLE chat_item_continuations(

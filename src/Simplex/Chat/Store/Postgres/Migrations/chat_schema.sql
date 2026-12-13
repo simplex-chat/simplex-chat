@@ -1279,8 +1279,7 @@ CREATE TABLE test_chat_schema.invoices (
 CREATE TABLE test_chat_schema.kept_msg_continuations (
     message_id bigint NOT NULL,
     cont_part bigint NOT NULL,
-    cont_message_id bigint NOT NULL,
-    cont_text text NOT NULL
+    cont_message_id bigint NOT NULL
 );
 
 
@@ -1290,8 +1289,7 @@ CREATE TABLE test_chat_schema.kept_msg_heads (
     connection_id bigint,
     group_id bigint,
     author_group_member_id bigint,
-    msg_signed text,
-    created_at timestamp with time zone NOT NULL
+    msg_signed text
 );
 
 
