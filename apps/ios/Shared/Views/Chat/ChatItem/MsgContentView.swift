@@ -1200,6 +1200,38 @@ private func mentionText(_ name: String) -> String {
     name.contains(" @") ? "@'\(name)'" : "@\(name)"
 }
 
+func segmentDisplayText(_ ft: FormattedText, mentions: [String: CIMention]?, messageSigned: Bool?) -> String {
+    switch ft.format {
+    case .uri: displayedUri(ft.text)
+    case let .hyperLink(text, _): text ?? ft.text
+    case let .simplexLink(text, linkType, _, smpHosts):
+        if let s = text ?? (privacySimplexLinkModeDefault.get() == .description ? linkType.description : nil) {
+            s + " " + viaHost(smpHosts)
+        } else {
+            ft.text
+        }
+    case let .chainAddressLink(showText, chainAddress, shortAddress, amount, _):
+        if let messageSigned {
+            chainAddress.linkText(showText, shortAddress: shortAddress, amount: amount, messageSigned: messageSigned).shown
+        } else {
+            ft.text
+        }
+    case let .mention(memberName):
+        if let m = mentions?[memberName] {
+            if let ref = m.memberRef {
+                mentionText(ref.localAlias.map { $0 == "" ? ref.displayName : "\($0) (\(ref.displayName))" } ?? ref.displayName)
+            } else {
+                mentionText(memberName)
+            }
+        } else {
+            ft.text
+        }
+    case .escape: ""
+    case let .markup(token): token.drawnText
+    default: ft.text
+    }
+}
+
 func simplexLinkText(_ linkType: SimplexLinkType, _ smpHosts: [String]) -> String {
     linkType.description + " " + viaHost(smpHosts)
 }

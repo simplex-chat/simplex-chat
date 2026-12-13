@@ -114,7 +114,7 @@ private fun typing(w: FontWeight = FontWeight.Light): AnnotatedString =
   AnnotatedString(".", SpanStyle(fontWeight = w))
 
 // Display text for a single formatted segment — must be coordinated with MarkdownText.
-fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean = true): String =
+fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean? = true): String =
   when (ft.format) {
     is Format.Mention -> {
       val mention = mentions?.get(ft.format.memberName)
@@ -132,12 +132,148 @@ fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, lin
         ?: if (linkMode == SimplexLinkMode.DESCRIPTION) ft.format.linkType.description else null
       if (t != null) "$t ${ft.format.viaHosts}" else ft.text
     }
-    is Format.ChainAddressLink -> ft.format.linkText(messageSigned).shown
+    is Format.ChainAddressLink -> if (messageSigned == null) ft.text else ft.format.linkText(messageSigned).shown
     is Format.Command -> ft.text
     is Format.Escape -> ""
     is Format.Markup -> ft.format.token.drawnText
     else -> ft.text
   }
+
+class FoldLimits(val maxLines: Int, val shownLines: Int, val lineChars: Int)
+
+class ShownText(val formattedText: List<FormattedText>, val markdownBlocks: List<MarkdownBlock>?)
+
+fun foldLimits(meta: CIMeta): FoldLimits {
+  val lineChars = if (appPlatform.isDesktop) 80 else 32
+  return if (meta.silent) FoldLimits(maxLines = 8, shownLines = 4, lineChars = lineChars)
+  else FoldLimits(maxLines = 24, shownLines = 16, lineChars = lineChars)
+}
+
+private class TextCut(val position: Int, val mark: Boolean, val lineStart: Int, val lineEnd: Int)
+
+fun foldedText(text: ShownText, limits: FoldLimits, drawnText: (FormattedText) -> String): ShownText? {
+  val fts = text.formattedText
+  val unwrapped = text.markdownBlocks.orEmpty().mapNotNull(::unwrappedSegments)
+  val drawn = StringBuilder()
+  val starts = mutableListOf<Int>()
+  val ends = mutableListOf<Int>()
+  var used = 0
+  var lineStart = 0
+  var lineSegment = -1
+  var cut: TextCut? = null
+  fun lineEnds(segment: Int): Boolean {
+    val start = lineStart
+    val end = drawn.length
+    val lineSeg = if (lineSegment < 0) segment else lineSegment
+    val c = if (unwrapped.any { lineSeg in it }) 1 else maxOf(1, (end - start + limits.lineChars - 1) / limits.lineChars)
+    if (cut == null && used + c >= limits.shownLines) cut = cutIn(drawn, start, end, used, c, limits)
+    used += c
+    return used > limits.maxLines
+  }
+  for ((i, ft) in fts.withIndex()) {
+    val s = drawnText(ft)
+    starts += drawn.length
+    ends += drawn.length + s.length
+    for (ch in s) {
+      if (lineSegment < 0) lineSegment = i
+      if (ch == '\n') {
+        if (lineEnds(i)) return keptText(text, drawn, starts, ends, cut!!)
+        lineStart = drawn.length + 1
+        lineSegment = -1
+      }
+      drawn.append(ch)
+    }
+  }
+  return if (lineEnds(fts.size)) keptText(text, drawn, starts, ends, cut!!) else null
+}
+
+private fun unwrappedSegments(block: MarkdownBlock): IntRange? = when (block) {
+  is MarkdownBlock.CodeBlock -> block.content.from until block.content.to
+  is MarkdownBlock.Table -> {
+    val first = block.header.firstOrNull() ?: block.rows.firstOrNull()?.firstOrNull()
+    val last = block.rows.lastOrNull()?.lastOrNull() ?: block.header.lastOrNull()
+    if (first != null && last != null) first.from until last.to else null
+  }
+  else -> null
+}
+
+private fun cutIn(drawn: CharSequence, start: Int, end: Int, used: Int, c: Int, limits: FoldLimits): TextCut =
+  if (used + c == limits.shownLines) TextCut(end, mark = false, lineStart = start, lineEnd = end)
+  else {
+    val q = start + (limits.shownLines - used) * limits.lineChars
+    val space = (q downTo q - limits.lineChars + 1).firstOrNull { it < end && drawn[it] == ' ' }
+    val p = space ?: q
+    TextCut(if (p > 0 && drawn[p - 1].isHighSurrogate()) p - 1 else p, mark = true, lineStart = start, lineEnd = end)
+  }
+
+private fun keptText(text: ShownText, drawn: CharSequence, starts: List<Int>, ends: List<Int>, cut: TextCut): ShownText {
+  val fts = text.formattedText
+  fun segmentAt(p: Int): Pair<Int, Int> {
+    val i = starts.indices.firstOrNull { starts[it] <= p && p < ends[it] } ?: starts.size
+    val cuttable = when (fts.getOrNull(i)?.format) {
+      null, is Format.Bold, is Format.Italic, is Format.StrikeThrough, is Format.Snippet, is Format.Secret, is Format.Small, is Format.Colored -> true
+      else -> false
+    }
+    return i to if (i < fts.size && cuttable) p - starts[i] else 0
+  }
+  var mark = cut.mark
+  var (i, o) = segmentAt(cut.position)
+  fun lineHasText(): Boolean {
+    val keptEnd = if (i < starts.size) starts[i] + o else drawn.length
+    return (segmentAt(cut.lineStart).first until minOf(i + 1, starts.size)).any { j ->
+      fts[j].format !is Format.Markup && minOf(ends[j], keptEnd) > maxOf(starts[j], cut.lineStart)
+    }
+  }
+  if (mark && !lineHasText()) {
+    if (cut.lineStart == 0) {
+      mark = i < ends.size && cut.lineEnd > ends[i]
+      i += 1
+      o = 0
+    } else {
+      mark = false
+      val before = segmentAt(cut.lineStart - 1)
+      i = before.first
+      o = before.second
+    }
+  }
+  val kept = fts.subList(0, minOf(i, fts.size)).toMutableList()
+  if (o > 0) kept += FormattedText(fts[i].text.take(o), fts[i].format)
+  val n = kept.size
+  if (mark) kept += FormattedText("…")
+  return ShownText(kept, text.markdownBlocks?.mapNotNull { cutBlock(it, n, mark) })
+}
+
+private fun cutRange(r: SegmentRange, n: Int, mark: Boolean): SegmentRange? = when {
+  r.from >= n -> null
+  mark && r.to >= n -> SegmentRange(r.from, n + 1)
+  else -> SegmentRange(r.from, minOf(r.to, n))
+}
+
+private fun cutEntries(entries: List<ListEntry>, n: Int, mark: Boolean): List<ListEntry> =
+  entries.mapNotNull { e -> cutRange(e.content, n, mark)?.let { ListEntry(e.number, it, cutEntries(e.items, n, mark)) } }
+
+private fun cutBlock(block: MarkdownBlock, n: Int, mark: Boolean): MarkdownBlock? = when (block) {
+  is MarkdownBlock.Paragraph -> cutRange(block.content, n, mark)?.let { MarkdownBlock.Paragraph(it) }
+  is MarkdownBlock.Heading -> cutRange(block.content, n, mark)?.let { MarkdownBlock.Heading(block.level, it) }
+  is MarkdownBlock.CodeBlock -> cutRange(block.content, n, mark)?.let { MarkdownBlock.CodeBlock(block.language, it) }
+  is MarkdownBlock.Quote -> cutRange(block.content, n, mark)?.let { MarkdownBlock.Quote(it) }
+  is MarkdownBlock.ItemList -> cutEntries(block.items, n, mark).ifEmpty { null }?.let { MarkdownBlock.ItemList(it) }
+  is MarkdownBlock.Table -> {
+    val header = block.header.mapNotNull { cutRange(it, n, mark) }
+    if (header.isEmpty()) null else MarkdownBlock.Table(block.columns, header, block.rows.map { row -> row.mapNotNull { cutRange(it, n, mark) } }.filter { it.isNotEmpty() })
+  }
+  is MarkdownBlock.Rule -> if (block.mark.from < n) block else null
+}
+
+fun withReadMore(fold: ShownText, readMore: String): ShownText {
+  val blocks = fold.markdownBlocks
+  return if (blocks != null) {
+    val fts = fold.formattedText + FormattedText("\n", Format.Markup(BlockToken.LineBreak())) + FormattedText(readMore, Format.Modal(Format.Modal.Message, ""))
+    ShownText(fts, blocks + MarkdownBlock.Paragraph(SegmentRange(fts.size - 1, fts.size)))
+  } else {
+    ShownText(fold.formattedText + FormattedText("\n") + FormattedText(readMore, Format.Modal(Format.Modal.Message, "")), null)
+  }
+}
 
 class ItemDisplay(val parts: List<Pair<String, String>>, val bases: List<Int>)
 
