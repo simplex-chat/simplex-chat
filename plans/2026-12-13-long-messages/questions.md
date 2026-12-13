@@ -10,8 +10,8 @@ Today: a text over the limit is refused by the core; the apps show "Message is t
 |---|---|---|---|
 | A | Message is too long | Send the text as a file? | Send the image, and the text as a file? |
 | B | Too long to send | You can send the text as a file instead. | You can send the image, and the text as a file. |
-| C | Message is too long | Messages can have up to 16,000 characters. Send the text as a file? | Messages can have up to 16,000 characters. Send the image, and the text as a file? |
+| C | Message is too long | Over 16,000 characters. Send the text as a file? | Over 16,000 characters. Send the image, and the text as a file? |
 
-The buttons are Cancel and Send as file. A video or a file is named as such in place of the image. A and B do not state the limit, so they are true also for a text of 16,000 characters or fewer that is over 4 blocks, as emoji or Chinese beside an image; C is not.
+The buttons are Cancel and Send as file. A video or a file is named as such in place of the image. The alert shows on Send for a text over 16,000 characters, before anything is sent; a shorter text over 4 blocks, as emoji, gets today's alert.
 
-Mockups: [images/1-08-file-alert-texts.svg](images/1-08-file-alert-texts.svg). Built after the answer. Recommendation: A.
+Mockups: [images/1-08-file-alert-texts.svg](images/1-08-file-alert-texts.svg). Built with A; another answer changes only the texts. Recommendation: A.

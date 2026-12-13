@@ -1,6 +1,6 @@
 # Long messages: specification
 
-Part 3, for the agents who implement the work and for code reviewers. It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md); the open matter is in [questions.md](questions.md). The text file of D12 and D15 waits for Q11. Paths as in part 1; this part describes the code as built on `ep/long-messages-2x`.
+Part 3, for the agents who implement the work and for code reviewers. It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md); the open matter is in [questions.md](questions.md). The text file of D12 and D15 is built with option A of Q11. Paths as in part 1; this part describes the code as built on `ep/long-messages-2x`.
 
 ## 1. Types
 
@@ -76,6 +76,26 @@ receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> C
   | CELargeMsgRelays {olderRelays :: NonEmpty GroupMember}
 ```
 
+### 1.5. Apps, the text as a file (D12, D15)
+
+```kotlin
+// views/chat/ComposeView.kt
+const val MAX_MSG_TEXT_LENGTH = 16_000
+fun showSendTextAsFileAlert(preview: ComposePreview, sendAsFile: () -> Unit)
+suspend fun sendMessageAsync(..., textFile: CryptoFile? = null): List<ChatItem>?  // the composed message without its text, then textFile
+// views/helpers/Utils.kt
+fun saveTextFile(text: String): CryptoFile?  // message.md: app files, encrypted as set; tmpDir for a remote host
+```
+
+```swift
+// Shared/Views/Chat/ComposeMessage/ComposeView.swift
+let MAX_MSG_TEXT_LENGTH = 16_000
+func sendTextAsFileAlert(_ preview: ComposePreview, _ sendAsFile: @escaping () -> Void) -> Alert
+private func sendMessageAsync(..., textFile: CryptoFile? = nil) async -> ChatItem?
+// SimpleXChat/ImageUtils.swift
+public func saveTextFile(_ text: String) -> CryptoFile?  // message.md, encrypted as set
+```
+
 ## 2. State machines
 
 ### 2.1. A kept head, for one connection or group author
@@ -105,6 +125,18 @@ blocks: 2 to 4
   channel, a relay below msgContVersion                       CELargeMsgRelays
   otherwise                                                   head and continuations, in one agent call
 blocks: more                                                  SELargeMsg; history: the item is sent as one block, as today
+```
+
+### 2.3. Send in the apps
+
+```
+compose state                                                        Send
+new or quoted message, no live message,
+  no attachment, a link, images, videos or a file,
+  text over MAX_MSG_TEXT_LENGTH code points                          the alert; nothing is sent
+    Cancel                                                           the composed message stays
+    Send as file                                                     saveTextFile; sendMessageAsync with text "" and textFile
+otherwise                                                            sendMessageAsync, as today
 ```
 
 ## 3. Flows
@@ -153,6 +185,18 @@ sequenceDiagram
   N->>R: another message of the author
   R->>R: lostContinuationMsg: the text received and "... (the rest was not received)"; processed as a message
   R->>R: then the other message, as now
+```
+
+### 3.4. The text as a file (D15)
+
+```mermaid
+flowchart LR
+  S["Send"] --> C{"new or quoted, text over 16,000 code points?"}
+  C -- no --> M["sendMessageAsync, as today"]
+  C -- yes --> A["the alert"]
+  A -- Cancel --> K["the composed message stays"]
+  A -- "Send as file" --> F["saveTextFile: message.md"]
+  F --> T["sendMessageAsync: the attachment without its text, then message.md"]
 ```
 
 ## 4. Protocol and API
@@ -216,6 +260,8 @@ The head's event and signature are read from its `messages` row. `chat_schema.sq
 | `Controller.hs`, `View.hs` | `ChatErrorType` | `CELargeMsgRelays`; "long message not sent: relay <name> of this channel uses an older version" |
 | Kotlin `model/SimpleXAPI.kt` | `processSendMessageCmd`, `apiUpdateChatItem`, `ChatErrorType` | the alert of D6 |
 | iOS `Shared/Model/SimpleXAPI.swift`, `ComposeView.swift`, `SimpleXChat/APITypes.swift` | `sendMessageErrorAlert`, `updateMessage`, `ChatErrorType` | the alert of D6 |
+| Kotlin `views/chat/ComposeView.kt`, `views/helpers/Utils.kt` | `sendMessage`, `sendMessageAsync` | 1.5 and 2.3: the check on Send; with `textFile`, no text message, the attachment without its text, then `MCFile("")` with message.md; a quote goes with the first message |
+| iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift` | `sendMessage`, `sendMessageAsync` | as Kotlin |
 
 ## 7. Tests
 
@@ -231,7 +277,8 @@ The head's event and signature are read from its `messages` row. `chat_schema.sq
 | R5, R6, R7 | `Groups.hs`, "should send signed long channel post and its history": verified, and served signed in history |
 | R6, D5 | `Groups.hs`, "should refuse long channel post with an older relay": `CELargeMsgRelays` names the relay; the response is recorded for the app tests |
 | D6 | Kotlin `LongMessageAlertTest` (send and edit), iOS `LongMessageTests` (send): the alert on the recorded response |
+| R11, D15 | Kotlin `LongMessageAlertTest.imageWithTextOverLimit`, iOS `LongMessageTests.testImageWithTextOverLimit`: the alert's texts for an image, and Send as file calls its action |
 
 ## 8. Order of work
 
-One pull request: the protocol, the core, the relay alert in both apps, the tests, and the protocol docs.
+One pull request: the protocol, the core, the relay alert and the text file offer in both apps, the tests, and the protocol docs.

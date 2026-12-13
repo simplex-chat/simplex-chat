@@ -47,28 +47,26 @@
 <text x="20" y="544" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">C</text>
 <clipPath id="a2"><rect x="20" y="554" width="402" height="196" rx="8"/></clipPath><g clip-path="url(#a2)">
 <rect x="20" y="554" width="402" height="196" fill="#ffffff"/><rect x="20" y="554" width="402" height="196" fill="#000000" fill-opacity="0.6"/>
-<rect x="61" y="570" width="320" height="164" rx="25" fill="#ffffff"/>
-<text x="221" y="608" font-size="20" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">Message is too long</text>
-<text x="221" y="642" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle">Messages can have up to</text>
-<text x="221" y="662" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle">16,000 characters. Send the text</text>
-<text x="221" y="682" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle">as a file?</text>
-<text x="89" y="714" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF">Cancel</text>
-<text x="353" y="714" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="end">Send as file</text>
+<rect x="61" y="580" width="320" height="144" rx="25" fill="#ffffff"/>
+<text x="221" y="618" font-size="20" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">Message is too long</text>
+<text x="221" y="652" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle">Over 16,000 characters. Send the</text>
+<text x="221" y="672" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle">text as a file?</text>
+<text x="89" y="704" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF">Cancel</text>
+<text x="353" y="704" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="end">Send as file</text>
 </g><rect x="20" y="554" width="402" height="196" rx="8" fill="none" stroke="#D6D9E0"/>
 <clipPath id="i2"><rect x="446" y="554" width="402" height="196" rx="8"/></clipPath><g clip-path="url(#i2)">
 <rect x="446" y="554" width="402" height="196" fill="#ffffff"/><rect x="446" y="554" width="402" height="196" fill="#000000" fill-opacity="0.2"/>
-<rect x="512" y="580" width="270" height="144" rx="14" fill="#F2F2F2"/>
-<text x="647" y="614" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000" text-anchor="middle">Message is too long</text>
-<text x="647" y="636" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">Messages can have up to 16,000</text>
-<text x="647" y="652" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">characters. Send the image, and the</text>
-<text x="647" y="668" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">text as a file?</text>
-<line x1="512" y1="680" x2="782" y2="680" stroke="#C8C8CC" stroke-width="0.66"/>
-<line x1="647" y1="680" x2="647" y2="724" stroke="#C8C8CC" stroke-width="0.66"/>
-<text x="579.5" y="708" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="middle">Cancel</text>
-<text x="714.5" y="708" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0088FF" text-anchor="middle">Send as file</text>
+<rect x="512" y="588" width="270" height="128" rx="14" fill="#F2F2F2"/>
+<text x="647" y="622" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000" text-anchor="middle">Message is too long</text>
+<text x="647" y="644" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">Over 16,000 characters. Send the</text>
+<text x="647" y="660" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">image, and the text as a file?</text>
+<line x1="512" y1="672" x2="782" y2="672" stroke="#C8C8CC" stroke-width="0.66"/>
+<line x1="647" y1="672" x2="647" y2="716" stroke="#C8C8CC" stroke-width="0.66"/>
+<text x="579.5" y="700" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="middle">Cancel</text>
+<text x="714.5" y="700" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0088FF" text-anchor="middle">Send as file</text>
 </g><rect x="446" y="554" width="402" height="196" rx="8" fill="none" stroke="#D6D9E0"/>
 <text x="20" y="780" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Each app shows both texts: a text alone, and a text with an image; a video or a file is named as such.</text>
-<text x="20" y="800" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A and B say nothing of the limit, so they fit a text of 16,000 characters or fewer that is still over 4 blocks (emoji, Chinese beside an image).</text>
+<text x="20" y="800" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">The alert shows on Send for a text over 16,000 characters, before anything is sent. A shorter text over 4 blocks (emoji) gets today's alert.</text>
 <text x="20" y="820" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Send as file: the image or other attachment first, without a caption, then message.md with the whole text. Cancel keeps the composed message.</text>
 <text x="20" y="840" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
 </svg>
