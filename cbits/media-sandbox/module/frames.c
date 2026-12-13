@@ -11,7 +11,9 @@ static struct {
   uint32_t decodable;
   uint32_t shown;
   int converted;
+  uint32_t orientation;
   uint8_t *pixels;
+  uint8_t *oriented;
 } frames;
 
 typedef struct {
@@ -185,20 +187,32 @@ void frames_close(void)
   if (frames.animation.close)
     frames.animation.close(frames.animation.state);
   free(frames.pixels);
+  free(frames.oriented);
   memset(&frames, 0, sizeof(frames));
 }
 
-void frames_still(Image *image, uint32_t width, uint32_t height)
+const char *frames_still(Image *image, uint32_t width, uint32_t height, uint32_t orientation)
 {
+  uint8_t *oriented;
+
   memset(&frames, 0, sizeof(frames));
+  premultiply(image->pixels, image->layout, (size_t)width * height);
+  if (orientation >= 2) {
+    if (!(oriented = malloc((size_t)width * height * 4)))
+      return "image is too large";
+    orient_into(image->pixels, width, height, 4, (int)orientation, oriented);
+    free(image->pixels);
+    image->pixels = oriented;
+  }
   frames.width = width;
   frames.height = height;
   frames.pixels = image->pixels;
-  premultiply(image->pixels, image->layout, (size_t)width * height);
   image->pixels = NULL;
+  return NULL;
 }
 
-const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, Image *metadata)
+const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, uint32_t orientation,
+                           Image *metadata)
 {
   const char *error;
 
@@ -209,8 +223,9 @@ const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, ui
   frames.width = width;
   frames.height = height;
   frames.length = frames.decodable = length;
+  frames.orientation = orientation;
   frames.converted = !error && colour_prepare(metadata, LAYOUT_RGBA8_PREMULTIPLIED);
-  if (!error && !(frames.pixels = malloc((size_t)width * height * 4))) {
+  if (!error && (!(frames.pixels = malloc((size_t)width * height * 4)) || (orientation >= 2 && !(frames.oriented = malloc((size_t)width * height * 4))))) {
     frames_close();
     error = "image is too large";
   }
@@ -228,7 +243,7 @@ const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *dura
   const uint8_t *canvas;
   const char *error;
 
-  *pixels = frames.pixels;
+  *pixels = frames.oriented ? frames.oriented : frames.pixels;
   *duration = 0;
   if (!frames.animation.next)
     return NULL;
@@ -248,5 +263,7 @@ const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *dura
     return error;
   if (frames.converted)
     colour_apply(frames.pixels, (size_t)frames.width * frames.height);
+  if (frames.oriented)
+    orient_into(frames.pixels, frames.width, frames.height, 4, (int)frames.orientation, frames.oriented);
   return NULL;
 }

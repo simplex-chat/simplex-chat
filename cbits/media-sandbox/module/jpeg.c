@@ -164,7 +164,17 @@ static uint64_t coefficient_bytes(j_decompress_ptr cinfo)
   return bytes;
 }
 
-const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory)
+static uint32_t marker_orientation(j_decompress_ptr cinfo)
+{
+  jpeg_saved_marker_ptr marker;
+
+  for (marker = cinfo->marker_list; marker; marker = marker->next)
+    if (marker->marker == JPEG_APP0 + 1 && marker->data_length >= 6 && !memcmp(marker->data, "Exif\0\0", 6))
+      return (uint32_t)exif_orientation(marker->data + 6, marker->data_length - 6);
+  return 1;
+}
+
+const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, uint32_t *orientation, DecodeMemory *memory)
 {
   Decoder *d = calloc(1, sizeof(Decoder));
   const char *error;
@@ -177,10 +187,12 @@ const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, DecodeMe
     return error;
   }
   open_decoder(d, size);
+  jpeg_save_markers(&d->cinfo, JPEG_APP0 + 1, 0xFFFF);
   error = read_header(d, FALSE);
   *width = d->cinfo.image_width;
   *height = d->cinfo.image_height;
   if (!error) {
+    *orientation = marker_orientation(&d->cinfo);
     memory->held = coefficient_bytes(&d->cinfo);
     memory->layout = d->cinfo.jpeg_color_space == JCS_GRAYSCALE                                      ? LAYOUT_Y8
                      : d->cinfo.jpeg_color_space == JCS_CMYK || d->cinfo.jpeg_color_space == JCS_YCCK ? LAYOUT_CMYK8

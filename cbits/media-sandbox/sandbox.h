@@ -13,6 +13,7 @@
 #define SANDBOX_MEMORY_LIMIT (-8)
 #define SANDBOX_INPUT (-9)
 #define SANDBOX_SIGNAL_HANDLER (-10)
+#define SANDBOX_UNSUPPORTED (-11)
 
 #define SANDBOX_MESSAGE_SIZE 256
 
@@ -41,6 +42,7 @@ typedef struct {
   uint32_t height;
   uint32_t frames;
   uint32_t loops;
+  uint32_t orientation;
 } sandbox_header;
 
 typedef struct {
@@ -54,10 +56,7 @@ typedef struct {
 
 typedef struct {
   uint32_t alpha;
-  const uint8_t *icc;
-  uint32_t icc_size;
-  const uint8_t *exif;
-  uint32_t exif_size;
+  uint32_t profile;
 } sandbox_frames;
 
 typedef struct {
@@ -82,7 +81,7 @@ int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits,
 
 int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
 
-int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, sandbox_image *image);
+int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t deadline_ns, sandbox_image *image);
 
 int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames);
 
@@ -114,7 +113,7 @@ int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const ui
 int sandbox_read_output(const sandbox_limits *limits, uint32_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t address,
                         const uint8_t *data, uint32_t length, char *message);
 
-int sandbox_read_start(const sandbox_limits *limits, uint32_t size, uint32_t address, const uint8_t *data, uint32_t length, char *message);
+int sandbox_read_start(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, char *message);
 
 int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
                        char *message);
