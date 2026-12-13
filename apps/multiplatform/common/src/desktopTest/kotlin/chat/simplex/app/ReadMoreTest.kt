@@ -211,6 +211,7 @@ class ReadMoreTest {
     tapText("first 16", "Read more")
     waitForIdle()
     assertEquals(listOf(1, 0, 1), listOf(texts("first 30"), texts("second 17"), texts("Read more")))
+    onNode(hasText("second 16", substring = true), useUnmergedTree = true).performScrollTo()
     val point = tapText("second 16", "Read more", long = true)
     assertTrue(
       onAllNodesWithText("Copy").fetchSemanticsNodes().isNotEmpty(),
@@ -353,9 +354,11 @@ class ReadMoreTest {
     node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
     val layout = layouts.single()
     val box = layout.getBoundingBox(layout.layoutInput.text.text.indexOf(target) + 1)
-    val point = node.fetchSemanticsNode().boundsInRoot.topLeft + box.center
+    val bounds = node.fetchSemanticsNode().boundsInRoot
+    val point = bounds.topLeft + box.center
     val root = onRoot().fetchSemanticsNode().boundsInRoot
     assertTrue(root.contains(point), "$target at $point is outside the window $root")
+    assertEquals(layout.size.height.toFloat(), bounds.height, 1f, "the text of $nodeText is cut to $bounds")
     node.performTouchInput { if (long) longClick(box.center) else click(box.center) }
     waitForIdle()
     return point
