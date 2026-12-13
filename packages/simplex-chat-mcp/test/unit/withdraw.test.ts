@@ -31,11 +31,20 @@ function engine(answers: {[tool: string]: object[]}) {
   return {$, calls, aborted, timers, file}
 }
 
-function hooks(): <K extends keyof Events>(event: K) => Hook<K> {
-  const registered = new Map<string, unknown>()
-  const on: On = (event, hook) => registered.set(event, hook)
+function registered(): {hooks: Map<string, unknown>; catches: Map<string, unknown>} {
+  const hooks = new Map<string, unknown>()
+  const catches = new Map<string, unknown>()
+  const on: On = (event, hook) => {
+    hooks.set(event, hook)
+    return {catch: handler => void catches.set(event, handler)}
+  }
   register(on)
-  return event => registered.get(event) as Hook<typeof event>
+  return {hooks, catches}
+}
+
+function hooks(): <K extends keyof Events>(event: K) => Hook<K> {
+  const {hooks} = registered()
+  return event => hooks.get(event) as Hook<typeof event>
 }
 
 const settled = (): Promise<void> => new Promise(resolve => setImmediate(resolve))
@@ -53,6 +62,17 @@ describe("hooks module", () => {
       ["plugin:simplex:simplex prompt_submit", {items: [41, 42]}],
       ["plugin:simplex:simplex prompt_submit", {items: [43]}],
     ])
+  })
+
+  it("lets the prompt through when its prompt.submit hook fails, by the hook's .catch, the only one", async () => {
+    const {$} = engine({})
+    const {hooks, catches} = registered()
+    const failing: Engine = {...$, mcp: {call: async () => Promise.reject(new Error("disconnected"))}}
+    const e = {text: tag(41), origin: channel}
+    const next = async (prompt: Events["prompt.submit"]) => ({text: prompt.text})
+    await expect((hooks.get("prompt.submit") as Hook<"prompt.submit">)(failing, e, next)).rejects.toThrow("disconnected")
+    expect([...catches.keys()]).toEqual(["prompt.submit"])
+    expect(await (catches.get("prompt.submit") as Hook<"prompt.submit">)(failing, e, next)).toEqual({text: tag(41)})
   })
 
   it("checks the running turn with the items of all its prompts each second the text of the withdrawals file changed, stops it and reports the stop when turn_check returns a withdrawn item, ignores the turns of agents, and stops checking at the turn's end", async () => {

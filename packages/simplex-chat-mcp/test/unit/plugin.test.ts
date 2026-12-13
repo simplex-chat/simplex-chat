@@ -1,6 +1,7 @@
 import {spawn} from "child_process"
 import {readFileSync} from "fs"
 import {join} from "path"
+import {register} from "../../hooks/plugin"
 import {configVariables, defaultConfig} from "../../src/config"
 
 const read = (file: string): any => JSON.parse(readFileSync(join(__dirname, "../..", file), "utf8"))
@@ -53,8 +54,11 @@ describe("plugin", () => {
     expect(hooks.Notification).toEqual([{matcher: "permission_prompt|worker_permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|quota_auto_resume_stale|quota_auto_resume_disabled", hooks: [{type: "command", command: cli("hook turn"), async: true}]}])
   })
 
-  it("names the hooks module that withdraws prompts, in the hooks folder that the package ships", () => {
-    expect(read("hooks/hooks.json").modules).toEqual(["./withdraw.ts"])
+  it("names one hooks module, the entry point that registers the hooks of withdrawn prompts, in the hooks folder that the package ships", () => {
+    expect(read("hooks/hooks.json").modules).toEqual(["./plugin.ts"])
+    const events: string[] = []
+    register((event, _hook) => (events.push(event), {catch: () => undefined}))
+    expect(events).toEqual(["prompt.submit", "turn.start", "turn.complete"])
     expect(packageJson.files).toContain("hooks")
   })
 

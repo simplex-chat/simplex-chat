@@ -13,7 +13,9 @@ export interface Events {
 
 export type Next<K extends keyof Events> = (e: Events[K]) => Promise<unknown>
 
-export type On = <K extends keyof Events>(event: K, hook: ($: Engine, e: Events[K], next: Next<K>) => unknown) => unknown
+export type Hook<K extends keyof Events> = ($: Engine, e: Events[K], next: Next<K>) => unknown
+
+export type On = <K extends keyof Events>(event: K, hook: Hook<K>) => {catch: (handler: Hook<K>) => void}
 
 interface Withdrawals {
   starting: number[]
@@ -30,7 +32,7 @@ const channelTag = /<channel source="plugin:simplex:simplex"[^\n]* item="(\d+)"[
 
 export function register(on: On): void {
   const state: Withdrawals = {starting: [], checking: false}
-  on("prompt.submit", ($, e, next) => submitted($, e, next, state))
+  on("prompt.submit", ($, e, next) => submitted($, e, next, state)).catch((_$, e, next) => next(e))
   on("turn.start", ($, e, next) => started($, e, next, state))
   on("turn.complete", (_$, e, next) => completed(e, next, state))
 }

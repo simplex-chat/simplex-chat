@@ -40,8 +40,11 @@ onDeleted(deletion: T.ChatItemDeletion): void
 private withdraw(sender: T.GroupMember, item: number): void
 function deletedBySender(deletion: T.ChatItemDeletion): T.GroupMember | undefined
 
-// hooks/withdraw.ts, the hooks module
-export const register: (on: On) => void
+// hooks/plugin.ts, the hooks module, the plugin's one entry point
+export function register(on: On): void
+
+// hooks/withdraw.ts
+export function register(on: On): void
 export function channelItems(text: string): number[]
 ```
 
@@ -137,8 +140,9 @@ sequenceDiagram
 | `hub.ts` | `Session.newest`, set in `deliver` for a message; `Session.deleted`, which `deliver` skips; `onDeleted` takes the deletion and queues `withdraw`; `Hub.onEvent` passes the deletion |
 | `files.ts` | `withdrawalsFile`, `touchWithdrawalsFile` |
 | `session.ts` | `Withdrawals`; the tools `prompt_submit` and `turn_check`; the channel instructions on `withdrawn`; `channelNotification` returns the message, and the link records prompts and withdrawals |
-| `hooks/withdraw.ts` | the hooks module |
-| `hooks/hooks.json` | `modules` |
+| `hooks/plugin.ts` | the hooks module: one per plugin, so later modules register from it |
+| `hooks/withdraw.ts` | the hooks of withdrawn prompts; `.catch` passes the prompt when `prompt.submit` fails |
+| `hooks/hooks.json` | `modules: ["./plugin.ts"]` |
 | REFERENCE.md, spec | the rules of part 1, in master's phrase length |
 
 ## 6. Tests
@@ -164,7 +168,8 @@ The hooks module's behaviour in Claude Code rests on its code, 2.1.311, until th
 | `$.turn.abort` cancels the running turn and its tools | 252391607, 275894116 |
 | a background agent has an abort of its own | 253129016, 256787648 |
 | a backgrounded command leaves the turn's abort | 248738757, 248735251 |
-| hooks.json names a hooks module under `modules` | 239332000 |
+| hooks.json names a hooks module under `modules`, at most one (`oo=1`) | 239332000, 239331631 |
+| two hooks files of a plugin that each name a module load neither | 252937614 |
 | a queued prompt that starts a turn passes the prompt hooks without `turnId` | 257646140 |
 | `$.mcp.call` runs `$.tool.call`, the tool pipeline with the settings hooks | 252375403, 252368066 |
 | `$.fs.read` opens, reads and closes the file in the process, outside the tool pipeline | 252109865 |
