@@ -36,7 +36,7 @@ flowchart LR
 
 ## Change
 
-flake.lock pins haskell.nix `simplex` with simplex-chat/haskell.nix#10: a patch of GHC 9.14 for Android targets, overlays/patches/ghc/ghc-9.14-deterministic-preload-units.patch, orders the preload units by unit id, as a8aa18688d2a does. The pin also brings the merge of upstream haskell.nix into `simplex` and simplex-chat/haskell.nix#9.
+flake.lock pins haskell.nix `simplex` at 67b84691, the merge of upstream master (013ea5c9) by simplex-chat/haskell.nix#12, with the same tree as upstream master. Upstream has the patch of simplex-chat/haskell.nix#10 (ican-group/haskell.nix#2718): for Android targets of GHC 9.14, overlays/patches/ghc/ghc-9.14-deterministic-preload-units.patch orders the preload units by unit id, as a8aa18688d2a does. The pin also brings upstream's other changes since b25d99b0 and the hackage.nix and stackage.nix revisions of its lock.
 
 The reproduce script and its steps are unchanged.
 
