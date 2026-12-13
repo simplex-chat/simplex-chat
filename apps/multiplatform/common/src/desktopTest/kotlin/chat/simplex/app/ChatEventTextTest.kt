@@ -23,7 +23,7 @@ class ChatEventTextTest {
     var result: Pair<AnnotatedString, AnnotatedString>? = null
     renderScene {
       SimpleXTheme {
-        CompositionLocalProvider(LocalTerminalLayout provides terminal) {
+        CompositionLocalProvider(LocalChatLayout provides if (terminal) ChatLayoutMode.Terminal else ChatLayoutMode.Classic) {
           ChatEventWithMeta(event) { separator, ts ->
             result = separator to ts
             Box(Modifier.size(1.dp))

@@ -98,6 +98,26 @@ class AudioRecorder {
     }
 }
 
+enum PlaybackSpeed: Int, CaseIterable {
+    case x0_5 = -4, x0_6, x0_7, x0_85, x1, x1_2, x1_4, x1_7, x2
+
+    static let main: [PlaybackSpeed] = [.x0_5, .x0_7, .x1, .x1_4, .x2]
+
+    var rate: Float { pow(2, Float(rawValue) / 4) }
+
+    var next: PlaybackSpeed {
+        switch self {
+        case .x1: .x1_4
+        case .x1_4: .x0_7
+        default: .x1
+        }
+    }
+
+    var text: String {
+        ((rate * 20).rounded() / 20).formatted(.number.precision(.fractionLength(0...2))) + "×"
+    }
+}
+
 class AudioPlayer: NSObject, AVAudioPlayerDelegate {
     var onTimer: ((TimeInterval) -> Void)?
     var onFinishPlayback: (() -> Void)?
@@ -110,7 +130,7 @@ class AudioPlayer: NSObject, AVAudioPlayerDelegate {
         self.onFinishPlayback = onFinishPlayback
     }
 
-    func start(fileSource: CryptoFile, at: TimeInterval?) {
+    func start(fileSource: CryptoFile, at: TimeInterval?, speed: PlaybackSpeed = .x1) {
         let url = getAppFilePath(fileSource.filePath)
         if let cfArgs = fileSource.cryptoArgs {
             if let data = try? readCryptoFile(path: url.path, cryptoArgs: cfArgs) {
@@ -120,7 +140,9 @@ class AudioPlayer: NSObject, AVAudioPlayerDelegate {
             audioPlayer = try? AVAudioPlayer(contentsOf: url)
         }
         audioPlayer?.delegate = self
+        audioPlayer?.enableRate = true
         audioPlayer?.prepareToPlay()
+        audioPlayer?.rate = speed.rate
         if let at = at {
             audioPlayer?.currentTime = at
         }
@@ -145,6 +167,10 @@ class AudioPlayer: NSObject, AVAudioPlayerDelegate {
 
     func play() {
         audioPlayer?.play()
+    }
+
+    func setSpeed(_ speed: PlaybackSpeed) {
+        audioPlayer?.rate = speed.rate
     }
 
     func seek(_ to: TimeInterval) {

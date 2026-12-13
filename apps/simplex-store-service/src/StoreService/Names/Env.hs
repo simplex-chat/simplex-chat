@@ -17,6 +17,7 @@ import StoreService.Names.Sender (Sender, newSender)
 import StoreService.Names.Turns (Turns)
 import StoreService.Names.Unavailable (Unavailable)
 import StoreService.Providers (Provider)
+import StoreService.Sanctions (Sanctions)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Waiters (Waiters)
 
@@ -35,15 +36,16 @@ data NamesEnv = NamesEnv
     neProviders :: [Provider],
     neReport :: Text -> IO (),
     neUnavailable :: Unavailable,
+    neSanctions :: Maybe Sanctions,
     neSale :: SaleState
   }
 
-newNamesEnv :: ChatController -> User -> NamesConfig -> DBStore -> Turns -> Phases -> Waiters -> [Provider] -> (Text -> IO ()) -> Unavailable -> IO NamesEnv
-newNamesEnv neChat@ChatController {random} neUser neConfig@NamesConfig {nTLD, nChain, nRecordEditsPerYear, nMinPriceCentsPerYear} neStore neTurns nePhases neWaiters neProviders neReport neUnavailable = do
+newNamesEnv :: ChatController -> User -> NamesConfig -> DBStore -> Turns -> Phases -> Waiters -> [Provider] -> (Text -> IO ()) -> Unavailable -> Maybe Sanctions -> IO NamesEnv
+newNamesEnv neChat@ChatController {random} neUser neConfig@NamesConfig {nTLD, nChain, nRecordEditsPerYear, nMinPriceCentsPerYear} neStore neTurns nePhases neWaiters neProviders neReport neUnavailable neSanctions = do
   chain <- newChainClient random nChain
   neContracts <- newContracts neStore nTLD nMinPriceCentsPerYear chain
   neProfiles <- newProfiles defaultProfileLimits monotonicSeconds (chatProfile neChat neUser) systemResolver
   neSender <- newSender random chain neStore currentSecond
   neRecords <- newRecords neStore neTurns neContracts neSender nTLD nRecordEditsPerYear currentSecond
   neSale <- newSaleState
-  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neWaiters, neProviders, neReport, neUnavailable, neSale}
+  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neWaiters, neProviders, neReport, neUnavailable, neSanctions, neSale}

@@ -6,7 +6,7 @@ Chat bot for registering and searching groups. Superusers and admins are configu
 
 ## Prerequisites
 
-- GHC 9.14.1 — install via [GHCup](https://www.haskell.org/ghcup/)
+- GHC 9.14.2 — install via [GHCup](https://www.haskell.org/ghcup/)
 - Cabal 3.16.1+
 
 ---

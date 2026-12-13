@@ -1,5 +1,9 @@
 package chat.simplex.common.views.helpers
 
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.*
 import android.graphics.Typeface
@@ -11,6 +15,7 @@ import android.text.Spanned
 import android.text.SpannedString
 import android.text.style.*
 import android.util.Base64
+import android.util.LruCache
 import android.view.WindowManager
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
@@ -25,6 +30,7 @@ import chat.simplex.common.helpers.*
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
 import chat.simplex.res.*
+import coil.memory.MemoryCache
 import coil.size.Size
 import dev.icerock.moko.resources.StringResource
 import java.io.*
@@ -171,25 +177,55 @@ private fun spannableStringToAnnotatedString(
 actual fun getAppFileUri(fileName: String): URI =
   FileProvider.getUriForFile(androidAppContext, "$APPLICATION_ID.provider", if (File(fileName).isAbsolute) File(fileName) else File(getAppFilePath(fileName))).toURI()
 
-actual fun clearImageCaches() {}
+internal val imageMemoryCache by lazy {
+  val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
+  MemoryCache.Builder(androidAppContext).maxSizeBytes(memoryClassMB * 1024 * 1024 / 8).build()
+}
+
+internal fun loadedImageKey(file: CIFile): String = "${file.fileId} ${file.fileSource?.filePath}"
+
+private val loadedImageCache by lazy {
+  val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
+  object : LruCache<String, ByteArray>(memoryClassMB * 1024 * 1024 / 8) {
+    override fun sizeOf(key: String, value: ByteArray): Int = value.size
+  }.also { cache ->
+    androidAppContext.registerComponentCallbacks(object : ComponentCallbacks2 {
+      override fun onTrimMemory(level: Int) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) cache.evictAll()
+        else if (level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW until ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) cache.trimToSize(cache.size() / 2)
+      }
+      override fun onConfigurationChanged(newConfig: Configuration) {}
+      override fun onLowMemory() = cache.evictAll()
+    })
+  }
+}
+
+actual fun clearImageCaches() {
+  loadedImageCache.evictAll()
+  imageMemoryCache.clear()
+}
 
 // https://developer.android.com/training/data-storage/shared/documents-files#bitmap
 actual suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>? {
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
+    val key = loadedImageKey(file)
     try {
-      val data = if (file.fileSource?.cryptoArgs != null) {
-        try {
-          readCryptoFile(getAppFilePath(file.fileSource.filePath), file.fileSource.cryptoArgs)
-        } catch (e: Exception) {
-          Log.e(TAG, "Unable to read crypto file: " + e.stackTraceToString())
-          return null
+      val data = loadedImageCache[key] ?: run {
+        val data = if (file.fileSource?.cryptoArgs != null) {
+          try {
+            readCryptoFile(getAppFilePath(file.fileSource.filePath), file.fileSource.cryptoArgs)
+          } catch (e: Exception) {
+            Log.e(TAG, "Unable to read crypto file: " + e.stackTraceToString())
+            return null
+          }
+        } else {
+          File(getAppFilePath(file.fileName)).readBytes()
         }
-      } else {
-        File(getAppFilePath(file.fileName)).readBytes()
+        if (!isImageFile(data)) return null
+        data.also { if (it.size <= loadedImageCache.maxSize() / 2) loadedImageCache.put(key, it) }
       }
-      if (!isImageFile(data)) return null
-      decodeSampledBitmapFromByteArray(data, 1000, 1000).asImageBitmap() to data
+      (imageMemoryCache[MemoryCache.Key(key)]?.bitmap ?: decodeSampledBitmapFromByteArray(data, 1000, 1000)).asImageBitmap() to data
     } catch (e: Exception) {
       Log.e(TAG, e.stackTraceToString())
       null

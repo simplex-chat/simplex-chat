@@ -98,7 +98,7 @@ actual object AudioPlayer: AudioPlayerInterface {
   private var progressJob: Job? = null
 
   // Returns real duration of the track
-  private fun start(fileSource: CryptoFile, smallView: Boolean, seek: Int? = null, onProgressUpdate: (position: Int?, state: TrackState) -> Unit): Int? {
+  private fun start(fileSource: CryptoFile, smallView: Boolean, seek: Int? = null, speed: PlaybackSpeed, onProgressUpdate: (position: Int?, state: TrackState) -> Unit): Int? {
     val absoluteFilePath = if (fileSource.isAbsolutePath) fileSource.filePath else getAppFilePath(fileSource.filePath)
     if (!File(absoluteFilePath).exists()) {
       Log.e(TAG, "No such file: ${fileSource.filePath}")
@@ -127,6 +127,7 @@ actual object AudioPlayer: AudioPlayerInterface {
       }
     }
     if (seek != null) player.seekTo(seek)
+    applySpeed(speed)
     player.start()
     currentlyPlaying.value = CurrentlyPlayingState(fileSource, onProgressUpdate, smallView)
     progressJob = CoroutineScope(Dispatchers.Default).launch {
@@ -140,6 +141,9 @@ actual object AudioPlayer: AudioPlayerInterface {
         }
         delay(50)
         onProgressUpdate(player.currentPosition, TrackState.PLAYING)
+      }
+      if (isActive) {
+        onProgressUpdate(player.duration, TrackState.PAUSED)
       }
       onProgressUpdate(null, TrackState.PAUSED)
       currentlyPlaying.value?.fileSource?.deleteTmpFile()
@@ -198,13 +202,14 @@ actual object AudioPlayer: AudioPlayerInterface {
     audioPlaying: MutableState<Boolean>,
     progress: MutableState<Int>,
     duration: MutableState<Int>,
+    speed: MutableState<PlaybackSpeed>,
     resetOnEnd: Boolean,
     smallView: Boolean,
   ) {
     if (progress.value == duration.value) {
       progress.value = 0
     }
-    val realDuration = start(fileSource, smallView = smallView, progress.value) { pro, state ->
+    val realDuration = start(fileSource, smallView = smallView, progress.value, speed.value) { pro, state ->
       if (pro != null) {
         progress.value = pro
       }
@@ -212,8 +217,10 @@ actual object AudioPlayer: AudioPlayerInterface {
         audioPlaying.value = false
         if (pro == duration.value) {
           progress.value = if (resetOnEnd) 0 else duration.value
+          speed.value = PlaybackSpeed.X1
         } else if (state == TrackState.REPLACED) {
           progress.value = 0
+          speed.value = PlaybackSpeed.X1
         }
       }
     }
@@ -231,6 +238,19 @@ actual object AudioPlayer: AudioPlayerInterface {
     pro.value = ms
     if (currentlyPlaying.value?.fileSource?.filePath == filePath) {
       player.seekTo(ms)
+    }
+  }
+
+  override fun setSpeed(speed: PlaybackSpeed, state: MutableState<PlaybackSpeed>, filePath: String?) {
+    state.value = speed
+    if (currentlyPlaying.value?.fileSource?.filePath == filePath) {
+      applySpeed(speed)
+    }
+  }
+
+  private fun applySpeed(speed: PlaybackSpeed) {
+    if (!player.controls().setRate(speed.rate)) {
+      Log.e(TAG, "Playback rate ${speed.rate} not set")
     }
   }
 

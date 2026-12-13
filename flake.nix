@@ -26,7 +26,7 @@
       }; in
       # `appendOverlays` with a singleton is identical to `extend`.
       let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
-      let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc9141", ... }: pkgs'.haskell-nix.project {
+      let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc9142", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
         index-state = "2026-11-28T00:00:00Z";
         # We need this, to specify we want the cabal project.
