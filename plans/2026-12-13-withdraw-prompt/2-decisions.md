@@ -19,6 +19,11 @@ The user's decisions.
 - Date and place: 2026-12-13, on the plan's decision page.
 - Shapes: R6
 
+### D5 (Q7, Q1, Q3). Dropped at the handover, stopped at once
+- Decision: the plugin holds no prompt. Claude Code drops a withdrawn prompt that Claude has not read at the step or turn that would pass it to Claude. While Claude works on it, Claude Code stops the turn at once, as Esc does, and Claude is then told; background agents keep running. After the answer, Claude is told at once. The plugin does this with a hooks module inside Claude Code; without hooks modules, Claude is only told.
+- Date and place: 2026-12-13, on the plan's decision page.
+- Shapes: R2, R3, R4, R7
+
 ## The group
 
 ### D4 (Q4, Q8). A reply only when Claude had the prompt

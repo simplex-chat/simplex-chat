@@ -1,6 +1,6 @@
 # Withdraw a prompt
 
-Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). A rule marked Q7 follows its recommendation until it is answered.
+Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). Specification: [3-spec.md](3-spec.md).
 
 ## 1. Problem
 
@@ -60,9 +60,9 @@ sequenceDiagram
 | | Rule |
 |---|---|
 | R1 (U1, U2, U3) | Only a member's newest prompt is withdrawn, when the member deletes it for everyone. A deletion of an older prompt, a deletion for oneself and a moderation withdraw nothing. |
-| R2 (U1) | The plugin passes every prompt to Claude Code at once, as today, and holds no prompt. Claude Code drops a withdrawn prompt at the step or turn that would pass it to Claude (Q7). |
-| R3 (U2) | When Claude works on the withdrawn prompt, Claude Code stops the turn at once, as Esc does: its running commands and foreground subagents stop. Background agents keep running. Then Claude is told (Q7). |
-| R4 (U3) | When Claude answered the withdrawn prompt, Claude is told at once and confirms in short (Q7). |
+| R2 (U1) | The plugin passes every prompt to Claude Code at once, as today, and holds no prompt. Claude Code drops a withdrawn prompt at the step or turn that would pass it to Claude (D5). |
+| R3 (U2) | When Claude works on the withdrawn prompt, Claude Code stops the turn at once, as Esc does: its running commands and foreground subagents stop. Background agents and background commands keep running. Then Claude is told (D5). |
+| R4 (U3) | When Claude answered the withdrawn prompt, Claude is told at once and confirms in short (D5). |
 | R5 (U4) | A prompt withdrawn before it reached Claude gets no post: the app's own deletion shows it, marked deleted or removed as the group's preference "Delete for everyone" sets. Claude replies only when it had the prompt: its turn was stopped, or had ended. |
 | R6 (U3) | A deletion while the session's Claude Code does not run is not passed to Claude. |
 | R7 (U1) | Claude Code versions without hooks modules only tell Claude, as in R4. |
