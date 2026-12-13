@@ -28,7 +28,7 @@ fun CICallItemView(
   ItemWithMeta(meta = { CIMetaView(cItem, timedMessagesTTL, showStatus = false, showEdited = false, showViaProxy = false, showTimestamp = showTimestamp) }) { inlineMeta ->
     Column(
       Modifier
-        .padding(horizontal = if (LocalTerminalLayout.current) CHAT_ITEM_TEXT_PADDING else 4.dp)
+        .padding(horizontal = if (LocalChatLayout.current == ChatLayoutMode.Terminal) CHAT_ITEM_TEXT_PADDING else 4.dp)
         .padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
       @Composable fun ConnectingCallIcon() = Icon(painterResource(MR.images.ic_settings_phone), stringResource(MR.strings.icon_descr_call_connecting), tint = SimplexGreen)
       when (status) {

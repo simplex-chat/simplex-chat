@@ -7,7 +7,7 @@ tempdir="$(mktemp -d)"
 init_dir="$PWD"
 
 repo_name="simplex-chat"
-repo="https://github.com/simplex-chat/${repo_name}"
+repo="https://github.com/${2:-simplex-chat}/${repo_name}"
 
 image_name='sx-local'
 container_name='sx-builder'

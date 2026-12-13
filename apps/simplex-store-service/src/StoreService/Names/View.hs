@@ -53,6 +53,7 @@ import StoreService.Names.Profiles (deadlineIn, withSlot)
 import StoreService.Names.Registration (DisputeDays, LinkKind)
 import StoreService.Names.Signatures (AgreedTerms (..))
 import StoreService.Names.Store (Balance (..), Commit (..), FailReason, InvoiceClose, LateWait, NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice, waitingPlace)
+import StoreService.Store.Invoices (invoiceScreening)
 
 data PaidWith
   = PWInvoice {method :: Text, invoiceId :: Maybe InvoiceId}
@@ -74,6 +75,7 @@ data PhaseView
   | PVTaken
   | PVFailed {reason :: FailReason, heldUntil :: Maybe UTCTime}
   | PVEnded
+  | PVScreening
   deriving (Eq, Show)
 
 data Signing = SAwaiting {toSign :: ToSign} | SSigned | SLapsed
@@ -145,6 +147,7 @@ data NameRefusal
   | NRProviderUnavailable
   | NRTermsUnavailable {wait :: Maybe Int}
   | NREditPending
+  | NRAddressRefused
   deriving (Eq, Show)
 
 $(JQ.deriveToJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal)
@@ -152,11 +155,14 @@ $(JQ.deriveToJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitN
 -- | The balance, and what a closed order's late money waits on.
 registrationView :: DBStore -> NamesConfig -> Contracts -> UTCTime -> NameRegistrationOrder -> IO RegistrationView
 registrationView st cfg ct now r = do
-  (balance, late) <- withTransaction st $ \db -> do
+  (balance, late, screening) <- withTransaction st $ \db -> do
     balance <- getBalance db (nrId r)
     late <- maybe (pure Nothing) (lateWait db) (paymentInvoice $ nrPayment r)
-    pure (balance, late)
-  toRegistrationView cfg r balance late <$> phaseView st ct now r
+    screening <- case (nrPhase r, paymentInvoice $ nrPayment r) of
+      (OTaken _, Just invId) -> invoiceScreening db invId
+      _ -> pure False
+    pure (balance, late, screening)
+  toRegistrationView cfg r balance late . (\shown -> if screening then PVScreening else shown) <$> phaseView st ct now r
 
 -- | The chain is read only while a committed order awaits its owner's signature.
 phaseView :: DBStore -> Contracts -> UTCTime -> NameRegistrationOrder -> IO PhaseView
@@ -172,6 +178,8 @@ phaseView st ct now r@NameRegistrationOrder {nrPhase, nrReveal} = case nrPhase o
   OTaken _ -> pure PVTaken
   OFailed _ why -> pure PVFailed {reason = why, heldUntil = if orderLive r then addMonths 1 <$> nrSelectedAt r else Nothing}
   OEnded {} -> pure PVEnded
+  OScreening -> pure PVScreening
+  OHeld -> pure PVScreening
   where
     signing
       | isJust nrReveal = pure SSigned

@@ -5,6 +5,7 @@ set -euo pipefail
 derived=$1
 out=$2
 mkdir -p "$out"
+IFS=, read -ra tests <<< "${SNAPSHOT_TESTS:-SimpleX Snapshots}"
 
 xcode=(
   -project apps/ios/SimpleX.xcodeproj
@@ -15,7 +16,7 @@ xcode=(
   -onlyUsePackageVersionsFromResolvedFile
   -skipPackagePluginValidation
   -skipMacroValidation
-  -only-testing:"${SNAPSHOT_TESTS:-SimpleX Snapshots}"
+  "${tests[@]/#/-only-testing:}"
   ARCHS=arm64
   CODE_SIGN_STYLE=Manual
   CODE_SIGN_IDENTITY=-
