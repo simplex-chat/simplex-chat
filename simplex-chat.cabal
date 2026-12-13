@@ -788,6 +788,7 @@ test-suite simplex-chat-test
       JSONFixtures
       JSONTests
       MarkdownTests
+      MediaSandboxTests
       MemberRelationsTests
       NameResolver
       MessageBatching

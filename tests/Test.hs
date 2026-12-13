@@ -48,6 +48,7 @@ import BadgeTests
 import ImageTests
 import JSONTests
 import MarkdownTests
+import MediaSandboxTests
 import MemberRelationsTests
 import MessageBatching
 import ProtocolTests
@@ -175,6 +176,7 @@ main = do
       describe "Operators" operatorTests
       describe "Random servers" randomServersTests
       describe "Image resize" imageTests
+      describe "Media sandbox" mediaSandboxTests
 #if !defined(dbPostgres)
       around (tmpTestBracket chatQueryStats agentQueryStats portBases) $ describe "names tests" chatNamesTests
       around (tmpTestBracket chatQueryStats agentQueryStats portBases) $ describe "SimpleX Directory names" directoryNameTests
