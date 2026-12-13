@@ -163,7 +163,7 @@ private fun CIMetaText(
     Box(Modifier.size(12.dp), contentAlignment = Alignment.Center) {
       StatusIconText(painterResource(MR.images.ic_open_in_full), MaterialTheme.colors.primary)
       val label = stringResource(MR.strings.full_screen_view)
-      Box(Modifier.requiredSize(48.dp).clickable(role = Role.Button, onClick = onExpand).semantics { contentDescription = label })
+      Box(Modifier.offset((-18).dp, (-18).dp).requiredSize(48.dp).clickable(role = Role.Button, onClick = onExpand).semantics { contentDescription = label })
     }
   }
 }

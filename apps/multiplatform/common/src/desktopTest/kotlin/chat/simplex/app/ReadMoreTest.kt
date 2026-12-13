@@ -302,16 +302,17 @@ class ReadMoreTest {
     for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest {
       var readMore = 0
       setContent { ItemViews(listOf(item), layout) { readMore++ } }
-      val icon = onNodeWithContentDescription("Full screen").fetchSemanticsNode().boundsInRoot
+      val area = onNodeWithContentDescription("Full screen").fetchSemanticsNode().boundsInRoot
+      val icon = with(density) { area.bottomRight - Offset(6.dp.toPx(), 6.dp.toPx()) }
       val times = onAllNodes(hasText(item.timestampText), useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
-      assertTrue(times.any { it.right <= icon.center.x && abs(it.center.y - icon.center.y) < 12 }, "$layout: $times, $icon")
-      val below = Offset(icon.center.x, onNodeWithTag("item").fetchSemanticsNode().boundsInRoot.bottom + 2f)
-      assertTrue(below.y < icon.center.y + with(density) { 24.dp.toPx() }, "$layout: $below, $icon")
+      assertTrue(times.any { it.right <= icon.x && abs(it.center.y - icon.y) < 12 }, "$layout: $times, $area")
+      val below = Offset(icon.x, onNodeWithTag("item").fetchSemanticsNode().boundsInRoot.bottom + 2f)
+      assertTrue(below.y < icon.y + with(density) { 24.dp.toPx() }, "$layout: $below, $area")
       onRoot().performTouchInput { click(below) }
       waitForIdle()
       assertFalse(ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE), "$layout")
       try {
-        onNodeWithContentDescription("Full screen").performTouchInput { click(center - Offset(18.dp.toPx(), 0f)) }
+        onRoot().performTouchInput { click(icon - Offset(24.dp.toPx(), 0f)) }
         waitForIdle()
         assertTrue(ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE), "$layout")
       } finally {
