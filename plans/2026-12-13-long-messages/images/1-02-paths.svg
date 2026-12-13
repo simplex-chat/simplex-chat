@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="440" viewBox="0 0 868 440">
+<rect width="868" height="440" fill="#ffffff"/>
+<text x="20" y="28" font-size="15" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0a64d6">A · one compressed message (recommended)</text>
+<rect x="20" y="42" width="190" height="92" rx="8" fill="#e6f0fd" stroke="#0a64d6"/>
+<text x="30" y="62" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Sender's core</text>
+<text x="30" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">up to 31,204 bytes of JSON,</text>
+<text x="30" y="96" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">compressed into 15,602</text>
+<text x="30" y="113" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">(13,380 to a contact)</text>
+<rect x="236" y="42" width="190" height="92" rx="8" fill="#ffffff" stroke="#9aa3ae"/>
+<text x="246" y="62" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">SMP server</text>
+<text x="246" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">one message, as today</text>
+<rect x="452" y="42" width="190" height="92" rx="8" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="462" y="62" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Recipient's core</text>
+<text x="462" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">every app since 5.7</text>
+<text x="462" y="96" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">decompresses it,</text>
+<text x="462" y="113" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">up to 65,536 bytes</text>
+<rect x="668" y="42" width="190" height="92" rx="8" fill="#ffffff" stroke="#9aa3ae"/>
+<text x="678" y="62" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Recipient's app</text>
+<text x="678" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the whole message,</text>
+<text x="678" y="96" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">as today</text>
+<line x1="210" y1="88" x2="230" y2="88" stroke="#9aa3ae" stroke-width="1.5"/>
+<path d="M236 88 l-8 -4 v8 z" fill="#9aa3ae"/>
+<line x1="426" y1="88" x2="446" y2="88" stroke="#9aa3ae" stroke-width="1.5"/>
+<path d="M452 88 l-8 -4 v8 z" fill="#9aa3ae"/>
+<line x1="642" y1="88" x2="662" y2="88" stroke="#9aa3ae" stroke-width="1.5"/>
+<path d="M668 88 l-8 -4 v8 z" fill="#9aa3ae"/>
+<line x1="331" y1="134" x2="331" y2="152" stroke="#9aa3ae" stroke-width="1.5"/>
+<path d="M331 158 l-4 -8 h8 z" fill="#9aa3ae"/>
+<rect x="236" y="158" width="190" height="75" rx="8" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="246" y="178" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Channel relay, new</text>
+<text x="246" y="195" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">forwards it and sends it</text>
+<text x="246" y="212" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">in history, compressed</text>
+<rect x="452" y="158" width="406" height="75" rx="8" fill="#fbe9dc" stroke="#a4511a"/>
+<text x="462" y="178" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Channel relay, older</text>
+<text x="462" y="195" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the post is refused before sending;</text>
+<text x="462" y="212" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the alert names the relay (D5, D6)</text>
+<text x="20" y="258" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">A group admin with an older app does not forward it to members not yet connected to its author.</text>
+<text x="20" y="288" font-size="15" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#d9822b">B · two messages, in order</text>
+<rect x="20" y="302" width="190" height="92" rx="8" fill="#fbeee0" stroke="#d9822b"/>
+<text x="30" y="322" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Sender's core</text>
+<text x="30" y="339" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the text split in two:</text>
+<text x="30" y="356" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">1: attachment, text start</text>
+<text x="30" y="373" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">2: the rest of the text</text>
+<rect x="236" y="302" width="190" height="92" rx="8" fill="#ffffff" stroke="#9aa3ae"/>
+<text x="246" y="322" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">SMP server</text>
+<text x="246" y="339" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">two messages,</text>
+<text x="246" y="356" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">one after the other</text>
+<rect x="452" y="302" width="190" height="92" rx="8" fill="#fbeee0" stroke="#d9822b"/>
+<text x="462" y="322" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Recipient's core, new</text>
+<text x="462" y="339" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">keeps message 1</text>
+<text x="462" y="356" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">until message 2;</text>
+<text x="462" y="373" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">one item</text>
+<rect x="668" y="302" width="190" height="92" rx="8" fill="#fbe9dc" stroke="#a4511a"/>
+<text x="678" y="322" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Older app</text>
+<text x="678" y="339" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">shows message 1 only,</text>
+<text x="678" y="356" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">with an upgrade note</text>
+<line x1="210" y1="348" x2="230" y2="348" stroke="#9aa3ae" stroke-width="1.5"/>
+<path d="M236 348 l-8 -4 v8 z" fill="#9aa3ae"/>
+<line x1="426" y1="348" x2="446" y2="348" stroke="#9aa3ae" stroke-width="1.5"/>
+<path d="M452 348 l-8 -4 v8 z" fill="#9aa3ae"/>
+<line x1="642" y1="348" x2="662" y2="348" stroke="#9aa3ae" stroke-width="1.5"/>
+<path d="M668 348 l-8 -4 v8 z" fill="#9aa3ae"/>
+<text x="20" y="422" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">B: a new message type, a store for message 1, relays and history send both; about 5 times the work of A.</text>
+</svg>
