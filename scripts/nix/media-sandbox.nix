@@ -30,7 +30,9 @@ let
       sha256 = wasiSdkSha256;
     };
     nativeBuildInputs = lib.optional pkgs.stdenv.buildPlatform.isLinux pkgs.autoPatchelfHook;
-    buildInputs = lib.optionals pkgs.stdenv.buildPlatform.isLinux [ pkgs.stdenv.cc.cc.lib pkgs.zlib ];
+    buildInputs = lib.optionals pkgs.stdenv.buildPlatform.isLinux [ pkgs.stdenv.cc.cc.lib pkgs.zlib pkgs.ncurses ];
+    # libedit of lldb, which the generation does not run
+    autoPatchelfIgnoreMissingDeps = [ "libtinfo.so.6" ];
     dontConfigure = true;
     dontBuild = true;
     dontStrip = true;
