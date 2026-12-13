@@ -7,4 +7,14 @@ The user's decisions.
 ### D1. A deleted prompt is withdrawn from Claude
 - Decision: a member who deletes their latest prompt in a session's group withdraws it, and Claude knows that it was withdrawn.
 - Date and place: 2026-12-13, in conversation, as the roadmap item of the plugin.
-- Shapes: U1, U2, U3, R1, R3
+- Shapes: U1, U2, U3, R1
+
+### D2 (Q2). Only the newest prompt
+- Decision: only a member's newest prompt is withdrawn by its deletion; a deleted older prompt stays with Claude.
+- Date and place: 2026-12-13, on the plan's decision page.
+- Shapes: R1
+
+### D3 (Q5). Not while Claude Code is off
+- Decision: a deletion while the session's Claude Code does not run is not passed to Claude.
+- Date and place: 2026-12-13, on the plan's decision page.
+- Shapes: R6
