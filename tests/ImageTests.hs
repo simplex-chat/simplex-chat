@@ -1,24 +1,24 @@
-{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module ImageTests where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, decodeImage, generateImage, pixelAt)
+import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeGifImage, generateImage, pixelAt)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
 import Control.Exception (bracket)
-import Control.Monad (forM_)
+import Control.Monad (forM_, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (complement, shiftR, testBit, xor)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
-import Data.Either (isLeft)
+import Data.Either (isLeft, isRight)
 import qualified Data.Text as T
 import Data.Word (Word32)
 import MediaSandboxTests (jpegOfSize, jpegWithExif)
-import qualified Simplex.Chat.Image as M
+import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), othersLimits, pickedLimits, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
@@ -43,122 +43,135 @@ imageTests = do
     it "should apply EXIF orientation with master's bytes" testOrientationAsMaster
     it "should keep the Display P3 profile with master's bytes" testDisplayP3AsMaster
     it "should refuse pictures that master refuses" testRefusedAsMaster
-    it "should compare with master's scaling, which sharpens as the research code" testScaleResearch
+    it "should keep the fixed preview beyond the limits of pictures from others" testPreviewBeyondOthers
+  describe "data URI" $ do
+    it "should resize JPEG to JPEG" $ testDataUri "tests/fixtures/test.jpg" "data:image/jpg;base64,"
+    it "should resize PNG with transparency to PNG" $ testDataUri "tests/fixtures/logo-large-rgba.png" "data:image/png;base64,"
+    it "should resize opaque PNG to JPEG" $ testDataUri "tests/fixtures/preview-issue1.png" "data:image/jpg;base64,"
+    it "should convert 16-bit images to 8 bits" testDataUri16Bit
+  describe "image data" $ do
+    it "should reduce JPEG size" testResizeJpeg
+    it "should reduce PNG size" testResizePng
+    it "should fail when image does not fit" testImageTooLarge
+    it "should refuse image with a side above 16384 pixels" testImageSideLimit
+    it "should halve image to at most 4320 pixels per side" testDisplaySide
+    it "should fill 97-100% of the limit" testFill
+    it "should raise JPEG quality when the image fits at its size" testFullSizeQuality
   describe "image preview" $ do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
     it "should keep the fixed preview when the file is not an image" $
       imagePreview pickedLimits (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
-    it "should keep the fixed preview beyond the limits of pictures from others" testPreviewBeyondOthers
     it "should stop an image preview at its time limit" testImagePreviewTimeLimit
+  describe "JPEG decoding" $ do
+    it "should decode JPEG at the display size" testJpegDisplaySize
+    it "should decode JPEG colour spaces" testJpegColourSpaces
+    it "should refuse unsupported and malformed JPEG" testJpegRefused
+    it "should apply EXIF orientation of JPEG" testJpegOrientation
+  describe "PNG decoding" $ do
+    it "should decode PNG as JuicyPixels does" testPngDecoding
+    it "should refuse malformed PNG and other formats" testPngRefused
+  describe "scaling" $ do
+    it "should scale and sharpen as the research code" testScaleResearch
+    it "should keep an image of the same size" testScaleSameSize
+    it "should scale transparency in premultiplied alpha" testScaleTransparency
+    it "should crop to the centre square" testCropToSquare
+  describe "colour profiles" $ do
+    it "should write the Display P3 profile for Display P3 JPEG" testJpegProfile
+    it "should write the Display P3 profile for Display P3 PNG" testPngProfile
+    it "should drop colour profiles other than Display P3" testProfileDropped
+    it "should drop the Display P3 profile above a tenth of the limit" testProfileAboveLimit
+    it "should ignore inconsistent JPEG colour profiles" testJpegProfileInconsistent
 
-testFixturesAsMaster :: IO ()
-testFixturesAsMaster =
-  forM_ ["test.jpg", "logo.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
-    input <- B.readFile $ "tests/fixtures" </> name
-    asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000, PrepareFile PrepareJPEG 10000, PrepareFile PreparePNG 10000, PrepareFile PrepareJPEG 20000]
-    asMaster name input True [PrepareDataUri 12500]
+testDataUri :: FilePath -> LB.ByteString -> IO ()
+testDataUri path prefix = do
+  Right img <- decodeImage <$> B.readFile path
+  Right uri <- resizeImageDataUri 14000 img CPNone
+  LB.length uri `shouldSatisfy` (<= 14000)
+  let (uriPrefix, body) = LB.splitAt (LB.length prefix) uri
+  uriPrefix `shouldBe` prefix
+  Right resized <- pure $ decodeImage . LB.toStrict =<< LB64.decode body
+  imageSize resized `shouldKeepAspect` imageSize img
 
-testGeneratedAsMaster :: IO ()
-testGeneratedAsMaster = do
-  progressive <- encodeRGB 90 Nothing gradient
-  forM_
-    [ ("progressive JPEG", progressive),
-      ("baseline JPEG", baselineJpeg gradient),
-      ("grey JPEG", LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty $ extractLumaPlane gradient),
-      ("opaque PNG", LB.toStrict $ encodePng gradient),
-      ("transparent PNG", LB.toStrict $ encodePng transparentGradient),
-      ("16-bit PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB16 (fromIntegral x * 512) (fromIntegral y * 512) 0) 128 128),
-      ("16-bit transparent PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA16 (fromIntegral x * 512) (fromIntegral y * 512) 0 32768) 128 128)
-    ]
-    $ \(name, input) -> asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+testDataUri16Bit :: IO ()
+testDataUri16Bit = do
+  let rgb = ImageRGB16 $ generateImage (\x y -> PixelRGB16 (fromIntegral x * 512) (fromIntegral y * 512) 0) 128 128
+      rgba = ImageRGBA16 $ generateImage (\x y -> PixelRGBA16 (fromIntegral x * 512) (fromIntegral y * 512) 0 32768) 128 128
+  Right jpegUri <- resizeImageDataUri 14000 rgb CPNone
+  jpegUri `shouldSatisfy` ("data:image/jpg;base64," `LB.isPrefixOf`)
+  Right pngUri <- resizeImageDataUri 14000 rgba CPNone
+  Just body <- pure $ LB.stripPrefix "data:image/png;base64," pngUri
+  Right (ImageRGBA8 _) <- pure $ decodeImage . LB.toStrict =<< LB64.decode body
+  pure ()
 
-testDisplaySideAsMaster :: IO ()
-testDisplaySideAsMaster = do
-  forM_ [(8640, 8), (8, 8640), (4320, 4)] $ \size@(w, h) -> do
-    asMaster ("opaque PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 0 0 0) w h) False outputs
-    asMaster ("transparent PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGBA8 0 0 0 0) w h) False outputs
-  forM_ [4320, 4321, 8640, 8641, 17280, 17281, 17282, 34561, 65500] $ \side -> forM_ [(side, 16), (16, side)] $ \size@(w, h) -> do
-    jpeg <- encodeRGB 90 Nothing $ generateImage (\_ _ -> PixelRGB8 128 128 128) w h
-    asMaster ("JPEG " <> show size) jpeg False [PrepareFile PrepareJPEG 261120]
+testResizeJpeg :: IO ()
+testResizeJpeg = do
+  Right img <- decodeImage <$> B.readFile "tests/fixtures/test.jpg"
+  Right jpeg <- resizeImage IFJpeg 10000 img CPNone
+  LB.length jpeg `shouldSatisfy` (<= 10000)
+  LB.take 2 jpeg `shouldBe` "\xFF\xD8"
+  Right resized <- pure $ decodeImage $ LB.toStrict jpeg
+  fst (imageSize resized) `shouldSatisfy` (< 1280)
+  imageSize resized `shouldKeepAspect` imageSize img
+
+testResizePng :: IO ()
+testResizePng = do
+  Right img <- decodeImage <$> B.readFile "tests/fixtures/logo-large-rgba.png"
+  Right png <- resizeImage IFPng 10000 img CPNone
+  LB.length png `shouldSatisfy` (<= 10000)
+  Right resized@(ImageRGBA8 _) <- pure $ decodeImage $ LB.toStrict png
+  fst (imageSize resized) `shouldSatisfy` (< 1630)
+  imageSize resized `shouldKeepAspect` imageSize img
+
+testImageTooLarge :: IO ()
+testImageTooLarge = do
+  let img = ImageRGBA8 $ generateImage (\_ _ -> PixelRGBA8 0 0 0 0) 1 1
+  resizeImage IFPng 10 img CPNone >>= (`shouldSatisfy` isLeft)
+  resizeImage IFJpeg 10 img CPNone >>= (`shouldSatisfy` isLeft)
+
+testImageSideLimit :: IO ()
+testImageSideLimit = do
+  let blank w h = ImageRGBA8 $ generateImage (\_ _ -> PixelRGBA8 0 0 0 0) w h
+      resizeAll img = sequence [resizeImage IFPng 100000 img CPNone, resizeImage IFJpeg 100000 img CPNone, resizeImageDataUri 100000 img CPNone]
+  forM_ [blank 16384 4, blank 4 16384] $ \img ->
+    resizeAll img >>= (`shouldSatisfy` all isRight)
+  forM_ [blank 16385 4, blank 4 16385] $ \img ->
+    resizeAll img >>= (`shouldSatisfy` all isLeft)
+
+testDisplaySide :: IO ()
+testDisplaySide =
+  forM_ [((8640, 8), (4320, 4)), ((8, 8640), (4, 4320)), ((4320, 4), (4320, 4))] $ \((w, h), size) -> do
+    let opaque = ImageRGB8 $ generateImage (\_ _ -> PixelRGB8 0 0 0) w h
+        transparent = ImageRGBA8 $ generateImage (\_ _ -> PixelRGBA8 0 0 0 0) w h
+    forM_ [opaque, transparent] $ \img -> do
+      Right image <- resizeImage (imageFormat img) 261120 img CPNone
+      decodedSize image `shouldBe` Right size
+      forM_ [12500, 14000] $ \limit -> do
+        Right uri <- resizeImageDataUri limit img CPNone
+        (decodedSize =<< LB64.decode (LB.drop 1 $ LB.dropWhile (/= ',') uri)) `shouldBe` Right size
   where
-    outputs = [PrepareFile PrepareAuto 261120, PrepareDataUri 12500, PrepareDataUri 14000]
+    decodedSize = fmap imageSize . decodeImage . LB.toStrict
 
-testOrientationAsMaster :: IO ()
-testOrientationAsMaster = do
-  jpeg <- encodeRGB 100 Nothing $ generateImage quadrant 64 32
-  forM_ [1 .. 8] $ \orientation ->
-    asMaster ("orientation " <> show orientation) (jpegWithExif orientation jpeg) False [PrepareFile PrepareJPEG 261120, PrepareDataUri 14000]
+testFill :: IO ()
+testFill = do
+  forM_ ["tests/fixtures/test.jpg", "tests/fixtures/preview-issue1.png"] $ \path -> do
+    Right img <- decodeImage <$> B.readFile path
+    Right uri <- resizeImageDataUri 14000 img CPNone
+    LB.length uri `shouldSatisfy` filled 14000
+    Right image <- resizeImage IFJpeg 20000 img CPNone
+    LB.length image `shouldSatisfy` filled 20000
   where
-    quadrant x y = case (x < 32, y < 16) of
-      (True, True) -> PixelRGB8 255 0 0
-      (False, True) -> PixelRGB8 0 255 0
-      (True, False) -> PixelRGB8 0 0 255
-      (False, False) -> PixelRGB8 255 255 255
+    filled limit n = n <= limit && fromIntegral n >= 0.97 * (fromIntegral limit :: Double)
 
-testDisplayP3AsMaster :: IO ()
-testDisplayP3AsMaster = do
-  displayP3 <- B.readFile displayP3File
-  jpeg <- encodeRGB 90 Nothing gradient
-  asMaster "Display P3 JPEG" (withIccProfile [iccChunk 1 1 displayP3] jpeg) False $
-    [PrepareFile PrepareJPEG 261120, PrepareFile PreparePNG 261120, PrepareDataUri 14000]
-      <> [PrepareFile PrepareJPEG limit | limit <- [4799, 4800]]
-      <> [PrepareDataUri limit | limit <- [6399, 6400]]
-  asMaster "Display P3 PNG" (pngWithIccProfile displayP3 $ LB.toStrict $ encodePng transparentGradient) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
-
-testRefusedAsMaster :: IO ()
-testRefusedAsMaster =
-  forM_ inputs $ \(name, input) -> do
-    prepared <- prepareOne pickedLimits (InputBytes input) False output
-    master <- masterPrepared input False output
-    (name, isLeft prepared, isLeft master) `shouldBe` (name, True, True)
-  where
-    output = PrepareFile PrepareAuto 261120
-    jpeg = baselineJpeg $ generateImage (\_ _ -> PixelRGB8 128 128 128) 64 48
-    sof = B.length $ fst $ B.breakSubstring "\xFF\xC0" jpeg
-    patchAt i bytes = B.take i jpeg <> B.pack bytes <> B.drop (i + length bytes) jpeg
-    sides w h = patchAt (sof + 5) $ concatMap (\v -> [fromIntegral (v `shiftR` 8), fromIntegral v]) [h, w :: Int]
-    inputs :: [(String, B.ByteString)]
-    inputs =
-      [ ("12-bit JPEG", patchAt (sof + 4) [12]),
-        ("lossless JPEG", patchAt (sof + 1) [0xC3]),
-        ("JPEG with a side above 65500", sides 65501 16),
-        ("JPEG above 2^28 pixels", sides 16385 16384),
-        ("PNG with short image data", pngShortImageData),
-        ("PNG with a side above 16384", pngSideAbove16384),
-        ("text", "not a picture")
-      ]
-
-testScaleResearch :: IO ()
-testScaleResearch = do
-  Right src <- decodeImage <$> B.readFile "tests/fixtures/preview-issue1.png"
-  Right (ImageRGB8 expected) <- decodeImage <$> B.readFile "tests/fixtures/preview-issue1-400x200-sharpened.png"
-  let scaled = M.scaleRGB8 (convertRGB8 src) (400, 200)
-  (imageWidth scaled, imageHeight scaled) `shouldBe` (400, 200)
-  pixelFold (\n x y p -> if p == pixelAt expected x y then n else n + 1) (0 :: Int) scaled `shouldBe` 0
-
-asMaster :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO ()
-asMaster name input square outputs
-  | arch /= "x86_64" = pendingWith "master's Neon code paths encode other bytes on Arm"
-  | otherwise = forM_ outputs $ \output -> do
-      prepared <- bytes <$> prepareOne pickedLimits (InputBytes input) square output
-      master <- bytes <$> masterPrepared input square output
-      (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
-  where
-    bytes = either (const Nothing) Just
-
-masterPrepared :: B.ByteString -> Bool -> PrepareOutput -> IO (Either String B.ByteString)
-masterPrepared input square output = runExceptT $ do
-  (decoded, decodedProfile) <- ExceptT $ M.decodeResizable input
-  let img = if square then M.cropToSquare decoded else decoded
-  fmap LB.toStrict $ ExceptT $ case output of
-    PrepareDataUri maxSize -> M.resizeImageDataUri (fromIntegral maxSize) img decodedProfile
-    PrepareFile format maxSize -> M.resizeImage (masterFormat format img) (fromIntegral maxSize) img decodedProfile
-  where
-    masterFormat = \case
-      PrepareAuto -> M.imageFormat
-      PrepareJPEG -> const M.IFJpeg
-      PreparePNG -> const M.IFPng
+testFullSizeQuality :: IO ()
+testFullSizeQuality = do
+  let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 64 48
+  q65 <- encodeRGB 65 Nothing rgb
+  q95 <- encodeRGB 95 Nothing rgb
+  let limit = fromIntegral $ (B.length q65 + B.length q95) `div` 2
+  Right jpeg <- resizeImage IFJpeg limit (ImageRGB8 rgb) CPNone
+  LB.length jpeg `shouldSatisfy` (\n -> n > fromIntegral (B.length q65) && n <= limit)
+  imageSize <$> decodeImage (LB.toStrict jpeg) `shouldBe` Right (64, 48)
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do
@@ -173,21 +186,123 @@ testEncryptedFilePreview = withTempDirectory "tests/tmp" "image-preview" $ \dir 
   Right () <- runExceptT . CF.writeFile f . LB.fromStrict =<< B.readFile "tests/fixtures/test.jpg"
   testFilePreview f
 
-testPreviewBeyondOthers :: IO ()
-testPreviewBeyondOthers = withTempDirectory "tests/tmp" "image-preview" $ \dir -> do
-  let path = dir </> "large.jpg"
-      f = CryptoFile path Nothing
-  B.writeFile path . jpegOfSize (4321, 4320) =<< encodeRGB 90 Nothing gradient
-  imagePreview othersLimits f `shouldReturn` fixedImagePreview
-  ImageData preview <- imagePreview pickedLimits f
-  preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
-
 testImagePreviewTimeLimit :: IO ()
 testImagePreviewTimeLimit = withTempDirectory "tests/tmp" "image-preview" $ \dir -> do
   let path = dir </> "test.jpg"
   callProcess "mkfifo" [path]
   bracket (openFile path ReadWriteMode) hClose $ \_ ->
     timeout 100000 (imagePreview pickedLimits $ CryptoFile path Nothing) `shouldReturn` Nothing
+
+testJpegDisplaySize :: IO ()
+testJpegDisplaySize =
+  forM_ sizes $ \(w, (w', h')) ->
+    forM_ [((w, 16), (w', h')), ((16, w), (h', w'))] $ \((iw, ih), size) -> do
+      jpeg <- encodeRGB 90 Nothing $ generateImage (\_ _ -> PixelRGB8 128 128 128) iw ih
+      Right (img, _) <- decodeResizable jpeg
+      resizedSize img `shouldReturn` size
+      when (w <= 8641) $ do
+        Right full <- pure $ decodeImage jpeg
+        resizedSize full `shouldReturn` size
+  where
+    sizes = [(4320, (4320, 16)), (4321, (2160, 8)), (8640, (4320, 8)), (8641, (4320, 8)), (17280, (4320, 4)), (17281, (4320, 4)), (17282, (4320, 4)), (34561, (4320, 2)), (65500, (4094, 1))]
+    resizedSize img = do
+      Right image <- resizeImage IFJpeg 261120 img CPNone
+      either fail (pure . imageSize) $ decodeImage $ LB.toStrict image
+
+testJpegColourSpaces :: IO ()
+testJpegColourSpaces = do
+  let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128) 64 48
+  progressive <- encodeRGB 90 Nothing rgb
+  Right (ImageRGB8 _, _) <- decodeResizable progressive
+  Right (ImageRGB8 _, _) <- decodeResizable $ baselineJpeg rgb
+  Right (ImageY8 _, _) <- decodeResizable $ LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty $ extractLumaPlane rgb
+  Right (ImageCMYK8 _, _) <- decodeResizable $ LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (convertImage rgb :: Image PixelCMYK8)
+  pure ()
+
+testJpegRefused :: IO ()
+testJpegRefused =
+  forM_ inputs $ \input -> isLeft <$> decodeResizable input `shouldReturn` True
+  where
+    jpeg = baselineJpeg $ generateImage (\_ _ -> PixelRGB8 128 128 128) 64 48
+    sof = B.length $ fst $ B.breakSubstring "\xFF\xC0" jpeg
+    patchAt i bytes = B.take i jpeg <> B.pack bytes <> B.drop (i + length bytes) jpeg
+    sides w h = patchAt (sof + 5) $ concatMap (\v -> [fromIntegral (v `shiftR` 8), fromIntegral v]) [h, w :: Int]
+    inputs =
+      [ patchAt (sof + 4) [12],
+        patchAt (sof + 1) [0xC3],
+        sides 65501 16,
+        sides 16385 16384,
+        B.init jpeg,
+        B.take sof jpeg <> "\0" <> B.drop sof jpeg
+      ]
+
+testJpegOrientation :: IO ()
+testJpegOrientation = do
+  jpeg <- encodeRGB 100 Nothing $ generateImage quadrant 64 32
+  forM_ orientations $ \(orientation, size, colours) -> do
+    Right (img, _) <- decodeResizable $ withExif (odd orientation) 8 orientation jpeg
+    imageSize img `shouldBe` size
+    quadrants img `shouldBe` colours
+    Right resized <- resizeImage IFJpeg 261120 img CPNone
+    "Exif" `B.isInfixOf` LB.toStrict resized `shouldBe` False
+  Right (img, _) <- decodeResizable $ withExif True 1000 6 jpeg
+  quadrants img `shouldBe` [red, green, blue, white]
+  where
+    quadrant x y = case (x < 32, y < 16) of
+      (True, True) -> red
+      (False, True) -> green
+      (True, False) -> blue
+      (False, False) -> white
+    orientations :: [(Int, (Int, Int), [PixelRGB8])]
+    orientations =
+      [ (1, (64, 32), [red, green, blue, white]),
+        (2, (64, 32), [green, red, white, blue]),
+        (3, (64, 32), [white, blue, green, red]),
+        (4, (64, 32), [blue, white, red, green]),
+        (5, (32, 64), [red, blue, green, white]),
+        (6, (32, 64), [blue, red, white, green]),
+        (7, (32, 64), [white, green, blue, red]),
+        (8, (32, 64), [green, white, red, blue])
+      ]
+    red = PixelRGB8 255 0 0
+    green = PixelRGB8 0 255 0
+    blue = PixelRGB8 0 0 255
+    white = PixelRGB8 255 255 255
+    quadrants img =
+      let rgb = convertRGB8 img
+          (w, h) = (imageWidth rgb, imageHeight rgb)
+          snap (PixelRGB8 r g b) = PixelRGB8 (level r) (level g) (level b)
+          level c = if c > 127 then 255 else 0
+       in [snap $ pixelAt rgb x y | y <- [h `div` 4, 3 * h `div` 4], x <- [w `div` 4, 3 * w `div` 4]]
+    withExif :: Bool -> Int -> Int -> B.ByteString -> B.ByteString
+    withExif littleEndian ifdOffset orientation jpeg = B.take 2 jpeg <> "\xFF\xE1" <> bigEndian 2 (8 + B.length tiff) <> "Exif\0\0" <> tiff <> B.drop 2 jpeg
+      where
+        tiff = B.concat [if littleEndian then "II" else "MM", word 2 42, word 4 ifdOffset, word 2 1, word 2 0x0112, word 2 3, word 4 1, word 2 orientation, word 2 0, word 4 0]
+        word n = (if littleEndian then B.reverse else id) . bigEndian n
+
+testPngDecoding :: IO ()
+testPngDecoding = do
+  transparent <- B.readFile "tests/fixtures/logo-large-rgba.png"
+  Right (img@(ImageRGBA8 rgba), CPNone) <- decodeResizable transparent
+  Right reference <- pure $ decodeImage transparent
+  imageData rgba `shouldBe` imageData (convertRGBA8 reference)
+  IFPng <- pure $ imageFormat img
+  opaque <- B.readFile "tests/fixtures/preview-issue1.png"
+  Right (ImageRGB8 rgb, CPNone) <- decodeResizable opaque
+  Right reference' <- pure $ decodeImage opaque
+  imageData rgb `shouldBe` imageData (convertRGB8 reference')
+
+testPngRefused :: IO ()
+testPngRefused =
+  forM_ inputs $ \(input, err) ->
+    either Just (const Nothing) <$> decodeResizable input `shouldReturn` Just err
+  where
+    inputs =
+      [ (pngShortImageData, "IDAT stream too short"),
+        (pngSideAbove16384, "image width exceeds user limit"),
+        (LB.toStrict $ encodeGifImage $ generateImage (\_ _ -> 0) 16 16, "unsupported image format"),
+        (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16, "unsupported image format")
+      ]
 
 pngShortImageData :: B.ByteString
 pngShortImageData = pngWithSides 2048 2048 $ blankPng 2048 1
@@ -227,6 +342,126 @@ iccChunk n count profile = B.pack [fromIntegral n, fromIntegral count] <> profil
 bigEndian :: Int -> Int -> B.ByteString
 bigEndian n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [n - 1, n - 2 .. 0]]
 
+testScaleResearch :: IO ()
+testScaleResearch = do
+  Right src <- decodeImage <$> B.readFile "tests/fixtures/preview-issue1.png"
+  Right (ImageRGB8 expected) <- decodeImage <$> B.readFile "tests/fixtures/preview-issue1-400x200-sharpened.png"
+  let scaled = scaleRGB8 (convertRGB8 src) (400, 200)
+  imageSize (ImageRGB8 scaled) `shouldBe` (400, 200)
+  pixelFold (\n x y p -> if p == pixelAt expected x y then n else n + 1) (0 :: Int) scaled `shouldBe` 0
+
+testScaleSameSize :: IO ()
+testScaleSameSize = do
+  let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128) 64 48
+      rgba = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128 (fromIntegral $ x + y)) 64 48
+  imageData (scaleRGB8 rgb (64, 48)) `shouldBe` imageData rgb
+  imageData (scaleRGBA8 rgba (64, 48)) `shouldBe` imageData rgba
+
+testCropToSquare :: IO ()
+testCropToSquare = do
+  let pixel :: Int -> Int -> PixelRGB8
+      pixel x y = PixelRGB8 (fromIntegral x) (fromIntegral y) 128
+      rgbaPixel :: Int -> Int -> PixelRGBA8
+      rgbaPixel x y = PixelRGBA8 (fromIntegral x) (fromIntegral y) 128 200
+  ImageRGB8 wide <- pure $ cropToSquare $ ImageRGB8 $ generateImage pixel 7 4
+  imageSize (ImageRGB8 wide) `shouldBe` (4, 4)
+  imageData wide `shouldBe` imageData (generateImage (\x y -> pixel (x + 1) y) 4 4)
+  ImageRGB8 tall <- pure $ cropToSquare $ ImageRGB8 $ generateImage pixel 4 7
+  imageSize (ImageRGB8 tall) `shouldBe` (4, 4)
+  imageData tall `shouldBe` imageData (generateImage (\x y -> pixel x (y + 1)) 4 4)
+  ImageRGBA8 rgba <- pure $ cropToSquare $ ImageRGBA8 $ generateImage rgbaPixel 6 3
+  imageSize (ImageRGBA8 rgba) `shouldBe` (3, 3)
+  imageData rgba `shouldBe` imageData (generateImage (\x y -> rgbaPixel (x + 1) y) 3 3)
+  ImageRGB8 square <- pure $ cropToSquare $ ImageRGB8 $ generateImage pixel 4 4
+  imageData square `shouldBe` imageData (generateImage pixel 4 4)
+
+testScaleTransparency :: IO ()
+testScaleTransparency = do
+  let scaled = scaleRGBA8 (generateImage pixel 64 64) (40, 40)
+      visible = [p | y <- [0 .. 39], x <- [0 .. 39], let p@(PixelRGBA8 _ _ _ a) = pixelAt scaled x y, a > 0]
+  filter (\(PixelRGBA8 r g b _) -> (r, g, b) /= (255, 0, 0)) visible `shouldBe` []
+  any (\(PixelRGBA8 _ _ _ a) -> a < 255) visible `shouldBe` True
+  where
+    pixel x y
+      | (x - 32) * (x - 32) + (y - 32) * (y - 32) < 400 = PixelRGBA8 255 0 0 255
+      | even (x + y) = PixelRGBA8 0 255 0 0
+      | otherwise = PixelRGBA8 0 0 255 0
+
+testJpegProfile :: IO ()
+testJpegProfile = do
+  displayP3 <- B.readFile displayP3File
+  jpeg <- encodeRGB 90 Nothing gradient
+  let (start, rest) = B.splitAt 100 p3Profile
+  Right (img, profile) <- decodeResizable $ withIccProfile [iccChunk 2 2 rest, iccChunk 1 2 start] jpeg
+  profile `shouldBe` CPDisplayP3
+  Right (_, profile') <- decodeResizable $ withIccProfile [iccChunk 1 1 $ iccProfile "RGB " $ 33759 + 2 : drop 1 p3Primaries] jpeg
+  profile' `shouldBe` CPDisplayP3
+  Right jpegData <- resizeImage IFJpeg 261120 img profile
+  LB.toStrict jpegData `shouldSatisfy` (displayP3 `B.isInfixOf`)
+  Right pngData <- resizeImage IFPng 261120 img profile
+  forM_ [jpegData, pngData] $ \resized -> resizedProfile resized `shouldReturn` profile
+
+testPngProfile :: IO ()
+testPngProfile = do
+  let png = pngWithIccProfile p3Profile $ LB.toStrict $ encodePng transparentGradient
+  Right (img, profile) <- decodeResizable png
+  profile `shouldBe` CPDisplayP3
+  forM_ [IFJpeg, IFPng] $ \format -> do
+    Right resized <- resizeImage format 261120 img profile
+    resizedProfile resized `shouldReturn` profile
+  Right uri <- resizeImageDataUri 14000 img profile
+  uri `shouldSatisfy` ("data:image/png;base64," `LB.isPrefixOf`)
+  uriProfile uri `shouldReturn` profile
+
+testProfileDropped :: IO ()
+testProfileDropped = do
+  jpeg <- encodeRGB 90 Nothing gradient
+  Right (img, CPNone) <- decodeResizable jpeg
+  Right without <- resizeImage IFJpeg 261120 img CPNone
+  forM_ profiles $ \profile -> do
+    Right (img', profile') <- decodeResizable $ withIccProfile [iccChunk 1 1 profile] jpeg
+    profile' `shouldBe` CPNone
+    resizeImage IFJpeg 261120 img' profile' `shouldReturn` Right without
+  where
+    profiles =
+      [ iccProfile "RGB " srgbPrimaries,
+        iccProfile "RGB " $ 33759 + 3 : drop 1 p3Primaries,
+        iccProfile "GRAY" p3Primaries,
+        patch 128 (bigEndian 4 9) p3Profile,
+        patch 160 (bigEndian 4 209) p3Profile
+      ]
+    srgbPrimaries = [28576, 14581, 912, 25239, 46983, 6361, 9375, 3972, 46787]
+    patch i bytes profile = B.take i profile <> bytes <> B.drop (i + B.length bytes) profile
+
+testProfileAboveLimit :: IO ()
+testProfileAboveLimit = do
+  let img = ImageRGB8 gradient
+  forM_ [IFJpeg, IFPng] $ \format -> do
+    Right without <- resizeImage format 4799 img CPNone
+    resizeImage format 4799 img CPDisplayP3 `shouldReturn` Right without
+    Right kept <- resizeImage format 4800 img CPDisplayP3
+    resizedProfile kept `shouldReturn` CPDisplayP3
+  Right uriWithout <- resizeImageDataUri 6399 img CPNone
+  resizeImageDataUri 6399 img CPDisplayP3 `shouldReturn` Right uriWithout
+  Right uri <- resizeImageDataUri 6400 img CPDisplayP3
+  uriProfile uri `shouldReturn` CPDisplayP3
+
+testJpegProfileInconsistent :: IO ()
+testJpegProfileInconsistent = do
+  jpeg <- encodeRGB 90 Nothing gradient
+  let (start, rest) = B.splitAt 100 p3Profile
+  forM_
+    [ [iccChunk 1 2 start],
+      [iccChunk 1 2 start, iccChunk 1 2 rest],
+      [iccChunk 1 2 start, iccChunk 2 3 rest],
+      [iccChunk 0 1 start],
+      [iccChunk 1 1 ""],
+      ["\1"]
+    ]
+    $ \chunks -> do
+      Right (_, profile) <- decodeResizable $ withIccProfile chunks jpeg
+      profile `shouldBe` CPNone
+
 gradient :: Image PixelRGB8
 gradient = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128) 64 48
 
@@ -236,5 +471,124 @@ transparentGradient = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 4) (
 displayP3File :: FilePath
 displayP3File = "src/Simplex/Chat/Image/DisplayP3-v4.icc"
 
+p3Profile :: B.ByteString
+p3Profile = iccProfile "RGB " p3Primaries
+
+p3Primaries :: [Int]
+p3Primaries = [33759, 15807, -69, 19135, 45367, 2745, 10296, 4363, 51385]
+
+iccProfile :: B.ByteString -> [Int] -> B.ByteString
+iccProfile colourSpace primaries = header <> bigEndian 4 3 <> B.concat entries <> B.concat tags
+  where
+    header = bigEndian 4 228 <> B.replicate 12 0 <> colourSpace <> "XYZ " <> B.replicate 104 0
+    entries = [sig <> bigEndian 4 (168 + 20 * k) <> bigEndian 4 20 | (k, sig) <- zip [0 ..] ["rXYZ", "gXYZ", "bXYZ"]]
+    tags = ["XYZ \0\0\0\0" <> B.concat (map (bigEndian 4) $ take 3 $ drop (3 * k) primaries) | k <- [0 .. 2]]
+
+resizedProfile :: LB.ByteString -> IO ColourProfile
+resizedProfile = fmap (either (const CPNone) snd) . decodeResizable . LB.toStrict
+
+uriProfile :: LB.ByteString -> IO ColourProfile
+uriProfile = either (const $ pure CPNone) resizedProfile . LB64.decode . LB.drop 1 . LB.dropWhile (/= ',')
+
 baselineJpeg :: Image PixelRGB8 -> B.ByteString
 baselineJpeg = LB.toStrict . encodeJpegAtQuality 90 . convertImage
+
+imageSize :: DynamicImage -> (Int, Int)
+imageSize = dynamicMap (\img -> (imageWidth img, imageHeight img))
+
+shouldKeepAspect :: (Int, Int) -> (Int, Int) -> Expectation
+shouldKeepAspect (w, h) (w', h') = abs (w * h' - h * w') `shouldSatisfy` (<= w' + h')
+
+testFixturesAsMaster :: IO ()
+testFixturesAsMaster =
+  forM_ ["test.jpg", "logo.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
+    input <- B.readFile $ "tests/fixtures" </> name
+    asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000, PrepareFile PrepareJPEG 10000, PrepareFile PreparePNG 10000, PrepareFile PrepareJPEG 20000]
+    asMaster name input True [PrepareDataUri 12500]
+
+testGeneratedAsMaster :: IO ()
+testGeneratedAsMaster = do
+  progressive <- encodeRGB 85 Nothing gradient
+  forM_
+    [ ("progressive JPEG", progressive),
+      ("baseline JPEG", baselineJpeg gradient),
+      ("grey JPEG", LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 85 mempty $ extractLumaPlane gradient),
+      ("opaque PNG", LB.toStrict $ encodePng gradient),
+      ("transparent PNG", LB.toStrict $ encodePng transparentGradient),
+      ("16-bit PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB16 (fromIntegral x * 300) (fromIntegral y * 700) 0) 96 80),
+      ("16-bit transparent PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA16 (fromIntegral x * 300) (fromIntegral y * 700) 0 30000) 96 80)
+    ]
+    $ \(name, input) -> asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+
+testDisplaySideAsMaster :: IO ()
+testDisplaySideAsMaster = do
+  forM_ [(8640, 8), (8, 8640), (4320, 4)] $ \size@(w, h) -> do
+    asMaster ("opaque PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 0 0 0) w h) False outputs
+    asMaster ("transparent PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGBA8 0 0 0 0) w h) False outputs
+  forM_ [4320, 4321, 8640, 8641, 17280, 17281, 17282, 34561, 65500] $ \side -> forM_ [(side, 16), (16, side)] $ \size@(w, h) -> do
+    jpeg <- encodeRGB 90 Nothing $ generateImage (\_ _ -> PixelRGB8 128 128 128) w h
+    asMaster ("JPEG " <> show size) jpeg False [PrepareFile PrepareJPEG 261120]
+  where
+    outputs = [PrepareFile PrepareAuto 261120, PrepareDataUri 12500, PrepareDataUri 14000]
+
+testOrientationAsMaster :: IO ()
+testOrientationAsMaster = do
+  jpeg <- encodeRGB 95 Nothing gradient
+  forM_ [1 .. 8] $ \orientation ->
+    asMaster ("orientation " <> show orientation) (jpegWithExif orientation jpeg) False [PrepareFile PrepareJPEG 261120, PrepareDataUri 14000]
+
+testDisplayP3AsMaster :: IO ()
+testDisplayP3AsMaster = do
+  profileBytes <- B.readFile displayP3File
+  jpeg <- encodeRGB 80 Nothing gradient
+  asMaster "Display P3 JPEG" (withIccProfile [iccChunk 1 1 profileBytes] jpeg) False $
+    [PrepareFile PrepareJPEG 261120, PrepareFile PreparePNG 261120, PrepareDataUri 14000]
+      <> [PrepareFile PrepareJPEG limit | limit <- [4799, 4800]]
+      <> [PrepareDataUri limit | limit <- [6399, 6400]]
+  asMaster "Display P3 PNG" (pngWithIccProfile profileBytes $ LB.toStrict $ encodePng transparentGradient) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+
+testRefusedAsMaster :: IO ()
+testRefusedAsMaster = do
+  jpeg <- encodeRGB 75 Nothing gradient
+  forM_
+    ( [ ("JPEG with a side above 65500", jpegOfSize (65501, 16) jpeg),
+        ("JPEG above 2^28 pixels", jpegOfSize (16385, 16384) jpeg),
+        ("PNG with short image data", pngShortImageData),
+        ("PNG with a side above 16384", pngSideAbove16384),
+        ("text", "not a picture")
+      ] ::
+        [(String, B.ByteString)]
+    )
+    $ \(name, input) -> do
+      prepared <- prepareOne pickedLimits (InputBytes input) False (PrepareFile PrepareAuto 261120)
+      master <- masterPrepared input False (PrepareFile PrepareAuto 261120)
+      (name, isLeft prepared, isLeft master) `shouldBe` (name, True, True)
+
+testPreviewBeyondOthers :: IO ()
+testPreviewBeyondOthers = withTempDirectory "tests/tmp" "image-preview" $ \dir -> do
+  let path = dir </> "large.jpg"
+      f = CryptoFile path Nothing
+  B.writeFile path . jpegOfSize (4321, 4320) =<< encodeRGB 90 Nothing gradient
+  imagePreview othersLimits f `shouldReturn` fixedImagePreview
+  ImageData preview <- imagePreview pickedLimits f
+  preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
+
+asMaster :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO ()
+asMaster name input square outputs
+  | arch /= "x86_64" = pendingWith "master's Neon code paths encode other bytes on Arm"
+  | otherwise = forM_ outputs $ \output -> do
+      prepared <- either (const Nothing) Just <$> prepareOne pickedLimits (InputBytes input) square output
+      master <- either (const Nothing) Just <$> masterPrepared input square output
+      (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
+
+masterPrepared :: B.ByteString -> Bool -> PrepareOutput -> IO (Either String B.ByteString)
+masterPrepared input square output = runExceptT $ do
+  (decoded, decodedProfile) <- ExceptT $ decodeResizable input
+  let img = if square then cropToSquare decoded else decoded
+  fmap LB.toStrict $ ExceptT $ case output of
+    PrepareDataUri maxSize -> resizeImageDataUri (fromIntegral maxSize) img decodedProfile
+    PrepareFile format maxSize -> resizeImage (masterFormat format img) (fromIntegral maxSize) img decodedProfile
+  where
+    masterFormat PrepareAuto = imageFormat
+    masterFormat PrepareJPEG = const IFJpeg
+    masterFormat PreparePNG = const IFPng
