@@ -48,7 +48,7 @@ Invest in SimpleX Chat. [Learn more on Wefunder](https://wefunder.com/simplex.ch
 
 ## Connect to the team
 
-You can connect to the team via the app using "chat with the developers button" available when you have no conversations in the profile, "Send questions and ideas" in the app settings or via our [SimpleX address](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw). Please connect to:
+You can connect to the team via the "Ask SimpleX Team" contact (added to each new profile), "Send questions and ideas" in the app settings or our [SimpleX address](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw), to:
 
 - to ask any questions
 - to suggest any improvements
@@ -229,7 +229,7 @@ Recent and important updates:
 
 [Aug 20, 2026. Equity Crowdfunding Launched - You Can Get a Stake in SimpleX Chat](./blog/20260819-simplex-chat-crowdfunding.md)
 
-[Jul 22, 2026. SimpleX Public Names — a Name Nobody Can Take From You](./blog/20260722-simplex-public-names.md)
+[Jul 22, 2026. SimpleX Public Names — a Name Only You Control](./blog/20260722-simplex-public-names.md)
 
 [Apr 30, 2026. SimpleX Channels, SimpleX Network Consortium and Community Crowdfunding - to Preserve Freedom of Speech](./blog/20260430-simplex-channels-v6-5-consortium-crowdfunding-freedom-of-speech.md)
 
@@ -259,6 +259,15 @@ Recent and important updates:
 
 ```sh
 curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
+```
+
+The SHA-256 hash of the downloaded binary will be compared by the install script with the hash in the GitHub API, and the binary will be installed only if the hashes match. To compare the Git blob SHA-1 hash of the install script with the hash in the GitHub API before running the script:
+
+```sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
+expected=$(curl -fsSL "https://api.github.com/repos/simplex-chat/simplex-chat/contents/install.sh?ref=stable" | grep '"sha"' | cut -d'"' -f4)
+actual=$( (printf 'blob %s\0' "$(wc -c < install.sh | tr -d ' ')"; cat install.sh) | shasum -a 1 | cut -d' ' -f1)
+if [ "$actual" = "$expected" ]; then bash install.sh; else echo "install.sh hash mismatch"; fi
 ```
 
 Once the chat client is installed, simply run `simplex-chat` from your terminal.
@@ -326,7 +335,7 @@ You can:
 
 If you are considering developing with SimpleX platform please get in touch for any advice and support.
 
-Please also join [#simplex-devs](https://simplex.chat/contact#/?v=1-2&smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2F6eHqy7uAbZPOcA6qBtrQgQquVlt4Ll91%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAqV_pg3FF00L98aCXp4D3bOs4Sxv_UmSd-gb0juVoQVs%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion&data=%7B%22type%22%3A%22group%22%2C%22groupLinkId%22%3A%22XonlixcHBIb2ijCehbZoiw%3D%3D%22%7D) group to ask any questions and share your success stories.
+You can also join the [#simplex-devs](https://smp6.simplex.im/g#Drx3efC-n418AuSpzTspw9SER0iJwrQTmKBafQHwkKM) group to ask questions and share your success stories.
 
 ## Develop a chat bot
 

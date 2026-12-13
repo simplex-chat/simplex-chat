@@ -27,7 +27,7 @@ import StoreService.Store.Migrate (withInstanceLock)
 import Bots.StoreService.BotTests (badgeBotName, badgeCmdUsage, badgeProfile, consoleIssueUsage, badgeTypeOf, credentialOf, devKeysIni, entryOf, issueCode, issueRaw, mkStoreServiceOpts, newPurchaseKeys, operatorCmd, redeemWithQueue, requestObject, revokeNamed, revokeRaw, serviceDbPrefix, shouldAnswerError, statementOf, stopStoreService, testIssuerKeyIdx, withStoreService)
 import Bots.StoreService.ConfigTests (chainSection, controllerAddr, namesSection, registrarAddr, withChainId, withRpcUrl)
 import Bots.StoreService.FakeEthNode (CallAnswer (..), FakeEthNode (..), Fault (..), address, answerCall, awaitSent, fakeNamePolicy, linkTermsOnNode, mine, setFault, withFakeEthNode)
-import Bots.StoreService.NamesContractsTests (nameExpiresCall, rentPriceAnswer, rentPriceCall, reservedNamesCall)
+import Bots.StoreService.NamesContractsTests (nameExpiresCall, reservedNamesCall, resolutionPriceAnswer, resolutionPriceCall)
 import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, digestFixture, refusedWith, siteConfigJson, statusOf)
 import Bots.StoreService.NamesSearchTests (aliceHex)
 import qualified Bots.StoreService.NamesBalancesTests as Balances
@@ -41,8 +41,9 @@ import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.Async (Async, async, asyncThreadId, cancel, poll, wait, waitCatchSTM)
 import Control.Concurrent.STM (TQueue, atomically, newTMVarIO, newTQueueIO, orElse, readTMVar, readTQueue, readTVarIO, tryReadTMVar, writeTQueue)
 import Control.Exception (IOException, bracket, catch, finally, throwIO, try)
-import Control.Monad (forM_, guard, mfilter, replicateM_, unless, void, when)
+import Control.Monad (forM_, guard, mfilter, replicateM_, void, when)
 import qualified Data.Aeson as J
+import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteArray as BA
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as LB
@@ -119,7 +120,7 @@ badgeGroupIntegrationTests = do
   it "drops the old group's trackers when it creates a new group" testReplacedGroupDropsTrackers
   it "stops rather than create a second group when the group lookup fails" testGroupLookupFailureStops
   it "stops the service's lanes when its runner is cancelled" testCancelStopsLanes
-  it "issues on a privileged member's command, ignores a plain member's" testRoleGatedIssue
+  it "issues on a privileged member's command, and tells a plain member it is for moderators" testRoleGatedIssue
   it "ignores a command from a privileged member blocked for all" testBlockedMemberCommandIgnored
   it "ignores a command sent in a member support scope" testSupportScopeIgnored
   it "ignores a command sent as a live message" testLiveMessageIgnored
@@ -168,6 +169,7 @@ namesBootTests = do
   it "boots codes-only, refusing a malformed name order 400 and answering code orders and code checks, the badges shell as built and /api/config in codes mode" testNamesBootCodesOnly
   it "boots with [names] and [chain], routing fixed /api/name paths ahead of a search, find ahead of registrations, the community terms, the signing read and registrations to GET, the selection of a name, a reveal and a retry to POST, a path no route knows and a taken order's code to 404, and each route under its limit, shared by the routes of that limit" testNamesBoot
   it "searches with the configured price floor, answering a price at it and 503 to one cent under it" testNamesBootPriceFloor
+  it "checks a name against the list and the paid orders, and its owner against the sanctions list, for the pages of app.simplex.domains, as the list is changed while the service runs, refusing another Origin, a body without an owner, a listed name free without a list, and 404 without [names], and logs no label or owner" testNameCheck
 
 testDevKeysWarned :: HasCallStack => TestParams -> IO ()
 testDevKeysWarned _ = do
@@ -320,7 +322,8 @@ testNamesBoot ps = do
             ("search", 60, [("GET", "/api/name/" <> T.unpack aliceHex <> "?length=5"), ("GET", "/api/name/" <> T.unpack aliceHex <> "/sign?owner=0x014f9c09"), ("GET", "/api/terms/0x12")]),
             ("preview", 40, [("POST", "/api/link/preview")]),
             ("find", 10, [("POST", "/api/registration/find")]),
-            ("records", 20, [("POST", "/api/name/records")])
+            ("records", 20, [("POST", "/api/name/records")]),
+            ("check", 60, [("POST", "/api/name/check")])
           ]
     forM_ (zip [1 :: Int ..] limits) $ \(i, (limit, perMinute, routes)) -> do
       let from (m, path) = do
@@ -349,7 +352,7 @@ testNamesBootCodesOnly ps = withFakeEthNode $ \FakeEthNode {fnUrl} -> do
     badgesShell <- parseRequest ("http://127.0.0.1:" <> show port <> "/") >>= (`httpLbs` mgr)
     (statusOf badgesShell, responseBody badgesShell) `shouldBe` (200, LB.fromStrict shell)
     config <- parseRequest ("http://127.0.0.1:" <> show port <> "/api/config") >>= (`httpLbs` mgr)
-    (statusOf config, J.decode $ responseBody config) `shouldBe` (200, siteConfigJson (Just True) Nothing)
+    (statusOf config, J.decode $ responseBody config) `shouldBe` (200, siteConfigJson (Just True) Nothing Nothing)
     poll t >>= (`shouldSatisfy` isNothing)
 
 testNamesBootPriceFloor :: HasCallStack => TestParams -> IO ()
@@ -361,7 +364,7 @@ testNamesBootPriceFloor ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
   answerCall node controller (selector "namePolicy()") $ Returns $ addressWord fakeNamePolicy
   answerCall node fakeNamePolicy reservedNamesCall $ Returns $ uint256 (0 :: Int)
   linkTermsOnNode node
-  answerCall node controller (rentPriceCall 11) $ Returns $ rentPriceAnswer 15000
+  answerCall node controller (resolutionPriceCall 11) $ Returns $ resolutionPriceAnswer 15000
   (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : namesSection <> ["min_price_cents_per_year = 7500"] <> withRpcUrl (T.pack fnUrl)} Nothing
   flip finally (stopGroupService t cc) $ do
     pollUntilTrue (listening port)
@@ -370,9 +373,117 @@ testNamesBootPriceFloor ps = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> do
           req <- parseRequest $ "http://127.0.0.1:" <> show port <> "/api/name/" <> T.unpack aliceHex <> "?length=11"
           statusOf <$> httpLbs req mgr
     searched `shouldReturn` 200
-    answerCall node controller (rentPriceCall 11) $ Returns $ rentPriceAnswer 14999
+    answerCall node controller (resolutionPriceCall 11) $ Returns $ resolutionPriceAnswer 14999
     searched `shouldReturn` 503
     poll t >>= (`shouldSatisfy` isNothing)
+
+testNameCheck :: HasCallStack => TestParams -> IO ()
+testNameCheck ps@TestParams {tmpPath} = do
+  svc <- prepareGroupService ps
+  let list = tmpPath </> "unavailable.txt"
+      service sections action = do
+        (t, cc, _, port) <- startGroupService svc {gsIniSections = "" : sections, gsListener = ["trust_forwarded_for = on"]} Nothing
+        flip finally (stopGroupService t cc >> pollUntilTrue (not <$> listening port)) $ do
+          pollUntilTrue (listening port)
+          mgr <- newManager defaultManagerSettings
+          action cc $ \extraHeaders verb path client body -> do
+            req <- parseRequest $ "http://127.0.0.1:" <> show port <> path
+            httpLbs req {method = verb, requestBody = RequestBodyLBS body, requestHeaders = extraHeaders <> [("X-Forwarded-For", fromString $ "203.0." <> show (client :: Int) <> ".1"), ("Content-Type", "text/plain;charset=UTF-8")]} mgr
+      sanctions = tmpPath </> "sanctioned-addresses.txt"
+      checkBody label wallet = J.encode $ J.object ["label" J..= (label :: Text), "wallet" J..= (wallet :: Text)]
+      labelBody label = checkBody label unlistedWallet
+      answered unavailable = answeredFor unavailable False
+      answeredFor unavailable walletRefused = (200, Just $ KM.fromList [("unavailable", J.Bool unavailable), ("walletRefused", J.Bool walletRefused)])
+      originOf r = [v | (k, v) <- responseHeaders r, k == "Access-Control-Allow-Origin"]
+      forDapp status = (status, ["https://app.simplex.domains"])
+      unlistedWallet = "0x1111111111111111111111111111111111111111"
+      listedWallet = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+      tronListedWallet = "0x3333333333333333333333333333333333333333"
+  B.writeFile list "bakery\nisis\n"
+  B.writeFile sanctions $
+    encodeUtf8 $
+      T.unlines
+        [ "# ofac 2026-12-06T10:00:00Z 2",
+          "# seco 2026-12-05T10:00:00Z 1",
+          "# uk 2026-12-07T10:00:00Z 0",
+          "evm:5aaeb6053f3e94c9b9a09f33669435e7ef1beaed\t" <> listedWallet <> "\tofac:1 seco:2",
+          "evm:3333333333333333333333333333333333333333\tT3333333333333333333333333333333333\tofac:3"
+        ]
+  service (namesSection <> ["unavailable_file = " <> T.pack list, "dapp_origins = https://app.simplex.domains https://snrc-simplex-staging.pages.dev"] <> sepoliaChain <> ["[sanctions]", "addresses_file = " <> T.pack sanctions]) $ \cc sendWith -> do
+    let send' = sendWith []
+        post = send' "POST" "/api/name/check"
+        check client label = answerOf <$> post client (labelBody label)
+        checkOwner client label wallet = answerOf <$> post client (checkBody label wallet)
+        labels =
+          [ ("bakery", True),
+            ("alicebak3ry", True),
+            ("alic-bakery", True),
+            ("isis", True),
+            ("i-s-i-s", True),
+            ("crisisplans", False),
+            ("alicebakers", False),
+            ("bread", False),
+            ("", False),
+            (T.replicate 63 "x", False),
+            (T.replicate 64 "x", True)
+          ]
+    forM_ (zip [1 ..] labels) $ \(client, (label, listed)) -> (label,) <$> check client label `shouldReturn` (label, answered listed)
+    operatorCmd cc "//available bakery" `shouldReturn` Right "Removed bakery."
+    check 20 "alicebakery" `shouldReturn` answered False
+    operatorCmd cc "//unavailable Alice Bakery" `shouldReturn` Right "Added alicebakery. Sold names containing it: none. Waiting orders closed: 0."
+    check 21 "alicebakery" `shouldReturn` answered True
+    let malformedBodies =
+          [ "",
+            "not json",
+            "[\"alicebakery\"]",
+            "{}",
+            "{\"label\": 7}",
+            labelBody (T.replicate 8192 "x"),
+            "{\"label\": \"alicebakery\"}",
+            checkBody "alicebakery" "0x11",
+            checkBody "alicebakery" "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+          ]
+    forM_ malformedBodies $ \body ->
+      (body,) . answerOf <$> post 22 body `shouldReturn` (body, refusedWith 400 "bad_request")
+    logs <- capturingStderr $ forM_ ["{\"label\": \"secretlabel\"", "{\"label\": [\"secretlabel\"]}", labelBody "secretlabel", checkBody "secretlabel" listedWallet] $ post 23
+    logs `shouldNotSatisfy` T.isInfixOf "secretlabel"
+    T.toLower logs `shouldNotSatisfy` (\l -> any (`T.isInfixOf` l) [T.drop 2 $ T.toLower listedWallet, T.drop 2 unlistedWallet])
+    free <- post 24 $ labelBody "alicebakers"
+    malformed <- post 24 "{}"
+    byGet <- send' "GET" "/api/name/check" 24 ""
+    replicateM_ 58 $ post 24 "{}"
+    limited <- post 24 "{}"
+    map (\r -> (statusOf r, originOf r)) [free, malformed, byGet, limited] `shouldBe` map forDapp [200, 400, 405, 429]
+    search <- send' "GET" ("/api/name/" <> T.unpack aliceHex <> "?length=5") 25 ""
+    (statusOf search, originOf search) `shouldBe` (400, [])
+    let fromElsewhere = sendWith [("Origin", "https://evil.example")] "POST" "/api/name/check" 27 (labelBody "alicebakers")
+    replicateM_ 59 fromElsewhere
+    refused <- fromElsewhere
+    (answerOf refused, originOf refused) `shouldBe` (refusedWith 403 "forbidden", ["https://app.simplex.domains"])
+    check 27 "alicebakers" `shouldReturn` answered False
+    answerOf <$> sendWith [("Origin", "https://app.simplex.domains")] "POST" "/api/name/check" 28 (labelBody "alicebakers") `shouldReturn` answered False
+    fromStaging <- sendWith [("Origin", "https://snrc-simplex-staging.pages.dev")] "POST" "/api/name/check" 28 (labelBody "alicebakers")
+    (answerOf fromStaging, originOf fromStaging) `shouldBe` (answered False, ["https://snrc-simplex-staging.pages.dev"])
+    let st = chatStore cc
+    now <- getCurrentTime
+    Balances.placeOrderRow st "heldname" False 10000 (addUTCTime 3600 now)
+    check 26 "heldname" `shouldReturn` answered False
+    unpaid <- reg st "heldname"
+    write st unpaid {nrPhase = OFailed t0 FRRegistryRefused} `shouldReturn` Written 2
+    check 26 "heldname" `shouldReturn` answered True
+    check 26 "HeldName" `shouldReturn` answered True
+    failed <- reg st "heldname"
+    write st failed {nrPhase = OFailed t0 FRMonthEnded} `shouldReturn` Written 3
+    check 26 "heldname" `shouldReturn` answered False
+    checkOwner 29 "alicebakers" listedWallet `shouldReturn` answeredFor False True
+    checkOwner 29 "alicebakery" listedWallet `shouldReturn` answeredFor True True
+    checkOwner 29 "alicebakers" (T.toLower listedWallet) `shouldReturn` answeredFor False True
+    checkOwner 29 "alicebakers" tronListedWallet `shouldReturn` answeredFor False True
+  service (namesSection <> sepoliaChain) $ \_ sendWith -> do
+    answerOf <$> sendWith [] "POST" "/api/name/check" 1 (checkBody "bakery" listedWallet) `shouldReturn` answered False
+    fromStaging <- sendWith [("Origin", "https://snrc-simplex-staging.pages.dev")] "POST" "/api/name/check" 2 (labelBody "alicebakers")
+    (answerOf fromStaging, originOf fromStaging) `shouldBe` (refusedWith 403 "forbidden", ["https://app.simplex.domains"])
+  service [] $ \_ sendWith -> answerOf <$> sendWith [] "POST" "/api/name/check" 1 (labelBody "bakery") `shouldReturn` refusedWith 404 "not_found"
 
 -- | [names] with codes_only on, as an investors' launch runs.
 codesOnlyNames :: [Text]
@@ -736,13 +847,14 @@ runGroupServiceAs svc groupCfg action = do
   -- The web listener starts after group start-up, so the stop cannot land inside start-up's database calls.
   let started = pollUntilTrue (listening port) >> pollUntil (getStoredGroup cc)
       -- A stop inside a lane's database call leaves a statement open, and closing the store then fails.
-      settle gid = when (isJust groupCfg) $ settleServingLane cc env gid
+      settle gid = when (isJust groupCfg) $ void $ settleServingLane cc env gid
   (started >>= \ManagedGroup {mgGroupId} -> action cc env mgGroupId <* settle mgGroupId) `finally` (stopGroupService t cc >> pollUntilTrue (not <$> listening port))
 
-settleServingLane :: HasCallStack => ChatController -> ServiceState -> Int64 -> IO ()
-settleServingLane cc env gid = do
-  status <- memberStatus cc gid badgeBotName
-  forM_ status $ \s -> unless (s `elem` ["removed", "left", "deleted"]) $ settleLane cc env gid
+settleServingLane :: HasCallStack => ChatController -> ServiceState -> Int64 -> IO (Maybe Text)
+settleServingLane cc env gid =
+  memberStatus cc gid badgeBotName >>= \case
+    Just s | s `notElem` ["removed", "left", "deleted"] -> Just <$> settleLane cc env gid
+    _ -> pure Nothing
 
 -- It returns once chat has started, while group start-up may still run; the Int is its web listener's port.
 startGroupService :: HasCallStack => GroupSvc -> Maybe GroupConfig -> IO (Async (), ChatController, ServiceState, Int)
@@ -811,8 +923,8 @@ withOwnerJoined ps cc env gid action =
     drainUntil alice ["#" <> groupName <> ": " <> botName <> " changed your role from member to owner", "changed member admission rules"]
     joined <- lastMessageId cc
     r <- action alice
-    settleServingLane cc env gid
-    awaitBroadcasts cc joined "alice" alice
+    settled <- settleServingLane cc env gid
+    awaitBroadcasts cc joined "alice" settled alice
     drainConsole alice
     pure r
 
@@ -825,8 +937,8 @@ withMemberJoined ps cc env gid alice admit action =
     admit
     joined <- lastMessageId cc
     r <- action bob
-    settleServingLane cc env gid
-    awaitBroadcasts cc joined "bob" bob
+    settled <- settleServingLane cc env gid
+    awaitBroadcasts cc joined "bob" settled bob
     drainConsole bob
     pure r
 
@@ -951,7 +1063,7 @@ testOwnDeletedGroupNotServed ps = do
   svc <- prepareGroupService ps
   runGroupService svc $ \cc env gid -> do
     -- The harness cannot settle a deleted group, so the lane must be idle before the delete.
-    settleLane cc env gid
+    void $ settleLane cc env gid
     sendChatCmdStr cc ("/d #" <> groupName) >>= (`shouldSatisfy` isRight)
   runGroupService svc $ \cc _ _ ->
     ensureManagedGroup cc testGroupConfig `shouldReturn` Nothing
@@ -1148,6 +1260,7 @@ testRoleGatedIssue ps = do
         let preMember name = "#" <> groupName <> ": member " <> name
             newMember name = "#" <> groupName <> ": new member " <> name <> " is connected"
             usageReply = "#" <> groupName <> " " <> botName <> "> Usage:"
+            refusalReply = "#" <> groupName <> " " <> botName <> "> Only moderators can generate codes."
         joinGroup cc bob
         drainUntil alice [newMember "bob"]
         admitMember cc gid alice "bob"
@@ -1170,9 +1283,9 @@ testRoleGatedIssue ps = do
         sendGroupCmd alice "/issue supporter uses 0"
         waitStoredItem cc issueUsage
         codeCount cc `shouldReturn` 2
-        drainUntil alice [usageReply]
-        drainUntil bob [usageReply, preMember "alice", newMember "cath"]
-        drainUntil cath [usageReply]
+        drainUntil alice [refusalReply, usageReply]
+        drainUntil bob [refusalReply, usageReply, preMember "alice", newMember "cath"]
+        drainUntil cath [refusalReply, usageReply]
         drainConsole bob
         drainConsole cath
 
@@ -1757,13 +1870,17 @@ awaitLaneOnConsoles :: HasCallStack => ChatController -> ServiceState -> [TestCC
 awaitLaneOnConsoles cc env members = awaitLane cc env >> forM_ members (`awaitOnConsole` "Code: SB-")
 
 -- Saving a tracker's item id is the lane's last write for its command, so the lane is idle after it.
-settleLane :: HasCallStack => ChatController -> ServiceState -> Int64 -> IO ()
+settleLane :: HasCallStack => ChatController -> ServiceState -> Int64 -> IO Text
 settleLane cc env gid = do
   anchoredBefore <- anchored
   atomically $ writeTQueue (groupEventQ env) (GEInGroup gid (GACommand GROwner ("/issue supporter uses " <> tshow settleUses)))
   pollUntilTrue $ (> anchoredBefore) <$> anchored
+  extractCode <$> queryOne cc "no settling tracker" settledSql (Only settleUses)
   where
     anchored = countRows cc "sx_badge_service_badge_codes WHERE redeem_limit = ? AND group_item_id IS NOT NULL" (Only settleUses)
+    settledSql =
+      "SELECT ci.item_text FROM sx_badge_service_badge_codes c JOIN chat_items ci ON ci.chat_item_id = c.group_item_id "
+        <> "WHERE c.redeem_limit = ? ORDER BY c.badge_code_id DESC LIMIT 1"
 
 -- No test tracks a code with this many uses, so the settling codes never match a test's lookup.
 settleUses :: Int
@@ -1827,7 +1944,7 @@ expectedCommands =
     CBCCommand "close" "Close a failed order" (Just "<reference>"),
     CBCCommand "unavailable" "Make a name unavailable" (Just "<name>"),
     CBCCommand "available" "Make a name available again" (Just "<name>"),
-    CBCCommand "sale" "Show or switch the sale" (Just "[on|off]")
+    CBCCommand "sale" "Show or switch registration" (Just "[on|off]")
   ]
 
 advertisedCommands :: HasCallStack => ChatController -> Int64 -> IO (Maybe [ChatBotCommand])
@@ -1992,13 +2109,14 @@ drainConsole cc =
 lastMessageId :: ChatController -> IO Int64
 lastMessageId cc = fromMaybe 0 <$> queryFirst cc "SELECT COALESCE(MAX(message_id), 0) FROM messages" ()
 
-awaitBroadcasts :: HasCallStack => ChatController -> Int64 -> Text -> TestCC -> IO ()
-awaitBroadcasts cc joined name TestCC {chatController = memberCC} = do
+awaitBroadcasts :: HasCallStack => ChatController -> Int64 -> Text -> Maybe Text -> TestCC -> IO ()
+awaitBroadcasts cc joined name settled member@TestCC {chatController = memberCC} = do
   lastBroadcast <- listToMaybe <$> queryRows cc lastBroadcastSql (Only joined)
   forM_ lastBroadcast $ \(gid, sharedMsgId :: Text) -> do
     status <- memberStatus cc gid name
-    when (maybe False (`notElem` ["removed", "left", "deleted"]) status) $
+    when (maybe False (`notElem` ["removed", "left", "deleted"]) status) $ do
       pollUntilTrue $ isJust <$> (queryFirst memberCC receivedSql (Only sharedMsgId) :: IO (Maybe Int64))
+      mapM_ (awaitOnConsole member) settled
   where
     lastBroadcastSql =
       "SELECT group_id, " <> hexSharedMsgId <> " FROM messages WHERE msg_sent = 1 AND message_id > ?"

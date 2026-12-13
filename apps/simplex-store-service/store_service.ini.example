@@ -22,7 +22,7 @@ trust_forwarded_for = on
 ; Prometheus metrics of the store, on 127.0.0.1 whatever host is
 ; metrics_port = 9300
 
-; omit this whole section to disable Bitcoin and Monero (the browser shows the provider-unavailable screen)
+; badge orders' BTCPay store; omit this whole section to disable Bitcoin and Monero for badges (the browser shows the provider-unavailable screen)
 [btcpay]
 host = https://btcpay.example.org
 api_key = replace-me
@@ -31,8 +31,12 @@ webhook_secret = replace-me
 expiry_minutes = 60
 speed_policy = MediumSpeed
 payment_tolerance = 0.5
+; the Bitcoin Core JSON-RPC endpoint that reads the payers of a paid invoice for the sanctions screening; all three or none
+; node_rpc_url = https://btcpay.example.org/node-rpc
+; node_rpc_user = replace-me
+; node_rpc_password = replace-me
 
-; omit this whole section to disable card payments (the browser shows the provider-unavailable screen)
+; badge orders' Stripe account; omit this whole section to disable card payments for badges (the browser shows the provider-unavailable screen)
 [stripe]
 ; restricted key (rk_): Payment Intents write + Charges read — never a full secret key (sk_)
 secret_key = rk_test_replace-me
@@ -131,18 +135,44 @@ idle_seconds = 60
 ; any payment; a search answers the name as any other
 ;unavailable_file = /etc/simplex-store-service/unavailable.txt
 ;
+; the origins of the names dApps that POST /api/name/check answers, https without a path, separated by
+; spaces; another Origin is answered 403 forbidden
+;dapp_origins = https://app.simplex.domains
+;
 ; the sale's start, an ISO 8601 UTC time; unset, a paid order gets its invoice at once.
 ; Set, a paid order waits without an invoice, from presale_hours (0 to 144) before the start, and the waiting
 ; orders get invoices in the order they were placed, invoices_at_once at a time, once the sale is open:
 ; past the start while /sale is on. Owners switch /sale on or off in the group
 ;sale_start = 2026-12-12T18:00:00Z
 ;presale_hours = 24
-; testers' tokens, <name>:<token> separated by commas, each token of 22 or more letters, digits, - and _:
-; an order with a token is taken at any time, and gets its invoice from the time its testing link
-; names, or at once, 20 such orders until the service restarts; without tokens, no order is taken
+; the token of test orders, 22 or more letters, digits, - and _:
+; an order with the token is taken at any time, and gets its invoice from the time its testing link
+; names, or at once, 20 such orders until the service restarts; without the token, no order is taken
 ; before the presale. Keep sale_start set after the sale: /sale off is the stop
-;testing_tokens = alice:<token>
+;testing_token = <token>
 ;invoices_at_once = 4
+;
+; the BTCPay store and the Stripe account of name orders, with [names] only, with the keys of
+; [btcpay] and [stripe]; badge orders use those. Without [names_btcpay] names take no Bitcoin or
+; Monero, without [names_stripe] no cards. Their webhooks are /webhooks/names/btcpay and
+; /webhooks/names/stripe. speed_policy = HighSpeed is refused here
+;[names_btcpay]
+;host = https://btcpay.example.org
+;api_key = replace-me
+;store_id = replace-me
+;webhook_secret = replace-me
+;expiry_minutes = 60
+;speed_policy = MediumSpeed
+;payment_tolerance = 0.5
+;node_rpc_url = https://btcpay.example.org/node-rpc
+;node_rpc_user = replace-me
+;node_rpc_password = replace-me
+;
+;[names_stripe]
+;secret_key = rk_test_replace-me
+;publishable_key = pk_test_REPLACEME
+;webhook_secret = whsec_replace-me
+;session_minutes = 60
 ;
 ; what each community name is for, with [names] only (the name policy on chain lists the names):
 ; one line per name, `<label> = <what it is for>`, the label in
@@ -172,6 +202,12 @@ idle_seconds = 60
 ; the most wei per gas any transaction may pay (5 gwei), and never more than 0.01 ETH in all; a
 ; transaction that needs more waits
 ;max_fee_per_gas = 5000000000
+
+; the hashes of the wallet addresses on the SECO, OFAC and UK sanctions lists, which a timer on the
+; server writes; read at startup and within 5 minutes of each change. A name order whose owner is
+; listed is answered 403 address_refused before any invoice. Unset, no address is screened
+;[sanctions]
+;addresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt
 
 ; the lowest level of the lines printed: trace, debug, info, note, warn or error. The service's
 ; routine lines are note, so warn and error hide them, the group's join link included. The level

@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import chat.simplex.common.model.*
 import chat.simplex.common.views.chat.item.DeletedItemView
 import chat.simplex.common.views.chat.item.IntegrityErrorItemView
-import chat.simplex.common.views.chat.item.LocalTerminalLayout
+import chat.simplex.common.views.chat.item.LocalChatLayout
 import chat.simplex.common.views.chat.item.MarkedDeletedItemView
 import chat.simplex.common.views.chat.item.TerminalChatItemRow
 import org.jetbrains.skia.Bitmap
@@ -23,7 +23,7 @@ import kotlin.test.assertEquals
 class FlatPillTest {
   private fun pillStart(gutter: Dp, item: @Composable () -> Unit): Int {
     val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
-      CompositionLocalProvider(LocalTerminalLayout provides true) {
+      CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
         Box(Modifier.size(402.dp, 100.dp).background(Color.Black)) {
           TerminalChatItemRow(sender = null, gutter = gutter, topGap = 0.dp) { item() }
         }

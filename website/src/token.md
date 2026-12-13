@@ -103,7 +103,7 @@ No, Community Credits cannot be sold or transferred. Once purchased and assigned
 
 **Free messaging limits?**
 
-Private chats and small groups remain free within fair use (up to 128 undelivered messages per contact, with up to 21 days storage, up to 1GB files stored for 2 days). Community Credits will be used to pay for large groups infrastructure and for memorable public names.
+Private chats and small groups remain free within fair use (up to 128 undelivered messages per contact, with up to 21 days storage, up to 1GB files stored for 2 days). Community Credits will be used to pay for the infrastructure of large groups and memorable public names.
 
 **Who controls the smart contracts?**
 

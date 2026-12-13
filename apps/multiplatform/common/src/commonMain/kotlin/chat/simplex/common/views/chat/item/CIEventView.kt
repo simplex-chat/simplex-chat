@@ -10,11 +10,12 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.ChatItem
+import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.ui.theme.*
 
 @Composable
 fun CIEventView(text: AnnotatedString) {
-  Text(text, Modifier.padding(chatEventPadding()), style = chatEventTextStyle(MaterialTheme.typography.body1.copy(lineHeight = 22.sp)), maxLines = if (LocalTerminalLayout.current) Int.MAX_VALUE else 4)
+  Text(text, Modifier.padding(chatEventPadding()), style = chatEventTextStyle(MaterialTheme.typography.body1.copy(lineHeight = 22.sp)), maxLines = if (LocalChatLayout.current == ChatLayoutMode.Terminal) Int.MAX_VALUE else 4)
 }
 
 @Composable
@@ -23,7 +24,7 @@ fun chatEventTextStyle(base: TextStyle = LocalTextStyle.current): TextStyle =
 
 @Composable
 fun chatEventPadding(): PaddingValues =
-  if (LocalTerminalLayout.current) PaddingValues(horizontal = CHAT_ITEM_TEXT_PADDING)
+  if (LocalChatLayout.current == ChatLayoutMode.Terminal) PaddingValues(horizontal = CHAT_ITEM_TEXT_PADDING)
   else PaddingValues(horizontal = 6.dp, vertical = 6.dp)
 
 @Composable

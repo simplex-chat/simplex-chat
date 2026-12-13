@@ -12,6 +12,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.ChatItem
+import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.MREmojiChar
 import chat.simplex.common.ui.theme.EmojiFont
 import chat.simplex.common.views.chat.*
@@ -28,7 +29,7 @@ fun EmojiItemView(chatItem: ChatItem, timedMessagesTTL: Int?, showViaProxy: Bool
 
   ItemWithMeta(meta = { CIMetaView(chatItem, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp) }, metaReserved = true, gapBelowCard = terminalReactionsGap(chatItem).toDp()) { inlineMeta ->
     Column(
-      if (LocalTerminalLayout.current) Modifier.padding(horizontal = CHAT_ITEM_TEXT_PADDING).messageCard().messageLastLine() else Modifier.padding(vertical = 8.dp, horizontal = 12.dp),
+      if (LocalChatLayout.current == ChatLayoutMode.Terminal) Modifier.padding(horizontal = CHAT_ITEM_TEXT_PADDING).messageCard().messageLastLine() else Modifier.padding(vertical = 8.dp, horizontal = 12.dp),
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
       if (isSelected) {

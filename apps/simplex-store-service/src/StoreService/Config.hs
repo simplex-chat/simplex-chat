@@ -7,6 +7,7 @@
 module StoreService.Config
   ( ListenerConfig (..),
     BTCPayConfig (..),
+    NodeConfig (..),
     StripeConfig (..),
     SpeedPolicy (..),
     PollConfig (..),
@@ -47,7 +48,7 @@ import Data.ByteArray.Encoding (Base (..), convertFromBase)
 import qualified Data.ByteString.Char8 as B
 import Data.Char (GeneralCategory (..), generalCategory, isAsciiLower, isAsciiUpper, isControl, isDigit, isHexDigit)
 import Data.List (intercalate, nub, partition)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
@@ -112,6 +113,7 @@ data BTCPayConfig = BTCPayConfig
     bExpiryMinutes :: Int,
     bSpeedPolicy :: SpeedPolicy,
     bPaymentTolerance :: Double,
+    bNode :: Maybe NodeConfig,
     bTimeoutMicros :: Int,
     bCheckoutTimeoutMicros :: Int
   }
@@ -120,6 +122,12 @@ data BTCPayConfig = BTCPayConfig
 -- Hand-written to keep the api key and webhook secret out of logs.
 instance Show BTCPayConfig where
   show BTCPayConfig {bHost, bStoreId} = "btcpay " <> T.unpack bHost <> " store " <> T.unpack bStoreId
+
+data NodeConfig = NodeConfig {ncUrl :: Text, ncUser :: Text, ncPassword :: Text}
+  deriving (Eq)
+
+instance Show NodeConfig where
+  show NodeConfig {ncUrl, ncUser} = "bitcoin node " <> T.unpack ncUrl <> " user " <> T.unpack ncUser
 
 data StripeConfig = StripeConfig
   { sSecretKey :: Text,
@@ -196,7 +204,10 @@ data NamesConfig = NamesConfig
     -- | What each community name is for, keyed by the label hash, as search receives a name.
     nCommunity :: Map LabelHash Text,
     nUnavailableFile :: Maybe FilePath,
+    nDappOrigins :: NonEmpty B.ByteString,
     nSale :: Maybe SaleConfig,
+    nBTCPay :: Maybe BTCPayConfig,
+    nStripe :: Maybe StripeConfig,
     nChain :: ChainConfig
   }
   deriving (Eq)
@@ -204,7 +215,7 @@ data NamesConfig = NamesConfig
 data SaleConfig = SaleConfig
   { scStart :: UTCTime,
     scPresaleHours :: Int,
-    scTestingTokens :: [(Text, Text)],
+    scTestingToken :: Maybe Text,
     scInvoicesAtOnce :: Int
   }
   deriving (Eq)
@@ -222,6 +233,7 @@ data ServiceConfig = ServiceConfig
     group :: Maybe GroupConfig,
     serviceLogLevel :: LogLevel,
     names :: Maybe NamesConfig,
+    sanctionsFile :: Maybe FilePath,
     -- Local testing only; anyone who can reach the service can mint badges with any well-formed receipt.
     devAcceptUnverifiedStoreReceipts :: Bool,
     -- Local testing only; every issue request for a subscription asks its store and banks the months it charges.
@@ -321,6 +333,9 @@ defaultMaxFeePerGas = 5_000_000_000
 defaultTermStart :: String
 defaultTermStart = "2027-01-01T00:00:00Z"
 
+defaultDappOrigin :: Text
+defaultDappOrigin = "https://app.simplex.domains"
+
 maxNameYears :: Int
 maxNameYears = 10
 
@@ -352,7 +367,7 @@ namesListenerKeys :: [Text]
 namesListenerKeys = ["names_static_dir", "names_port"]
 
 saleKeys :: [Text]
-saleKeys = ["sale_start", "presale_hours", "testing_tokens", "invoices_at_once"]
+saleKeys = ["sale_start", "presale_hours", "testing_token", "invoices_at_once"]
 
 defaultPresaleHours, maxPresaleHours :: Int
 defaultPresaleHours = 24
@@ -398,7 +413,7 @@ readServiceConfig path =
         let (sales, ignored) = partition salesKey (unknownKeys written)
             cfg
               | null sales = parseConfig now $ M.fromList $ map (fmap M.fromList) written
-              | otherwise = Left ("nothing reads " <> T.unpack (T.intercalate ", " sales) <> ", and a mistyped [names] or [chain] setting would change what is sold: correct or remove it")
+              | otherwise = Left ("nothing reads " <> T.unpack (T.intercalate ", " sales) <> ", and a mistyped [names], [chain] or [sanctions] setting would change what is sold: correct or remove it")
         mapM_ (\k -> logWarn (T.pack path <> ": nothing reads " <> k <> ", so it was ignored")) ignored
         forM_ (eitherToMaybe cfg >>= names) $ \NamesConfig {nCommunity} ->
           logNote ("names: " <> tshow (M.size nCommunity) <> " community names loaded")
@@ -427,8 +442,8 @@ knownSettings :: [(Text, [Text])]
 knownSettings =
   -- The retired keys are known, so parseConfig refuses them rather than a warning calling them ignored.
   [ ("listener", ["host", "badges_port", "badges_static_dir", "serve_webapp", "trust_forwarded_for", "metrics_port"] <> namesListenerKeys <> map fst retiredListenerKeys),
-    ("btcpay", ["host", "api_key", "store_id", "webhook_secret", "expiry_minutes", "speed_policy", "payment_tolerance"]),
-    ("stripe", ["secret_key", "publishable_key", "webhook_secret", "session_minutes"]),
+    ("btcpay", btcpayKeys),
+    ("stripe", stripeKeys),
     ("poll", ["waiting_seconds", "idle_seconds"]),
     ("apple", ["bundle_id", "root_certificates", "api_key_id", "api_issuer_id", "api_private_key_file", "api_host"]),
     ("google", ["package_name", "service_account_file"]),
@@ -436,13 +451,20 @@ knownSettings =
     ("dev", ["accept_unverified_store_receipts", "check_store_during_coverage", "credit_test_purchases"]),
     ("issuer", ["index", "private_key", "dev_keys"]),
     ("log", ["level"]),
-    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file"] <> saleKeys),
+    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file", "dapp_origins"] <> saleKeys),
+    ("names_btcpay", btcpayKeys),
+    ("names_stripe", stripeKeys),
+    ("sanctions", ["addresses_file"]),
     ("chain", ["rpc_url", "chain_id", "controller", "sponsor", "base_registrar", "resolver", "service_key", "confirmations", "gas_limit_cap", "max_fee_per_gas"])
   ]
 
--- | A mistyped [names] or [chain] setting, such as codes_only, would change what is sold, so it is refused rather than ignored.
+btcpayKeys, stripeKeys :: [Text]
+btcpayKeys = ["host", "api_key", "store_id", "webhook_secret", "expiry_minutes", "speed_policy", "payment_tolerance", "node_rpc_url", "node_rpc_user", "node_rpc_password"]
+stripeKeys = ["secret_key", "publishable_key", "webhook_secret", "session_minutes"]
+
+-- | A mistyped [names], [chain] or [sanctions] setting, such as codes_only, would change what is sold, so it is refused rather than ignored.
 salesKey :: Text -> Bool
-salesKey k = any (`T.isPrefixOf` k) ["names.", "chain."]
+salesKey k = any (`T.isPrefixOf` k) ["names.", "chain.", "sanctions."]
 
 unknownKeys :: [(Text, [(Text, Text)])] -> [Text]
 unknownKeys written = beforeAnySection <> unknownSections <> settings
@@ -472,25 +494,25 @@ parseConfig now ini = do
   lMetricsPort <- optionalPort "metrics_port"
   when (any (\p -> p == lBadgesPort || Just p == (fst <$> lNamesSite)) lMetricsPort) $
     Left "listener.metrics_port must differ from listener.badges_port and listener.names_port"
-  btc <- btcpaySection
-  str <- stripeSection
+  btc <- btcpaySection "btcpay"
+  str <- stripeSection "stripe"
   iss <- issuerSection
   grp <- groupSection
   serviceLogLevel <- logLevel
   nms <- namesSection
-  when (isJust nms && fmap bSpeedPolicy btc == Just HighSpeed) $
-    Left "btcpay.speed_policy = HighSpeed settles an invoice with no confirmation, which a double spend would turn into a free name, so it is refused with [names]"
   devKeys <- devKeysSetting
   unless (null devKeys || maybe False onLocalChain nms) $
     Left ("issuer.dev_keys is accepted only with [names] on the local chain, [chain] chain_id = " <> show localChainId)
-  let stripeTestKeys = testSecretKey . sSecretKey <$> str
+  let stripes = [(T.unpack s, testSecretKey sSecretKey) | (s, Just StripeConfig {sSecretKey}) <- [("stripe", str), ("names_stripe", nStripe =<< nms)]]
+      btcpays = [(T.unpack s, bHost) | (s, Just BTCPayConfig {bHost}) <- [("btcpay", btc), ("names_btcpay", nBTCPay =<< nms)]]
   unless (null devKeys) $ do
-    when (stripeTestKeys == Just False) $
-      Left "issuer.dev_keys is refused with live Stripe keys: stripe.secret_key and stripe.publishable_key must be test keys"
-    forM_ btc $ \BTCPayConfig {bHost} ->
-      unless (maybe False onLoopback (httpUrl bHost)) $
-        Left "issuer.dev_keys is refused with a remote BTCPay: btcpay.host must be on loopback, 127.0.0.1, ::1 or localhost"
-  when (stripeTestKeys == Just True && maybe False (not . onTestChain) nms) $
+    forM_ stripes $ \(s, testKeys) ->
+      unless testKeys $
+        Left ("issuer.dev_keys is refused with live Stripe keys: " <> s <> ".secret_key and " <> s <> ".publishable_key must be test keys")
+    forM_ btcpays $ \(s, host) ->
+      unless (maybe False onLoopback (httpUrl host)) $
+        Left ("issuer.dev_keys is refused with a remote BTCPay: " <> s <> ".host must be on loopback, 127.0.0.1, ::1 or localhost")
+  when (any snd stripes && maybe False (not . onTestChain) nms) $
     Left ("Stripe test keys are accepted with [names] only on a test chain, [chain] chain_id = " <> show localChainId <> " or " <> show sepoliaChainId)
   pWaitingSeconds <- num "poll" "waiting_seconds" 1 maxBound 3
   pIdleSeconds <- num "poll" "idle_seconds" 1 maxBound 60
@@ -517,6 +539,7 @@ parseConfig now ini = do
         group = grp,
         serviceLogLevel,
         names = nms,
+        sanctionsFile = T.unpack <$> present "sanctions" "addresses_file",
         devAcceptUnverifiedStoreReceipts = devUnverifiedReceipts,
         devCheckStoreDuringCoverage,
         devCreditTestPurchases
@@ -581,33 +604,41 @@ parseConfig now ini = do
       _ -> Left "issuer.dev_keys must be <index>:<secret> entries separated by commas"
     onLocalChain NamesConfig {nChain = ChainConfig {cChainId}} = cChainId == localChainId
     onTestChain NamesConfig {nChain = ChainConfig {cChainId}} = cChainId `elem` [localChainId, sepoliaChainId]
-    btcpaySection
-      | not (hasSection "btcpay") = Right Nothing
+    btcpaySection s
+      | not (hasSection s) = Right Nothing
       | otherwise = do
-          bHost <- required "btcpay" "host" >>= httpsUrl "btcpay.host"
-          bApiKey <- required "btcpay" "api_key"
-          bStoreId <- required "btcpay" "store_id"
-          bWebhookSecret <- required "btcpay" "webhook_secret"
-          bExpiryMinutes <- num "btcpay" "expiry_minutes" 1 maxBound defaultExpiryMinutes
-          bSpeedPolicy <- speedPolicy
-          bPaymentTolerance <- tolerance
-          pure (Just BTCPayConfig {bHost, bApiKey, bStoreId, bWebhookSecret, bExpiryMinutes, bSpeedPolicy, bPaymentTolerance, bTimeoutMicros = providerTimeoutMicros, bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros})
-    speedPolicy = case look "btcpay" "speed_policy" of
+          bHost <- required s "host" >>= httpsUrl (T.unpack s <> ".host")
+          bApiKey <- required s "api_key"
+          bStoreId <- required s "store_id"
+          bWebhookSecret <- required s "webhook_secret"
+          bExpiryMinutes <- num s "expiry_minutes" 1 maxBound defaultExpiryMinutes
+          bSpeedPolicy <- speedPolicy s
+          bPaymentTolerance <- tolerance s
+          bNode <- nodeSettings s
+          pure (Just BTCPayConfig {bHost, bApiKey, bStoreId, bWebhookSecret, bExpiryMinutes, bSpeedPolicy, bPaymentTolerance, bNode, bTimeoutMicros = providerTimeoutMicros, bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros})
+    nodeSettings s = case (present s "node_rpc_url", present s "node_rpc_user", present s "node_rpc_password") of
+      (Nothing, Nothing, Nothing) -> Right Nothing
+      (Just url, Just ncUser, Just ncPassword) -> case httpUrl url of
+        Just req | HTTP.secure req || onLoopback req -> Right (Just NodeConfig {ncUrl = url, ncUser, ncPassword})
+        _ -> Left (T.unpack s <> ".node_rpc_url must be an https URL, or http to a node on loopback: 127.0.0.1, ::1 or localhost")
+      _ -> Left (T.unpack s <> ".node_rpc_url, node_rpc_user and node_rpc_password are set together or not at all")
+    speedPolicy s = case look s "speed_policy" of
       Nothing -> Right MediumSpeed
       Just v -> case textDecode (T.strip v) of
         Just p -> Right p
         Nothing ->
           Left
-            ( "btcpay.speed_policy must be one of "
+            ( T.unpack s
+                <> ".speed_policy must be one of "
                 <> T.unpack (T.intercalate ", " (map textEncode speedPolicies))
                 <> ", not "
                 <> T.unpack (T.strip v)
             )
-    tolerance = case look "btcpay" "payment_tolerance" of
+    tolerance s = case look s "payment_tolerance" of
       Nothing -> Right 0.5
       Just v -> case readMaybe (T.unpack (T.strip v)) of
         Just d | d >= 0 && d <= maxTolerance -> Right d
-        _ -> Left ("btcpay.payment_tolerance must be a percentage between 0 and " <> show maxTolerance)
+        _ -> Left (T.unpack s <> ".payment_tolerance must be a percentage between 0 and " <> show maxTolerance)
     groupSection
       | not (hasSection "group") = Right Nothing
       | otherwise = do
@@ -628,17 +659,17 @@ parseConfig now ini = do
       Just v -> case lookup (T.strip v) logLevels of
         Just l -> Right l
         Nothing -> Left ("log.level must be one of " <> T.unpack (T.intercalate ", " (map fst logLevels)) <> ", not " <> T.unpack (T.strip v))
-    stripeSection
-      | not (hasSection "stripe") = Right Nothing
+    stripeSection s
+      | not (hasSection s) = Right Nothing
       | otherwise = do
-          sSecretKey <- required "stripe" "secret_key"
-          sPublishableKey <- required "stripe" "publishable_key"
+          sSecretKey <- required s "secret_key"
+          sPublishableKey <- required s "publishable_key"
           -- it is written into the sites' HTML as it is
-          unless (publishableKey sPublishableKey) $ Left "stripe.publishable_key must be pk_live_ or pk_test_ followed by letters and digits"
+          unless (publishableKey sPublishableKey) $ Left (T.unpack s <> ".publishable_key must be pk_live_ or pk_test_ followed by letters and digits")
           when (testSecretKey sSecretKey /= testPublishableKey sPublishableKey) $
-            Left "stripe.secret_key and stripe.publishable_key must be both live keys or both test keys"
-          sWebhookSecret <- required "stripe" "webhook_secret"
-          sSessionMinutes <- num "stripe" "session_minutes" minSessionMinutes maxSessionMinutes defaultSessionMinutes
+            Left (T.unpack s <> ".secret_key and " <> T.unpack s <> ".publishable_key must be both live keys or both test keys")
+          sWebhookSecret <- required s "webhook_secret"
+          sSessionMinutes <- num s "session_minutes" minSessionMinutes maxSessionMinutes defaultSessionMinutes
           let sHost = defaultStripeHost
           pure (Just StripeConfig {sSecretKey, sPublishableKey, sWebhookSecret, sSessionMinutes, sHost, sTimeoutMicros = providerTimeoutMicros, sCheckoutTimeoutMicros = providerCheckoutTimeoutMicros})
     appleSection
@@ -666,7 +697,7 @@ parseConfig now ini = do
           gServiceAccountFile <- T.unpack <$> required "google" "service_account_file"
           pure (Just PlayStoreConfig {gPackageName, gServiceAccountFile, gApiHost = defaultPlayApiHost, gTokenUrl = defaultPlayTokenUrl})
     namesSection
-      | not (hasSection "names") = case filter hasSection ["chain", "community"] of
+      | not (hasSection "names") = case filter hasSection ["chain", "community", "names_btcpay", "names_stripe"] of
           s : _ -> Left ("[" <> T.unpack s <> "] is set but [names] is absent, so nothing would use it")
           [] -> Right Nothing
       | not (hasSection "chain") = Left "[names] needs a [chain] section"
@@ -685,9 +716,18 @@ parseConfig now ini = do
           nMinPriceCentsPerYear <- num "names" "min_price_cents_per_year" 1 maxBound defaultMinPriceCentsPerYear
           nCommunity <- communityList nTLD
           let nUnavailableFile = T.unpack <$> present "names" "unavailable_file"
+          nDappOrigins <- dappOrigins
           nSale <- saleSection
+          nBTCPay <- btcpaySection "names_btcpay"
+          when (fmap bSpeedPolicy nBTCPay == Just HighSpeed) $
+            Left "names_btcpay.speed_policy = HighSpeed settles an invoice with no confirmation, which a double spend would turn into a free name, so it is refused"
+          nStripe <- stripeSection "names_stripe"
           nChain <- chainSection
-          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nSale, nChain})
+          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nDappOrigins, nSale, nBTCPay, nStripe, nChain})
+    dappOrigins = case maybe [defaultDappOrigin] T.words (present "names" "dapp_origins") of
+      o : os | all isOrigin (o : os) -> Right (encodeUtf8 <$> o :| os)
+      _ -> Left ("names.dapp_origins must be https origins without a path, separated by spaces, such as " <> T.unpack defaultDappOrigin)
+    isOrigin = maybe False (\host -> not (T.null host) && T.all (/= '/') host) . T.stripPrefix "https://"
     saleSection = case present "names" "sale_start" of
       Nothing -> case filter (isJust . look "names") saleKeys of
         k : _ -> Left ("names." <> T.unpack k <> " is set but names.sale_start is absent, so nothing would use it")
@@ -695,22 +735,12 @@ parseConfig now ini = do
       Just start -> do
         scStart <- maybe (Left "names.sale_start must be an ISO 8601 UTC time such as 2026-12-12T18:00:00Z") Right $ iso8601ParseM (T.unpack start)
         scPresaleHours <- num "names" "presale_hours" 0 maxPresaleHours defaultPresaleHours
-        scTestingTokens <- testingTokens
+        scTestingToken <- mapM testingToken $ present "names" "testing_token"
         scInvoicesAtOnce <- num "names" "invoices_at_once" 1 maxInvoicesAtOnce defaultInvoicesAtOnce
-        pure (Just SaleConfig {scStart, scPresaleHours, scTestingTokens, scInvoicesAtOnce})
-    testingTokens = do
-      ts <- mapM testingToken $ filter (not . T.null) $ map T.strip $ maybe [] (T.splitOn ",") (present "names" "testing_tokens")
-      unless (length (nub (map fst ts)) == length ts) $ Left "names.testing_tokens names a tester twice"
-      unless (length (nub (map snd ts)) == length ts) $ Left "names.testing_tokens has a token twice"
-      pure ts
-    testingToken entry = case T.breakOn ":" entry of
-      (name, sep)
-        | Just token <- T.strip <$> T.stripPrefix ":" sep,
-          tester <- T.strip name,
-          not (T.null tester) && T.all tokenChar tester,
-          T.length token >= minTokenChars && T.all tokenChar token ->
-            Right (tester, token)
-      _ -> Left ("names.testing_tokens must be <name>:<token> entries separated by commas, of letters, digits, - and _, each token at least " <> show minTokenChars <> " of them")
+        pure (Just SaleConfig {scStart, scPresaleHours, scTestingToken, scInvoicesAtOnce})
+    testingToken token
+      | T.length token >= minTokenChars && T.all tokenChar token = Right token
+      | otherwise = Left ("names.testing_token must be at least " <> show minTokenChars <> " letters, digits, - and _")
     tokenChar c = isAsciiUpper c || isAsciiLower c || isDigit c || c == '-' || c == '_'
     tldSetting =
       required "names" "tld" >>= \case
