@@ -184,13 +184,19 @@ See `/definition/msgContent` in [JTD schema](./simplex-chat.schema.json) for mes
 
 Optional `priority` property: -1 is silent (no notification), 0 or absent is normal, 1 is high (notifies as a mention). High priority is accepted only in groups, from the roles allowed by the group preference `msgPriority`; otherwise the message is received as normal.
 
+Optional `continues` property: the text continues in `continuations` messages `x.msg.cont`; its last `olderAppsLength` characters are shown only by clients that do not support continuations.
+
 ### x.msg.update - update of the previously sent message
 
 This message is used to update previously created chat item. Its `params` property contains `msgId` of the previously sent message that this one is updating and `content` with the message content that the clients must use to replace the content of the original chat item.
 
 If the referenced message does not exist, the clients MUST create a new chat item with the ID of the referenced message. If the referenced message is not a content message, the clients MUST ignore this message.
 
-Optional `priority` property sets the priority of the chat item, as in `x.msg.new`; an update without it makes the item normal. Optional `asNew` property with the value `true` moves the item to the time of the update and marks it unread, in groups only.
+Optional `priority` property sets the priority of the chat item, as in `x.msg.new`; an update without it makes the item normal. Optional `asNew` property with the value `true` moves the item to the time of the update and marks it unread, in groups only. Optional `continues` property, as in `x.msg.new`.
+
+### x.msg.cont - continuation of a long message
+
+This message continues the text of the preceding `x.msg.new` or `x.msg.update` of the same sender. Its `params` property contains `msgId` of the chat item, `part` number from 1 and `text`. Clients send continuations right after the message they continue, in order. Receiving clients append their texts to the text without its last `olderAppsLength` characters, and create or update the chat item when the last continuation is received. When another message of the sender is received first, they show the text received.
 
 ### x.msg.del - request to delete previously sent message
 

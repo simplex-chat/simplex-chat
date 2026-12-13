@@ -129,10 +129,23 @@
             "content": {"ref": "msgContent"}
           }
         },
-        "forward": {"type": "boolean"}
+        "forward": {"type": "boolean"},
+        "continues": {"ref": "msgContinues"}
       },
       "metadata": {
         "comment": "optional properties `quote` and `forward` are mutually exclusive"
+      }
+    },
+    "msgContinues": {
+      "properties": {
+        "continuations": {
+          "type": "integer",
+          "metadata": {"comment": "the number of x.msg.cont messages"}
+        },
+        "olderAppsLength": {
+          "type": "integer",
+          "metadata": {"comment": "the characters at the end of the text for clients without continuations"}
+        }
       }
     },
     "msgContent": {
@@ -503,7 +516,20 @@
             "asNew": {
               "type": "boolean",
               "metadata": {"comment": "move the item to the time of the update"}
-            }
+            },
+            "continues": {"ref": "msgContinues"}
+          }
+        }
+      }
+    },
+    "x.msg.cont": {
+      "properties": {
+        "msgId": {"ref": "base64url"},
+        "params": {
+          "properties": {
+            "msgId": {"ref": "base64url"},
+            "part": {"type": "integer"},
+            "text": {"type": "string"}
           }
         }
       }
