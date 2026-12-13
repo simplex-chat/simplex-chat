@@ -59,9 +59,9 @@ sequenceDiagram
   A->>SC: a text of up to 16,000 characters, new or edited
   SC->>SC: the head: attachment, quote, start of the text, the number of continuations; continuations: the rest
   SC->>N: the head, then up to 3 continuations, in one agent call
-  N->>RC: the head
+  N->>RC: the head, without a notification
   RC->>RC: the head is kept
-  N->>RC: the continuations; a relay forwards each block as received
+  N->>RC: the continuations; only the last one with a notification; a relay forwards all blocks when it has the last one
   RC->>B: one item with the whole text, one notification
 ```
 
@@ -104,16 +104,24 @@ stateDiagram-v2
 | | Rule | Source |
 |---|---|---|
 | R1 (U1, U2) | A message is sent in up to 4 blocks: a head and up to 3 continuations. Each block fits one message as today, with room for a signature; the forward header of relays and admins fits in the 161 bytes kept for it (`Protocol.hs:997-1003`). To a contact with post-quantum encryption, a block over 13,380 bytes is compressed on delivery, as today (`Library/Internal.hs:2557-2563, 2639-2649`). A message over 4 blocks is refused with today's alert. | D2, D7 |
-| R10 (U1, U2) | The text of a new or edited message has at most 16,000 characters, counted as code points, whatever its attachment; a longer text is refused. Where 16,000 characters need over 4 blocks, as emoji alone or Han-only Chinese beside an image, R1 refuses them: such a text fits up to the numbers of section 6. | D8, D13 |
-| R2 | The head is today's `x.msg.new` or `x.msg.update`, with the attachment, the quote, the start of the text and the number of continuations. A continuation, `x.msg.cont`, contains the message ID of the item, its number and the next text. The blocks are sent in order in one agent call, each with the message's push notification request. | D3, D7 |
+| R10 (U1, U2) | The text of a new or edited message to a contact or a group has at most 16,000 characters, counted as code points, whatever its attachment; a longer text is refused. Notes keep no limit, as today. Where 16,000 characters need over 4 blocks, as emoji alone or Han-only Chinese beside an image, R1 refuses them: such a text fits up to the numbers of section 6. | D8, D13 |
+| R2 | The head is today's `x.msg.new` or `x.msg.update`, with the attachment, the quote, the start of the text and the number of continuations. A continuation, `x.msg.cont`, contains the message ID of the head it continues, its number and the next text. The blocks are sent in order in one agent call; only the last block of a message requests a push notification, from the sender and from relays. | D3, D7 |
 | R3 (U4) | The recipient's core keeps the head, and creates or updates the item when the last continuation is received, as for one message today: one item, one notification, the whole text. It accepts up to 4 blocks, as sent; a head that announces more is shown as its head, as older apps show it. | D7, D14 |
 | R4 (U3) | An edit and a live message update send the whole text, as a new head and continuations. | D3 |
 | R5 (U7) | A forward to another chat and history use up to 4 blocks; a forward that a forward link makes longer than 4 blocks is refused as today. | D14 |
-| R6 (U1, U6) | Relays and admins forward each block as received, and send long items in history. A long post to a channel with a relay of an older version is refused with the alert of D6. | D5, D6 |
-| R7 | In a chat whose messages are signed, the head and each continuation are signed; the item shows as signed when all of them are verified. | — |
+| R6 (U1, U6) | Relays and admins join a long message as recipients do, then forward its head and continuations together, in order, and send long items in history in one agent call. A long post to a channel with a relay of an older version is refused with the alert of D6. | D5, D6 |
+| R7 | In a chat whose messages are signed, the head and each continuation are signed; a signed head takes only signed continuations, and an unsigned one is rejected as a bad signature. An item whose continuations were lost shows as signed, with the line of D9. | — |
 | R8 (U5) | A quote contains the first 1,000 characters of the quoted text. | D2 |
-| R9 | A continuation is placed only after the head kept for its author, and in its number's order; otherwise it is dropped. When another message of the author in the same chat arrives first, the text received is shown, then "... (the rest was not received)" in small font. | D3, D9 |
-| R11 (U8) | A new message with a text over 16,000 characters (R10) is not sent; an alert on Send, before anything is sent, offers to send the text as a file, message.md, instead; with an image, a video or a file, the attachment is sent first without a caption, then message.md; Cancel keeps the composed message. A text of 16,000 characters or fewer that is over 4 blocks (R1) is refused as today: "Message is too large!" (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`). The texts: Q11. | D12, D15 |
+| R9 | A continuation is placed only after the head it names, kept for its author, and in its number's order; otherwise it is dropped. When another message of the author in the same chat arrives first, the text received is shown, then "... (the rest was not received)" in small font. A channel post without an author is released only by another message of the relay that delivered it. A head kept over 30 days is deleted with its message, without the line. | D3, D9 |
+| R11 (U8) | A new message to a contact or a group with a text over 16,000 characters (R10) is not sent; an alert on Send, before anything is sent, offers to send the text as a file, message.md, instead; with an image, a video or a file, the attachment is sent first without a caption, then message.md; Cancel keeps the composed message. A text of 16,000 characters or fewer that is over 4 blocks (R1) is refused as today: "Message is too large!" (Kotlin `model/SimpleXAPI.kt:1286-1296`), "Error sending message" (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`). The texts: Q11. | D12, D15 |
+
+Threat model:
+
+| Party | Trusted with | The design |
+|---|---|---|
+| A relay or an admin | Delivery and order, not the content of signed messages | A continuation names the message ID of its head; for a signed message, the signatures cover these IDs, so continuations are bound to the message they continue. A signed head takes only signed continuations. |
+| Relays of one channel | Delivery of their own copies | A channel post without an author is kept per relay, so a message from another relay does not release it. |
+| Any sender | Nothing beyond their own messages | One head is kept for each author in a chat, or for each relay for a channel post without an author; at most 3 continuations are kept; a head that announces more is shown as received; rows are deleted with the message, member, connection or group. |
 
 ## 6. System design
 
