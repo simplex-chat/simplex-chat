@@ -5,3 +5,36 @@
 	path = apps/simplex-domains
 	url = https://github.com/simplex-chat/simplex.domains
 	branch = names
+[submodule "cbits/media-sandbox/mozjpeg"]
+	path = cbits/media-sandbox/mozjpeg
+	url = https://github.com/mozilla/mozjpeg
+[submodule "cbits/media-sandbox/libspng"]
+	path = cbits/media-sandbox/libspng
+	url = https://github.com/randy408/libspng
+[submodule "cbits/media-sandbox/miniz"]
+	path = cbits/media-sandbox/miniz
+	url = https://github.com/richgel999/miniz
+[submodule "cbits/media-sandbox/stb"]
+	path = cbits/media-sandbox/stb
+	url = https://github.com/nothings/stb
+[submodule "cbits/media-sandbox/libwebp"]
+	path = cbits/media-sandbox/libwebp
+	url = https://github.com/webmproject/libwebp
+[submodule "cbits/media-sandbox/wuffs"]
+	path = cbits/media-sandbox/wuffs
+	url = https://github.com/google/wuffs-mirror-release-c
+[submodule "cbits/media-sandbox/libtiff"]
+	path = cbits/media-sandbox/libtiff
+	url = https://gitlab.com/libtiff/libtiff
+[submodule "cbits/media-sandbox/zlib"]
+	path = cbits/media-sandbox/zlib
+	url = https://github.com/madler/zlib
+[submodule "cbits/media-sandbox/skcms"]
+	path = cbits/media-sandbox/skcms
+	url = https://skia.googlesource.com/skcms
+[submodule "cbits/media-sandbox/compact-icc-profiles"]
+	path = cbits/media-sandbox/compact-icc-profiles
+	url = https://github.com/saucecontrol/Compact-ICC-Profiles
+[submodule "cbits/media-sandbox/wabt"]
+	path = cbits/media-sandbox/wabt
+	url = https://github.com/WebAssembly/wabt

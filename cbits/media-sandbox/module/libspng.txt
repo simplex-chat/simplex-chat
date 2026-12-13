@@ -1,0 +1,4 @@
+libspng/spng/spng.c
+miniz/miniz.c
+miniz/miniz_tdef.c
+miniz/miniz_tinfl.c

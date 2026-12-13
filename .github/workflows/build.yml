@@ -451,6 +451,7 @@ jobs:
         shell: docker exec -t builder sh -eu {0}
         run: |
           scripts/ci/prune-old-builds.sh dist-newstyle
+          cbits/media-sandbox/tools/prepare.sh
           cabal update
           cabal build -j --enable-tests ${{ env.ghc_options }} ${{ env.cabal_targets }}
           mkdir -p /out

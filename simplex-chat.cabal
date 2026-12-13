@@ -56,6 +56,7 @@ library
       Simplex.Chat.Library.Internal
       Simplex.Chat.Library.Subscriber
       Simplex.Chat.Markdown
+      Simplex.Chat.MediaSandbox
       Simplex.Chat.Messages
       Simplex.Chat.Messages.Batch
       Simplex.Chat.Messages.CIContent
@@ -375,6 +376,18 @@ library
   default-extensions:
       StrictData
   ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing
+  include-dirs:
+      cbits/media-sandbox
+      cbits/media-sandbox/generated
+      cbits/media-sandbox/wabt/wasm2c
+      cbits/media-sandbox/wabt/third_party/simde
+  cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
+  c-sources:
+      cbits/media-sandbox/aeabi.c
+      cbits/media-sandbox/clock.c
+      cbits/media-sandbox/host.c
+      cbits/media-sandbox/module.c
+      cbits/media-sandbox/wabt/wasm2c/wasm-rt-mem-impl.c
   build-depends:
       aeson ==2.2.*
     , ansi-terminal >=0.10 && <0.12

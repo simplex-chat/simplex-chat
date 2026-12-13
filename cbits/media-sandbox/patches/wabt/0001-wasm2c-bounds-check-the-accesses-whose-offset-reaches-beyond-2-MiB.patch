@@ -1,0 +1,95 @@
+From e30fab14b9b98ec95e9736c9c6343efcf94e60d6 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 19:17:44 +0000
+Subject: [PATCH] wasm2c: bounds-check the accesses whose offset reaches beyond
+ 2 MiB
+
+Loads and stores of a default-page-size 32-bit memory whose static offset exceeds 2 MiB less 16 bytes use the bounds-checked functions in place of the _default32 functions, so that with guard pages every unchecked access ends within 2 MiB beyond the 4 GiB of 32-bit addresses, and a reservation of 4 GiB and 2 MiB covers it.
+---
+ src/c-writer.cc | 20 ++++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
+
+diff --git a/src/c-writer.cc b/src/c-writer.cc
+index 93386a1..657b512 100644
+--- a/src/c-writer.cc
++++ b/src/c-writer.cc
+@@ -1443,7 +1443,11 @@ static std::string GetMemoryTypeString(const Memory& memory) {
+                                       : "wasm_rt_memory_t";
+ }
+ 
+-static std::string GetMemoryAPIString(const Memory& memory, std::string api) {
++static constexpr Address kMaxGuardedOffset = (Address{2} << 20) - 16;
++
++static std::string GetMemoryAPIString(const Memory& memory,
++                                      std::string api,
++                                      Address offset = 0) {
+   std::string suffix;
+   if (memory.page_limits.is_shared) {
+     suffix += "_shared";
+@@ -1458,7 +1462,7 @@ static std::string GetMemoryAPIString(const Memory& memory, std::string api) {
+   // wasm_rt_memory_t structure.
+   if (!api.starts_with("wasm_rt_") &&
+       memory.page_size == WABT_DEFAULT_PAGE_SIZE &&
+-      memory.page_limits.is_64 == false) {
++      memory.page_limits.is_64 == false && offset <= kMaxGuardedOffset) {
+     suffix += "_default32";
+   }
+   return api + suffix;
+@@ -5428,7 +5432,7 @@ void CWriter::Write(const LoadExpr& expr) {
+   // clang-format on
+ 
+   Memory* memory = module_->memories[module_->GetMemoryIndex(expr.memidx)];
+-  func = GetMemoryAPIString(*memory, func);
++  func = GetMemoryAPIString(*memory, func, expr.offset);
+ 
+   Type result_type = expr.opcode.GetResultType();
+   Write(StackVar(0, result_type), " = ", func,
+@@ -5461,7 +5465,7 @@ void CWriter::Write(const StoreExpr& expr) {
+   // clang-format on
+ 
+   Memory* memory = module_->memories[module_->GetMemoryIndex(expr.memidx)];
+-  func = GetMemoryAPIString(*memory, func);
++  func = GetMemoryAPIString(*memory, func, expr.offset);
+ 
+   Write(func, "(wasm_rt_local_memory_base, wasm_rt_local_memory_size, ");
+   Write(ExternalInstancePtr(ModuleFieldType::Memory, memory->name), ", ");
+@@ -6043,7 +6047,7 @@ void CWriter::Write(const AtomicLoadExpr& expr) {
+   // clang-format on
+ 
+   Memory* memory = module_->memories[module_->GetMemoryIndex(expr.memidx)];
+-  func = GetMemoryAPIString(*memory, func);
++  func = GetMemoryAPIString(*memory, func, expr.offset);
+ 
+   Type result_type = expr.opcode.GetResultType();
+   Write(StackVar(0, result_type), " = ", func,
+@@ -6073,7 +6077,7 @@ void CWriter::Write(const AtomicStoreExpr& expr) {
+   // clang-format on
+ 
+   Memory* memory = module_->memories[module_->GetMemoryIndex(expr.memidx)];
+-  func = GetMemoryAPIString(*memory, func);
++  func = GetMemoryAPIString(*memory, func, expr.offset);
+ 
+   Write(func, "(wasm_rt_local_memory_base, wasm_rt_local_memory_size, ");
+   Write(ExternalInstancePtr(ModuleFieldType::Memory, memory->name), ", ");
+@@ -6134,7 +6138,7 @@ void CWriter::Write(const AtomicRmwExpr& expr) {
+   // clang-format on
+ 
+   Memory* memory = module_->memories[module_->GetMemoryIndex(expr.memidx)];
+-  func = GetMemoryAPIString(*memory, func);
++  func = GetMemoryAPIString(*memory, func, expr.offset);
+ 
+   Type result_type = expr.opcode.GetResultType();
+ 
+@@ -6164,7 +6168,7 @@ void CWriter::Write(const AtomicRmwCmpxchgExpr& expr) {
+   // clang-format on
+ 
+   Memory* memory = module_->memories[module_->GetMemoryIndex(expr.memidx)];
+-  func = GetMemoryAPIString(*memory, func);
++  func = GetMemoryAPIString(*memory, func, expr.offset);
+ 
+   Type result_type = expr.opcode.GetResultType();
+ 
+-- 
+2.43.0
+
