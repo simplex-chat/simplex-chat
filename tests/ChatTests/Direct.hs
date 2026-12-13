@@ -31,10 +31,12 @@ import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
+import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
 import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
@@ -93,6 +95,7 @@ chatDirectTests = do
     it "repeat AUTH errors disable contact" testRepeatAuthErrorsDisableContact
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
+    it "send, quote and edit long message" testLongMessage
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
     it "initial chat pagination" testChatPaginationInitial
@@ -1230,6 +1233,24 @@ testLargeMessage =
       alice <## "user profile is changed to alice2 (your 1 contacts are notified)"
       bob <## "contact alice changed to alice2"
       bob <## "use @alice2 <message> to send messages"
+
+testLongMessage :: HasCallStack => TestParams -> IO ()
+testLongMessage =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 20)
+      receiveMultiline bob "alice> " 'a' 20 ""
+      longMsgId <- lastItemId alice
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 21)
+      bob `send` "> @alice (aaa) all read"
+      bob <# ("@alice > " <> replicate 120 'a' <> "...")
+      bob <## "      all read"
+      alice <# ("bob> > " <> replicate 120 'a' <> "...")
+      alice <## "      all read"
+      bob #$> ("/_get chat @2 count=1", chat', [((1, "all read"), Just (0, replicate 999 'a' <> "\n"))])
+      Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 20)
+      receiveMultiline bob "alice> [edited] " 'b' 20 ""
 
 testChainAddressesMessage :: HasCallStack => TestParams -> IO ()
 testChainAddressesMessage ps =

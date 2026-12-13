@@ -14,6 +14,7 @@ import qualified Data.ByteString.Char8 as B
 import Data.List (isInfixOf)
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (fromMaybe)
+import qualified Data.Text as T
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
 import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData)
@@ -41,6 +42,28 @@ protocolTests = do
   forwardDepthTests
   preferencesJSONTests
   connectTargetTests
+  longMsgTests
+
+longMsgTests :: Spec
+longMsgTests = describe "Long messages" $ do
+  it "joins 20,000 characters sent in 2 blocks" $
+    joinedFromBlocks 2 $ MCText $ T.replicate 20000 "a"
+  it "joins 20,000 Cyrillic characters beside an image sent in 4 blocks" $
+    joinedFromBlocks 4 $ MCImage (T.replicate 20000 "ж") $ ImageData $ "data:image/jpg;base64," <> T.replicate 13978 "A"
+  it "sends 15,000 emoji in 4 blocks, and refuses 16,000" $ do
+    joinedFromBlocks 4 $ MCText $ T.replicate 15000 "😀"
+    splitLongMsg supportedChatVRange maxSndContinuations (msgNew $ T.replicate 16000 "😀") `shouldBe` Nothing
+  it "closes a code block open at the cut before the line for older apps" $
+    case splitLongMsg supportedChatVRange maxSndContinuations (msgNew $ "```\n" <> T.replicate 9000 "a\n") of
+      Just (XMsgNew MsgContainer {content = MCText t}, _ : _) -> t `shouldSatisfy` T.isSuffixOf "\n```\n!- ... (long message, upgrade the app)!"
+      _ -> expectationFailure "a head and continuations expected"
+  where
+    msgNew = XMsgNew . mcSimple . MCText
+    joinedFromBlocks n mc = case splitLongMsg supportedChatVRange maxSndContinuations (XMsgNew $ mcSimple mc) of
+      Just (headEvt, conts) -> do
+        length conts + 1 `shouldBe` n
+        joinLongMsg headEvt conts `shouldBe` XMsgNew (mcSimple mc)
+      Nothing -> expectationFailure "a head and continuations expected"
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $
@@ -247,6 +270,9 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
   it "x.msg.new simple text - silent message" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":-1}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {priority = MPSilent})
+  it "x.msg.new simple text - continued" $
+    "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"continues\":{\"continuations\":1,\"olderAppsLength\":40}}}"
+      #==# XMsgNew ((mcSimple (MCText "hello")) {continues = Just MsgContinues {continuations = 1, olderAppsLength = 40}})
   it "x.msg.new simple text - high priority message" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":1}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {priority = MPHigh})
@@ -258,7 +284,7 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
     map (allowedPriority False) priorities `shouldBe` [MPSilent, MPNormal, MPNormal]
     map (allowedPriority True) priorities `shouldBe` priorities
   it "x.msg.update priority sets no notification flag" $ do
-    let msgUpdate p = XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing p Nothing
+    let msgUpdate p = XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing p Nothing Nothing
     map (eventHasNotification . msgUpdate) [MPSilent, MPNormal, MPHigh] `shouldBe` [False, False, False]
   it "x.msg.new simple link" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"https://simplex.chat\",\"type\":\"link\",\"preview\":{\"description\":\"SimpleX Chat\",\"image\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgA\",\"title\":\"SimpleX Chat\",\"uri\":\"https://simplex.chat\"}}}}"
@@ -334,16 +360,22 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
       ##==## ChatMessage chatInitialVRange (Just $ SharedMsgId "\1\2\3\4") (XMsgNew $ (mcForward Nothing (MCText "hello")) {file = Just FileInvitation {fileName = "photo.jpg", fileSize = 12345, fileDigest = Nothing, fileConnReq = Nothing, fileInline = Nothing, fileDescr = Nothing, fileBadge = Nothing}})
   it "x.msg.update" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\", \"content\":{\"text\":\"hello\",\"type\":\"text\"}}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
   it "x.msg.update - high priority" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":1}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPHigh Nothing
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPHigh Nothing Nothing
   it "x.msg.update - as new" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"asNew\":true}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal (Just True)
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal (Just True) Nothing
   it "x.msg.update - silent as new" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":-1,\"asNew\":true}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPSilent (Just True)
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPSilent (Just True) Nothing
+  it "x.msg.update - continued" $
+    "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"continues\":{\"continuations\":2,\"olderAppsLength\":40}}}"
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing (Just MsgContinues {continuations = 2, olderAppsLength = 40})
+  it "x.msg.cont" $
+    "{\"v\":\"9\",\"event\":\"x.msg.cont\",\"params\":{\"msgId\":\"AQIDBA==\",\"part\":1,\"text\":\"rest\"}}"
+      #==# XMsgCont (SharedMsgId "\1\2\3\4") 1 "rest"
   it "x.msg.update priority is encoded as -1, absent or 1" $ do
     let msgUpdate p = "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"}" <> p <> "}}"
         reencoded (p, p') = case parseChatMessages (msgUpdate $ ",\"priority\":" <> p) of

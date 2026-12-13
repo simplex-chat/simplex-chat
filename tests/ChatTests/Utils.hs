@@ -14,7 +14,7 @@ import ChatTests.DBUtils
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar, threadDelay)
 import Control.Concurrent.Async (concurrently_, mapConcurrently_, race_, wait, withAsync)
 import Control.Concurrent.STM
-import Control.Monad (join, unless, when)
+import Control.Monad (join, replicateM_, unless, when)
 import Control.Monad.Except (runExceptT)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Key as JK
@@ -26,7 +26,7 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Char (isDigit)
 import Data.Foldable (toList)
 import Data.Int (Int64)
-import Data.List (elemIndex, foldl', isPrefixOf, isSuffixOf, nub)
+import Data.List (elemIndex, foldl', intercalate, isPrefixOf, isSuffixOf, nub)
 import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
@@ -808,6 +808,16 @@ lastItemId :: HasCallStack => TestCC -> IO String
 lastItemId cc = do
   cc ##> "/last_item_id"
   getTermLine' (Just "last item id") cc
+
+multilineText :: Char -> Int -> String
+multilineText c n = intercalate "\n" $ replicate n $ replicate 999 c
+
+receiveMultiline :: HasCallStack => TestCC -> String -> Char -> Int -> String -> IO ()
+receiveMultiline cc prefix c n suffix = do
+  cc <# (prefix <> line <> suffix)
+  replicateM_ (n - 1) $ cc <## (line <> suffix)
+  where
+    line = replicate 999 c
 
 showActiveUser :: HasCallStack => TestCC -> String -> Expectation
 showActiveUser cc name = do
