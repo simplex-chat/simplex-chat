@@ -2281,6 +2281,19 @@ describe("session channel", () => {
     expect(answers(chat)).toEqual([[{text: "The file of this message was not received: SimpleX error: unexpected response cmdOk", quotedItemId: 43}]])
   })
 
+  it("passes and posts nothing for a prompt that its sender deleted while its file was received", async () => {
+    const chat = new FakeChat()
+    const {session, lines} = await channel(chat)
+    const offered = event(sessionGroup, fileItem(43, {type: "file", text: "See the log"}, {type: "rcvInvitation"}, {chatDir: from(invitedAlice), fileId: 8}))
+    session.onMessage(offered)
+    session.onDeleted({deletedChatItem: offered})
+    session.onMessage(event(sessionGroup, item(44, "Fix the build", from(invitedAlice))))
+    await until(() => lines.length === 1)
+    await session["delivery"]
+    expect(lines).toEqual([{prompt: {text: "Fix the build", from: "Alice", item: 44}}])
+    expect(answers(chat)).toEqual([])
+  })
+
   it("passes an owner's prompt without its file when the file does not arrive in 10 minutes", async () => {
     jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()

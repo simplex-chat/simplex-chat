@@ -2,6 +2,7 @@ export interface Engine {
   mcp: {call: (server: string, tool: string, args: {[key: string]: unknown}) => Promise<{content: {type: string; text?: string}[]; isError: boolean}>}
   turn: {abort: (input: {turnId: string}) => Promise<void>}
   clock: {every: (ms: number, fn: () => void) => {cancel: () => void}}
+  fs: {stat: (path: string) => Promise<{mtimeMs: number}>}
 }
 
 export interface Events {
@@ -17,6 +18,8 @@ export type On = <K extends keyof Events>(event: K, hook: ($: Engine, e: Events[
 interface Withdrawals {
   starting: number[]
   turn?: {id: string; items: number[]; poll: {cancel: () => void}}
+  signal?: string
+  seen?: number
   checking: boolean
 }
 
@@ -33,17 +36,19 @@ export function register(on: On): void {
 }
 
 export function channelItems(text: string): number[] {
-  return [...text.matchAll(channelTag)].map(([, item]) => Number(item))
+  return [...text.matchAll(channelTag)].flatMap(([tag, item]) => (tag.includes(' withdrawn="true"') ? [] : [Number(item)]))
 }
 
 async function submitted($: Engine, e: Events["prompt.submit"], next: Next<"prompt.submit">, state: Withdrawals): Promise<unknown> {
   if (e.origin.kind !== "channel" || e.origin.server !== server) return next(e)
   const items = channelItems(e.text)
-  const {drop} = await call<{drop: boolean}>($, "prompt_submit", {items})
+  if (items.length === 0) return next(e)
+  const {drop, signal} = await call<{drop: boolean; signal: string}>($, "prompt_submit", {items})
+  state.signal = signal
   if (drop) return {drop: dropReason}
   const {turn} = state
   if (turn !== undefined && e.turnId === turn.id) turn.items.push(...items)
-  else state.starting = items
+  else state.starting.push(...items)
   return next(e)
 }
 
@@ -65,10 +70,13 @@ function completed(e: Events["turn.complete"], next: Next<"turn.complete">, stat
 }
 
 async function check($: Engine, state: Withdrawals): Promise<void> {
-  const {turn} = state
-  if (turn === undefined || state.checking) return
+  const {turn, signal} = state
+  if (turn === undefined || signal === undefined || turn.items.length === 0 || state.checking) return
   state.checking = true
   try {
+    const seen = (await $.fs.stat(signal).catch(() => undefined))?.mtimeMs
+    if (seen === state.seen) return
+    state.seen = seen
     const {stop} = await call<{stop: number[]}>($, "turn_check", {items: turn.items})
     if (stop.length === 0) return
     await $.turn.abort({turnId: turn.id})

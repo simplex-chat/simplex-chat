@@ -1,8 +1,8 @@
 import {EventEmitter, once} from "events"
-import {mkdtempSync, rmSync} from "fs"
+import {existsSync, mkdirSync, mkdtempSync, rmSync} from "fs"
 import {Server, ServerResponse} from "http"
 import {homedir, tmpdir} from "os"
-import {join, resolve} from "path"
+import {dirname, join, resolve} from "path"
 import {PassThrough} from "stream"
 import {ServiceClient, SpawnService} from "../../src/client"
 import {serviceToken, socketPath} from "../../src/files"
@@ -312,7 +312,7 @@ describe("session server", () => {
     ])
   })
 
-  it("drops a withdrawn prompt at the hooks module's prompt_submit, returns a withdrawn item of the turn at turn_check, sends the notice once the module stopped the turn, and describes withdrawals in the channel instructions and both tools as the module's", async () => {
+  it("drops a withdrawn prompt at the hooks module's prompt_submit, writes the withdrawals file for a read one, returns it at turn_check of its turn, sends the notice once the module stopped the turn, and describes withdrawals in the channel instructions and both tools as the module's", async () => {
     await fakeService(async res => endWithResult(res, listResult))
     const attached = next("attach")
     const stdin = new PassThrough()
@@ -329,10 +329,15 @@ describe("session server", () => {
     const channel = () => client.notifications.filter(({method}) => method === "notifications/claude/channel").map(({params}) => params)
     attachment.write(`${JSON.stringify({prompt: {text: "Fix the build", from: "Alice", item: 41}})}\n${JSON.stringify({prompt: {text: "Run the tests", from: "Alice", item: 42}})}\n`)
     await until(() => channel().length === 2)
-    expect(await call("prompt_submit", {items: [41]})).toEqual({drop: false})
-    attachment.write(`${JSON.stringify({withdrawn: {item: 42, from: "Alice"}})}\n${JSON.stringify({withdrawn: {item: 41, from: "Alice"}})}\n`)
+    const signal = join(root, "_sessions", id, "withdrawals")
+    mkdirSync(dirname(signal), {recursive: true})
+    expect(await call("prompt_submit", {items: [41]})).toEqual({drop: false, signal})
+    attachment.write(`${JSON.stringify({withdrawn: {item: 42, from: "Alice"}})}\n`)
     await new Promise(resolve => setTimeout(resolve, 100))
-    expect(await call("prompt_submit", {items: [42]})).toEqual({drop: true})
+    expect(existsSync(signal)).toBe(false)
+    attachment.write(`${JSON.stringify({withdrawn: {item: 41, from: "Alice"}})}\n`)
+    await until(() => existsSync(signal))
+    expect(await call("prompt_submit", {items: [42]})).toEqual({drop: true, signal})
     expect(await call("turn_check", {items: [41]})).toEqual({stop: [41]})
     expect(channel()).toHaveLength(2)
     expect(await call("turn_check", {items: [], stopped: [41]})).toEqual({stop: []})
@@ -572,12 +577,13 @@ describe("session server", () => {
     await closed
   })
 
-  it("withdraws prompts: drops a queued one at the module's next call and passes again the others of its batch, tells Claude of a read one 2 s later, or at once at a check of a turn without it, or after a check of its turn without the stop, and at once without any call of the module", () => {
+  it("withdraws prompts: drops a queued one at the module's next call and passes again the others of its batch, signals and tells Claude of a read one 2 s later, or at once at a check of a turn without it, or after a check of its turn without the stop, and at once without any call of the module", () => {
     jest.useFakeTimers()
     const sent: ChannelMessage[] = []
+    let signals = 0
     const prompt = (item: number): ChannelMessage => ({content: `prompt ${item}`, meta: {from: "Alice", item: String(item)}})
     const notice = (item: number, from = "Alice"): ChannelMessage => ({content: "Withdrawn by its sender.", meta: {from, item: String(item), withdrawn: "true"}})
-    const withdrawals = new Withdrawals(message => sent.push(message), 2_000)
+    const withdrawals = new Withdrawals(message => sent.push(message), () => signals++, 2_000)
     withdrawals.passed(41, prompt(41))
     withdrawals.withdrawn({item: 41, from: "Alice"})
     expect(sent).toEqual([prompt(41), notice(41)])
@@ -604,7 +610,28 @@ describe("session server", () => {
     expect(sent.at(-1)).toEqual(notice(8, "Bob"))
     expect(withdrawals.checked([], [8])).toEqual({stop: []})
     expect(sent).toHaveLength(8)
+    expect(signals).toBe(3)
     jest.useRealTimers()
+  })
+
+  it("withdraws a read prompt that an edit or a reaction queued again: stops its turn, drops every queued copy, and passes again each other prompt of a dropped batch once", () => {
+    const sent: ChannelMessage[] = []
+    const withdrawals = new Withdrawals(message => sent.push(message), () => undefined, 2_000)
+    const prompt = (item: number, text = `prompt ${item}`): ChannelMessage => ({content: text, meta: {from: "Alice", item: String(item)}})
+    withdrawals.passed(41, prompt(41))
+    expect(withdrawals.submitted([41])).toEqual({drop: false})
+    withdrawals.passed(41, prompt(41, "edited"))
+    withdrawals.passed(42, prompt(42))
+    withdrawals.passed(42, prompt(42, "edited"))
+    withdrawals.withdrawn({item: 41, from: "Alice"})
+    withdrawals.withdrawn({item: 42, from: "Alice"})
+    expect(withdrawals.checked([41], [])).toEqual({stop: [41]})
+    expect(withdrawals.submitted([42])).toEqual({drop: true})
+    withdrawals.passed(44, prompt(44))
+    const before = sent.length
+    expect(withdrawals.submitted([42, 44, 44])).toEqual({drop: true})
+    expect(sent.slice(before)).toEqual([prompt(44)])
+    withdrawals.checked([], [41])
   })
 
   it("logs nothing when stdin closes while /attach is opening", async () => {

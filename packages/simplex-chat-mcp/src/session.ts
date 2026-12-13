@@ -5,7 +5,7 @@ import {CallToolResult, JsonSchemaType, McpServer, fromJsonSchema} from "@modelc
 import {StdioServerTransport} from "@modelcontextprotocol/server/stdio"
 import {ServiceClient, ProtocolError, SpawnService, spawnService} from "./client"
 import {Config, ConfigError, defaultConfig, interactive, readConfig} from "./config"
-import {dataRoot, isSessionId} from "./files"
+import {dataRoot, isSessionId, touchWithdrawalsFile, withdrawalsFile} from "./files"
 import {ExitError, errorText, logError} from "./log"
 import {ToolCall} from "./messages"
 import {AttachLine, CallLine, PermissionRequest, SessionRequest, Withdrawal, unattendedStatus} from "./protocol"
@@ -79,13 +79,14 @@ const promptTool = {
   description: `You never need to call \`prompt_submit\`.
 The plugin's hooks module calls it before Claude Code passes you a prompt of the simplex channel:
 - for a message that its sender withdrew, it returns {"drop":true}, and Claude Code drops the prompt;
-- otherwise it returns {"drop":false}.`,
+- otherwise it returns {"drop":false};
+- \`signal\` is the file that changes when a member withdraws a message you read.`,
   inputSchema: fromJsonSchema({type: "object", properties: {items: {...items, description: "The items of the prompt's channel tags."}}, required: ["items"]} as JsonSchemaType),
 }
 // spec: spec/api.md#plugin-tools
 const turnTool = {
   description: `You never need to call \`turn_check\`.
-The plugin's hooks module calls it every second while your turn runs:
+The plugin's hooks module calls it when a member withdraws a message while your turn runs:
 - it returns {"stop":[...]}, the messages of the turn that their senders withdrew, and the module then stops the turn;
 - with \`stopped\`, it tells you in the simplex channel that those messages were withdrawn.`,
   inputSchema: fromJsonSchema({type: "object", properties: {items: {...items, description: "The items of the turn's channel tags."}, stopped: {...items, description: "The items whose turn the module stopped."}}, required: ["items"]} as JsonSchemaType),
@@ -140,7 +141,17 @@ export async function startSession(env: NodeJS.ProcessEnv = process.env, io: Ses
   }
   const server = new McpServer({name: "simplex-mcp", version: io.version}, {instructions: `${instructions("Claude", "SimpleX service")}\n\n${channelInstructions}`, capabilities: {experimental: {"claude/channel": {}, "claude/channel/permission": {}}}})
   const notify = (notification: {method: string; params: {[key: string]: unknown}}): void => void server.server.notification(notification).catch(error => logError("SimpleX channel", error))
-  const withdrawals = new Withdrawals(message => notify({method: "notifications/claude/channel", params: {...message}}))
+  const signal = withdrawalsFile(dataRoot(env), id)
+  const withdrawals = new Withdrawals(
+    message => notify({method: "notifications/claude/channel", params: {...message}}),
+    () => {
+      try {
+        touchWithdrawalsFile(signal)
+      } catch (error) {
+        logError(signal, error)
+      }
+    },
+  )
   const link = new ServiceLink(ServiceClient.forRoot(dataRoot(env)), {id, pid: process.ppid, project: env.CLAUDE_PROJECT_DIR || process.cwd(), config, record: resolve(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "sessions", `${process.ppid}.json`), globalConfig: resolve(env.CLAUDE_CONFIG_DIR || homedir(), ".claude.json"), configDir: env.CLAUDE_CONFIG_DIR || undefined}, io, line => {
     const {prompt, permission, withdrawn} = line as AttachLine
     if (prompt !== undefined) withdrawals.passed(prompt.item, promptMessage(prompt))
@@ -149,7 +160,7 @@ export async function startSession(env: NodeJS.ProcessEnv = process.env, io: Ses
   })
   registerTools(server, config.approve, async (name, input, call) => (configError === undefined ? link.call(name, input, call) : toolError(configError)), [replyTool, goalTool])
   server.registerTool("pre_tool_use", hookTool, async input => ({content: [{type: "text", text: hookOutput(link.approvedBy((input as {tool: string}).tool))}]}))
-  server.registerTool("prompt_submit", promptTool, async input => textResult(withdrawals.submitted((input as {items: number[]}).items)))
+  server.registerTool("prompt_submit", promptTool, async input => textResult({...withdrawals.submitted((input as {items: number[]}).items), signal}))
   server.registerTool("turn_check", turnTool, async input => {
     const {items, stopped = []} = input as {items: number[]; stopped?: number[]}
     return textResult(withdrawals.checked(items, stopped))
@@ -341,7 +352,7 @@ export class Withdrawals {
   private readonly pending = new Map<number, Notice>()
   private readonly stopping = new Map<number, Notice>()
 
-  constructor(private readonly notify: (message: ChannelMessage) => void, private readonly waitMs = noticeWaitMs) {}
+  constructor(private readonly notify: (message: ChannelMessage) => void, private readonly signal: () => void, private readonly waitMs = noticeWaitMs) {}
 
   // spec: spec/architecture.md#session-withdrawals
   passed(item: number, message: ChannelMessage): void {
@@ -354,15 +365,19 @@ export class Withdrawals {
   // spec: spec/architecture.md#session-withdrawals
   withdrawn({item, from}: Withdrawal): void {
     if (!this.heard) return this.send(item, from, false)
-    if (this.queued.has(item)) return void this.dropping.add(item)
+    const queued = this.queued.has(item)
+    if (queued) keepNewest(this.dropping.add(item))
+    if (queued && !this.read.has(item)) return
     this.wait(this.pending, item, from)
+    this.signal()
   }
 
   // spec: spec/architecture.md#session-withdrawals
   submitted(items: number[]): {drop: boolean} {
     this.heard = true
-    if (!items.some(item => this.dropping.has(item))) {
-      for (const item of items) {
+    const batch = [...new Set(items)]
+    if (!batch.some(item => this.dropping.has(item))) {
+      for (const item of batch) {
         this.queued.delete(item)
         this.read.delete(item)
         this.read.add(item)
@@ -370,9 +385,9 @@ export class Withdrawals {
       keepNewest(this.read)
       return {drop: false}
     }
-    for (const item of items) {
+    for (const item of batch) {
       const message = this.queued.get(item)
-      if (this.dropping.delete(item)) this.queued.delete(item)
+      if (this.dropping.has(item)) this.queued.delete(item)
       else if (message !== undefined) this.notify(message)
     }
     return {drop: true}

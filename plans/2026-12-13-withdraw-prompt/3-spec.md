@@ -22,17 +22,23 @@ interface AttachLine {
 type ChannelMessage = {content: string; meta: {[key: string]: string}}
 
 class Withdrawals {
-  constructor(notify: (message: ChannelMessage) => void, waitMs?: number)
+  constructor(notify: (message: ChannelMessage) => void, signal: () => void, waitMs?: number)
   passed(item: number, message: ChannelMessage): void
   withdrawn(withdrawal: Withdrawal): void
   submitted(items: number[]): {drop: boolean}
   checked(items: number[], stopped: number[]): {stop: number[]}
 }
 
+// files.ts
+function withdrawalsFile(root: string, id: string): string
+function touchWithdrawalsFile(file: string): void
+
 // hub.ts, Session
 private readonly newest: Map<number, number>
+private readonly deleted: Set<number>
 onDeleted(deletion: T.ChatItemDeletion): void
-private withdraw(deletion: T.ChatItemDeletion): void
+private withdraw(sender: T.GroupMember, item: number): void
+function deletedBySender(deletion: T.ChatItemDeletion): T.GroupMember | undefined
 
 // hooks/withdraw.ts, the hooks module
 export const register: (on: On) => void
@@ -46,36 +52,40 @@ The service, per member of a session's group:
 ```
 newest      the item of the member's last message passed to the session as a prompt; an edit keeps it
 deletion    by its sender: no toChatItem, a "deleted" mark, or a "moderated" mark by the sender
+            its item kept in deleted: deliver passes and posts nothing for it
             withdrawn when its item is the sender's newest and the session is attached: {withdrawn} line
             any other deletion, or no attachment: nothing
 ```
 
-The session server, per item:
+The session server, per item. An edit or a reaction is a `{prompt}` line with the item of its message.
 
 ```
-state      event                                        next      effect
--          {prompt} line                                queued    channel prompt; message kept
-queued     prompt_submit holds it, nothing withdrawn    read
-queued     {withdrawn}, the module was heard            dropping
-queued     {withdrawn}, the module was not heard        notified  notice now
-dropping   prompt_submit holds it                       dropped   drop: true; the batch's other queued items sent again
-read       {withdrawn}                                  pending   timer 2 s
--          {withdrawn} of an unknown item               pending   timer 2 s
-pending    turn_check, its item in items                stopping  stop: [item]; timer 2 s
-pending    turn_check, its item not in items            notified  notice now
-pending    timer                                        notified  notice
-stopping   turn_check stopped: [item]                   notified  notice with the stop
-stopping   timer                                        notified  notice
+state           event                                        next            effect
+-               {prompt} line                                queued          channel prompt; message kept
+read            {prompt} line                                read, queued    channel prompt; message kept
+queued          prompt_submit holds it, nothing withdrawn    read
+queued          {withdrawn}, the module was heard            dropping
+read, queued    {withdrawn}, the module was heard            dropping, pending  timer 2 s; withdrawals file written
+any             {withdrawn}, the module was not heard        notified        notice now
+dropping        prompt_submit holds it                       dropping        drop: true; the batch's other queued items sent again, once each
+read            {withdrawn}                                  pending         timer 2 s; withdrawals file written
+-               {withdrawn} of an unknown item               pending         timer 2 s; withdrawals file written
+pending         turn_check, its item in items                stopping        stop: [item]; timer 2 s
+pending         turn_check, its item not in items            notified        notice now
+pending         timer                                        notified        notice
+stopping        turn_check stopped: [item]                   notified        notice with the stop
+stopping        timer                                        notified        notice
 ```
 
 The hooks module:
 
 ```
 state     event                                                   next
-idle      prompt.submit of this channel, no turnId                idle: starting = its items
-idle      turn.start of the main loop                             running: items = starting, poll every 1 s
+idle      prompt.submit of this channel, no turnId                idle: starting += its items, notice tags skipped
+idle      turn.start of the main loop                             running: items = starting, starting = [], poll every 1 s
 running   prompt.submit of this channel with the running turnId   running: items += its items
-running   poll: stop not empty                                    $.turn.abort, turn_check stopped
+running   poll: $.fs.stat of the withdrawals file, mtime changed  turn_check items
+running   turn_check: stop not empty                              $.turn.abort, turn_check stopped
 running   turn.complete of the running turn                       idle: poll cancelled
 any       prompt_submit answers drop                              the prompt dropped
 ```
@@ -97,6 +107,8 @@ sequenceDiagram
     S-->>M: drop
     M-->>C: {drop}
   else 41 read, its turn runs
+    S->>S: write the withdrawals file
+    M->>M: $.fs.stat, mtime changed
     M->>S: turn_check [41]
     S-->>M: stop [41]
     M->>C: $.turn.abort
@@ -110,7 +122,8 @@ sequenceDiagram
 ## 4. Protocol and API
 
 - `/attach` line `{withdrawn: {item, from}}`: the sender withdrew the item. Older session servers ignore it.
-- Tool `prompt_submit`, input `{items: number[]}`, text `{"drop":true}` or `{"drop":false}`.
+- Tool `prompt_submit`, input `{items: number[]}`, text `{"drop":true}` or `{"drop":false}`, with `signal`, the path of the withdrawals file.
+- Withdrawals file: `_sessions/<ID>/withdrawals` in the data folder; the session server writes it when a read item is withdrawn.
 - Tool `turn_check`, input `{items: number[], stopped?: number[]}`, text `{"stop":[...]}`.
 - Both tools are described as for the plugin's hooks module only, like `pre_tool_use`.
 - Channel notice: `content` `Withdrawn by its sender.`, or with ` Your turn that worked on it was stopped.`; `meta` `{from, item, withdrawn: "true"}`.
@@ -121,7 +134,8 @@ sequenceDiagram
 | Module | Change |
 |---|---|
 | `protocol.ts` | `Withdrawal`; `AttachLine.withdrawn` |
-| `hub.ts` | `Session.newest`, set in `deliver` for a message; `onDeleted` takes the deletion and queues `withdraw`; `Hub.onEvent` passes the deletion |
+| `hub.ts` | `Session.newest`, set in `deliver` for a message; `Session.deleted`, which `deliver` skips; `onDeleted` takes the deletion and queues `withdraw`; `Hub.onEvent` passes the deletion |
+| `files.ts` | `withdrawalsFile`, `touchWithdrawalsFile` |
 | `session.ts` | `Withdrawals`; the tools `prompt_submit` and `turn_check`; the channel instructions on `withdrawn`; `channelNotification` returns the message, and the link records prompts and withdrawals |
 | `hooks/withdraw.ts` | the hooks module |
 | `hooks/hooks.json` | `modules` |
@@ -132,10 +146,10 @@ sequenceDiagram
 | Rule | Test |
 |---|---|
 | R1 | sessions.test.ts: the sender's deletion of the newest prompt sends `{withdrawn}`; an older prompt, a moderation and a deletion by another member send nothing |
-| R2 | session.test.ts: `prompt_submit` drops a withdrawn queued item and sends the batch's other items again; withdraw.test.ts: the module answers `{drop}` |
-| R3 | session.test.ts: `turn_check` returns the withdrawn item of the turn, and the notice with the stop follows `stopped`; withdraw.test.ts: the module calls `$.turn.abort` and then `turn_check` with `stopped` |
+| R2 | session.test.ts: `prompt_submit` drops a withdrawn queued item and every later copy, and sends the batch's other items again once; withdraw.test.ts: the module answers `{drop}` and skips notice tags; sessions.test.ts: a prompt deleted while its file is received is not passed |
+| R3 | session.test.ts: the withdrawals file is written, `turn_check` returns the withdrawn item of the turn, also one queued again by an edit, and the notice with the stop follows `stopped`; withdraw.test.ts: the module checks a turn's items of all its prompts only after the file changed, calls `$.turn.abort` and then `turn_check` with `stopped` |
 | R4 | session.test.ts: a withdrawn read item gets its notice after 2 s without a check |
-| R5 | sessions.test.ts: a withdrawal posts nothing in the group |
+| R5 | sessions.test.ts: a withdrawal posts nothing in the group, also for a prompt whose file is received |
 | R6 | sessions.test.ts: no `{withdrawn}` without an attachment |
 | R7 | session.test.ts: without a call of the module, a withdrawn queued item gets its notice at once |
 | docs | spec.test.ts, plugin.test.ts: hooks.json names the module |
@@ -151,6 +165,9 @@ The hooks module's behaviour in Claude Code rests on its code, 2.1.311, until th
 | a background agent has an abort of its own | 253129016, 256787648 |
 | a backgrounded command leaves the turn's abort | 248738757, 248735251 |
 | hooks.json names a hooks module under `modules` | 239332000 |
+| a queued prompt that starts a turn passes the prompt hooks without `turnId` | 257646140 |
+| `$.mcp.call` runs `$.tool.call`, the tool pipeline with the settings hooks | 252375403, 252368066 |
+| `$.fs.stat` runs one `lstat` in the process | 252112575, 252109865 |
 
 ## 7. Order of work
 
