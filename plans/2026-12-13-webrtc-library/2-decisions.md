@@ -1,0 +1,86 @@
+# WebRTC library for all calls: decisions
+
+The user's decisions on calls, WebRTC and the way this work is made, from the conversations of 24 Oct to 13 Dec 2026.
+The questionnaire of 24–25 Oct numbered its questions; an answer is named here by that number.
+
+## Scope
+
+### D1. No WebView for calls
+- Decision: Android calls use a native WebRTC library in place of the WebView, so that frame encryption no longer
+  depends on the device, and it can become mandatory once old devices are no longer supported.
+- Date and place: 25 Oct 2026, conversation, answer 9.
+- Shapes: R2, R3
+
+### D2. Not a browser, not inside libsimplex, in the existing JNI library
+- Decision: desktop calls do not run in a browser; WebRTC is not linked into libsimplex; it goes into the app's existing
+  JNI library that links libsimplex (D8 of the device-link plan).
+- Date and place: 25 Oct 2026, conversation, answers 4 and 10.
+- Shapes: R2, R7
+
+### D3. Frame encryption compatible with today
+- Decision: frames are encrypted in the format of today's calls, so that new and earlier apps call each other.
+- Date and place: 25 Oct 2026, conversation, answer 8.
+- Shapes: R1
+
+### D4. Codecs as today
+- Decision: calls use VP8 and Opus, as today.
+- Date and place: 25 Oct 2026, conversation, answer 6.
+- Shapes: R1
+
+### D5. No Oboe on Android
+- Decision: Android calls do not use the Oboe audio module.
+- Date and place: 5 Nov 2026, conversation, question 7 of the device-link questionnaire.
+- Shapes: the Android audio choice of part 1
+
+### D6. Relay credentials as today
+- Decision: the credentials of the TURN relays stay static, as today (D7 of the device-link plan).
+- Date and place: 25 Oct 2026, conversation, answer 17.
+- Shapes: R5
+
+## Order
+
+### D7. Planned now, built after link previews and video
+- Decision: this plan is written now; the library is built after the link previews and the video sandbox.
+- Date and place: 13 Dec 2026, conversation.
+- Shapes: none in this plan
+
+### D8. Calls and the device link before the in-app browser
+- Decision: work on the in-app browser waits; calls and the device link come first.
+- Date and place: 21 Nov 2026, conversation.
+- Shapes: none in this plan
+
+## How the change is made
+
+### D9. Third-party code and generated code
+- Decision: third-party code only as git submodules, our changes as patch files; generated code is not committed
+  without the user's agreement.
+- Date and place: 12 Dec 2026, conversation.
+- Shapes: R8
+
+### D10. Pull requests do not move code
+- Decision: pull requests prepared by agents do not move code from one place to another; renaming a file is allowed.
+- Date and place: 12 Dec 2026, conversation.
+- Shapes: R9
+
+### D11. The simplest design, approved before code
+- Decision: every design option is considered and the simplest design that meets the requirements is chosen; the user
+  approves it before code is written.
+- Date and place: 12 Dec 2026, conversation.
+- Shapes: R9
+
+### D12. Measured against master
+- Decision: every change is measured against master on what users see; a degradation is accepted only as a trade-off
+  the user understands.
+- Date and place: 7 Dec 2026, conversation.
+- Shapes: R4
+
+### D13. Built from the end state
+- Decision: only what the end architecture uses is built; a problem is removed at its source by design.
+- Date and place: 29 Nov and 7 Dec 2026, conversation.
+- Shapes: R7, R9
+
+### D14. Device minutes
+- Decision: measurements run in the iOS simulator and the Android emulator; a real device only when they cannot
+  answer, on one device.
+- Date and place: 6 Dec 2026, conversation.
+- Shapes: the measurement choice of part 1
