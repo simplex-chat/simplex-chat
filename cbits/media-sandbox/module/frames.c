@@ -193,21 +193,18 @@ void frames_close(void)
 
 const char *frames_still(Image *image, uint32_t width, uint32_t height, uint32_t orientation)
 {
-  uint8_t *oriented;
-
   memset(&frames, 0, sizeof(frames));
-  premultiply(image->pixels, image->layout, (size_t)width * height);
-  if (orientation >= 2) {
-    if (!(oriented = malloc((size_t)width * height * 4)))
-      return "image is too large";
-    orient_into(image->pixels, width, height, 4, (int)orientation, oriented);
-    free(image->pixels);
-    image->pixels = oriented;
-  }
   frames.width = width;
   frames.height = height;
   frames.pixels = image->pixels;
+  premultiply(image->pixels, image->layout, (size_t)width * height);
   image->pixels = NULL;
+  if (orientation >= 2) {
+    if (!(frames.oriented = orient(frames.pixels, &width, &height, 4, (int)orientation)))
+      return "image is too large";
+    free(frames.pixels);
+    frames.pixels = NULL;
+  }
   return NULL;
 }
 
@@ -225,7 +222,7 @@ const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, ui
   frames.length = frames.decodable = length;
   frames.orientation = orientation;
   frames.converted = !error && colour_prepare(metadata, LAYOUT_RGBA8_PREMULTIPLIED);
-  if (!error && (!(frames.pixels = malloc((size_t)width * height * 4)) || (orientation >= 2 && !(frames.oriented = malloc((size_t)width * height * 4))))) {
+  if (!error && !(frames.pixels = malloc((size_t)width * height * 4))) {
     frames_close();
     error = "image is too large";
   }
@@ -242,6 +239,7 @@ const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *dura
 {
   const uint8_t *canvas;
   const char *error;
+  uint32_t width = frames.width, height = frames.height;
 
   *pixels = frames.oriented ? frames.oriented : frames.pixels;
   *duration = 0;
@@ -263,7 +261,11 @@ const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *dura
     return error;
   if (frames.converted)
     colour_apply(frames.pixels, (size_t)frames.width * frames.height);
-  if (frames.oriented)
-    orient_into(frames.pixels, frames.width, frames.height, 4, (int)frames.orientation, frames.oriented);
+  if (frames.orientation >= 2) {
+    free(frames.oriented);
+    if (!(frames.oriented = orient(frames.pixels, &width, &height, 4, (int)frames.orientation)))
+      return "image is too large";
+    *pixels = frames.oriented;
+  }
   return NULL;
 }

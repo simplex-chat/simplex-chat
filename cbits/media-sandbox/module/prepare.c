@@ -319,13 +319,16 @@ int exif_orientation(const uint8_t *tiff, size_t size)
   return 1;
 }
 
-void orient_into(const uint8_t *pixels, uint32_t width, uint32_t height, size_t n, int orientation, uint8_t *output)
+uint8_t *orient(const uint8_t *pixels, uint32_t *width, uint32_t *height, size_t n, int orientation)
 {
-  const int64_t w = width, h = height;
+  const int64_t w = *width, h = *height;
   const int swap = orientation >= 5;
   const int64_t ow = swap ? h : w, oh = swap ? w : h;
+  uint8_t *output = malloc((size_t)ow * oh * n + 1);
   int64_t x, y, sx = 0, sy = 0;
 
+  if (!output)
+    return NULL;
   for (y = 0; y < oh; y++)
     for (x = 0; x < ow; x++) {
       switch (orientation) {
@@ -353,19 +356,8 @@ void orient_into(const uint8_t *pixels, uint32_t width, uint32_t height, size_t 
       }
       memcpy(output + ((size_t)y * ow + x) * n, pixels + ((size_t)sy * w + sx) * n, n);
     }
-}
-
-static uint8_t *orient(const uint8_t *pixels, uint32_t *width, uint32_t *height, size_t n, int orientation)
-{
-  const int swap = orientation >= 5;
-  const uint32_t ow = swap ? *height : *width, oh = swap ? *width : *height;
-  uint8_t *output = malloc((size_t)ow * oh * n + 1);
-
-  if (!output)
-    return NULL;
-  orient_into(pixels, *width, *height, n, orientation, output);
-  *width = ow;
-  *height = oh;
+  *width = (uint32_t)ow;
+  *height = (uint32_t)oh;
   return output;
 }
 

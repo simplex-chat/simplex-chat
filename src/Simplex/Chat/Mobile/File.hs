@@ -49,6 +49,7 @@ import Foreign.Marshal.Alloc (mallocBytes)
 import Foreign.Ptr
 import Foreign.StablePtr
 import Foreign.Storable (poke, pokeByteOff, pokeElemOff)
+import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Picture
@@ -58,7 +59,8 @@ import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Util (catchAll)
-import UnliftIO (Handle, IOMode (..), atomically, withFile)
+import System.Posix.Internals (c_close)
+import UnliftIO (Handle, IOMode (..), atomically, bracket, hClose, onException, withBinaryFile, withFile)
 
 data WriteFileResult
   = WFResult {cryptoArgs :: CryptoFileArgs}
@@ -167,10 +169,10 @@ chatDecryptFile fromPath keyStr nonceStr toPath = fromLeft "" <$> runCatchExcept
       when (size' > 0) $ decryptChunks r w size'
 
 cChatResizeImageUri :: Ptr Word8 -> CInt -> CInt -> IO CString
-cChatResizeImageUri ptr len = cResizeImageUri $ InputBytes <$> getByteString ptr len
+cChatResizeImageUri ptr len = cResizeImageUri $ readBytes ptr len
 
 cChatResizeImage :: Ptr Word8 -> CInt -> CInt -> CInt -> IO CString
-cChatResizeImage ptr len = cResizeImageData $ InputBytes <$> getByteString ptr len
+cChatResizeImage ptr len = cResizeImageData $ readBytes ptr len
 
 cChatResizeImageFileUri :: CString -> CInt -> IO CString
 cChatResizeImageFileUri = cResizeImageUri . readFilePath
@@ -184,16 +186,21 @@ cChatResizeImageFdUri = cResizeImageUri . readFd
 cChatResizeImageFd :: CInt -> CInt -> CInt -> IO CString
 cChatResizeImageFd = cResizeImageData . readFd
 
-readFilePath :: CString -> IO Input
-readFilePath cPath = InputFile <$> peekCString cPath
+readBytes :: Ptr Word8 -> CInt -> (Input -> IO a) -> IO a
+readBytes ptr len action = action . InputBytes =<< getByteString ptr len
 
-readFd :: CInt -> IO Input
-readFd = pure . InputFd
+readFilePath :: CString -> (Input -> IO a) -> IO a
+readFilePath cPath action = do
+  path <- peekCString cPath
+  withBinaryFile path ReadMode $ action . InputHandle
 
-cResizeImageUri :: IO Input -> CInt -> IO CString
+readFd :: CInt -> (Input -> IO a) -> IO a
+readFd fd action = bracket (fdToHandle fd `onException` c_close fd) hClose $ action . InputHandle
+
+cResizeImageUri :: ((Input -> IO (Either String ByteString)) -> IO (Either String ByteString)) -> CInt -> IO CString
 cResizeImageUri input maxSize = cResizeImage id (PrepareDataUri $ fromIntegral maxSize) input
 
-cResizeImageData :: IO Input -> CInt -> CInt -> IO CString
+cResizeImageData :: ((Input -> IO (Either String ByteString)) -> IO (Either String ByteString)) -> CInt -> CInt -> IO CString
 cResizeImageData input maxSize png = cResizeImage B64.encode (PrepareFile (prepareFormat png) $ fromIntegral maxSize) input
 
 prepareFormat :: CInt -> PrepareFormat
@@ -202,17 +209,17 @@ prepareFormat png = case compare png 0 of
   EQ -> PrepareJPEG
   GT -> PreparePNG
 
-cResizeImage :: (ByteString -> ByteString) -> PrepareOutput -> IO Input -> IO CString
+cResizeImage :: (ByteString -> ByteString) -> PrepareOutput -> ((Input -> IO (Either String ByteString)) -> IO (Either String ByteString)) -> IO CString
 cResizeImage encode output input = do
-  r <- runCatchExceptT $ ExceptT . (\i -> prepareOne pickedLimits i False output) =<< liftIO input
+  r <- runCatchExceptT $ ExceptT $ input $ \i -> prepareOne pickedLimits i False output
   newCStringFromBS $ either (const "") encode r
 
 cChatPrepareImage :: CString -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
 cChatPrepareImage cPath fd picked share maxSize png previewMaxSize memoryMB = do
-  input <- if cPath == nullPtr then pure (InputFd fd) else InputFile <$> peekCString cPath
-  r <- prepare limits input box False outputs `catchAll` (pure . Left . FRefused . show)
+  r <- withInput (\input -> prepare limits input box False outputs) `catchAll` (pure . Left . FRefused . show)
   newCStringFromLazyBS $ J.encode $ preparedPicture r
   where
+    withInput = if cPath == nullPtr then readFd fd else readFilePath cPath
     limits
       | picked == 0 = othersLimits
       | share /= 0 = pickedWithin $ max 0 $ fromIntegral memoryMB - 16
@@ -246,7 +253,7 @@ cChatImageOpen cSource cCryptoArgs picked maxWidth maxHeight info =
       | "data:image/" `B.isPrefixOf` source = case B.breakSubstring ";base64," source of
           (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (\bytes -> open othersLimits (InputBytes bytes) box) $ B64.decode $ B.drop 8 encoded
           _ -> pure $ Left $ FRefused "invalid data URI"
-      | cCryptoArgs == nullPtr = (\path -> open limits (InputFile path) box) =<< peekCString cSource
+      | cCryptoArgs == nullPtr = readFilePath cSource $ \input -> open limits input box
       | otherwise = runCatchExceptT (openEncrypted =<< liftIO (peekCString cSource)) >>= either (pure . Left . FRefused) pure
     openEncrypted path = do
       cfArgs <- liftEither . J.eitherDecodeStrict =<< liftIO (B.packCString cCryptoArgs)

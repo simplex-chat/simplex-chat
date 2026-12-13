@@ -1259,9 +1259,9 @@ static int read_header(sandbox *session, uint32_t address, sandbox_header *heade
   if (!in_memory(session, address, HEADER_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   message = read_u32(session, address);
-  header->format = read_u32(session, address + 4);
   if (message != 0)
-    return header->format == 0 ? unsupported(session, message) : decoder_failure(session, message);
+    return read_u32(session, address + 4) == 0 ? unsupported(session, message) : decoder_failure(session, message);
+  header->format = read_u32(session, address + 4);
   header->width = read_u32(session, address + 8);
   header->height = read_u32(session, address + 12);
   header->frames = read_u32(session, address + 16);

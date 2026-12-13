@@ -96,7 +96,7 @@ const uint8_t *colour_display_p3(size_t *size);
 
 int exif_orientation(const uint8_t *tiff, size_t size);
 
-void orient_into(const uint8_t *pixels, uint32_t width, uint32_t height, size_t n, int orientation, uint8_t *output);
+uint8_t *orient(const uint8_t *pixels, uint32_t *width, uint32_t *height, size_t n, int orientation);
 
 int display_p3(const uint8_t *icc, size_t icc_size);
 

@@ -25,7 +25,6 @@ module Simplex.Chat.Picture
     S.closeFrames,
     prepare,
     prepareOne,
-    failureText,
     S.bmpFileHeader,
     maxDecodeMemoryMB,
   )
@@ -38,13 +37,10 @@ import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import Data.List (find)
 import Data.Maybe (fromMaybe)
-import Foreign.C.Types (CInt)
-import GHC.IO.Handle.FD (fdToHandle)
 import qualified Simplex.Chat.MediaSandbox as S
-import System.Posix.Internals (c_close)
-import UnliftIO (IOMode (..), bracket, hClose, hFileSize, onException, tryIO, withBinaryFile)
+import UnliftIO (Handle, hFileSize, tryIO)
 
-data Input = InputBytes ByteString | InputFile FilePath | InputFd CInt
+data Input = InputBytes ByteString | InputHandle Handle
 
 data Limits = Limits
   { maxPixels :: Int,
@@ -152,18 +148,15 @@ failureText = \case
 withSource :: Limits -> Input -> (S.Source -> Int64 -> IO (Either S.Failure a)) -> IO (Either S.Failure a)
 withSource Limits {maxFileBytes} input action = case input of
   InputBytes bytes -> fromBytes bytes
-  InputFile path -> refusedOnError $ withBinaryFile path ReadMode fromHandle
-  InputFd fd -> refusedOnError $ bracket (fdToHandle fd `onException` c_close fd) hClose fromHandle
+  InputHandle h ->
+    tryIO (hFileSize h) >>= \case
+      Right size -> within (fromInteger size) $ \fileBytes -> S.handleInput h >>= \reader -> action (S.Reader reader) fileBytes
+      Left _ -> fromBytes . LB.toStrict =<< LB.hGet h (fromIntegral maxFileBytes + 1)
   where
     fromBytes bytes = within (fromIntegral $ B.length bytes) $ action (S.Bytes bytes)
-    fromHandle h =
-      tryIO (hFileSize h) >>= \case
-        Right size -> within (fromInteger size) $ \fileBytes -> S.handleInput h >>= \reader -> action (S.Reader reader) fileBytes
-        Left _ -> fromBytes . LB.toStrict =<< LB.hGet h (fromIntegral maxFileBytes + 1)
     within fileBytes run
       | fileBytes > maxFileBytes = pure $ Left S.FTooLarge
       | otherwise = run fileBytes
-    refusedOnError = fmap (either (Left . S.FRefused . show) id) . tryIO
 
 sandboxLimits :: Int -> Limits -> S.Limits
 sandboxLimits nsPerPixel Limits {memoryMB} = S.Limits {S.memoryLimitMB = memoryMB, S.timeoutMs = 10000, S.nsPerPixel = nsPerPixel}
