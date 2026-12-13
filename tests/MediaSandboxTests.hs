@@ -139,7 +139,7 @@ testMalformed = do
       header = decodeImage DecodeOptions {limits = defaultLimits, maxPixels = maxImagePixels, outputSize = Left . show}
       inputs = [jpeg, BL.toStrict $ encodePng $ gradient (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23), BL.toStrict $ encodeBitmap $ photo (37, 23)]
   forM_ [B.empty, "not a JPEG", "\xFF\xD8\xFF\xD9", withWidth 0, withWidth 65501] \input ->
-    sandboxed Right input >>= (`shouldSatisfy` isLeft)
+    void <$> sandboxed Right input >>= (`shouldSatisfy` isLeft)
   void <$> sandboxed Right "\xFF\xD8\xFF\xD9" `shouldReturn` Left "no image in JPEG"
   void <$> header (withWidth 65500) `shouldReturn` Left (show $ ImageHeader JPEG 65500 23 1 1)
   void <$> sandboxed Right "\0\0\1\0" `shouldReturn` Left "unsupported image format"
@@ -152,10 +152,10 @@ testLimits :: IO ()
 testLimits = do
   let png = BL.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 0 255) 4096 4096
   void <$> sandboxedWith defaultLimits {memoryLimitMB = 16} Right png `shouldReturn` Left "image is too large"
-  sandboxedWith defaultLimits Right png >>= (`shouldSatisfy` isRight)
+  void <$> sandboxedWith defaultLimits Right png >>= (`shouldSatisfy` isRight)
   progressive <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral $ x + y)) 3000 1500
   void <$> sandboxedWith defaultLimits {memoryLimitMB = 16} Right progressive `shouldReturn` Left "image is too large"
-  sandboxedWith defaultLimits Right progressive >>= (`shouldSatisfy` isRight)
+  void <$> sandboxedWith defaultLimits Right progressive >>= (`shouldSatisfy` isRight)
   void <$> sandboxedWith defaultLimits {timeoutMs = 1} Right png `shouldReturn` Left "deadline exceeded"
   void <$> sandboxed (\(w, h) -> Right (w + 1, h)) png `shouldReturn` Left "invalid decode options"
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
@@ -344,8 +344,8 @@ testReaderFailures = do
   forM_ inputs \input -> forM_ [0, B.length input `div` 3, B.length input - 1] \cut -> do
     let failing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then pure False else inputRead (bytesInput input) offset p n}
         throwing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then fail "read failed" else inputRead (bytesInput input) offset p n}
-    decodeImageFrom (options defaultLimits Right) failing >>= (`shouldSatisfy` isLeft)
-    decodeImageFrom (options defaultLimits Right) throwing >>= (`shouldSatisfy` isLeft)
+    void <$> decodeImageFrom (options defaultLimits Right) failing >>= (`shouldSatisfy` isLeft)
+    void <$> decodeImageFrom (options defaultLimits Right) throwing >>= (`shouldSatisfy` isLeft)
 
 type Samples = (String, Int, Int, V.Vector Word8)
 
