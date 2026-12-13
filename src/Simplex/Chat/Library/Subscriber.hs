@@ -1147,7 +1147,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               fmap (fromMaybe []) . forM (if memberStatus m'' == GSMemPendingApproval then Nothing else deliveryTaskContext_) $ \taskContext@DeliveryTaskContext {updateNotification} -> do
                 let contentChanged :: CM ()
                     contentChanged = atomically $ channelContentChanged cc groupId
-                    blockTask ctx blockMsgId = NewMessageDeliveryTask {messageId = blockMsgId, taskContext = ctx}
+                    blockTask blockContext blockMsgId = NewMessageDeliveryTask {messageId = blockMsgId, taskContext = blockContext}
                     silentContext = (taskContext :: DeliveryTaskContext) {updateNotification = False}
                     lastContext = (taskContext :: DeliveryTaskContext) {updateNotification = updateNotification || eventHasNotification event}
                 case event of
