@@ -385,7 +385,7 @@ photo :: (Int, Int) -> Image PixelRGB8
 photo (w, h) = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ (x * y) `shiftR` 3)) w h
 
 halve :: (Int, Int) -> (Int, Int)
-halve (w, h) = (max 1 $ w `div` 2, max 1 $ h `div` 2)
+halve (w, h) = ((w + 1) `div` 2, (h + 1) `div` 2)
 
 pngPixelsEnd :: ByteString -> Int
 pngPixelsEnd png = maximum [at + 8 + len | (at, len, kind) <- chunks 8, kind == "IDAT"]
