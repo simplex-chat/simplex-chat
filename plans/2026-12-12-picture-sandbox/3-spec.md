@@ -22,10 +22,10 @@ data Opened
   = OpenedStill
   | OpenedAnimation
   | OpenedFirstFrame -- an animation outside the bounds of animations
-  | OpenedBeyondOthers -- a picked animation beyond othersLimits, opened as OpenedFirstFrame
+  | OpenedBeyondOthers -- an animation beyond othersLimits by its pixels, file size or memory estimate (a received one only by the estimate), opened as OpenedFirstFrame
 
 data Info = Info
-  { width :: Int, -- after the EXIF orientation, fitted to the box
+  { width :: Int, -- after the EXIF orientation; the decode size that the sandbox computes from the box (§6.1, readers)
     height :: Int,
     frameCount :: Int,
     loopCount :: Int, -- 0 for an endless animation
@@ -39,8 +39,8 @@ data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String --
 -- extension's) and PrepareOutput of Simplex.Chat.MediaSandbox
 
 open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Info, Frames))
-nextFrame :: Frames -> PixelOrder -> Ptr Word8 -> Int -> IO (Either Text Int) -- the frame's duration in ms
-close :: Frames -> IO ()
+nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int) -- the frame's duration in ms
+closeFrames :: Frames -> IO ()
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString])) -- Bool: square
 bmpFileHeader :: ByteString -> ByteString -- the 14 bytes before a DIB of the Windows clipboard
 ```
@@ -60,16 +60,18 @@ A sandbox call, in the host:
 ```mermaid
 stateDiagram-v2
   [*] --> Waiting: request from any thread
-  Waiting --> Running: a host thread is free; deadline armed
+  Waiting --> Running: a host thread is free, for a prepare one of its 2; deadline armed
   Running --> Done: outputs copied and size-checked
   Running --> Refused: memory limit
   Running --> Refused: watchdog at the deadline
   Running --> Refused: trap, guard-page fault, call depth limit
   Running --> Refused: invalid input
   Running --> Unsupported: no signature of a decoded format, a camera RAW file, a BigTIFF
+  Running --> Failed: the host's memory, a replaced signal handler, a read of the input
   Done --> [*]
   Refused --> [*]
   Unsupported --> [*]
+  Failed --> [*]
 ```
 
 | State | Owner | Exit |
@@ -77,6 +79,7 @@ stateDiagram-v2
 | Waiting | the caller's thread, blocked | a host thread takes the request |
 | Running | a host thread with an 8 MiB stack, which holds wasm2c's call depth limit of 128 | the module returns, traps, or the watchdog interrupts it |
 | Done, Refused, Unsupported | the caller's thread | the result is returned |
+| Failed | the caller's thread | `FTransient`, status 5, returned; the funnels keep no refusal of the picture (R6) |
 
 An animation in an app, by the timing of master's desktop player (AnimatedImage.desktop.kt:24-31, :130-141, :194):
 
@@ -210,10 +213,10 @@ library's `c-sources` (simplexmq.cabal:348-371).
 |---|---|
 | `cbits/media-sandbox/<library>` | the submodules of the table below |
 | `cbits/media-sandbox/patches/<library>/*.patch` | patches with a measurable gain (D11), applied when the module is generated |
-| `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), the entries `header`, `open`, `next_frame`, `prepare` |
+| `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), the entries `probe`, `decode`, `start`, `next`, `prepare`, `error` and `oversize`, and the test entries `load`, `spin`, `tree` and `grow` |
 | `cbits/media-sandbox/tools/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
 | `cbits/media-sandbox/tools/prepare.sh` | the step each build runs before the core is compiled: wasi-sdk of `tools/wasi-sdk.txt` downloaded and checked by its hash, wasm2c built from the wabt submodule with `patches/wabt`, then `generate.sh` |
-| `cbits/media-sandbox/tools/sources.json`, `sources.py` | the commit and the hash of each submodule, for nix, whose flake builds see no submodules; checked equal to the submodules' commits in each build |
+| `cbits/media-sandbox/tools/sources.json`, `sources.py` | the commit and the hash of each submodule, for nix, whose flake builds see no submodules; checked equal to the submodules' commits by `sources.py` in each generation where the submodules are git checkouts (CI, the desktop, iOS and reproduction scripts, the CLI and relay images); skipped where they are copied without `.git`: nix's generation and the images of the store service and the bots; `sources.py` also checks cabal.project's hs-jpeg-turbo tag against `sources.json` where cabal.project is present |
 | `cbits/media-sandbox/patches/wabt/*.patch` | wasm2c's check of the largest offset of a memory access against the 2 MiB guard |
 | `cbits/media-sandbox/host.c`, `sandbox.h` | the host of the table below |
 | `src/Simplex/Chat/MediaSandbox.hsc` | the host API, on which section 1's API is built |
@@ -258,9 +261,9 @@ Host:
 |---|---|
 | Instance | one per call or animation; the input read through a callback while the instance opens, decodes, prepares or starts frames |
 | Memory | 64-bit: 4 GiB and 2 MiB of address space reserved, pages committed as the call grows, guard pages; 32-bit: the module's initial size, grown within the limit, bounds checks |
-| Threads | calls run on at most 4 host threads with 8 MiB stacks, which hold wasm2c's call depth limit of 128; the calls of instances opened for `prepare` run on at most 2 of them, so that display calls (`open`, `next_frame`) wait only behind other display calls; a call waits for a free host thread, and its deadline starts when one takes it; calls with a memory limit above othersLimits' (pickedLimits) run one at a time, under one lock of `Simplex.Chat.Picture`; the memory of running calls is at most 4 × 128 MiB = 512 MiB for pictures from others, and 512 MiB + 3 × 128 MiB = 896 MiB with a picked picture on phones (1024 MiB + 3 × 128 MiB = 1408 MiB on desktop, where maxDecodeMemoryMB is 1024); an open animation keeps its instance's memory between its calls, within the bounds of played animations (R7: at most five); the fault handlers are checked at each call |
+| Threads | calls run on at most 4 host threads with 8 MiB stacks, which hold wasm2c's call depth limit of 128; the calls of instances opened for `prepare` run on at most 2 of them, so that display calls (`open`, `next_frame`) wait only behind other display calls; a call waits for a free host thread, and its deadline starts when one takes it; calls with a memory limit above othersLimits' (pickedLimits) run one at a time, under one lock of `Simplex.Chat.Picture`; the memory of running calls is at most 4 × 128 MiB = 512 MiB for pictures from others, and 512 MiB + 3 × 128 MiB = 896 MiB with a picked picture on phones (1024 MiB + 3 × 128 MiB = 1408 MiB on desktop, where maxDecodeMemoryMB is 1024); an open animation keeps its instance's memory between its calls, within the bounds of played animations (R7: at most five); the SIGSEGV and SIGBUS handlers are checked at each call on POSIX systems; Windows has no query of its vectored exception handlers |
 | Size | decode and start take the box, and the module computes the decode size by the readers' table |
-| Deadline | one watchdog thread; at the deadline it interrupts the host thread, again every 50 ms until the call ends: `SIGUSR1` on Apple platforms, `SIGRTMAX - 4` on Linux and Android, whose handler ends the call; on Windows, `SuspendThread`, then the trap flag by `SetThreadContext`, caught by a vectored exception handler; a call is refused when another handler replaced the host's handler of the signal |
+| Deadline | one watchdog thread; at the deadline it interrupts the host thread, again every 50 ms until the call ends: `SIGUSR1` on Apple platforms, `SIGRTMAX - 4` on Linux and Android, whose handler ends the call; on Windows, `SuspendThread`, then the trap flag by `SetThreadContext`, caught by a vectored exception handler; a call fails with `FTransient`, status 5, not a refusal, while another handler replaces the host's handler of the signal or, on POSIX systems, of SIGSEGV or SIGBUS |
 | Outputs | pixels, frames and encoded bytes copied out of the instance and checked against their sizes |
 
 ### 6.2 Core
@@ -329,7 +332,7 @@ Host:
 |---|---|
 | R1 | sandbox tests: every reader on valid, truncated and altered inputs returns a picture, a refusal or "unsupported"; a module trap, a guard-page fault and a recursion past the call depth limit return a refusal; sanitizers; iOS `check-picture-decoders.py` and Kotlin `PlatformDecodersTest`: the platform decodes only at the sites of part 1, section 8 |
 | R2 | app tests on recorded responses (tests/fixtures/api): the funnels draw pixels from the core; a refusal shows the placeholder |
-| R3 | `/Image resize/`: `prepare` equals master's pipeline byte for byte, with master's packages as the reference, on tests/fixtures pictures and on generated ones; `/Mobile API Tests/` for each export and status |
+| R3 | `/Image resize/`: `prepare` equals master's pipeline byte for byte on x86-64, with master's packages as the reference, on tests/fixtures pictures and on generated ones; on Arm, where master's mozjpeg encodes with Neon, a measured comparison in the reduced build's Linux Arm job: format, size, dimensions, and the mean and maximum pixel difference per channel after decoding both; `/Mobile API Tests/` for each export and status |
 | R4 | SimpleX SE Tests: a picture over the memory left gives the alert; the chats listed before their pictures are decoded |
 | R5 | sandbox tests: an endless loop ends at its deadline and an allocation over the limit is refused, on every CI platform, the core's Android and iOS compilers included |
 | R6 | app tests: a refused key is not decoded again until the foreground or the wake |
