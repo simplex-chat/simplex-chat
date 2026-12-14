@@ -358,7 +358,7 @@ static const char *open_tiff(Input *input, TIFF **tif, uint32_t *width, uint32_t
   TIFFGetField(*tif, TIFFTAG_IMAGEWIDTH, width);
   TIFFGetField(*tif, TIFFTAG_IMAGELENGTH, height);
   if (*width > SANDBOX_MAX_SIDE || *height > SANDBOX_MAX_SIDE)
-    return "image side exceeds 16384";
+    return guest_too_large;
   TIFFGetFieldDefaulted(*tif, TIFFTAG_COMPRESSION, &compression);
   if (compression == COMPRESSION_SGILOG || compression == COMPRESSION_SGILOG24)
     TIFFSetField(*tif, TIFFTAG_SGILOGDATAFMT, SGILOGDATAFMT_8BIT);

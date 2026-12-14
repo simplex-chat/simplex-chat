@@ -197,7 +197,9 @@ testLimits = do
   void <$> sandboxedWith defaultLimits {timeoutMs = 1} wholeBox png `shouldReturn` Left (FRefused "deadline exceeded")
   forM_ [(0, 1), (1, 0), (2 ^ (32 :: Int), 1)] \b -> void <$> sandboxed b png `shouldReturn` Left (FRefused "invalid decode options")
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
-  void <$> decodeImage (options defaultLimits wholeBox) {maxPixels = maxBound} (jpegOfSize (37838, 37838) jpeg) `shouldReturn` Left (FRefused "image is too large")
+  void <$> decodeImage (options defaultLimits wholeBox) {maxPixels = maxBound} (jpegOfSize (37838, 37838) jpeg) `shouldReturn` Left FTooLarge
+  let gif = BL.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 2 2 :: Image Pixel8)
+  readImageHeader defaultLimits (B.take 6 gif <> le 2 16385 <> B.drop 8 gif) `shouldReturn` Left FTooLarge
   fmap (\(h, _, _) -> h) <$> decodeImage (options defaultLimits wholeBox) jpeg `shouldReturn` Right (ImageHeader JPEG 227 149 1 1 1)
 
 testTraps :: IO ()

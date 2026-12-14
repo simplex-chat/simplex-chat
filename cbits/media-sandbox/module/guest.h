@@ -117,4 +117,6 @@ void frames_close(void);
 
 const char *guest_message(const char *message);
 
+extern const char guest_too_large[];
+
 #endif

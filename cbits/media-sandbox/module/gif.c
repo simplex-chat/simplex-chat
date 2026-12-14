@@ -57,7 +57,7 @@ static const char *open_gif(const uint8_t *data, size_t size, Gif **result)
   if (gif->width == 0 || gif->height == 0)
     return "no image in GIF";
   if (gif->width > SANDBOX_MAX_SIDE || gif->height > SANDBOX_MAX_SIDE)
-    return "image side exceeds 16384";
+    return guest_too_large;
   return NULL;
 }
 

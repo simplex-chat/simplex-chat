@@ -74,6 +74,7 @@ struct sandbox {
   int grow_failed;
   uint32_t trap;
   uint32_t message_address;
+  uint32_t too_large_address;
   int probed;
   sandbox_reader reader;
   void *context;
@@ -441,6 +442,8 @@ static int decoder_failure(sandbox *session, uint32_t address)
 {
   if (session->grow_failed)
     return failure(session, session->grow_failed);
+  if (address == session->too_large_address)
+    return failure(session, SANDBOX_MEMORY_LIMIT);
   if (copy_guest_message(session, address))
     return SANDBOX_DECODER;
   return failure(session, SANDBOX_INVALID_OUTPUT);
@@ -1278,6 +1281,7 @@ static void instantiate(sandbox *session, void *argument)
   wasm2c_image_instantiate(&session->instance, &session->env, &session->wasi);
   w2c_image_0x5Finitialize(&session->instance);
   session->message_address = w2c_image_error(&session->instance);
+  session->too_large_address = w2c_image_too_large(&session->instance);
   first->call(session, first->argument);
 }
 

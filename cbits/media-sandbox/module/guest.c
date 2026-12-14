@@ -82,6 +82,8 @@ void input_read(uint64_t offset, uint8_t *bytes, uint32_t size)
   host_read(offset, bytes, size);
 }
 
+const char guest_too_large[] = "image is too large";
+
 const char *guest_message(const char *text)
 {
   strncpy(message, text, sizeof(message) - 1);
@@ -221,7 +223,7 @@ static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t
     *width = maximum(maximum(*width, other_width), ceil_div(header.width, 256));
     *height = maximum(maximum(*height, other_height), ceil_div(header.height, 256));
   }
-  return (uint64_t)*width * *height > MAX_DECODED_PIXELS ? "image is too large" : NULL;
+  return (uint64_t)*width * *height > MAX_DECODED_PIXELS ? guest_too_large : NULL;
 }
 
 __attribute__((export_name("decode"))) uint32_t guest_decode(uint32_t size, uint32_t box_width, uint32_t box_height, uint32_t memory_mb)
@@ -309,6 +311,11 @@ __attribute__((export_name("next"))) uint32_t guest_next(uint32_t restart)
 __attribute__((export_name("error"))) uint32_t guest_error(void)
 {
   return ADDRESS(message);
+}
+
+__attribute__((export_name("too_large"))) uint32_t guest_too_large_error(void)
+{
+  return ADDRESS(guest_too_large);
 }
 
 __attribute__((export_name("load"))) uint32_t guest_load(uint32_t address)

@@ -38,7 +38,7 @@ static const char *open_demuxer(const uint8_t *data, size_t size, WebPDemuxer **
   *width = WebPDemuxGetI(*demux, WEBP_FF_CANVAS_WIDTH);
   *height = WebPDemuxGetI(*demux, WEBP_FF_CANVAS_HEIGHT);
   if (*width > SANDBOX_MAX_SIDE || *height > SANDBOX_MAX_SIDE)
-    return "image side exceeds 16384";
+    return guest_too_large;
   return NULL;
 }
 

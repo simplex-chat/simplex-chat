@@ -7,7 +7,7 @@
 
 static const char *spng_error(int rc)
 {
-  return guest_message(spng_strerror(rc));
+  return rc == SPNG_EUSER_WIDTH || rc == SPNG_EUSER_HEIGHT ? guest_too_large : guest_message(spng_strerror(rc));
 }
 
 typedef struct {

@@ -25,7 +25,7 @@ static const char *open_bmp(const uint8_t *data, size_t size, wuffs_bmp__decoder
   if (*width == 0 || *height == 0)
     return "no image in BMP";
   if (*width > SANDBOX_MAX_SIDE || *height > SANDBOX_MAX_SIDE)
-    return "image side exceeds 16384";
+    return guest_too_large;
   return NULL;
 }
 
