@@ -15,7 +15,7 @@ data Input = InputBytes ByteString | InputHandle Handle -- a descriptor is read 
 
 data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int}
 
-pickedLimits :: Limits -- 2^28 pixels; maxDecodeMemoryMB (Image.hs:318) for the file and the memory
+pickedLimits :: Limits -- 2^28 pixels; maxDecodeMemoryMB of Simplex.Chat.Picture, as master's (512 MiB on phones, 1024 MiB on desktop), for the file and the memory
 othersLimits :: Limits -- 4320 × 4320 pixels; 128 MiB for the file and the memory
 
 data Opened
@@ -258,7 +258,7 @@ Host:
 |---|---|
 | Instance | one per call or animation; the input read through a callback while the instance opens, decodes, prepares or starts frames |
 | Memory | 64-bit: 4 GiB and 2 MiB of address space reserved, pages committed as the call grows, guard pages; 32-bit: the module's initial size, grown within the limit, bounds checks |
-| Threads | calls run on at most 4 host threads with 8 MiB stacks, which hold wasm2c's call depth limit of 128; a call waits for a free host thread, and its deadline starts when one takes it; calls with a memory limit above othersLimits' (pickedLimits) run one at a time, under one lock of `Simplex.Chat.Picture`; the memory of running calls is at most 4 × 128 MiB = 512 MiB for pictures from others, and 512 MiB + 3 × 128 MiB = 896 MiB with a picked picture on phones (1024 MiB + 3 × 128 MiB = 1408 MiB on desktop, where maxDecodeMemoryMB is 1024); an open animation keeps its instance's memory between its calls, within the bounds of played animations (R7: at most five); the fault handlers are checked at each call |
+| Threads | calls run on at most 4 host threads with 8 MiB stacks, which hold wasm2c's call depth limit of 128; the calls of instances opened for `prepare` run on at most 2 of them, so that display calls (`open`, `next_frame`) wait only behind other display calls; a call waits for a free host thread, and its deadline starts when one takes it; calls with a memory limit above othersLimits' (pickedLimits) run one at a time, under one lock of `Simplex.Chat.Picture`; the memory of running calls is at most 4 × 128 MiB = 512 MiB for pictures from others, and 512 MiB + 3 × 128 MiB = 896 MiB with a picked picture on phones (1024 MiB + 3 × 128 MiB = 1408 MiB on desktop, where maxDecodeMemoryMB is 1024); an open animation keeps its instance's memory between its calls, within the bounds of played animations (R7: at most five); the fault handlers are checked at each call |
 | Size | decode and start take the box, and the module computes the decode size by the readers' table |
 | Deadline | one watchdog thread; at the deadline it interrupts the host thread, again every 50 ms until the call ends: `SIGUSR1` on Apple platforms, `SIGRTMAX - 4` on Linux and Android, whose handler ends the call; on Windows, `SuspendThread`, then the trap flag by `SetThreadContext`, caught by a vectored exception handler; a call is refused when another handler replaced the host's handler of the signal |
 | Outputs | pixels, frames and encoded bytes copied out of the instance and checked against their sizes |
@@ -267,7 +267,7 @@ Host:
 
 | File | Change |
 |---|---|
-| `src/Simplex/Chat/Image.hs` | `decodeResizable` (:69) and the pipeline under it (:79-461) replaced by the sandbox API; `maxDecodeMemoryMB` (:318), `ImageFormat` (:46) and `ColourProfile` (:48) stay |
+| `src/Simplex/Chat/Image.hs` | renamed, unchanged, to `tests/Simplex/Chat/Image.hs`, master's reference in the test suite; its callers use `Simplex.Chat.Picture`, which defines `maxDecodeMemoryMB` (:318) as master; `ColourProfile` (:48) is defined by `Simplex.Chat.MediaSandbox` |
 | `src/Simplex/Chat/Mobile/File.hs` | `cResizeImage` (:204) calls `prepare`; `readFilePath`, `readFd` (:171-178) give an `Input`; `hGetImage` (:179) goes; the new exports |
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
