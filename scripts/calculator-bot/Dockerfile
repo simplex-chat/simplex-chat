@@ -16,7 +16,7 @@ ARG CABAL
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential ca-certificates curl git libgmp3-dev libnuma-dev \
+        build-essential ca-certificates cmake curl git libgmp3-dev libnuma-dev python3 \
         libsqlite3-dev libssl-dev llvm patchelf pkg-config zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
 
@@ -36,6 +36,7 @@ COPY scripts/cabal.project.local.linux ./cabal.project.local
 COPY libsimplex.dll.def flake.nix ./
 COPY scripts/desktop ./scripts/desktop
 COPY src ./src
+COPY --exclude=**/.git cbits ./cbits
 
 # VLC is only for the desktop app.
 RUN sed -i '/prepare-vlc-linux.sh/d' scripts/desktop/build-lib-linux.sh
