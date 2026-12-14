@@ -85,6 +85,7 @@ For the agents: each closed question and the decision that records its answer.
 | Q29 Which profile restored names join | D45 | #7951 6·2, 6·3; `restore.svg` |
 | Q32 The phases of the work | D70 | item 18086 |
 | Q34 Streams of the work | D73 | Claude Code session, 2026-12-02 |
+| Q59 How the built work lands | D70: one pull request per phase | brenzi, 2026-12-14 |
 
 ## From part 3
 
@@ -348,28 +349,15 @@ flowchart TD
 
 ## From the implementation
 
-The entries the implementation adds, numbered after Q58: the principle first, then details. The work follows each recommendation until it is answered.
+The entries the implementation adds, numbered after Q58; Q59 is closed. The work follows each recommendation until it is answered.
 
 ```mermaid
 flowchart TD
-  Q59{"Q59: the built work as D70's phases?"}
-  Q59 -- "a: phase 1, then phase 2" --> R["#8433 and #8439 regrouped"]
   Q60["Q60: a way to set a name by hand"]
   Q61["Q61: the lookup names another owner"]
   Q62["Q62: the recovery key at the first move"]
   Q63["Q63: a name that opens another address"]
 ```
-
-### Q59. Does the built work land as D70's phases?
-
-- Open: D70 sets one pull request per phase: phase 1 the core, the service and the command line; phase 2 the apps with payment in the browser. D73 splits the work at the core's API. #8433 holds rows of both phases for one story, U2 (part 3, 8.1); #8439, stacked on it, adds PR8, PR13, PR15 and PR17. Each was planned in a file of its own, outside this plan; part 3 is now the plan of both.
-- Decisions around it: D70, D73, D42; Q33.
-- Options:
-  - a. As D70: phase 1 (PR1 to PR8, the command line) as one pull request; phase 2's work so far (PR11, PR13, PR15, PR17) as the phase 2 pull request, stacked on it. The commits are regrouped; the code stays.
-  - b. As built: #8433 and #8439, each a story across both phases; section 8 records them, and D70 changes.
-  - c. Q33's option a: one pull request per row of section 8, cut from the code.
-- Recommendation: a: it is D70 as decided, and the regrouping changes no code.
-- brenzi chose on 2026-12-14: one pull request with the full implementation of the plan, into app-names, so that it is reviewed once (#8439, with #8433's and #8456's work). This changes D70 and waits for the owner's answer.
 
 ### Q60. Does Welcome keep a way to set a name by hand?
 

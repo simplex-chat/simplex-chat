@@ -791,13 +791,12 @@ Every new preview is listed in `previewScenes` (SnapshotTest.kt:60; SnapshotTest
 
 D70 sets one pull request per phase; Q33 is whether each phase lands as the pull requests below. Under D70 as it stands, each row is a commit of its phase's pull request, tested on its own, and the streams are branches merged into the phase branch in the fork. Android with desktop and iOS are built at once, the command line first (phase 1), in place of Q21's default order of the platforms: Q34. "Into" follows Q35's recommendation: PR1 and PR2 into master, as #8379 went into master before #8376 (RS 3-spec section 8); the others into app-names. "After" lists what a PR needs to compile and test; within a stream, PRs are merged in the order of 8.4.
 
-Built so far, in one pull request into app-names, #8439, as brenzi chose (Q59); the rows of this table it holds:
+Built so far, as D70's phases (Q59): one pull request per phase into app-names, phase 2 holding phase 1's changes until phase 1 merges.
 
-| Work | Rows of this table |
+| Phase | Rows of this table |
 |---|---|
-| U2 with a code | PR1; PR2 for the commands of PR5 it serves; PR3; PR4; PR5 for the code check, the names configuration, the signing read, the terms, the code order, the read, the reveal and the retry; PR6; PR7; PR11 for Android and desktop |
-| U5, flow 3, flow 5, U4's app side | PR5 for the selection, the find and the cancel; PR8; PR13 and PR17, Android and desktop; PR15 |
-| U3, the move | PR21's name code and its wallet (`Simplex.Chat.Names.Code`) |
+| 1, the core, the store service and the command line | PR1 to PR8; PR15's core part (the browser order, its find and its cancel) and PR21's name code and its wallet (`Simplex.Chat.Names.Code`), in the same core functions as phase 1's |
+| 2, the apps (#8439) | PR11, PR13 and PR17 for Android and desktop |
 
 | PR | Title | Stream | Phase | Into | After | Continues |
 |---|---|---|---|---|---|---|
