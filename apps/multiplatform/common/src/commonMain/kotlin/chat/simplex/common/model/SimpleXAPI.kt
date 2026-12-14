@@ -797,6 +797,7 @@ object ChatController {
         is NameOrderError.SignatureNotAsked -> return generalGetString(MR.strings.names_error_signature_not_asked)
         is NameOrderError.NameCodeHoldsNoName -> return generalGetString(MR.strings.names_error_code_holds_no_name)
         is NameOrderError.NameOpensAnotherAddress -> return generalGetString(MR.strings.names_set_address_on_site)
+        is NameOrderError.NotPublicChannel -> return generalGetString(MR.strings.names_error_not_public_channel)
         is NameOrderError.ServiceRefused -> return nameRefusalText(e.refusal)
         is NameOrderError.InvalidResponse -> return String.format(generalGetString(MR.strings.names_error_invalid_response), e.message)
       }

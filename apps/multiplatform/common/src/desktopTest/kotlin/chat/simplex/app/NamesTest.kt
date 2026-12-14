@@ -86,6 +86,29 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
+  fun channelOrder() = recorded("names/channel-order-draft") {
+    val r = runBlocking { ChatController.apiCreateNameOrder(null, 1, "alicebakery.simplex", NameOpens.Channel(1), "NAME_CODE") }
+    val order = assertIs<NameResult.Ok<NameOrder>>(r).value
+    assertEquals(NameOpens.Channel(1), order.opens)
+    assertEquals(NameOrderStage.Draft, order.stage)
+  }
+
+  @Test
+  fun channelOrderRegistered() = recorded("names/channel-order-registered") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOpens.Channel(1), order.opens)
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Registered(Instant.parse("2099-01-01T12:00:00Z"), NameShownOn.This)), order.stage)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        SimplexNamesView(User.sampleData, setNameByHand = {})
+      }
+    }
+    onNodeWithText("Until Jan 1, 2099 · opens #1").assertExists()
+  }
+
+  @Test
   fun moveName() = recorded("names/move-released") {
     val order = assertIs<NameResult.Ok<NameOrder>>(runBlocking { ChatController.apiMoveName(null, 1, "NAME_KEY", "TERMS_HASH") }).value
     assertEquals("alicebakery.simplex", order.simplexDomain)

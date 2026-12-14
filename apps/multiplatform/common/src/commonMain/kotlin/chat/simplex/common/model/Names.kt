@@ -14,12 +14,15 @@ import kotlinx.serialization.encoding.Encoder
 @Serializable
 sealed class NameOpens {
   @Serializable @SerialName("address") object Address: NameOpens()
+  @Serializable @SerialName("channel") data class Channel(val groupId: Long): NameOpens()
+  @Serializable @SerialName("channelDeleted") object ChannelDeleted: NameOpens()
   @Serializable @SerialName("nothing") object Empty: NameOpens()
 
   val cmdString: String
     get() = when (this) {
       is Address -> "address"
-      is Empty -> "nothing"
+      is Channel -> "channel=$groupId"
+      is ChannelDeleted, is Empty -> "nothing"
     }
 }
 
@@ -202,6 +205,7 @@ sealed class NameOrderError {
     is SignatureNotAsked -> "signatureNotAsked"
     is NameCodeHoldsNoName -> "nameCodeHoldsNoName"
     is NameOpensAnotherAddress -> "nameOpensAnotherAddress"
+    is NotPublicChannel -> "notPublicChannel"
     is ServiceRefused -> "serviceRefused $refusal"
     is InvalidResponse -> "invalidResponse"
   }
@@ -223,6 +227,7 @@ sealed class NameOrderError {
   @Serializable @SerialName("signatureNotAsked") object SignatureNotAsked: NameOrderError()
   @Serializable @SerialName("nameCodeHoldsNoName") object NameCodeHoldsNoName: NameOrderError()
   @Serializable @SerialName("nameOpensAnotherAddress") object NameOpensAnotherAddress: NameOrderError()
+  @Serializable @SerialName("notPublicChannel") object NotPublicChannel: NameOrderError()
   @Serializable @SerialName("serviceRefused") class ServiceRefused(val refusal: String, val retryAfter: Int? = null): NameOrderError()
   @Serializable @SerialName("invalidResponse") class InvalidResponse(val message: String): NameOrderError()
 }

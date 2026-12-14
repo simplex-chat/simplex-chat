@@ -62,7 +62,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private const val nameTLD = ".simplex"
 
-fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit) {
+fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit, opens: NameOpens = NameOpens.Address) {
   val depth = ModalManager.start.openModalCount()
   ModalManager.start.showModalCloseable { close ->
     val paidInBrowser = !badgeStoreAvailable || badgeBrowserAllowed()
@@ -75,7 +75,7 @@ fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit) {
         NamesSheetContent(360.dp) {
           NameCodeView(rhId, user) { code, checked ->
             scope.launch { codeSheet.hide() }
-            showCheckedCode(rhId, user, code, checked, depth)
+            showCheckedCode(rhId, user, code, checked, depth, opens)
           }
         }
       },
@@ -83,7 +83,7 @@ fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit) {
       sheetShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
     ) {
       NamesWelcomeView(
-        onRegister = if (paidInBrowser) {{ showNameSearch(rhId, user, null, null, depth) }} else null,
+        onRegister = if (paidInBrowser) {{ showNameSearch(rhId, user, null, null, depth, opens) }} else null,
         onCode = { scope.launch { codeSheet.show() } },
         onOwnName = { close(); setNameByHand() }
       )
@@ -124,6 +124,24 @@ fun showSimplexNames(user: User, setNameByHand: () -> Unit) {
         ModalManager.start.showModal(settings = true, cardScreen = true) { SimplexNamesView(user, setNameByHand) }
       } else {
         showNamesWelcome(user.remoteHostId, user, setNameByHand)
+      }
+    }
+  }
+}
+
+fun showChannelNames(user: User, groupId: Long, claimed: Boolean, setNameByHand: () -> Unit) {
+  if (user.hidden || user.remoteHostId != null) {
+    setNameByHand()
+    return
+  }
+  withBGApi {
+    loadNameOrders(user.remoteHostId, user)
+    withContext(Dispatchers.Main) {
+      val order = NamesModel.orders.value.firstOrNull { (it.opens as? NameOpens.Channel)?.groupId == groupId && it.stage !is NameOrderStage.Draft }
+      when {
+        order != null && NamesModel.userId.value == user.userId -> showNameOrder(user.remoteHostId, user, order)
+        claimed -> setNameByHand()
+        else -> showNamesWelcome(user.remoteHostId, user, setNameByHand, NameOpens.Channel(groupId))
       }
     }
   }
@@ -172,7 +190,7 @@ fun openNameCodeLink(user: User, code: String) {
         if (checked is CheckedNameCode.Prepaid && checked.check.state != NameCodeState.Unused) {
           AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.names_error_title), text = chatModel.controller.nameCodeStateText(checked.check.state))
         } else {
-          showCheckedCode(user.remoteHostId, user, code, checked, ModalManager.start.openModalCount())
+          showCheckedCode(user.remoteHostId, user, code, checked, ModalManager.start.openModalCount(), NameOpens.Address)
         }
       }
       is NameResult.Failed -> showNameErrorAlert(r.err)
@@ -180,9 +198,9 @@ fun openNameCodeLink(user: User, code: String) {
   }
 }
 
-private fun showCheckedCode(rhId: Long?, user: User, code: String, checked: CheckedNameCode, depth: Int) {
+private fun showCheckedCode(rhId: Long?, user: User, code: String, checked: CheckedNameCode, depth: Int, opens: NameOpens) {
   when (checked) {
-    is CheckedNameCode.Prepaid -> showNameSearch(rhId, user, code, checked.check, depth)
+    is CheckedNameCode.Prepaid -> showNameSearch(rhId, user, code, checked.check, depth, opens)
     is CheckedNameCode.Owner -> showBringInName(rhId, user, code, checked.check, depth)
   }
 }
@@ -193,19 +211,19 @@ private fun showBringInName(rhId: Long?, user: User, code: String, check: NameMo
   }
 }
 
-private fun showNameSearch(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, depth: Int) {
+private fun showNameSearch(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, depth: Int, opens: NameOpens) {
   val ordering = mutableStateOf(false)
   ModalManager.start.showModalCloseable { close ->
-    NameSearchView(rhId, user, code, check, ordering.value, onRegister = { name -> startOrder(rhId, user, code, name, depth, ordering) }, onRemoveCode = if (code != null) close else null)
+    NameSearchView(rhId, user, code, check, ordering.value, onRegister = { name -> startOrder(rhId, user, code, name, depth, ordering, opens) }, onRemoveCode = if (code != null) close else null)
   }
 }
 
-private fun startOrder(rhId: Long?, user: User, code: String?, name: String, depth: Int, ordering: MutableState<Boolean>) {
+private fun startOrder(rhId: Long?, user: User, code: String?, name: String, depth: Int, ordering: MutableState<Boolean>, opens: NameOpens) {
   if (ordering.value) return
   ordering.value = true
   withBGApi {
     try {
-      withRecoveryKey(rhId, user) { draftOrder(rhId, user, code, name, depth) }
+      withRecoveryKey(rhId, user) { draftOrder(rhId, user, code, name, depth, opens) }
     } finally {
       withContext(Dispatchers.Main) { ordering.value = false }
     }
@@ -231,8 +249,8 @@ private suspend fun withRecoveryKey(rhId: Long?, user: User, next: suspend () ->
   }
 }
 
-private suspend fun draftOrder(rhId: Long?, user: User, code: String?, name: String, depth: Int) {
-  val draft = chatModel.controller.apiCreateNameOrder(rhId, user.userId, name, NameOpens.Address, code)
+private suspend fun draftOrder(rhId: Long?, user: User, code: String?, name: String, depth: Int, opens: NameOpens) {
+  val draft = chatModel.controller.apiCreateNameOrder(rhId, user.userId, name, opens, code)
   val noAddressLink = draft is NameResult.Failed && (draft.err as? ChatError.ChatErrorChat)?.errorType.let { it is ChatErrorType.CENameOrderError && it.nameOrderError is NameOrderError.NoAddressLink }
   if (noAddressLink) {
     AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.names_order_opens), text = generalGetString(MR.strings.names_opens_nothing_no_link))
@@ -241,15 +259,16 @@ private suspend fun draftOrder(rhId: Long?, user: User, code: String?, name: Str
     is NameResult.Ok -> withContext(Dispatchers.Main) {
       val order = mutableStateOf(r.value)
       val accepted = mutableStateOf(false)
-      val changeOpens: suspend (NameOpens) -> NameResult<NameOrder> = { opens -> chatModel.controller.apiCreateNameOrder(rhId, user.userId, order.value.simplexDomain, opens, code) }
+      val changeOpens: suspend (NameOpens) -> NameResult<NameOrder> = { o -> chatModel.controller.apiCreateNameOrder(rhId, user.userId, order.value.simplexDomain, o, code) }
       ModalManager.start.showModalCloseable { close ->
         if (code == null) {
-          PaidOrderView(rhId, user, order, accepted, depth, close, changeOpens)
+          PaidOrderView(rhId, user, order, accepted, depth, close, changeOpens, target = opens)
         } else {
           NameOrderView(
             user, order, accepted, changeOpens,
             place = { o -> chatModel.controller.apiRegisterNameWithCode(rhId, user.userId, o.nameOrderId, o.terms.termsHash) },
-            onPlaced = { placed -> showPlacedOrder(rhId, user, placed, depth) }
+            onPlaced = { placed -> showPlacedOrder(rhId, user, placed, depth) },
+            target = opens
           )
         }
       }
@@ -269,12 +288,12 @@ private fun showBrowserOrder(rhId: Long?, user: User, browserOrder: NameOrder) {
   val accepted = mutableStateOf(true)
   val depth = ModalManager.start.openModalCount()
   ModalManager.start.showModalCloseable { close ->
-    PaidOrderView(rhId, user, order, accepted, depth, close, changeOpens = { NameResult.Ok(order.value) })
+    PaidOrderView(rhId, user, order, accepted, depth, close, changeOpens = { NameResult.Ok(order.value) }, target = orderTarget(browserOrder.opens))
   }
 }
 
 @Composable
-private fun PaidOrderView(rhId: Long?, user: User, order: MutableState<NameOrder>, accepted: MutableState<Boolean>, depth: Int, close: () -> Unit, changeOpens: suspend (NameOpens) -> NameResult<NameOrder>) {
+private fun PaidOrderView(rhId: Long?, user: User, order: MutableState<NameOrder>, accepted: MutableState<Boolean>, depth: Int, close: () -> Unit, changeOpens: suspend (NameOpens) -> NameResult<NameOrder>, target: NameOpens) {
   val placed = NamesModel.order(order.value.nameOrderId)?.takeIf { it.stage is NameOrderStage.Placed || it.stage is NameOrderStage.Refused }
   if (placed != null) {
     NameRegistrationView(rhId, user, placed.nameOrderId, close)
@@ -288,7 +307,8 @@ private fun PaidOrderView(rhId: Long?, user: User, order: MutableState<NameOrder
       order.value = inBrowser
       NamesModel.update(rhId, user.userId, inBrowser)
     },
-    remove = { removeBrowserOrder(rhId, user, order.value) { while (ModalManager.start.openModalCount() > depth) ModalManager.start.closeModal() } }
+    remove = { removeBrowserOrder(rhId, user, order.value) { while (ModalManager.start.openModalCount() > depth) ModalManager.start.closeModal() } },
+    target = target
   )
 }
 
@@ -339,7 +359,8 @@ private fun selectOrderName(rhId: Long?, user: User, taken: NameOrder, name: Str
               changeOpens = { opens -> NameResult.Ok(order.value.copy(opens = opens)) },
               place = { o -> chatModel.controller.apiSelectOrderName(rhId, user.userId, o.nameOrderId, o.simplexDomain, o.opens, o.terms.termsHash) },
               onPlaced = { placed -> showPlacedOrder(rhId, user, placed, depth) },
-              keptPayment = taken.kind is NameOrderKind.Paid
+              keptPayment = taken.kind is NameOrderKind.Paid,
+              target = orderTarget(taken.opens)
             )
           }
         }
@@ -356,6 +377,18 @@ private fun showNameErrorAlert(err: ChatError?) {
 }
 
 private fun nameCodeComplete(text: String): Boolean = text.count { it.isLetterOrDigit() } >= 23
+
+private fun orderTarget(opens: NameOpens): NameOpens = if (opens is NameOpens.Channel) opens else NameOpens.Address
+
+private fun channelName(groupId: Long): String = chatModel.getGroupChat(groupId)?.chatInfo?.displayName ?: "$groupId"
+
+@Composable
+private fun opensText(profileName: String, opens: NameOpens): String = when (opens) {
+  is NameOpens.Address -> String.format(stringResource(MR.strings.names_opens_address), profileName)
+  is NameOpens.Channel -> String.format(stringResource(MR.strings.names_opens_channel), channelName(opens.groupId))
+  is NameOpens.ChannelDeleted -> stringResource(MR.strings.names_opens_deleted_channel)
+  is NameOpens.Empty -> stringResource(MR.strings.names_opens_nothing)
+}
 
 private fun nameLabel(text: String): String =
   text.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.take(63)
@@ -382,8 +415,8 @@ private fun nameStateText(profileName: String, order: NameOrder): String {
       when {
         order.opens == NameOpens.Empty -> stringResource(MR.strings.names_row_opens_nothing)
         r.shownOn is NameShownOn.Another -> String.format(stringResource(MR.strings.names_replaced_by), r.shownOn.simplexDomain)
-        r.shownOn is NameShownOn.None -> String.format(stringResource(MR.strings.names_until_not_shown), until)
-        else -> String.format(stringResource(MR.strings.names_until_opens), until, String.format(stringResource(MR.strings.names_opens_address), profileName))
+        r.shownOn is NameShownOn.None -> String.format(stringResource(if (order.opens is NameOpens.Address) MR.strings.names_until_not_shown else MR.strings.names_until_not_shown_channel), until)
+        else -> String.format(stringResource(MR.strings.names_until_opens), until, opensText(profileName, order.opens))
       }
     }
     is RegistrationStage.Taken -> stringResource(MR.strings.names_step_taken)
@@ -497,14 +530,15 @@ internal fun SimplexNameLayout(profileName: String, order: NameOrder, wordsShown
       if (registered != null) {
         NameRow(stringResource(MR.strings.names_order_until), localDate(registered.expiresAt))
       }
-      NameRow(
-        stringResource(MR.strings.names_order_opens),
-        if (order.opens == NameOpens.Empty) stringResource(MR.strings.names_opens_nothing) else String.format(stringResource(MR.strings.names_opens_address), profileName)
-      )
+      NameRow(stringResource(MR.strings.names_order_opens), opensText(profileName, order.opens))
     }
     when (val shownOn = registered?.shownOn) {
       is NameShownOn.Another -> SectionTextFooter(String.format(stringResource(MR.strings.names_replaced_by), shownOn.simplexDomain))
-      is NameShownOn.None -> if (order.opens == NameOpens.Address) SectionTextFooter(stringResource(MR.strings.names_error_name_not_shown))
+      is NameShownOn.None -> when (order.opens) {
+        is NameOpens.Address -> SectionTextFooter(stringResource(MR.strings.names_error_name_not_shown))
+        is NameOpens.Channel -> SectionTextFooter(stringResource(MR.strings.names_error_name_not_shown_channel))
+        else -> {}
+      }
       else -> {}
     }
     SectionDividerSpaced()
@@ -923,7 +957,8 @@ fun NameOrderView(
   place: suspend (NameOrder) -> NameResult<NameOrder>,
   onPlaced: (NameOrder) -> Unit,
   remove: (() -> Unit)? = null,
-  keptPayment: Boolean = false
+  keptPayment: Boolean = false,
+  target: NameOpens = NameOpens.Address
 ) {
   val submitting = remember { mutableStateOf(false) }
   val uriHandler = LocalUriHandler.current
@@ -968,7 +1003,7 @@ fun NameOrderView(
     scope.launch { conditions.hide() }
   }
   NameConditionsSheet(order.value.terms, conditions, openLink = { uriHandler.openExternalLink(order.value.terms.link) }, accept = ::acceptConditions) {
-    NameOrderLayout(user.displayName, order.value, accepted, submitting.value, ::setOpens, ::showConditions, ::register, remove, keptPayment)
+    NameOrderLayout(user.displayName, order.value, accepted, submitting.value, ::setOpens, ::showConditions, ::register, remove, keptPayment, target)
   }
 }
 
@@ -1003,7 +1038,8 @@ internal fun NameOrderLayout(
   showConditions: () -> Unit,
   register: () -> Unit,
   remove: (() -> Unit)? = null,
-  keptPayment: Boolean = false
+  keptPayment: Boolean = false,
+  target: NameOpens = NameOpens.Address
 ) {
   val kind = order.kind
   val waiting = order.stage is NameOrderStage.Browser
@@ -1016,9 +1052,9 @@ internal fun NameOrderLayout(
     SectionView {
       NameRow(stringResource(MR.strings.names_order_name), order.simplexDomain)
       when {
-        waiting -> NameRow(stringResource(MR.strings.names_order_opens), if (order.opens == NameOpens.Address) String.format(stringResource(MR.strings.names_opens_address), profileName) else stringResource(MR.strings.names_opens_nothing))
-        order.opens == NameOpens.Address -> NameRow(stringResource(MR.strings.names_order_opens), String.format(stringResource(MR.strings.names_opens_address), profileName), action = painterResource(MR.images.ic_close) to { setOpens(NameOpens.Empty) })
-        else -> NameRow(stringResource(MR.strings.names_order_opens), stringResource(MR.strings.names_opens_nothing), link = stringResource(MR.strings.names_open_address) to { setOpens(NameOpens.Address) })
+        waiting || order.opens is NameOpens.ChannelDeleted -> NameRow(stringResource(MR.strings.names_order_opens), opensText(profileName, order.opens))
+        order.opens != NameOpens.Empty -> NameRow(stringResource(MR.strings.names_order_opens), opensText(profileName, order.opens), action = painterResource(MR.images.ic_close) to { setOpens(NameOpens.Empty) })
+        else -> NameRow(stringResource(MR.strings.names_order_opens), stringResource(MR.strings.names_opens_nothing), link = stringResource(if (target is NameOpens.Channel) MR.strings.names_open_channel else MR.strings.names_open_address) to { setOpens(target) })
       }
       NameRow(stringResource(MR.strings.names_order_until), String.format(stringResource(MR.strings.names_until_years), localDate(order.termEnds), kind.orderYears))
       when (kind) {
@@ -1363,7 +1399,11 @@ private fun MoveSteps(progress: NameMoveProgress?) {
 
 @Composable
 private fun RegisteredNote(profileName: String, opens: NameOpens, wordsShown: Boolean) {
-  val shown = if (opens == NameOpens.Address) String.format(stringResource(MR.strings.names_shown_on_address), profileName) else stringResource(MR.strings.names_opens_nothing_yet)
+  val shown = when (opens) {
+    is NameOpens.Address -> String.format(stringResource(MR.strings.names_shown_on_address), profileName)
+    is NameOpens.Channel -> String.format(stringResource(MR.strings.names_shown_on_channel), channelName(opens.groupId))
+    else -> stringResource(MR.strings.names_opens_nothing_yet)
+  }
   NameNote(if (wordsShown) shown else shown + " " + stringResource(MR.strings.names_key_not_saved_note), SimplexGreen)
 }
 

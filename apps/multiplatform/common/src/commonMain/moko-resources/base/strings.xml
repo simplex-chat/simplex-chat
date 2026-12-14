@@ -3638,4 +3638,11 @@
   <string name="names_step_moved">Moved</string>
   <string name="names_step_shown">Shown</string>
   <string name="names_row_moving">Moving into this app</string>
+  <string name="names_error_not_public_channel">A name opens only a public channel you own.</string>
+  <string name="names_opens_channel">#%s</string>
+  <string name="names_opens_deleted_channel">A deleted channel</string>
+  <string name="names_open_channel">Open your channel</string>
+  <string name="names_until_not_shown_channel">Until %s · not shown on your channel</string>
+  <string name="names_shown_on_channel">The name is shown on #%s now.</string>
+  <string name="names_error_name_not_shown_channel">This name is not shown on your channel.</string>
 </resources>
