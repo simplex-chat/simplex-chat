@@ -7,6 +7,8 @@
 
 #include <wasm_simd128.h>
 
+#ifdef WITH_SIMD
+
 GLOBAL(void)
 jsimd_convsamp(JSAMPARRAY sample_data, JDIMENSION start_col, DCTELEM *workspace)
 {
@@ -36,3 +38,4 @@ jsimd_quantize(JCOEFPTR coef_block, DCTELEM *divisors, DCTELEM *workspace)
     wasm_v128_store(coef_block + i, wasm_i16x8_sub(wasm_v128_xor(quotient, sign), sign));
   }
 }
+#endif

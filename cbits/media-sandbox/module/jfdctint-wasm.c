@@ -7,6 +7,8 @@
 
 #include <wasm_simd128.h>
 
+#ifdef WITH_SIMD
+
 #define CONST_BITS  13
 #define PASS1_BITS  2
 
@@ -129,3 +131,4 @@ jsimd_fdct_islow(DCTELEM *data)
   for (i = 0; i < DCTSIZE; i++)
     wasm_v128_store(data + i * DCTSIZE, v[i]);
 }
+#endif

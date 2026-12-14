@@ -5,6 +5,8 @@
 #include "jdct.h"
 #include "jsimddct.h"
 
+#ifdef WITH_SIMD
+
 GLOBAL(int)
 jsimd_can_rgb_ycc(void)
 {
@@ -284,3 +286,4 @@ jsimd_encode_mcu_AC_refine_prepare(const JCOEF *block, const int *jpeg_natural_o
 {
   return 0;
 }
+#endif

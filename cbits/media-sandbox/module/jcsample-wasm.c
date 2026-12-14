@@ -5,6 +5,8 @@
 
 #include <wasm_simd128.h>
 
+#ifdef WITH_SIMD
+
 static void expand_right_edge(JSAMPARRAY image_data, int num_rows, JDIMENSION input_cols, JDIMENSION output_cols)
 {
   const int numcols = (int)(output_cols - input_cols);
@@ -64,3 +66,4 @@ jsimd_h2v2_downsample(j_compress_ptr cinfo, jpeg_component_info *compptr, JSAMPA
                  2);
   }
 }
+#endif

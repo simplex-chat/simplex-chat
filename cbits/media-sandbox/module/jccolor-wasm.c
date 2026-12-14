@@ -5,6 +5,8 @@
 
 #include <wasm_simd128.h>
 
+#ifdef WITH_SIMD
+
 #define F_0_299  19595
 #define F_0_587  38470
 #define F_0_114  7471
@@ -203,3 +205,4 @@ jsimd_rgb_ycc_convert(j_compress_ptr cinfo, JSAMPARRAY input_buf, JSAMPIMAGE out
     break;
   }
 }
+#endif
