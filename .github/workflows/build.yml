@@ -267,6 +267,15 @@ jobs:
             packages: ${{ needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.packages == 'true' }}
             scope_tests: ${{ needs.maybe-release.outputs.scopes != '' }}
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'audio' || '' }}
+          - os: 24.04
+            os_underscore: 24_04
+            arch: aarch64
+            runner: "ubuntu-24.04-arm"
+            should_run: ${{ needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.haskell == 'true' }}
+            ghc: ${{ needs.variables.outputs.GHC_VER }}
+            hash: 'sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab'
+            kotlin: false
+            tests: "/Media sandbox/\n/Image resize/"
     steps: &linux-steps
       - name: Checkout Code
         if: matrix.should_run == true || matrix.kotlin == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks
@@ -668,7 +677,7 @@ jobs:
           timeout 60 sh -c 'until pg_isready -h localhost; do sleep 1; done'
 
       - name: Mount RAM disk for tests
-        if: matrix.should_run == true && matrix.arch == 'x86_64'
+        if: matrix.should_run == true && (matrix.arch == 'x86_64' || matrix.tests)
         shell: bash
         run: |
           mkdir -p tests/tmp
@@ -677,13 +686,13 @@ jobs:
 
       - name: Run tests
         id: tests
-        if: matrix.should_run == true && matrix.arch == 'x86_64'
+        if: matrix.should_run == true && (matrix.arch == 'x86_64' || matrix.tests)
         timeout-minutes: 120
         shell: bash
         env:
           REDUCED: ${{ needs.maybe-release.outputs.reduced }}
-          TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || '' }}
-          PR_BODY: ${{ github.event.pull_request.draft == true && github.event.pull_request.body || '' }}
+          TESTS: ${{ matrix.tests || (github.event_name == 'workflow_dispatch' && inputs.tests || '') }}
+          PR_BODY: ${{ !matrix.tests && github.event.pull_request.draft == true && github.event.pull_request.body || '' }}
           ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
         run: scripts/ci/run-tests.sh timeout ${{ env.test_timeout || '35m' }} ./simplex-chat-test
 

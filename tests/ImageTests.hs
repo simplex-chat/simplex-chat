@@ -12,10 +12,13 @@ import Control.Monad (forM_, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (complement, shiftR, testBit, xor)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
+import Data.Maybe (isJust)
 import qualified Data.Text as T
+import qualified Data.Vector.Storable as V
 import Data.Word (Word32)
 import MediaSandboxTests (jpegOfSize, jpegWithExif)
 import Simplex.Chat.Image
@@ -574,12 +577,35 @@ testPreviewBeyondOthers = withTempDirectory "tests/tmp" "image-preview" $ \dir -
   preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
 
 asMaster :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO ()
-asMaster name input square outputs
-  | arch /= "x86_64" = pendingWith "master's Neon code paths encode other bytes on Arm"
-  | otherwise = forM_ outputs $ \output -> do
-      prepared <- either (const Nothing) Just <$> prepareOne pickedLimits (InputBytes input) square output
-      master <- either (const Nothing) Just <$> masterPrepared input square output
-      (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
+asMaster name input square outputs = forM_ outputs $ \output -> do
+  prepared <- either (const Nothing) Just <$> prepareOne pickedLimits (InputBytes input) square output
+  master <- either (const Nothing) Just <$> masterPrepared input square output
+  if arch == "x86_64"
+    then (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
+    else comparedOnArm name output prepared master
+
+comparedOnArm :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> IO ()
+comparedOnArm name output prepared master = case (picture =<< prepared, picture =<< master) of
+  (Just (format, img), Just (masterFormat, masterImg)) -> do
+    let size = imageSize img
+        masterSize = imageSize masterImg
+        diffs = if size == masterSize then Just (channelDiffs (convertRGBA8 img) (convertRGBA8 masterImg)) else Nothing
+    putStrLn $ "Arm comparison of " <> name <> ", " <> show output <> ": " <> format <> " and master's " <> masterFormat <> "; " <> show (B.length <$> prepared) <> " and " <> show (B.length <$> master) <> " bytes; " <> show size <> " and " <> show masterSize <> "; mean and maximum difference per channel " <> show diffs
+    (name, output, format, nearSize size masterSize, all ((<= 8) . fst) (concat diffs)) `shouldBe` (name, output, masterFormat, True, True)
+  (p, m) -> (name, output, isJust p) `shouldBe` (name, output, isJust m)
+  where
+    picture bytes = do
+      encoded <- if "data:image/" `B.isPrefixOf` bytes then either (const Nothing) Just $ B64.decode $ B.drop 8 $ snd $ B.breakSubstring ";base64," bytes else Just bytes
+      img <- either (const Nothing) Just $ decodeImage encoded
+      pure (if "\x89PNG" `B.isPrefixOf` encoded then "PNG" else "JPEG" :: String, img)
+    nearSize (w, h) (w', h') = abs (w - w') * 4 <= max w w' && abs (h - h') * 4 <= max h h'
+
+channelDiffs :: Image PixelRGBA8 -> Image PixelRGBA8 -> [(Double, Int)]
+channelDiffs a b = map channel [0 .. 3]
+  where
+    channel c =
+      let ds = [abs (fromIntegral (imageData a V.! i) - fromIntegral (imageData b V.! i)) | i <- [c, c + 4 .. V.length (imageData a) - 1]] :: [Int]
+       in (fromIntegral (sum ds) / fromIntegral (max 1 $ length ds), maximum (0 : ds))
 
 masterPrepared :: B.ByteString -> Bool -> PrepareOutput -> IO (Either String B.ByteString)
 masterPrepared input square output = runExceptT $ do
