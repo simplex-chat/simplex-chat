@@ -2,7 +2,8 @@
 
 ## Problem
 
-On master-914 the iOS app bundle is 194.7 MB uncompressed; the SimpleXChat framework, which contains the core, is 129.9 MB of it.
+On master-914 the iOS app bundle is 194.7 MB uncompressed;
+the SimpleXChat framework, which contains the core, is 129.9 MB of it.
 App Store Connect warns when the download size of a device variant exceeds 200 MB.
 Xcode's linker removes unused code per atom, and in an object without the Mach-O flag `MH_SUBSECTIONS_VIA_SYMBOLS`
 each section is one atom.
@@ -28,7 +29,8 @@ so the simulator app of ios-sim is linked with the core's unused code removed, a
 
 CI:
 
-- scripts/ci/ios-sim/llvm-options.sh: the same options for cabal, with LLVM 19.1.7 of Homebrew, as a cabal.project stanza;
+- scripts/ci/ios-sim/llvm-options.sh: the same options for cabal, with LLVM 19.1.7 of Homebrew,
+  as a cabal.project stanza;
 - ios-sim: build-core.sh compiles the simulator core with this stanza;
 - llvm-tests.yml, job llvm-tests of build.yml: simplex-chat-test compiled with this stanza on macos-latest aarch64,
   the whole suite, on pushes to master and stable and for pull requests that change the workflow or the script.
@@ -53,47 +55,53 @@ flowchart LR
 ## Conditions
 
 - `-dno-llvm-mangler` is a hidden debugging flag of GHC 9.14.2 (Driver/Session.hs:1661, Driver/Pipeline/Execute.hs:240).
-- GHC's mangler removes `.subsections_via_symbols` so that dead stripping keeps the info tables (CmmToLlvm/Mangler.hs:49–54).
-  With LLVM 19.1.7 each live `_info` symbol of the linked framework lies in the atom of its function's code (link map).
+- GHC's mangler removes `.subsections_via_symbols` so that dead stripping keeps the info tables
+  (CmmToLlvm/Mangler.hs:49–54).
+  With LLVM 19.1.7 each live `_info` symbol of a package compiled with LLVM lies inside an atom of its own object
+  in the link map of the framework.
 - The mangler's other rewrites have no effect on aarch64-darwin: Mach-O assembly has no `.type` lines,
   and the call and jump rewrites are limited to RISC-V and LoongArch (Mangler.hs:75–130).
 - An upgrade of GHC or LLVM is checked against Mangler.hs and by llvm-tests and ios-sim.
 
 ## Tests
 
-- simplex-chat-test and simplexmq-test, each package compiled with these options, on macos-latest aarch64.
-- ios-sim with the Nix-built release core and with the core of build-core.sh:
-  onboarding, both layouts, images resized by the core and sent, snapshots.
+- llvm-tests: simplex-chat-test, each package compiled with these options, on macos-latest aarch64;
+  simplexmq-test compiled the same way in the experiment before this branch.
+- ios-sim with the core of build-core.sh: onboarding, both layouts, images resized by the core and sent, snapshots.
 - build-ios: SimpleX Unit Tests with the export list in the Debug configuration.
 - Nix release core built from this branch, the app archived in the Release configuration, and its sizes.
 - Before merge: the app with the release core of this branch on an iPhone.
 
 ## Results
 
-Measured in the experiment that preceded this branch, with the same options; to be replaced by the runs of this branch.
-
-Bytes, master-914 → this change; `xcodebuild archive`, Release, arm64, Xcode 26.6.
+Bytes, master-914 → this change: the Nix release core of each, and the app of this branch archived with it
+by `xcodebuild archive`, Release, arm64, on the macos-26 image, in two runs of one workflow.
 
 | | master-914 | this change |
 |---|---|---|
-| SimpleXChat framework | 129,907,280 | 96,722,224 |
+| SimpleXChat framework | 129,907,280 | 96,722,224 (−25.5%) |
 | — `__text` | 110,524,000 | 83,460,744 |
-| App bundle | 194,713,878 | 161,528,822 |
+| App bundle | 194,713,878 | 161,528,822 (−17.0%) |
+| Zip of the bundle | 58,817,625 | 51,737,518 (−12.0%) |
+
+- Each live `_info` symbol of the packages compiled with LLVM (24,747) lies inside an atom of its own object
+  in the link map of the framework.
+- Each of the 185 ARMv8.1 and later instructions of the framework lies in a C or assembly object:
+  OpenSSL, crypton_sysdrg.o and assembly.o.
 
 | Test | Result |
 |---|---|
-| simplex-chat-test, LLVM | 2,951 examples, 0 failures, 1,919.5 s; native code generator on the same runner type: 1,798.0 s |
-| simplexmq-test, LLVM | 1,324 examples, 0 failures, 598.7 s |
-| ios-sim, Nix core without `strip -x` | onboarding, 512 snapshots equal to the references, images sent |
-| ios-sim, core of build-core.sh | the same; framework `__text` 82,951,128 against 110,005,008 with the native code generator |
+| llvm-tests: simplex-chat-test, LLVM | 2,951 examples, 0 failures, 9 pending, 1,637.1 s |
+| simplexmq-test, LLVM, in the experiment before this branch | 1,324 examples, 0 failures, 598.7 s |
+| ios-sim, core of build-core.sh | onboarding, both layouts, 3 × 32 snapshot tests and 512 snapshots equal to the references, images sent; simulator framework `__text` 82,951,136 against 110,005,008 with the native code generator |
 | build-ios, Debug export list | 199 tests, 0 failures |
+| android-emu, cores rebuilt as flake.nix changed | arm64 and armeabi-v7a apps passed |
 
-Build time, minutes:
+Build time, minutes, on GitHub's runners:
 
 | | master-914 | this change |
 |---|---|---|
-| Nix iOS core, macos-26, 3 CPUs | 45, 102 derivations | 103, 190 derivations |
-| simplexmq and simplex-chat in that build | 19.9 | 51.8 |
-| ios-sim, core of build-core.sh | 29.9 | 74.8 |
-| llvm-tests, nothing cached | — | 166: setup 9.1, dependencies 37.4, simplexmq 17.9, simplex-chat 35.7, test suite 32.2, tests 32.9 |
-| llvm-tests, build of the same commit cached | — | 45, of which tests 32.9 |
+| Nix iOS release core, macos-26, 3 CPUs | 45, 102 derivations | 100.4 |
+| ios-sim, core of build-core.sh | 29.9 | 79.2 |
+| llvm-tests, nothing cached | — | 146.5: setup 8.4, build 109.7, suite 27.9 |
+| llvm-tests, build of the same commit cached | — | 45 in the experiment, of which the suite 32.9 |
