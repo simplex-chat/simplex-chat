@@ -14,7 +14,6 @@ module Simplex.Chat.MediaSandbox
   , Failure(..)
   , DecodeOptions(..)
   , Metadata(..)
-  , jpegExif
   , bmpFileHeader
   , Input(..)
   , Source(..)
@@ -69,7 +68,6 @@ import Data.Bits ((.|.))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Unsafe as BU
-import Data.Maybe (listToMaybe)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as MV
 import Data.Word (Word32, Word64, Word8)
@@ -387,17 +385,6 @@ peekBytes record peekAddress peekSize = do
 
 imageMetadata :: Maybe ByteString -> Maybe ByteString -> Metadata
 imageMetadata icc tiff = Metadata {iccProfile = icc, exif = tiff}
-
-jpegExif :: ByteString -> Maybe ByteString
-jpegExif input = listToMaybe [B.drop 6 segment | (0xE1, segment) <- jpegSegments $ B.drop 2 input, "Exif\0\0" `B.isPrefixOf` segment]
-
-jpegSegments :: ByteString -> [(Word8, ByteString)]
-jpegSegments s
-  | B.length s < 4 || B.index s 0 /= 0xFF || marker == 0xDA = []
-  | otherwise = (marker, B.take (len - 2) $ B.drop 4 s) : jpegSegments (B.drop (2 + len) s)
-  where
-    marker = B.index s 1
-    len = fromIntegral (B.index s 2) * 256 + fromIntegral (B.index s 3)
 
 bmpFileHeader :: ByteString -> ByteString
 bmpFileHeader dib = "BM" <> le32 (14 + toInteger (B.length dib)) <> le32 0 <> le32 (14 + infoSize + masks + entries * entrySize)
