@@ -510,7 +510,7 @@ chatGroupTests = do
       it "should show long channel post at once and complete it with each block" testChannelLongPostEachBlock
       it "should complete long channel post with the continuation from another relay" testChannelLongPostTwoRelays
       it "should reject unsigned continuation of signed long channel post" testChannelLongPostUnsignedContinuation
-      it "should drop continuation of long channel post after the edit time limit" testChannelLongPostLateContinuation
+      it "should take continuations of long channel post within the edit time limit of its head" testChannelLongPostLateContinuation
       it "should send the received start of long channel post in history" testChannelLongPostIncompleteHistory
       describe "channel message signing" $ do
         it "should sign member message and reuse signature on edit" testChannelMemberMessageSign
@@ -16757,8 +16757,13 @@ testChannelLongPostLateContinuation ps =
       ts <- getCurrentTime
       let forward sentTs sharedId evt = agentSendBody relay bobConnId $ encodeBinaryBatch [encodeFwdElement (GrpMsgForward FwdChannel sentTs) (VMUnsigned $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt)]
           continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
-          lateTs = addUTCTime (4 * 86400) ts
-      forward ts "\1\2\3\4" (XMsgNew continued)
+          oldTs = addUTCTime (-5 * 86400) ts
+          lateTs = addUTCTime (4 * 86400) oldTs
+      forward oldTs "\1\2\3\1" (XMsgNew continued)
+      bob <# "#team> start [>>]"
+      forward oldTs "\1\2\3\2" (XMsgCont (SharedMsgId "\1\2\3\1") 1 " rest")
+      bob <## " rest [>>]"
+      forward oldTs "\1\2\3\4" (XMsgNew continued)
       bob <# "#team> start [>>]"
       forward lateTs "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") 1 " rest")
       bob <## "error: x.msg.cont: continuation too late"
