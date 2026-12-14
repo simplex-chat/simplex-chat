@@ -1066,6 +1066,8 @@ GroupLink:
 
 ## CIMeta
 
+`restExpected`: the rest of a long message is expected. Its text grows in `chatItemUpdated` events, and the last one has no `restExpected`.
+
 **Record type**:
 - itemId: int64
 - itemTs: UTCTime

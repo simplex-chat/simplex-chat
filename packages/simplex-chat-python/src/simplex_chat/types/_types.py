@@ -744,6 +744,8 @@ class CIMentionMember(TypedDict):
     localAlias: NotRequired[str]
     memberRole: "GroupMemberRole"
 
+# `restExpected`: the rest of a long message is expected. Its text grows in `chatItemUpdated` events, and the last one has no `restExpected`.
+
 class CIMeta(TypedDict):
     itemId: int  # int64
     itemTs: str  # ISO-8601 timestamp

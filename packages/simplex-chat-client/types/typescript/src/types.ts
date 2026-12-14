@@ -1065,6 +1065,7 @@ export interface CIMentionMember {
   localAlias?: string
   memberRole: GroupMemberRole
 }
+// `restExpected`: the rest of a long message is expected. Its text grows in `chatItemUpdated` events, and the last one has no `restExpected`.
 
 export interface CIMeta {
   itemId: number // int64
