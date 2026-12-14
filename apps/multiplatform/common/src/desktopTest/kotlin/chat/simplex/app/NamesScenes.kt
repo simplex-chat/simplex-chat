@@ -80,6 +80,9 @@ fun RecordedBringInName() = RecordedBringIn(null)
 fun RecordedBringInAnotherAddress() = RecordedBringIn(NameCodeOpens.AnotherAddress)
 
 @Composable
+fun RecordedNameSignAgain() = RecordedRegistration("order-sign-again")
+
+@Composable
 fun RecordedNameMoving() = RecordedRegistration("move-moving")
 
 @Composable

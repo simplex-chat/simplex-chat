@@ -40,6 +40,7 @@ module Bots.StoreService.FakeEthNode
     setGeneralTerms,
     setCommunityTerms,
     linkTermsOnNode,
+    linkAnswer,
     answerText,
     servedText,
     fetchedTexts,

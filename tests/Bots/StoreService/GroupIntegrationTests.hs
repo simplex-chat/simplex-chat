@@ -18,7 +18,7 @@ import Simplex.Chat.Names.Abi (addressWord, hex, selector, uint256)
 import Simplex.Chat.Names.Service (InvoiceClose (..), NamesDeployment (..))
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), decodeSignedTx, newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OClosed, OCommitted, OEnded, OFailed, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), creditBalance, getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
+import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase, nrReveal),NewTransaction (..), OrderPhase (OClosed, OCommitted, OEnded, OFailed, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), creditBalance, getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.View (addressText)
 import StoreService.Options (StoreServiceOpts (..))
@@ -27,7 +27,7 @@ import StoreService.Store (ManagedGroup (..), getManagedGroup)
 import StoreService.Store.Migrate (withInstanceLock)
 import Bots.StoreService.BotTests (badgeBotName, badgeCmdUsage, badgeProfile, consoleIssueUsage, badgeTypeOf, credentialOf, devKeysIni, entryOf, issueCode, issueRaw, mkStoreServiceOpts, newPurchaseKeys, operatorCmd, redeemWithQueue, requestObject, revokeNamed, revokeRaw, serviceDbPrefix, shouldAnswerError, statementOf, stopStoreService, testIssuerKeyIdx, withStoreService)
 import Bots.StoreService.ConfigTests (chainSection, controllerAddr, namesSection, registrarAddr, resolverAddr, withChainId, withRpcUrl)
-import Bots.StoreService.FakeEthNode (CallAnswer (..), FakeEthNode (..), Fault (..), address, answerCall, awaitSent, fakeGeneralTermsText, fakeNamePolicy, fakeSponsor, fakeTermsPath, linkTermsOnNode, mine, sentTransactions, setFault, withFakeEthNode)
+import Bots.StoreService.FakeEthNode (CallAnswer (..), FakeEthNode (..), Fault (..), address, answerCall, awaitSent, fakeGeneralTermsText, fakeNamePolicy, fakeNewGeneralTermsText, fakeSponsor, fakeTermsPath, linkAnswer, linkTermsOnNode, mine, nextBlock, sentTransactions, setFault, withFakeEthNode)
 import Bots.StoreService.NamesContractsTests (nameExpiresCall, rentPriceAnswer, rentPriceCall, reservedNamesCall)
 import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, digestFixture, refusedWith, siteConfigJson, statusOf)
 import Bots.StoreService.NamesSearchTests (aliceHex)
@@ -440,6 +440,7 @@ namesAppRegistrationTests =
     it "orders a paid name for the browser: drafts it with the price, makes the page's link, removes the order, and places the order the page paid with the link's key" testAppNameBrowser
     it "moves a name bought on the site with its name code: finds its order under the code's key, relays the release, the acceptance and the claim, and sets the name once the lookup names the new account" testAppNameMove
     it "registers a name for a channel with a prepaid code: signs the channel's link, and sets the name on the channel once the lookup names the account" testAppNameChannelOrder
+    it "asks to accept the terms again when they changed before the order's reveal was signed" testAppNameSignAgain
 
 data AppOrder = AppOrder
   { aoService :: ChatController,
@@ -613,6 +614,31 @@ testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService
     setPhase $ OClosed ICExpired
     alice <##. "name order 2 alicebakers.simplex: paid in the browser, the link expires at "
     apiFixture "names/order-browser-closed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+
+testAppNameSignAgain :: HasCallStack => TestParams -> IO ()
+testAppNameSignAgain ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoNode = node@FakeEthNode {fnUrl}} ->
+  withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
+    registerAvailableName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) appNamePricing
+    enableNamesRole alice
+    alice ##> "/ad"
+    _ <- getContactLinks alice True
+    draftAppOrder ao alice
+    rid <- placeAppOrder ao alice
+    placeholders <- placedOrderPlaceholders ao alice rid
+    let st = chatStore cc
+        newLink = T.pack fnUrl <> fakeTermsPath fakeNewGeneralTermsText <> "#sha256=" <> T.drop 2 (hex $ C.sha256Hash fakeNewGeneralTermsText)
+        newHash = T.unpack $ decodeLatin1 $ strEncode $ Hex32 $ C.keccak256 $ encodeUtf8 newLink
+        newPlaceholders = [(T.unpack newLink, "NEW_TERMS_LINK"), (newHash, "NEW_TERMS_HASH")] <> placeholders
+    answerCall node fakeNamePolicy (selector "generalTermsLink()") $ Returns $ linkAnswer newLink
+    nextBlock node
+    RoundedSystemTime now <- getSystemSeconds
+    r <- fromMaybe (error "no registration") <$> withTransaction st (`getRegistration` RegistrationId rid)
+    updated <- getCurrentTime
+    withTransaction st (\db -> updateRegistration db r {nrPhase = OCommitted Commit {cmTx = Nothing, cmRevealAfter = RoundedSystemTime $ now + 600, cmRevealBefore = RoundedSystemTime $ now + 3600}, nrReveal = Nothing} updated) >>= \case
+      Written _ -> pure ()
+      _ -> error "registration not updated"
+    alice <##("name order 1 alicebakery.simplex: the terms changed, to accept them: /_name sign <user ID> 1 " <> newHash)
+    apiFixture "names/order-sign-again" alice newPlaceholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
 
 testAppNameChannelOrder :: HasCallStack => TestParams -> IO ()
 testAppNameChannelOrder ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoCode, aoTermsLink, aoTermsHash} ->

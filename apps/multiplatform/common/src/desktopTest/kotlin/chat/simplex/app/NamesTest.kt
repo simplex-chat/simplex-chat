@@ -86,6 +86,23 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
+  fun signAgain() = recorded("names/order-sign-again") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    val newTerms = NameTermsText(community = false, link = "NEW_TERMS_LINK", termsHash = "NEW_TERMS_HASH", text = "SimpleX general terms v2")
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.SignAgain(newTerms)), order.stage)
+    assertTrue(order.active)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
+      }
+    }
+    onNodeWithText("SimpleX changed the conditions of use. Accept them to complete the registration.").assertExists()
+    onNodeWithText("Review conditions").assertExists()
+  }
+
+  @Test
   fun channelOrder() = recorded("names/channel-order-draft") {
     val r = runBlocking { ChatController.apiCreateNameOrder(null, 1, "alicebakery.simplex", NameOpens.Channel(1), "NAME_CODE") }
     val order = assertIs<NameResult.Ok<NameOrder>>(r).value

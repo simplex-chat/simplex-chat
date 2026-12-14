@@ -97,6 +97,15 @@ final class NamesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testSignAgain() async throws {
+        try recorded("names/order-sign-again")
+        await loadNameOrders(User.sampleData)
+        let newTerms = NameTermsText(community: false, link: "NEW_TERMS_LINK", termsHash: "NEW_TERMS_HASH", text: "SimpleX general terms v2")
+        XCTAssertEqual(NamesModel.shared.orders.first?.registration, .signAgain(terms: newTerms))
+        XCTAssertEqual(NamesModel.shared.orders.first?.active, true)
+    }
+
+    @MainActor
     func testChannelOrder() async throws {
         try recorded("names/channel-order-draft")
         let order = try await apiCreateNameOrder(1, "alicebakery.simplex", .channel(groupId: 1), "NAME_CODE")
