@@ -94,6 +94,7 @@ BUILD_CHANGES = {
     ],
     "desktop-linux": [".github/workflows/desktop-linux.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
     "ios-sim": [".github/workflows/ios-sim.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
+    "llvm-tests": [".github/workflows/llvm-tests.yml", "scripts/ci/ios-sim/llvm-options.sh"],
     "vlc": [
         "scripts/desktop/*vlc*",
         "scripts/ci/vlc-test.py",

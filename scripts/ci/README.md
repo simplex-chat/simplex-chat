@@ -41,6 +41,7 @@ Results:
 ### Scopes
 
 The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
+Both run llvm-tests for its scope, and pushes to master and stable run it too ([llvm-tests](#llvm-tests)).
 
 #### core
 
@@ -111,6 +112,34 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 - Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
 - CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
+
+#### llvm-tests
+
+The iOS core is compiled with GHC's LLVM backend (`iosLlvmGhcOptions` in flake.nix), so that Xcode's linker removes
+its unused code; the core tests are run on code compiled the same way.
+
+- Globs: `BUILD_CHANGES["llvm-tests"]` in packages_release.py:
+  - .github/workflows/llvm-tests.yml;
+  - scripts/ci/ios-sim/llvm-options.sh, the GHC options of the iOS core as a cabal.project stanza,
+    also used by build-core.sh of ios-sim.
+- CI: job llvm-tests of build.yml, with the reusable workflow llvm-tests.yml, on macos-latest aarch64,
+  on pushes to master and stable in simplex-chat/simplex-chat and for a pull request that changes its globs;
+  by hand on any branch (workflow_dispatch):
+  - simplex-chat-test built with every package compiled with `-fllvm -dno-llvm-mangler`, LLVM 19's opt,
+    and LLVM 19's llc with `-mcpu=apple-a7` in place of GHC's CPU options, at the optimisation levels of a release;
+  - a check that Markdown.o of the core has the Mach-O flag `SUBSECTIONS_VIA_SYMBOLS`,
+    which GHC's native code generator does not set on aarch64;
+  - the whole suite.
+- Caches: the cabal store and dist-newstyle under `llvm-tests-…`, about 0.55 GB;
+  the GHC installation from the cache that build-macos saves.
+- Local, on an Apple-silicon Mac:
+  ```sh
+  brew install openssl@3.0 llvm@19
+  cp scripts/cabal.project.local.mac cabal.project.local
+  mkdir -p ~/llvm-ios
+  scripts/ci/ios-sim/llvm-options.sh ~/llvm-ios >> cabal.project.local
+  cabal test simplex-chat-test
+  ```
 
 #### packages
 
@@ -307,7 +336,7 @@ An agent that runs these workflows in a fork follows [app-tests-agent.md](app-te
 | Run | iOS | Desktop | Android |
 |---|---|---|---|
 | Scripted test, builds reused | about 25 min, plus the wait for a macOS runner, which the team's builds share (minutes to an hour) | about 13 min | about 15 min |
-| The core rebuilt, after Haskell changes | 30–45 min more | about 25 min more | about 27 min more |
+| The core rebuilt, after Haskell changes | about 75 min more | about 25 min more | about 27 min more |
 | With the test backend | 20–45 min more when it is rebuilt, then about 10 min to start | about 30 min more when it is rebuilt, then a few minutes to start | as desktop, whose backend it shares |
 | With Claude on the smoke plan | 10–15 min more | about 4 min more | about 5 min more |
 

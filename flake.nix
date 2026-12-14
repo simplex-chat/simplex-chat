@@ -128,6 +128,23 @@
         ghcOptions = [ "-staticlib" "-threaded" "-DIOS" ];
         postInstall = iosPostInstall bundleName;
       }; in
+      let iosLlc = pkgs.writeShellScript "llc-apple-a7" ''
+        args=()
+        for arg in "$@"; do
+          case "$arg" in
+            -mcpu=*|-mattr=*) ;;
+            *) args+=("$arg") ;;
+          esac
+        done
+        exec ${pkgs.lib.getBin pkgs.llvmPackages_19.llvm}/bin/llc "''${args[@]}" -mcpu=apple-a7
+      ''; in
+      let iosLlvmGhcOptions = [
+        "-fllvm"
+        "-dno-llvm-mangler"
+        "-pgmlo${pkgs.lib.getBin pkgs.llvmPackages_19.llvm}/bin/opt"
+        "-pgmlc${iosLlc}"
+        "-pgmlas${pkgs.stdenv.cc}/bin/clang"
+      ]; in
       rec {
         packages = {
             "lib:simplex-chat" = (drv pkgs).simplex-chat.components.library;
@@ -508,9 +525,15 @@
                     # TODO: have a cross override for iOS, that sets this.
                     ((pkgs.openssl.override { static = true; }).overrideDerivation (old: { CFLAGS = "-mcpu=apple-a7 -march=armv8-a+norcpc" ;}))
                   ];
-                }];
+                }
+                ({ config, lib, ... }: {
+                  packages = lib.genAttrs (map (p: p.pkg-name) config.plan-json.install-plan) (_: {
+                    ghcOptions = [ "-j1" ] ++ iosLlvmGhcOptions;
+                  });
+                })];
               }).simplex-chat.components.library.override (
-                iosOverrides "pkg-ios-aarch64-swift-json"
+                let overrides = iosOverrides "pkg-ios-aarch64-swift-json"; in
+                overrides // { ghcOptions = overrides.ghcOptions ++ iosLlvmGhcOptions; }
               );
 	            # aarch64-darwin build with tagged JSON format (for Mac & Flutter)
               "aarch64-darwin:lib:simplex-chat" = (drv' {

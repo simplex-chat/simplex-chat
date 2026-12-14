@@ -94,6 +94,7 @@ jobs:
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
+      llvm-tests: ${{ steps.changes.outputs.llvm-tests }}
       vlc: ${{ steps.changes.outputs.vlc }}
       store-service: ${{ steps.changes.outputs.store-service }}
       addon_tag: ${{ steps.addon.outputs.tag }}
@@ -1522,6 +1523,13 @@ jobs:
             DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER=
 
+  llvm-tests:
+    needs: maybe-release
+    if: needs.maybe-release.outputs.llvm-tests == 'true' || (github.event_name == 'push' && github.ref_type == 'branch' && needs.maybe-release.outputs.reduced != 'true')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/llvm-tests.yml
+
 # =========================
 #      App workflows
 # =========================
@@ -2073,7 +2081,7 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
+    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, llvm-tests, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:

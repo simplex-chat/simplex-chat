@@ -499,6 +499,12 @@ class ChangesTest(GitRepoTest):
     def test_shared_earlier_run_script_runs_desktop_and_android_workflows(self):
         self.assertEqual(self.builds("scripts/ci/desktop-linux/earlier-run.sh"), {"desktop-linux", "android"})
 
+    def test_llvm_test_workflow_change_runs_only_that_workflow(self):
+        self.assertEqual(self.builds(".github/workflows/llvm-tests.yml"), {"llvm-tests"})
+
+    def test_llvm_options_run_the_ios_sim_and_llvm_test_workflows(self):
+        self.assertEqual(self.builds("scripts/ci/ios-sim/llvm-options.sh"), {"ios-sim", "llvm-tests"})
+
     def test_nix_change_runs_the_android_workflow(self):
         self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android"})
 

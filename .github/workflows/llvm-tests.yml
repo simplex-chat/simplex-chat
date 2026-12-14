@@ -1,0 +1,111 @@
+name: llvm-tests
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  tests:
+    name: simplex-chat-test with LLVM code generation, macos-latest aarch64
+    runs-on: macos-latest
+    timeout-minutes: 330
+    concurrency:
+      group: llvm-tests-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      branch: ${{ github.base_ref || github.ref_name }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Compute cache keys
+        id: keys
+        run: |
+          toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
+          echo "ghcup=ghcup-macos-latest-aarch64-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "build=llvm-tests-macos-latest-aarch64-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+
+      - name: Restore toolchain from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.keys.outputs.ghcup }}
+
+      - name: Setup Haskell
+        id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: brew install openssl@3.0 llvm@19
+
+      - name: Prepare cabal.project.local
+        run: |
+          cp scripts/cabal.project.local.mac cabal.project.local
+          scripts/ci/ios-sim/llvm-options.sh "$RUNNER_TEMP" >> cabal.project.local
+          cat cabal.project.local
+
+      - name: Restore build from cache
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.setup.outputs.cabal-store }}
+            dist-newstyle
+          key: ${{ steps.keys.outputs.build }}-${{ env.branch }}-${{ github.sha }}
+          restore-keys: |
+            ${{ steps.keys.outputs.build }}-${{ env.branch }}-
+            ${{ steps.keys.outputs.build }}-
+
+      - name: Build tests
+        run: cabal build -j --enable-tests test:simplex-chat-test
+
+      - name: Save build to cache
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.setup.outputs.cabal-store }}
+            dist-newstyle
+          key: ${{ steps.keys.outputs.build }}-${{ env.branch }}-${{ github.sha }}
+
+      - name: Check that the core is compiled with LLVM
+        run: |
+          object=dist-newstyle/build/aarch64-osx/ghc-$GHC_VER/simplex-chat-$(sed -n 's/^version: *//p' simplex-chat.cabal)/build/Simplex/Chat/Markdown.o
+          otool -hv "$object"
+          otool -hv "$object" | grep -q SUBSECTIONS_VIA_SYMBOLS
+
+      - name: Mount RAM disk for tests
+        run: |
+          disk=$(hdiutil attach -nomount ram://4194304 | tr -d '[:space:]')
+          diskutil erasevolume APFS tests "$disk"
+          ln -s /Volumes/tests tests/tmp
+
+      - name: Put /usr/bin/sqlite3 first on PATH
+        run: |
+          mkdir "$RUNNER_TEMP/sqlite3"
+          ln -s /usr/bin/sqlite3 "$RUNNER_TEMP/sqlite3/sqlite3"
+          echo "$RUNNER_TEMP/sqlite3" >> "$GITHUB_PATH"
+
+      - name: Run tests
+        timeout-minutes: 120
+        run: cabal test --test-show-details=direct test:simplex-chat-test

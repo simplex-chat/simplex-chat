@@ -40,6 +40,7 @@ package direct-sqlcipher
 package entropy
     flags: +DoNotGetEntropy
 EOF
+scripts/ci/ios-sim/llvm-options.sh "$(mktemp -d)" >> cabal.project.local
 
 cabal build -j lib:simplex-chat
 
