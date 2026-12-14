@@ -8,6 +8,8 @@
 #include "jpeglib.h"
 #include "zlib.h"
 
+#define PHOTOMETRIC_LINEARRAW 34892
+
 typedef struct {
   uint64_t size;
   uint64_t offset;
@@ -439,13 +441,47 @@ static uint64_t held_bytes(TIFF *tif, uint64_t size, uint32_t width, uint32_t he
   return raw_bytes(tif, size) + chunk + (uint64_t)width * (scanlines ? 1 : chunk_rows(tif, height)) * 4;
 }
 
-const char *tiff_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory)
+int tiff_camera_raw(size_t size)
+{
+  uint8_t header[11], count[2], *entries;
+  uint64_t directory, length, i, tag, kind, value;
+  int little_endian, raw = 0;
+
+  if (size < sizeof(header))
+    return 0;
+  input_read(0, header, sizeof(header));
+  if (!memcmp(header + 8, "CR\2", 3))
+    return 1;
+  little_endian = header[0] == 'I';
+  directory = unsigned_at(header + 4, 4, little_endian);
+  if (directory < 8 || directory > size || size - directory < 2)
+    return 0;
+  input_read(directory, count, sizeof(count));
+  length = 12 * unsigned_at(count, 2, little_endian);
+  if (length > size - directory - 2 || !(entries = malloc(length + 1)))
+    return 0;
+  input_read(directory + 2, entries, (uint32_t)length);
+  for (i = 0; !raw && i < length; i += 12) {
+    tag = unsigned_at(entries + i, 2, little_endian);
+    kind = unsigned_at(entries + i + 2, 2, little_endian);
+    value = kind == 3 ? unsigned_at(entries + i + 8, 2, little_endian) : kind == 4 ? unsigned_at(entries + i + 8, 4, little_endian) : 0;
+    raw = tag == TIFFTAG_SUBIFD || tag == TIFFTAG_DNGVERSION || (tag == TIFFTAG_SUBFILETYPE && (value & FILETYPE_REDUCEDIMAGE)) ||
+          (tag == TIFFTAG_PHOTOMETRIC && (value == PHOTOMETRIC_CFA || value == PHOTOMETRIC_LINEARRAW));
+  }
+  free(entries);
+  return raw;
+}
+
+const char *tiff_header(size_t size, uint32_t *width, uint32_t *height, uint32_t *orientation, DecodeMemory *memory)
 {
   Input input = {size, 0};
   TIFF *tif;
+  uint16_t value;
   const char *error = open_tiff(&input, &tif, width, height);
 
   if (!error) {
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ORIENTATION, &value);
+    *orientation = value >= ORIENTATION_TOPLEFT && value <= ORIENTATION_LEFTBOT ? value : ORIENTATION_TOPLEFT;
     memory->held = held_bytes(tif, size, *width, *height);
     memory->layout = LAYOUT_RGBA8;
   }

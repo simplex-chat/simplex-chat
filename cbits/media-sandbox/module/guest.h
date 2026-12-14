@@ -43,7 +43,7 @@ typedef struct Tiff Tiff;
 
 void input_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
-const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory);
+const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, uint32_t *orientation, DecodeMemory *memory);
 
 const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image);
 
@@ -51,7 +51,8 @@ const char *png_header(size_t size, uint32_t *width, uint32_t *height, DecodeMem
 
 const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
-const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops, DecodeMemory *memory);
+const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops, uint32_t *orientation,
+                        DecodeMemory *memory);
 
 const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
@@ -71,7 +72,9 @@ const char *bmp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
 
 const char *bmp_pixels(const uint8_t *data, size_t size, uint8_t **pixels, uint32_t *width, uint32_t *height);
 
-const char *tiff_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory);
+int tiff_camera_raw(size_t size);
+
+const char *tiff_header(size_t size, uint32_t *width, uint32_t *height, uint32_t *orientation, DecodeMemory *memory);
 
 const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
@@ -91,15 +94,22 @@ void colour_convert(Image *image, size_t count);
 
 const uint8_t *colour_display_p3(size_t *size);
 
+int exif_orientation(const uint8_t *tiff, size_t size);
+
+uint8_t *orient(const uint8_t *pixels, uint32_t *width, uint32_t *height, size_t n, int orientation);
+
+int display_p3(const uint8_t *icc, size_t icc_size);
+
 const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const DecodeMemory *memory, uint32_t max_side, int fitted, uint32_t memory_mb,
                          uint32_t *decode_width, uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height);
 
 const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, int square, int fitted,
                           uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
 
-void frames_still(Image *image, uint32_t width, uint32_t height);
+const char *frames_still(Image *image, uint32_t width, uint32_t height, uint32_t orientation);
 
-const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, Image *metadata);
+const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, uint32_t orientation,
+                           Image *metadata);
 
 const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *duration);
 

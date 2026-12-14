@@ -501,6 +501,11 @@
                   "chat_resize_image_file"
                   "chat_resize_image_fd_uri"
                   "chat_resize_image_fd"
+                  "chat_prepare_image"
+                  "chat_image_open"
+                  "chat_image_next_frame"
+                  "chat_image_close"
+                  "chat_image_bmp_header"
                 ];
                 postInstall = ''
                   set -x

@@ -9,6 +9,7 @@ typedef struct {
   uint32_t height;
   uint32_t frames;
   uint32_t loops;
+  uint32_t orientation;
 } Header;
 
 typedef struct {
@@ -26,10 +27,7 @@ typedef struct {
 typedef struct {
   uint32_t message;
   uint32_t alpha;
-  uint32_t icc;
-  uint32_t icc_size;
-  uint32_t exif;
-  uint32_t exif_size;
+  uint32_t profile;
 } Start;
 
 typedef struct {
@@ -127,22 +125,24 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
 
   header.format = 0;
   header.width = header.height = 0;
-  header.frames = header.loops = 1;
+  header.frames = header.loops = header.orientation = 1;
   if (length)
     input_read(0, signature, length);
   header.format = image_format(signature, length);
+  if (header.format == FORMAT_TIFF && tiff_camera_raw(size))
+    header.format = 0;
   if (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP)
     error = read_whole(size);
   if (!error) {
     switch (header.format) {
     case FORMAT_JPEG:
-      error = jpeg_header(size, &header.width, &header.height, &memory);
+      error = jpeg_header(size, &header.width, &header.height, &header.orientation, &memory);
       break;
     case FORMAT_PNG:
       error = png_header(size, &header.width, &header.height, &memory);
       break;
     case FORMAT_WEBP:
-      error = webp_header(whole, size, &header.width, &header.height, &header.frames, &header.loops, &memory);
+      error = webp_header(whole, size, &header.width, &header.height, &header.frames, &header.loops, &header.orientation, &memory);
       break;
     case FORMAT_GIF:
       error = gif_header(whole, size, &header.width, &header.height, &header.frames, &header.loops);
@@ -153,7 +153,7 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
       memory = canvas_memory();
       break;
     case FORMAT_TIFF:
-      error = tiff_header(size, &header.width, &header.height, &memory);
+      error = tiff_header(size, &header.width, &header.height, &header.orientation, &memory);
       break;
     default:
       error = "unsupported image format";
@@ -208,18 +208,15 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32
   if (playback == PLAYBACK_STILL) {
     error = decode_image(size, width, height, memory_mb, 1, &image);
     if (!error)
-      frames_still(&image, width, height);
+      error = frames_still(&image, width, height, header.orientation);
   } else {
-    error = frames_animate(whole, size, header.format, width, height, header.frames, &image);
+    error = frames_animate(whole, size, header.format, width, height, header.frames, header.orientation, &image);
   }
   start.message = ADDRESS(error);
   start.alpha = playback == PLAYBACK_ANIMATION || image.layout == LAYOUT_RGBA8 || image.layout == LAYOUT_RGBA8_PREMULTIPLIED;
-  start.icc = ADDRESS(image.icc);
-  start.icc_size = (uint32_t)image.icc_size;
-  start.exif = ADDRESS(image.exif);
-  start.exif_size = (uint32_t)image.exif_size;
-  frame.width = width;
-  frame.height = height;
+  start.profile = (uint32_t)display_p3(image.icc, image.icc_size);
+  frame.width = header.orientation >= 5 ? height : width;
+  frame.height = header.orientation >= 5 ? width : height;
   return ADDRESS(&start);
 }
 

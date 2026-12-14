@@ -9,7 +9,7 @@ import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
 import Control.Exception (bracket)
 import Control.Monad (forM_, when)
-import Control.Monad.Except (runExceptT)
+import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (complement, shiftR, testBit, xor)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64.Lazy as LB64
@@ -17,14 +17,17 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
 import qualified Data.Text as T
 import Data.Word (Word32)
+import MediaSandboxTests (jpegOfSize, jpegWithExif)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
+import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), othersLimits, pickedLimits, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, openFile)
+import System.Info (arch)
 import System.Process (callProcess)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -33,6 +36,14 @@ import UnliftIO.Temporary (withTempDirectory)
 
 imageTests :: Spec
 imageTests = do
+  describe "prepared as master" $ do
+    it "should prepare test pictures with master's bytes" testFixturesAsMaster
+    it "should prepare generated pictures with master's bytes" testGeneratedAsMaster
+    it "should halve pictures to at most 4320 pixels per side with master's bytes" testDisplaySideAsMaster
+    it "should apply EXIF orientation with master's bytes" testOrientationAsMaster
+    it "should keep the Display P3 profile with master's bytes" testDisplayP3AsMaster
+    it "should refuse pictures that master refuses" testRefusedAsMaster
+    it "should keep the fixed preview beyond the limits of pictures from others" testPreviewBeyondOthers
   describe "data URI" $ do
     it "should resize JPEG to JPEG" $ testDataUri "tests/fixtures/test.jpg" "data:image/jpg;base64,"
     it "should resize PNG with transparency to PNG" $ testDataUri "tests/fixtures/logo-large-rgba.png" "data:image/png;base64,"
@@ -50,7 +61,7 @@ imageTests = do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
     it "should keep the fixed preview when the file is not an image" $
-      imagePreview (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
+      imagePreview pickedLimits (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
     it "should stop an image preview at its time limit" testImagePreviewTimeLimit
   describe "JPEG decoding" $ do
     it "should decode JPEG at the display size" testJpegDisplaySize
@@ -164,7 +175,7 @@ testFullSizeQuality = do
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do
-  ImageData preview <- imagePreview f
+  ImageData preview <- imagePreview pickedLimits f
   T.length preview `shouldSatisfy` (<= 14000)
   preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
 
@@ -180,7 +191,7 @@ testImagePreviewTimeLimit = withTempDirectory "tests/tmp" "image-preview" $ \dir
   let path = dir </> "test.jpg"
   callProcess "mkfifo" [path]
   bracket (openFile path ReadWriteMode) hClose $ \_ ->
-    timeout 100000 (imagePreview $ CryptoFile path Nothing) `shouldReturn` Nothing
+    timeout 100000 (imagePreview pickedLimits $ CryptoFile path Nothing) `shouldReturn` Nothing
 
 testJpegDisplaySize :: IO ()
 testJpegDisplaySize =
@@ -487,3 +498,97 @@ imageSize = dynamicMap (\img -> (imageWidth img, imageHeight img))
 
 shouldKeepAspect :: (Int, Int) -> (Int, Int) -> Expectation
 shouldKeepAspect (w, h) (w', h') = abs (w * h' - h * w') `shouldSatisfy` (<= w' + h')
+
+testFixturesAsMaster :: IO ()
+testFixturesAsMaster =
+  forM_ ["test.jpg", "logo.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
+    input <- B.readFile $ "tests/fixtures" </> name
+    asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000, PrepareFile PrepareJPEG 10000, PrepareFile PreparePNG 10000, PrepareFile PrepareJPEG 20000]
+    asMaster name input True [PrepareDataUri 12500]
+
+testGeneratedAsMaster :: IO ()
+testGeneratedAsMaster = do
+  progressive <- encodeRGB 85 Nothing gradient
+  forM_
+    [ ("progressive JPEG", progressive),
+      ("baseline JPEG", baselineJpeg gradient),
+      ("grey JPEG", LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 85 mempty $ extractLumaPlane gradient),
+      ("opaque PNG", LB.toStrict $ encodePng gradient),
+      ("transparent PNG", LB.toStrict $ encodePng transparentGradient),
+      ("16-bit PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB16 (fromIntegral x * 300) (fromIntegral y * 700) 0) 96 80),
+      ("16-bit transparent PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA16 (fromIntegral x * 300) (fromIntegral y * 700) 0 30000) 96 80)
+    ]
+    $ \(name, input) -> asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+
+testDisplaySideAsMaster :: IO ()
+testDisplaySideAsMaster = do
+  forM_ [(8640, 8), (8, 8640), (4320, 4)] $ \size@(w, h) -> do
+    asMaster ("opaque PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 0 0 0) w h) False outputs
+    asMaster ("transparent PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGBA8 0 0 0 0) w h) False outputs
+  forM_ [4320, 4321, 8640, 8641, 17280, 17281, 17282, 34561, 65500] $ \side -> forM_ [(side, 16), (16, side)] $ \size@(w, h) -> do
+    jpeg <- encodeRGB 90 Nothing $ generateImage (\_ _ -> PixelRGB8 128 128 128) w h
+    asMaster ("JPEG " <> show size) jpeg False [PrepareFile PrepareJPEG 261120]
+  where
+    outputs = [PrepareFile PrepareAuto 261120, PrepareDataUri 12500, PrepareDataUri 14000]
+
+testOrientationAsMaster :: IO ()
+testOrientationAsMaster = do
+  jpeg <- encodeRGB 95 Nothing gradient
+  forM_ [1 .. 8] $ \orientation ->
+    asMaster ("orientation " <> show orientation) (jpegWithExif orientation jpeg) False [PrepareFile PrepareJPEG 261120, PrepareDataUri 14000]
+
+testDisplayP3AsMaster :: IO ()
+testDisplayP3AsMaster = do
+  profileBytes <- B.readFile displayP3File
+  jpeg <- encodeRGB 80 Nothing gradient
+  asMaster "Display P3 JPEG" (withIccProfile [iccChunk 1 1 profileBytes] jpeg) False $
+    [PrepareFile PrepareJPEG 261120, PrepareFile PreparePNG 261120, PrepareDataUri 14000]
+      <> [PrepareFile PrepareJPEG limit | limit <- [4799, 4800]]
+      <> [PrepareDataUri limit | limit <- [6399, 6400]]
+  asMaster "Display P3 PNG" (pngWithIccProfile profileBytes $ LB.toStrict $ encodePng transparentGradient) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+
+testRefusedAsMaster :: IO ()
+testRefusedAsMaster = do
+  jpeg <- encodeRGB 75 Nothing gradient
+  forM_
+    ( [ ("JPEG with a side above 65500", jpegOfSize (65501, 16) jpeg),
+        ("JPEG above 2^28 pixels", jpegOfSize (16385, 16384) jpeg),
+        ("PNG with short image data", pngShortImageData),
+        ("PNG with a side above 16384", pngSideAbove16384),
+        ("text", "not a picture")
+      ] ::
+        [(String, B.ByteString)]
+    )
+    $ \(name, input) -> do
+      prepared <- prepareOne pickedLimits (InputBytes input) False (PrepareFile PrepareAuto 261120)
+      master <- masterPrepared input False (PrepareFile PrepareAuto 261120)
+      (name, isLeft prepared, isLeft master) `shouldBe` (name, True, True)
+
+testPreviewBeyondOthers :: IO ()
+testPreviewBeyondOthers = withTempDirectory "tests/tmp" "image-preview" $ \dir -> do
+  let path = dir </> "large.jpg"
+      f = CryptoFile path Nothing
+  B.writeFile path . jpegOfSize (4321, 4320) =<< encodeRGB 90 Nothing gradient
+  imagePreview othersLimits f `shouldReturn` fixedImagePreview
+  ImageData preview <- imagePreview pickedLimits f
+  preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
+
+asMaster :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO ()
+asMaster name input square outputs
+  | arch /= "x86_64" = pendingWith "master's Neon code paths encode other bytes on Arm"
+  | otherwise = forM_ outputs $ \output -> do
+      prepared <- either (const Nothing) Just <$> prepareOne pickedLimits (InputBytes input) square output
+      master <- either (const Nothing) Just <$> masterPrepared input square output
+      (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
+
+masterPrepared :: B.ByteString -> Bool -> PrepareOutput -> IO (Either String B.ByteString)
+masterPrepared input square output = runExceptT $ do
+  (decoded, decodedProfile) <- ExceptT $ decodeResizable input
+  let img = if square then cropToSquare decoded else decoded
+  fmap LB.toStrict $ ExceptT $ case output of
+    PrepareDataUri maxSize -> resizeImageDataUri (fromIntegral maxSize) img decodedProfile
+    PrepareFile format maxSize -> resizeImage (masterFormat format img) (fromIntegral maxSize) img decodedProfile
+  where
+    masterFormat PrepareAuto = imageFormat
+    masterFormat PrepareJPEG = const IFJpeg
+    masterFormat PreparePNG = const IFPng

@@ -28,7 +28,8 @@ import GHC.IO.Handle.Internals (withHandle_)
 import Simplex.Chat.Badges (BadgeProof, BadgeStatus (..), BadgeType (..), FileSizeLimits (..), ProofPresHeader (..), badgeProof, defaultFileSizeLimits)
 import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
-import Simplex.Chat.Library.Commands (execChatCommand')
+import MediaSandboxTests (jpegOfSize)
+import Simplex.Chat.Library.Commands (execChatCommand', fixedImagePreview)
 import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, roundedFDCount)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIFile (..), CIQuote (CIQuote, content, formattedText), Chat (..), ChatItem (..), ChatRef (..), ChatType (..))
@@ -55,6 +56,7 @@ chatFileTests = do
     it "send and receive message with file" runTestMessageWithFile
     it "send and receive image" testSendImage
     it "send image with generated preview" testSendImagePreview
+    it "forward image with a preview within the limits of pictures from others" testForwardImagePreview
     it "sender marking chat item deleted cancels file" testSenderMarkItemDeleted
     it "files folder: send and receive image" testFilesFoldersSendImage
     it "files folder: sender deleted file" testFilesFoldersImageSndDelete -- TODO add test deleting during upload
@@ -219,6 +221,38 @@ testSendImagePreview =
       preview <- lastImagePreview bob 2
       T.length preview `shouldSatisfy` (<= 14000)
       preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
+
+testForwardImagePreview :: HasCallStack => TestParams -> IO ()
+testForwardImagePreview =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> withXFTPServer alice $ do
+      connectUsers alice bob
+      let sent = tmpFile alice "alice" </> "large.jpg"
+          received = tmpFile bob "large.jpg"
+          ImageData fixed = fixedImagePreview
+      createDirectoryIfMissing True $ tmpFile alice "alice"
+      B.writeFile sent . jpegOfSize (4321, 4320) =<< B.readFile "./tests/fixtures/logo.jpg"
+      alice ##> ("/img @bob " <> sent)
+      alice <# ("/f @bob " <> sent)
+      alice <## "use /fc 1 to cancel sending"
+      bob <# "alice> sends file large.jpg (31.3 KiB / 32080 bytes)"
+      bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+      alice <## "completed uploading file 1 (large.jpg) for bob"
+      preview <- lastImagePreview bob 2
+      preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
+      bob ##> ("/fr 1 " <> tmpDir bob)
+      bob
+        <### [ ConsoleString $ "saving file 1 from alice to " <> received,
+               "started receiving file 1 (large.jpg) from alice"
+             ]
+      bob <## "completed receiving file 1 (large.jpg) from alice"
+      bob ##> "/imgf @alice 1"
+      bob <# ("/f @alice " <> received)
+      bob <## "use /fc 2 to cancel sending"
+      alice <# "bob> sends file large.jpg (31.3 KiB / 32080 bytes)"
+      alice <## "use /fr 2 [<dir>/ | <path>] to receive it"
+      bob <## "completed uploading file 2 (large.jpg) for alice"
+      lastImagePreview alice 2 `shouldReturn` fixed
 
 lastImagePreview :: TestCC -> Int64 -> IO T.Text
 lastImagePreview TestCC {chatController = cc} contactId = do

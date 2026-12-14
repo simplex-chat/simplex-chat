@@ -56,14 +56,21 @@ static uint64_t held_bytes(const WebPDemuxer *demux, uint32_t width, uint32_t he
   return (uint64_t)width * height * bytes;
 }
 
-const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops, DecodeMemory *memory)
+static void read_chunk(const WebPDemuxer *demux, const char *fourcc, const uint8_t **payload, size_t *size);
+
+const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops, uint32_t *orientation,
+                        DecodeMemory *memory)
 {
   WebPDemuxer *demux;
+  const uint8_t *exif = NULL;
+  size_t exif_size = 0;
   const char *error = open_demuxer(data, size, &demux, width, height);
 
   if (!error) {
     *frames = WebPDemuxGetI(demux, WEBP_FF_FRAME_COUNT);
     *loops = WebPDemuxGetI(demux, WEBP_FF_FORMAT_FLAGS) & ANIMATION_FLAG ? WebPDemuxGetI(demux, WEBP_FF_LOOP_COUNT) : 1;
+    read_chunk(demux, "EXIF", &exif, &exif_size);
+    *orientation = (uint32_t)exif_orientation(exif, exif_size);
     memory->held = held_bytes(demux, *width, *height);
     memory->layout = LAYOUT_RGBA8;
   }

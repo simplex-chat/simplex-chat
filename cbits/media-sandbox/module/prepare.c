@@ -295,7 +295,7 @@ static int field(const uint8_t *tiff, size_t size, int little_endian, uint64_t a
   return 1;
 }
 
-static int exif_orientation(const uint8_t *tiff, size_t size)
+int exif_orientation(const uint8_t *tiff, size_t size)
 {
   int little_endian;
   uint64_t ifd, entries, k, e, tag, kind, v;
@@ -319,7 +319,7 @@ static int exif_orientation(const uint8_t *tiff, size_t size)
   return 1;
 }
 
-static uint8_t *orient(const uint8_t *pixels, uint32_t *width, uint32_t *height, size_t n, int orientation)
+uint8_t *orient(const uint8_t *pixels, uint32_t *width, uint32_t *height, size_t n, int orientation)
 {
   const int64_t w = *width, h = *height;
   const int swap = orientation >= 5;
@@ -413,7 +413,7 @@ static int icc_primaries(const uint8_t *profile, size_t size, int64_t primaries[
   return 1;
 }
 
-static int display_p3(const uint8_t *icc, size_t icc_size)
+int display_p3(const uint8_t *icc, size_t icc_size)
 {
   int64_t primaries[9], p3[9];
   size_t p3_size;

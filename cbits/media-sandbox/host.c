@@ -28,9 +28,9 @@
 #error "the sandbox stops calls at the deadline on Windows only on x86-64"
 #endif
 
-#define HEADER_SIZE 24
+#define HEADER_SIZE 28
 #define OUTPUT_SIZE 36
-#define START_SIZE 24
+#define START_SIZE 12
 #define FRAME_SIZE 20
 #define PREPARED_OUTPUT_SIZE 16
 #define PREPARED_SIZE (8 + PREPARED_OUTPUT_SIZE * SANDBOX_MAX_PREPARED)
@@ -440,6 +440,13 @@ static int decoder_failure(sandbox *session, uint32_t address)
     return failure(session, session->grow_failed);
   if (copy_guest_message(session, address))
     return SANDBOX_DECODER;
+  return failure(session, SANDBOX_INVALID_OUTPUT);
+}
+
+static int unsupported(sandbox *session, uint32_t address)
+{
+  if (copy_guest_message(session, address))
+    return SANDBOX_UNSUPPORTED;
   return failure(session, SANDBOX_INVALID_OUTPUT);
 }
 
@@ -1216,9 +1223,10 @@ static int start(const sandbox_limits *limits, size_t size, sandbox_reader reade
   sandbox *session;
 
   *result = NULL;
-  if (size > UINT32_MAX || max_pages < wasm2c_image_min_env_memory || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX ||
-      !limits->deadline_ns)
+  if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns)
     return SANDBOX_INVALID_ARGUMENT;
+  if (max_pages < wasm2c_image_min_env_memory)
+    return SANDBOX_MEMORY_LIMIT;
   if (!init_key() || !handle_faults() || !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
@@ -1252,14 +1260,15 @@ static int read_header(sandbox *session, uint32_t address, sandbox_header *heade
     return failure(session, SANDBOX_INVALID_OUTPUT);
   message = read_u32(session, address);
   if (message != 0)
-    return decoder_failure(session, message);
+    return read_u32(session, address + 4) == 0 ? unsupported(session, message) : decoder_failure(session, message);
   header->format = read_u32(session, address + 4);
   header->width = read_u32(session, address + 8);
   header->height = read_u32(session, address + 12);
   header->frames = read_u32(session, address + 16);
   header->loops = read_u32(session, address + 20);
+  header->orientation = read_u32(session, address + 24);
   if (header->format < FORMAT_JPEG || header->format > FORMAT_TIFF || header->width < 1 || header->width > MAX_SIDE || header->height < 1 ||
-      header->height > MAX_SIDE || header->frames < 1 || header->loops > MAX_LOOPS)
+      header->height > MAX_SIDE || header->frames < 1 || header->loops > MAX_LOOPS || header->orientation < 1 || header->orientation > 8)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   session->header = *header;
   return 0;
@@ -1355,16 +1364,17 @@ static int read_output(sandbox *session, uint32_t address, uint32_t width, uint3
   return 0;
 }
 
-int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, sandbox_image *image)
+int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t deadline_ns, sandbox_image *image)
 {
   Decode call = {width, height, 0};
   int status;
 
   memset(image, 0, sizeof(*image));
-  if (!session->probed || width < 1 || width > session->header.width || height < 1 || height > session->header.height)
+  if (!session->probed || width < 1 || width > session->header.width || height < 1 || height > session->header.height || !deadline_ns)
     return failure(session, SANDBOX_INVALID_ARGUMENT);
   if ((uint64_t)width * height > MAX_OUTPUT_PIXELS)
     return failure(session, SANDBOX_MEMORY_LIMIT);
+  session->env.deadline_ns = deadline_ns;
   if ((status = guarded(session, decode, &call)) != 0)
     return status;
   return read_output(session, call.output, width, height, image);
@@ -1452,7 +1462,7 @@ static void start_frames(sandbox *session, void *argument)
 
 static int read_start(sandbox *session, uint32_t address, sandbox_frames *frames)
 {
-  uint32_t message, alpha;
+  uint32_t message, alpha, profile;
 
   if (!in_memory(session, address, START_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
@@ -1460,16 +1470,11 @@ static int read_start(sandbox *session, uint32_t address, sandbox_frames *frames
   if (message != 0)
     return decoder_failure(session, message);
   alpha = read_u32(session, address + 4);
-  if (alpha > 1)
+  profile = read_u32(session, address + 8);
+  if (alpha > 1 || profile > 1)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   frames->alpha = alpha;
-  frames->icc_size = read_u32(session, address + 12);
-  frames->exif_size = read_u32(session, address + 20);
-  if (!guest_bytes(session, read_u32(session, address + 8), frames->icc_size, MAX_METADATA, &frames->icc) ||
-      !guest_bytes(session, read_u32(session, address + 16), frames->exif_size, session->size, &frames->exif)) {
-    memset(frames, 0, sizeof(*frames));
-    return failure(session, SANDBOX_INVALID_OUTPUT);
-  }
+  frames->profile = profile;
   return 0;
 }
 
@@ -1491,8 +1496,8 @@ int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t pl
   session->reader = NULL;
   if (status != 0 || (status = read_start(session, call.record, frames)) != 0)
     return stop_frames(session, status);
-  session->frame_width = width;
-  session->frame_height = height;
+  session->frame_width = session->header.orientation >= 5 ? height : width;
+  session->frame_height = session->header.orientation >= 5 ? width : height;
   return 0;
 }
 
@@ -1740,10 +1745,10 @@ static void read_placed_start(sandbox *session, void *argument)
   placed->status = read_start(session, placed->address, &frames);
 }
 
-int sandbox_read_start(const sandbox_limits *limits, uint32_t size, uint32_t address, const uint8_t *data, uint32_t length, char *message)
+int sandbox_read_start(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, char *message)
 {
   Placed placed = {.address = address, .length = length, .data = data};
-  int status = run_test(limits, size, read_placed_start, &placed, message);
+  int status = run_test(limits, 0, read_placed_start, &placed, message);
 
   return status ? status : placed.status;
 }
