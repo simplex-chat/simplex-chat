@@ -691,10 +691,10 @@ jobs:
         run: |
           sudo sysctl -w kernel.core_pattern="$RUNNER_TEMP/core.%p"
           docker exec -u root builder apt-get install -y gdb < /dev/null
-          mkdir -p tests/tmp
-          for i in 1 2 3 4 5 6; do
-            (ulimit -c unlimited; ./simplex-chat-test -m "/Media sandbox/" -m "/Image resize/" > "$RUNNER_TEMP/tests-$i.log" 2>&1) || echo "run $i: exit $?"
-            tail -n 2 "$RUNNER_TEMP/tests-$i.log"
+          for i in $(seq 1 12); do
+            docker exec builder sh -c "mkdir -p tests/tmp; ulimit -c unlimited; timeout -s INT 150 gdb -batch -ex 'handle all nostop noprint pass' -ex run -ex 'info threads' -ex 'thread apply all bt 25' --args /out/simplex-chat-test -m '/Media sandbox/' -m '/Image resize/'" > "$RUNNER_TEMP/tests-$i.log" 2>&1 < /dev/null || echo "run $i: exit $?"
+            grep -E "examples, |exited|terminated" "$RUNNER_TEMP/tests-$i.log" | tail -n 3
+            grep -q "examples, 0 failures" "$RUNNER_TEMP/tests-$i.log" || sed -n -e '/Failures:/,$p' -e '/^Thread /,$p' "$RUNNER_TEMP/tests-$i.log" | head -n 600
           done
           for core in "$RUNNER_TEMP"/core.*; do
             [ -e "$core" ] || continue
