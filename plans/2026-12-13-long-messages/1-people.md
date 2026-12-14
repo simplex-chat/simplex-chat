@@ -208,7 +208,7 @@ Source: D2, D3 and D7.
 - An edit is applied when its last continuation is received.
 - It accepts up to 4 blocks, as sent.
 - A head that announces more is shown as its head, as older apps show it.
-- Source: D7, D14, D20 and D21.
+- Source: D7, D14 and D20; the edit time limit: Q14.
 
 ### R4 (U3)
 

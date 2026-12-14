@@ -2,7 +2,7 @@
 
 Part 3, for the agents who implement the work and for code reviewers.
 It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md).
-[questions.md](questions.md) has no open question.
+[questions.md](questions.md) has one open question, Q14, on section 2.4.
 The text file of D12, D15 and D16 is built with the texts of Q11 C.
 Paths are as in part 1; this part describes the code as built on `ep/long-messages-2x`.
 
@@ -119,7 +119,7 @@ data MsgRest = MRExpected | MRReceived | MRLost  -- the rest of a long message a
 receiveBlock ::
   ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage ->
   CM (Maybe (RcvMessage, MsgRest, DB.Connection -> IO ()), [(RcvMessage, [MessageId])])
--- the broker time of the continuation, checked with the item's time against the edit time limit (D21),
+-- the broker time of the continuation, checked with the item's time against the edit time limit (2.4),
 -- except for MRLost;
 -- the item updated in place, in one transaction with the kept head's update:
 --   with its reactions;
@@ -198,7 +198,7 @@ state: kept {n, rs}
   event: x.msg.cont naming another head, or another part
     next: kept {n, rs}
     dropped with a log
-  event: x.msg.cont of x.msg.new after the edit time limit (D21), or not applied to the item
+  event: x.msg.cont of x.msg.new after the edit time limit (2.4), or not applied to the item
     next: kept {n, rs}
     dropped; an error for the time limit
   event: another event of the author, not a forward
@@ -266,6 +266,15 @@ otherwise
   Send: sendMessageAsync, as today
 ```
 
+### 2.4. Continuations within the edit time limit (Q14)
+
+A technical decision, for the owner's approval (Q14):
+- a continuation of a new message is accepted only within the edit time limit of its message;
+- the limit is the receiver's limit for an edit: `withinEditTimeLimit` with `receiverEditTimeLimit`;
+- the time is counted from the head's broker time, the item's time, to the continuation's broker time;
+- a later continuation is dropped with an error, and the kept head stays;
+- so the start stays, and the line of D9 follows the author's next message.
+
 ## 3. Flows
 
 ### 3.1. Sending
@@ -298,7 +307,7 @@ sequenceDiagram
   N->>R: x.msg.cont part 1
   R->>S: getContinuedHead
   R->>R: joinLongMsg so far; continueDirectMessage or continueGroupMessage, MRExpected
-  R->>R: within the edit time limit (D21)
+  R->>R: within the edit time limit (2.4)
   R->>S: one transaction: addKeptContinuation, the item updated
   N->>R: x.msg.cont part 2
   R->>S: getContinuedHead
@@ -570,7 +579,7 @@ Support bot `src/bot.ts`, `src/index.ts`:
   - that relay's continuation completes it.
 - "should reject unsigned continuation of signed long channel post" (R7):
   - the relay records a bad signature.
-- "should take continuations of long channel post within the edit time limit of its head" (D21):
+- "should take continuations of long channel post within the edit time limit of its head" (2.4):
   - a post whose blocks have broker times 5 days before it is received completes;
   - a continuation 4 days after its head is dropped;
   - the author's next post adds the line of D9.

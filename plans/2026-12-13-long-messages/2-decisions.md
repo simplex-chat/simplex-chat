@@ -178,15 +178,6 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - flows 4.1 and 4.3;
   - images/1-11-r9-at-once.svg without its LIVE mark.
 
-### D21. Continuations within the edit time limit
-- Decision: a continuation is accepted only within the edit time limit of its message.
-- The limit is counted from the head's broker time to the continuation's broker time, as for an edit.
-- A later continuation is dropped, and the start stays.
-- The line of D9 follows the author's next message.
-- Date: 2026-12-14.
-- Place: the lead's decisions on review 3, G1.
-- Shapes: R3.
-
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.
 - Edits of the changes only are not built.
