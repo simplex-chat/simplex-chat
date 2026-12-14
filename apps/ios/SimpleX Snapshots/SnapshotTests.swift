@@ -1261,12 +1261,14 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     format.scale = 1
     format.preferredRange = .standard
     format.opaque = true
+    var drawn = false
     let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-        _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        drawn = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         if scene.device {
             drawStatusBar(dark: dark)
         }
     }
+    print("snapshot render \(scene.name)-\(dark ? "dark" : "light"): drawHierarchy \(drawn), bounds \(window.bounds), windows \(windowScene.windows.count)")
     window.isHidden = true
     window.rootViewController = nil
     return image
