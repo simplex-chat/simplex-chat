@@ -1933,7 +1933,7 @@ viewNameCodeCheck NameCodeCheck {minLength, years, state} =
 viewNameSearch :: NameSearch -> [StyledString]
 viewNameSearch NameSearch {simplexDomain = StrJSON d, availability} = case availability of
   NAAvailable {} -> [plain (name <> " is available, to see its terms: ") <> highlight ("/name register " <> name <> " <code>")]
-  NARegistered -> [plain $ name <> " is registered"]
+  NARegistered {} -> [plain $ name <> " is registered"]
   NAReserved -> [plain $ name <> " is reserved"]
   NATooShort {minLength} -> [plain $ name <> " is too short, names have " <> tshow minLength <> " characters or more"]
   where

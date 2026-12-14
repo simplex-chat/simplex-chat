@@ -55,7 +55,8 @@ import StoreService.Names.Env (NamesEnv (..), newNamesEnv)
 import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentFields)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Records (runRecordEdits)
-import Simplex.Chat.Names.Registration (tldLabel)
+import Simplex.Chat.Names.Registration (cardDisputeDays, codeDisputeDays, cryptoDisputeDays, tldLabel)
+import qualified Simplex.Chat.Names.Registration as NR
 import StoreService.Names.Sender (checkPendingSignatures, runSender)
 import StoreService.Names.Signatures (checkBinding)
 import StoreService.Names.Store (Balance (..), BalanceLink (..), CmdSource (..), LateCredit (..), OrderPayment (..), PrepaidCode (..), balanceByReference, balanceLink, creditCents, labelledOrders)
@@ -792,7 +793,16 @@ namesConfigResponse nq@NameRequests {nqNames = NamesEnv {neConfig = NamesConfig 
       Left e -> nameRefused NRNameCheckUnavailable <$ logWarn ("names: the name policy of a names config request could not be read: " <> tshow e)
       Right policy -> do
         now <- currentSecond
-        pure STPNamesConfig {now, deployment = NS.NamesDeployment {NS.chainId = cChainId, NS.tld = nTLD, NS.sponsor = cSponsor, NS.resolver = cResolver, NS.namePolicy = policy}, termStart = nTermStart, years = nYears, codesOnly = nCodesOnly}
+        pure
+          STPNamesConfig
+            { now,
+              deployment = NS.NamesDeployment {NS.chainId = cChainId, NS.tld = nTLD, NS.sponsor = cSponsor, NS.resolver = cResolver, NS.namePolicy = policy},
+              termStart = nTermStart,
+              years = nYears,
+              communityYears = NR.communityYears,
+              disputeDays = NS.NameDisputeDays {NS.card = cardDisputeDays, NS.crypto = cryptoDisputeDays, NS.code = codeDisputeDays},
+              codesOnly = nCodesOnly
+            }
 
 nameToSignResponse :: NameRequests -> Hex32 -> Address -> IO StoreServiceResponse
 nameToSignResponse nq@NameRequests {nqNames = NamesEnv {neContracts}} (Hex32 lh) owner =

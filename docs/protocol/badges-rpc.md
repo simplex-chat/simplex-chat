@@ -70,7 +70,7 @@ The client never states what is signed. The tier is that of whatever funded the 
 The app's names commands, answered on the service's names lane ([names.md](../../apps/simplex-store-service/docs/names.md), 3.14). Types: `Simplex.Chat.Names.Service`.
 
 - `checkNameCode` → `nameCode` — `code`, a prepaid name code; the answer has `minLength`, `years` and `state` (`unused`, `reserved`, `used`, `revoked`, `expired`, `unpaid`). Unsigned.
-- `getNamesConfig` → `namesConfig` — the service's time `now`, the `deployment` (`chainId`, `tld`, `sponsor`, `resolver`, `namePolicy`), `termStart`, `years` and `codesOnly`. Unsigned.
+- `getNamesConfig` → `namesConfig` — the service's time `now`, the `deployment` (`chainId`, `tld`, `sponsor`, `resolver`, `namePolicy`), `termStart`, `years`, `communityYears`, the `disputeDays` of a `card`, of `crypto` and of a `code`, and `codesOnly`. Unsigned.
 - `getNameToSign` → `nameToSign` — `labelHash` and `owner`; `toSign` is `read` with the `intentNonce` and the `acceptance` to sign. When the chain could not be read, the answer is `nameRefused` `name_check_unavailable`. Unsigned.
 - `getNameTerms` → `nameTerms` — `labelHash`; the answer has `community`, the `terms` link and its hash, and their `text`. Unsigned.
 - `nameRequest` → `nameOrdered`, `nameRegistration` — a `binding` of the request key to its owner and a `command`: `codeOrder` (`order`, `code`, `reveal`) answered `nameOrdered` with the `registrationId`, and `readRegistration`, `reveal`, `retry` and `selectName` (`registrationId`, `order`, `reveal`, another name for a taken order), answered `nameRegistration` with the order's view. `purchaseKey` is the request key.

@@ -38,6 +38,8 @@ module Simplex.Chat.Names.Service
     FoundOrder (..),
     NameRefusal (..),
     NamesDeployment (..),
+    NameDisputeDays (..),
+    maxTermsBytes,
   )
 where
 
@@ -463,6 +465,12 @@ data NamesDeployment = NamesDeployment
   }
   deriving (Eq, Show)
 
+data NameDisputeDays = NameDisputeDays {card :: DisputeDays, crypto :: DisputeDays, code :: DisputeDays}
+  deriving (Show)
+
+maxTermsBytes :: Int
+maxTermsBytes = 256 * 1024
+
 $(JQ.deriveJSON defaultJSON ''AgreedTerms)
 
 $(JQ.deriveJSON defaultJSON {J.fieldLabelModifier = dropPrefix "sf"} ''SentFields)
@@ -534,3 +542,5 @@ instance ToJSON NameRefusal where
     v -> $(JQ.mkToJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal) v
 
 $(JQ.deriveJSON defaultJSON ''NamesDeployment)
+
+$(JQ.deriveJSON defaultJSON ''NameDisputeDays)

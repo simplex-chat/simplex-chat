@@ -50,7 +50,7 @@ import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe, mapMayb
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Text.Encoding (decodeLatin1, encodeUtf8)
+import Data.Text.Encoding (decodeLatin1, decodeUtf8', encodeUtf8)
 import Data.Time (NominalDiffTime, addUTCTime, defaultTimeLocale, formatTime)
 import Data.Word (Word32, Word64)
 import Data.Time.Clock (UTCTime, diffUTCTime, getCurrentTime, nominalDay)
@@ -69,8 +69,8 @@ import Simplex.Chat.StoreService (BadgeBalance (..), BadgeStatement (..), Statem
 import Simplex.Chat.Badges.StorePlan (storePlan)
 import Simplex.Chat.Names (SimplexDomainProof (..), SimplexDomainClaim (..), claimDomain, mkDomainClaim)
 import Simplex.Chat.Names.Abi (Hex32 (..))
-import Simplex.Chat.Names.Registration (DisputeDays, Registration, cardDisputeDays, codeDisputeDays, cryptoDisputeDays, yearsFor)
-import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), FailReason (..), FoundOrder (..), NameCommand (..), NameCommandTag (..), NamePhase (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationId (..), RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest, SentFields (..), Signing (..), ToSign (..))
+import Simplex.Chat.Names.Registration (DisputeDays, Registration)
+import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), FailReason (..), FoundOrder (..), NameCommand (..), NameCommandTag (..), NameDisputeDays (..), NamePhase (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationId (..), RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest, SentFields (..), Signing (..), TermsLink (..), ToSign (..), maxTermsBytes)
 import Simplex.Chat.Names.Sign (BrowserOrder (..), NameAccount, NameRequestKey (..), bindRequestKey, browserOrderLink, nameAccount, nameRegistration, orderFields, signReveal)
 import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameShownOn (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText, orderKindYears, shownNameCode)
 import Simplex.Chat.Store.Names (NamePayment (..), NewNameOrder (..), StoredNameOrder (..), createNameOrder, deleteDraftNameOrder, deleteNameOrder, getNameOrder, hasNameOrders, getNameOrders, getUnsentDraftNameOrder, setNameOrderBrowser, setNameOrderPlaced, setNameOrderResent, setNameOrderSelecting, setNameOrderSending, setNameOrderView, setPlacedNameOrderRefused, setSentNameOrderRefused, updateDraftNameOrder)
@@ -146,6 +146,8 @@ import qualified Simplex.Messaging.SimplexName as SN
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, getSystemSeconds, roundedToUTCTime)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Transport.Client (defaultSocksProxyWithAuth)
+import Simplex.Messaging.Compression (limitDecompress')
+import Simplex.Messaging.Names.Record (NameTerms (..), TermsDoc (..), ZstdTerms (..))
 import Simplex.Messaging.Util
 import Simplex.Messaging.Version
 import Simplex.RemoteControl.Invitation (RCInvitation (..), RCSignedInvitation (..))
@@ -5457,16 +5459,16 @@ nameRecordOrWarning now SimplexDomain {domain} = \case
     | expires < now -> Left $ NWExpired (roundedToUTCTime expires) (roundedToUTCTime <$> mfilter (now <=) graceUntil)
   NRRegistered {nameRecord} -> Right nameRecord
   NRAvailable {pricing = pricing@NamePricing {minLabelLength}}
-    | labelLength >= minLabelLength -> Left $ NWAvailable $ labelPrice pricing labelLength
+    | labelLength >= minLabelLength -> Left $ NWAvailable $ labelPrice minNameYears pricing labelLength
   NRReserved {reservedReason = NRRCommunity} -> Left NWReservedForCommunity
   _ -> Left NWNotRegistered
   where
     labelLength = T.length domain
 
-labelPrice :: NamePricing -> Int -> NamePrice
-labelPrice NamePricing {registrationPrices, basePrice} labelLength =
+labelPrice :: Int -> NamePricing -> Int -> NamePrice
+labelPrice years NamePricing {registrationPrices, basePrice} labelLength =
   let USDCents perYear = M.findWithDefault basePrice labelLength registrationPrices
-   in NamePrice {amount = USDCents (perYear * fromIntegral minNameYears), years = minNameYears}
+   in NamePrice {amount = USDCents (perYear * fromIntegral years), years}
 
 verifyEntityDomain :: User -> NetworkRequestMode -> SimplexNameType -> SimplexDomainClaim -> Maybe AConnShortLink -> CM (Maybe Bool, Maybe Text)
 verifyEntityDomain user nm nameType SimplexDomainClaim {domain = StrJSON domain, proof = proof_} connLink_ = case (proof_, connLink_) of
@@ -5889,32 +5891,55 @@ paymentCode = \case
 searchName :: NetworkRequestMode -> User -> SimplexDomain -> CM NameSearch
 searchName nm user sDomain@SimplexDomain {domain = label} = do
   NameResponse {registration} <- withAgent $ \a -> resolveSimplexName a nm (aUserId user) sDomain
-  let availability = case registration of
-        NRRegistered {} -> NARegistered
-        NRReserved {} -> NAReserved
-        NRAvailable {pricing = pricing@NamePricing {minLabelLength}}
-          | T.length label < minLabelLength -> NATooShort {minLength = minLabelLength}
-          | otherwise -> let NamePrice {amount, years} = labelPrice pricing (T.length label) in NAAvailable {price = amount, years}
+  availability <- case registration of
+    NRRegistered {expires} -> pure NARegistered {expiresAt = roundedToUTCTime <$> expires}
+    NRReserved {} -> pure NAReserved
+    NRAvailable {pricing = pricing@NamePricing {minLabelLength}, nameTerms}
+      | T.length label < minLabelLength -> pure NATooShort {minLength = minLabelLength}
+      | otherwise -> do
+          ServiceNamesConfig {deployment = NamesDeployment {chainId}, years} <- namesConfig nm user
+          let NamePrice {amount} = labelPrice years pricing (T.length label)
+          terms <- mapM validTerms $ lookupNameTerms chainId =<< nameTerms
+          pure NAAvailable {price = amount, years, terms}
   pure NameSearch {simplexDomain = StrJSON sDomain, availability}
 
-readNameTerms :: NetworkRequestMode -> User -> Word64 -> Text -> CM NameTermsText
-readNameTerms nm user chainId label =
-  nameServiceRequest nm user Nothing STCGetNameTerms {labelHash = Hex32 lh} >>= \case
-    STPNameTerms {community, terms, text} -> either (throwNameOrderError . NOEInvalidResponse . T.pack) pure $ nameTermsText chainId community terms text
-    r -> nameServiceRefused r
+readNameTerms :: NetworkRequestMode -> User -> Word64 -> SimplexDomain -> CM NameTermsText
+readNameTerms nm user chainId sDomain@SimplexDomain {domain = label} = do
+  NameResponse {registration} <- withAgent $ \a -> resolveSimplexName a nm (aUserId user) sDomain
+  case registration of
+    NRAvailable {nameTerms = Just terms} | Just termsText <- lookupNameTerms chainId terms -> validTerms termsText
+    _ ->
+      nameServiceRequest nm user Nothing STCGetNameTerms {labelHash = Hex32 lh} >>= \case
+        STPNameTerms {community, terms, text} -> validTerms $ nameTermsText chainId community terms text
+        r -> nameServiceRefused r
   where
     LabelHash lh = SN.labelHash label
+
+lookupNameTerms :: Word64 -> NameTerms -> Maybe (Either String NameTermsText)
+lookupNameTerms chainId = \case
+  NTGeneral {termsDoc} -> termsOf False termsDoc
+  NTCommunity {termsDoc} -> termsOf True termsDoc
+  where
+    termsOf community TermsDoc {termsLink, termsZstd} =
+      ( \(ZstdTerms z) -> do
+          text <- first show . decodeUtf8' =<< limitDecompress' maxTermsBytes z
+          nameTermsText chainId community TermsLink {link = termsLink, hash = Hex32 $ C.keccak256 $ encodeUtf8 termsLink} text
+      )
+        <$> termsZstd
+
+validTerms :: Either String NameTermsText -> CM NameTermsText
+validTerms = either (throwNameOrderError . NOEInvalidResponse . T.pack) pure
 
 orderableNameTerms :: NetworkRequestMode -> User -> SimplexDomain -> CM NameTermsText
 orderableNameTerms nm user sDomain@SimplexDomain {subDomain} = do
   unless (null subDomain) $ throwNameOrderError NOENameNotOrderable
   snd <$> orderableName nm user sDomain
 
-orderableName :: NetworkRequestMode -> User -> SimplexDomain -> CM ((NamesDeployment, UTCTime), NameTermsText)
-orderableName nm user SimplexDomain {nameTLD, domain = label} = do
-  config@(NamesDeployment {chainId, tld}, _) <- namesConfig nm user
+orderableName :: NetworkRequestMode -> User -> SimplexDomain -> CM (ServiceNamesConfig, NameTermsText)
+orderableName nm user sDomain@SimplexDomain {nameTLD} = do
+  config@ServiceNamesConfig {deployment = NamesDeployment {chainId, tld}} <- namesConfig nm user
   unless (tld == nameTLD) $ throwNameOrderError NOENameNotOrderable
-  (config,) <$> readNameTerms nm user chainId label
+  (config,) <$> readNameTerms nm user chainId sDomain
 
 openedLink :: User -> NameOpens -> CM (Maybe Text)
 openedLink user = \case
@@ -5936,12 +5961,12 @@ draftNameOrder nm user@User {viewPwdHash} sDomain@SimplexDomain {domain = label,
       searchName nm user sDomain >>= \case
         NameSearch {availability = NAAvailable {price, years}} -> pure (NPPaid {price}, years)
         _ -> throwNameOrderError NOENameNotOrderable
-  ((_, termStart), terms@NameTermsText {community}) <- orderableName nm user sDomain
+  (config@ServiceNamesConfig {termStart}, terms) <- orderableName nm user sDomain
   contactLink <- openedLink user opens
   serviceNow <- namesNow
   now <- liftIO getCurrentTime
   g <- asks random
-  let years = yearsFor community paidYears
+  let years = orderYears config terms paidYears
       termEnds = orderTermEnds years termStart serviceNow
       new = NewNameOrder {simplexDomain = sDomain, opens, contactLink, payment, years, termEnds, terms}
   nameOrderId <- withStore $ \db ->
@@ -5967,11 +5992,11 @@ registerNameWithCode nm user@User {viewPwdHash} nameOrderId shownHash = do
   let years = orderKindYears kind
   unless (stage == NOSDraft) $ throwNameOrderError NOEOrderNotDraft
   unless (shownHash == termsHash) $ throwNameOrderError NOETermsNotCurrent
-  (deployment, termStart) <- namesConfig nm user
+  ServiceNamesConfig {deployment, termStart, disputeDays = NameDisputeDays {code = codeDays}} <- namesConfig nm user
   account <- orderAccount accountIndex
   serviceNow <- namesNow
   (sent, signedReveal) <- signNameOrder nm user deployment account address label contactLink (orderDuration years termStart serviceNow) terms
-  reveal <- signedReveal codeDisputeDays
+  reveal <- signedReveal codeDays
   sending <- withStore' $ \db -> setNameOrderSending db nameOrderId sent (orderTermEnds years termStart serviceNow) now
   unless sending $ throwNameOrderError NOEOrderNotDraft
   sendNameOrder nm user nameOrderId account NCCodeOrder {order = sent, code, reveal} >>= mapM_ (refuseSentNameOrder nameOrderId)
@@ -5991,15 +6016,15 @@ selectOrderName nm user@User {viewPwdHash} nameOrderId sDomain@SimplexDomain {do
   code <- paymentCode payment
   NameCodeCheck {minLength, years = codeYears} <- checkNameCode nm user code
   when (T.length label < minLength) $ throwNameOrderError NOECodeNotCovering {minLength}
-  ((deployment, termStart), terms@NameTermsText {community, termsHash}) <- orderableName nm user sDomain
+  (config@ServiceNamesConfig {deployment, termStart, disputeDays = NameDisputeDays {code = codeDays}}, terms@NameTermsText {termsHash}) <- orderableName nm user sDomain
   unless (shownHash == termsHash) $ throwNameOrderError NOETermsNotCurrent
   contactLink <- openedLink user opens
   account <- orderAccount accountIndex
   serviceNow' <- namesNow
-  let years = yearsFor community codeYears
+  let years = orderYears config terms codeYears
       termEnds = orderTermEnds years termStart serviceNow'
   (sent, signedReveal) <- signNameOrder nm user deployment account address label contactLink (orderDuration years termStart serviceNow') terms
-  reveal <- signedReveal codeDisputeDays
+  reveal <- signedReveal codeDays
   now <- liftIO getCurrentTime
   selecting <- withStore' $ \db -> setNameOrderSelecting db nameOrderId registrationId NewNameOrder {simplexDomain = sDomain, opens, contactLink, payment, years, termEnds, terms} sent now
   unless selecting $ throwNameOrderError NOEOrderNotTaken
@@ -6022,14 +6047,14 @@ payNameInBrowser nm user@User {viewPwdHash} nameOrderId shownHash = do
     NOSBrowser {} -> pure ()
     _ -> throwNameOrderError NOEOrderNotDraft
   unless (shownHash == termsHash) $ throwNameOrderError NOETermsNotCurrent
-  (deployment, termStart) <- namesConfig nm user
+  ServiceNamesConfig {deployment, termStart, disputeDays = NameDisputeDays {card = cardDays, crypto = cryptoDays}} <- namesConfig nm user
   account <- orderAccount accountIndex
   serviceNow' <- namesNow
   let years = orderKindYears kind
       linkExpiresAt = addUTCTime nominalDay serviceNow'
   (sent, signedReveal) <- signNameOrder nm user deployment account address label contactLink (orderDuration years termStart serviceNow') terms
-  card <- signedReveal cardDisputeDays
-  crypto <- signedReveal cryptoDisputeDays
+  card <- signedReveal cardDays
+  crypto <- signedReveal cryptoDays
   g <- asks random
   requestKey <- liftIO (bindRequestKey g account [NCTOrder, NCTRead, NCTCancel] $ systemSeconds linkExpiresAt) >>= either (throwChatError . CEInternalError) pure
   now <- liftIO getCurrentTime
@@ -6123,17 +6148,28 @@ nameToSign nm user lh ownerAddress =
     STPNameToSign {} -> throwNameOrderError NOEServiceRefused {refusal = nameRefusalTag NRNameCheckUnavailable, retryAfter = Nothing}
     r -> nameServiceRefused r
 
-namesConfig :: NetworkRequestMode -> User -> CM (NamesDeployment, UTCTime)
+data ServiceNamesConfig = ServiceNamesConfig
+  { deployment :: NamesDeployment,
+    termStart :: UTCTime,
+    years :: Int,
+    communityYears :: Int,
+    disputeDays :: NameDisputeDays
+  }
+
+namesConfig :: NetworkRequestMode -> User -> CM ServiceNamesConfig
 namesConfig nm user =
   nameServiceRequest nm user Nothing STCGetNamesConfig >>= \case
-    STPNamesConfig {now, deployment, termStart} -> do
+    STPNamesConfig {now, deployment, termStart, years, communityYears, disputeDays} -> do
       deviceNow <- liftIO getCurrentTime
       offset <- asks namesClockOffset
       atomically $ writeTVar offset $ Just $ diffUTCTime now deviceNow
       pinned <- asks $ namesDeployments . config
       unless (deployment `elem` pinned) $ throwNameOrderError NOEDeploymentNotPinned
-      pure (deployment, termStart)
+      pure ServiceNamesConfig {deployment, termStart, years, communityYears, disputeDays}
     r -> nameServiceRefused r
+
+orderYears :: ServiceNamesConfig -> NameTermsText -> Int -> Int
+orderYears ServiceNamesConfig {communityYears} NameTermsText {community} years = if community then communityYears else years
 
 namesNow :: CM UTCTime
 namesNow = do
@@ -6316,14 +6352,14 @@ resendNameOrder :: User -> StoredNameOrder -> CM ()
 resendNameOrder user StoredNameOrder {nameOrder = NameOrder {nameOrderId, simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, kind, terms = NameTermsText {community, termsHash}}, payment, contactLink, sentOrder, selection} = case payment of
   NPPaid {} -> logError $ "name order " <> tshow nameOrderId <> ": a paid order is sent by the page"
   NPCode {code} -> forM_ sentOrder $ \sent@SentFields {sfDuration, sfLabelHash} -> do
-    (deployment@NamesDeployment {namePolicy}, termStart) <- namesConfig NRMBackground user
+    ServiceNamesConfig {deployment = deployment@NamesDeployment {namePolicy}, termStart, disputeDays = NameDisputeDays {code = codeDays}} <- namesConfig NRMBackground user
     account <- orderAccount accountIndex
     let years = orderKindYears kind
         signed duration = do
           (intentNonce, AcceptanceAsked {policy, nonce}) <- nameToSign NRMBackground user sfLabelHash address
           unless (policy == namePolicy) $ throwNameOrderError NOEDeploymentNotPinned
           let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} duration
-          (r,) <$> signOrderReveal codeDisputeDays deployment account r (intentNonce, AcceptanceAsked community policy termsHash nonce)
+          (r,) <$> signOrderReveal codeDays deployment account r (intentNonce, AcceptanceAsked community policy termsHash nonce)
         refuse = mapM_ (refuseSentNameOrder nameOrderId)
         command order reveal = maybe NCCodeOrder {order, code, reveal} (\registrationId -> NCSelectName {registrationId, order, reveal}) selection
     (_, reveal) <- signed sfDuration
@@ -6393,7 +6429,7 @@ readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, 
           nameServiceRefused r
         r -> nameServiceRefused r
     revealAgain key view@RegistrationView {vwDisputeDays} toSign@(_, asked) = do
-      (deployment, _) <- namesConfig NRMBackground user
+      ServiceNamesConfig {deployment} <- namesConfig NRMBackground user
       case (acceptanceError terms deployment asked, sentOrder) of
         (Nothing, Just SentFields {sfDuration}) -> do
           account <- orderAccount accountIndex

@@ -93,6 +93,7 @@ import StoreService.Config (ChainConfig (..), boundedDecimal, localChainId)
 import Simplex.Chat.Names.Abi (AbiError (..), AbiValue (..), abiBytes, abiTuple, abiWordSize, addressWord, decodeAddress, decodeBool, decodeBytes32, decodeSeconds, decodeString, decodeUint256, decodeWord64, lowerHexP, parseText, selector, uint256)
 import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainError (..), Hex32 (..), confirmedNumber, ethCallAt, httpFailure, latestBlock, registrarBalance)
 import Simplex.Chat.Names.Registration (Commitment, CommunityName, LinkKind (..), TermsHash, labelNode, nodeBytes, recordKey, termsKindText)
+import Simplex.Chat.Names.Service (maxTermsBytes)
 import StoreService.Names.Revert (RevertReason (..))
 import StoreService.Names.Store (getTermsText, setTermsText)
 import System.Timeout (timeout)
@@ -164,9 +165,6 @@ termsBackoffSeconds = 30
 
 maxTermsBackoffSeconds :: Int
 maxTermsBackoffSeconds = 3600
-
-maxTermsBytes :: Int
-maxTermsBytes = 256 * 1024
 
 termsFetchInterval :: Int
 termsFetchInterval = 3600 * 1000000

@@ -47,7 +47,8 @@ import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Controller (BadgeRedeemError (..), ChatError (..), ChatErrorType (..), badgeRetryInterval, chatErrorAgent)
 import Simplex.Chat.Library.Commands (badgeErrorRetry, badgeFailureTransient, badgeIssueFailure, badgeRenewal, badgeRetryAfter, badgeStalledInterval, boundedSubscriptionState, derivedBadgeAlert, resumableCharge, resumeHoldEnded, storeServiceErrorText, storeTransactionRef)
 import Simplex.Chat.Names.Abi (Hex32 (..))
-import Simplex.Chat.Names.Service (CodeState (..), FoundOrder (..), NamePhase (..), NameRefusal (..), NamesDeployment (..), RegistrationId (..), TermsLink (..), ToSign (..))
+import Simplex.Chat.Names.Registration (cardDisputeDays, codeDisputeDays, cryptoDisputeDays)
+import Simplex.Chat.Names.Service (CodeState (..), FoundOrder (..), NameDisputeDays (..), NamePhase (..), NameRefusal (..), NamesDeployment (..), RegistrationId (..), TermsLink (..), ToSign (..))
 import Simplex.Chat.PaymentService
 import qualified Simplex.Chat.Store.Badges as SB
 import Simplex.Chat.Types (BoolDef (..))
@@ -1625,7 +1626,7 @@ testServiceWireTags = do
           STPNameOrdered {registrationId = RegistrationId "registration-1"},
           STPNameRefused {refusal = NRCodeInvalid},
           STPNameCode {minLength = 8, years = 5, state = CSUnused},
-          STPNamesConfig {now = futureTime, deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = address, resolver = address, namePolicy = address}, termStart = futureTime, years = 2, codesOnly = True},
+          STPNamesConfig {now = futureTime, deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = address, resolver = address, namePolicy = address}, termStart = futureTime, years = 2, communityYears = 2, disputeDays = NameDisputeDays {card = cardDisputeDays, crypto = cryptoDisputeDays, code = codeDisputeDays}, codesOnly = True},
           STPNameToSign {toSign = TSUnread},
           STPNameTerms {community = False, terms = TermsLink {link = "https://simplex.chat/terms#sha256=00", hash = hash32}, text = "terms"},
           STPNameOrders {orders = [FoundOrder {registrationId = RegistrationId "registration-1", invoiceId = Nothing, phase = PQueued, createdAt = futureTime, labelHash = hash32, sealed = "sealed"}]}

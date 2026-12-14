@@ -456,6 +456,15 @@
             },
             "termStart": {"type": "timestamp"},
             "years": {"type": "uint8"},
+            "communityYears": {"type": "uint8"},
+            "disputeDays": {
+              "properties": {
+                "card": {"type": "uint8"},
+                "crypto": {"type": "uint8"},
+                "code": {"type": "uint8"}
+              },
+              "metadata": {"comment": "days from 14 to 120, the contract's bounds"}
+            },
             "codesOnly": {"type": "boolean"}
           }
         },

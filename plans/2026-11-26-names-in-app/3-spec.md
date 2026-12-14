@@ -64,7 +64,7 @@ data StoreServiceResponse
   | STPNamesConfig
       { now :: UTCTime, -- the service's clock (Q51)
         deployment :: NamesDeployment, -- the values the service uses; the core signs only for a deployment its build pins (Q47)
-        termStart :: SystemSeconds,
+        termStart :: UTCTime,
         years :: Int,
         communityYears :: Int,
         disputeDays :: NameDisputeDays,
