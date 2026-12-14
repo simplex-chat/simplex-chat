@@ -66,46 +66,90 @@ sequenceDiagram
 
 ## 4. Protocol and API
 
-- Tool `session_measure`, input `{week?: {percent, resetsAt}}`, an empty text. Described as for the hooks module only, like `pre_tool_use`.
-- `/turn` unchanged: `limits` `{week}` from the session server, `{fiveHour?, week?}` from the status line command.
-- `hooks/hooks.json`: `"modules": ["./plugin.ts"]`. Claude Code loads one hooks module of a plugin, so `plugin.ts` registers each module of the plugin.
-- Claude Code versions: from 2.1.286 the module loads; from 2.1.275 to 2.1.285 only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1` or the early-access flag `tengu_plugin_hooks_modules`; with them, from 2.1.242 to 2.1.274 the whole module is refused, as `session.measure` is not an event there; before 2.1.242 `modules` is ignored.
+- Tool `session_measure`:
+  - input `{week?: {percent, resetsAt}}`;
+  - result an empty text;
+  - described as for the hooks module only, like `pre_tool_use`.
+- `/turn` is unchanged. Its `limits` comes from two senders:
+  - `{week}` from the session server;
+  - `{fiveHour?, week?}` from the status line command.
+- `hooks/hooks.json`: `"modules": ["./plugin.ts"]`.
+  Claude Code loads one hooks module of a plugin, so `plugin.ts` registers each module of the plugin.
+- Claude Code versions:
+  - from 2.1.286, the module loads;
+  - from 2.1.275 to 2.1.285, only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`
+    or the early-access flag `tengu_plugin_hooks_modules`;
+  - with them, from 2.1.242 to 2.1.274, the whole module is refused, as `session.measure` is not an event there;
+  - before 2.1.242, `modules` is ignored.
 - The session server keeps the last measurement with the time of the call, and sends it again after each connect.
 
 ## 5. Changes by module
 
-| Module | Change |
-|---|---|
-| `hooks/plugin.ts` | the module that `modules` names |
-| `hooks/usage.ts` | the module of the weekly usage |
-| `hooks/hooks.json` | `modules` |
-| `session.ts` | `measureTool`, its registration, `ServiceLink.measure` |
-| `status-line.ts` | `weekParts`, `weekSeconds` |
-| `hub.ts` | `endLine` with `weekParts`; `boardSession` with the account and the limits |
-| `main-group.ts` | `BoardSession.account`, `limits`; `usageLines` in `summaryText` |
-| REFERENCE.md, spec, TESTING.md | the rules, in master's phrase length |
+- `hooks/plugin.ts`: the module that `modules` names.
+- `hooks/usage.ts`: the module of the weekly usage.
+- `hooks/hooks.json`: `modules`.
+- `session.ts`:
+  - `measureTool` and its registration;
+  - `ServiceLink.measure` and `sendMeasured`.
+- `status-line.ts`: `weekParts`, `weekSeconds`.
+- `hub.ts`:
+  - `endLine` with `weekParts`;
+  - `boardSession` with the account and the limits.
+- `main-group.ts`:
+  - `BoardSession.account` and `limits`;
+  - `usageLines` in `summaryText`.
+- REFERENCE.md, spec and TESTING.md: the rules.
 
 ## 6. Tests
 
-| Rule | Test |
-|---|---|
-| D1 | status-line.test.ts: `weekParts` text, ❗️, days rounded down, 0.0 before the start, none from the reset |
-| D2 | sessions.test.ts: the end line has the weekly part of the newest report, no 5-hour part, none after the reset; service.test.ts end to end |
-| D3 | sessions.test.ts: one account, no name; the newest report of an account, held by the earlier session; two accounts, one without a report, names; two accounts with reports; a report with the same text edits nothing |
-| transport | usage.test.ts: the module calls `session_measure` only when `rateLimits` changed and passes every measurement on; session.test.ts: `session_measure` posts `/turn` with the time of the call, again after `/attach` starts again, nothing in a run that is not interactive or after the refusal; plugin.test.ts: hooks.json names `plugin.ts`, which registers the hook of `session.measure` |
+- D1, status-line.test.ts: `weekParts`:
+  - the text and ❗️;
+  - the days rounded down, and 0.0 before the start;
+  - none from the reset.
+- D2:
+  - sessions.test.ts: the end line has the weekly part of the newest report;
+    it has no 5-hour part, and none after the reset;
+  - service.test.ts: the end line end to end.
+- D3, sessions.test.ts:
+  - one account, no name;
+  - the newest report of an account, held by the earlier session;
+  - two accounts, one without a report, with names;
+  - two accounts with reports;
+  - a report with the same text edits nothing.
+- The transport:
+  - usage.test.ts: the module calls `session_measure` only when `rateLimits` changed,
+    and passes every measurement on;
+  - session.test.ts: `session_measure` posts `/turn` with the time of the call,
+    again after `/attach` starts again,
+    and nothing in a run that is not interactive or after the refusal;
+  - plugin.test.ts: hooks.json names `plugin.ts`, which registers the hook of `session.measure`.
 
-The module also passed `claude plugin test` of Claude Code 2.1.275 with the early-access flag on, 2.1.311 and 2.1.346 in a scratch plugin; without the flag or `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`, 2.1.275 has no `test` command: the engine passed `session.measure` to it, the module's `mcp.call` was `{server: "plugin:simplex:simplex", tool: "session_measure", args: {week}}`, and after a failed call the measurement's result was unchanged. Claude Code 2.1.274 refused the module (`"session.measure" is not an event`), and `claude plugin validate` of 2.1.214 and 2.1.241 reported no error for `modules`; their hooks.json schema is an object without `.strict()` (2.1.214, offset 239854447). The default of `tengu_plugin_hooks_modules` is off in 2.1.275 and 2.1.285 and on in 2.1.286 (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS ?? flag`, offsets 195116763, 201363027 and 202470080 of those builds).
+Checks with Claude Code builds:
+- `claude plugin test` in a scratch plugin passed with 2.1.275, with the early-access flag on, 2.1.311 and 2.1.346:
+  - the engine passed `session.measure` to the module;
+  - the module's `mcp.call` was `{server: "plugin:simplex:simplex", tool: "session_measure", args: {week}}`;
+  - after a failed call, the measurement's result was unchanged.
+- Without the flag or `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`, 2.1.275 has no `test` command.
+- 2.1.274, with the flag on, refused the module: `"session.measure" is not an event`.
+- `claude plugin validate` of 2.1.214 and 2.1.241 reported no error for `modules`.
+  Their hooks.json schema is an object without `.strict()` (2.1.214, offset 239854447).
+- The default of `tengu_plugin_hooks_modules` is off in 2.1.275 and 2.1.285, and on in 2.1.286:
+  `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS ?? flag`, offsets 195116763, 201363027 and 202470080 of those builds.
 
 Byte offsets in `/usr/local/bin/claude`, 2.1.311:
-
-| Fact | Offset |
-|---|---|
-| after a turn, `session.measure` is queued after `turn.complete` | 256569037 |
-| the engine raises a measurement after a turn when a unit changed, and at a change of the limits only when `rateLimits` changed | 274180605, 274181381 |
-| `rateLimits` counts as changed at a whole point of a window, at a window that appears or leaves, and at a change of the limit status | 274179844 |
-| `modules` is limited to one path; with two hooks files that each name one, the engine loads neither | 239332053, 252937614 |
-| `$.mcp.call` calls `$.tool.call`, the tool pipeline with the settings hooks | 252375403, 252368066 |
+- after a turn, `session.measure` is queued after `turn.complete`: 256569037;
+- the engine raises a measurement after a turn when a unit changed,
+  and at a change of the limits only when `rateLimits` changed: 274180605, 274181381;
+- `rateLimits` counts as changed at a whole point of a window, at a window that appears or leaves,
+  and at a change of the limit status: 274179844;
+- `modules` is limited to one path; with two hooks files that each name one, the engine loads neither:
+  239332053, 252937614;
+- `$.mcp.call` calls `$.tool.call`, the tool pipeline with the settings hooks: 252375403, 252368066.
 
 ## 7. Order of work
 
-One pull request: the module, the session server, the hub, the tests and the docs.
+One pull request with:
+- the hooks module;
+- the session server;
+- the hub;
+- the tests and the docs.
