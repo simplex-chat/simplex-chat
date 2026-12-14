@@ -2,8 +2,10 @@ import {ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Command, createGroup, deleteGroup, isLost, joinedText, losesControl, parseCommand, safeName, updateGroupProfile} from "./control"
 import {chatErrorOf, log, logError, oneLine} from "./log"
-import {followedByOthers} from "./messages"
+import {followedByOthers, small} from "./messages"
 import {resetCommand} from "./owner"
+import {Limits} from "./protocol"
+import {weekParts} from "./status-line"
 import {isActive, mainKey} from "./tools"
 
 // spec: spec/architecture.md#main-group-maincommands
@@ -47,6 +49,8 @@ export interface BoardSession {
   working: boolean
   attention: boolean
   text: string
+  account?: string
+  limits: Limits & {at: number}
 }
 
 // spec: spec/api.md#main-group-profile
@@ -385,7 +389,16 @@ function isRefusedEdit(error: unknown): boolean {
 // spec: spec/api.md#session-board
 function summaryText(sessions: BoardSession[]): string {
   if (sessions.length === 0) return "No sessions."
-  return `${sessions.length} session${sessions.length === 1 ? "" : "s"} ${sessions.map(({emoji}) => emoji).join(" ")}`
+  return [`${sessions.length} session${sessions.length === 1 ? "" : "s"} ${sessions.map(({emoji}) => emoji).join(" ")}`, ...usageLines(sessions)].join("\n")
+}
+
+// spec: spec/api.md#session-board
+function usageLines(sessions: BoardSession[]): string[] {
+  const newest = new Map<string, Limits & {at: number}>()
+  for (const {account, limits} of sessions) if (account !== undefined && limits.at > (newest.get(account)?.at ?? -Infinity)) newest.set(account, limits)
+  const named = new Set(sessions.flatMap(({account}) => account ?? [])).size > 1
+  const now = Date.now() / 1_000
+  return [...newest].flatMap(([account, {week}]) => weekParts(week, now).flatMap(part => (named ? [account, part] : [part]).map(small)))
 }
 
 // spec: spec/api.md#main-group-profile

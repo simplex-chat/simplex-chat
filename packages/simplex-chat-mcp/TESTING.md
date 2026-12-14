@@ -237,6 +237,10 @@ In step 1, a packed build is laid out in the same way.
 - `test/unit/session.test.ts`: the session server and its channel.
   The session server sends the absolute path of Claude Code's record, from `CLAUDE_CONFIG_DIR`, also a relative one, or `~/.claude`.
   The session server answers the PreToolUse hook with `allow` for a tool approved on its current attachment, and with an empty text for other tools, after its attachment ends, and in a run that is not interactive.
+  It passes the weekly window of `session_measure` to `/turn` with the session, the process and the time of the call.
+  The time is that of the call also when the call waits for `/attach`.
+  It sends the window again with that time when `/attach` starts again.
+  It sends nothing in a run that is not interactive or after the service refused its process.
   The session server must answer `server/discover` with `Method not found` and negotiate the revision 2025-11-25.
   Claude Code 2.1.319 registers no channel for a server in the modern MCP era, 2026-07-28, so this test fails after an SDK upgrade that turns that era on.
   The tool `goal` of the session server is checked too.
@@ -296,7 +300,9 @@ In step 1, a packed build is laid out in the same way.
     A blank answer fills the opening message with the end line.
     The hub drops the later batches of an ended text and the first batch of a text whose hook started before the last answer.
     Live texts are finalized with their text at a prompt that starts a turn, at the last detach and at the hub's stop.
-  - The end line shows the usage in place of the duration, and the plan's usage of the newest status line report, `· 5 h: 34% · week: 61%`, without a window whose reset time has passed and without an older report that arrives later.
+  - The end line shows the usage in place of the duration.
+    It also shows the weekly usage and the days passed of the newest report, `· week: 61% 6.9d`.
+    It leaves out the 5-hour window, a week whose reset time has passed, and an older report that arrives later.
     It ends with the free memory and disk that the hub reads at each answer, `· RAM 12 GB free · disk 3.4 GB free❗️`, each with ❗️ after it when low, inside the one small-print span, and without the disk part when it is unknown; the hub reads them from its own data folder.
     The hub posts `Model changed to MODEL` for a switch and `Effort changed to LEVEL` for a change of a known level, also from the status line, as silent small lines before the other posts of the request, and none for a first value, a model of an answer or an older value.
     Once the status line reports, the hub takes the effort level only from it, so a hook's level of one turn, as after `ultrathink`, posts no line and changes no description.
@@ -341,6 +347,10 @@ In step 1, a packed build is laid out in the same way.
     so that its move is in a later second.
     Without such a move, the summary is edited as new when another message follows it,
     and 23 hours after its post or last move, also with the same text.
+    The summary ends with the weekly usage of each account in small print, from the newest report of its sessions,
+    also when an earlier session has it.
+    The account's email is shown when the sessions have two accounts, also when one of them has no report.
+    A report with the same text edits nothing.
     A message or the summary whose edit the core refuses is deleted for everyone and posted again, a session's message with priority 0 at a change of its state.
     The message of a stopped session is deleted 23 hours after its post or last move,
     and so is the message of a session the hub does not have.
@@ -475,6 +485,11 @@ In step 1, a packed build is laid out in the same way.
 - `test/unit/status-line.test.ts`: the status line command prints the model, the effort level, the context, the plan's usage and the free memory and disk, `RAM 12 GB free · disk 7.3 GB free`, in TB, GB with one decimal below 10, or MB, rounded down, with ❗️ after a part below 5% of the memory or 5 GB of disk, and after a usage of 95% or more, also in the end line.
   It reads the disk of the data folder, or of its nearest existing parent when the folder is missing, and sends neither to the service.
   It sends the effort level and the limits with the session, the process and the mark of the status line, prints its line without a service, sends nothing without either, and loads only Node modules, `paths.ts` and `service-request.ts`.
+  The weekly part of the end line and the board, `week: 35% 2.3d`, has no-break spaces.
+  Its days passed are rounded down to a tenth, with 0.0 before the week's start.
+  It is left out without a window, and from the window's reset.
+- `test/unit/usage.test.ts`: the hooks module sends the weekly window to `session_measure` when the usage changed.
+  It sends none without the window, and passes every measurement on, also when the call fails.
 - `test/unit/commands.test.ts`: `parseGoal` and the command menu of a session group.
 - The hooks, the session server and the service are tested with the environments of two `claude -p` runs, recorded with Claude Code 2.1.319 in `test/unit/claude-p-runs.jsonl`.
   One run has the entrypoint `claude-vscode` of a VS Code session, and the other is a plain `claude -p` run.
@@ -535,7 +550,9 @@ In step 1, a packed build is laid out in the same way.
       For the owner's `Summarize`, the opening message is live; two runs of `dist/display.js` stream `Summary:` and `All green.` into it, and it stays live.
       At the Stop hook of `Fix the build`, the answer ends with the end line `!- Done in 2.0 s · 861 output tokens · 36K tokens in context · RAM N GB free · disk N GB free!`, with the usage from the transcript.
       Each other answer ends with an end line too.
-      After a status line report, the Stop hook of `Summarize` completes its message with an end line with ` · 5 h: 34% · week: 61%` before the memory and the disk, no longer live and not edited, and the answer is not posted again.
+      After a status line report, the Stop hook of `Summarize` completes its message with the end line.
+      The end line has ` · week: 61% 6.9d` before the memory and the disk.
+      The message is no longer live and not edited, and the answer is not posted again.
   - Claude reacts with ✅ to an owner's `/goal Fix the build`, and the service passes it to the session's stream.
     After the hooks of its turn, Claude posts `↻ goal reminder` in small print as a reply to the `/goal` message, and the service passes the reminder from Claude to the stream, in reply to that message.
     After the owner turns off the group's reactions, the core refuses Claude's reaction with `feature not allowed Message reactions`, and Claude replies to `/goal clear` with `✅ Goal cleared` in small print.
@@ -659,7 +676,16 @@ In a session started as in step 2 above:
    - After `/model` in the terminal, the description shows the new model, and Claude posts `Model changed to MODEL` in small print.
    - A change of the effort level shows at the next tool step or answer, with `Effort changed to LEVEL` before it.
    - The end line of each answer shows the turn's time, output tokens and tokens in context.
-   - Then start the session with the status line setting of [REFERENCE](REFERENCE.md#status-line) in a settings file passed by `--settings`: the terminal shows the status line with the plan's usage, each end line ends with `5 h: N% · week: N%`, `/effort` posts its line at once, and a prompt with `ultrathink` posts no effort line.
+   - With a Claude subscription, in Claude Code 2.1.286 or later, without the status line setting:
+     - use a session where Claude Code lists the plugin's tools as deferred;
+     - from the second answer, the end line has `week: N% D.Dd`, and so does the board's summary in the Main group;
+     - with a second session logged in to another account, the summary shows each account's email above its line.
+   - Then start the session with the status line setting of [REFERENCE](REFERENCE.md#status-line)
+     in a settings file passed by `--settings`:
+     - the terminal shows the status line with the plan's usage;
+     - each end line has `week: N% D.Dd`;
+     - `/effort` posts its line at once;
+     - a prompt with `ultrathink` posts no effort line.
    - This was checked with Claude Code 2.1.322 on 2026-11-11, in `claude -p` runs with a Stop hook from `--settings`.
      The answer's entry in the transcript, of type `assistant` with `message.model`, was written 26 to 71 ms after the hook started.
      The SessionStart hook got no `model`.

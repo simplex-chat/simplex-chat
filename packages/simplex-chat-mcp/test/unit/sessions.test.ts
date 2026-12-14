@@ -1156,6 +1156,41 @@ describe("session channel", () => {
     expect(answers(chat)).toEqual([])
   })
 
+  it("withdraws a member's newest prompt when its sender deletes it for everyone, also fully or by moderating it, and nothing for an older prompt, another member's moderation, User's message or a deletion while Claude Code is not attached, and posts nothing in the group", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines} = await channel(chat)
+    hub.userContactId = 6
+    const sessionUser = {...member(1006, "User"), memberContactId: 6}
+    const deleted = (ci: T.ChatItem, mark?: T.CIDeleted): ChatEvent =>
+      ({type: "chatItemsDeleted", user, chatItemDeletions: [{deletedChatItem: event(sessionGroup, ci), ...(mark === undefined ? {} : {toChatItem: event(sessionGroup, {...ci, meta: {...ci.meta, itemDeleted: mark}})})}], byUser: false, timed: false}) as unknown as ChatEvent
+    const bySender: T.CIDeleted = {type: "deleted", chatType: T.ChatType.Group}
+    const prompts = [item(43, "Run the tests", from(invitedAlice)), item(44, "Fix the build", from(invitedAlice)), item(45, "Lint it", from(bob)), item(47, "Fix the tests", from(sessionUser))]
+    await hub["onEvent"](received(...prompts))
+    await until(() => lines.length === 3)
+    for (const deletion of [
+      deleted(prompts[0], bySender),
+      deleted(prompts[2], {type: "moderated", byGroupMember: invitedAlice}),
+      deleted(prompts[3], bySender),
+      deleted(prompts[1], bySender),
+      deleted(prompts[2]),
+    ]) await hub["onEvent"](deletion)
+    await session["delivery"]
+    expect(lines.slice(3)).toEqual([{withdrawn: {item: 44, from: "Alice"}}, {withdrawn: {item: 45, from: "Bob"}}])
+    await hub["onEvent"](received(item(48, "Run it again", from(bob))))
+    await until(() => lines.length === 6)
+    await hub["onEvent"](deleted(item(48, "Run it again", from(bob)), {type: "moderated", byGroupMember: bob}))
+    await session["delivery"]
+    expect(lines.at(-1)).toEqual({withdrawn: {item: 48, from: "Bob"}})
+    await hub["onEvent"](received(item(49, "Once more", from(bob))))
+    await until(() => lines.length === 8)
+    session.onLine = undefined
+    await hub["onEvent"](deleted(item(49, "Once more", from(bob)), bySender))
+    await session["delivery"]
+    session.onLine = line => lines.push(line)
+    expect(lines.filter(line => line.withdrawn !== undefined)).toHaveLength(3)
+    expect(answers(chat)).toEqual([])
+  })
+
   it("passes a message typed in live mode once, at its final version, and an edit after it as edited", async () => {
     const chat = new FakeChat()
     const {hub, lines} = await channel(chat)
@@ -1488,18 +1523,18 @@ describe("session channel", () => {
     expect(answers(chat).flat().slice(2).map(({text}) => text)).toEqual([`${"a".repeat(5038)}\n!- Done in 1 ms!`, "Done.\n!- Done!"])
   })
 
-  it("posts the end line with the turn's usage and the plan's usage of the newest status line report, leaving out a window whose reset time has passed, in small print as the last line of the answer, as important", async () => {
+  it("posts the end line with the turn's usage and the weekly usage and the days passed of the week of the newest report, without the 5-hour window and leaving out a week whose reset time has passed, in small print as the last line of the answer, as important", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     const usage = "2 min 13 s · 1.6K output tokens · 535K tokens in context"
     const later = Date.now() / 1_000 + 3_600
     await session.turn({id: id1, at: 1, answer: "Fixed.", usage})
     await session.turn({id: id1, at: 3, effort: "high", limits: {fiveHour: {percent: 34.7, resetsAt: later}, week: {percent: 61, resetsAt: later}}})
-    await session.turn({id: id1, at: 2, limits: {fiveHour: {percent: 99, resetsAt: later}}})
+    await session.turn({id: id1, at: 2, limits: {week: {percent: 99, resetsAt: later}}})
     await session.turn({id: id1, at: 4, answer: "Tests pass.", usage})
-    await session.turn({id: id1, at: 5, limits: {fiveHour: {percent: 80, resetsAt: Date.now() / 1_000 - 1}, week: {percent: 62, resetsAt: later}}})
+    await session.turn({id: id1, at: 5, limits: {fiveHour: {percent: 80, resetsAt: later}, week: {percent: 62, resetsAt: Date.now() / 1_000 - 1}}})
     await session.turn({id: id1, at: 6, answer: "Lint passes."})
-    expect(sentTo(chat, 20)).toEqual([`Fixed.\n!- Done in ${usage}!`, `Tests pass.\n!- Done in ${usage} · 5 h: 34% · week: 61%!`, "Lint passes.\n!- Done · week: 62%!"])
+    expect(sentTo(chat, 20)).toEqual([`Fixed.\n!- Done in ${usage}!`, `Tests pass.\n!- Done in ${usage} · week:\xa061%\xa06.9d!`, "Lint passes.\n!- Done!"])
     expect(priorities(chat)).toEqual([[1], [1], [1]])
   })
 
@@ -1519,10 +1554,10 @@ describe("session channel", () => {
     await session.turn({id: id1, at: 4, answer: "Lint passes."})
     await session.turn({id: id1, at: 5, answer: "Deployed."})
     expect(sentTo(chat, 20)).toEqual([
-      "Fixed.\n!- Done in 2 min 51 s · 16K output tokens · 673K tokens in context · 5 h: 34% · week: 61% · RAM 12 GB free · disk 7.3 GB free!",
-      "Tests pass.\n!- Done · 5 h: 34% · week: 61% · RAM 1.5 GB free❗️ · disk 3.4 GB free❗️!",
-      "Lint passes.\n!- Done · 5 h: 34% · week: 61% · RAM 9.9 GB free!",
-      "Deployed.\n!- Done · 5 h: 34% · week: 61%!",
+      "Fixed.\n!- Done in 2 min 51 s · 16K output tokens · 673K tokens in context · week:\xa061%\xa06.9d · RAM 12 GB free · disk 7.3 GB free!",
+      "Tests pass.\n!- Done · week:\xa061%\xa06.9d · RAM 1.5 GB free❗️ · disk 3.4 GB free❗️!",
+      "Lint passes.\n!- Done · week:\xa061%\xa06.9d · RAM 9.9 GB free!",
+      "Deployed.\n!- Done · week:\xa061%\xa06.9d!",
     ])
     const warned = sentTo(chat, 20)[1].split("\n")[1]
     expect(warned).toMatch(/^!- [^!\n]+!$/)
@@ -2283,6 +2318,35 @@ describe("session channel", () => {
     await until(() => lines.length === 1)
     expect(lines).toEqual([{prompt: {text: "See the log", from: "Alice", item: 43}}])
     expect(answers(chat)).toEqual([[{text: "The file of this message was not received: SimpleX error: unexpected response cmdOk", quotedItemId: 43}]])
+  })
+
+  it("passes and posts nothing for a prompt that its sender deleted while its file was received", async () => {
+    const chat = new FakeChat()
+    const {session, lines} = await channel(chat)
+    const offered = event(sessionGroup, fileItem(43, {type: "file", text: "See the log"}, {type: "rcvInvitation"}, {chatDir: from(invitedAlice), fileId: 8}))
+    session.onMessage(offered)
+    session.onDeleted({deletedChatItem: offered})
+    session.onMessage(event(sessionGroup, item(44, "Fix the build", from(invitedAlice))))
+    await until(() => lines.length === 1)
+    await session["delivery"]
+    expect(lines).toEqual([{prompt: {text: "Fix the build", from: "Alice", item: 44}}])
+    expect(answers(chat)).toEqual([])
+  })
+
+  it("ends the wait for the file of a prompt that its sender deleted during the download, and delivers the next prompt at once", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
+    const chat = new FakeChat()
+    const {session, lines} = await channel(chat)
+    const offered = fileItem(43, {type: "file", text: "See the log"}, {type: "rcvInvitation"}, {chatDir: from(invitedAlice), fileId: 8})
+    const path = join(sessionFolder(root, id1), "files", "group", "8.pdf")
+    chat.responses.set(`/freceive 8 approved_relays=on ${path}`, {type: "rcvFileAccepted", user, chatItem: event(sessionGroup, offered)})
+    session.onMessage(event(sessionGroup, offered))
+    await jest.advanceTimersByTimeAsync(1_000)
+    session.onDeleted({deletedChatItem: event(sessionGroup, offered)})
+    session.onMessage(event(sessionGroup, item(44, "Fix the build", from(invitedAlice))))
+    await jest.advanceTimersByTimeAsync(0)
+    expect(lines).toEqual([{prompt: {text: "Fix the build", from: "Alice", item: 44}}])
+    expect(answers(chat)).toEqual([])
   })
 
   it("passes an owner's prompt without its file when the file does not arrive in 10 minutes", async () => {
@@ -3368,7 +3432,8 @@ describe("goals", () => {
     await send(message(44, "/goal Ship it"), deleted(44))
     expect(goal()).toBeUndefined()
     expect(posts(chat).at(-1)).toEqual({text: "!- ✅ Goal cleared!", quotedItemId: undefined, priority: undefined})
-    expect(lines).toHaveLength(7)
+    expect(lines).toHaveLength(8)
+    expect(lines.at(-1)).toEqual({withdrawn: {item: 44, from: "Alice"}})
   })
 
   it("ends the goal at completed and at failed: no reminder after later answers, and the goal tool refused with No goal is set.", async () => {
@@ -3956,6 +4021,31 @@ describe("Main group", () => {
     expect(sentTo(chat, 10).slice(-2)).toEqual(["▶️ 1 · one: running\n*Session board*\nalice@example.com · claude-opus-5 · effort high · goal set\nBuilt the board.", "1 session ▶️"])
     expect(chat.profiles.filter(({groupId}) => groupId === 20).at(-1)!.groupProfile).toMatchObject({shortDescr: "alice@example.com · claude-opus-5 · effort high · goal set", description: "Built the board."})
     expect(readSessionFile(sessionFolder(root, id1))).toMatchObject({account: "alice@example.com", goal: "set", recap: "Built the board.", title: "Session board", transcript: one.transcript})
+  })
+
+  it("adds the weekly usage of each account to the summary, from the newest report of its sessions, with the account's name when the sessions have two or more accounts, and edits the summary only when its text changes", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const one = await openSession(hub, id1, {...stored(1, "one"), account: "alice@example.com"})
+    const two = await openSession(hub, id2, {...stored(2, "two"), account: "alice@example.com"})
+    one.onLine = two.onLine = () => undefined
+    const later = Date.now() / 1_000 + 3_600
+    const week = (percent: number) => ({week: {percent, resetsAt: later}})
+    await two.turn({id: id2, at: 1, limits: week(61)})
+    await one.turn({id: id1, at: 2, limits: week(62.4)})
+    await hub.showSessions()
+    expect(sentTo(chat, 10).at(-1)).toBe("2 sessions ▶️ ▶️\n!- week:\xa062%\xa06.9d!")
+    await two.turn({id: id2, at: 3, limits: week(62.9)})
+    await hub.showSessions()
+    expect(chat.updates).toEqual([])
+    const three = await openSession(hub, "33333333-3333-4333-8333-333333333333", {...stored(3, "three"), account: "bob@example.com"})
+    three.onLine = () => undefined
+    const summary = (): string | undefined => chat.updates.filter(({chatId}) => chatId === 10).at(-1)?.text
+    await hub.showSessions()
+    expect(summary()).toBe("3 sessions ▶️ ▶️ ▶️\n!- alice@example.com!\n!- week:\xa062%\xa06.9d!")
+    await three.turn({id: three.id, at: 4, limits: week(12)})
+    await hub.showSessions()
+    expect(summary()).toBe("3 sessions ▶️ ▶️ ▶️\n!- alice@example.com!\n!- week:\xa062%\xa06.9d!\n!- bob@example.com!\n!- week:\xa012%\xa06.9d!")
   })
 
   it("deletes the message of a stopped session 23 hours after its post or last move, and the message of a session the hub does not have", async () => {
