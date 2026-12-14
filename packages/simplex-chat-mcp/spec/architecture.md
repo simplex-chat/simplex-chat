@@ -731,6 +731,7 @@ flowchart LR
     ses["session 1, session 2"]
     hk["SessionStart, PreToolUse,<br/>PermissionRequest, Elicitation,<br/>UserPromptSubmit, Stop, StopFailure,<br/>Notification, PostModelSwitch,<br/>PostCompact hooks"]
     dh["MessageDisplay hook"]
+    hm["hooks module plugin.ts<br/>usage.ts: session.measure"]
   end
   subgraph ps["simplex-mcp session, one per Claude Code session"]
     mcp["McpServer, stdio<br/>tools and channel"]
@@ -746,6 +747,7 @@ flowchart LR
     ucore["core _user<br/>profile User"]
   end
   ses -->|stdio| mcp
+  hm -->|"session_measure"| mcp
   hk -->|"node dist/cli.js hook ..."| link
   dh -->|"node dist/display.js<br/>POST /turn, 1 s at most"| sock
   term["terminal"] -->|"npx ... link, reset-owners"| link
@@ -825,6 +827,7 @@ Data flow of a prompt from the session group:
 | <a id="session-servicelink-approvedby"></a>`ServiceLink.approvedBy` | the approver of a tool in the approved tools of the current attachment, or none without an attachment |
 | <a id="session-servicelink-connect"></a>`ServiceLink.connect`, `start`, `close`, `reconnect` | one shared connect promise, refused at once after a 403 of `/session`. After that refusal, and after `close`, `start` neither logs nor reconnects. Otherwise `start` logs a failure on stderr, and connects again later unless the failure is a `ProtocolError`. `close` ends the attachment and the retries. `reconnect` sets one timer that starts the connection again after the delay. The delay is 1 s at first, and doubles each time the timer fires, up to 30 s. |
 | <a id="session-servicelink-permission"></a>`ServiceLink.permission` | `POST /permission` after the connect, and nothing after the refusal |
+| <a id="session-servicelink-measure"></a>`ServiceLink.measure`, `sendMeasured` | [below](#measure-details) |
 | <a id="session-servicelink-call"></a>`ServiceLink.call` | `forward`, repeated once after status 409. The service returns 409 for an unknown session before it runs the call. Failures are returned as tool errors, with the text of a run that is not interactive after the refusal. |
 | <a id="session-servicelink-forward"></a>`ServiceLink.forward` | the `/call` stream of progress lines and the result line. The connection is dropped when the stream breaks. |
 | <a id="session-servicelink-disconnect"></a>`ServiceLink.disconnect` | drops the connection only when it is the current one |
@@ -873,6 +876,15 @@ The hooks module is heard once it calls either tool.
   - the text of [API 4.5](api.md#channel);
   - the meta `from` and `item` of the prompt;
   - the meta `withdrawn: "true"`.
+
+<a id="measure-details"></a>`ServiceLink.measure` and `sendMeasured`:
+- `session_measure`, registered before `pre_tool_use`, answers with an empty text ([API 4.1](api.md#session-measure)).
+- Unless the run is not interactive or the options are invalid,
+  `measure` keeps the input as `limits` with `at`, the time of the call.
+- `sendMeasured` sends them in `POST /turn` with `id` and `pid` after the connect, and nothing after the refusal.
+  Its `limits` holds only `week`.
+  A failure is logged.
+- `start` sends the kept measurement again after each connect, so the hub has it after a restart of the service.
 
 #### [`client.ts`](../src/client.ts)
 
@@ -972,6 +984,7 @@ The hooks module is heard once it calls either tool.
 | <a id="hub-session-onmonitor"></a>`Session.onMonitor`, `dropMonitors` | The monitors of WebSockets that the lead started, by task ID, each with the `at` of its `/turn`, kept in memory in `Session.monitors`. `monitor.start` of `/turn` adds one. `monitor.running` of the Stop hook that started last is kept with its `at` in `Session.listed`, and after each `monitor` each monitor that is not in that list and started no later than its `at` is dropped. So a monitor is kept by the list of a Stop hook that started before the monitor's start, also when that list arrives after the start, and a start that arrives after the list of a later Stop hook without it is dropped at once. A monitor is dropped at the lead's next Stop hook after its socket closed, its time ran out or `TaskStop` stopped it. Claude Code runs no Stop hook for a turn ended with Esc, and StopFailure has no list, so after such a turn the monitor is kept until the next Stop hook. An artifact's watch, which Claude Code lists as a monitor too, is never kept. `dropMonitors` clears the monitors and `Session.listed` when another Claude Code process registers the session, from `Service.onSession`, as a new process runs none; they are kept when the same process attaches again, and lost at a restart of the service. While a monitor is kept, `status` reads Claude Code's `idle` as `shell`, as Claude Code itself does while a background shell task runs, so the session shows `⚙️ working in the background` and `followReminder` holds the goal's reminder with its check-ins. |
 | <a id="hub-session-readclaudecode"></a>`Session.readClaudeCode`, `ClaudeState`, `globalConfig`, `transcript` | the account by `AccountReader` from `globalConfig`, and the goal state, the recap and the title by `TranscriptReader` from `transcript`, each kept when its path is unknown. The values start from `session.json`. When one changes, they and the transcript path are stored in `session.json`, and the group's descriptions are set by `Session.describe`; a failure of that update is logged as `description of session N: ERROR`. |
 | <a id="hub-session-boardsession"></a>`Session.boardSession`, `details`, `describe`, `stoppedState`, `workingStates`, `attentionEmoji` | `boardSession` is the session's number, whether it runs, its state emoji, `working` for a state of `workingStates`, `🟢` or `🤖`, `attention` for an emoji of `attentionEmoji`, `⛔️`, `🟠`, `⏱️`, `🔴` or `⚪`, and the text of its message on the board ([api.md](api.md#session-board)). `details` is the short description: the account, the model, `effort LEVEL` and a given goal part, the known ones joined by ` · `. `goalParts` gives the goal part of the board and of the short description, by the rules of [api.md](api.md#session-board): the group's goal, or Claude Code's `goal STATE` while the group has none or Claude Code's own goal is set. `describe` sets the short description to `details`, none when empty, and the description to the recap, or none, once for each change of either; after an update that changed the profile, the next one waits until `Hub.profileMs`, 1 minute, has passed, with the values at that time, or until the hub's stop. `boardSession` adds the line of `agentsLine` while subagents or workflows work. |
+| <a id="hub-boardsession-usage"></a>`Session.boardSession` | also the account and the limits that `turn` keeps |
 | <a id="hub-session-readagents"></a>`Session.onAgents`, `onAgent`, `changeAgent`, `postReleased`, `stopAtError`, `failTeammate`, `postMarked`, `postBetween`, `readAgents`, `readAgent`, `readWorkflow`, `postCard`, `showCard`, `endDescribing`, `cardEditMs` | the messages of a session's agents and workflows, [below](#hub-session-readagents-details) |
 | <a id="hub-session-requestmode"></a>`Session.requestMode`, `askMode` | `requests` applies at once. The hub then ends pending `mode` cards and clears `hostDeclined`. `host` is remembered and asked as a `mode` action while an approver is in the group and `hostDeclined` is unset. The request is forgotten after a rejected or expired card, and `hostDeclined` is set after a rejection. |
 | <a id="hub-session-online"></a>`Session.onLine` | the writer of the session's attachments. The approved tools are sent to a new writer, the reminder of the goal is dropped, and the held prompts are woken at each change. |
@@ -1011,8 +1024,19 @@ The hooks module is heard once it calls either tool.
 | <a id="hub-hub-onevent"></a>`Hub.onEvent` | event dispatch. A new item of a session group goes to its `onMessage`, a reaction to its `onReaction`, an updated item to its `onUpdate`, and each deleted item to its `onDeleted`. Pending connections are claimed at `contactConnected` and `userJoinedGroup`. A session group's membership events go to its `Control`, `sendTools`, `announceRights` and `askMode`, one at a time. |
 | <a id="hub-notallowedforuser"></a>`notAllowedForUser` | `NAME are not allowed for User in the group of this session; its owners can allow them in the group's preferences.` It is posted for a prompt of `User` refused by a group preference, including one that is on only for roles above that of `User`. |
 | <a id="hub-textparts"></a>`textParts` | the longest runs of whole characters that each fit in one message by `fitsMessage`, the first with the given quote. Each part is found by a binary search among the next `maxMessageLength` characters. |
-| <a id="hub-quoteof"></a>`quoteOf`, `endLine`, `withoutEndLine`, `withLine`, `keepLast` | the quote of a received or sent message, when it fits with the first character of a text; `Done in FIGURES`, or `Done` without figures, followed by `limitParts` of the windows whose `resetsAt` has not passed and `machineParts` of the given machine state, `Hub.machine` at the turn, in small print by `small`; the content of a sent message, `groupSnd`, without a last line `!- Done…!` after a line break, and other content unchanged; the parts with a given line appended to the last part after a line break, or, when that does not fit one message, with the last part's last N + 1 characters, N the line's length, moved into a new last part before the line; a set of IDs that keeps its last 100 |
+| <a id="hub-quoteof"></a>`quoteOf`, `endLine`, `withoutEndLine`, `withLine`, `keepLast` | [below](#quoteof-details) |
 | <a id="hub-isrefusedquote"></a>`isRefusedQuote` | `errorStore` `invalidQuote`, `chatItemNotFound` or `largeMsg` |
+
+<a id="quoteof-details"></a>`quoteOf`, `endLine`, `withoutEndLine`, `withLine` and `keepLast`:
+- `quoteOf`: the quote of a received or sent message, when it fits with the first character of a text.
+- `endLine`: `Done in FIGURES`, or `Done` without figures, followed by `weekParts` of the weekly window
+  and `machineParts` of the given machine state, `Hub.machine` at the turn, in small print by `small`.
+- `withoutEndLine`: the content of a sent message, `groupSnd`, without a last line `!- Done…!` after a line break;
+  other content unchanged.
+- `withLine`: the parts with a given line appended to the last part after a line break.
+  When that does not fit one message, the last part's last N + 1 characters, N the line's length,
+  move into a new last part before the line.
+- `keepLast`: a set of IDs that keeps its last 100.
 
 <a id="hub-session-readagents-details"></a>The messages of a session's agents and workflows:
 - `onAgents` runs before the first await of `Session.turn`, with the request's `at`:
@@ -1214,11 +1238,49 @@ So an idle teammate counts nowhere.
 | <a id="hook-stepof"></a>[`stepOf`, `stepText`, `displayPath`](../src/hook.ts) | the steps of tool hooks, [below](#hook-stepof-details) |
 | <a id="display-display"></a>[`display`](../src/display.ts) | The MessageDisplay hook. Without a string `session_id` and `message_id` and an integer `index`, it sends nothing. Otherwise it sends `POST /turn` with `id`, `pid`, its start time `at` and `text` `{message, index, final, delta}`, where `final` is true only for `true` and `delta` is empty when it is not a string. It waits for the reply at most 1 s, starts no service, makes no retry and logs nothing. The process prints `{}` after the request. |
 | <a id="service-request-posttoservice"></a>[`postToService`, `claudePid`](../src/service-request.ts) | `postToService` sends one request with the token of `ROOT/service.token` to the socket of ROOT, and resolves when the reply ends, at a failure, without a token file, or when the wait ends without a reply. `claudePid` is `CLAUDE_PID` when it is a positive integer. `display.ts`, `service-request.ts` and `paths.ts` import only Node modules and each other, so the display hook loads no `simplex-chat`. |
-| <a id="status-line-statusline"></a>[`statusLine`, `limitParts`, `Machine`, `machineState`, `machineParts`, `lowMemoryShare`, `lowDiskBytes`, `highUsagePercent`, `warningMark`, `runStatusLine`](../src/status-line.ts) | The status line command, which `ROOT/status-line.js` runs. `statusLine` writes the line of the parts known: `model.display_name`, `effort LEVEL`, `N% context`, `limitParts` of `rate_limits.five_hour` and `seven_day`, and `machineParts` of `machineState` of the data root, joined by ` · `. `machineState` reads `process.availableMemory()`, the memory total as the smaller of `process.constrainedMemory()`, when it is positive, and `os.totalmem()`, and the free disk `bavail * bsize` of `statfsSync` of the data root, or of its nearest parent that it reads, none when no folder up to the root is read; it is synchronous, so the hub reads it in `Session.turn` before its first await, through `Hub.machine` with the hub's root. `machineParts` makes `RAM SIZE free` and `disk SIZE free`, none without a state, the disk part only when known, each followed by `❗️` when the memory is below 5% of the total or the disk below 5 GB. SIZE is in TB, GB or MB, the largest unit not above the value, with one decimal below 10 and none from 10, rounded down; below 1 MB it is in MB. The command does not send the machine's state; the hub reads its own for the end line. Then, with a string `session_id` and an effort level or a window, it sends `POST /turn` with `id`, `pid`, its start time `at`, `effort`, `limits` `{fiveHour?, week?}`, each `{percent, resetsAt}`, and `statusLine: true`, by `postToService`, waiting at most 1 s. `limitParts` makes `5 h: N%` and `week: N%`, N rounded down, each followed by `❗️` at 95% or more; the hub uses it for the end line. `runStatusLine` reads stdin and prints the line. `status-line.ts` imports only Node modules, `paths.ts` and `service-request.ts`. |
+| <a id="status-line-statusline"></a>[`status-line.ts`](../src/status-line.ts) | [below](#status-line-details) |
 | <a id="owner-linkcommand"></a>[`linkCommand`, `resetCommand`](../src/owner.ts) | `npx -y @simplex-chat/mcp@VERSION link` and `reset-owners`, VERSION of this package |
 | <a id="owner-linktext"></a>[`linkText`, `resetOwnersText`](../src/owner.ts) | the Main group's name with the owners, or with the link and a QR code on a terminal only |
 | <a id="owner-showlink"></a>[`showLink`, `resetOwners`](../src/owner.ts) | `link` takes the link from `GET /link` while no owner is in the Main group. `reset-owners` replaces the Main group at once, and shows the new link on a terminal only. |
 | <a id="qr-qrcodetext"></a>[`qrCodeText`](../src/qr.ts) | `small` and `large` with ANSI colors for terminals, `plain` for the hook message |
+
+<a id="status-line-details"></a>[`status-line.ts`](../src/status-line.ts), the status line command:
+- `ROOT/status-line.js` runs it.
+- `statusLine` writes the line of the parts known, joined by ` · `:
+  - `model.display_name`;
+  - `effort LEVEL`;
+  - `N% context`;
+  - `limitParts` of `rate_limits.five_hour` and `seven_day`;
+  - `machineParts` of `machineState` of the data root.
+- `machineState` returns a `Machine` with:
+  - `process.availableMemory()`;
+  - the memory total, the smaller of `process.constrainedMemory()`, when it is positive, and `os.totalmem()`;
+  - the free disk `bavail * bsize` of `statfsSync` of the data root, or of its nearest parent that it reads,
+    none when no folder up to the root is read.
+
+  It is synchronous, so the hub reads it in `Session.turn` before its first await,
+  through `Hub.machine` with the hub's root.
+- `machineParts` makes `RAM SIZE free` and `disk SIZE free`, none without a state, the disk part only when known.
+  Each is followed by `❗️` (`warningMark`) when the memory is below 5% of the total (`lowMemoryShare`)
+  or the disk below 5 GB (`lowDiskBytes`).
+  SIZE is in TB, GB or MB, the largest unit not above the value,
+  with one decimal below 10 and none from 10, rounded down; below 1 MB it is in MB.
+- The command does not send the machine's state; the hub reads its own for the end line.
+- Then, with a string `session_id` and an effort level or a window, it sends `POST /turn` by `postToService`,
+  waiting at most 1 s, with:
+  - `id` and `pid`;
+  - its start time `at`;
+  - `effort`;
+  - `limits` `{fiveHour?, week?}`, each `{percent, resetsAt}`;
+  - `statusLine: true`.
+- `limitParts` makes `5 h: N%` and `week: N%`, N rounded down,
+  each followed by `❗️` at 95% or more (`highUsagePercent`).
+- `weekParts` makes the weekly window's part of the end line and the board, `week: N% D.Dd`, with no-break spaces:
+  - N as in `limitParts`;
+  - D.Dd the days passed since `resetsAt` minus 7 days (`weekSeconds`), rounded down to a tenth, and 0.0 before it;
+  - none without the window or from its `resetsAt`.
+- `runStatusLine` reads stdin and prints the line.
+- `status-line.ts` imports only Node modules, `paths.ts` and `service-request.ts`.
 
 <a id="hook-limitstop-details"></a>The stop lines:
 - `limitStop`: the `<summary>` of a task notification of an agent or a workflow stopped at a usage limit:
@@ -1559,6 +1621,7 @@ stateDiagram-v2
 | session to Claude Code | `notifications/claude/channel` `{content, meta: {from, item, file?, reply_to?, reply_to_from?}}`; `notifications/claude/channel/permission` `{request_id, behavior}` | [`channelNotification`](../src/session.ts) |
 | Claude Code to session | `notifications/claude/channel/permission_request` `{request_id, tool_name, description, input_preview}` | the notification handler of [`startSession`](../src/session.ts) |
 | session to service | `POST /permission` | [`ServiceLink.permission`](../src/session.ts) |
+| session to service | `POST /turn` with `limits` of `session_measure` | [`ServiceLink.measure`](../src/session.ts) |
 | hooks to service | `POST /turn` `{id, pid?, at?, prompt?, typed?, note?, midTurn?, takenAt?, answer?, model?, switched?, effort?, step?, text?, usage?, toolUses?, compacted?, monitor?}`. `toolUses` is the count of the tool uses of Stop's turn, and `compacted` is sent by PostCompact of the main conversation before its note. `monitor` is `{start}` of the lead's PostToolUse of `Monitor` with `ws`, or `{running}` of the lead's Stop, the monitors among Claude Code's background tasks. `step` is `{id, text, end?}`, the line of a tool use from PreToolUse, PostToolUse or PostToolUseFailure. `text` is `{message, index, final, delta}`, a batch of Claude's text from MessageDisplay, sent by `dist/display.js` ([`display`](../src/display.ts)). `pid` is `CLAUDE_PID`, and `at` is the hook's `performance.timeOrigin`. `prompt` and `answer`, the last answer, are cut to 250,000 characters. `typed` of UserPromptSubmit is true when a person typed the prompt. `note` is the line about one of Claude Code's own prompts, or of PostCompact about a summary of the session's context. `midTurn` is true for a prompt that Claude Code added to a running turn. `takenAt` is the time Claude Code took a prompt typed during a turn as a turn of its own. `model` is the new model of PostModelSwitch, with `switched: true`, or the model of Stop's answer in the transcript. `effort` is the effort level. `usage` is the usage text of Stop's turn in the transcript. The status line command sends `{id, pid?, at, effort?, limits?, statusLine: true}`, `limits` `{fiveHour?, week?}` of the plan, each `{percent, resetsAt}`. | [`turn`, `eventFields`, `answerRecord`, `promptKind`, `stepOf`, `monitorStart`, `runningMonitors`, `compactionNote`, `cut`](../src/hook.ts), [`statusLine`](../src/status-line.ts) |
 
 ```
@@ -1667,7 +1730,7 @@ on /turn answer a, not blank:      claim found a text: nothing more of a
                                    the opening's update failed otherwise: the opening finalized with "⏹️ Stopped",
                                    the parts posted as without an opening
 end line:                          "Done in " usage, or "Done in " duration(at - started) without usage, or "Done"
-                                   without both; then " · 5 h: N%" and " · week: N%" of the kept limits not reset; in small print
+                                   without both; then " · week: N% D.Dd" of the kept limits not reset; in small print
 then, at an answer:                each opening with until, or its start without until, at or before at: finalized with "⏹️ Stopped"
 claim(a, before, started):         newest text, live or recent, with started below at below before
                                    its finished parts and part, trimmed, start trimmed a:

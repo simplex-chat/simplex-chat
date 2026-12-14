@@ -501,11 +501,11 @@ The plugin adds:
 | SessionStart hook | Checks the Node.js version and starts the service. It opens the session and its group, and shows the Main group link while the Main group has no owner. |
 | PreToolUse hook of the plugin's tools | Lets the plugin's tools run without a Claude Code prompt, because you approve them in the SimpleX app. |
 | UserPromptSubmit, Stop, PostModelSwitch and PostCompact hooks | Post your terminal prompts, Claude's answers, the usage of each turn and a line for each summary of the session's context in the session's group, keep the model and effort in its description, and post their switches. They run in the background. |
+| Hooks module `hooks/plugin.ts` | [Withdraws prompts](#prompts-and-answers), sends [usage](#model-effort-and-usage) |
 | PreToolUse, PostToolUse and PostToolUseFailure hooks of every tool | Post a line for each step of Claude's work when it starts, and complete it when it ends. They run in the background. |
 | PreToolUse hook of every tool, of type `mcp_tool` | Calls the tool `pre_tool_use` of the session's MCP server, which allows a tool approved for the rest of the session, see [Tool use](#tool-use). It waits up to 5 seconds. |
 | PermissionRequest and Elicitation hooks | Post the tool prompts that the channel doesn't relay, Claude's questions, plans and MCP servers' links as cards, and answer them with the decision in the group, see [Tool use](#tool-use). They wait for the decision up to 24 hours. |
 | StopFailure and Notification hooks | Post a line when a turn fails or Claude Code waits in its terminal, see [When Claude Code waits](#when-claude-code-waits). They run in the background. |
-| Hooks module `hooks/plugin.ts` | Withdraws a prompt you deleted, see [Prompts and answers](#prompts-and-answers) |
 
 The server and hooks run `node ${CLAUDE_PLUGIN_ROOT}/dist/cli.js`. The PreToolUse hook of the plugin's tools runs `node ${CLAUDE_PLUGIN_ROOT}/plugin/allow.js` instead. The package, a 4 MB download, bundles its dependencies and has no lockfile, so Claude Code installs nothing after unpacking it. Node.js loads the modules from the plugin's folder, so a project's `node_modules` can't replace them. The first session start downloads the SimpleX core library. Claude Code waits up to 600 seconds for the SessionStart hook.
 
@@ -599,6 +599,10 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
 ```
 ```
 3 sessions 🟠 🟢 ⚪
+alice@example.com
+week: 35% 2.3d
+bob@example.com
+week: 61% 4.0d
 ```
 
 - A session's message shows:
@@ -617,6 +621,9 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
   `CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`.
   The goal, the recap and the title come from the session's transcript.
 - The summary has the state of each session on the board, by number. Claude edits it after the sessions' messages and moves it to the end with them, so it stays the last message of the board; an invitation or a reply posted later follows it until the next change.
+- The summary ends with the weekly usage of each account in small print, from the newest report of its sessions,
+  as in the [last line of an answer](#model-effort-and-usage).
+  The account's email is shown above its line when the sessions use two or more accounts.
 - A session is running while its Claude Code runs, or while cards wait for a decision in its group. Green is the state to keep:
   - `🟢 N · NAME: working`: Claude Code works on a turn, or the reminder of a goal follows an answer.
   - `🟠 N · NAME: goal blocked` or `goal paused`, with `, K approvals` while cards wait: the session's goal waits for your message, see [Goals](#goals).
@@ -983,21 +990,41 @@ When the model switches, Claude posts `Model changed to MODEL` in small print. W
 The last line of each answer shows the turn's usage, from the session's transcript, and the machine's free memory and disk, in small print:
 
 ```
-Done in 2 min 51 s · 16K output tokens · 673K tokens in context · 5 h: 34% · week: 61% · RAM 12 GB free · disk 7.3 GB free
+Done in 2 min 51 s · 16K output tokens · 673K tokens in context · week: 35% 2.3d · RAM 12 GB free · disk 7.3 GB free
 ```
 
 - The time runs from the turn's first entry in the transcript to the answer.
 - The output tokens are those of the turn's responses, thinking included, without subagents.
 - The tokens in context are the input, cache writes and cache reads of the turn's last response.
-- `5 h` and `week` are the plan's 5-hour and weekly usage, with the [status line](#status-line) only. A window whose reset time has passed is left out.
+- `week` is the plan's weekly usage and the days passed of its week.
+  At `35% 2.3d`, you use it a little faster than the week passes.
+  It is left out after the week resets, until a new report.
+- The plugin's hooks module sends it each time it moves a whole point, and again after a restart of the SimpleX service.
+  It sends it through the tool `session_measure` of the plugin's MCP server, which Claude never needs to call.
+  The [status line](#status-line) sends it too.
+- The hooks module runs:
+  - in Claude Code 2.1.286 or later;
+  - in 2.1.275 to 2.1.285, only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`
+    or Claude Code's early access to hooks modules.
+
+  Where it doesn't run, the status line still sends the usage:
+  - in earlier versions;
+  - when managed settings allow only the organization's hooks modules (`allowManagedModsOnly`);
+  - when Claude Code holds back the hooks modules you installed.
+- The summary of the [board](#the-main-group) shows it for each account.
 - Token counts are shortened as in the line of a summary of the context: `861`, `1.6K`, `16K`, `673K`, `1.2M`.
 - `RAM` is the memory available to processes on the machine of the SimpleX service, within the limit of its container. `disk` is the free space of the volume with the plugin's data folder, `~/.simplex-mcp` or `SIMPLEX_MCP_HOME`. The service reads them when the answer ends, without the status line.
-- Sizes are in decimal units, rounded down: `850 MB`, `7.3 GB`, `12 GB`, `1.2 TB`. A part ends with ❗️ when less than 5% of the memory or less than 5 GB of disk is free, such as `disk 3.4 GB free❗️`, and when 95% or more of the 5-hour or weekly limit is used, such as `week: 96%❗️`.
+- Sizes are in decimal units, rounded down: `850 MB`, `7.3 GB`, `12 GB`, `1.2 TB`.
+  A part ends with ❗️ when less than 5% of the memory or less than 5 GB of disk is free, such as `disk 3.4 GB free❗️`.
+  The usage gets ❗️ at 95% or more of the weekly limit, such as `week: 96%❗️ 6.1d`.
 - When the transcript has no usage of the turn, as for a turn over 64 MB or a Claude Code version without prompt IDs, the line shows the time from the turn's prompt to its end, such as `Done in 2 min 14 s`, or only `Done` when the start of the turn is not known.
 
 #### Status line
 
-Claude Code passes the plan's usage only to the status line command of your settings, and a plugin can't set that command. To add the plan's usage to the last line of each answer, set the plugin's status line command in `~/.claude/settings.json`:
+Claude Code passes the plan's usage to the plugin's hooks module and to the status line command of your settings.
+A plugin can't set that command.
+To see the usage in the terminal, and to send it where the hooks module doesn't run,
+set the plugin's status line command in `~/.claude/settings.json`:
 
 ```json
 {

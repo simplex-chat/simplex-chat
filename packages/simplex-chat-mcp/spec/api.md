@@ -719,6 +719,17 @@ stderr: `CONTEXT: ERROR` from [`logError`](../src/log.ts), with CONTEXT one of `
 | A run is not interactive when `CLAUDE_CODE_SESSION_ATTENDED` is `0`, which Claude Code sets for the hooks of a run nobody attends, or when `CLAUDE_CODE_ENTRYPOINT` is `sdk-cli`, which Claude Code sets for `claude -p`, or `sdk-ts` or `sdk-py`, for the Agent SDK. Such a run has no session. Its session process does not connect to the service, and every tool returns `This Claude Code run is not interactive, so it has no SimpleX group; the SimpleX tools work in interactive sessions.`, even when an option is invalid. Its hooks return `{}`, and the turn hooks send no request | [`unattendedEntrypoints`, `interactiveEntrypoint`, `interactive`](../src/config.ts), [`unattendedRun`, `startSession`](../src/session.ts), [`sessionStart`, `turn`](../src/hook.ts) |
 | A run with `CLAUDE_CODE_SESSION_ATTENDED` `0` and an entrypoint other than those three is, for example, a `claude -p` run started by a command of a VS Code or desktop-app session. Its SessionStart hook starts the service and sends `/title` with `unattended` for its `CLAUDE_PID`. The session server of that run gets the values of the attended session, `1` and its entrypoint. The service refuses it with status 403 when it registers from that process within 10 s of the mark. The refused server then answers every call with the same text, relays no permission request and registers no more | [`markUnattended`](../src/hook.ts), [`Service.markUnattended`, `refuseUnattended`](../src/service.ts), [`ServiceLink.connect`, `start`, `permission`, `call`, `open`](../src/session.ts) |
 
+<a id="session-measure"></a>`session_measure` answers the plugin's hooks module ([4.8](#hooks-module)):
+- its input is `{week?}`, the plan's weekly window `{percent, resetsAt}`;
+- its result is an empty text;
+- the session server sends the input as `limits` of `POST /turn` ([4.6](#46-socket-protocol));
+- it sends nothing in a run that is not interactive or with an invalid option;
+- its description, which Claude sees, says that Claude never needs to call it.
+
+Code:
+- [`measureTool`, `startSession`, `ServiceLink.measure`](../src/session.ts)
+- [`hooks/usage.ts`](../hooks/usage.ts)
+
 `reply` ([`replyTool`, `AgentTools.reply`](../src/tools.ts)):
 
 | Field | Type | Range | Default | Rule |
@@ -790,6 +801,10 @@ Posts:
   - the agents line while subagents or workflows work ([4.3](#agent-messages));
   - the recap: the description of the session group.
 - The summary is `N sessions` and the state emoji of each session with a message, by number, separated by spaces, as `4 sessions 🟠 🟢 ⛔️ ⚪`; `1 session` for one; `No sessions.` without a message.
+  Then, in small print, each account of these sessions gets `week: N% D.Dd` of the newest report of its sessions,
+  as in the [end line](#end-line), while that week has not reset.
+  A line with the account comes before it when these sessions have two or more known accounts.
+  A session without a known account adds none ([`usageLines`](../src/main-group.ts)).
 - Every 2 s, and once at the service's stop before the wait for the cancelled cards,
   the hub renders the board by session number.
   A message is edited only when its text differs from its text last posted or edited;
@@ -1023,7 +1038,7 @@ The last line of an answered question or plan is `Answered by NAME: LABEL.` for 
 | a new `/login` | the sign-in waits for its code | `⏹️ Replaced by a newer /login.`, in place, with priority -1; the process is killed |
 | the service stops | | `⏹️ Service stopped.`; the process is killed |
 
-The service runs one sign-in at a time. The link's message takes the end's text, as new with priority 0, so it moves to the end; without the link, or when that update fails, the text is a reply to `/login`. The process runs `claude` from the service's `PATH`, with `auth login`, in the session's project folder, with the service's environment, `BROWSER=true` and `CLAUDE_CONFIG_DIR` exactly as the session's `/session` sent it, unset without one. A watcher process kills it when the service exits without ending it.
+The service runs one sign-in at a time. The link's message takes the end's text, as new with priority 0, so it moves to the end; without the link, or when that update fails, the text is a reply to `/login`. The process runs `claude` from the service's `PATH`, with `auth login`, in the project folder of the session's last `/session`, with the service's environment, `BROWSER=true` and `CLAUDE_CONFIG_DIR` exactly as the session's `/session` sent it, unset without one. A watcher process kills it when the service exits without ending it.
 
 <a id="waiting-lines"></a>Lines that Claude posts when Claude Code waits, each with priority 1 ([`Session.fail`, `postFailure`, `lastItemId`, `waits`, `failureLine`, `limitTexts`, `usagePage`, `usagePages`, `cardQuietMs`, `waitingKinds`, `limitResetLine`, `noContinueLine`](../src/hub.ts)). USAGE is `https://claude.ai/admin-settings/usage` for the `organizationType` `claude_team` or `claude_enterprise` of the account in Claude Code's global config, as Claude Code links them, and `https://claude.ai/settings/usage` otherwise:
 
@@ -1048,7 +1063,7 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
 | Claude | the opening message of a turn: at a prompt that starts a turn, that `User` posts or that matches a member's prompt, an empty live message with priority -1, quoting the member's prompt or reacted message when the quote fits and the group's last item, read by `apiGetChat` at the send, is another item or can't be read; a prompt that is still the group's last item gets no quote, as the turn's posts follow it. It is kept before `User`'s post and sent after it, so a post of the turn that arrives meanwhile waits for it. The first post of the turn whose hook started no earlier than the prompt's hook fills it: the start of a step, the first text, the first part of an answer, or the end line of a blank answer. A post that a group preference refuses fills it with the text in its place, or with `⏹️ Stopped` when that update fails too. When its update fails for another reason, as after its deletion, the hub drops it, logs the failure, updates it with `⏹️ Stopped` and `liveMessage: false`, and sends that post as a new message. A prompt that starts the next turn bounds it, so posts of hooks that started from then on leave it. An opening message that no post filled is updated with `⏹️ Stopped` and `liveMessage: false` at the first answer whose hook started no earlier than that bound, or than its own start while it has no bound, at the last detach, at the hub's stop, and 23 hours after its send by the wall clock | [`Session.turn`, `openTurn`, `promptQuote`, `lastItemId`, `boundOpenings`, `takeOpening`, `closeOpenings`, `startLine`, `fill`, `expireLive`, `quoteOf`](../src/hub.ts) |
 | Claude | `text` of a `/turn` request, a batch of Claude's text from the MessageDisplay hook. The hub applies the batches of a message in index order, in one queue with the starts of steps, and sends its first text that is not blank as a live message with priority -1, filling the opening message. It updates the message at most once per 3 s with the text applied so far, and at once with the whole text at the final batch, still live. The message is updated with `liveMessage: false` 10 s after the final batch, before the next step or the first batch of the next text, or at Stop with the end line when the text is the answer's message. A text that outgrows a message is finalized at the part that fits, measured by `textParts`, and continues in a new live message. A batch of a message that ended is dropped, and so is the first batch of a message whose hook started before the last answer's hook. At a prompt that starts a turn, at the last detach and at the hub's stop, each live text is finalized with its own text, and so is a live text 23 hours after the send of its message, by the wall clock. For a text that fills the opening message, that send is the opening message's | [`textUpdateMs`, `textEndMs`, `Session.text`, `queueLive`, `addBatch`, `completeText`, `endComplete`, `showText`, `updateText`, `endPart`, `endText`, `endTexts`, `step`, `expireLive`](../src/hub.ts) |
 | Claude | the final answer of each turn. The newest text whose first batch's hook started after the turn's start and before the Stop hook, live or among the last 20 ended that have a message or were refused, is the answer's message when its trimmed text starts the trimmed answer. Its message is then finalized with the answer after the text's earlier parts and the end line, when the text was not refused; parts that the message can't hold are sent as new messages, with priority -1, and priority 1 for the last, or the update has priority 1 when it holds the end line. Without such a text, the answer is sent in parts with the end line, with priority -1, and priority 1 for the last, the first part filling the opening message, or, without it or after a failed update of it, quoting the turn's prompt from the group, chosen by the hub from the turn records below, when the quote fits with the answer's first character and the group's last item, read at the send, is another item or can't be read, as for the opening message. A changed short description is set after the answer | [`Session.turn`, `turnQuote`, `answer`, `postAnswer`, `promptQuote`, `claim`, `endText`, `endPart`, `postRefusal`, `post`](../src/hub.ts) |
-| Claude | the end line of a non-blank answer: `!- Done in FIGURES!`, appended to the answer's last part after a line break. When the last part with the line does not fit one message, measured by `textParts`, the last part is cut before its last N + 1 characters, N the line's length, and those characters start a new last part with the line. The message that ends with the line gets priority 1: in its send, or in the update that adds the line. FIGURES is the request's `usage`, such as `2 min 51 s · 16K output tokens · 673K tokens in context`. Without `usage` it is DURATION, from the newest turn record not after the Stop hook whose prompt started a turn to the Stop hook, in the format of the step lines; without both the line is `!- Done!`. The windows of the newest `limits` whose `resetsAt` has not passed follow, as ` · 5 h: N%` and ` · week: N%`, with N rounded down. The machine's state follows, read by the service when the Stop request is handled: ` · RAM SIZE free` and ` · disk SIZE free` of the data root, each followed by `❗️` (U+2757 U+FE0F) when low, as `machineParts` makes them. `❗️` is not an ASCII `!`, so the core's parser of `!- TEXT!` (`styledP` in [`Markdown.hs`](../../../src/Simplex/Chat/Markdown.hs)) ends the small-print span only at the line's last `!`. A blank answer adds no line, and an empty opening message is finalized with the end line's text. A refused answer gets the end line after its refusal text, which fills the opening message or is posted, with priority 1. A refused streamed text and a refusal whose update of the opening message fails get no end line | [`Session.turn`, `answer`, `postAnswer`, `claim`, `endPart`, `fill`, `updateText`, `updateItem`, `postRefusal`, `turnStart`, `endLine`, `withLine`, `small`, `Hub.machine`](../src/hub.ts), [`limitParts`, `machineState`, `machineParts`](../src/status-line.ts), [`duration`](../src/messages.ts) |
+| Claude | the end line of a non-blank answer, [below](#end-line) | [below](#end-line) |
 | Claude | the lines of switches, before the other posts of the request, with priority -1: `!- Model changed to MODEL!` for a request with `switched` whose model differs from the shown model, and `!- Effort changed to LEVEL!` for an effort level that differs from a known shown level. A value older than the one taken last gets no line, as for the description, and so does a hook's effort level once the status line reports. Each `!` of the text is shown as `ǃ` | [`Session.turn`, `newer`, `small`](../src/hub.ts) |
 | Claude | `Session N is not running.`, with priority 1, as a reply to a prompt, or to the reacted message of a reaction, when the session is not attached at the prompt's delivery. The hub delivers the prompt after the earlier prompts and after the prompt's own file. In the first 30 s after the service's start, the reply is posted only when the session does not attach by their end | [`Session.onMessage`, `onReaction`, `deliver`, `Hub.open`](../src/hub.ts) |
 | Claude | with priority -1: `!- ▶️ Claude Code started (process PID).!` at a `/session` of another Claude Code process than the recorded one, the first included, whose start time is read, after `!- ⏹️ Claude Code ended (process PID).!` of the recorded one when it had a start time; and `!- ⏹️ Claude Code ended (process PID).!` with priority 1 when the start time of the recorded process changes within 10 s after the session's last attachment closed, read once a second. A reconnection of the same process and a service restart post neither | [`Service.onSession`, `noteExit`](../src/service.ts), [`Session.postNote`](../src/hub.ts) |
@@ -1062,6 +1077,36 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
 | Claude | a text in place of an answer, a note, the line of a step or a terminal prompt that the core refuses with `feature not allowed NAME`, as `SimpleX links` for a SimpleX link. The text for an answer is `Claude's answer was not posted: NAME are off in the group of this session; its owners can turn them on in the group's preferences.`, quoting the turn's prompt by the rule of an answer posted as a new message, read when the text is posted. A note, or the line of a step, is replaced by `Claude's note was not posted: ` and the same preference text. A text of Claude whose send or update is refused gets `Claude's text was not posted: ` and the same preference text, once; its message is finalized with the text accepted last, and its later batches are dropped. Such a text, also one that outgrows a message, ends at once, and an update scheduled before its end is skipped. At Stop it counts as the answer's message when its trimmed text starts the trimmed answer, so the answer is not posted again. When a refused post of Claude would fill the turn's opening message, its text in place fills the opening message, updated with `liveMessage: false` and priority 0, or 1 with the end line, and is not posted separately. A terminal prompt is replaced by `User's prompt was not posted: NAME are not allowed for User in the group of this session; its owners can allow them in the group's preferences.`, even while NAME is on only for roles above that of `User`. Claude is an owner of the group, so its answers and notes get only the texts with `are off`. The turn goes on | [`Session.turn`, `answer`, `postAnswer`, `promptQuote`, `step`, `startLine`, `fill`, `refused`, `updateText`, `refuseText`, `claim`, `postRefusal`, `notAllowedForUser`](../src/hub.ts), [`refusedFeature`, `featureOff`](../src/tools.ts) |
 | Claude | messages and files sent by `reply`, at once, quoting the message of `reply_to` | [`AgentTools.reply`, `sendReply`](../src/tools.ts), the `replyChat` of the [`Session`](../src/hub.ts) constructor |
 | Claude | the rights of the member's role, below. They are posted once for each join and each role change of a member other than `User`, at its `joinedGroupMember`, `connectedToGroupMember` or `memberRole` | [`Session.announceRights`, `Hub.onEvent`](../src/hub.ts), [`approverRights`, `senderRights`, `observerRights`, `sessionApproverRoles`, `canSend`, `rightsText`](../src/control.ts) |
+
+<a id="end-line"></a>The end line of a non-blank answer:
+- `!- Done in FIGURES!`, appended to the answer's last part after a line break.
+- When the last part with the line does not fit one message, measured by `textParts`,
+  the last part is cut before its last N + 1 characters, N the line's length,
+  and those characters start a new last part with the line.
+- The message that ends with the line gets priority 1: in its send, or in the update that adds the line.
+- FIGURES is the request's `usage`, such as `2 min 51 s · 16K output tokens · 673K tokens in context`.
+  Without `usage` it is DURATION, from the newest turn record not after the Stop hook whose prompt started a turn
+  to the Stop hook, in the format of the step lines.
+  Without both, the line is `!- Done!`.
+- The weekly window of the newest `limits` follows until its `resetsAt`, as ` · week: N% D.Dd` with no-break spaces:
+  - N rounded down, followed by `❗️` at 95% or more;
+  - D.Dd the days passed since its week's start, 7 days before `resetsAt`, rounded down to a tenth;
+  - 0.0 before that start.
+- The machine's state follows, read by the service when the Stop request is handled:
+  ` · RAM SIZE free` and ` · disk SIZE free` of the data root,
+  each followed by `❗️` (U+2757 U+FE0F) when low, as `machineParts` makes them.
+- `❗️` is not an ASCII `!`, so the core's parser of `!- TEXT!` ends the small-print span only at the line's last `!`
+  (`styledP` in [`Markdown.hs`](../../../src/Simplex/Chat/Markdown.hs)).
+- A blank answer adds no line, and an empty opening message is finalized with the end line's text.
+- A refused answer gets the end line after its refusal text,
+  which fills the opening message or is posted, with priority 1.
+- A refused streamed text and a refusal whose update of the opening message fails get no end line.
+
+Code:
+- [`Session.turn`, `answer`, `postAnswer`, `claim`, `endPart`, `fill`, `updateText`, `updateItem`](../src/hub.ts)
+- [`postRefusal`, `turnStart`, `endLine`, `withLine`, `small`, `Hub.machine`](../src/hub.ts)
+- [`weekParts`, `machineState`, `machineParts`](../src/status-line.ts)
+- [`duration`](../src/messages.ts)
 
 <a id="agent-messages"></a>Agents and workflows. Source:
 - [`Session.onAgents`, `onAgent`, `readAgents`, `showCard`, `cardEditMs`](../src/hub.ts)
@@ -1484,6 +1529,8 @@ The prompts of a session, from the members of [4.3](#43-session-groups), are del
 | `POST /reset-owners` | none | `{link}`, the link of the new Main group. The group is replaced at once, even while owners exist | [`Service.routes`](../src/service.ts), [`Hub.resetOwners`](../src/hub.ts) |
 | `POST /stop` | none | `{}` after the stop sequence. The process exits after the reply | [`Service.routes`](../src/service.ts) |
 
+`limits` of `/turn` also comes from `session_measure`, as `{week?}` ([4.1](#session-measure)).
+
 | Status | Error | Condition |
 |---|---|---|
 | 401 | `Unauthorized` | token missing or wrong |
@@ -1616,7 +1663,8 @@ The default is used for a missing or blank variable ([`readConfig`, `mainGroup`,
 | [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json) | name `simplex`, version `0.3.0`, equal to `package.json`, description, author, homepage, repository, license, keywords, `userConfig` |
 | [`.mcp.json`](../.mcp.json) | server `simplex`: `node ${CLAUDE_PLUGIN_ROOT}/dist/cli.js session` with the three option variables, and `timeout` 169800000 ms |
 | [`hooks/hooks.json`](../hooks/hooks.json) | The SessionStart hook runs `node "${CLAUDE_PLUGIN_ROOT}/dist/cli.js" hook session-start`, with timeout 600 s. The command of PreToolUse, with matcher `mcp__plugin_simplex_simplex__.*`, is `node "${CLAUDE_PLUGIN_ROOT}/plugin/allow.js"`. UserPromptSubmit, Stop, PostModelSwitch and PostCompact use `node "${CLAUDE_PLUGIN_ROOT}/dist/cli.js" hook turn`, with `async: true`, and so do a second PreToolUse entry, PostToolUse and PostToolUseFailure, each with matcher `*`. The second PreToolUse entry also has a hook of type `mcp_tool`: it calls the tool `pre_tool_use` of the server `plugin:simplex:simplex` with the input `{"tool": "${tool_name}"}`, with timeout 5 s ([4.1](#41-tools-in-the-plugin)). MessageDisplay runs `node "${CLAUDE_PLUGIN_ROOT}/dist/display.js"`, with timeout 2 s, without `async`: Claude Code runs this event's hooks in the foreground. PermissionRequest and Elicitation run `node "${CLAUDE_PLUGIN_ROOT}/dist/cli.js" hook ask`, without a matcher, with timeout 86,400 s, which is longer than the longest expiry of a card, 23 hours. StopFailure, and Notification with the matcher `permission_prompt\|worker_permission_prompt\|elicitation_dialog\|elicitation_url_dialog\|agent_needs_input\|quota_auto_resume_stale\|quota_auto_resume_disabled`, run `hook turn` with `async: true` |
-| [`hooks/plugin.ts`](../hooks/plugin.ts) | the hooks module, [below](#hooks-module-files) |
+| [`hooks/plugin.ts`](../hooks/plugin.ts) | the hooks module that `modules` names, [below](#hooks-module) |
+| [`hooks/usage.ts`](../hooks/usage.ts) | the module of the weekly usage, [below](#hooks-module) |
 | [`hooks/withdraw.ts`](../hooks/withdraw.ts) | the hooks of withdrawn prompts, [below](#hooks-module-files) |
 | [`package.json`](../package.json) | `files`: the build, `README.md` and the plugin files, without a lockfile. With `bundleDependencies: true`, the pack bundles the production packages of `node_modules`, the dependencies and their dependencies, and no development package. `prepack` deletes `dist` and builds it again. Claude Code installs a plugin's dependencies only when `bun.lock`, `npm-shrinkwrap.json`, `package-lock.json` or `bun.lockb` is in its folder. So it installs nothing here, and the plugin loads its bundled modules |
 | [`package-lock.json`](../package-lock.json) | the tree that `npm ci` installs for development and in `build.yml` before the publication. Its production packages are marked `inBundle`. It is not packed |
@@ -1625,20 +1673,38 @@ The default is used for a missing or blank variable ([`readConfig`, `mainGroup`,
 | `dist/status-line.js` | the status line command, built from [`src/status-line.ts`](../src/status-line.ts), see below |
 | [`/.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json) | marketplace `simplex-chat`, plugin `simplex`, source `{"source": "npm", "package": "@simplex-chat/mcp"}` |
 
-<a id="hooks-module-files"></a>The hooks module, which Claude Code runs from its source:
-- `modules` of `hooks.json` names `./plugin.ts`: Claude Code loads one hooks module per plugin.
-- The `register` of `plugin.ts` calls the `register` of `withdraw.ts`, whose types it imports with `import type`.
-- The `prompt.submit` hook of `withdraw.ts`:
+<a id="hooks-module"></a>The hooks module:
+- [`hooks/plugin.ts`](../hooks/plugin.ts) registers:
+  - [`hooks/usage.ts`](../hooks/usage.ts);
+  - [`hooks/withdraw.ts`](../hooks/withdraw.ts).
+- `modules` of hooks.json names `./plugin.ts`; Claude Code loads one hooks module of a plugin.
+- Claude Code runs it from its source. Its `register` calls the `register` of each module of the plugin.
+- It imports the modules' types with `import type`.
+- Claude Code versions:
+  - 2.1.286 or later load it;
+  - 2.1.275 to 2.1.285 load it only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`
+    or the early-access flag `tengu_plugin_hooks_modules`;
+  - with them, 2.1.242 to 2.1.274 refuse the whole module, as they have no `session.measure`;
+  - before 2.1.242, `modules` is ignored.
+- The `session.measure` hook of `usage.ts` calls `session_measure` of the server `plugin:simplex:simplex`
+  when `changed` has `rateLimits`:
+  - the input is the `seven_day` window of `rateLimits`, `percentUsed` and `resetsAt` in Unix seconds;
+  - without that window or its `resetsAt`, the input has no week.
+- The hook passes each measurement on without waiting for the call, and ignores a failed call.
+- Claude Code measures after each turn of the main loop, and when a window moves a whole point, appears or leaves.
+
+<a id="hooks-module-files"></a>The hooks of `withdraw.ts`:
+- The `prompt.submit` hook:
   - asks `prompt_submit` for each prompt of the server `plugin:simplex:simplex`;
   - names the items of the prompt's tags, without the tags with `withdrawn`;
   - answers `{drop}` for a withdrawn prompt;
   - passes the prompt by its `.catch` when the hook fails.
-- Its `turn.start` hook checks the main loop's turn every second:
+- The `turn.start` hook checks the main loop's turn every second:
   - `$.fs.read` of the file `signal`;
   - at a changed text, `turn_check` with the items of the turn's prompts;
   - these include the prompts queued before the turn and those added to it;
   - at a stop, `$.turn.abort`, then `turn_check` with `stopped`.
-- Its `turn.complete` hook ends the check.
+- The `turn.complete` hook ends the check.
 - A failed call leaves the prompt or the turn as it is.
 
 Hook input fields used ([`SessionStartInput`, `TurnInput`, `Origin`, `TranscriptEntry`, `Usage`](../src/hook.ts)):
@@ -1677,6 +1743,7 @@ The hooks follow the monitors of WebSockets that the lead starts ([`monitorStart
 Claude Code runs the person's `statusLine` command through a shell after each response of the model, at changes of the model, the effort level and other inputs, and at the reset of a usage window. It passes the input on stdin, with `CLAUDE_PID` in the environment. It refuses `${CLAUDE_PLUGIN_ROOT}` in that command, which belongs to no plugin. The service writes `ROOT/status-line.js` at each start, `import(URL).then(module => module.runStatusLine())` with the URL of its own `dist/status-line.js`, through a temporary file renamed into place, readable only by the user; a failed write is logged ([`writeStatusLine`](../src/files.ts), [`Service.start`, `productionDeps`](../src/service.ts)). The setting `node "${SIMPLEX_MCP_HOME:-$HOME/.simplex-mcp}/status-line.js"` reaches that file in each machine or container. Claude Code runs that file also when no service could start in that folder, so the folder must be writable only by the user. `dist/status-line.js` loads only Node modules, `paths.ts` and `service-request.ts` ([`statusLine`, `limitParts`, `runStatusLine`](../src/status-line.ts)):
 - It prints the parts known of `model.display_name`, `effort LEVEL` from `effort.level`, `N% context` from `context_window.used_percentage`, `5 h: N%` and `week: N%` from `rate_limits.five_hour` and `seven_day`, joined by ` · `, with each percentage rounded down, and `❗️` after a usage of 95% or more, also in the end line.
 - Then it sends `{id: session_id, pid, at, effort, limits, statusLine: true}` with `POST /turn`, when it has an effort level or a window. `limits` holds `fiveHour` and `week`, each `{percent, resetsAt}` from `used_percentage` and `resets_at`. It waits for the reply at most 1 s, starts no service and makes no retry.
+- The hub shows only `week`, which the hooks module also sends ([4.1](#session-measure)).
 
 The UserPromptSubmit hook finds the prompt's record among the last entries of the transcript. A record is a user entry, without subagent entries and tool results, or a `queued_command` attachment, the record of a prompt that Claude Code added to a running turn. The record is the newest one whose text equals the prompt: the entry whose `promptId` equals the hook's `prompt_id`, or a record after the first entry with that ID. Claude Code gives the hook of a prompt added to a running turn that turn's prompt ID, and the turn's tool results carry it too, so the first entry with that ID is found also when the turn's first entry is out of the tail. Until an entry with `prompt_id` is in the tail, the hook waits for it, and at the last read it takes any record with the prompt's text. While a `queue-operation` `enqueue` entry with the prompt's text follows the record, the hook waits too: the prompt is a later one with the same text, still queued. Without `prompt_id`, as in older Claude Code, it takes any record at once. `typed` is true when the record's `origin.kind` is `human`, and `midTurn` is true when the record is not the entry with `prompt_id`. A record that is a user entry with another `promptId` is the first entry of a later turn, as for a prompt typed during a turn that Claude Code takes after that turn; `takenAt` is that entry's `timestamp`. Claude Code writes the entry only after the synchronous UserPromptSubmit hooks end, and it creates the transcript file with the session's first entry. So the hook reads the transcript up to 600 times, 100 ms apart. A missing transcript is read again, as a transcript without the entry is. Claude Code runs the hook of a person's prompt when it is submitted, and of its own prompts only when they are taken. So at the last read, the hook classifies a record still followed by such an `enqueue` entry by the record, and marks a typed one mid-turn: the queued prompt is the typed prompt itself, or a later prompt with the text of Claude Code's own prompt. When no record is found within these reads, an `enqueue` entry with the prompt's text after the entry with `prompt_id`, or anywhere without that entry, makes the prompt typed and mid-turn. Otherwise `typed` is true when an entry with `prompt_id` has the origin `human` ([`promptReads`, `transcriptReadMs`, `promptKind`, `findInTranscript`, `promptRecord`, `isPrompt`, `recordText`, `recordKind`](../src/hook.ts)).
 

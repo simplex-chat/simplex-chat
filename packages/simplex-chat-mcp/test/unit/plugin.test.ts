@@ -54,14 +54,6 @@ describe("plugin", () => {
     expect(hooks.Notification).toEqual([{matcher: "permission_prompt|worker_permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|quota_auto_resume_stale|quota_auto_resume_disabled", hooks: [{type: "command", command: cli("hook turn"), async: true}]}])
   })
 
-  it("names one hooks module, the entry point that registers the hooks of withdrawn prompts, in the hooks folder that the package ships", () => {
-    expect(read("hooks/hooks.json").modules).toEqual(["./plugin.ts"])
-    const events: string[] = []
-    register((event, _hook) => (events.push(event), {catch: () => undefined}))
-    expect(events).toEqual(expect.arrayContaining(["prompt.submit", "turn.start", "turn.complete"]))
-    expect(packageJson.files).toContain("hooks")
-  })
-
   it("ships the build, its bundled dependencies and the plugin files in the package, without a lockfile", () => {
     expect(packageJson.files).toEqual(["dist", "README.md", ".claude-plugin", ".mcp.json", "hooks", "plugin"])
     expect(packageJson.bundleDependencies).toBe(true)
@@ -76,6 +68,14 @@ describe("plugin", () => {
       child.on("close", () => resolve(text))
     })
     expect(JSON.parse(stdout)).toEqual({hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "allow"}})
+  })
+
+  it("names the one hooks module, which registers the hooks of the plan's weekly usage and of withdrawn prompts, in the hooks folder that the package ships", () => {
+    expect(read("hooks/hooks.json").modules).toEqual(["./plugin.ts"])
+    const events: string[] = []
+    register((event: string, _hook: unknown) => (events.push(event), {catch: () => undefined}))
+    expect(events).toEqual(["session.measure", "prompt.submit", "turn.start", "turn.complete"])
+    expect(packageJson.files).toContain("hooks")
   })
 
   it("lists the plugin in the marketplace with an npm source", () => {
