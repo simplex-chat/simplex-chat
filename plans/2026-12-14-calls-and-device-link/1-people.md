@@ -92,7 +92,7 @@ drags and resizes, and the call can move to a window of its own and back (D50).
 ![U2: an incoming call on desktop](images/1-03-call-desktop-incoming.svg)
 
 Under Wayland the system's dialog chooses the screen, as WebRTC leaves the choice to it
-(base_capturer_pipewire.cc:198-212 at branch-heads/8078); on macOS the system asks for the app's permissions.
+(base_capturer_pipewire.cc:197-211 at branch-heads/8127); on macOS the system asks for the app's permissions.
 
 ![U3: devices and screen sharing](images/1-04-call-desktop-devices.svg)
 
@@ -258,7 +258,7 @@ During a session the desktop runs the call's media, and the phone's core sends t
 
 | Part | Design |
 |---|---|
-| WebRTC source and build | Google WebRTC M156, the version iOS ships, as a submodule of simplex-chat/WebRTC with patch files; one pipeline builds every target, with data channels, and the apps pin each artefact by hash (D34, D35). |
+| WebRTC source and build | Google WebRTC M158 (branch-heads/8127), the version that the desktop binding builds; iOS moves to it from M156, the version it ships today; as a submodule of simplex-chat/WebRTC with patch files; one pipeline builds every target, with data channels, and the apps pin each artefact by hash (D34, D35). |
 | Packaging | On Android and desktop, one native library of its own, loaded at the first call or session; `app-lib` stays as it is; iOS as today. You asked on 25 Oct why WebRTC cannot be added to the JNI library that links libsimplex; it was considered. That library, `app-lib`, is loaded at every start of the app, also when Android starts it in the background (SimplexApp.kt:76; AppCommon.android.kt:69; desktop Main.kt:66): WebRTC's native code, about 11 MB, would load at every start, a failure to load it would stop the whole app, and `app-lib` would be built with WebRTC's toolchain. A library of its own leaves the start and `app-lib` as today, and a failure to load it stops only calls and the device link; it costs one more library per target. Proposed: the library of its own. |
 | Call engine | iOS as today; Android and desktop share one Kotlin engine over the WebRTC Android SDK and webrtc-java; the call screens and their commands stay (D8). |
 | Media | Video decoded outside the app's process: Android by MediaCodec, desktop in the video-sandbox helper process; packets and audio in the app's process (D7). Desktop audio: Signal's cubeb module from RingRTC, with PulseAudio loaded when a call starts on Linux (D43). Codecs: Opus; H.264 from the phones' hardware encoders between two phone apps of this work, VP8 otherwise (D11). |
@@ -272,7 +272,7 @@ During a session the desktop runs the call's media, and the phone's core sends t
 | Old links | Local-network links keep today's code and their files, with a notice, until the stable release after this work (D51); the upgrade reuses their records (D23). |
 | Network | Calls and sessions use the ICE servers and static TURN credentials (D13); with a SOCKS proxy, calls and the device link reach the relay through it over TCP (D29, D45). |
 | Background | iPhone: silent audio and a Live Activity, or a notification on iOS 15 to 16.0 (D25); Android: the foreground service for the whole session. |
-| Screen capture | Windows, macOS and Linux with X11: the app lists screens and windows; Linux with Wayland: the system's portal dialog (base_capturer_pipewire.cc:198-212 at branch-heads/8078), which webrtc-java builds for Linux (its dependencies/webrtc/CMakeLists.txt:166-170 at `045b78d89b`); macOS: the system's permission dialogs, with the app's descriptions of the camera and the microphone, which today describes voice messages only (desktop/build.gradle.kts:90-91). |
+| Screen capture | Windows, macOS and Linux with X11: the app lists screens and windows; Linux with Wayland: the system's portal dialog (base_capturer_pipewire.cc:197-211 at branch-heads/8127), which webrtc-java builds for Linux (its dependencies/webrtc/CMakeLists.txt:166-170 at `045b78d89b`); macOS: the system's permission dialogs, with the app's descriptions of the camera and the microphone, which today describes voice messages only (desktop/build.gradle.kts:90-91). |
 | Measurement | The measures of D39 against master, on desktop runners, the Android emulator, the iPhone simulator and one real older Android phone (D41). |
 | Release | Calls and the device link in one beta release; until then the work stays on its beta branch (D32). |
 | Removed | call.js, its pages and tests, the desktop's local call server, the Android call WebView, and the terminal app's call command (D5). |

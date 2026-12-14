@@ -1,9 +1,8 @@
 # Calls and the device link: specification
 
 Part 3 of the plan, for the agents who implement the work and for code reviewers. It follows part 1
-([1-people.md](1-people.md)) and the decisions ([2-decisions.md](2-decisions.md)). Open points are in
-[questions.md](questions.md): Q21 sets the WebRTC version of section 6.1, Q22 the website's call page of section 6.6,
-and T1 and T2 the dependencies of section 8.
+([1-people.md](1-people.md)) and the decisions ([2-decisions.md](2-decisions.md)). The dependencies T1 and T2 of
+section 8 are in [questions.md](questions.md).
 
 Citations:
 
@@ -13,7 +12,7 @@ Citations:
 | `mq:` | simplexmq `src/Simplex/` at `475c496eae`, the commit that cabal.project:27 pins |
 | `kt:` | simplex-chat `apps/multiplatform/common/src/` at `e574221e16` |
 | `ios:` | simplex-chat `apps/ios/` at `e574221e16` |
-| `w:` | Google WebRTC `branch-heads/8078` at `19576e37870b`, the commit of the iOS release 156.0.0 |
+| `w:` | Google WebRTC `branch-heads/8127` (M158) at `fb1c41a93d92`, the version of every app (6.1) |
 | `wj:` | devopvoid/webrtc-java at `045b78d89b`, from the repository root |
 | `sw:` | simplex-chat/WebRTC at `7771ab09`, the commit the iOS app pins (ios:SimpleX.xcodeproj/project.pbxproj:2907-2914) |
 
@@ -325,7 +324,7 @@ sequenceDiagram
 ```
 
 The preferences are set on the camera and screen transceivers before the offer and before the answer; every later
-offer, an ICE restart included, is made from them (w:pc/sdp_offer_answer.cc:1030-1042).
+offer, an ICE restart included, is made from them (w:pc/sdp_offer_answer.cc:1017-1029).
 
 ### 3.2 A call during a session
 
@@ -417,7 +416,7 @@ so its calls use VP8.
 A video frame that starts with `00 00 01 h` or `00 00 00 01 h`, where h < 0x80, is H.264; any other video frame is VP8
 in today's format; audio is unchanged (R1). A VP8 frame is never read as H.264: byte 0 of a VP8 delta frame is odd,
 and bytes 3-5 of a key frame are `9d 01 2a` (RFC 6386, 9.1). The type is read per frame, as the send codec can change
-during a call (w:media/engine/webrtc_video_engine.cc:1268-1291).
+during a call (w:media/engine/webrtc_video_engine.cc:1271-1293).
 
 | Step | Rule |
 |---|---|
@@ -436,11 +435,11 @@ Grounds:
   `slice_type` and `pic_parameter_set_id` up to 1080p.
 - SPS may be rewritten, and SPS and PPS prepended, on receipt (w:modules/video_coding/h264_sps_pps_tracker.cc:74-109,
   154-192); this changes only unencrypted units.
-- Decryption follows frame assembly (w:video/rtp_video_stream_receiver2.cc:1173-1174) and is in place; the frame grows
+- Decryption follows frame assembly (w:video/rtp_video_stream_receiver2.cc:1187-1188) and is in place; the frame grows
   by 28 bytes, the iOS adapter's size change (ios:Shared/Views/Call/WebRTCClient.swift:18, 119).
 - Raw packetization was not chosen: it needs SDP munging or a constraint that applies to VP8 too, and a
   frame-descriptor header extension that is not negotiated by default
-  (w:modules/rtp_rtcp/source/video_rtp_depacketizer_raw.cc:21-26; w:video/rtp_video_stream_receiver2.cc:524-630).
+  (w:modules/rtp_rtcp/source/video_rtp_depacketizer_raw.cc:21-26; w:video/rtp_video_stream_receiver2.cc:525-631).
 
 ### 4.2 The device link's messages
 
@@ -592,7 +591,7 @@ The WebRTC library is loaded at the first call or session, and before the app ac
 
 The proxy is the app's SOCKS proxy in the mode "always"; the mode "onion only" (mq:Messaging/Client.hs:295-301) is
 treated as without proxy, as for SMP servers. TURN over TCP through SOCKS is our `PacketSocketFactory` (6.1), set in
-`PeerConnectionFactoryDependencies::packet_socket_factory` (w:api/peer_connection_interface.h:1491-1493).
+`PeerConnectionFactoryDependencies::packet_socket_factory` (w:api/peer_connection_interface.h:1492-1494).
 
 ## 5. Database
 
@@ -632,8 +631,8 @@ a `linked_devices` row is an old local-network link. The `calls` table is unchan
 
 | Path | Change |
 |---|---|
-| `webrtc/src` | a git submodule of webrtc.googlesource.com/src at the commit of Q21: `fb1c41a93d92`, the head of `branch-heads/8127` (M158), recommended; `.gclient` written by the build script, unmanaged, with `checkout_instrumented_libraries` false and the unnamed test-resources hook suppressed; gclient syncs DEPS without moving the submodule (verified by a run at `19576e37`) |
-| `depot_tools` | a submodule at the commit that the WebRTC commit's DEPS pins, with `DEPOT_TOOLS_UPDATE=0`; today sw:scripts/build.sh:105-113 clones and pulls the head of `main` |
+| `webrtc/src` | a git submodule of webrtc.googlesource.com/src at `fb1c41a93d92`, the head of `branch-heads/8127` (M158), the branch that webrtc-java builds; iOS moves to it from M156 (`branch-heads/8078`, release 156.0.0); `.gclient` written by the build script, unmanaged, with `checkout_instrumented_libraries` false and the unnamed test-resources hook suppressed; gclient syncs DEPS without moving the submodule (verified by a run at 8078's `19576e37`) |
+| `depot_tools` | a submodule at `b1c2e86792a7`, the commit that DEPS pins (DEPS:542-543 at `fb1c41a93d92`), with `DEPOT_TOOLS_UPDATE=0`; today sw:scripts/build.sh:105-113 clones and pulls the head of `main` |
 | `third_party/webrtc-java` | a submodule of devopvoid/webrtc-java at `045b78d89b`, whose branch is 8127 (wj:webrtc-jni/pom.xml:15); its six WebRTC patches applied from that path; `windows/clang_fpm_scale_linkage.patch` not applied, as it serves Windows arm64 |
 | `third_party/ringrtc`, `cubeb-rs`, `cubeb`, `cubeb-pulse-rs`, `signal-webrtc` | submodules at the upstream bases of the forks of `sh/desktop-native-calls`: ringrtc `v2.73.0`, cubeb-rs `cubeb-v0.38.0` with its nested cubeb and cubeb-pulse-rs, Signal's webrtc `e47f2d878f`, checked out sparsely for `ringrtc/rffi`; the forks' commits as patch files (D34) |
 | `patches/` | `0001-Frame-encryption-in-non-native-API.patch` (iOS; it applies to 8127 with line offsets, checked with `git apply --check`); new: webrtc-java's native frame cryptor setters on `RTCRtpSender` and `RTCRtpReceiver`; its factory's `packet_socket_factory` (wj:webrtc-jni/src/main/cpp/src/JNI_PeerConnectionFactory.cpp:157-160); its CMake building against our WebRTC build and linking our code; cubeb's PulseAudio loaded at runtime (`pulse-dlopen` in cubeb-pulse-rs, libcubeb's CMake and cubeb-sys's build.rs; `pulse` removed from the cubeb-adm link) |
@@ -718,7 +717,7 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | What | Where |
 |---|---|
 | call.js, its pages and tests | packages/simplex-chat-webrtc; kt:commonMain/resources/assets/www |
-| the simplex.chat/call page, as Q22 decides | website/src/call; website/copy_call.sh; website/package.json:10, 21; website/.eleventy.js:458 |
+| the simplex.chat/call page (D5): links of earlier terminal versions then open no call (plans/2026-12-13-webrtc-library/1-people.md:275, where D5 is D16) | website/src/call; website/copy_call.sh; website/package.json:10, 21; website/.eleventy.js:458 |
 | the webrtc scope's rows | docs/contributing/TESTS.md:308; scripts/ci/README.md:258 |
 | user guide | docs/guide/audio-video-calls.md:73-74 rewritten for the app's call view; a page for linking a desktop; docs/FAQ.md, "My mobile app does not connect to desktop app" |
 
@@ -763,7 +762,7 @@ flowchart LR
 | # | Repository | Content | Tested by |
 |---|---|---|---|
 | 1 | simplex-chat/WebRTC | 6.1 for Android and desktop: submodules, builds, our C++ code, patches, CI, release | the library's own tests: the cryptor's vectors, two peer connections over loopback with a data channel, SOCKS through a local server; the exported symbols; a rebuild compared file by file |
-| 2 | simplex-chat/WebRTC | 6.1 for iOS: the framework from the same submodule with our code, after PR #6 (T2) | the same tests in the iOS simulator; the framework's exported symbols |
+| 2 | simplex-chat/WebRTC | 6.1 for iOS: the framework from the same submodule with our code, after PR #6 (T2); iOS moves from M156 to M158 | the same tests in the iOS simulator; the framework's exported symbols; the move to M158 verified by SimpleX Unit Tests and ios-sim on a simplex-chat branch that pins the new framework |
 | 3 | simplexmq | 4.3, 4.4 | ShortLinkTests, ConnectionRequestTests, RemoteControl over a pair of pipes |
 | 4 | simplex-chat | 6.3, with simplexmq of PR 3; the device transport in tests is an in-process loopback | `/Device link/`, `/Remote session/`, `/SimpleX chat protocol/`, `/WebRTC encryption/`, `/SimpleX chat client/direct tests/webrtc calls api/`, schema dumps, Bot API docs |
 | 5 | simplex-chat | 6.4 for calls, with the library of PR 1 pinned by hash; the measurement harness (D39) | app tests, desktop snapshots, android-emu and desktop-linux, the measures against master |
