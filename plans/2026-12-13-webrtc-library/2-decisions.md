@@ -42,6 +42,25 @@ The questionnaire of 24–25 Oct numbered its questions; an answer is named here
 - Date and place: 13 Dec 2026, the plan's page, option (a) of Q2.
 - Shapes: R3, U4
 
+### D20 (Q8). Video decoded outside the app's process; packets and audio in it
+- Decision: on Android, a call's video is decoded by the system's decoders outside the app's process, and on desktop
+  in the video-sandbox plan's restricted helper process; packets and audio are handled in the app's process; iOS is
+  unchanged.
+- Date and place: 13 Dec 2026, the plan's page, option (d) of Q8, 23:03 UTC.
+- Shapes: R11, Packaging, Media placement, the Android and desktop bindings
+
+### D21 (Q1). Each app drives WebRTC; Android and desktop share one engine
+- Decision: calls stay per platform, as iOS calls depend on CallKit: iOS keeps its call engine, and Android and desktop
+  share one Kotlin engine.
+- Date and place: 13 Dec 2026, the plan's page, option (a) of Q1, 23:04 UTC.
+- Shapes: the Call engine part
+
+### D23 (Q5). call.js improvements not merged
+- Decision: changes to call.js are not merged, as call.js is removed in this work; the native engine is built to
+  their purpose instead.
+- Date and place: 13 Dec 2026, the plan's page, option (b) of Q5, 23:41 UTC.
+- Shapes: the Work this builds on table
+
 ### D6. Relay credentials as today
 - Decision: the credentials of the TURN relays stay static, as today (D7 of the device-link plan).
 - Date and place: 25 Oct 2026, conversation, answer 17.
@@ -59,7 +78,14 @@ The questionnaire of 24–25 Oct numbered its questions; an answer is named here
 - Decision: the core of the device link and the core of the calls are both built first, to show that both work; they
   are released as two beta releases within one stable release, in an order decided then.
 - Date and place: 25 Oct 2026, conversation, answer 2.
-- Shapes: Q6
+- Replaced: the two beta releases are replaced by D24.
+
+### D24 (Q6). Calls and the device link in one beta release
+- Decision: calls and the device link go into one beta release, so that both are shown to work, the library needs no
+  changes after it, and nothing is tested twice; while daily internal releases start, the WebRTC work stays on its
+  beta branch until it is complete. It replaces the two beta releases of D15.
+- Date and place: 13 Dec 2026, the plan's page, a comment on Q6, 23:43 UTC.
+- Shapes: the release
 
 ### D8. Calls and the device link before the in-app browser
 - Decision: work on the in-app browser waits; calls and the device link come first.
@@ -100,7 +126,15 @@ The questionnaire of 24–25 Oct numbered its questions; an answer is named here
 ### D19. Battery use in calls goes down
 - Decision: battery use in calls goes down compared with master, not up.
 - Date and place: 13 Dec 2026, conversation, on Q8.
-- Shapes: R4, Q8, Q11
+- Shapes: R4, D20, D22
+
+### D22 (Q11). Measured on what users experience
+- Decision: native calls are measured against master on the time to connect, recovery after a network change, video
+  resolution and frame rate, audio gaps, CPU time for battery, memory and the app's start time, and app size; on
+  clean, lossy and slow networks and through relays only; on desktop runners, the Android emulator, the iPhone
+  simulator and one real older Android phone with the 32-bit app (D14). Master is measured in the same runs.
+- Date and place: 13 Dec 2026, the plan's page, all options of Q11, 23:36 UTC.
+- Shapes: R4, the Measurement part
 
 ### D13. Built from the end state
 - Decision: only what the end architecture uses is built; a problem is removed at its source by design.

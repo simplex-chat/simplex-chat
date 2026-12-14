@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" font-family="Helvetica, Arial, sans-serif" font-size="12">
+  <rect width="960" height="420" fill="#ffffff"/>
+
+  <text x="20" y="24" font-size="14" font-weight="bold" fill="#1c1d20">(c) As on the phones: back to the chats, a bar returns</text>
+  <rect x="20" y="40" width="210" height="150" rx="8" fill="#1c1d20" stroke="#9a9ca1"/>
+  <text x="32" y="60" fill="#e8e6e1">‹ Alice · 02:14</text>
+  <rect x="32" y="68" width="186" height="80" rx="4" fill="#3a3d44"/>
+  <text x="88" y="112" fill="#a0a3a9">remote video</text>
+  <rect x="168" y="72" width="44" height="30" rx="3" fill="#5f636a"/>
+  <circle cx="70" cy="170" r="9" fill="#5f636a"/>
+  <circle cx="95" cy="170" r="9" fill="#5f636a"/>
+  <circle cx="120" cy="170" r="9" fill="#5f636a"/>
+  <circle cx="145" cy="170" r="9" fill="#5f636a"/>
+  <circle cx="175" cy="170" r="9" fill="#c9302c"/>
+  <text x="238" y="118" fill="#5f636a">‹ back</text>
+  <path d="M236 124 L276 124" stroke="#5f636a" marker-end="url(#a)"/>
+  <rect x="285" y="40" width="210" height="150" rx="8" fill="#f2f1ec" stroke="#9a9ca1"/>
+  <rect x="285" y="40" width="210" height="22" rx="8" fill="#2fd058"/>
+  <text x="297" y="56" fill="#ffffff">Alice · 02:14 · tap to return</text>
+  <rect x="297" y="70" width="64" height="110" rx="4" fill="#e4e2da"/>
+  <text x="303" y="88" fill="#5f636a">chats</text>
+  <rect x="367" y="70" width="116" height="110" rx="4" fill="#ffffff" stroke="#d0cec6"/>
+  <text x="373" y="88" fill="#5f636a">chat with Bob</text>
+  <text x="20" y="210" fill="#5f636a">The phones' call screen and green bar over the chats.</text>
+  <text x="20" y="226" fill="#5f636a">The video is hidden while the chats show.</text>
+
+  <text x="520" y="24" font-size="14" font-weight="bold" fill="#1c1d20">(d) As (c), with a video tile over the chats</text>
+  <rect x="520" y="40" width="210" height="150" rx="8" fill="#1c1d20" stroke="#9a9ca1"/>
+  <text x="532" y="60" fill="#e8e6e1">‹ Alice · 02:14</text>
+  <rect x="532" y="68" width="186" height="80" rx="4" fill="#3a3d44"/>
+  <text x="588" y="112" fill="#a0a3a9">remote video</text>
+  <circle cx="570" cy="170" r="9" fill="#5f636a"/>
+  <circle cx="595" cy="170" r="9" fill="#5f636a"/>
+  <circle cx="620" cy="170" r="9" fill="#5f636a"/>
+  <circle cx="645" cy="170" r="9" fill="#5f636a"/>
+  <circle cx="675" cy="170" r="9" fill="#c9302c"/>
+  <path d="M736 124 L776 124" stroke="#5f636a" marker-end="url(#a)"/>
+  <rect x="785" y="40" width="160" height="150" rx="8" fill="#f2f1ec" stroke="#9a9ca1"/>
+  <rect x="785" y="40" width="160" height="22" rx="8" fill="#2fd058"/>
+  <text x="795" y="56" fill="#ffffff">Alice · 02:14</text>
+  <rect x="795" y="70" width="48" height="110" rx="4" fill="#e4e2da"/>
+  <rect x="849" y="70" width="86" height="110" rx="4" fill="#ffffff" stroke="#d0cec6"/>
+  <rect x="879" y="120" width="56" height="58" rx="4" fill="#3a3d44" stroke="#2fd058" stroke-width="2"/>
+  <text x="883" y="152" fill="#e8e6e1" font-size="10">video tile</text>
+  <text x="520" y="210" fill="#5f636a">As the phones' picture-in-picture of video calls.</text>
+  <text x="520" y="226" fill="#5f636a">Signal Desktop: "Minimize call" leaves a tile in the window.</text>
+
+  <text x="20" y="266" font-size="14" font-weight="bold" fill="#1c1d20">(e) The call in the chat pane, beside the chat list</text>
+  <rect x="20" y="282" width="300" height="120" rx="8" fill="#f2f1ec" stroke="#9a9ca1"/>
+  <rect x="32" y="292" width="70" height="100" rx="4" fill="#e4e2da"/>
+  <text x="38" y="310" fill="#5f636a">chats</text>
+  <rect x="108" y="292" width="200" height="100" rx="4" fill="#1c1d20"/>
+  <text x="116" y="308" fill="#e8e6e1">Alice · 02:14</text>
+  <rect x="116" y="314" width="184" height="52" rx="3" fill="#3a3d44"/>
+  <circle cx="160" cy="380" r="7" fill="#5f636a"/>
+  <circle cx="182" cy="380" r="7" fill="#5f636a"/>
+  <circle cx="204" cy="380" r="7" fill="#5f636a"/>
+  <circle cx="232" cy="380" r="7" fill="#c9302c"/>
+  <text x="340" y="320" fill="#5f636a">The chat list stays visible; another chat replaces the call pane, and a bar or tile returns to it.</text>
+  <text x="340" y="336" fill="#5f636a">Element Desktop shows a call this way. Unlike the phones.</text>
+
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#5f636a"/>
+    </marker>
+  </defs>
+</svg>
