@@ -24,8 +24,7 @@ In the SimpleX app, you will need:
 ## Step 1. Find a name
 
 Open [simplex.domains](https://simplex.domains) and search for the name you
-want. A name must have 6 to 63 letters: a–z, 0–9 and single hyphens between
-them. If the name is available, tap **Register**.
+want. If the name is available, tap **Register**.
 
 <img src="./images/register-simplex-name-search.png" alt="mystore.simplex, available, with Register" width="300">
 
