@@ -35,6 +35,10 @@ on:
         description: "a JSON array of bench_patches values, each run by picture-bench-arm on its own ubuntu-24.04-arm runner at -O2"
         type: string
         default: ""
+      bench_cc:
+        description: "with bench: C options added to simplex-chat's cc-options for one more picture-bench run, with all patches, such as -O3"
+        type: string
+        default: ""
 
 env:
   opt: ${{ (github.event_name == 'push' || inputs.bench) && 'O2' || 'O0' }}
@@ -694,12 +698,19 @@ jobs:
         shell: bash
         env:
           VARIANTS: ${{ matrix.bench_patches || inputs.bench_patches }}
+          BENCH_CC: ${{ inputs.bench_cc }}
         run: |
           while read -r patches; do
             docker exec -e SANDBOX_PATCHES="$patches" builder cbits/media-sandbox/tools/prepare.sh < /dev/null
             docker exec builder cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
             { echo "#### Patches: \`$patches\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           done <<< "${VARIANTS:-*}"
+          if [ -n "$BENCH_CC" ]; then
+            printf 'package simplex-chat\n    cc-options: %s\n' "$BENCH_CC" >> cabal.project.local
+            docker exec builder cbits/media-sandbox/tools/prepare.sh < /dev/null
+            docker exec builder cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
+            { echo "#### Patches: \`*\`, cc-options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Mount RAM disk for tests
         if: matrix.should_run == true && (matrix.arch == 'x86_64' || matrix.tests)
@@ -1437,12 +1448,19 @@ jobs:
         shell: bash
         env:
           VARIANTS: ${{ inputs.bench_patches }}
+          BENCH_CC: ${{ inputs.bench_cc }}
         run: |
           while read -r patches; do
             SANDBOX_PATCHES="$patches" cbits/media-sandbox/tools/prepare.sh < /dev/null
             cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
             { echo "#### Patches: \`$patches\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           done <<< "${VARIANTS:-*}"
+          if [ -n "$BENCH_CC" ]; then
+            printf 'package simplex-chat\n    cc-options: %s\n' "$BENCH_CC" >> cabal.project.local
+            cbits/media-sandbox/tools/prepare.sh < /dev/null
+            cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
+            { echo "#### Patches: \`*\`, cc-options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Mount RAM disk for tests
         if: matrix.should_run == true && matrix.arch == 'aarch64'
