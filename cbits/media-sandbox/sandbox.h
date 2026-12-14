@@ -46,6 +46,8 @@ typedef struct {
 } sandbox_header;
 
 typedef struct {
+  uint32_t width;
+  uint32_t height;
   const uint8_t *pixels;
   uint32_t layout;
   const uint8_t *icc;
@@ -57,6 +59,8 @@ typedef struct {
 typedef struct {
   uint32_t alpha;
   uint32_t profile;
+  uint32_t width;
+  uint32_t height;
 } sandbox_frames;
 
 typedef struct {
@@ -81,9 +85,9 @@ int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits,
 
 int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
 
-int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t deadline_ns, sandbox_image *image);
+int sandbox_decode(sandbox *session, uint32_t box_width, uint32_t box_height, uint64_t deadline_ns, sandbox_image *image);
 
-int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames);
+int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames);
 
 int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
 
@@ -113,7 +117,8 @@ int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const ui
 int sandbox_read_output(const sandbox_limits *limits, uint32_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t address,
                         const uint8_t *data, uint32_t length, char *message);
 
-int sandbox_read_start(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, char *message);
+int sandbox_read_start(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
+                       char *message);
 
 int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
                        char *message);

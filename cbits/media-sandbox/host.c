@@ -30,7 +30,7 @@
 
 #define HEADER_SIZE 28
 #define OUTPUT_SIZE 36
-#define START_SIZE 12
+#define START_SIZE 20
 #define FRAME_SIZE 20
 #define PREPARED_OUTPUT_SIZE 16
 #define PREPARED_SIZE (8 + PREPARED_OUTPUT_SIZE * SANDBOX_MAX_PREPARED)
@@ -1361,14 +1361,14 @@ int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, con
 }
 
 typedef struct {
-  uint32_t width, height, output;
+  uint32_t box_width, box_height, output;
 } Decode;
 
 static void decode(sandbox *session, void *argument)
 {
   Decode *call = argument;
 
-  call->output = w2c_image_decode(&session->instance, session->size, call->width, call->height, session->memory_mb);
+  call->output = w2c_image_decode(&session->instance, session->size, call->box_width, call->box_height, session->memory_mb);
 }
 
 static uint32_t layout_channels(uint32_t format, uint32_t layout)
@@ -1398,19 +1398,28 @@ static int guest_bytes(const sandbox *session, uint32_t address, uint64_t size, 
   return 1;
 }
 
-static int read_output(sandbox *session, uint32_t address, uint32_t width, uint32_t height, sandbox_image *image)
+static int within_header(const sandbox *session, uint32_t width, uint32_t height)
 {
-  uint32_t message, layout, channels;
+  return width >= 1 && width <= session->header.width && height >= 1 && height <= session->header.height && (uint64_t)width * height <= MAX_OUTPUT_PIXELS;
+}
+
+static int read_output(sandbox *session, uint32_t address, sandbox_image *image)
+{
+  uint32_t message, width, height, layout, channels;
 
   if (!in_memory(session, address, OUTPUT_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   message = read_u32(session, address);
   if (message != 0)
     return decoder_failure(session, message);
+  width = read_u32(session, address + 4);
+  height = read_u32(session, address + 8);
   layout = read_u32(session, address + 12);
   channels = layout_channels(session->header.format, layout);
-  if (read_u32(session, address + 4) != width || read_u32(session, address + 8) != height || channels == 0)
+  if (!within_header(session, width, height) || channels == 0)
     return failure(session, SANDBOX_INVALID_OUTPUT);
+  image->width = width;
+  image->height = height;
   image->layout = layout;
   image->icc_size = read_u32(session, address + 24);
   image->exif_size = read_u32(session, address + 32);
@@ -1423,20 +1432,18 @@ static int read_output(sandbox *session, uint32_t address, uint32_t width, uint3
   return 0;
 }
 
-int sandbox_decode(sandbox *session, uint32_t width, uint32_t height, uint64_t deadline_ns, sandbox_image *image)
+int sandbox_decode(sandbox *session, uint32_t box_width, uint32_t box_height, uint64_t deadline_ns, sandbox_image *image)
 {
-  Decode call = {width, height, 0};
+  Decode call = {box_width, box_height, 0};
   int status;
 
   memset(image, 0, sizeof(*image));
-  if (!session->probed || width < 1 || width > session->header.width || height < 1 || height > session->header.height || !deadline_ns)
+  if (!session->probed || box_width < 1 || box_height < 1 || !deadline_ns)
     return failure(session, SANDBOX_INVALID_ARGUMENT);
-  if ((uint64_t)width * height > MAX_OUTPUT_PIXELS)
-    return failure(session, SANDBOX_MEMORY_LIMIT);
   session->env.deadline_ns = deadline_ns;
   if ((status = guarded(session, decode, &call)) != 0)
     return status;
-  return read_output(session, call.output, width, height, image);
+  return read_output(session, call.output, image);
 }
 
 typedef struct {
@@ -1509,19 +1516,20 @@ static int stop_frames(sandbox *session, int status)
 }
 
 typedef struct {
-  uint32_t width, height, playback, record;
+  uint32_t box_width, box_height, playback, record;
 } Start;
 
 static void start_frames(sandbox *session, void *argument)
 {
   Start *call = argument;
 
-  call->record = w2c_image_start(&session->instance, session->size, call->width, call->height, session->memory_mb, call->playback);
+  call->record = w2c_image_start(&session->instance, session->size, call->box_width, call->box_height, session->memory_mb, call->playback);
 }
 
 static int read_start(sandbox *session, uint32_t address, sandbox_frames *frames)
 {
-  uint32_t message, alpha, profile;
+  const int swapped = session->header.orientation >= 5;
+  uint32_t message, alpha, profile, width, height;
 
   if (!in_memory(session, address, START_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
@@ -1530,33 +1538,34 @@ static int read_start(sandbox *session, uint32_t address, sandbox_frames *frames
     return decoder_failure(session, message);
   alpha = read_u32(session, address + 4);
   profile = read_u32(session, address + 8);
-  if (alpha > 1 || profile > 1)
+  width = read_u32(session, address + 12);
+  height = read_u32(session, address + 16);
+  if (alpha > 1 || profile > 1 || !within_header(session, swapped ? height : width, swapped ? width : height))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   frames->alpha = alpha;
   frames->profile = profile;
+  frames->width = width;
+  frames->height = height;
   return 0;
 }
 
-int sandbox_start(sandbox *session, uint32_t width, uint32_t height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames)
+int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames)
 {
-  Start call = {width, height, playback, 0};
+  Start call = {box_width, box_height, playback, 0};
   int status;
 
   memset(frames, 0, sizeof(*frames));
   if (session->frames_failure)
     return session->frames_failure;
-  if (!session->probed || session->frame_width != 0 || width < 1 || width > session->header.width || height < 1 || height > session->header.height ||
-      playback > PLAYBACK_ANIMATION || !deadline_ns)
+  if (!session->probed || session->frame_width != 0 || box_width < 1 || box_height < 1 || playback > PLAYBACK_ANIMATION || !deadline_ns)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
-  if ((uint64_t)width * height > MAX_OUTPUT_PIXELS)
-    return stop_frames(session, failure(session, SANDBOX_MEMORY_LIMIT));
   session->env.deadline_ns = deadline_ns;
   status = guarded(session, start_frames, &call);
   session->reader = NULL;
   if (status != 0 || (status = read_start(session, call.record, frames)) != 0)
     return stop_frames(session, status);
-  session->frame_width = session->header.orientation >= 5 ? height : width;
-  session->frame_height = session->header.orientation >= 5 ? width : height;
+  session->frame_width = frames->width;
+  session->frame_height = frames->height;
   return 0;
 }
 
@@ -1712,7 +1721,9 @@ static void read_placed_output(sandbox *session, void *argument)
 
   place(session, placed);
   session->header.format = placed->format;
-  placed->status = read_output(session, placed->address, placed->width, placed->height, &image);
+  session->header.width = placed->width;
+  session->header.height = placed->height;
+  placed->status = read_output(session, placed->address, &image);
 }
 
 static int run_test(const sandbox_limits *limits, size_t size, Call call, void *argument, char *message)
@@ -1801,12 +1812,15 @@ static void read_placed_start(sandbox *session, void *argument)
   sandbox_frames frames = {0};
 
   place(session, placed);
+  session->header.width = placed->width;
+  session->header.height = placed->height;
   placed->status = read_start(session, placed->address, &frames);
 }
 
-int sandbox_read_start(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, char *message)
+int sandbox_read_start(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
+                       char *message)
 {
-  Placed placed = {.address = address, .length = length, .data = data};
+  Placed placed = {.address = address, .length = length, .width = width, .height = height, .data = data};
   int status = run_test(limits, 0, read_placed_start, &placed, message);
 
   return status ? status : placed.status;

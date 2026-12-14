@@ -35,8 +35,6 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
-import Data.List (find)
-import Data.Maybe (fromMaybe)
 import qualified Simplex.Chat.MediaSandbox as S
 import UnliftIO (Handle, hFileSize, tryIO)
 
@@ -81,7 +79,7 @@ open limits@Limits {maxPixels} input box@(boxWidth, boxHeight)
   | boxWidth < 1 || boxHeight < 1 = pure $ Left $ S.FRefused "invalid picture box"
   | otherwise = withSource limits input $ \source fileBytes -> do
       let playback header = if openedAs fileBytes header == OpenedAnimation then S.Animation else S.Still
-          options = S.DecodeOptions {S.limits = sandboxLimits 2000 limits, S.maxPixels = maxPixels, S.outputSize = \header -> Right $ frameSize box (playback header) header}
+          options = S.DecodeOptions {S.limits = sandboxLimits 2000 limits, S.maxPixels = maxPixels, S.box = box}
       fmap (\frames -> (openedAs fileBytes $ S.framesHeader frames, info frames, frames)) <$> S.openFramesSource options playback source
   where
     info frames =
@@ -97,25 +95,6 @@ openedAs fileBytes S.ImageHeader {S.frameCount, S.width, S.height}
   | otherwise = OpenedFirstFrame
   where
     pixels = toInteger width * toInteger height
-
-frameSize :: (Int, Int) -> S.Playback -> S.ImageHeader -> (Int, Int)
-frameSize (boxWidth, boxHeight) playback S.ImageHeader {S.format, S.width, S.height, S.orientation} = case (playback, format) of
-  (S.Still, S.JPEG) -> fromMaybe (width, height) $ find covers [(dctScaled s width, dctScaled s height) | s <- [8, 4, 2]]
-  (S.Still, S.WebP) -> (maximum [w, w', webpMinimum width], maximum [h, h', webpMinimum height])
-  _ -> (w, h)
-  where
-    box@(sourceWidth, sourceHeight) = if orientation >= 5 then (boxHeight, boxWidth) else (boxWidth, boxHeight)
-    (w, h) = sizeWithin box (width, height)
-    (w', h') = sizeWithin (sourceHeight, sourceWidth) (width, height)
-    covers (w'', h'') = w'' >= w && h'' >= h
-    dctScaled s side = (side + s - 1) `div` s
-    webpMinimum side = (side + 255) `div` 256
-
-sizeWithin :: (Int, Int) -> (Int, Int) -> (Int, Int)
-sizeWithin (boxWidth, boxHeight) (w, h) = (scaled w, scaled h)
-  where
-    scale = minimum [1, fromIntegral boxWidth / fromIntegral w, fromIntegral boxHeight / fromIntegral h] :: Double
-    scaled side = max 1 $ round $ fromIntegral side * scale
 
 prepare :: Limits -> Input -> S.PrepareBox -> Bool -> (Opened -> [S.PrepareOutput]) -> IO (Either S.Failure (Opened, [Either String ByteString]))
 prepare limits@Limits {maxPixels} input box square outputs = withSource limits input $ \source fileBytes -> do

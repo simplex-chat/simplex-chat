@@ -108,7 +108,7 @@ data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String
 data DecodeOptions = DecodeOptions
   { limits :: Limits
   , maxPixels :: Int
-  , outputSize :: ImageHeader -> Either String (Int, Int)
+  , box :: (Int, Int)
   }
 
 data Metadata = Metadata
@@ -181,28 +181,32 @@ decodeImageFrom :: DecodeOptions -> Input -> IO (Either Failure (ImageHeader, Dy
 decodeImageFrom options = decodeSource options . Reader
 
 decodeSource :: DecodeOptions -> Source -> IO (Either Failure (ImageHeader, DynamicImage, Metadata))
-decodeSource DecodeOptions {limits, maxPixels, outputSize} source =
+decodeSource DecodeOptions {limits, maxPixels, box} source =
   withSource source \open -> withLimits limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracket (open l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
         session <- peek sessionPtr
         runExceptT do
-          (imageHeader, (width', height'), stepMs) <- checkedHeader limits maxPixels outputSize session status header
+          (imageHeader, stepMs) <- checkedHeader limits maxPixels session status header
+          (boxWidth, boxHeight) <- boxSides box
           ExceptT $ allocaBytes #{size sandbox_image} \image -> runExceptT do
             deadline <- liftIO $ deadlineAfter stepMs
-            decodeStatus <- liftIO $ sandboxDecode session (fromIntegral width') (fromIntegral height') deadline image
+            decodeStatus <- liftIO $ sandboxDecode session boxWidth boxHeight deadline image
             checkStatus session decodeStatus
-            ExceptT $ readImage imageHeader (width', height') image
+            ExceptT $ readImage imageHeader image
 
-checkedHeader :: Limits -> Int -> (ImageHeader -> Either String (Int, Int)) -> Ptr Sandbox -> CInt -> Ptr () -> ExceptT Failure IO (ImageHeader, (Int, Int), Int)
-checkedHeader Limits {timeoutMs, nsPerPixel} maxPixels outputSize session status header = do
+checkedHeader :: Limits -> Int -> Ptr Sandbox -> CInt -> Ptr () -> ExceptT Failure IO (ImageHeader, Int)
+checkedHeader Limits {timeoutMs, nsPerPixel} maxPixels session status header = do
   checkStatus session status
   imageHeader@ImageHeader {width, height} <- ExceptT $ readHeader header
   let pixels = toInteger width * toInteger height
   when (pixels > toInteger maxPixels) $ throwError FTooLarge
-  size@(width', height') <- either (throwError . FRefused) pure $ outputSize imageHeader
-  when (width' < 1 || width' > width || height' < 1 || height' > height) $ throwError $ FRefused "invalid decode options"
-  pure (imageHeader, size, timeoutMs + fromInteger (toInteger nsPerPixel * pixels `div` 1000000))
+  pure (imageHeader, timeoutMs + fromInteger (toInteger nsPerPixel * pixels `div` 1000000))
+
+boxSides :: (Int, Int) -> ExceptT Failure IO (Word32, Word32)
+boxSides (boxWidth, boxHeight)
+  | any (\side -> side < 1 || toInteger side > toInteger (maxBound :: Word32)) [boxWidth, boxHeight] = throwError $ FRefused "invalid decode options"
+  | otherwise = pure (fromIntegral boxWidth, fromIntegral boxHeight)
 
 openFrames :: DecodeOptions -> (ImageHeader -> Playback) -> ByteString -> IO (Either Failure Frames)
 openFrames options playback = openFramesSource options playback . Bytes
@@ -211,7 +215,7 @@ openFramesFrom :: DecodeOptions -> (ImageHeader -> Playback) -> Input -> IO (Eit
 openFramesFrom options playback = openFramesSource options playback . Reader
 
 openFramesSource :: DecodeOptions -> (ImageHeader -> Playback) -> Source -> IO (Either Failure Frames)
-openFramesSource DecodeOptions {limits, maxPixels, outputSize} playback source =
+openFramesSource DecodeOptions {limits, maxPixels, box} playback source =
   withSource source \openSession -> withLimits limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracketOnError (open sessionPtr =<< openSession l sessionPtr header) (finalizeForeignPtr . snd) \(status, session) ->
@@ -219,14 +223,17 @@ openFramesSource DecodeOptions {limits, maxPixels, outputSize} playback source =
   where
     open sessionPtr status = (status,) <$> (peek sessionPtr >>= newForeignPtr sandboxCloseFinalizer)
     start session status header s = do
-      (imageHeader@ImageHeader {orientation}, (width', height'), stepMs) <- checkedHeader limits maxPixels outputSize s status header
+      (imageHeader, stepMs) <- checkedHeader limits maxPixels s status header
+      (boxWidth, boxHeight) <- boxSides box
       let framesPlayback = playback imageHeader
       ExceptT $ allocaBytes #{size sandbox_frames} \frames -> runExceptT do
         deadline <- liftIO $ deadlineAfter stepMs
-        startStatus <- liftIO $ sandboxStart s (fromIntegral width') (fromIntegral height') (playbackCode framesPlayback) deadline frames
+        startStatus <- liftIO $ sandboxStart s boxWidth boxHeight (playbackCode framesPlayback) deadline frames
         checkStatus s startStatus
         alpha <- liftIO (#{peek sandbox_frames, alpha} frames :: IO Word32)
         profile <- liftIO (#{peek sandbox_frames, profile} frames :: IO Word32)
+        width <- liftIO (#{peek sandbox_frames, width} frames :: IO Word32)
+        height <- liftIO (#{peek sandbox_frames, height} frames :: IO Word32)
         framesSession <- liftIO $ newMVar (Just session)
         pure
           Frames
@@ -234,7 +241,7 @@ openFramesSource DecodeOptions {limits, maxPixels, outputSize} playback source =
             , framesAlpha = alpha /= 0
             , framesProfile = if profile == 1 then CPDisplayP3 else CPNone
             , framesPlayback
-            , framesSize = if orientation >= 5 then (height', width') else (width', height')
+            , framesSize = (fromIntegral width, fromIntegral height)
             , framesSession
             , framesTimeoutMs = stepMs
             }
@@ -302,7 +309,7 @@ prepareSource PrepareOptions {prepareLimits, prepareMaxPixels, prepareBox, prepa
             session <- peek sessionPtr
             runExceptT do
               when (maxSide < 1 || toInteger maxSide > toInteger (maxBound :: Word32)) $ throwError $ FRefused "invalid prepare options"
-              (imageHeader, _, stepMs) <- checkedHeader prepareLimits prepareMaxPixels (\ImageHeader {width, height} -> Right (width, height)) session status header
+              (imageHeader, stepMs) <- checkedHeader prepareLimits prepareMaxPixels session status header
               let outputs = prepareOutputs imageHeader
                   count = length outputs
               when (count < 1 || count > #{const SANDBOX_MAX_PREPARED} || any invalidOutput outputs) $ throwError $ FRefused "invalid prepare options"
@@ -357,8 +364,10 @@ readHeader header = do
     #{const FORMAT_TIFF} -> Right $ imageHeader TIFF
     _ -> Left $ FRefused "invalid sandbox output"
 
-readImage :: ImageHeader -> (Int, Int) -> Ptr () -> IO (Either Failure (ImageHeader, DynamicImage, Metadata))
-readImage header (width, height) image = do
+readImage :: ImageHeader -> Ptr () -> IO (Either Failure (ImageHeader, DynamicImage, Metadata))
+readImage header image = do
+  width <- fromIntegral @Word32 <$> #{peek sandbox_image, width} image
+  height <- fromIntegral @Word32 <$> #{peek sandbox_image, height} image
   pixels <- #{peek sandbox_image, pixels} image
   layout <- #{peek sandbox_image, layout} image :: IO Word32
   icc <- peekBytes image #{peek sandbox_image, icc} #{peek sandbox_image, icc_size}
@@ -480,9 +489,9 @@ readSandboxOutput :: Limits -> Word32 -> Word32 -> (Word32, Word32) -> Word32 ->
 readSandboxOutput limits size format (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits \l message -> sandboxReadOutput l size format width height address (castPtr buf) (fromIntegral len) message
 
-readSandboxStart :: Limits -> Word32 -> ByteString -> IO (Either Failure ())
-readSandboxStart limits address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits \l message -> sandboxReadStart l address (castPtr buf) (fromIntegral len) message
+readSandboxStart :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
+readSandboxStart limits (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
+  testCall limits \l message -> sandboxReadStart l width height address (castPtr buf) (fromIntegral len) message
 
 readSandboxFrame :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
 readSandboxFrame limits (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
@@ -534,6 +543,6 @@ foreign import ccall safe "sandbox_read_header" sandboxReadHeader :: Ptr () -> W
 
 foreign import ccall safe "sandbox_read_output" sandboxReadOutput :: Ptr () -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 
-foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
+foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_frame" sandboxReadFrame :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt

@@ -41,7 +41,7 @@ mediaSandboxTests = do
   describe "readers" $ do
     it "should decode JPEG, PNG, GIF, BMP and TIFF as JuicyPixels does" testSameAsJuicyPixels
     it "should decode or refuse every test image of mozjpeg, libspng and libtiff" testLibraryImages
-    it "should decode JPEG at each scale M/8" testJpegScales
+    it "should decode JPEG at the scale of the box, 1/8 to 1" testJpegScales
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed and unsupported pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
@@ -85,7 +85,7 @@ testSameAsJuicyPixels = do
       rgb = pixelMap (\(PixelRGBA8 r g b _) -> PixelRGB8 r g b) rgba
       jpeg = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty grey
   Right (ImageY8 expected) <- pure $ decodeJpeg jpeg
-  Right (ImageY8 actual, _) <- sandboxed Right jpeg
+  Right (ImageY8 actual, _) <- sandboxed wholeBox jpeg
   (imageWidth actual, imageHeight actual) `shouldBe` (37, 23)
   V.and (V.zipWith (\a b -> abs (fromIntegral a - fromIntegral b :: Int) <= 3) (imageData actual) (imageData expected)) `shouldBe` True
   forM_
@@ -93,17 +93,17 @@ testSameAsJuicyPixels = do
       ("BMP", BL.toStrict $ encodeBitmap rgb, ImageRGB8 rgb),
       ("TIFF", BL.toStrict $ encodeTiff rgb, ImageRGB8 rgb)
     ]
-    \(name, input, image) -> (name,) . fmap (rgba8 . fst) <$> sandboxed Right input `shouldReturn` (name, Right (rgba8 image))
+    \(name, input, image) -> (name,) . fmap (rgba8 . fst) <$> sandboxed wholeBox input `shouldReturn` (name, Right (rgba8 image))
   let gif = BL.toStrict $ encodeGifImage grey
   Right decodedGif <- pure $ decodeGif gif
-  fmap (rgba8 . fst) <$> sandboxed Right gif `shouldReturn` Right (rgba8 decodedGif)
+  fmap (rgba8 . fst) <$> sandboxed wholeBox gif `shouldReturn` Right (rgba8 decodedGif)
 
 testLibraryImages :: IO ()
 testLibraryImages = do
   files <- concat <$> sequence [testFiles jpegDir ".jpg", testFiles pngDir ".png", testFiles tiffDir ".tiff", testFiles tiffDir ".tif"]
   length files `shouldSatisfy` (> 100)
   forM_ files \file -> do
-    result <- sandboxed Right =<< B.readFile file
+    result <- sandboxed wholeBox =<< B.readFile file
     case result of
       Right _ -> pure ()
       Left e -> (file, sandboxFailure e) `shouldBe` (file, False)
@@ -111,9 +111,9 @@ testLibraryImages = do
 testJpegScales :: IO ()
 testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
   jpeg <- encodeRGB 100 Nothing (generateImage (\_ _ -> PixelRGB8 200 100 50) w h)
-  forM_ [1 .. 8] \eighths -> do
+  forM_ [1, 2, 4, 8] \eighths -> do
     let size = ((w * eighths + 7) `div` 8, (h * eighths + 7) `div` 8)
-    sandboxed (const $ Right size) jpeg >>= \case
+    sandboxed size jpeg >>= \case
       Right (ImageRGB8 (Image iw ih pixels), _) -> do
         (iw, ih) `shouldBe` size
         and (zipWith closeEnough (V.toList pixels) (cycle [200, 100, 50])) `shouldBe` True
@@ -125,7 +125,7 @@ testCutOff :: IO ()
 testCutOff = do
   let jpeg = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty $ photo (64, 64)
       png = BL.toStrict $ encodePng $ gradient (16, 16)
-      decode = fmap (fmap (samples . fst)) . sandboxed Right
+      decode = fmap (fmap (samples . fst)) . sandboxed wholeBox
       row (_, w, _, v) y = V.slice (y * w * 3) (w * 3) v
       headerEnd = scanStart jpeg
   full <- decode jpeg >>= either (fail . show) pure
@@ -143,15 +143,14 @@ testMalformed :: IO ()
 testMalformed = do
   jpeg <- encodeRGB 100 Nothing $ photo (37, 23)
   let withWidth w = jpegOfSize (w, 23) jpeg
-      header = decodeImage DecodeOptions {limits = defaultLimits, maxPixels = maxImagePixels, outputSize = Left . show}
       inputs = [jpeg, BL.toStrict $ encodePng $ gradient (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23), BL.toStrict $ encodeBitmap $ photo (37, 23)]
   forM_ [B.empty, "not a JPEG", "\xFF\xD8\xFF\xD9", withWidth 0, withWidth 65501] \input ->
-    void <$> sandboxed Right input >>= (`shouldSatisfy` isLeft)
-  void <$> sandboxed Right "\xFF\xD8\xFF\xD9" `shouldReturn` Left (FRefused "no image in JPEG")
-  void <$> header (withWidth 65500) `shouldReturn` Left (FRefused $ show $ ImageHeader JPEG 65500 23 1 1 1)
-  void <$> sandboxed Right "\0\0\1\0" `shouldReturn` Left FUnsupported
+    void <$> sandboxed wholeBox input >>= (`shouldSatisfy` isLeft)
+  void <$> sandboxed wholeBox "\xFF\xD8\xFF\xD9" `shouldReturn` Left (FRefused "no image in JPEG")
+  readImageHeader defaultLimits (withWidth 65500) `shouldReturn` Right (ImageHeader JPEG 65500 23 1 1 1)
+  void <$> sandboxed wholeBox "\0\0\1\0" `shouldReturn` Left FUnsupported
   forM_ inputs \input -> forM_ [0, 7 .. B.length input - 1] \i ->
-    sandboxed Right (flipByte i input) >>= \case
+    sandboxed wholeBox (flipByte i input) >>= \case
       Right _ -> pure ()
       Left e -> sandboxFailure e `shouldBe` False
 
@@ -185,17 +184,17 @@ testOrientations = do
 testLimits :: IO ()
 testLimits = do
   let png = BL.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 0 255) 4096 4096
-  void <$> sandboxedWith defaultLimits {memoryLimitMB = 16} Right png `shouldReturn` Left FTooLarge
-  void <$> sandboxedWith defaultLimits Right png >>= (`shouldSatisfy` isRight)
+  void <$> sandboxedWith defaultLimits {memoryLimitMB = 16} wholeBox png `shouldReturn` Left FTooLarge
+  void <$> sandboxedWith defaultLimits wholeBox png >>= (`shouldSatisfy` isRight)
   progressive <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral $ x + y)) 3000 1500
-  void <$> sandboxedWith defaultLimits {memoryLimitMB = 16} Right progressive `shouldReturn` Left FTooLarge
-  void <$> sandboxedWith defaultLimits Right progressive >>= (`shouldSatisfy` isRight)
-  void <$> sandboxedWith defaultLimits {memoryLimitMB = 1} Right png `shouldReturn` Left FTooLarge
-  void <$> sandboxedWith defaultLimits {timeoutMs = 1} Right png `shouldReturn` Left (FRefused "deadline exceeded")
-  void <$> sandboxed (\(w, h) -> Right (w + 1, h)) png `shouldReturn` Left (FRefused "invalid decode options")
+  void <$> sandboxedWith defaultLimits {memoryLimitMB = 16} wholeBox progressive `shouldReturn` Left FTooLarge
+  void <$> sandboxedWith defaultLimits wholeBox progressive >>= (`shouldSatisfy` isRight)
+  void <$> sandboxedWith defaultLimits {memoryLimitMB = 1} wholeBox png `shouldReturn` Left FTooLarge
+  void <$> sandboxedWith defaultLimits {timeoutMs = 1} wholeBox png `shouldReturn` Left (FRefused "deadline exceeded")
+  forM_ [(0, 1), (1, 0), (2 ^ (32 :: Int), 1)] \b -> void <$> sandboxed b png `shouldReturn` Left (FRefused "invalid decode options")
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
-  void <$> decodeImage (options defaultLimits Right) {maxPixels = maxBound} (jpegOfSize (37838, 37838) jpeg) `shouldReturn` Left FTooLarge
-  fmap (\(h, _, _) -> h) <$> decodeImage (options defaultLimits Right) jpeg `shouldReturn` Right (ImageHeader JPEG 227 149 1 1 1)
+  void <$> decodeImage (options defaultLimits wholeBox) {maxPixels = maxBound} (jpegOfSize (37838, 37838) jpeg) `shouldReturn` Left (FRefused "image is too large")
+  fmap (\(h, _, _) -> h) <$> decodeImage (options defaultLimits wholeBox) jpeg `shouldReturn` Right (ImageHeader JPEG 227 149 1 1 1)
 
 testTraps :: IO ()
 testTraps = do
@@ -218,12 +217,14 @@ testModuleOutputChecks = do
     header fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
   forM_ [(1, 1), (1, 2), (2, 3), (3, 3), (4, 3), (5, 3), (6, 3)] \(fmt, layout) ->
     output 0 fmt (2, 3) [0, 2, 3, layout, pixels, 0, 0, 0, 0] "" `shouldReturn` Right ()
+  output 0 2 (4, 6) [0, 2, 3, 2, pixels, 0, 0, 0, 0] "" `shouldReturn` Right ()
   output 0 1 (2, 3) [at + 36, 2, 3, 2, pixels, 0, 0, 0, 0] "invalid decode options\0" `shouldReturn` Left (FRefused "invalid decode options")
   forM_
     [ (0, 1, (2, 3), [0, 2, 3, 3, pixels, 0, 0, 0, 0]),
       (0, 2, (2, 3), [0, 2, 3, 1, pixels, 0, 0, 0, 0]),
       (0, 1, (2, 3), [0, 2, 3, 0, pixels, 0, 0, 0, 0]),
-      (0, 2, (3, 3), [0, 2, 3, 2, pixels, 0, 0, 0, 0]),
+      (0, 2, (2, 3), [0, 3, 3, 2, pixels, 0, 0, 0, 0]),
+      (0, 2, (2, 3), [0, 2, 0, 2, pixels, 0, 0, 0, 0]),
       (0, 2, (2, 3), [0, 2, 3, 2, maxBound - 8, 0, 0, 0, 0]),
       (0, 3, (65535, 65535), [0, 65535, 65535, 3, pixels, 0, 0, 0, 0]),
       (0, 2, (2, 3), [0, 2, 3, 2, pixels, pixels, 64 * 1048576 + 1, 0, 0]),
@@ -232,8 +233,8 @@ testModuleOutputChecks = do
       (0, 1, (2, 3), [maxBound, 2, 3, 2, pixels, 0, 0, 0, 0])
     ]
     \(size, fmt, request, fields) -> output size fmt request fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
-  forM_ [[0, 0, 0], [0, 1, 1]] \fields -> start fields "" `shouldReturn` Right ()
-  forM_ [[0, 2, 0], [0, 0, 2], [maxBound, 0, 0]] \fields -> start fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
+  forM_ [[0, 0, 0, 2, 3], [0, 1, 1, 1, 1]] \fields -> start fields "" `shouldReturn` Right ()
+  forM_ [[0, 2, 0, 2, 3], [0, 0, 2, 2, 3], [maxBound, 0, 0, 2, 3], [0, 0, 0, 3, 3], [0, 0, 0, 2, 0]] \fields -> start fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
   frame (2, 3) [0, 2, 3, pixels, 40] "" `shouldReturn` Right ()
   forM_ [((2, 3), [0, 3, 3, pixels, 40]), ((2, 3), [0, 2, 3, maxBound - 8, 40]), ((2, 3), [0, 2, 3, pixels, 16777216]), ((2, 3), [maxBound, 2, 3, pixels, 40])] \(size, fields) ->
     frame size fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
@@ -243,7 +244,7 @@ testModuleOutputChecks = do
     pixels = at + 64
     header fields text = readSandboxHeader small at (words32 fields <> text)
     output size fmt request fields text = readSandboxOutput small size fmt request at (words32 fields <> text)
-    start fields text = readSandboxStart small at (words32 fields <> text)
+    start fields text = readSandboxStart small (2, 3) at (words32 fields <> text)
     frame size fields text = readSandboxFrame small size at (words32 fields <> text)
     words32 = foldMap (le 4 . fromIntegral)
 
@@ -284,7 +285,7 @@ testDeadlineInReadCallback :: IO ()
 testDeadlineInReadCallback = do
   png <- B.readFile $ pngDir </> "basn2c08.png"
   let slow = (bytesInput png) {inputRead = \offset p n -> threadDelay 300000 >> inputRead (bytesInput png) offset p n}
-  (result, t) <- timed $ decodeImageFrom (options defaultLimits {timeoutMs = 100} Right) slow
+  (result, t) <- timed $ decodeImageFrom (options defaultLimits {timeoutMs = 100} wholeBox) slow
   void result `shouldBe` Left (FRefused "deadline exceeded")
   t `shouldSatisfy` \s -> s >= 0.3 && s < 1.2
 
@@ -299,8 +300,8 @@ testCallsWithoutDeadline = do
   let unlimited = defaultLimits {timeoutMs = 0}
       prepare = PrepareOptions unlimited maxImagePixels (HalvedWithin 4320) False (const [PrepareFile PrepareAuto 261120])
   void <$> readImageHeader unlimited jpeg `shouldReturn` Left (FRefused "invalid argument")
-  void <$> sandboxedWith unlimited Right jpeg `shouldReturn` Left (FRefused "invalid argument")
-  void <$> openFrames (options unlimited Right) (const Still) jpeg `shouldReturn` Left (FRefused "invalid argument")
+  void <$> sandboxedWith unlimited wholeBox jpeg `shouldReturn` Left (FRefused "invalid argument")
+  void <$> openFrames (options unlimited wholeBox) (const Still) jpeg `shouldReturn` Left (FRefused "invalid argument")
   void <$> prepareImage prepare jpeg `shouldReturn` Left (FRefused "invalid argument")
 
 testReplacedHandlers :: IO ()
@@ -313,13 +314,13 @@ testReplacedHandlers = do
 testConcurrent :: IO ()
 testConcurrent = do
   inputs <- mapM B.readFile . take 8 =<< testFiles pngDir ".png"
-  expected <- forM inputs \input -> fmap (samples . fst) <$> sandboxed Right input
+  expected <- forM inputs \input -> fmap (samples . fst) <$> sandboxed wholeBox input
   results <- replicateM 8 do
     done <- newEmptyMVar
     _ <- forkIO $ putMVar done =<< forM [1 :: Int .. 40] \i ->
       if even i
         then (== Left (FRefused "sandbox trap 1")) <$> loadSandboxByte defaultLimits {memoryLimitMB = 16} maxBound
-        else (== expected) <$> forM inputs \input -> fmap (samples . fst) <$> sandboxed Right input
+        else (== expected) <$> forM inputs \input -> fmap (samples . fst) <$> sandboxed wholeBox input
     pure done
   forM_ results \done -> takeMVar done >>= (`shouldBe` True) . and
 
@@ -329,10 +330,11 @@ testStillFrames = do
   pngs <- mapM (B.readFile . (pngDir </>)) ["basn6a08.png", "basn2c08.png", "basn0g08.png", "tbrn2c08.png", "basn2c16.png", "basn3p08.png", "basi2c08.png"]
   let inputs = jpeg : pngs <> [BL.toStrict $ encodeBitmap $ photo (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23)]
   forM_ inputs \input -> forM_ [id, halve] \scale -> do
-    let decodeOptions = options defaultLimits (Right . scale)
+    size <- either (fail . show) (pure . scale . headerSize) =<< readImageHeader defaultLimits input
+    let decodeOptions = options defaultLimits size
     (header, image, _) <- either (fail . show) pure =<< decodeImage decodeOptions input
     frames <- either (fail . show) pure =<< openFrames decodeOptions (const Still) input
-    let size = scale $ headerSize header
+    framesSize frames `shouldBe` size
     framesHeader frames `shouldBe` header
     framesProfile frames `shouldBe` CPNone
     rgba <- readFrame frames PremultipliedRGBA size
@@ -348,7 +350,7 @@ testGifFrames = do
       delays = [10, 20, 30, 40] :: [GifDelay]
   gif <- either fail (pure . BL.toStrict) $ encodeGifImages LoopingForever [(greyPalette, d, f) | (d, f) <- zip delays frames]
   Right expected <- pure $ decodeGifImages gif
-  opened <- either (fail . show) pure =<< openFrames (options defaultLimits Right) (const Animation) gif
+  opened <- either (fail . show) pure =<< openFrames (options defaultLimits wholeBox) (const Animation) gif
   frameCount (framesHeader opened) `shouldBe` 4
   decoded <- replicateM 4 $ readFrame opened PremultipliedRGBA size
   closeFrames opened
@@ -362,7 +364,7 @@ testOrientedFrames = do
   jpeg <- encodeRGB 100 Nothing $ generateImage quadrant 64 32
   displayP3 <- B.readFile "src/Simplex/Chat/Image/DisplayP3-v4.icc"
   forM_ orientedQuadrants \(orientation, size, colours) -> do
-    frames <- either (fail . show) pure =<< openFrames (options defaultLimits Right) (const Still) (jpegWithIcc displayP3 $ jpegWithExif orientation jpeg)
+    frames <- either (fail . show) pure =<< openFrames (options defaultLimits wholeBox) (const Still) (jpegWithIcc displayP3 $ jpegWithExif orientation jpeg)
     framesSize frames `shouldBe` size
     framesProfile frames `shouldBe` CPDisplayP3
     Right (pixels, 0) <- readFrame frames PremultipliedRGBA size
@@ -403,8 +405,8 @@ testReaderSameAsBytes = do
     let reader = (bytesInput input) {inputRead = \offset p n -> modifyIORef' readCalls (+ 1) >> inputRead (bytesInput input) offset p n}
     fromBytesHeader <- readImageHeader defaultLimits input
     readImageHeaderFrom defaultLimits reader `shouldReturn` fromBytesHeader
-    fromBytes <- fmap described <$> decodeImage (options defaultLimits Right) input
-    fmap described <$> decodeImageFrom (options defaultLimits Right) reader `shouldReturn` fromBytes
+    fromBytes <- fmap described <$> decodeImage (options defaultLimits wholeBox) input
+    fmap described <$> decodeImageFrom (options defaultLimits wholeBox) reader `shouldReturn` fromBytes
     preparedFromBytes <- prepareImage prepare input
     prepareImageFrom prepare reader `shouldReturn` preparedFromBytes
     readIORef readCalls >>= (`shouldSatisfy` (> 0))
@@ -418,8 +420,8 @@ testReaderFailures = do
   forM_ inputs \input -> forM_ [0, B.length input `div` 3, B.length input - 1] \cut -> do
     let failing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then pure False else inputRead (bytesInput input) offset p n}
         throwing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then fail "read failed" else inputRead (bytesInput input) offset p n}
-    void <$> decodeImageFrom (options defaultLimits Right) failing `shouldReturn` Left (FTransient "input read error")
-    void <$> decodeImageFrom (options defaultLimits Right) throwing `shouldReturn` Left (FTransient "input read error")
+    void <$> decodeImageFrom (options defaultLimits wholeBox) failing `shouldReturn` Left (FTransient "input read error")
+    void <$> decodeImageFrom (options defaultLimits wholeBox) throwing `shouldReturn` Left (FTransient "input read error")
 
 testBmpFileHeader :: IO ()
 testBmpFileHeader = forM_ dibs \(name, dib, offset) ->
@@ -449,14 +451,17 @@ maxImagePixels = 2 ^ (28 :: Int)
 testFiles :: FilePath -> String -> IO [FilePath]
 testFiles dir ext = map (dir </>) . sort . filter (ext `isSuffixOf`) <$> listDirectory dir
 
-options :: Limits -> ((Int, Int) -> Either String (Int, Int)) -> DecodeOptions
-options l size = DecodeOptions {limits = l, maxPixels = maxImagePixels, outputSize = size . headerSize}
+options :: Limits -> (Int, Int) -> DecodeOptions
+options l b = DecodeOptions {limits = l, maxPixels = maxImagePixels, box = b}
 
-sandboxed :: ((Int, Int) -> Either String (Int, Int)) -> ByteString -> IO (Either Failure (DynamicImage, Metadata))
+wholeBox :: (Int, Int)
+wholeBox = (65535, 65535)
+
+sandboxed :: (Int, Int) -> ByteString -> IO (Either Failure (DynamicImage, Metadata))
 sandboxed = sandboxedWith defaultLimits
 
-sandboxedWith :: Limits -> ((Int, Int) -> Either String (Int, Int)) -> ByteString -> IO (Either Failure (DynamicImage, Metadata))
-sandboxedWith l size input = fmap (\(_, img, metadata) -> (img, metadata)) <$> decodeImage (options l size) input
+sandboxedWith :: Limits -> (Int, Int) -> ByteString -> IO (Either Failure (DynamicImage, Metadata))
+sandboxedWith l b input = fmap (\(_, img, metadata) -> (img, metadata)) <$> decodeImage (options l b) input
 
 sandboxFailure :: Failure -> Bool
 sandboxFailure = \case
