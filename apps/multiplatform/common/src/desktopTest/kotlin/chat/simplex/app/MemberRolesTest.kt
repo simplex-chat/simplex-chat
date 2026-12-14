@@ -87,7 +87,7 @@ class MemberRolesTest {
     loadChats()
     ChatModel.chatId.value = "#1"
     val groupInfo = (ChatModel.chatsContext.chats.value.first { it.id == "#1" }.chatInfo as ChatInfo.Group).groupInfo
-    val member = runBlocking { ChatController.apiListMembers(null, 1) }.first { it.displayName == "cath" }
+    val member = assertNotNull(runBlocking { ChatController.apiListMembers(null, 1) }).first { it.displayName == "cath" }
     runComposeUiTest {
       setContent {
         CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
@@ -114,7 +114,7 @@ class MemberRolesTest {
   @Test
   fun membersOfUnknownRoleAreListed() {
     recorded("members/unknown-roles")
-    val members = runBlocking { ChatController.apiListMembers(null, 1) }
+    val members = assertNotNull(runBlocking { ChatController.apiListMembers(null, 1) })
     assertEquals(listOf("alice" to "owner", "cath" to "vip"), members.map { it.displayName to it.memberRole.memberRole })
     assertEquals(listOf("owner", "vip"), members.map { it.memberRole.text(isChannel = false) })
     assertEquals(listOf("vip", "owner"), members.map { it.memberRole }.sorted().map { it.memberRole })

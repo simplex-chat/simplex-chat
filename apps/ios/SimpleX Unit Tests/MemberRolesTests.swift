@@ -42,8 +42,9 @@ final class MemberRolesTests: XCTestCase {
     }
 
     @MainActor
-    func testMembersOfUnknownRoleAreListed() async {
-        let members = await apiListMembers(1)
+    func testMembersOfUnknownRoleAreListed() async throws {
+        let listed = await apiListMembers(1)
+        let members = try XCTUnwrap(listed)
         XCTAssertEqual(members.map(\.displayName), ["alice", "cath"])
         XCTAssertEqual(members.map(\.memberRole.rawValue), ["owner", "vip"])
         XCTAssertEqual(members.map { $0.memberRole.text(isChannel: false) }, ["owner", "vip"])
