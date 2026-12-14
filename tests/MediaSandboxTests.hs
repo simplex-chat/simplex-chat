@@ -33,7 +33,7 @@ import Simplex.Chat.Image (ImageFormat (..), decodeResizable, imageFormat, resiz
 import Simplex.Chat.MediaSandbox
 import System.Directory (listDirectory)
 import System.FilePath ((</>))
-import System.Info (arch)
+import System.Info (arch, os)
 import Test.Hspec
 
 mediaSandboxTests :: Spec
@@ -344,9 +344,11 @@ testCallsWithoutDeadline = do
   void <$> prepareImage prepare jpeg `shouldReturn` Left (FRefused "invalid argument")
 
 testReplacedHandlers :: IO ()
-testReplacedHandlers = do
-  forM_ [0, 1, 2] \replaced -> (replaced,) <$> loadSandboxReplaced small replaced `shouldReturn` (replaced, Left (FTransient "signal handler replaced"))
-  loadSandboxByte small 0 `shouldReturn` Right 0
+testReplacedHandlers
+  | os == "mingw32" = pendingWith "the handlers of Windows are vectored exception handlers"
+  | otherwise = do
+      forM_ [0, 1, 2] \replaced -> (replaced,) <$> loadSandboxReplaced small replaced `shouldReturn` (replaced, Left (FTransient "signal handler replaced"))
+      loadSandboxByte small 0 `shouldReturn` Right 0
   where
     small = defaultLimits {memoryLimitMB = 16}
 
