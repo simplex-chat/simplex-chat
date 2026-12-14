@@ -647,9 +647,8 @@ so a drag selection over it copies its hidden part too, as `getSelectedCopiedTex
 ## 7. Tests
 
 The fixtures, recorded by core tests in `tests/ChatTests/Groups.hs`:
-- `tests/fixtures/api/read-more.json`: `apiFixture` with `frMarkdown` of the texts of the estimate's vectors,
-  as the NameAlerts tests record markdown.
-  The app tests of the fold read the parse of a code block of 30 lines from it.
+- `tests/fixtures/api/read-more.json`: `apiFixture` with `frMarkdown` of a code block of 30 lines,
+  as the NameAlerts tests record markdown; the desktop test of the time after a hidden code block reads it.
 - `tests/fixtures/api/updates/group-read-more.json`:
   - a test "read more recorded for the apps" records with `eventsFixture`,
     as "live message recorded for the apps" does (`:1791-1818`);
