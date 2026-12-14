@@ -212,7 +212,7 @@ export interface AttachLine {
   withdrawn?: Withdrawal
 }
 
-// spec: spec/architecture.md#protocol-attachline
+// spec: spec/architecture.md#protocol-withdrawal
 export interface Withdrawal {
   item: number
   from: string

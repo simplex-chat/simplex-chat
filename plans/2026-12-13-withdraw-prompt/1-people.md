@@ -1,10 +1,18 @@
 # Withdraw a prompt
 
-Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). Specification: [3-spec.md](3-spec.md).
+Part 1 of the plan, for people.
+- Decisions: [2-decisions.md](2-decisions.md)
+- Open questions: [questions.md](questions.md)
+- Specification: [3-spec.md](3-spec.md)
 
 ## 1. Problem
 
-A member deletes their newest prompt in a session's group, but Claude Code already has it: Claude reads it at its next step, works on it, or keeps using it. The plugin tells Claude nothing of the deletion.
+A member deletes their newest prompt in a session's group, but Claude Code already has it. Claude then:
+- reads it at its next step;
+- or works on it;
+- or keeps using it.
+
+The plugin tells Claude nothing of the deletion.
 
 ![Today](images/1-01-today.svg)
 
@@ -19,14 +27,23 @@ A member deletes their newest prompt in a session's group, but Claude Code alrea
 
 ## 3. Product surface
 
-| Where | What |
-|---|---|
-| A session's group | Delete for everyone, on the member's newest prompt: the app's own action. The prompt then shows "marked deleted" to every member, or is removed while the group's preference "Delete for everyone" is on. Session groups are created with it off. |
-| Claude's answers | Only when Claude had the prompt: Claude says what it stopped, or that it will not use the prompt. |
+- A session's group: Delete for everyone, on the member's newest prompt, the app's own action.
+  - The prompt then shows "marked deleted" to every member.
+  - It is removed instead while the group's preference "Delete for everyone" is on.
+  - Session groups are created with it off.
+- Claude's answers, only when Claude had the prompt: Claude says what it stopped, or that it will not use it.
 
-| Not read yet | While Claude works on it | After the answer |
-|---|---|---|
-| ![Not read yet](images/1-02-not-read.svg) | ![While Claude works](images/1-03-while-working.svg) | ![After the answer](images/1-04-after-answer.svg) |
+Not read yet:
+
+![Not read yet](images/1-02-not-read.svg)
+
+While Claude works on it:
+
+![While Claude works](images/1-03-while-working.svg)
+
+After the answer:
+
+![After the answer](images/1-04-after-answer.svg)
 
 ## 4. Flows
 
@@ -57,27 +74,37 @@ sequenceDiagram
 
 ## 5. Principles and rules
 
-| | Rule |
-|---|---|
-| R1 (U1, U2, U3) | Only a member's newest prompt is withdrawn, when the member deletes it for everyone. A deletion of an older prompt, a deletion for oneself and a moderation by another member withdraw nothing. |
-| R2 (U1) | The plugin passes every prompt to Claude Code at once, as today, and holds no prompt. Claude Code drops a withdrawn prompt at the step or turn that would pass it to Claude (D5). |
-| R3 (U2) | When Claude works on the withdrawn prompt, Claude Code stops the turn at once, as Esc does: its running commands and foreground subagents stop. Background agents and background commands keep running. Then Claude is told (D5). |
-| R4 (U3) | When Claude answered the withdrawn prompt, Claude is told at once and confirms in short (D5). |
-| R5 (U4) | A prompt withdrawn before it reached Claude gets no post: the app's own deletion shows it, marked deleted or removed as the group's preference "Delete for everyone" sets. Claude replies only when it had the prompt: its turn was stopped, or had ended. |
-| R6 (U3) | A deletion while the session's Claude Code does not run is not passed to Claude. |
-| R7 (U1) | Claude Code versions without hooks modules only tell Claude, as in R4. |
+- R1 (U1 to U3): only a member's newest prompt is withdrawn, when the member deletes it for everyone.
+  These withdraw nothing:
+  - a deletion of an older prompt;
+  - a deletion for oneself;
+  - a moderation by another member.
+- R2 (U1): the plugin passes every prompt to Claude Code at once, as today, and holds no prompt.
+  Claude Code drops a withdrawn prompt at the step or turn that would pass it to Claude (D5).
+- R3 (U2): when Claude works on the withdrawn prompt, Claude Code stops the turn at once, as Esc does (D5).
+  - Its running commands and foreground subagents stop.
+  - Background agents and background commands keep running.
+  - Then Claude is told.
+- R4 (U3): when Claude answered the withdrawn prompt, Claude is told at once and confirms in short (D5).
+- R5 (U4): a prompt withdrawn before it reached Claude gets no post.
+  - The app's own deletion shows it, marked deleted or removed as the preference "Delete for everyone" sets.
+  - Claude replies only when it had the prompt: its turn was stopped, or had ended.
+- R6 (U3): a deletion while the session's Claude Code does not run is not passed to Claude.
+- R7 (U1): Claude Code versions without hooks modules only tell Claude, as in R4.
 
 ## 6. System design
 
-The plugin gets a hooks module, which runs inside Claude Code. The session server, Claude Code's MCP server of the plugin, keeps the withdrawn items that the service sends it. The module asks it for them before each prompt, and polls it while a turn runs.
+The plugin gets a hooks module, which runs inside Claude Code.
+The session server, Claude Code's MCP server of the plugin, keeps the withdrawn items that the service sends it.
+The module asks it for them before each prompt, and checks for withdrawals while a turn runs.
 
 ```mermaid
 flowchart LR
-  G["Session group"] -- "message, deletion" --> H["Plugin service"]
-  H -- "prompt, withdrawn item" --> S["Session server"]
-  S -- "channel: prompt, withdrawal" --> Q["Claude Code's queue"]
+  G["Session group"] -- "message or deletion" --> H["Plugin service"]
+  H -- "prompt or withdrawn item" --> S["Session server"]
+  S -- "channel: prompt or withdrawal" --> Q["Claude Code's queue"]
   subgraph CC["Claude Code"]
-    Q -- "turn start, next step" --> K["Plugin's hooks module"]
+    Q -- "turn start or next step" --> K["Plugin's hooks module"]
     K -- "passes, or drops" --> L["Claude"]
     K -- "stops the turn" --> T["Running turn"]
   end
@@ -100,9 +127,14 @@ stateDiagram-v2
 
 ```ts
 interface AttachLine {
-  prompt?: {text: string; from: string; item: number; file?: string; replyTo?: {item?: number; from?: string}; edited?: boolean; withdrawn?: boolean}
-  withdrawn?: number
+  prompt?: Prompt
+  withdrawn?: Withdrawal
+}
+
+interface Withdrawal {
+  item: number
+  from: string
 }
 ```
 
-`withdrawn` is an item the member withdrew, from the service to the session server.
+`withdrawn` names a prompt that its sender withdrew, from the service to the session server.
