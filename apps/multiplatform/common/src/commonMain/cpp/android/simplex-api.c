@@ -63,8 +63,8 @@ Java_chat_simplex_common_platform_CoreKt_initHS(__unused JNIEnv *env, __unused j
     char *argv[] = {
         "simplex",
         "+RTS", // requires `hs_init_with_rtsopts`
-        "-A64m", // chunk size for new allocations
-        "-H64m", // initial heap size
+        "-A4m", // chunk size for new allocations
+        "-kc4k",
         "-xn", // non-moving GC
         NULL
     };
