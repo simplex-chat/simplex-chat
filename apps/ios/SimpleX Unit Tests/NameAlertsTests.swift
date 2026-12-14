@@ -65,7 +65,7 @@ final class NameAlertsTests: RecordedAPITestCase {
         try await assertTexts(["Name no longer registered", "alice.simplex is available for registration for $20 for 2 years.", "Register", "Open chat", "Ok"])
         XCTAssertEqual(shownLocalChats, ["@2"])
         try await press("Register")
-        try await assertTexts(["Open link?", "https://simplex.domains/#testing", "Cancel", "Open"])
+        try await assertRequested(["/_name search 1 alice.simplex"])
     }
 
     @MainActor
@@ -74,7 +74,7 @@ final class NameAlertsTests: RecordedAPITestCase {
         connect("@alice.simplex")
         try await assertTexts(["Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration for $20 for 2 years.", "Re-register", "Ok"])
         try await press("Re-register")
-        try await assertTexts(["Open link?", "https://simplex.domains/#testing", "Cancel", "Open"])
+        try await assertRequested(["/_name search 1 alice.simplex"])
     }
 
     @MainActor

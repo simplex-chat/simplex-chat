@@ -211,10 +211,18 @@ private fun showBringInName(rhId: Long?, user: User, code: String, check: NameMo
   }
 }
 
-private fun showNameSearch(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, depth: Int, opens: NameOpens) {
+fun showNameSearchFor(user: User, label: String, setNameByHand: () -> Unit) {
+  if (!badgeStoreAvailable || androidPlayStoreCountry.value == "US") {
+    showNameSearch(user.remoteHostId, user, null, null, ModalManager.start.openModalCount(), NameOpens.Address, label)
+  } else {
+    showNamesWelcome(user.remoteHostId, user, setNameByHand)
+  }
+}
+
+private fun showNameSearch(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, depth: Int, opens: NameOpens, label: String = "") {
   val ordering = mutableStateOf(false)
   ModalManager.start.showModalCloseable { close ->
-    NameSearchView(rhId, user, code, check, ordering.value, onRegister = { name -> startOrder(rhId, user, code, name, depth, ordering, opens) }, onRemoveCode = if (code != null) close else null)
+    NameSearchView(rhId, user, code, check, ordering.value, onRegister = { name -> startOrder(rhId, user, code, name, depth, ordering, opens) }, onRemoveCode = if (code != null) close else null, initialLabel = label)
   }
 }
 
@@ -703,8 +711,8 @@ private fun NameCodeField(code: MutableState<TextFieldValue>) {
 }
 
 @Composable
-fun NameSearchView(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, ordering: Boolean, onRegister: (String) -> Unit, onRemoveCode: (() -> Unit)?, kept: NameOrderKind.Paid? = null) {
-  val label = remember { mutableStateOf(TextFieldValue("")) }
+fun NameSearchView(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, ordering: Boolean, onRegister: (String) -> Unit, onRemoveCode: (() -> Unit)?, kept: NameOrderKind.Paid? = null, initialLabel: String = "") {
+  val label = remember { mutableStateOf(TextFieldValue(initialLabel, selection = TextRange(initialLabel.length))) }
   val search = remember { mutableStateOf<NameSearch?>(null) }
   val searchError = remember { mutableStateOf<String?>(null) }
   LaunchedEffect(label.value.text) {

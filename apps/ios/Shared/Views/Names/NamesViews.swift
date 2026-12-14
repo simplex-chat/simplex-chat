@@ -17,7 +17,7 @@ func localDate(_ date: Date) -> String {
 
 enum NamesScreen {
     case welcome
-    case search(code: String?, check: NameCodeCheck?)
+    case search(code: String?, check: NameCodeCheck?, label: String = "")
     case selectAnother(taken: NameOrder)
     case setUpKey(next: () -> Void)
     case order(draft: NameOrderDraft)
@@ -247,7 +247,7 @@ struct NamesFlowView: View {
     @ViewBuilder private func screen(_ s: NamesScreen) -> some View {
         switch s {
         case .welcome: welcome()
-        case let .search(code, check): NameSearchView(user: user, code: code, check: check, onRegister: { name in startOrder(code: code, name: name) })
+        case let .search(code, check, label): NameSearchView(user: user, code: code, check: check, initialLabel: label, onRegister: { name in startOrder(code: code, name: name) })
         case let .selectAnother(taken): selectAnother(taken)
         case let .setUpKey(next): RecoveryKeyView(created: false, onContinue: next)
         case let .order(draft):
@@ -684,6 +684,7 @@ struct NameSearchView: View {
     var code: String?
     var check: NameCodeCheck?
     var kept: (price: Int64, years: Int)? = nil
+    var initialLabel = ""
     var onRegister: (String) -> Void
     @State private var label = ""
     @State private var search: NameSearch? = nil
@@ -691,6 +692,9 @@ struct NameSearchView: View {
 
     var body: some View {
         NameSearchLayout(label: $label, check: check, search: search, searchError: searchError, kept: kept, onRegister: onRegister)
+            .onAppear {
+                if label.isEmpty { label = initialLabel }
+            }
             .task(id: label) {
                 search = nil
                 searchError = nil

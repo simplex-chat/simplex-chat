@@ -21,6 +21,8 @@ import chat.simplex.common.views.chat.item.openBrowserAlert
 import chat.simplex.common.views.chat.subscriberCountStr
 import chat.simplex.common.views.chatlist.*
 import chat.simplex.common.views.helpers.*
+import chat.simplex.common.views.names.showNameSearchFor
+import chat.simplex.common.views.usersettings.showSetUserName
 import chat.simplex.common.views.usersettings.simplexTeamUri
 import chat.simplex.res.*
 import kotlinx.coroutines.*
@@ -141,15 +143,26 @@ private fun namePrice(price: NamePrice): String {
 
 private fun openNameHowTo(uriHandler: UriHandler) = openBrowserAlert("https://simplex.domains/#testing", uriHandler)
 
+private fun registerNameInApp(rhId: Long?, domain: SimplexDomain, nameType: SimplexNameType?, uriHandler: UriHandler) {
+  val user = chatModel.currentUser.value
+  if (user == null || rhId != null || user.hidden || nameType == SimplexNameType.publicGroup || domain.nameTLD != SimplexTLD.simplex || domain.subDomain.isNotEmpty()) {
+    openNameHowTo(uriHandler)
+  } else {
+    showNameSearchFor(user, domain.domain) { showSetUserName(user) }
+  }
+}
+
 fun showNameWarningAlert(
   rhId: Long?,
   domain: SimplexDomain,
   warning: NameWarning,
   own: Boolean,
   openExistingChat: (() -> Unit)?,
-  cleanup: (() -> Unit)?
+  cleanup: (() -> Unit)?,
+  nameType: SimplexNameType? = null
 ) {
   val nameStr = domain.fullDomainName
+  val registerInApp = { uh: UriHandler -> registerNameInApp(rhId, domain, nameType, uh) }
   fun dismiss() {
     AlertManager.privacySensitive.hideAlert()
     cleanup?.invoke()
@@ -194,11 +207,11 @@ fun showNameWarningAlert(
     is NameWarning.Available -> if (!own) alert(
       generalGetString(if (openExistingChat == null) MR.strings.simplex_name_not_registered else MR.strings.simplex_name_no_longer_registered),
       String.format(generalGetString(MR.strings.simplex_name_available_desc), nameStr, namePrice(warning.price)),
-      generalGetString(MR.strings.simplex_name_register) to ::openNameHowTo
+      generalGetString(MR.strings.simplex_name_register) to registerInApp
     ) else alert(
       generalGetString(MR.strings.simplex_name_own_expired),
       String.format(generalGetString(MR.strings.simplex_name_own_available_desc), nameStr, namePrice(warning.price)),
-      generalGetString(MR.strings.simplex_name_re_register) to ::openNameHowTo
+      generalGetString(MR.strings.simplex_name_re_register) to registerInApp
     )
     NameWarning.ReservedForCommunity -> alert(
       generalGetString(MR.strings.simplex_name_not_registered),
@@ -259,7 +272,7 @@ private suspend fun planAndConnectTask(
     val nameDomain = planSimplexName?.nameDomain
     if (nameWarning != null && nameDomain != null) {
       val openExisting: (() -> Unit)? = connectionPlan.planChat?.let { chatInfo -> { withBGApi { close(); openChat(secondaryChatsCtx = null, rhId, chatInfo) } } }
-      showNameWarningAlert(rhId, nameDomain, nameWarning, connectionPlan.isOwnLink, openExisting, cleanup)
+      showNameWarningAlert(rhId, nameDomain, nameWarning, connectionPlan.isOwnLink, openExisting, cleanup, planSimplexName?.nameType)
       return completable
     }
     when (connectionPlan) {

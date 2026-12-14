@@ -34,6 +34,7 @@ import chat.simplex.common.views.chatlist.ConnectByNameRow
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.AnimatedViewState
 import chat.simplex.common.views.helpers.LocalAppBarHandler
+import chat.simplex.common.views.helpers.ModalManager
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import chat.simplex.common.views.newchat.ConnectTarget
 import chat.simplex.common.views.newchat.planAndConnect
@@ -196,7 +197,9 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("Name no longer registered", "alice.simplex is available for registration for \$20 for 2 years.", "Register", "Open chat", "OK")
     assertLocalChats("@2")
     press("Register")
-    assertTexts("Open web link?", "https://simplex.domains/#testing", "Cancel", "Open")
+    assertTexts()
+    assertEquals(1, ModalManager.start.openModalCount())
+    ModalManager.start.closeModals()
   }
 
   @Test
@@ -204,7 +207,9 @@ class NameAlertsTest : RecordedApiTest() {
     connect("@alice.simplex")
     assertTexts("Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration for \$20 for 2 years.", "Re-register", "OK")
     press("Re-register")
-    assertTexts("Open web link?", "https://simplex.domains/#testing", "Cancel", "Open")
+    assertTexts()
+    assertEquals(1, ModalManager.start.openModalCount())
+    ModalManager.start.closeModals()
   }
 
   @Test
