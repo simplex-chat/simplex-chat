@@ -709,10 +709,10 @@ jobs:
           if [ -n "$BENCH_CC" ]; then
             printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
             docker exec builder cbits/media-sandbox/tools/prepare.sh < /dev/null
-            docker exec builder cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log
+            docker exec builder cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log 2>&1
             grep -m1 "cbits/media-sandbox/module.c" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O"
             docker exec builder cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
-            { echo "#### Patches: \`*\`, cc-options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
+            { echo "#### Patches: \`*\`, C options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Mount RAM disk for tests
@@ -1461,10 +1461,10 @@ jobs:
           if [ -n "$BENCH_CC" ]; then
             printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
             cbits/media-sandbox/tools/prepare.sh < /dev/null
-            cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log
+            cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log 2>&1
             grep -m1 "cbits/media-sandbox/module.c" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O"
             cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
-            { echo "#### Patches: \`*\`, cc-options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
+            { echo "#### Patches: \`*\`, C options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Mount RAM disk for tests
