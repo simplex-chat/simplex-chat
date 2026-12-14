@@ -10,7 +10,7 @@ cc="$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sy
 link="-mexec-model=reactor -Wl,--import-memory -Wl,--stack-first -Wl,-z,stack-size=1048576"
 webp_flags="-DNDEBUG -I $root/libwebp"
 spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -I $root/libspng/spng -I $root/miniz"
-jpeg_flags="-DBMP_SUPPORTED -DPPM_SUPPORTED -DNO_GETENV -DNO_PUTENV -I $module/jpeg -I $root/mozjpeg"
+jpeg_flags="-DBMP_SUPPORTED -DPPM_SUPPORTED -DNO_GETENV -DNO_PUTENV -I $root/hs-jpeg-turbo/jpeg-turbo/cbits -I $root/mozjpeg"
 tiff_flags="-I $root/libtiff/libtiff -I $root/zlib $jpeg_flags"
 skcms_flags="-DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -fno-exceptions -fno-rtti -I $root/skcms"
 
@@ -51,7 +51,7 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
 {
   compile "$webp_flags" $(sources libwebp.txt) "$module/webp.c" "$module/frames.c"
   compile "$spng_flags" $(sources libspng.txt) "$module/decode.c" "$module/png.c"
-  compile "$jpeg_flags" $(jpeg_sources) "$module/jpeg.c" "$module/jpeg/encode.c"
+  compile "$jpeg_flags" $(jpeg_sources) "$module/jpeg.c" "$root/hs-jpeg-turbo/jpeg-turbo/cbits/encode.c"
   compile "$tiff_flags" $(sources libtiff.txt) "$module/tiff.c"
   compile "-DNO_GZIP" $(sources zlib.txt)
   compile "$skcms_flags" $(sources skcms.txt)

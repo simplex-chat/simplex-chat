@@ -38,3 +38,6 @@
 [submodule "cbits/media-sandbox/wabt"]
 	path = cbits/media-sandbox/wabt
 	url = https://github.com/WebAssembly/wabt
+[submodule "cbits/media-sandbox/hs-jpeg-turbo"]
+	path = cbits/media-sandbox/hs-jpeg-turbo
+	url = https://github.com/simplex-chat/hs-jpeg-turbo

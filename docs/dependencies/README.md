@@ -2,6 +2,8 @@
 
 [Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles): Display P3 colour profile of resized images, and the sRGB, Display P3 and grey profiles into which colours are converted by the sandboxed image decoders ([CC0 1.0](./licences/apps/compact-icc-profiles/license))
 
+[hs-jpeg-turbo](https://github.com/simplex-chat/hs-jpeg-turbo): the JPEG encoder of resized images, over mozjpeg ([BSD-3-clause](./licences/haskell/jpeg-turbo-0.1.0.0/LICENSE))
+
 [libspng](https://github.com/randy408/libspng): PNG decoding and encoding of resized images ([BSD-2-clause](./licences/apps/libspng/LICENSE) and [libpng-2.0](./licences/apps/libspng/LICENSE-libpng))
 
 [libtiff](https://gitlab.com/libtiff/libtiff): TIFF decoding of images ([libtiff](./licences/apps/libtiff/LICENSE.md), with the [notices](./licences/apps/libtiff/NOTICES) of its source files)

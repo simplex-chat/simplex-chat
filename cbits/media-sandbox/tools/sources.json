@@ -1,5 +1,6 @@
 {
   "mozjpeg": {"url": "https://github.com/mozilla/mozjpeg", "rev": "08265790774cd0714832c9e675522acbe5581437", "hash": "sha256-MmlvV8FxLIAZ38mNsbAuZxLl6JgX9vJ1SFDw0WSi82s="},
+  "hs-jpeg-turbo": {"url": "https://github.com/simplex-chat/hs-jpeg-turbo", "rev": "d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c", "hash": "sha256-uQYgNzK9WChXf+5aZCALXWMHGYZ5+STLQ/ls+qd1Wgc="},
   "libspng": {"url": "https://github.com/randy408/libspng", "rev": "fb768002d4288590083a476af628e51c3f1d47cd", "hash": "sha256-BiRuPQEKVJYYgfUsglIuxrBoJBFiQ0ygQmAFrVvCz4Q="},
   "miniz": {"url": "https://github.com/richgel999/miniz", "rev": "77d0dce8627735138c51770d1799a1ef48f2117d", "hash": "sha256-/MAJWZXZ+pbelFduGE75rK/x9qEzxSFEj8RJWe3JUv0="},
   "stb": {"url": "https://github.com/nothings/stb", "rev": "1ee679ca2ef753a528db5ba6801e1067b40481b8", "hash": "sha256-yZxI1hHdOo0VGwvw/1bcbYiE1PEIzdUzyMR/kixmHo8="},
