@@ -1171,6 +1171,16 @@ describe("session channel", () => {
     ])
   })
 
+  it("passes a long message once, with its whole text", async () => {
+    const chat = new FakeChat()
+    const {hub, lines} = await channel(chat)
+    await hub["onEvent"](received(item(55, "Run the", from(invitedAlice), {rest: true})))
+    await hub["onEvent"](updated(item(55, "Run the unit", from(invitedAlice), {rest: true}), false))
+    await hub["onEvent"](updated(item(55, "Run the unit tests", from(invitedAlice)), false))
+    await until(() => lines.length === 1)
+    expect(lines).toEqual([{prompt: {text: "Run the unit tests", from: "Alice", item: 55}}])
+  })
+
   it("passes the current text of a member's pending live message before that member's next message, not before another member's, and its later final version as an edit", async () => {
     const chat = new FakeChat()
     const {hub, lines} = await channel(chat)

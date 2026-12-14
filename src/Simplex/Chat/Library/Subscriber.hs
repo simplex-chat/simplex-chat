@@ -599,7 +599,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               (conn'', rcvMsg) <- saveDirectRcvMSG conn' msgMeta chatMsg
               let ct'' = ct' {activeConn = Just conn''} :: Contact
               (continued, blocks) <- receiveBlock (ConnectionId connId) Nothing (pure ()) rcvMsg
-              forM_ continued $ uncurry (continueDirectMessage ct'')
+              forM_ continued $ continueDirectMessage ct'' (metaBrokerTs msgMeta)
               forM_ blocks $ \(msg@RcvMessage {chatMsgEvent = ACME _ event}, _) -> case event of
                 XMsgNew mc -> newContentMessage ct'' mc msg msgMeta
                 XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> messageFileDescription ct'' sharedMsgId fileDescr fileExpires fileBadge
@@ -1092,8 +1092,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             (m'', conn', rcvMsg@RcvMessage {msgId = rcvMsgId}) <- saveGroupRcvMsg user groupId m' conn msgMeta verifiedMsg
             let badSignature = createInternalChatItem user (CDGroupRcv gInfo' scopeInfo m'') (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs)
             (continued, blocks) <- receiveBlock (GroupId groupId) (Just $ groupMemberId' m'') badSignature rcvMsg
-            continuedTasks <- fmap (fromMaybe []) . forM continued $ \(headMsg, rest) -> do
-              taskContext_ <- continueGroupMessage gInfo' (Just m'') headMsg rest
+            continuedTasks <- fmap (fromMaybe []) . forM continued $ \continuedMsg@(_, rest, _) -> do
+              taskContext_ <- continueGroupMessage gInfo' (Just m'') brokerTs continuedMsg
               atomically $ channelContentChanged cc groupId
               pure [NewMessageDeliveryTask {messageId = rcvMsgId, taskContext} | rest /= MRLost, memberStatus m'' /= GSMemPendingApproval, taskContext <- maybeToList taskContext_]
             fmap ((continuedTasks <>) . concat) . forM blocks $ \(msg@RcvMessage {msgId, sharedMsgId_, chatMsgEvent = ACME _ event}, contIds) -> do
@@ -2190,16 +2190,24 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     else toView $ CEvtChatItemNotChanged user (AChatItem SCTDirect SMDRcv (DirectChat ct) ci)
             _ -> messageError "x.msg.update: contact attempted invalid message update"
 
-    continueDirectMessage :: Contact -> RcvMessage -> MsgRest -> CM ()
-    continueDirectMessage ct@Contact {contactId} RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} rest = case (event, sharedMsgId_) of
+    continueDirectMessage :: Contact -> UTCTime -> (RcvMessage, MsgRest, DB.Connection -> IO ()) -> CM ()
+    continueDirectMessage ct@Contact {contactId} brokerTs (RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event}, rest, updateKept) = case (event, sharedMsgId_) of
       (XMsgNew MsgContainer {content = mc}, Just sharedMsgId) ->
         continueItem `catchCINotFound` \_ -> logInfo "x.msg.cont: no message to continue"
         where
+          (_, ParsedMarkdown ft_ _) = msgContentTexts mc
           continueItem =
             withStore (\db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId) >>= \case
-              CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent _} -> do
-                ci' <- withStore' $ \db -> updateDirectChatItem' db user contactId ci (CIRcvMsgContent mc) False False Nothing Nothing
-                toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) (withMsgRest rest ci') (withMsgRest MRExpected ci))
+              CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemTs}, content = CIRcvMsgContent _}
+                | rest /= MRLost && not (withinEditTimeLimit (receiverEditTimeLimit $ contactMsgEditTimeLimit ct sharedMsgId) itemTs brokerTs) ->
+                    messageError "x.msg.cont: continuation too late"
+                | otherwise -> do
+                    (ciR, ci') <- withStore' $ \db -> do
+                      updateKept db
+                      reactions <- getDirectCIReactions db ct sharedMsgId
+                      let ciR = (ci :: ChatItem 'CTDirect 'MDRcv) {reactions}
+                      (ciR,) <$> (updateDirectChatItem' db user contactId ciR (CIRcvMsgContent mc) False False Nothing Nothing >>= updateCIHasLink db (msgContentHasLink mc ft_))
+                    toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) (withMsgRest rest ci') (withMsgRest MRExpected ciR))
               _ -> pure ()
       _ -> messageError "x.msg.cont: continued message has no text to continue"
 
@@ -2514,8 +2522,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               CDGroupRcv _ s m -> (s, Just m, False)
               CDChannelRcv _ s -> (s, Nothing, True)
 
-    continueGroupMessage :: GroupInfo -> Maybe GroupMember -> RcvMessage -> MsgRest -> CM (Maybe DeliveryTaskContext)
-    continueGroupMessage gInfo@GroupInfo {groupId} m_ RcvMessage {sharedMsgId_, signedMsg_, signedConts, signedByGMId_, chatMsgEvent = ACME _ event} rest = case (event, sharedMsgId_) of
+    continueGroupMessage :: GroupInfo -> Maybe GroupMember -> UTCTime -> (RcvMessage, MsgRest, DB.Connection -> IO ()) -> CM (Maybe DeliveryTaskContext)
+    continueGroupMessage gInfo@GroupInfo {groupId} m_ brokerTs (RcvMessage {sharedMsgId_, signedMsg_, signedConts, signedByGMId_, chatMsgEvent = ACME _ event}, rest, updateKept) = case (event, sharedMsgId_) of
       (XMsgNew MsgContainer {content = mc, mentions = MsgMentions mentions, asGroup}, Just sharedMsgId)
         | Just m <- m_, prohibitedSimplexLinks gInfo m mc ft_ ->
             messageWarning ("x.msg.cont ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> Nothing
@@ -2530,15 +2538,19 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               (cci,) <$> getGroupChatScopeInfoForItem db cxt user gInfo (cChatItemId cci)
             let taskContext chatDir = (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = rest == MRReceived && eventHasNotification event}
             case cci of
-              CChatItem SMDRcv ci@ChatItem {chatDir, content = CIRcvMsgContent _} -> do
-                ci' <- withStore' $ \db -> do
-                  ciMentions <- getRcvCIMentions db user gInfo ft_ $ if maybe False memberBlocked m_ then M.empty else mentions
-                  ci' <- updateGroupChatItem db user groupId ci (CIRcvMsgContent mc) False False Nothing
-                  when (rest == MRReceived && isJust signedMsg_) $ updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedConts signedByGMId_
-                  updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
-                toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) (withMsgRest rest ci') (withMsgRest MRExpected ci))
-                pure $ Just $ taskContext chatDir
-              CChatItem SMDRcv ChatItem {chatDir, content = CIRcvBlocked} -> pure $ Just $ taskContext chatDir
+              CChatItem SMDRcv ci@ChatItem {chatDir, meta = CIMeta {itemTs}, content}
+                | rest /= MRLost && not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' $ chatItemRcvFromMember ci) sharedMsgId) itemTs brokerTs) ->
+                    messageError "x.msg.cont: continuation too late" $> Nothing
+                | CIRcvMsgContent _ <- content -> do
+                    ci' <- withStore' $ \db -> do
+                      updateKept db
+                      ciMentions <- getRcvCIMentions db user gInfo ft_ $ if maybe False memberBlocked m_ then M.empty else mentions
+                      ci' <- updateGroupChatItem db user groupId ci (CIRcvMsgContent mc) False False Nothing
+                      when (rest == MRReceived && isJust signedMsg_) $ updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedConts signedByGMId_
+                      updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo >>= updateCIHasLink db (msgContentHasLink mc ft_)
+                    toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) (withMsgRest rest ci') (withMsgRest MRExpected ci))
+                    pure $ Just $ taskContext chatDir
+                | CIRcvBlocked <- content -> Just (taskContext chatDir) <$ withStore' updateKept
               _ -> pure Nothing
       _ -> messageError "x.msg.cont: continued message has no text to continue" $> Nothing
 
@@ -4211,7 +4223,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         processForwardedMsg verifiedMsg author_ = do
           rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
           (continued, blocks) <- maybe (pure (Nothing, [])) (receiveBlock (GroupId $ groupId' gInfo) (groupMemberId' <$> author_) badSignature) rcvMsg_
-          forM_ continued $ \(headMsg, rest) -> continueGroupMessage gInfo author_ headMsg rest
+          forM_ continued $ continueGroupMessage gInfo author_ msgTs
           forM_ blocks $ \(rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event}, _) -> case event of
             XMsgNew mc ->
               void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
@@ -4264,7 +4276,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             tag = toCMEventTag chatMsgEvent
             signatureOptional = not (useRelays' gInfo) || not (requiresSignature tag)
 
-    receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> CM (Maybe (RcvMessage, MsgRest), [(RcvMessage, [MessageId])])
+    receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> CM (Maybe (RcvMessage, MsgRest, DB.Connection -> IO ()), [(RcvMessage, [MessageId])])
     receiveBlock chatRef authorId_ badSignature msg@RcvMessage {msgId, msgSigned, signedMsg_, forwardedByMember, chatMsgEvent = ACME _ event} = case event of
       XMsgCont {msgId = headSharedMsgId, contPart, contText} ->
         withStore' (\db -> getContinuedHead db chatRef authorId_ headSharedMsgId) >>= \case
@@ -4278,10 +4290,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 let received = contPart >= continuations
                     conts = keptConts <> [KeptCont {keptMsgId = msgId, keptText = contText, keptSignedMsg = signedMsg_}]
                     joined = (headMsg :: RcvMessage) {chatMsgEvent = ACME SJson $ joinLongMsg headEvent $ map keptText conts, signedConts = fromMaybe [] $ headSignedMsg_ *> mapM keptSignedMsg conts}
-                withStore' $ \db -> if received then deleteKeptHead db headMsgId else addKeptContinuation db headMsgId contPart msgId
-                pure $ case headEvent of
-                  XMsgNew {} -> (Just (joined, if received then MRReceived else MRExpected), [])
-                  _ -> (Nothing, [(joined, map keptMsgId conts) | received])
+                    updateKept db = if received then deleteKeptHead db headMsgId else addKeptContinuation db headMsgId contPart msgId
+                case headEvent of
+                  XMsgNew {} -> pure (Just (joined, if received then MRReceived else MRExpected, updateKept), [])
+                  _ -> (Nothing, [(joined, map keptMsgId conts) | received]) <$ withStore' updateKept
           Nothing -> (Nothing, []) <$ logInfo "x.msg.cont: no kept message, dropped"
       XGrpMsgForward {} -> pure (Nothing, [(msg, [])])
       _ -> do
@@ -4296,7 +4308,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         releasedHead KeptHead {headMsg, headEvent, keptConts} =
           let lost = (headMsg :: RcvMessage) {chatMsgEvent = ACME SJson $ lostContinuationMsg headEvent $ map keptText keptConts}
            in case headEvent of
-                XMsgNew {} -> (Just (lost, MRLost), [])
+                XMsgNew {} -> (Just (lost, MRLost, \_ -> pure ()), [])
                 _ -> (Nothing, [(lost, map keptMsgId keptConts)])
 
     directMsgReceived :: Contact -> Connection -> MsgMeta -> NonEmpty MsgReceipt -> CM ()

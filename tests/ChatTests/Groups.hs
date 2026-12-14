@@ -103,6 +103,7 @@ chatGroupTests = do
     it "send long message" testGroupLongMessage
     it "show the received text of a long message when the rest is lost" testGroupLongMessageLost
     it "drop continuations that do not continue the kept long message" testGroupLongMessageDropped
+    it "apply an edit of a long message whose rest is not received" testGroupLongMessageEdited
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
     it "create group with incognito membership" testNewGroupIncognito
     it "create and join group with 4 members" testGroup2
@@ -509,6 +510,8 @@ chatGroupTests = do
       it "should show long channel post at once and complete it with each block" testChannelLongPostEachBlock
       it "should complete long channel post with the continuation from another relay" testChannelLongPostTwoRelays
       it "should reject unsigned continuation of signed long channel post" testChannelLongPostUnsignedContinuation
+      it "should drop continuation of long channel post after the edit time limit" testChannelLongPostLateContinuation
+      it "should send the received start of long channel post in history" testChannelLongPostIncompleteHistory
       describe "channel message signing" $ do
         it "should sign member message and reuse signature on edit" testChannelMemberMessageSign
         it "should reject unsigned update of a signed item" testChannelMemberUpdateEnforcement
@@ -778,6 +781,21 @@ testGroupLongMessageDropped =
       bob <## "... (the rest was not received)"
       bob <# "#team alice> announced"
       bob <## "... (long message, upgrade the app)"
+
+testGroupLongMessageEdited :: HasCallStack => TestParams -> IO ()
+testGroupLongMessageEdited =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      createGroup2 "team" alice bob
+      bobConnId <- relayConnIdToMember alice "bob"
+      let sendBody sharedId evt = agentSendBody alice bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
+          oneContinuation = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}
+      sendBody "\1\2\3\4" $ XMsgNew (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = oneContinuation}
+      bob <# "#team alice> start"
+      sendBody "\1\2\3\5" $ XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText $ "new" <> olderAppsLine) M.empty Nothing Nothing Nothing Nothing MPNormal Nothing oneContinuation
+      bob <## "... (the rest was not received)"
+      sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\5") 1 " text"
+      bob <# "#team alice> [edited] new text"
 
 testGroupChainAddressSigned :: HasCallStack => TestParams -> IO ()
 testGroupChainAddressSigned ps =
@@ -16727,6 +16745,46 @@ testChannelLongPostUnsignedContinuation ps =
       runExceptT sendHeadAndContinuation `runReaderT` chatController alice >>= either (fail . show) pure
     relay <# "#team alice> start (signed)"
     (relay ##> "/_get chat #1 count=100 search=bad signature" >> chat <$> getTermLine relay) `shouldEventuallyReturn` [(0, "message rejected: bad signature")]
+
+testChannelLongPostLateContinuation :: HasCallStack => TestParams -> IO ()
+testChannelLongPostLateContinuation ps =
+  testChat2 aliceProfile bobProfile test ps
+  where
+    test alice bob = withRelay ps $ \relay -> do
+      (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
+      memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
+      bobConnId <- relayConnIdToMember relay "bob"
+      ts <- getCurrentTime
+      let forward sentTs sharedId evt = agentSendBody relay bobConnId $ encodeBinaryBatch [encodeFwdElement (GrpMsgForward FwdChannel sentTs) (VMUnsigned $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt)]
+          continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
+          lateTs = addUTCTime (4 * 86400) ts
+      forward ts "\1\2\3\4" (XMsgNew continued)
+      bob <# "#team> start [>>]"
+      forward lateTs "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") 1 " rest")
+      bob <## "error: x.msg.cont: continuation too late"
+      forward lateTs "\1\2\3\6" (XMsgNew $ mcSimple $ MCText "hello")
+      bob <## "... (the rest was not received) [>>]"
+      bob <# "#team> hello [>>]"
+
+testChannelLongPostIncompleteHistory :: HasCallStack => TestParams -> IO ()
+testChannelLongPostIncompleteHistory ps =
+  testChat3 aliceProfile bobProfile cathProfile test ps
+  where
+    test alice bob cath = withRelay ps $ \relay -> do
+      (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
+      memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
+      relayConnId <- relayConnIdToMember alice "relay"
+      let sendBody sharedId evt = agentSendBody alice relayConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
+          continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {asGroup = Just True, continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
+      sendBody "\1\2\3\4" (XMsgNew continued)
+      relay <# "#team> start"
+      bob <# "#team> start [>>]"
+      memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
+      cath <# "#team> start [>>]"
+      sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") 1 " rest")
+      relay <## " rest"
+      bob <## " rest [>>]"
+      lastItemRest cath `shouldReturn` [("start", False, Nothing)]
 
 testChannelUnsignedHistory :: HasCallStack => TestParams -> IO ()
 testChannelUnsignedHistory ps =

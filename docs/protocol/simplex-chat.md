@@ -196,7 +196,7 @@ Optional `priority` property sets the priority of the chat item, as in `x.msg.ne
 
 ### x.msg.cont - continuation of a long message
 
-This message continues the text of the preceding `x.msg.new` or `x.msg.update` of the same sender. Its `params` property contains `msgId` of the message it continues, `part` number from 1 and `text`. Clients send continuations right after the message they continue, in order. Receiving clients show `x.msg.new` at once, without its last `olderAppsLength` characters, and append the text of each continuation to the same chat item; they apply `x.msg.update` when its last continuation is received. When another message of the sender is received first, they show the text received.
+This message continues the text of the preceding `x.msg.new` or `x.msg.update` of the same sender. Its `params` property contains `msgId` of the message it continues, `part` number from 1 and `text`. Clients send continuations right after the message they continue, in order. Receiving clients show `x.msg.new` at once, without its last `olderAppsLength` characters, and append the text of each continuation to the same chat item, within the edit time limit of the message; they apply `x.msg.update` when its last continuation is received. When another message of the sender is received first, they show the text received.
 
 ### x.msg.del - request to delete previously sent message
 

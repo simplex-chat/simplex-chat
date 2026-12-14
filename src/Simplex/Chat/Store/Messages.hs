@@ -75,6 +75,7 @@ module Simplex.Chat.Store.Messages
     createGroupCIMentions,
     updateGroupCIMentions,
     updateGroupCIUserMention,
+    updateCIHasLink,
     deleteGroupChatItem,
     updateGroupChatItemModerated,
     deleteMemberCIs,
@@ -2997,6 +2998,13 @@ updateGroupCIUserMention db cxt user@User {userId} g@GroupInfo {membership} scop
     userReply = case quotedItem of
       Just CIQuote {chatDir = CIQGroupSnd} -> True
       _ -> False
+
+updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
+updateCIHasLink db hasLink' ci@ChatItem {meta = meta@CIMeta {itemId, hasLink = BoolDef hasLink}}
+  | hasLink' == hasLink = pure ci
+  | otherwise = do
+      DB.execute db "UPDATE chat_items SET has_link = ? WHERE chat_item_id = ?" (BI hasLink', itemId)
+      pure ci {meta = meta {hasLink = BoolDef hasLink'}}
 
 deleteGroupChatItem :: DB.Connection -> User -> GroupInfo -> ChatItem 'CTGroup d -> IO ()
 deleteGroupChatItem db User {userId} g@GroupInfo {groupId} ci = do

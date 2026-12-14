@@ -67,6 +67,7 @@ deleteKeptHead :: DB.Connection -> MessageId -> IO ()
 -- an item's restExpected: a kept head exists for the message that created it,
 -- EXISTS (SELECT 1 FROM kept_msg_heads kh WHERE kh.message_id = i.created_by_msg_id) in the queries of one item
 updateChatItemSignedMsg :: DB.Connection -> ChatItemId -> Maybe SignedMsg -> [SignedMsg] -> Maybe GroupMemberId -> IO ()
+updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)  -- has_link of the text so far
 getGroupHistoryItems :: ... -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, [SignedMsg], Maybe GroupMemberId))]
 ```
 
@@ -81,14 +82,16 @@ blockFlags :: MsgFlags -> NonEmpty (Either ChatError (SndMessage, [SndMessage]))
 
 -- Library/Subscriber.hs
 data MsgRest = MRExpected | MRReceived | MRLost  -- the rest of a long message after a block
--- for one received message: the item of a new long message to complete in place, with the head's text so far;
--- then the messages to process, each with its continuations' message IDs (a joined or a lost edit)
-receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> CM (Maybe (RcvMessage, MsgRest), [(RcvMessage, [MessageId])])
--- the item updated in place, without "edited", versions or a notification; restExpected set from MsgRest
-continueDirectMessage :: Contact -> RcvMessage -> MsgRest -> CM ()
+-- for one received message: the item of a new long message to complete in place, with the head's text so far,
+-- and the kept head's update for that block; then the messages to process, each with its continuations' message IDs (a joined or a lost edit)
+receiveBlock :: ConnOrGroupId -> Maybe GroupMemberId -> CM () -> RcvMessage -> CM (Maybe (RcvMessage, MsgRest, DB.Connection -> IO ()), [(RcvMessage, [MessageId])])
+-- the broker time: of the continuation, checked with the item's time against the edit time limit (D21), except for MRLost;
+-- the item updated in place, with its reactions and has_link, without "edited", versions or a notification, in one transaction with the kept head's update;
+-- restExpected set from MsgRest
+continueDirectMessage :: Contact -> UTCTime -> (RcvMessage, MsgRest, DB.Connection -> IO ()) -> CM ()
 -- the same in a group, with the mentions of the whole text; the signed continuations stored when received;
 -- the delivery context of the continuation: the message's notification for the last one
-continueGroupMessage :: GroupInfo -> Maybe GroupMember -> RcvMessage -> MsgRest -> CM (Maybe DeliveryTaskContext)
+continueGroupMessage :: GroupInfo -> Maybe GroupMember -> UTCTime -> (RcvMessage, MsgRest, DB.Connection -> IO ()) -> CM (Maybe DeliveryTaskContext)
 
 -- Controller.hs
   | CELargeMsgRelays {olderRelays :: NonEmpty GroupMember}
@@ -127,6 +130,8 @@ none                     x.msg.cont                                       none; 
 kept {n, rs}             x.msg.cont naming the head, part == |rs| + 1 < n  kept {n, rs ++ [t]}; x.msg.new: the item's text joinLongMsg, MRExpected; a relay forwards the block without a notification
 kept {n, rs}             x.msg.cont naming the head, part == n == |rs| + 1 none; x.msg.new: the item's text joinLongMsg, MRReceived, a relay forwards the block with the message's notification; x.msg.update: joinLongMsg applied as an edit, a relay forwards all its blocks
 kept {n, rs}             x.msg.cont naming another head, or another part  kept {n, rs}; dropped with a log
+kept {n, rs}             x.msg.cont of x.msg.new after the edit time limit, or not applied to the item
+                                                                          kept {n, rs}; dropped, an error for the time limit (D21)
 kept {n, rs}             another event of the author, not a forward       none; lostContinuationMsg: x.msg.new: the item's text, MRLost; x.msg.update: applied as an edit, a relay forwards its blocks without a notification; then the event
 kept {n, rs}             the head's messages row deleted (cleanup)        none; by the foreign key; the item stays as it is
 ```
@@ -187,11 +192,13 @@ sequenceDiagram
   R->>S: saveRcvMSG as now; keepMsgHead
   R->>R: headStart; newContentMessage or newGroupContentMessage, as now: the item with restExpected
   N->>R: x.msg.cont part 1
-  R->>S: getContinuedHead, addKeptContinuation
-  R->>R: joinLongMsg so far; continueDirectMessage or continueGroupMessage, MRExpected
+  R->>S: getContinuedHead
+  R->>R: joinLongMsg so far; continueDirectMessage or continueGroupMessage, MRExpected, within the edit time limit (D21)
+  R->>S: one transaction: addKeptContinuation, the item updated
   N->>R: x.msg.cont part 2
-  R->>S: getContinuedHead, deleteKeptHead
+  R->>S: getContinuedHead
   R->>R: joinLongMsg; continueDirectMessage or continueGroupMessage, MRReceived: restExpected removed
+  R->>S: one transaction: deleteKeptHead, the item updated
   Note over R: a relay or an admin creates a delivery task for each block when it arrives: the head and the last with the message's notification, the others without. An edit's blocks are joined first and applied by messageUpdate or groupMessageUpdate, as now.
 ```
 
@@ -233,7 +240,8 @@ flowchart LR
 - `XMsgCont_`: no notification or delivery receipt of its own; continuations are signed with the head's signing. The head and the last continuation request the message's notification, from the sender and from relays; the continuations between them do not (D17). A relay forwards the blocks of an edit released as lost without a notification.
 - The API: `restExpected` in the item's meta while the rest of a new long message is expected; the item's text grows in `chatItemUpdated` events, and the last one has no `restExpected`.
 - Bots:
-  - The Claude plugin holds live items until an update ends them (`packages/simplex-chat-mcp/src/hub.ts:793, 802-803`). `isLive` (`src/messages.ts:202-204`) also returns true for `meta.restExpected === true`, so that the plugin holds the start and passes the whole text; its filters use the same function (`src/messages.ts:389, 397, 441`, `src/tools.ts:1131, 1281`). The plugin builds against the published `@simplex-chat/types` (`package.json`), so this change follows the types release that carries `restExpected`.
+  - The Claude plugin holds live items until an update ends them (`packages/simplex-chat-mcp/src/hub.ts:793, 802-803`). `isLive` (`src/messages.ts`) also returns true for `meta.restExpected === true`, so that the plugin holds the start and passes the whole text; its filters use the same function (`src/messages.ts:389, 397, 441`, `src/tools.ts:1131, 1281`). The plugin builds against the published `@simplex-chat/types` (`package.json`), so `isLive` reads the field through a local type. It takes effect when the plugin's `simplex-chat` package, 7.2.0 in `package-lock.json`, includes this core.
+  - The support bot holds a customer's item with `restExpected` in Grok's profile, and Grok answers its `chatItemUpdated` without `restExpected`, with the whole text (`apps/simplex-support-bot/src/bot.ts`, `onGrokNewChatItems`, `onGrokChatItemUpdated`). The field is read through a local type, as in the plugin. The bot pins `simplex-chat` 7.1.0-beta.10.2 (`package-lock.json`), whose core has no `restExpected`; with a core that has it, `chatItemUpdated` carries `chatItemUpdate` (#8219), so both of its update handlers change with that upgrade.
   - The directory bot reads a new item as a command (`apps/simplex-directory-service/src/Directory/Events.hs:106-110`) and ignores updates (`:104`). Its commands fit one block, so it answers the start of a long message as it answers any text that is not a command.
 - The API: the item is unchanged, with the whole text. New error `CELargeMsgRelays`. `docs/protocol/simplex-chat.md` and `docs/protocol/simplex-chat.schema.json`: `continues` and `x.msg.cont`. The bot API types are regenerated by CI.
 
@@ -289,6 +297,9 @@ The events and signatures of the head and its continuations are read from their 
 | iOS `Shared/Model/SimpleXAPI.swift`, `ComposeView.swift`, `SimpleXChat/APITypes.swift` | `sendMessageErrorAlert`, `updateMessage`, `ChatErrorType` | the alert of D6 |
 | Kotlin `views/chat/ComposeView.kt`, `views/helpers/Utils.kt` | `sendMessage`, `sendMessageAsync` | 1.5 and 2.3: the check on Send; with `textFile`, no text message, the attachment without its text, then `MCFile("")` with message.md; a quote goes with the first message |
 | iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift` | `sendMessage`, `sendMessageAsync` | as Kotlin |
+| plugin `src/messages.ts` | `isLive` | true for `restExpected` (section 4) |
+| support bot `src/bot.ts`, `src/index.ts` | `onGrokNewChatItems`, `onGrokChatItemUpdated` | Grok's items with `restExpected` held until their update without it (section 4) |
+| `bots/src/API/Docs/Types.hs` | `CIMeta` | the description of `restExpected` |
 
 ## 7. Tests
 
@@ -299,16 +310,21 @@ The events and signatures of the head and its continuations are read from their 
 | R2 | `ProtocolTests.hs`: `continues` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse; `blockFlags` and `eventHasNotification`: the notification with the first and the last block |
 | R1, R3, R4, R8, R10 | `Direct.hs`, "send, quote and edit long message": 15,999 characters received whole; 17,000 refused with `SELargeMsg`; a reply quotes 1,000 characters; an edit sends the whole new text |
 | R5 | `Direct.hs`, "forward long message": received whole after a forward |
+| R3, D20 | `Direct.hs`, "complete long message with its reactions and links": the update of a continuation keeps the reaction to the start, and a link in the continuation is found by the link filter |
 | R10 | `Local.hs`, "notes have no length limit": a note of 16,999 characters is created and edited |
 | R2, R3, R4 | `Groups.hs`, "send long message": two members receive 15,999 characters whole, the notification with the first and the last block, then an edit of 15,999 characters |
 | R9, D9 | `Groups.hs`, "show the received text of a long message when the rest is lost": a head without its continuation, then another message |
 | R3, R9 | `Groups.hs`, "drop continuations that do not continue the kept long message": a continuation without a head, of another part, naming another head; a head announcing 4 continuations shown as received |
+| R3, R4, D9 | `Groups.hs`, "apply an edit of a long message whose rest is not received": the edit's head adds the line of D9 to the start, and the joined edit is applied |
 | R5, R6 | `Groups.hs`, "should send long channel post and its history": through a relay, and to a member who joins later |
 | R2, R5, R6, R7 | `Groups.hs`, "should send signed long channel post and its history": 15,000 emoji in 4 blocks, verified, the notification with the first and the last block from the owner and from the relay, and served signed in history |
 | R6, R9 | `Groups.hs`, "should show the received text of long channel post when the rest is lost": the relay and the member show the text received |
 | R2, R3, R6, D20 | `Groups.hs`, "should show long channel post at once and complete it with each block": the member has the item with the start and `restExpected` after the head, its text grows with the next block, and the last one completes it without "edited" and without `restExpected`; the relay forwards each block as it arrives, the first and the last with a notification |
 | R9 | `Groups.hs`, "should complete long channel post with the continuation from another relay": a post without an author kept from one relay is not released by another relay's message, and that relay's continuation completes it |
 | R7 | `Groups.hs`, "should reject unsigned continuation of signed long channel post": the relay records a bad signature |
+| D21 | `Groups.hs`, "should drop continuation of long channel post after the edit time limit": a continuation 4 days after its head is dropped, and the author's next post adds the line of D9 |
+| R6 | `Groups.hs`, "should send the received start of long channel post in history": a member who joins while the rest is expected gets the start, and keeps it when the rest arrives |
+| U4, D20 | plugin `sessions.test.ts`, "passes a long message once, with its whole text"; support bot `bot.test.ts`, "long message: Grok answers once, at the update with its whole text" |
 | R6, D5 | `Groups.hs`, "should refuse long channel post with an older relay": `CELargeMsgRelays` names the relay; the response is recorded for the app tests |
 | D6 | Kotlin `LongMessageAlertTest` (send and edit), iOS `LongMessageTests` (send): the alert on the recorded response |
 | R11, D15, D16 | Kotlin `LongMessageAlertTest.imageWithTextOverLimit`, iOS `LongMessageTests.testImageWithTextOverLimit`: the same title, text and buttons for an image in both apps, and Send as file calls its action |

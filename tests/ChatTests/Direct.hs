@@ -13,7 +13,7 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
+import ChatTests.Groups (agentSendBody, itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
@@ -33,13 +33,13 @@ import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
-import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
+import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta, reactions), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContainer (continues), MsgContent (MCText), MsgContinues (..), MsgPriority (..), chatMsgToBody, mcSimple, olderAppsLine, supportedChatVRange)
 import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
+import Simplex.Chat.Types (AgentConnId (..), ContactId, SharedMsgId (..), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -96,6 +96,7 @@ chatDirectTests = do
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
     it "send, quote and edit long message" testLongMessage
+    it "complete long message with its reactions and links" testLongMessageContinued
     it "forward long message" testForwardLongMessage
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
@@ -1252,6 +1253,28 @@ testLongMessage =
       bob #$> ("/_get chat @2 count=1", chat', [((1, "all read"), Just (0, replicate 999 'a' <> "\n"))])
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
       receiveMultiline bob "alice> [edited] " 'b' 16 ""
+
+testLongMessageContinued :: HasCallStack => TestParams -> IO ()
+testLongMessageContinued ps = do
+  updates <- newTVarIO []
+  let hook _ evt = do
+        case evt of
+          Right (CEvtChatItemUpdated _ (AChatItemUpdate _ _ _ ChatItem {meta = CIMeta {itemText}, reactions} _)) -> atomically $ modifyTVar' updates (<> [(itemText, length reactions)])
+          _ -> pure ()
+        pure evt
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      [Only (AgentConnId bobConnId)] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT agent_conn_id FROM connections"
+      let sendBody sharedId evt = agentSendBody alice bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
+      sendBody "\1\2\3\4" $ XMsgNew (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
+      bob <# "alice> start"
+      bob ##> "+1 alice start"
+      bob <## "added 👍"
+      sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") 1 " https://simplex.chat"
+      bob <## " https://simplex.chat"
+      readTVarIO updates `shouldReturn` [("start https://simplex.chat", 1)]
+      bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "start https://simplex.chat")])
 
 testForwardLongMessage :: HasCallStack => TestParams -> IO ()
 testForwardLongMessage =
