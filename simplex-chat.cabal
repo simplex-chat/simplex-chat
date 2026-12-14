@@ -1012,3 +1012,38 @@ test-suite simplex-chat-test
       , hspec-core ==2.7.*
       , process >=1.6 && <1.6.18
       , text >=1.2.4.0 && <1.3
+
+benchmark picture-bench
+  if flag(client_library)
+      buildable: False
+  type: exitcode-stdio-1.0
+  main-is: PictureBench.hs
+  other-modules:
+      Simplex.Chat.Image
+  hs-source-dirs:
+      tests
+  default-extensions:
+      StrictData
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts "-with-rtsopts=-A64m -H64m -xn"
+  build-depends:
+      JuicyPixels ==3.3.*
+    , JuicyPixels-jpeg-turbo ==0.1.*
+    , JuicyPixels-spng ==0.1.*
+    , JuicyPixels-stbir ==0.1.*
+    , base >=4.7 && <5
+    , base64-bytestring >=1.0 && <1.3
+    , directory ==1.3.*
+    , file-embed ==0.0.15.*
+    , filepath ==1.4.*
+    , mtl >=2.3.1 && <3.0
+    , simplex-chat
+    , vector ==0.13.*
+  default-language: Haskell2010
+  if impl(ghc >= 9.6.2)
+    build-depends:
+        bytestring ==0.11.*
+      , process ==1.6.*
+  if impl(ghc < 9.6.2)
+    build-depends:
+        bytestring ==0.10.*
+      , process >=1.6 && <1.6.18
