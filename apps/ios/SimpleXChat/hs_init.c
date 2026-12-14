@@ -15,8 +15,8 @@ void haskell_init(void) {
     char *argv[] = {
         "simplex",
         "+RTS", // requires `hs_init_with_rtsopts`
-        "-A64m", // chunk size for new allocations
-        "-H64m", // initial heap size
+        "-A4m", // chunk size for new allocations
+        "-kc4k",
         "-xn", // non-moving GC
         0
     };
