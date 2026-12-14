@@ -101,7 +101,7 @@ Build time, minutes, on GitHub's runners:
 
 | | master-914 | this change |
 |---|---|---|
-| Nix iOS release core, macos-26, 3 CPUs | 45, 102 derivations | 100.4 |
+| Nix iOS release core, `nix build`, macos-26, 3 CPUs | 45 | 96 |
 | ios-sim, core of build-core.sh | 29.9 | 79.2 |
 | llvm-tests, nothing cached | — | 146.5: setup 8.4, build 109.7, suite 27.9 |
 | llvm-tests, build of the same commit cached | — | 45 in the experiment, of which the suite 32.9 |
