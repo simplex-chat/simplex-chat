@@ -102,12 +102,12 @@ def main():
     parser.add_argument("--web-screens", help="directory of the guide-screens artifact of a simplex.domains webapp run; simplex.domains screens are framed only when it is given")
     args = parser.parse_args()
     bezel_w, bezel_h, bezel = downscale(*read_png(bezel_png(args.cache)), BEZEL_SCALE)
-    left, top, screen_w, screen_h = screen_area(bezel_w, bezel_h, bezel)
+    left, top, screen_w, screen_h, opening = screen_area(bezel_w, bezel_h, bezel)
     for image, view in FRAMED.items():
         w, h, render = read_png(os.path.join(args.references, f"{view}-light-large.png"))
         if (w, h) != (screen_w, screen_h):
             sys.exit(f"{view}: render is {w}x{h}, the bezel screen is {screen_w}x{screen_h}")
-        write_png(os.path.join(GUIDE_IMAGES, image), bezel_w, bezel_h, composite_over(place(render, w, h, bezel_w, bezel_h, left, top), bezel))
+        write_png(os.path.join(GUIDE_IMAGES, image), bezel_w, bezel_h, composite_over(inside(place(render, w, h, bezel_w, bezel_h, left, top), opening), bezel))
         print(f"{image}: {view}")
     if args.android_screens:
         (back_w, back_h, back), (mask_w, mask_h, mask) = (read_webp(pixel_layer(args.cache, layer)) for layer in ("back.webp", "mask.webp"))
@@ -128,7 +128,7 @@ def main():
             if (w, h) != (screen_w, screen_h - WEB_STATUS_BAR):
                 sys.exit(f"{shot}: screenshot is {w}x{h}, the bezel screen below the status bar is {screen_w}x{screen_h - WEB_STATUS_BAR}")
             screen = under_status_bar(status, page, w)
-            write_png(os.path.join(GUIDE_IMAGES, image), bezel_w, bezel_h, composite_over(place(screen, w, screen_h, bezel_w, bezel_h, left, top), bezel))
+            write_png(os.path.join(GUIDE_IMAGES, image), bezel_w, bezel_h, composite_over(inside(place(screen, w, screen_h, bezel_w, bezel_h, left, top), opening), bezel))
             print(f"{image}: {shot}")
 
 
@@ -271,7 +271,14 @@ def screen_area(w, h, rgba):
                 stack.append(q)
     xs = [p % w for p in seen]
     ys = [p // w for p in seen]
-    return min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+    return min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1, seen
+
+
+def inside(rgba, opening):
+    out = bytearray(len(rgba))
+    for p in opening:
+        out[p * 4:p * 4 + 4] = rgba[p * 4:p * 4 + 4]
+    return out
 
 
 def place(rgba, w, h, canvas_w, canvas_h, left, top):
