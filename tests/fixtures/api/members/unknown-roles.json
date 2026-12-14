@@ -20,6 +20,9 @@
                 "directMessages": {
                   "enable": "on"
                 },
+                "editing": {
+                  "enable": "off"
+                },
                 "files": {
                   "enable": "on"
                 },
@@ -28,6 +31,10 @@
                 },
                 "history": {
                   "enable": "on"
+                },
+                "msgPriority": {
+                  "enable": "on",
+                  "role": "admin"
                 },
                 "reactions": {
                   "enable": "on"
@@ -88,12 +95,12 @@
                 "localDisplayName": "bob",
                 "memberCategory": "user",
                 "memberChatVRange": {
-                  "maxVersion": 22,
+                  "maxVersion": 23,
                   "minVersion": 9
                 },
                 "memberContactId": 1,
                 "memberContactProfileId": 1,
-                "memberId": "memberId",
+                "memberId": "memberId0",
                 "memberProfile": {
                   "displayName": "bob",
                   "fullName": "",
@@ -160,7 +167,7 @@
                   },
                   "memberContactId": 2,
                   "memberContactProfileId": 2,
-                  "memberId": "memberId",
+                  "memberId": "memberId1",
                   "memberProfile": {
                     "displayName": "alice",
                     "fullName": "",
@@ -253,7 +260,7 @@
                   },
                   "memberContactId": 2,
                   "memberContactProfileId": 2,
-                  "memberId": "memberId",
+                  "memberId": "memberId1",
                   "memberProfile": {
                     "displayName": "alice",
                     "fullName": "",
@@ -327,7 +334,9 @@
             "reportsCount": 0,
             "unreadChat": false,
             "unreadCount": 0,
-            "unreadMentions": 0
+            "unreadHighPriority": 0,
+            "unreadMentions": 0,
+            "unreadSilent": 0
           }
         },
         "type": "apiChat",
@@ -425,6 +434,9 @@
                   "directMessages": {
                     "enable": "on"
                   },
+                  "editing": {
+                    "enable": "off"
+                  },
                   "files": {
                     "enable": "on"
                   },
@@ -433,6 +445,10 @@
                   },
                   "history": {
                     "enable": "on"
+                  },
+                  "msgPriority": {
+                    "enable": "on",
+                    "role": "admin"
                   },
                   "reactions": {
                     "enable": "on"
@@ -493,12 +509,12 @@
                   "localDisplayName": "bob",
                   "memberCategory": "user",
                   "memberChatVRange": {
-                    "maxVersion": 22,
+                    "maxVersion": 23,
                     "minVersion": 9
                   },
                   "memberContactId": 1,
                   "memberContactProfileId": 1,
-                  "memberId": "memberId",
+                  "memberId": "memberId0",
                   "memberProfile": {
                     "displayName": "bob",
                     "fullName": "",
@@ -565,7 +581,7 @@
                     },
                     "memberContactId": 2,
                     "memberContactProfileId": 2,
-                    "memberId": "memberId",
+                    "memberId": "memberId1",
                     "memberProfile": {
                       "displayName": "alice",
                       "fullName": "",
@@ -639,7 +655,9 @@
               "reportsCount": 0,
               "unreadChat": false,
               "unreadCount": 0,
-              "unreadMentions": 0
+              "unreadHighPriority": 0,
+              "unreadMentions": 0,
+              "unreadSilent": 0
             }
           },
           {
@@ -648,7 +666,7 @@
                 "activeConn": {
                   "agentConnId": "agentConnId",
                   "authErrCounter": 0,
-                  "connChatVersion": 22,
+                  "connChatVersion": 23,
                   "connId": 1,
                   "connLevel": 0,
                   "connStatus": {
@@ -660,7 +678,7 @@
                   "entityId": 2,
                   "localAlias": "",
                   "peerChatVRange": {
-                    "maxVersion": 22,
+                    "maxVersion": 23,
                     "minVersion": 9
                   },
                   "pqEncryption": true,
@@ -880,7 +898,9 @@
               "reportsCount": 0,
               "unreadChat": false,
               "unreadCount": 0,
-              "unreadMentions": 0
+              "unreadHighPriority": 0,
+              "unreadMentions": 0,
+              "unreadSilent": 0
             }
           }
         ],
@@ -977,6 +997,9 @@
               "directMessages": {
                 "enable": "on"
               },
+              "editing": {
+                "enable": "off"
+              },
               "files": {
                 "enable": "on"
               },
@@ -985,6 +1008,10 @@
               },
               "history": {
                 "enable": "on"
+              },
+              "msgPriority": {
+                "enable": "on",
+                "role": "admin"
               },
               "reactions": {
                 "enable": "on"
@@ -1045,12 +1072,12 @@
               "localDisplayName": "bob",
               "memberCategory": "user",
               "memberChatVRange": {
-                "maxVersion": 22,
+                "maxVersion": 23,
                 "minVersion": 9
               },
               "memberContactId": 1,
               "memberContactProfileId": 1,
-              "memberId": "memberId",
+              "memberId": "memberId0",
               "memberProfile": {
                 "displayName": "bob",
                 "fullName": "",
@@ -1100,7 +1127,7 @@
               "activeConn": {
                 "agentConnId": "agentConnId",
                 "authErrCounter": 0,
-                "connChatVersion": 22,
+                "connChatVersion": 23,
                 "connId": 2,
                 "connLevel": 0,
                 "connStatus": {
@@ -1136,7 +1163,7 @@
               },
               "memberContactId": 2,
               "memberContactProfileId": 2,
-              "memberId": "memberId",
+              "memberId": "memberId1",
               "memberProfile": {
                 "displayName": "alice",
                 "fullName": "",
@@ -1180,7 +1207,7 @@
               "activeConn": {
                 "agentConnId": "agentConnId",
                 "authErrCounter": 0,
-                "connChatVersion": 22,
+                "connChatVersion": 23,
                 "connId": 3,
                 "connLevel": 1,
                 "connStatus": {
@@ -1192,7 +1219,7 @@
                 "entityId": 3,
                 "localAlias": "",
                 "peerChatVRange": {
-                  "maxVersion": 22,
+                  "maxVersion": 23,
                   "minVersion": 9
                 },
                 "pqEncryption": false,
@@ -1213,11 +1240,11 @@
               "localDisplayName": "cath",
               "memberCategory": "post",
               "memberChatVRange": {
-                "maxVersion": 22,
+                "maxVersion": 23,
                 "minVersion": 9
               },
               "memberContactProfileId": 3,
-              "memberId": "memberId",
+              "memberId": "memberId2",
               "memberProfile": {
                 "displayName": "cath",
                 "fullName": "",
