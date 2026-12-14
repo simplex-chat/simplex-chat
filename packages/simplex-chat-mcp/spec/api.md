@@ -1463,8 +1463,8 @@ Limits:
   - a prompt still queued then reaches Claude with its notice;
   - until the next prompt of the group passes the module, a withdrawal in the running turn only tells Claude.
 
-Claude Code 2.1.286 or later loads the module,
-while its rollout flag of plugin hooks modules, `tengu_plugin_hooks_modules`, is on, as it is by default.
+Claude Code loads the module in the versions of [4.8](#hooks-module),
+while its rollout flag of plugin hooks modules, `tengu_plugin_hooks_modules`, is on.
 Under managed settings with `allowManagedModsOnly`, it loads only when managed settings:
 - enable the plugin from a local marketplace that they declare;
 - or list it in `prependPlugins` or `appendPlugins`.

@@ -719,8 +719,11 @@ With the channel, a message from a member of a session's group, other than `User
 
   A prompt you delete before it reaches the session is not passed.
 
-  The plugin's hooks module `hooks/plugin.ts` drops and stops the prompts.
-  Claude Code 2.1.286 or later runs it, while its rollout of hooks modules is on, as it is by default.
+  The plugin's hooks module `hooks/plugin.ts` drops and stops the prompts. It runs:
+  - in Claude Code 2.1.286 or later, while its rollout of hooks modules is on, as it is by default;
+  - in 2.1.275 to 2.1.285, only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`
+    or Claude Code's early access to hooks modules.
+
   Where managed settings allow only the organization's hooks modules (`allowManagedModsOnly`), they must:
   - enable the plugin from a local marketplace they declare;
   - or list it in `prependPlugins` or `appendPlugins`.
