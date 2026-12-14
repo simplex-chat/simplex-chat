@@ -780,8 +780,7 @@ git -C apps/simplex-domains checkout <commit>
 git add apps/simplex-domains
 ```
 
-`.gitmodules` names `branch = names`; it only sets what `git submodule update --remote` fetches. The
-commit committed here is what the image builds, while simplex.domains is built from the
+The commit committed here is what the image builds, while simplex.domains is built from the
 repository's master.
 
 The names site is on when, and only when, the ini has `[names]`. Its `[listener]` keys:
