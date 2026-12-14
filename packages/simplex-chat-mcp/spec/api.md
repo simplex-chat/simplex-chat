@@ -1106,7 +1106,11 @@ Posts:
 - The hub's stop waits for the updates in progress.
 
 <a id="agent-messages"></a>Agents and workflows. Source:
-- [`Session.onAgents`, `onAgent`, `readAgents`, `showCard`, `cardEditMs`](../src/hub.ts)
+- [hub.ts](../src/hub.ts):
+  - `Session.onAgents`
+  - `onAgent`
+  - `readAgents`
+  - `showCard`
 - [`Agents`, `cardText`, `agentsLine`, `small`](../src/agents.ts)
 - [`cardState`](../src/agents.ts)
 - [`agentEvent`, `agentRole`, `leadTask`, `taskOf`](../src/hook.ts)
@@ -1145,15 +1149,15 @@ Posts:
   - TIME, while working, is the time since its start or its resumption in whole minutes, as `12 min` or `1 h 5 min`;
   - M:SS, at the end, is that time in minutes and seconds;
   - stalled is an agent with no event for over 2 min with no open step, or for over 10 min with one;
-  - a stalled message shows no TIME, so it is not edited while it stays stalled;
+  - a stalled message shows no TIME;
   - HH:MM is the time of an idle teammate's last turn's end, or of a stalled agent's last event;
   - an idle teammate's message has no clock and no stall;
   - in a workflow's text, d is the ended agents of a phase and t its started ones;
   - ` ✅` follows a phase that is done when a later one started;
   - RESULT of a failed teammate is its error.
-- A live message is edited at once when its state changes between working, stalled and a teammate's idle state.
-  Its other changes, of the counts and the times, are edited at most once a minute.
-  A change held by that wait is edited at the next read of the agents, every 2 s while the session is attached.
+- A live message is edited only when its state changes between working, stalled and a teammate's idle state.
+  Its counts and times show the values of that edit.
+  A stall is found at the next read of the agents, every 2 s while the session is attached.
   Its end is edited at once with `liveMessage: false`, and again when the task's figures arrive.
   The note of a task notification of a known agent or workflow is not posted.
   A subagent resumed after its end gets a new message.

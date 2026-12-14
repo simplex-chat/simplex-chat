@@ -755,7 +755,7 @@ With the channel, a message from a member of a session's group, other than `User
   14 steps · 38.2k tokens · 1 min · now: 📖 Read SuspendChat.swift
   ```
   Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps.
-  The message is edited at most once a minute, and at once when it changes state.
+  The message is edited only when its state changes, and shows the counts of that edit.
   The time shows whole minutes while the agent works, `1 h 5 min` from 1 hour.
   A subagent with no step for 2 minutes, or 10 minutes while a step runs,
   shows `⚠️ no step since 10:13 UTC · last: 💻 cabal build` instead of its time and `now:`.

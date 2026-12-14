@@ -376,10 +376,10 @@ In step 1, a packed build is laid out in the same way.
   - The goal's text follows the first reminder after a summary and a new context only, and a new hub keeps the goal without a reminder and posts nothing.
     `/goal` alone replies with the goal's state quoting the goal, or `No goal set`; the clear words clear it with ✅, also without Claude Code; the refusals of a long goal, of Claude Code's own goal and of a stopped session keep the goal; a new goal replaces it in every state, an edit of its message into another goal changes it with `✅ Goal set`, Claude refuses an edit by an author who is no longer an admin or owner and the goal is unchanged, and the goal is cleared at an edit into other text or into `/goal clear` and at its deletion.
     The board and the short description show the goal by the rows of the plan.
-  - An agent's live message is edited at most once a minute, and at once when it:
+  - An agent's live message is edited only when it:
     - goes idle;
     - works again;
-    - stalls, and not again while it stays stalled.
+    - stalls.
 
     It is edited in place while only the messages of the session's agents follow it, ended ones included,
     and as new once another message follows it.
@@ -815,7 +815,7 @@ In a session started as in step 2 above:
 32. Stop the service: `kill $(cat /tmp/simplex-mcp-test/service.lock)`.
 33. Ask Claude, in one message, for two foreground Explore agents that each run `sleep 5` with Bash ten times.
     - While they run, Claude posts nothing else.
-      Each agent's message is edited at most once a minute.
+      Each agent's message is not edited while the agent works.
       The two messages keep their order at the end of the group and stay read.
     - Send `hi` in the group: at its next edit, each agent's message moves below the last other message.
     - With nothing after the board in "Claude Control", ask Claude to run `sleep 20` with Bash:

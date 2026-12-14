@@ -1980,8 +1980,7 @@ sequenceDiagram
   end
   loop every 2 s, attached
     N->>F: last 256 KiB of agent-ID.jsonl: tokens
-    N->>G: edit when the text changed: at once at a change of state, else at most once a minute
-    Note over N,G: priority -1, as new after a message not of the agents
+    N->>G: edit at a stall, priority -1, as new after a message not of the agents
     N->>M: the session's board message: 🤖 N agents working
   end
   A->>K: SubagentStop last_assistant_message
@@ -2272,7 +2271,7 @@ sequenceDiagram
   N->>G: live !- 🤖 @reviewer · TASK!, priority -1
   R->>K: PreToolUse and PostToolUse with agent_id
   K->>N: POST /turn agent {id, agent, step}
-  N->>G: edit at once at a change of state, else at most once a minute, as new after a message not of the agents
+  Note over N,G: no edit while it works, only at a change of state
   R->>K: PostToolUse SendMessage to team-lead, success
   K->>N: POST /turn agent {id, agent, message}, in full
   N->>N: the message held as MESSAGE until the turn ends

@@ -104,8 +104,6 @@ const unknownState: [string, string] = ["▶️", "running"]
 const stoppedState: [string, string] = ["⚪", "stopped"]
 // spec: spec/api.md#session-group-profile
 const profileEveryMs = 60_000
-// spec: spec/api.md#agent-messages
-const cardEditMs = 60_000
 // spec: spec/api.md#named-agents
 const claudeRecipients = ["team-lead", "main"]
 // spec: spec/architecture.md#hub-hub-stop
@@ -722,7 +720,6 @@ export class Session {
   private postCard(card: Card): void {
     const text = cardText(card, card.postedAt)
     card.sent = text
-    card.sentAt = card.postedAt
     card.item = this.post([{text, priority: -1}], undefined, true).then(
       ([sent]) => sent?.chatItem.meta.itemId,
       error => {
@@ -737,10 +734,9 @@ export class Session {
     const text = cardText(card, now)
     const state = cardState(card, now)
     const live = state !== "ended"
-    if (card.item === undefined || text === card.sent || (live && state === card.sentState && now - card.sentAt < cardEditMs)) return
+    if (card.item === undefined || text === card.sent || (live && state === card.sentState)) return
     card.sent = text
     card.sentState = state
-    card.sentAt = now
     card.edits = card.edits
       .then(async () => {
         const itemId = await card.item

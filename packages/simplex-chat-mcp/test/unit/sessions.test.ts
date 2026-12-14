@@ -4171,17 +4171,24 @@ describe("Main group", () => {
   })
 
   it("moves the summary a set time after the sessions' messages that moved, so that its move is in a later second", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice])
     hub.main.summaryMs = 200
     const one = await openSession(hub, id1, stored(1, "one"))
+    const render = async (): Promise<void> => {
+      const rendered = hub.showSessions()
+      await jest.advanceTimersByTimeAsync(0)
+      await jest.advanceTimersByTimeAsync(200)
+      await rendered
+    }
     one.onLine = () => undefined
-    await hub.showSessions()
+    await render()
     const times: number[] = []
     const update = chat.apiUpdateChatItem.bind(chat)
     chat.apiUpdateChatItem = async (...args) => (times.push(Date.now()), update(...args))
     one.onLine = undefined
-    await hub.showSessions()
+    await render()
     expect(times).toHaveLength(2)
     expect(times[1] - times[0]).toBeGreaterThanOrEqual(200)
   })
@@ -4551,7 +4558,7 @@ describe("named agents", () => {
     expect(chat.updatePriorities.map(({asNew}) => asNew === true)).toEqual([false, true])
   })
 
-  it("edits an agent's progress message at most once a minute, and at once when it goes idle, works again or stalls, and not while it stays stalled", async () => {
+  it("edits an agent's progress message only when its state changes: when it goes idle, works again or stalls", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
@@ -4567,10 +4574,8 @@ describe("named agents", () => {
     }
     await Promise.all(session["agents"].all().map(({edits}) => edits))
     expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual([
-      "!- 2 steps · 1 min · now: 📖 Read s2.ts!",
       "!- idle since 00:01 UTC · 2 steps!",
       "!- 3 steps · 0 min · now: 📖 Read s3.ts!",
-      "!- 3 steps · 1 min · last: 📖 Read s3.ts!",
       "!- 3 steps · ⚠️ no step since 00:01 UTC · last: 📖 Read s3.ts!",
     ])
   })

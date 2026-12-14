@@ -18,7 +18,6 @@ export interface Live {
   edits: Promise<void>
   sent: string
   sentState: CardState
-  sentAt: number
   postedAt: number
 }
 
@@ -123,13 +122,13 @@ export class Agents {
       return known
     }
     if (known?.role === "subagent" && known.run.state === "working") return known
-    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), edits: Promise.resolve(), sent: "", sentState: "working", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
+    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), edits: Promise.resolve(), sent: "", sentState: "working", postedAt: at, run: {state: "working"}}
     this.add(agent)
     return agent
   }
 
   workflow({toolUse, name, folder}: WorkflowRun, now: number): Workflow {
-    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), limits: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentState: "working", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
+    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), limits: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentState: "working", postedAt: now, run: {state: "working"}}
     this.add(workflow)
     return workflow
   }
