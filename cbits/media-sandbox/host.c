@@ -1461,6 +1461,11 @@ static void prepare(sandbox *session, void *argument)
                                    r[0].request, r[0].max_size, call->count > 1 ? r[1].request : 0, call->count > 1 ? r[1].max_size : 0);
 }
 
+static int encoded_as(uint32_t format, const uint8_t *bytes, uint32_t size)
+{
+  return format == FORMAT_JPEG ? size >= 3 && !memcmp(bytes, "\xFF\xD8\xFF", 3) : size >= 8 && !memcmp(bytes, "\x89PNG\r\n\x1a\n", 8);
+}
+
 static int read_prepared(sandbox *session, uint32_t address, const Prepare *call, sandbox_prepared *prepared)
 {
   uint32_t message, i, at, format, size;
@@ -1481,7 +1486,8 @@ static int read_prepared(sandbox *session, uint32_t address, const Prepare *call
       if (!copy_guest_text(session, message, prepared[i].message))
         return failure(session, SANDBOX_INVALID_OUTPUT);
     } else if ((format != FORMAT_JPEG && format != FORMAT_PNG) || size == 0 || size > call->requests[i].max_size ||
-               !guest_bytes(session, read_u32(session, at + 8), size, call->requests[i].max_size, &prepared[i].bytes)) {
+               !guest_bytes(session, read_u32(session, at + 8), size, call->requests[i].max_size, &prepared[i].bytes) ||
+               !encoded_as(format, prepared[i].bytes, size)) {
       memset(prepared, 0, sizeof(*prepared) * call->count);
       return failure(session, SANDBOX_INVALID_OUTPUT);
     } else {
