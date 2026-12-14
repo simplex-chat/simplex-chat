@@ -30,12 +30,14 @@ module Simplex.Chat.Picture
   )
 where
 
+import Control.Concurrent.MVar (MVar, newMVar, withMVar)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import qualified Simplex.Chat.MediaSandbox as S
+import System.IO.Unsafe (unsafePerformIO)
 import UnliftIO (Handle, hFileSize, tryIO)
 
 data Input = InputBytes ByteString | InputHandle Handle
@@ -78,7 +80,7 @@ shareBox = S.FittedWithin 2000
 open :: Limits -> Input -> (Int, Int) -> IO (Either S.Failure (Opened, Info, S.Frames))
 open limits@Limits {maxPixels} input box@(boxWidth, boxHeight)
   | boxWidth < 1 || boxHeight < 1 = pure $ Left $ S.FRefused "invalid picture box"
-  | otherwise = withSource limits input $ \source fileBytes -> do
+  | otherwise = oneLargeAtATime limits $ withSource limits input $ \source fileBytes -> do
       let playback header = if openedAs fileBytes header == OpenedAnimation then S.Animation else S.Still
           options = S.DecodeOptions {S.limits = sandboxLimits 2000 limits, S.maxPixels = maxPixels, S.box = box}
       fmap (\frames -> (openedAs fileBytes $ S.framesHeader frames, info frames, frames)) <$> S.openFramesSource options playback source
@@ -100,7 +102,7 @@ openedAs fileBytes S.ImageHeader {S.format, S.frameCount, S.width, S.height}
     canvasBuffers = if format == S.GIF then 1 else 2
 
 prepare :: Limits -> Input -> S.PrepareBox -> Bool -> (Opened -> [S.PrepareOutput]) -> IO (Either S.Failure (Opened, [Either String ByteString]))
-prepare limits@Limits {maxPixels} input box square outputs = withSource limits input $ \source fileBytes -> do
+prepare limits@Limits {maxPixels} input box square outputs = oneLargeAtATime limits $ withSource limits input $ \source fileBytes -> do
   let options = S.PrepareOptions {S.prepareLimits = sandboxLimits 50000 limits, S.prepareMaxPixels = maxPixels, S.prepareBox = box, S.prepareSquare = square, S.prepareOutputs = outputs . openedAs fileBytes}
       prepared (header, results) = let opened = openedAs fileBytes header in (opened, zipWith encoded (outputs opened) results)
   fmap prepared <$> S.prepareSource options source
@@ -140,6 +142,15 @@ withSource Limits {maxFileBytes} input action = case input of
     within fileBytes run
       | fileBytes > maxFileBytes = pure $ Left S.FTooLarge
       | otherwise = run fileBytes
+
+largeCallLock :: MVar ()
+largeCallLock = unsafePerformIO $ newMVar ()
+{-# NOINLINE largeCallLock #-}
+
+oneLargeAtATime :: Limits -> IO a -> IO a
+oneLargeAtATime limits action
+  | memoryMB limits > memoryMB othersLimits = withMVar largeCallLock $ const action
+  | otherwise = action
 
 sandboxLimits :: Int -> Limits -> S.Limits
 sandboxLimits nsPerPixel Limits {memoryMB} = S.Limits {S.memoryLimitMB = memoryMB, S.timeoutMs = 10000, S.nsPerPixel = nsPerPixel}
