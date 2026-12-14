@@ -3551,6 +3551,7 @@
   <string name="names_shown_on_address">The name is shown on %s\'s address now.</string>
   <string name="names_opens_nothing_yet">The name is yours. It opens nothing yet.</string>
   <string name="names_save_your_key">Save your key</string>
+  <string name="names_key_not_saved_note">You can still save your recovery key.</string>
   <string name="names_taken_title">Someone registered it first</string>
   <string name="names_taken_body">%s was registered just before your order.</string>
   <string name="names_taken_code">Your code wasn\'t used: the app keeps it for another name.</string>

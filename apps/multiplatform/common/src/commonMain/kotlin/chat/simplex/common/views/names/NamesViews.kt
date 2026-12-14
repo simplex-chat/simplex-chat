@@ -1043,10 +1043,8 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
         NamesTitle(String.format(stringResource(MR.strings.names_yours_title), name))
         NamesText(String.format(stringResource(MR.strings.names_registered_until), localDate(registration.expiresAt)), Modifier.padding(horizontal = DEFAULT_PADDING))
         RegistrationSteps(registration)
-        NameNote(
-          if (order.opens == NameOpens.Address) String.format(stringResource(MR.strings.names_shown_on_address), profileName) else stringResource(MR.strings.names_opens_nothing_yet),
-          SimplexGreen
-        )
+        val shown = if (order.opens == NameOpens.Address) String.format(stringResource(MR.strings.names_shown_on_address), profileName) else stringResource(MR.strings.names_opens_nothing_yet)
+        NameNote(if (wordsShown) shown else shown + " " + stringResource(MR.strings.names_key_not_saved_note), SimplexGreen)
       }
       registration is RegistrationStage.Taken && kind is NameOrderKind.Paid -> {
         NamesTitle(String.format(stringResource(MR.strings.names_taken_paid_title), name))
