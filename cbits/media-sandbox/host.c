@@ -1157,6 +1157,8 @@ static int execute(worker *w)
   int status = 0;
 
   session->grow_failed = 0;
+  session->env.stopped = 0;
+  session->env.depth = 0;
   if (session->message_address != 0 && in_memory(session, session->message_address, 1))
     session->env.memory.data[session->message_address] = 0;
   unblock_signals();
