@@ -3345,14 +3345,14 @@ data class GroupMemberIds(
 
 @Serializable(with = GroupMemberRoleSerializer::class)
 sealed class GroupMemberRole: Comparable<GroupMemberRole> {
-  @Serializable @SerialName("relay") object Relay: GroupMemberRole()
-  @Serializable @SerialName("observer") object Observer: GroupMemberRole()
-  @Serializable @SerialName("author") object Author: GroupMemberRole()
-  @Serializable @SerialName("member") object Member: GroupMemberRole()
-  @Serializable @SerialName("moderator") object Moderator: GroupMemberRole()
-  @Serializable @SerialName("admin") object Admin: GroupMemberRole()
-  @Serializable @SerialName("owner") object Owner: GroupMemberRole()
-  @Serializable @SerialName("unknown") data class Unknown(val role: String): GroupMemberRole()
+  object Relay: GroupMemberRole()
+  object Observer: GroupMemberRole()
+  object Author: GroupMemberRole()
+  object Member: GroupMemberRole()
+  object Moderator: GroupMemberRole()
+  object Admin: GroupMemberRole()
+  object Owner: GroupMemberRole()
+  data class Unknown(val role: String): GroupMemberRole()
 
   companion object {
     val selectableRoles: List<GroupMemberRole> by lazy { listOf(Observer, Member, Moderator, Admin, Owner) }
