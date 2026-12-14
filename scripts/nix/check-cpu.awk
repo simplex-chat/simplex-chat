@@ -1,5 +1,6 @@
-/file format/ { file = $1; checked = !/mach-o/ }
+function report() { if (!ghc) for (i = 1; i <= n; i++) { print words[i]; found++ } n = 0 }
+/file format/ { report(); file = $1; macho = /mach-o/; checked = !macho; ghc = 0 }
 /^MH_MAGIC/ { checked = / SUBSECTIONS_VIA_SYMBOLS/ }
-/^[^ \t].*:$/ { symbol = $NF }
-checked && /<unknown>/ && symbol !~ /^<__aarch64_/ { print file, symbol, $0; found++ }
-END { if (found) { print found " instructions beyond the minimum CPU"; exit 1 } }
+/^[^ \t].*:$/ { symbol = $NF; ghc = ghc || (macho && symbol ~ /_info\$def>:$/) }
+checked && /<unknown>/ && symbol !~ /^<__aarch64_/ { words[++n] = file " " symbol " " $0 }
+END { report(); if (found) { print found " instructions beyond the minimum CPU"; exit 1 } }
