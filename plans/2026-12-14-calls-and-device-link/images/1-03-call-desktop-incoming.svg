@@ -74,6 +74,9 @@
 <text x="670.0" y="177.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">Alice</text>
 <text x="670.0" y="191.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#c9ccd1" text-anchor="middle">connected · end-to-end encrypted</text>
 <text x="490.0" y="75.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
+<circle cx="846.0" cy="71.0" r="7.0" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="842.1" y="69.4" width="5.1" height="4.3" rx="0.6222222222222222" fill="none" stroke="#ffffff" stroke-width="0.9333333333333333"/>
+<rect x="844.8" y="67.5" width="5.1" height="4.3" rx="0.6222222222222222" fill="#3a3d42" stroke="#ffffff" stroke-width="0.9333333333333333"/>
 <circle cx="594.0" cy="262.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
 <rect x="591.9" y="257.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
 <path d="M590.2 262.0 Q590.2 266.2 594.0 266.2 Q597.8 266.2 597.8 262.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>

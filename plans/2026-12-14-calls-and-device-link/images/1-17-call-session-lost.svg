@@ -16,6 +16,9 @@
 <path d="M152.5 226.7 Q206.0 173.2 259.5 226.7z" fill="#4a4f57" stroke="none" stroke-width="1"/>
 <rect x="283.6" y="81.0" width="106.4" height="53.5" rx="3" fill="#5b616b" stroke="#80868f" stroke-width="1"/>
 <text x="26.0" y="75.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
+<circle cx="382.0" cy="71.0" r="7.0" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="378.1" y="69.4" width="5.1" height="4.3" rx="0.6222222222222222" fill="none" stroke="#ffffff" stroke-width="0.9333333333333333"/>
+<rect x="380.8" y="67.5" width="5.1" height="4.3" rx="0.6222222222222222" fill="#3a3d42" stroke="#ffffff" stroke-width="0.9333333333333333"/>
 <circle cx="130.0" cy="262.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
 <rect x="127.9" y="257.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
 <path d="M126.2 262.0 Q126.2 266.2 130.0 266.2 Q133.8 266.2 133.8 262.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
@@ -86,7 +89,7 @@
 </g>
 <rect x="480.0" y="287.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
 <text x="493.1" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
-<text x="511.2" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">The session ends: the call ends with it, question Q20</text>
+<text x="511.2" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">The session ends: the call ends with it</text>
 <rect x="16.0" y="359.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
 <rect x="16.0" y="359.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
 <rect x="16.0" y="368.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
@@ -101,6 +104,9 @@
 <path d="M152.5 541.7 Q206.0 488.2 259.5 541.7z" fill="#4a4f57" stroke="none" stroke-width="1"/>
 <rect x="283.6" y="396.0" width="106.4" height="53.5" rx="3" fill="#5b616b" stroke="#80868f" stroke-width="1"/>
 <text x="26.0" y="390.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
+<circle cx="382.0" cy="386.0" r="7.0" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="378.1" y="384.4" width="5.1" height="4.3" rx="0.6222222222222222" fill="none" stroke="#ffffff" stroke-width="0.9333333333333333"/>
+<rect x="380.8" y="382.5" width="5.1" height="4.3" rx="0.6222222222222222" fill="#3a3d42" stroke="#ffffff" stroke-width="0.9333333333333333"/>
 <circle cx="130.0" cy="577.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
 <rect x="127.9" y="572.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
 <path d="M126.2 577.0 Q126.2 581.2 130.0 581.2 Q133.8 581.2 133.8 577.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>

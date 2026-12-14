@@ -1,7 +1,7 @@
 # Calls and the device link: decisions
 
 The user's decisions on calls, the device link and the way this work is made, from the conversations of 24 Oct to
-13 Dec 2026 and the pages of the plans. Each decision names its earlier id: "library" for the WebRTC library plan
+14 Dec 2026 and the pages of the plans. Each decision names its earlier id: "library" for the WebRTC library plan
 (plans/2026-12-13-webrtc-library), "device link" for the device-link plan (plans/2026-11-21-device-link.md on
 `ep/device-link`). The questionnaire of 24–25 Oct numbered its questions; an answer is named by that number.
 
@@ -69,6 +69,13 @@ The user's decisions on calls, the device link and the way this work is made, fr
 - Earlier id: library D23.
 - Shapes: the work this builds on
 
+### D54. The designs are approximate
+- Decision: the designs shown in this plan indicate the change approximately; the apps stay as close to their current
+  design as possible, as all of them will be redesigned.
+- Date and place: 14 Dec 2026, conversation.
+- Earlier id: none.
+- Shapes: part 1, all screens
+
 ### D42. Both devices at once: further work
 - Decision: using the phone's chats on both devices at once is further work, in another pull request, outside this plan.
 - Date and place: 5 Nov 2026, conversation, item 51.
@@ -83,9 +90,11 @@ The user's decisions on calls, the device link and the way this work is made, fr
 - Earlier id: library D3.
 - Shapes: R1
 
-### D11. Codecs as today
-- Decision: calls use VP8 and Opus, as today.
-- Date and place: 25 Oct 2026, conversation, answer 6.
+### D11 (Q4). H.264 between new phone apps, VP8 otherwise
+- Decision: calls between two phone apps of this work use H.264 where both phones encode it in hardware; other calls,
+  those with earlier apps and with desktops included, use VP8 in today's format; audio is Opus, as today.
+- Date and place: 14 Dec 2026, the plan's page, option (b) of Q4, 17:40 UTC; it changes the decision of 25 Oct 2026
+  (conversation, answer 6) that calls use VP8 and Opus, as today.
 - Earlier id: library D4.
 - Shapes: R1
 
@@ -100,6 +109,43 @@ The user's decisions on calls, the device link and the way this work is made, fr
 - Date and place: 25 Oct 2026, conversation, answer 17.
 - Earlier id: library D6; device link D7.
 - Shapes: R5, R12
+
+### D43 (Q7). Desktop audio through Signal's cubeb module
+- Decision: desktop calls open microphones and speakers through Signal's cubeb audio module from RingRTC, as Signal
+  Desktop does; on Linux it loads the PulseAudio library only when a call starts.
+- Date and place: 14 Dec 2026, the plan's page, option (b) of Q7, 18:00 UTC.
+- Earlier id: none.
+- Shapes: R7
+
+### D44 (Q10). BoringSSL in the WebRTC library
+- Decision: WebRTC agrees calls' keys with its own TLS library, BoringSSL, inside the WebRTC library.
+- Date and place: 14 Dec 2026, the plan's page, option (a) of Q10, 18:00 UTC.
+- Earlier id: none.
+- Shapes: the WebRTC build of the system design
+
+### D45 (Q12). Calls through the SOCKS proxy
+- Decision: when the app uses a SOCKS proxy, calls reach the TURN relay over TCP through the proxy, and send nothing
+  over UDP.
+- Date and place: 14 Dec 2026, the plan's page, option (b) of Q12, 18:12 UTC.
+- Earlier id: none.
+- Shapes: R5, R21
+
+### D53 (Q20). A desktop call ends with its session
+- Decision: a call to the phone's profile taken on the desktop goes on while its own connection holds and ends when its
+  session ends, and the phone's core then ends it with the contact; Disconnect during such a call asks first on the
+  desktop and on the phone's session screen, and the Disconnect of the phone's Live Activity or notification ends both
+  without asking.
+- Date and place: 14 Dec 2026, the plan's page, option (a) of Q20, 18:11 UTC.
+- Earlier id: none.
+- Shapes: R25
+
+### D50 (Q17). The contact's video after leaving a desktop call
+- Decision: after Back, the contact's video stays in a tile inside the app's window, which the user drags to any corner
+  and resizes; an eject button, two overlapping rectangles, in the top right corner of the full call and of the tile
+  opens the call in a window of its own, which has a button that brings it back.
+- Date and place: 14 Dec 2026, the plan's page, option (a) of Q17 with a comment, 17:40 UTC.
+- Earlier id: none.
+- Shapes: R6
 
 ### D14. Battery use in calls goes down
 - Decision: battery use in calls goes down compared with master, not up.
@@ -200,6 +246,49 @@ The user's decisions on calls, the device link and the way this work is made, fr
 - Date and place: 5 Nov 2026, conversation, the device-link questionnaire, option 4a.
 - Earlier id: device link D16.
 - Shapes: R22
+
+### D46 (Q13). A session that the phone starts: asked on the desktop by default
+- Decision: the desktop has a setting for each linked phone, "Connect without confirmation", off by default; with it
+  on, the desktop accepts a session that the phone starts without asking, and otherwise it asks; a session on the
+  desktop thus starts only with a confirmation on the desktop unless the user turned the setting on.
+- Date and place: 14 Dec 2026, the plan's page, a comment on Q13, 18:08 UTC.
+- Earlier id: none.
+- Shapes: R13
+
+### D47 (Q14). A desktop's code opened elsewhere points to Use from desktop
+- Decision: a desktop's code opened outside Link a desktop shows an alert that points to Use from desktop, without
+  linking; the open pull request that recognises links everywhere and points each to its screen is enough, and links
+  that work everywhere come with the redesign.
+- Date and place: 14 Dec 2026, the plan's page, option (a) of Q14 with a comment, 18:04 UTC.
+- Earlier id: none.
+- Shapes: R11
+
+### D48 (Q15). A tap on a request's notification connects
+- Decision: a tap on the notification of a desktop's request connects, after the phone's lock and SimpleX Lock.
+- Date and place: 14 Dec 2026, the plan's page, option (a) of Q15, 18:05 UTC.
+- Earlier id: none.
+- Shapes: R13
+
+### D49 (Q16). Android in the background asks with a notification
+- Decision: with "Connect without asking" on, Android in the background shows a notification to tap, as the iPhone
+  does; the phone connects without a tap only while the app is open.
+- Date and place: 14 Dec 2026, the plan's page, option (a) of Q16, 18:05 UTC.
+- Earlier id: none.
+- Shapes: R13
+
+### D51 (Q18). Old local-network links stop one stable release after this work
+- Decision: old local-network links stop working in the stable release after the one that brings this work; the notice
+  says so.
+- Date and place: 14 Dec 2026, the plan's page, option (b) of Q18, 18:09 UTC.
+- Earlier id: none.
+- Shapes: R18
+
+### D52 (Q19). The phone notifies during a session too
+- Decision: during a session the phone also shows the notifications of its messages and calls; opening a notification or
+  answering a call on the phone ends the session.
+- Date and place: 14 Dec 2026, the plan's page, option (b) of Q19, 18:02 UTC.
+- Earlier id: none.
+- Shapes: R10, R24
 
 ### D29. The device link with a SOCKS proxy
 - Decision: with a SOCKS proxy on, the local path is allowed, and the relay is reached through the proxy over TCP.

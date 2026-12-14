@@ -19,10 +19,10 @@
 <text x="26.0" y="149.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#1c1d20" text-anchor="start">Home PC</text>
 <text x="156.0" y="149.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#62666d" text-anchor="end">Local network only</text>
 <line x1="24.0" y1="155.0" x2="158.0" y2="155.0" stroke="#d6d3ca" stroke-width="1"/>
-<text x="24.0" y="163.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">Local network links are</text>
-<text x="24.0" y="173.2" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">deprecated and will be removed in</text>
-<text x="24.0" y="183.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">a future version. Upgrade each</text>
-<text x="24.0" y="192.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">link to keep using that desktop.</text>
+<text x="24.0" y="163.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">Local network links stop working</text>
+<text x="24.0" y="173.2" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">in the next stable version.</text>
+<text x="24.0" y="183.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">Upgrade each link to keep using</text>
+<text x="24.0" y="192.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">that desktop.</text>
 <rect x="24.0" y="199.0" width="134.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
 <text x="91.0" y="211.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1a73e8" text-anchor="middle">Upgrade link</text>
 </g>
