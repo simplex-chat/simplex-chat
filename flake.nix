@@ -94,6 +94,9 @@
           ghcOptions = config.ghcOptions ++ map (f: "-optc${f}") iosCpuFlags ++ map (f: "-opta${f}") iosCpuFlags;
         });
       }; in
+      let checkCpu = allFeatures: minimumCpu: files: let objdump = "${pkgs.lib.getBin pkgs.llvmPackages.llvm}/bin/llvm-objdump"; in ''
+        awk -f ${./scripts/nix/check-cpu.awk} <(${objdump} -d ${allFeatures} ${files}) <(${objdump} -d ${minimumCpu} ${files})
+      ''; in
       let iosPostInstall = bundleName: ''
         ${pkgs.tree}/bin/tree $out
         mkdir -p $out/_pkg
@@ -113,9 +116,7 @@
           chmod -w $pkg
         done
 
-        ${pkgs.lib.optionalString (system == "aarch64-darwin") ''
-          ${pkgs.lib.getBin pkgs.llvmPackages.llvm}/bin/llvm-objdump --private-header -d --mcpu=apple-a7 $out/_pkg/*.a | awk -f ${./scripts/nix/check-cpu.awk}
-        ''}
+        ${pkgs.lib.optionalString (system == "aarch64-darwin") (checkCpu "" "--private-header --mcpu=apple-a7" "$out/_pkg/*.a")}
         sha256sum $out/_pkg/*.a
 
         (cd $out/_pkg; ${pkgs.zip}/bin/zip -r -9 $out/${bundleName}.zip *)
@@ -346,7 +347,7 @@
                   done
 
                   ${pkgs.tree}/bin/tree $out/_pkg
-                  ${pkgs.lib.getBin pkgs.llvmPackages.llvm}/bin/llvm-objdump -d --mattr=+v7,+vfp3,+d32,+neon $out/_pkg/libsimplex.so | awk -f ${./scripts/nix/check-cpu.awk}
+                  ${checkCpu "--mattr=+v8.6a,+crc,+crypto,+fullfp16,+dotprod,+i8mm,+bf16,+neon,+d32,+mp,+virtualization" "--mattr=+v7,+vfp3,+d32,+neon" "$out/_pkg/libsimplex.so"}
 
                   # Strip from debug symbols
                   find "$out/_pkg" -type f -name "*.so" -exec ${android32Pkgs.stdenv.cc.targetPrefix}strip --strip-unneeded {} +
@@ -479,7 +480,7 @@
                   done
 
                   ${pkgs.tree}/bin/tree $out/_pkg
-                  ${pkgs.lib.getBin pkgs.llvmPackages.llvm}/bin/llvm-objdump -d --mcpu=generic $out/_pkg/libsimplex.so | awk -f ${./scripts/nix/check-cpu.awk}
+                  ${checkCpu "" "--mcpu=generic" "$out/_pkg/libsimplex.so"}
 
                   # Strip from debug symbols
                   find "$out/_pkg" -type f -name "*.so" -exec ${androidPkgs.stdenv.cc.targetPrefix}strip --strip-unneeded {} +

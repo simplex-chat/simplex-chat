@@ -30,12 +30,16 @@ In the Android cores of master-914 and of v7.1.7 such words are only data and, i
 - The two aarch64-darwin jobs compile all C code for the A7, with `-mcpu=apple-a7 -march=armv8-a+norcpc`, the flags of #3577 and of haskell.nix for GHC's libraries:
   - OpenSSL, GMP and libffi: `env.NIX_CFLAGS_COMPILE`; OpenSSL keeps its own `-O3`;
   - every package of the plan: `-optc` for C and `-opta` for assembly, so that both see the same `__ARM_FEATURE_*` macros.
-- Each Nix build of a core disassembles it with the minimum CPU of its platform and fails on an instruction that CPU lacks:
-  - iOS: the objects of the C compiler, marked `MH_SUBSECTIONS_VIA_SYMBOLS`, in the five archives of the package, A7;
+- Each Nix build of a core disassembles it twice, with all features of the architecture and with the minimum CPU of its platform,
+  and fails on a word that the first decodes and the second does not:
+  - iOS: the objects of the C compiler in the five archives of the package, A7:
+    objects marked `MH_SUBSECTIONS_VIA_SYMBOLS`, which GHC's native code generator and hand-written assembly leave out,
+    without the `_info$def` labels of GHC's LLVM backend;
   - Android: the code of libsimplex.so, by its mapping symbols, before the strip; ARMv8.0 for arm64; ARMv7 with VFPv3 and NEON, GHC's own target, for armv7a.
 - Exempt from the check:
   - hand-written assembly and GHC's objects on iOS: their constant tables are in `__text`, and their extension instructions run after a CPU check;
-  - compiler-rt's outline atomics (`__aarch64_*`), which check the CPU at run time.
+  - functions that check the CPU at run time: compiler-rt's outline atomics (`__aarch64_*`) and blst's `blst_sha256_block_armv8`;
+  - functions of GHC's LLVM backend (`$def`), compiled for GHC's own target features, whose constants are in their code on armv7a.
 - The check replaces the two otool scans of iosPostInstall, which only printed.
 
 ```mermaid
@@ -44,8 +48,8 @@ flowchart LR
   F --> H["every package<br>-optc, -opta"]
   O --> P["iOS package: 5 archives"]
   H --> P
-  P --> C{"llvm-objdump --mcpu=apple-a7<br>C compiler objects"}
-  C -->|"no unknown instruction"| Z["pkg-ios-aarch64-*.zip"]
+  P --> C{"llvm-objdump: all features, --mcpu=apple-a7<br>C compiler objects"}
+  C -->|"no word only the first decodes"| Z["pkg-ios-aarch64-*.zip"]
   C -->|"otherwise"| X["build fails"]
   A["libsimplex.so before strip"] --> D{"llvm-objdump<br>ARMv8.0 / ARMv7+NEON"}
   D --> S["strip, zip"]
@@ -54,6 +58,7 @@ flowchart LR
 
 ## Tests
 
-- The check on the iOS core of master-914: fails, 493 instructions; on the GHC 9.6.3 core of Hydra build 2539760: passes.
+- The check on the iOS core of master-914: fails, 493 instructions; on the GHC 9.6.3 core of Hydra build 2539760: passes;
+  on the LLVM-built core of evgeny-simplex/simplex-chat run 49194621692: fails on its C objects only, 463 instructions.
 - The Nix iOS core of this branch on a macOS runner: the check passes; ios-sim with that core.
 - android-emu with `armv7a`: both Nix cores built with the check, the arm64 app's smoke test.
