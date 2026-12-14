@@ -4031,7 +4031,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 withStore' $ \db -> setGroupInvitationChatItemId db user groupId (chatItemId' ci)
                 groupMsgToView cInfo ci
           if isTrue (autoAcceptGroupInvitations user)
-            then when (memberStatus membership == GSMemInvited) $ do
+            then do
               joinGroupAsync g hostId mConn connRequest Nothing False
               createInvitationItem CIGISAccepted
             else do
