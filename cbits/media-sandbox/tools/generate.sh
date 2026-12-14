@@ -6,7 +6,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 module=$root/module
 gen=$root/generated
 work=$gen/work
-cc="$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -msimd128"
+cc="$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -msimd128 -ffile-prefix-map=$root=."
 link="-mexec-model=reactor -Wl,--import-memory -Wl,--stack-first -Wl,-z,stack-size=1048576"
 webp_flags="-DNDEBUG -I $root/libwebp"
 spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -I $root/libspng/spng -I $root/miniz"
