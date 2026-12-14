@@ -40,7 +40,9 @@ flowchart TD
 ## Pending approval: changes of part 1
 
 These changes of [1-people.md](1-people.md) were made after you accepted part 1, without your consultation. Each is
-kept until you approve or reject it; a rejected change is reverted.
+kept until you approve or reject it; a rejected change is reverted. For P3, a third answer keeps the simplex.chat/call
+page for earlier terminal versions: they keep browser calls, and call.js stays in the website, built from the
+published npm package, compatible only while the call messages and the frame format of VP8 stay as today (R1).
 
 | # | Place in 1-people.md | Change | Commit | Follows |
 |---|---|---|---|---|
