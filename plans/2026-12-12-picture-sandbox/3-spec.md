@@ -231,7 +231,7 @@ Submodules:
 | hs-jpeg-turbo | `d0a4d954`, master's | master's encode.c and mozjpeg's configuration headers, compiled into the module unchanged |
 | libspng, miniz | `fb768002`, `77d0dce8`, master's | PNG decode and master's encoder |
 | stb | `1ee679ca`, master's (JuicyPixels-stbir `e0090e14`) | master's resize |
-| libwebp | `68dd1c30`, Chrome 158 and 159, fork in simplex-chat (D29); upstream's repository until the fork exists | WebP stills and animations |
+| libwebp | `68dd1c30`, Chrome 158 and 159, from the fork simplex-chat/libwebp (D29) | WebP stills and animations |
 | Wuffs | `3bbda65f`, 0.3.6, Chrome 158's | GIF and BMP |
 | libtiff, zlib | `d01a94be` (4.7.2), `99623ef7` | TIFF |
 | skcms | `f0bbebbe`, Chrome 158's | colour conversion |
