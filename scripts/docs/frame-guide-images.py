@@ -65,8 +65,6 @@ WEB_FRAMED = {
     "register-simplex-name-check-order.png": "check-order",
     "register-simplex-name-name-key.png": "name-key",
     "register-simplex-name-registered.png": "registered",
-    "register-simplex-name-code.png": "code",
-    "register-simplex-name-code-free.png": "code-free",
     "register-simplex-name-edit-links.png": "edit-links",
     "register-simplex-name-your-names.png": "your-names",
     "register-simplex-name-add-name-key.png": "add-name-key",
