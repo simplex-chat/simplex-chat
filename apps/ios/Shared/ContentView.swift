@@ -503,6 +503,8 @@ struct ContentView: View {
 // the app's own scheme, for every link that is not a connection link, which stays on simplex:
 private let appLinkScheme = "simplexchat"
 private let badgeLinkPath = "/badge/code/"
+private let nameOrderLinkPath = "/name/order"
+private let nameCodeLinkPath = "/name/code/"
 
 func isAppLink(_ url: URL) -> Bool {
     url.scheme?.lowercased() == appLinkScheme
@@ -524,6 +526,10 @@ private func openAppLink(_ url: URL) {
     let path = url.path
     if path.hasPrefix(badgeLinkPath) {
         openBadgeLink(String(path.dropFirst(badgeLinkPath.count)))
+    } else if path == nameOrderLinkPath {
+        if let user = ChatModel.shared.currentUser { openNameOrderLink(user) }
+    } else if path.hasPrefix(nameCodeLinkPath) {
+        if let user = ChatModel.shared.currentUser { openNameCodeLink(user, String(path.dropFirst(nameCodeLinkPath.count))) }
     } else {
         AlertManager.shared.showAlert(Alert(title: Text("Update the app to open this link.")))
     }

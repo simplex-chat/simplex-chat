@@ -415,6 +415,13 @@ struct SettingsView: View {
                 }
                 .disabled(chatModel.chatRunning != true)
 
+                Button {
+                    if let user = chatModel.currentUser { showSimplexNames(user) }
+                } label: {
+                    settingsRow("at", color: theme.colors.secondary) { Text("SimpleX names").foregroundColor(theme.colors.onBackground) }
+                }
+                .disabled(chatModel.chatRunning != true)
+
                 NavigationLink {
                     CallSettings()
                         .navigationTitle("Your calls")
