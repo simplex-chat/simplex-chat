@@ -2252,8 +2252,9 @@ testRegistrationStage = do
   stage False PVTaken `shouldBe` RGTaken
   stage False (PVFailed FRUnread Nothing) `shouldBe` RGRegistering
   stage False (PVFailed FRRegistryRefused Nothing) `shouldBe` RGNotRegistered {reason = RNFailed FRRegistryRefused}
-  stage False PVEnded `shouldBe` RGNotRegistered {reason = RNEnded}
-  stage False (PVClosed ICReversed) `shouldBe` RGNotRegistered {reason = RNClosed ICReversed}
+  stage False PVEnded `shouldBe` RGCancelled
+  stage False (PVClosed ICReversed) `shouldBe` RGCancelled
+  stage False (PVClosed ICExpired) `shouldBe` RGNotRegistered {reason = RNClosed ICExpired}
   stage False (PVUnknown "disputed" $ KM.fromList ["type" .= ("disputed" :: Text)]) `shouldBe` RGRegistering
 
 testUnknownAlternatives :: IO ()

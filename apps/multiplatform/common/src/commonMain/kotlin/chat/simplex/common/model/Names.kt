@@ -93,7 +93,6 @@ fun usdText(cents: Long): String = "$" + (cents / 100) + "." + (cents % 100).toS
 @Serializable
 sealed class NotRegisteredReason {
   @Serializable @SerialName("failed") data class Failed(val failReason: String): NotRegisteredReason()
-  @Serializable @SerialName("ended") object Ended: NotRegisteredReason()
   @Serializable @SerialName("closed") data class Closed(val closedBy: String): NotRegisteredReason()
 }
 
@@ -106,6 +105,7 @@ sealed class RegistrationStage {
   @Serializable @SerialName("signAgain") data class SignAgain(val terms: NameTermsText): RegistrationStage()
   @Serializable @SerialName("taken") object Taken: RegistrationStage()
   @Serializable @SerialName("notRegistered") data class NotRegistered(val reason: NotRegisteredReason): RegistrationStage()
+  @Serializable @SerialName("cancelled") object Cancelled: RegistrationStage()
 }
 
 @Serializable

@@ -70,10 +70,10 @@ import Simplex.Chat.Badges.StorePlan (storePlan)
 import Simplex.Chat.Names (SimplexDomainProof (..), SimplexDomainClaim (..), claimDomain, mkDomainClaim)
 import Simplex.Chat.Names.Abi (Hex32 (..))
 import Simplex.Chat.Names.Registration (DisputeDays, Registration)
-import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), FailReason (..), FoundOrder (..), NameCommand (..), NameCommandTag (..), NameDisputeDays (..), NamePhase (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationId (..), RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest, SentFields (..), Signing (..), TermsLink (..), ToSign (..), maxTermsBytes)
+import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), FailReason (..), FoundOrder (..), InvoiceClose (..), NameCommand (..), NameCommandTag (..), NameDisputeDays (..), NamePhase (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationId (..), RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest, SentFields (..), Signing (..), TermsLink (..), ToSign (..), maxTermsBytes)
 import Simplex.Chat.Names.Sign (BrowserOrder (..), NameAccount, NameRequestKey (..), bindRequestKey, browserOrderLink, nameAccount, nameRegistration, orderFields, signReveal)
 import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameShownOn (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText, orderKindYears, shownNameCode)
-import Simplex.Chat.Store.Names (NamePayment (..), NewNameOrder (..), StoredNameOrder (..), createNameOrder, deleteDraftNameOrder, deleteNameOrder, getNameOrder, hasNameOrders, getNameOrders, getUnsentDraftNameOrder, setNameOrderBrowser, setNameOrderPlaced, setNameOrderResent, setNameOrderSelecting, setNameOrderSending, setNameOrderTermsAccepted, setNameOrderTermsAsked, setNameOrderView, setSentNameOrderRefused, updateDraftNameOrder)
+import Simplex.Chat.Store.Names (NamePayment (..), NewNameOrder (..), StoredNameOrder (..), createNameOrder, deleteDraftNameOrder, deleteNameOrder, getNameOrder, hasNameOrders, getNameOrders, getUnsentDraftNameOrder, setNameOrderBrowser, setNameOrderPlaced, setNameOrderResent, setNameOrderSelecting, setNameOrderBrowserAgain, setNameOrderSending, setNameOrderTermsAccepted, setNameOrderTermsAsked, setNameOrderView, setSentNameOrderRefused, updateDraftNameOrder)
 import Simplex.Chat.Wallet (WalletAddress (..), WalletInfo (..), deriveAccount, masterMnemonic, newEntropy)
 import Simplex.Chat.Call
 import Simplex.Chat.Controller
@@ -6392,12 +6392,17 @@ nameOwnership user NameOrder {simplexDomain = StrJSON sDomain@SimplexDomain {nam
     sameAddress t a = T.toLower t == T.toLower (safeDecodeUtf8 $ strEncode a)
 
 readPlacedOrder :: User -> StoredNameOrder -> RegistrationId -> CM Bool
-readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, simplexDomain = StrJSON sDomain@SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, terms}, contactLink, sentOrder, lastView, shown} registrationId = do
+readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, simplexDomain = StrJSON sDomain@SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, terms}, payment, contactLink, sentOrder, lastView, shown} registrationId = do
   view_ <- case lastView of
     Just view@RegistrationView {vwPhase = PVRegistered {}} -> pure $ Just view
     _ -> readView
   case view_ of
     Nothing -> pure False
+    Just RegistrationView {vwPhase = PVClosed {closedBy}}
+      | closedBy /= ICReversed,
+        NPPaid {} <- payment -> do
+          now <- liftIO getCurrentTime
+          False <$ withStore' (\db -> setNameOrderBrowserAgain db nameOrderId now)
     Just view -> do
       claim <- case vwPhase view of
         PVRegistered {} | not shown -> ownedNameClaim

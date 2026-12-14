@@ -1988,8 +1988,8 @@ viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, opens, sta
         RGTaken -> "taken by another order"
         RGNotRegistered {reason} -> "not registered, " <> case reason of
           RNFailed {failReason} -> "failed: " <> textEncode failReason
-          RNEnded -> "ended"
           RNClosed {closedBy} -> "closed: " <> textEncode closedBy
+        RGCancelled -> "cancelled"
 
 viewContactInfo :: Contact -> Maybe ConnectionStats -> Maybe Profile -> [StyledString]
 viewContactInfo ct@Contact {contactId, profile = LocalProfile {localAlias, contactLink, localBadge, contactDomain, contactDomainVerified, description}, activeConn, uiThemes, chatLayout, customData} stats incognitoProfile =

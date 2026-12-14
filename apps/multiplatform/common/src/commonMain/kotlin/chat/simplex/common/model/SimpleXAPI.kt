@@ -830,7 +830,6 @@ object ChatController {
       "monthEnded" -> generalGetString(MR.strings.names_failed_month_ended)
       else -> reason.failReason
     }
-    is NotRegisteredReason.Ended -> generalGetString(MR.strings.names_failed_ended)
     is NotRegisteredReason.Closed -> generalGetString(MR.strings.names_failed_ended)
   }
 

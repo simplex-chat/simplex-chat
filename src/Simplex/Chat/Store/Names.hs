@@ -26,6 +26,7 @@ module Simplex.Chat.Store.Names
     deleteNameOrder,
     setSentNameOrderRefused,
     setPlacedNameOrderRefused,
+    setNameOrderBrowserAgain,
     setNameOrderTermsAsked,
     setNameOrderTermsAccepted,
     setNameOrderView,
@@ -244,6 +245,13 @@ setNameOrderBrowser db nameOrderId sent termEnds linkExpiresAt now =
             (encodeJSON sent, termEnds, linkExpiresAt, now, nameOrderId) ::
             IO [Only Int64]
         )
+
+setNameOrderBrowserAgain :: DB.Connection -> Int64 -> UTCTime -> IO ()
+setNameOrderBrowserAgain db nameOrderId now =
+  DB.execute
+    db
+    "UPDATE name_orders SET stage = 'browser', registration_id = NULL, last_view = NULL, shown = 0, link_expires_at = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'placed' AND price IS NOT NULL"
+    (now, now, nameOrderId)
 
 deleteNameOrder :: DB.Connection -> Int64 -> IO Bool
 deleteNameOrder db nameOrderId =

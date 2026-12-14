@@ -178,7 +178,7 @@ data RegistrationStage
   | RGRegistered {expiresAt :: UTCTime, shownOn :: NameShownOn} -- the two-way check passed once (D60)
   | RGSignAgain {terms :: NameTermsText} -- committed and awaiting, or failed unread, under terms other than those signed: the order waits for the person to accept the asked terms (T12, T21, T22; Q40 a)
   | RGTaken -- the payment or code is kept (R7)
-  | RGNotRegistered {reason :: Text} -- failed for another reason
+  | RGNotRegistered {reason :: NotRegisteredReason} -- failed for another reason: RNFailed {failReason :: FailReason}, or RNClosed {closedBy :: InvoiceClose} for an order with a code
   | RGCancelled -- ended, or closed reversed (R18)
 
 -- what the address or channel names now, read from the profile's claim (5·2, 1·11; Q48)

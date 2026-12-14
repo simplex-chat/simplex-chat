@@ -38,7 +38,7 @@ import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime)
 import Simplex.Chat.Names.Abi (Hex32 (..))
-import Simplex.Chat.Names.Service (CodeState, FailReason (..), InvoiceClose, PhaseView (..), RegistrationId, Signing (..), TermsLink (..))
+import Simplex.Chat.Names.Service (CodeState, FailReason (..), InvoiceClose (..), PhaseView (..), RegistrationId, Signing (..), TermsLink (..))
 import Simplex.Chat.Wallet (WalletAddress)
 import Simplex.Messaging.Agent.Protocol (SimplexDomain)
 import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
@@ -98,6 +98,7 @@ data RegistrationStage
   | RGSignAgain {terms :: NameTermsText}
   | RGTaken
   | RGNotRegistered {reason :: NotRegisteredReason}
+  | RGCancelled
   deriving (Eq, Show)
 
 data NameShownOn
@@ -108,7 +109,6 @@ data NameShownOn
 
 data NotRegisteredReason
   = RNFailed {failReason :: FailReason}
-  | RNEnded
   | RNClosed {closedBy :: InvoiceClose}
   deriving (Eq, Show)
 
@@ -199,6 +199,7 @@ nameOrderActive NameOrder {stage} = case stage of
     RGRegistered {} -> False
     RGTaken -> False
     RGNotRegistered {} -> False
+    RGCancelled -> False
     RGOrdering -> True
     RGWaiting {} -> True
     RGRegistering -> True
@@ -227,7 +228,8 @@ registrationStage now shown shownOn askedTerms = \case
   PVFailed {reason = FRUnread} | Just terms <- askedTerms -> RGSignAgain {terms}
   PVFailed {reason = FRUnread} -> RGRegistering
   PVFailed {reason} -> RGNotRegistered {reason = RNFailed reason}
-  PVEnded -> RGNotRegistered {reason = RNEnded}
+  PVEnded -> RGCancelled
+  PVClosed {closedBy = ICReversed} -> RGCancelled
   PVClosed {closedBy} -> RGNotRegistered {reason = RNClosed closedBy}
   PVUnknown {} -> RGRegistering
 

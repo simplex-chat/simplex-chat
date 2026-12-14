@@ -349,6 +349,7 @@ private fun nameStateText(profileName: String, order: NameOrder): String {
     }
     is RegistrationStage.Taken -> stringResource(MR.strings.names_step_taken)
     is RegistrationStage.NotRegistered -> stringResource(MR.strings.names_step_not_registered)
+    is RegistrationStage.Cancelled -> stringResource(MR.strings.names_cancelled)
     else -> stringResource(MR.strings.names_step_registering)
   }
 }
@@ -1043,6 +1044,11 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
         NamesText(String.format(stringResource(MR.strings.names_not_registered_body), name, chatModel.controller.notRegisteredText(registration.reason)), Modifier.padding(horizontal = DEFAULT_PADDING))
         RegistrationSteps(registration)
       }
+      registration is RegistrationStage.Cancelled -> {
+        NamesTitle(stringResource(MR.strings.names_cancelled))
+        NamesText(String.format(stringResource(MR.strings.names_cancelled_body), name), Modifier.padding(horizontal = DEFAULT_PADDING))
+        RegistrationSteps(registration)
+      }
       else -> {
         NamesTitle(String.format(stringResource(MR.strings.names_registering_title), name))
         NamesText(stringResource(MR.strings.names_registering_body), Modifier.padding(horizontal = DEFAULT_PADDING))
@@ -1121,6 +1127,7 @@ private fun RegistrationSteps(registration: RegistrationStage?) {
     is RegistrationStage.Registered -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_step_registered to StepState.Done)
     is RegistrationStage.Taken -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_step_taken to StepState.Failed)
     is RegistrationStage.NotRegistered -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_step_not_registered to StepState.Failed)
+    is RegistrationStage.Cancelled -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_cancelled to StepState.Failed)
   }
   Row(Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING)) {
     steps.forEachIndexed { i, (label, state) ->

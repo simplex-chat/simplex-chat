@@ -3499,6 +3499,8 @@
   <string name="names_failed_signature_refused">the registry refused its signature</string>
   <string name="names_failed_month_ended">the order expired</string>
   <string name="names_failed_ended">the order ended</string>
+  <string name="names_cancelled">Cancelled</string>
+  <string name="names_cancelled_body">The order of %1$s was cancelled. Contact support with the order reference for its payment.</string>
   <string name="names_your_code_covers">Your code %1$s covers names of %2$d or more characters.</string>
   <string name="names_name_placeholder">name</string>
   <string name="names_available">Available</string>
