@@ -171,6 +171,8 @@ testUnsupported = do
       "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
     ]
     \input -> readImageHeader defaultLimits input `shouldReturn` Left FUnsupported
+  let pyramid = tiffWith [(256, 3, 2), (257, 3, 1), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 134), (277, 3, 1), (278, 3, 1), (279, 4, 2), (330, 4, 8)] <> "\1\2"
+  readImageHeader defaultLimits pyramid `shouldReturn` Right (ImageHeader TIFF 2 1 1 1 1)
 
 testOrientations :: IO ()
 testOrientations = do

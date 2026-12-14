@@ -445,7 +445,7 @@ int tiff_camera_raw(size_t size)
 {
   uint8_t header[11], count[2], *entries;
   uint64_t directory, length, i, tag, kind, value;
-  int little_endian, raw = 0;
+  int little_endian, raw = 0, sub_images = 0, reduced = 0;
 
   if (size < sizeof(header))
     return 0;
@@ -465,11 +465,12 @@ int tiff_camera_raw(size_t size)
     tag = unsigned_at(entries + i, 2, little_endian);
     kind = unsigned_at(entries + i + 2, 2, little_endian);
     value = kind == 3 ? unsigned_at(entries + i + 8, 2, little_endian) : kind == 4 ? unsigned_at(entries + i + 8, 4, little_endian) : 0;
-    raw = tag == TIFFTAG_SUBIFD || tag == TIFFTAG_DNGVERSION || (tag == TIFFTAG_SUBFILETYPE && (value & FILETYPE_REDUCEDIMAGE)) ||
-          (tag == TIFFTAG_PHOTOMETRIC && (value == PHOTOMETRIC_CFA || value == PHOTOMETRIC_LINEARRAW));
+    sub_images |= tag == TIFFTAG_SUBIFD;
+    reduced |= tag == TIFFTAG_SUBFILETYPE && (value & FILETYPE_REDUCEDIMAGE);
+    raw = tag == TIFFTAG_DNGVERSION || (tag == TIFFTAG_PHOTOMETRIC && (value == PHOTOMETRIC_CFA || value == PHOTOMETRIC_LINEARRAW));
   }
   free(entries);
-  return raw;
+  return raw || (sub_images && reduced);
 }
 
 const char *tiff_header(size_t size, uint32_t *width, uint32_t *height, uint32_t *orientation, DecodeMemory *memory)
