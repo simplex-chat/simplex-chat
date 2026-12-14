@@ -1,0 +1,777 @@
+# Calls and the device link: specification
+
+Part 3 of the plan, for the agents who implement the work and for code reviewers. It follows part 1
+([1-people.md](1-people.md)) and the decisions ([2-decisions.md](2-decisions.md)). Open points are in
+[questions.md](questions.md): Q21 sets the WebRTC version of section 6.1, Q22 the website's call page of section 6.6,
+and T1 and T2 the dependencies of section 8.
+
+Citations:
+
+| Prefix | Source |
+|---|---|
+| `chat:` | simplex-chat `src/Simplex/Chat/` at master `e574221e16` |
+| `mq:` | simplexmq `src/Simplex/` at `475c496eae`, the commit that cabal.project:27 pins |
+| `kt:` | simplex-chat `apps/multiplatform/common/src/` at `e574221e16` |
+| `ios:` | simplex-chat `apps/ios/` at `e574221e16` |
+| `w:` | Google WebRTC `branch-heads/8078` at `19576e37870b`, the commit of the iOS release 156.0.0 |
+| `wj:` | devopvoid/webrtc-java at `045b78d89b`, from the repository root |
+| `sw:` | simplex-chat/WebRTC at `7771ab09`, the commit the iOS app pins (ios:SimpleX.xcodeproj/project.pbxproj:2907-2914) |
+
+## 1. Types
+
+### 1.1 Core: calls
+
+`CallCapabilities` (chat:Call.hs:197-200) gains one field. An absent field is read as `False`, as `BoolDef` does
+(chat:Types.hs:2318-2323), so earlier apps' messages parse unchanged.
+
+```haskell
+data CallCapabilities = CallCapabilities
+  { encryption :: Bool,
+    h264 :: BoolDef
+  }
+```
+
+`h264` is `True` when the sending app's call engine sends and receives H.264 in the frame format of 4.1: the Android
+and iOS apps of this work. The desktop app sends `False` (D11).
+
+A new event is sent to the phone's app when the linked desktop answered or rejected an invitation that also rings on
+the phone (D52):
+
+```haskell
+  | CEvtCallHandledOnDesktop {user :: User, contact :: Contact}
+```
+
+### 1.2 Core: the device link
+
+As the device-link plan designed them (its 3.2-3.6), with the changes that the decisions of 14 Dec require:
+
+```haskell
+data DeviceRole = DRMobile | DRDesktop
+
+data LinkStatus = LSInvited | LSJoined | LSLinked
+
+data LinkedDevice = LinkedDevice
+  { linkedDeviceId :: LinkedDeviceId,
+    deviceRole :: DeviceRole,
+    linkStatus :: LinkStatus,
+    agentConnId :: AgentConnId,
+    pairing :: Maybe DevicePairing,
+    peerChatVRange :: VersionRangeChat,
+    localName :: Maybe Text,
+    connectWithoutAsking :: Bool
+  }
+
+data DevicePairing = DPMobile RemoteHostId | DPDesktop RemoteCtrlId
+
+data DevicePath = DPLocal | DPDirect | DPRelay
+
+data RtcEndReason = RERDisconnected | RERDeclined | RERSwitched | RERExpired | RERFailed
+
+data DeviceSession
+  = DSPairing {callId :: CallId, pc :: PeerConnId}
+  | DSRequested {callId :: CallId, sentAt :: UTCTime}
+  | DSRequestReceived {callId :: CallId, request :: DeviceRequest, expiresAt :: UTCTime}
+  | DSOffered {callId :: CallId, pc :: PeerConnId}
+  | DSConnecting {callId :: CallId, pc :: PeerConnId, dc :: DataChannel}
+  | DSConnected {callId :: CallId, pc :: PeerConnId, dc :: DataChannel, path :: DevicePath}
+  | DSReconnecting {callId :: CallId, pc :: PeerConnId, dc :: DataChannel, since :: UTCTime}
+
+data DeviceRequest = DRInvitation | DROffer WebRTCSession
+
+data DeviceShortLinkData = DeviceShortLinkData
+  { deviceName :: Text,
+    appVersionRange :: AppVersionRange,
+    sessionId :: CallId,
+    offer :: WebRTCSession,
+    rcInvitation :: RCSignedInvitation
+  }
+
+data DeviceLinkPlan
+  = DLPNew {deviceName :: Text}
+  | DLPKnown {linkedDevice :: LinkedDevice}
+  | DLPUpgrade {remoteCtrl :: RemoteCtrlInfo}
+  | DLPIncompatible {appVersionRange :: AppVersionRange}
+
+data DeviceSettings = DeviceSettings {localName :: Maybe Text, connectWithoutAsking :: Bool}
+```
+
+Differences from the device-link plan:
+
+| Item | Change | Reason |
+|---|---|---|
+| `connectWithoutAsking` | stored on both devices: on the phone for sessions that its desktop starts, shown as "Connect without asking" (D27); on the desktop for sessions that its phone starts, shown as "Connect without confirmation" (D46). The core passes it in the request event, and the app accepts at once when it is on (2.2) | D26, D46, D49 |
+| `DSRequestReceived` | holds the request: an invitation on the phone, or the phone's offer on the desktop | D46 |
+| `ChatLockEntity` | `CLDevice Int64` (chat:Store/Shared.hs:71-81), with its case in `DebugLocks` (chat:Library/Commands.hs:3846-3855) | the exhaustive match |
+| `ConnectionPlan` | `CPDeviceLink DeviceLinkPlan` (chat:Controller.hs:1180-1185) | the plan of a `/d` link (D47) |
+| `NtfConn` | an alternative for a device connection (chat:Controller.hs:1409-1418), as `connEntity` requires a chat user | the hidden agent user (D28) |
+| `ChatErrorType` | `CEDeviceLinkUnavailable`, returned by device commands while the WebRTC library is not loaded | the library is loaded at the first call or session |
+
+### 1.3 simplexmq
+
+```haskell
+data InvitationConnType = ICTContact | ICTDevice
+
+CSLInvitation :: ShortLinkScheme -> InvitationConnType -> SMPServer -> SMP.LinkId -> LinkKey -> ConnShortLink 'CMInvitation
+
+data RCTransport
+  = RCTLan {addrPrefs :: Maybe RCCtrlAddress, port :: Maybe Word16, multicast :: Bool}
+  | RCTStream {backend :: IO TLS.Backend}
+```
+
+`CSLInvitation` is today `ShortLinkScheme -> SMPServer -> SMP.LinkId -> LinkKey -> ConnShortLink 'CMInvitation`
+(mq:Messaging/Agent/Protocol.hs:1620-1622); its positional uses change with it (4.3). `RCInvitation`'s `host` and
+`port` become `address :: Maybe (TransportHost, Word16)` (mq:RemoteControl/Invitation.hs:32-96).
+
+### 1.4 Apps and call engines
+
+The call screens keep `WCallCommand` and `WCallResponse`
+(kt:commonMain/kotlin/chat/simplex/common/views/call/WebRTC.kt:89-117; ios:Shared/Views/Call/WebRTC.swift:119-126,
+235-246), with these changes:
+
+| Type | Change |
+|---|---|
+| `CallCapabilities` (WebRTC.kt:144; ios:SimpleXChat/CallTypes.swift:104-110) | `h264: Boolean = false` |
+| `WCallCommand.Start`, `WCallCommand.Offer` (WebRTC.kt:93-94; WebRTC.swift:121-122, 162-175, 200-213) | `capabilities: CallCapabilities?`, the peer's, from the invitation or the offer; `proxy: CallProxy?` (D45) |
+| `WCallCommand.Permission`, `Description`, `Layout` (WebRTC.kt:92, 99-100) | removed with the web page |
+| `CallProxy` (new) | `host`, `port`, `username?`, `password?`: the app's SOCKS proxy with its credentials; with isolation by credentials, the app's default (mq:Messaging/Transport/Client.hs:245-249), a random username per call |
+
+The Kotlin engine of Android and desktop (D8) is one class in common code over this interface, implemented once over
+WebRTC's Android SDK and once over webrtc-java:
+
+```kotlin
+interface RtcPlatform {
+  fun createPeerConnection(config: RtcConfig, observer: RtcObserver): RtcPeerConnection
+  fun audioTrack(): RtcTrack
+  fun cameraTrack(camera: VideoCamera): RtcTrack
+  fun screenTrack(source: ScreenSource): RtcTrack
+  fun attachCryptor(pc: RtcPeerConnection, key: String, h264: Boolean)
+}
+```
+
+`RtcConfig` holds the ICE servers, the relay policy, the codec preferences of 4.1 and the proxy. `RtcPeerConnection`,
+`RtcTrack` and `RtcObserver` wrap the SDK's objects with the methods the engine calls: offer, answer, set remote, add
+candidates, transceivers by mid, statistics, close.
+
+### 1.5 The WebRTC library's C interface
+
+Our code in simplex-chat/WebRTC (6.1) and the core are joined at runtime, so the library links without libsimplex,
+and `app-lib` stays as it is (part 1, Packaging):
+
+```c
+typedef struct {
+  void *ctl;
+  char *(*encrypt_media)(void *ctl, char *key, char *frame, int len);
+  char *(*decrypt_media)(char *key, char *frame, int len);
+  void (*free)(void *p);
+  void (*set_webrtc_api)(const sxrtc_api *api);
+} sx_core_api;
+
+int sx_webrtc_init(const sx_core_api *core);
+```
+
+- `sxrtc_api` is the device-link plan's table (its 3.8), unchanged: `pc_create`, `pc_create_offer`,
+  `pc_create_answer`, `pc_set_remote`, `pc_add_candidates`, `dc_send`, `pc_close`, `events_arm`, `events_poll`,
+  `free`. `pc_create`'s JSON configuration gains the proxy of 4.7.
+- `sx_webrtc_init` keeps the core's functions for the frame cryptor and passes the library's `sxrtc_api` to the core
+  with `set_webrtc_api`.
+- Android and desktop: `WebRTCNative.init(ctrl)`, a JNI function of the library, fills `sx_core_api` with the controller
+  and with the functions of libsimplex, which `app-lib` has loaded (android/CMakeLists.txt:48-73;
+  desktop/CMakeLists.txt:56-76, under kt:commonMain/cpp), found by name with `dlopen(..., RTLD_NOLOAD)` and `dlsym`,
+  or `GetModuleHandle` and `GetProcAddress` on Windows.
+- iOS: the app fills `sx_core_api` in Swift, as libsimplex and the framework are both linked into it.
+- libsimplex exports two new functions: `chat_set_webrtc_api` and `chat_free`, so that the strings that
+  `chat_encrypt_media` returns (chat:Mobile/WebRTC.hs:37-44) are freed by the core's C runtime, which differs from the
+  library's on Windows. Exports: chat:Mobile.hs:118-180, libsimplex.dll.def:3-35, flake.nix:469-498,
+  ios:SimpleXChat/SimpleX.h.
+
+## 2. State machines
+
+### 2.1 A call, with its session
+
+The core's `CallState` (chat:Call.hs:114-144) is unchanged. The engine's connection states are those of master
+(packages/simplex-chat-webrtc/src/call.ts:312-314, 500-636; ios:Shared/Views/Call/WebRTCClient.swift:20-21, 311-346):
+
+| From | Event | To |
+|---|---|---|
+| none | offer or answer set | Connecting |
+| Connecting | connection failed, at once or when 30 s pass | Ended |
+| Connecting | ICE connected | Connected |
+| Connected | ICE disconnected or failed, the contact's chat version 22 or later (`callReconnectSupported`, kt:commonMain/kotlin/chat/simplex/common/model/ChatModel.kt:2074) | Reconnecting |
+| Connected | ICE disconnected or failed, an earlier contact | Ended |
+| Reconnecting | ICE restart succeeded | Connected |
+| Reconnecting | 30 s | Ended |
+| Connected, Reconnecting | end, either party | Ended |
+| Connected, Reconnecting | its session ends, a desktop call of the phone's profile (D53) | Ended |
+
+The messages of a desktop call of the phone's profile are sent through the session
+(kt:desktopMain/kotlin/chat/simplex/common/views/call/CallView.desktop.kt:40-59, 78). While the session reconnects, the
+call's audio and video continue; a failed send of its ICE restart is retried until the session returns or the call's
+30 s pass.
+
+The phone's core, when a session ends:
+
+```
+on session end (any reason) on the phone:
+  for each call in currentCalls:
+    if callState is CallInvitationReceived: keep        -- the phone may still answer it
+    else: send x.call.end; delete from currentCalls; toView CEvtCallEnded to the local queue
+```
+
+`cancelActiveRemoteCtrl` (chat:Remote.hs:677-691) gains this step. Today a session's end leaves `currentCalls` as it
+is: the map (chat:Controller.hs:327) is read only by chat:Library/Commands.hs:384, 1587, 1663, 4407 and
+chat:Library/Subscriber.hs:3157, 3235. The desktop ends its call of that phone when the session ends: the handler of
+`RemoteHostStopped` (kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3588-3625) ends an active call whose
+`remoteHostId` is the stopped host, with the alert of strip 1-17.
+
+### 2.2 A device session
+
+Per linked device, in `deviceSessions :: TMap LinkedDeviceId (SessionSeq, DeviceSession)`, beside
+`remoteHostSessions` and `remoteCtrlSession` (chat:Controller.hs:331-333):
+
+| From | Event | To | Side |
+|---|---|---|---|
+| none | `/d` link created | DSPairing | desktop |
+| none | Connect | DSRequested | desktop |
+| none | `x.rtc.inv` valid | DSRequestReceived DRInvitation | phone |
+| none | Connect | DSOffered | phone |
+| none | `x.rtc.offer` valid | DSRequestReceived (DROffer offer) | desktop |
+| DSRequestReceived | accept: a tap (D26), a tap on the notification (D48), or the app's own accept when the setting is on (D26, D46, D49) | DSOffered on the phone; DSConnecting on the desktop | both |
+| DSRequested | `x.rtc.offer` | DSConnecting | desktop |
+| DSOffered | `x.rtc.answer` | DSConnecting | phone |
+| DSPairing | CONF with `x.rtc.answer` | DSConnecting | desktop |
+| DSConnecting | data channel open, remote control connected | DSConnected | both |
+| DSConnected | selected pair changed | DSConnected with the new path | both |
+| DSConnected | ICE disconnected or failed | DSReconnecting | both |
+| DSReconnecting | selected pair | DSConnected | both |
+| DSReconnecting | 2 minutes | none, `x.rtc.end failed` | both |
+| DSRequestReceived | Not now, decline | none, `x.rtc.end declined` | both |
+| DSRequested, DSRequestReceived, DSOffered | 2 minutes | none, `x.rtc.end expired` | both |
+| DSConnected | a chat or a call opened on the phone (D52) | none, `x.rtc.end disconnected` | phone |
+| any | Disconnect, `x.rtc.end`, unlink, another desktop | none | both |
+
+```
+on deviceConnect d:
+  desktop: send x.rtc.inv; DSRequested; timer 2 min -> end expired
+  phone:   pc <- pcCreate cfg; offer <- createOffer pc; send x.rtc.offer; DSOffered; timer 2 min -> end expired
+
+on x.rtc.inv d callId sentAt meta:                       -- phone
+  unless valid(sentAt, brokerTs meta) -> drop
+  if busy -> event request with busyWith
+  else DSRequestReceived DRInvitation; event CEvtDeviceSessionRequest {device, expiresAt, connectWithoutAsking}
+
+on x.rtc.offer d callId offer meta:                      -- desktop
+  unless valid(brokerTs meta) -> drop
+  if state is DSRequested: answerOffer d offer
+  else DSRequestReceived (DROffer offer); event CEvtDeviceSessionRequest {device, expiresAt, connectWithoutAsking}
+
+on APIAcceptDeviceSession d:
+  phone:   as deviceConnect, with the request's callId
+  desktop: answerOffer d offer
+
+answerOffer d offer:                                     -- desktop
+  pc <- pcCreate cfg; setRemote pc offer; answer <- createAnswer pc
+  inv <- rcConnectHost pairing (RCTStream (waitOpen dc))
+  send x.rtc.answer callId answer inv; DSConnecting
+
+on x.rtc.answer d callId answer inv:                     -- phone
+  setRemote pc answer; on dataChannelOpen dc:
+    rcConnectCtrl inv pairing (RCTStream (pure (backend dc)))
+    confirm the session code when link_status = linked
+
+on dataChannelOpen and remote control connected: DSConnected path
+on iceState failed or disconnected: DSReconnecting; the phone sends an ICE restart in x.rtc.extra
+on timeout, x.rtc.end, Disconnect: close pc; cancel the remote control session; none
+```
+
+The app accepts at once, without showing the request, when `connectWithoutAsking` is on: on the desktop always (D46),
+on the phone while the app is open (D26, D49). It first loads the WebRTC library (4.6). A repeated `MSG`
+(`MsgMeta.redelivered`, mq:Messaging/Agent/Protocol.hs:843) of an `x.rtc.*` message is acknowledged and dropped when its
+`callId` belongs to a state the session has left.
+
+### 2.3 The desktop call view
+
+| From | Event | To |
+|---|---|---|
+| none | call started or accepted | Full: the call fills the window |
+| Full | Back | Chats with the bar and the tile |
+| Chats with the bar and the tile | bar or tile clicked | Full |
+| Full, Chats with the bar and the tile | eject | Window: the call in a window of its own; the bar on the chats |
+| Window | bring back, or the window closed | Full |
+| any | call ended, or its session ended (D53) | none |
+
+The tile is dragged to any corner and resized (D50); its corner and size stay for the app's run. The window of its own
+is a second Compose `Window`.
+
+## 3. Flows
+
+### 3.1 A call and its codec
+
+```mermaid
+sequenceDiagram
+  participant A as Caller's app
+  participant CA as Caller's core
+  participant CB as Callee's core
+  participant B as Callee's app
+  A->>CA: /_call invite, capabilities {encryption, h264}
+  CA->>CB: x.call.inv
+  CB-->>B: callInvitation with the caller's capabilities
+  B->>B: start: preferences H.264, VP8 if both set h264, else VP8
+  B->>CB: /_call offer, capabilities {encryption, h264}
+  CB->>CA: x.call.offer
+  CA-->>A: callOffer with the callee's capabilities
+  A->>A: offer: the same rule on the same two values; answer
+  A->>CA: /_call answer
+  CA->>CB: x.call.answer
+```
+
+The preferences are set on the camera and screen transceivers before the offer and before the answer; every later
+offer, an ICE restart included, is made from them (w:pc/sdp_offer_answer.cc:1030-1042).
+
+### 3.2 A call during a session
+
+```mermaid
+sequenceDiagram
+  participant C as Contact
+  participant PC as Phone's core
+  participant P as Phone's app
+  participant D as Desktop
+  C->>PC: x.call.inv
+  PC-->>D: CEvtCallInvitation (remote queue)
+  PC-->>P: CEvtCallInvitation (local queue, D52)
+  alt answered on the desktop
+    D->>PC: /_call offer (through the session)
+    PC-->>P: CEvtCallHandledOnDesktop
+    P->>P: stop ringing
+    PC->>C: x.call.offer
+  else answered on the phone
+    P->>PC: disconnect the session
+    PC-->>D: session ended; the desktop stops ringing
+    P->>PC: /_call offer
+  end
+```
+
+### 3.3 The session ends during a desktop call
+
+```mermaid
+sequenceDiagram
+  participant D as Desktop
+  participant PC as Phone's core
+  participant C as Contact
+  Note over D,PC: session lost; reconnecting up to 2 minutes; the call's audio and video go on
+  alt session restored
+    D->>PC: retried ICE restart, if any
+  else session ended
+    PC->>C: x.call.end
+    D->>D: call ended, alert
+  end
+```
+
+### 3.4 Pairing, and a session that the phone starts
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant D as Desktop
+  participant S as SMP server
+  participant P as Phone
+  U->>D: Link a mobile
+  D->>S: one-time queue, link data: name, offer, remote control invitation
+  D-->>U: /d QR code, valid 10 minutes
+  U->>P: Use from desktop, Link a desktop, scan
+  P->>S: LKEY, link data
+  P->>S: join; the confirmation contains x.rtc.answer
+  S->>D: CONF
+  D->>S: allow, x.ok
+  P-->>D: ICE, data channel; remote control over it
+  U->>P: Confirm the code
+  Note over U,P: later, at the phone
+  U->>P: Connect
+  P->>D: x.rtc.offer
+  alt Connect without confirmation on
+    D->>D: the app accepts at once
+  else off (default, D46)
+    D-->>U: "My phone wants to connect"
+    U->>D: Connect
+  end
+  D->>P: x.rtc.answer with the remote control invitation
+```
+
+The other flows are those of the device-link plan (its 2.2, 2.5-2.9), with the timers of part 1.
+
+## 4. Protocol and API
+
+### 4.1 Calls: capability and the H.264 frame format
+
+Both engines apply this rule to the same two values:
+
+| Both apps set `h264` | Video codec preferences |
+|---|---|
+| yes | H.264 (packetization mode 1), VP8, RTX, RED, ULPFEC |
+| no | VP8, RTX, RED, ULPFEC |
+
+The encoder and decoder factories list VP8 and H.264 on the phones and VP8 on desktop. The Android hardware factory
+lists VP9, AV1 and H.265 as well (w:sdk/android/api/org/webrtc/HardwareVideoEncoderFactory.java:134-138); they are left
+out. A phone without a hardware H.264 encoder leaves H.264 out of its SDP (w:pc/codec_vendor.cc:1622-1656, 1709-1726),
+so its calls use VP8.
+
+A video frame that starts with `00 00 01 h` or `00 00 00 01 h`, where h < 0x80, is H.264; any other video frame is VP8
+in today's format; audio is unchanged (R1). A VP8 frame is never read as H.264: byte 0 of a VP8 delta frame is odd,
+and bytes 3-5 of a key frame are `9d 01 2a` (RFC 6386, 9.1). The type is read per frame, as the send codec can change
+during a call (w:media/engine/webrtc_video_engine.cc:1268-1291).
+
+| Step | Rule |
+|---|---|
+| NAL units | found as WebRTC finds them (w:common_video/h264/h264_common.cc:25-69) |
+| Unencrypted bytes of a NAL unit of type t | t = 7 (SPS) or 8 (PPS): the whole unit; t = 1-5 (slices): the NAL header and the next 8 bytes; other t: the NAL header |
+| Encrypted parts | the other bytes of each NAL unit |
+| Message | the encrypted parts, in frame order, encrypted as one message by `chat_encrypt_media` with the call's key; each part replaced in place by its ciphertext; the 16-byte tag and the 12-byte IV appended |
+| Check | the NAL units found in the result equal those of the plaintext; otherwise the frame is encrypted again with a new IV, and after 8 attempts it is not sent |
+| Decryption | the parts found by the same rule in the frame without its last 28 bytes; a frame that fails is dropped |
+| Calls without `h264` on both sides | an H.264 frame is not sent, so an earlier app never receives one |
+
+Grounds:
+
+- WebRTC's H.264 depacketizer parses SPS and PPS and drops a packet whose SPS, PPS ids or slice header do not parse
+  (w:modules/rtp_rtcp/source/video_rtp_depacketizer_h264.cc:113-212); the 8 slice bytes hold `first_mb_in_slice`,
+  `slice_type` and `pic_parameter_set_id` up to 1080p.
+- SPS may be rewritten, and SPS and PPS prepended, on receipt (w:modules/video_coding/h264_sps_pps_tracker.cc:74-109,
+  154-192); this changes only unencrypted units.
+- Decryption follows frame assembly (w:video/rtp_video_stream_receiver2.cc:1173-1174) and is in place; the frame grows
+  by 28 bytes, the iOS adapter's size change (ios:Shared/Views/Call/WebRTCClient.swift:18, 119).
+- Raw packetization was not chosen: it needs SDP munging or a constraint that applies to VP8 too, and a
+  frame-descriptor header extension that is not negotiated by default
+  (w:modules/rtp_rtcp/source/video_rtp_depacketizer_raw.cc:21-26; w:video/rtp_video_stream_receiver2.cc:524-630).
+
+### 4.2 The device link's messages
+
+| Tag | Sender | Fields | Types |
+|---|---|---|---|
+| `x.rtc.inv` | desktop | `callId`, `sentAt` | `CallId` (chat:Call.hs:146-162), `UTCTime` |
+| `x.rtc.offer` | phone | `callId`, `offer` | `WebRTCSession` (chat:Call.hs:226-230) |
+| `x.rtc.answer` | desktop; phone in the pairing | `callId`, `answer`, `rcInvitation` (desktop only) | `CallAnswer` (chat:Call.hs:216-219), `RCSignedInvitation` |
+| `x.rtc.extra` | both | `callId`, `extra` | `CallExtraInfo` (chat:Call.hs:221-224) |
+| `x.rtc.end` | both | `callId`, `reason` | `RtcEndReason` |
+| `x.direct.del` | both | `silent = False`, `notice = Nothing`, encoded as `{}` | chat:Protocol.hs:498, 1612 |
+
+- `XRtcInv_` is added to `hasNotification` (chat:Protocol.hs:1408-1417); the senders call `eventHasNotification`
+  (chat:Protocol.hs:1419-1422), so the phone is woken.
+- `rtcSession` and `rtcIceCandidates` are JSON of the SDP and of the candidate list, without LZ-string; the core treats
+  them as opaque `Text` (chat:Call.hs:226-236).
+- Earlier apps parse the tags as `XUnknown_` (chat:Protocol.hs:1329); device connections exist only between new apps.
+- `x.rtc.inv` is accepted when `sentAt` and the broker's time are both within 2 minutes plus 60 s of the phone's clock;
+  `x.rtc.offer` when the broker's time is.
+
+### 4.3 The `/d` link
+
+| Encoding | Contact invitation (today) | Device invitation |
+|---|---|---|
+| String | `<scheme>i#<linkId>/<key>` (mq:Messaging/Agent/Protocol.hs:1736, 1739-1751) | `<scheme>d#<linkId>/<key>` |
+| Binary | `I`, server, link ID, key (mq:Messaging/Agent/Protocol.hs:1793) | `D`, server, link ID, key |
+
+- The string encoder takes the letter from `InvitationConnType` in place of the constant `'i'` (1736). The parser's
+  `contactTypeP :: Parser (Maybe ContactConnType)` (1777-1780) becomes a parser of three results: invitation, device
+  invitation, or contact link of a `ContactConnType`.
+- The binary parser of `AConnShortLink` reads the tag character itself (1798-1809), as `ConnectionMode`'s parser
+  (1368-1376) is shared by three other encodings (1248-1261, 2041-2058, 2060-2076), which stay unchanged.
+- The agent returns `ICTContact` (mq:Messaging/Agent.hs:1302, 1463). The chat sets `ICTDevice` on the link it creates,
+  as `setShortLinkType_` does for contact links (chat:Types.hs:589-590).
+- The letter is outside the signed data, so `shortLinkDataP` (chat:Library/Internal.hs:1739-1754) requires device data
+  for `ICTDevice` and rejects it for `ICTContact`, with `CEInvalidConnReq` (1737).
+- Positional uses of `CSLInvitation` that change: mq:Messaging/Agent.hs:1302, 1334, 1379, 1463;
+  mq:Messaging/Agent/Protocol.hs:1630, 1736, 1766, 1793, 1805, 1835, 1858, 1887; simplexmq
+  tests/AgentTests/ConnectionRequestTests.hs:323, 324, 328, 329 and tests/AgentTests/FunctionalAPITests.hs:2307;
+  chat:Markdown.hs:591; chat:Library/Commands.hs:4986; chat:Library/Internal.hs:2348.
+- The server's page: `"d"` added to `smpLinkPages` (simplexmq apps/smp-server/SMPWeb.hs:23-24), and a branch in
+  simplexmq apps/common/Web/static/link.html (502-519) that tests `location.pathname`, as `url.includes('/d')` would
+  also match hosts and keys. Its text: "Open this link in SimpleX Chat on your phone, in Use from desktop."
+- A `/d` link opened outside Link a desktop has the plan `CPDeviceLink`; the app shows the alert of D47 and links
+  nothing.
+
+Link data: `DeviceShortLinkData`, encoded by `encodeShortLinkData` (chat:Library/Internal.hs:1765-1773) and read once
+by `LKEY` (mq:Messaging/Server.hs:1667). 13,709 of the 13,784 padded bytes (mq:Messaging/Crypto/ShortLink.hs:45-46)
+are left for it, after the signature, the mode, the version range and the length prefixes. The candidates gathered
+within 750 ms are included in the first offer; later candidates are sent in `x.rtc.extra` after `CON`.
+The phone's plan of a `/d` link already sends `LKEY` (chat:Library/Commands.hs:4615-4620;
+chat:Library/Internal.hs:1730-1737, 1756-1763; mq:Messaging/Agent.hs:1332-1348), so the phone reads it as the hidden
+agent user, which it creates first when it has none.
+
+### 4.4 Remote control over a stream
+
+| Site | Change |
+|---|---|
+| mq:Messaging/Transport.hs:353-360 `connectTLS` | `Socket` replaced by `T.HasBackend b => b`; tls 1.9.0 has instances for `Socket`, `Handle` and `Backend` (Network/TLS/Backend.hs:50, 72, 102) |
+| mq:Messaging/Transport/Client.hs:166-195, 288-309 | `runTLSTransportBackend`: `mkTLSClientParams` and `connectTLS` over a `Backend`, as `runTLSTransportClient` over a socket |
+| mq:Messaging/Transport/Server.hs:174-183 | `runTransportServerBackend`, as `runTransportServerSocket` per accepted socket |
+| mq:RemoteControl/Client.hs:106-196 | `RCTStream`: the TLS server over the backend with the hooks of 158-175, without `getLocalAddress` (125-128) and multicast; `RCHostConnection` (106) without addresses for a stream |
+| mq:RemoteControl/Client.hs:259-312 | `RCTStream`: the TLS client over the backend with the pinned CA |
+| mq:RemoteControl/Client.hs:181-196, 384-394 | `mkInvitation` without an address for a stream; `discoverRCCtrl` refuses an invitation without an address |
+| mq:RemoteControl/Invitation.hs:32-96 | `address :: Maybe (TransportHost, Word16)`; the string form without an address is `xrcp:/<ca>#/?…` |
+| mq:Messaging/Agent.hs:866-874 | `rcConnectHost`, `rcConnectCtrl` take `RCTransport` |
+| simplexmq tests/RemoteControl.hs:97, 284 | the invitation's address |
+| chat:Remote.hs:151, 470-471; chat:Library/Commands.hs:3805-3806 | `RCTLan` for old links; the port shown only for them |
+
+The chat module `Simplex.Chat.Remote.WebRTC` builds the `Backend` from a data channel: `backendSend` writes one TLS
+record per `dc_send`, waiting while 1 MiB is buffered; `backendRecv n` returns exactly `n` bytes from the channel's
+queue; `backendFlush` is `pure ()`; `backendClose` closes the session's peer connection with `pc_close`.
+
+### 4.5 Core API
+
+Commands, all local: `allowRemoteCommand` returns `False` for them (chat:Controller.hs:750-789).
+
+| Command | Response | Side |
+|---|---|---|
+| `APICreateDeviceLink (Maybe RemoteHostId)` | `CRDeviceLinkCreated {linkedDevice, link}`; `Just` for an upgrade | desktop |
+| `APIConnectDeviceLink (ConnShortLink 'CMInvitation)` | `CRDeviceLinkJoining` | phone |
+| `APIConnectDevice LinkedDeviceId` | `CRDeviceSessionStarting` | both |
+| `APIAcceptDeviceSession LinkedDeviceId` | `CRDeviceSessionStarting` | both (D46) |
+| `APIRejectDeviceSession LinkedDeviceId` | `CRCmdOk` | both (D46) |
+| `APIDisconnectDevice LinkedDeviceId` | `CRCmdOk` | both |
+| `APIDeleteDevice LinkedDeviceId` | `CRCmdOk` | both |
+| `APISetDeviceSettings LinkedDeviceId DeviceSettings` | `CRLinkedDevice` | both |
+| `APIListDevices` | `CRLinkedDevices` | both |
+
+Events: `CEvtDeviceLinked`, `CEvtDeviceSessionRequest {device, expiresAt, connectWithoutAsking, busyWith}`,
+`CEvtDeviceSessionState {device, state, path}`, `CEvtDeviceSessionEnded {device, reason}`,
+`CEvtDeviceUnlinked {device}`, and `CEvtCallHandledOnDesktop` (1.1). `allowRemoteEvent` (chat:Controller.hs:1121-1131)
+returns `False` for every device event, so that a second desktop's request reaches the phone and not the connected
+desktop.
+
+Events during a session (D52): `toView_` (chat:Controller.hs:1826-1837) sends each event to the session's queue as
+today, and also to the phone's local queue when the phone's app shows or removes a notification for it:
+`CEvtNewChatItems` (996), `CEvtChatItemUpdated` (998), `CEvtGroupChatItemsDeleted` (1001), `CEvtChatItemsDeleted`
+(1002), `CEvtReceivedContactRequest` (1011), `CEvtContactConnected` (1044), `CEvtCallInvitation` (1077),
+`CEvtCallEnded` (1081) and `CEvtCallHandledOnDesktop`
+(kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3043, 3090, 3170, 3187, 3217-3219, 3515, 3539,
+3859-3861; ios:Shared/Model/SimpleXAPI.swift:2684, 2730, 2793, 3070, 3100). The core sends
+`CEvtCallHandledOnDesktop` to the local queue when `APISendCallOffer` or `APIRejectCall`
+(chat:Library/Commands.hs:1607-1631) runs during a session, as the phone's own app ends the session before it answers.
+
+The hidden agent user (D28) is created with `createUser` (mq:Messaging/Agent.hs:368-370), with the active user's
+servers, or the preset ones without a user (chat:Library/Commands.hs:504-516). It is included:
+
+- in `agentServers` at every start (src/Simplex/Chat.hs:298-306), as the agent fails to choose a server for a user
+  without servers (mq:Messaging/Agent/Client.hs:2603-2612);
+- in `syncConnections'` and `ShowConnectionsDiff` (chat:Library/Commands.hs:263-269, 643-648), as `syncConnections'`
+  of the agent deletes unknown agent users (mq:Messaging/Agent.hs:1873-1878);
+- in `APIGetNtfConns` (chat:Library/Commands.hs:1752-1763), with the device `NtfConn`.
+
+It is deleted with the last `linked_devices` row.
+
+Dispatch: in `processAgentMessage` (chat:Library/Subscriber.hs:135-154), before `getChatLockEntity` (147), an agent
+connection with a `linked_devices` row is handled by `processDeviceMessage` under `withEntityLock (CLDevice id)`;
+`agentSubscriber` (chat:Library/Commands.hs:6644-6659) is unchanged.
+
+### 4.6 Apps and engines
+
+| Command or response | Change |
+|---|---|
+| `start`, `offer` | the peer's `capabilities`; `proxy` (D45) |
+| `capabilities` response, `offer` response | `capabilities.h264` |
+| `permission`, `description`, `layout` | removed |
+| device session | the apps call the core's API of 4.5; the core drives WebRTC through `sxrtc_api` (1.5) |
+
+The WebRTC library is loaded at the first call or session, and before the app accepts a session request:
+
+- Android: `PeerConnectionFactory.initialize` with `setNativeLibraryName("webrtc-simplex")`
+  (w:sdk/android/api/org/webrtc/PeerConnectionFactory.java:116, 325-327), then `WebRTCNative.init(ctrl)` (1.5).
+- Desktop: the property `webrtc.java.library.dir` set to the app's resources directory before webrtc-java's first class
+  loads (wj:webrtc/src/main/java/dev/onvoid/webrtc/internal/NativeLoader.java:171-173, 253-280), then
+  `WebRTCNative.init(ctrl)`.
+- iOS: the framework is linked; the app calls `sx_webrtc_init` at the first call or session.
+
+### 4.7 Network policy
+
+| Setting | Calls without proxy | Calls with SOCKS (D45) | Device link without proxy | Device link with SOCKS (D29) |
+|---|---|---|---|---|
+| ICE transport policy | the relay setting, as on master | relay | all | all |
+| Host candidates | all interfaces | none | all non-loopback, IPv6 on | private addresses only |
+| STUN | as on master | none | `stuns:stun.simplex.im:443` | none |
+| TURN | as on master | TCP, through the proxy | `turns:turn.simplex.im:443?transport=tcp` | TCP, through the proxy |
+| UDP | allowed | none | allowed | none to public addresses |
+| Path labels | — | — | Local network, Direct, Via relay | Local network, Via relay |
+
+The proxy is the app's SOCKS proxy in the mode "always"; the mode "onion only" (mq:Messaging/Client.hs:295-301) is
+treated as without proxy, as for SMP servers. TURN over TCP through SOCKS is our `PacketSocketFactory` (6.1), set in
+`PeerConnectionFactoryDependencies::packet_socket_factory` (w:api/peer_connection_interface.h:1491-1493).
+
+## 5. Database
+
+`linked_devices`, in SQLite and PostgreSQL, a migration `M2026MMDD_linked_devices` after `M20261124_chat_list_indexes`
+(chat:Store/SQLite/Migrations.hs:188, 374; chat:Store/Postgres/Migrations.hs:64, 126; simplex-chat.cabal:183, 370):
+
+```sql
+CREATE TABLE linked_devices(
+  linked_device_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_role TEXT NOT NULL CHECK(device_role IN ('mobile', 'desktop')),
+  link_status TEXT NOT NULL CHECK(link_status IN ('invited', 'joined', 'linked')),
+  agent_user_id INTEGER NOT NULL,
+  agent_conn_id BLOB NOT NULL UNIQUE,
+  remote_host_id INTEGER REFERENCES remote_hosts ON DELETE CASCADE,
+  remote_ctrl_id INTEGER REFERENCES remote_controllers ON DELETE CASCADE,
+  short_link_inv BLOB,
+  peer_chat_min_version INTEGER NOT NULL DEFAULT 1,
+  peer_chat_max_version INTEGER NOT NULL DEFAULT 1,
+  local_name TEXT,
+  connect_without_asking INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK(link_status != 'linked' OR (device_role = 'mobile') = (remote_host_id IS NOT NULL)),
+  CHECK(remote_host_id IS NULL OR remote_ctrl_id IS NULL)
+) STRICT;
+CREATE UNIQUE INDEX idx_linked_devices_remote_host_id ON linked_devices(remote_host_id);
+CREATE UNIQUE INDEX idx_linked_devices_remote_ctrl_id ON linked_devices(remote_ctrl_id);
+```
+
+PostgreSQL types as in M20261107_link_notices: `BIGINT GENERATED ALWAYS AS IDENTITY`, `BYTEA`, `TIMESTAMPTZ`,
+`SMALLINT`. A `remote_hosts` or `remote_controllers` row (chat:Store/SQLite/Migrations/chat_schema.sql:684-709) without
+a `linked_devices` row is an old local-network link. The `calls` table is unchanged.
+
+## 6. Changes by module
+
+### 6.1 simplex-chat/WebRTC
+
+| Path | Change |
+|---|---|
+| `webrtc/src` | a git submodule of webrtc.googlesource.com/src at the commit of Q21: `fb1c41a93d92`, the head of `branch-heads/8127` (M158), recommended; `.gclient` written by the build script, unmanaged, with `checkout_instrumented_libraries` false and the unnamed test-resources hook suppressed; gclient syncs DEPS without moving the submodule (verified by a run at `19576e37`) |
+| `depot_tools` | a submodule at the commit that the WebRTC commit's DEPS pins, with `DEPOT_TOOLS_UPDATE=0`; today sw:scripts/build.sh:105-113 clones and pulls the head of `main` |
+| `third_party/webrtc-java` | a submodule of devopvoid/webrtc-java at `045b78d89b`, whose branch is 8127 (wj:webrtc-jni/pom.xml:15); its six WebRTC patches applied from that path; `windows/clang_fpm_scale_linkage.patch` not applied, as it serves Windows arm64 |
+| `third_party/ringrtc`, `cubeb-rs`, `cubeb`, `cubeb-pulse-rs`, `signal-webrtc` | submodules at the upstream bases of the forks of `sh/desktop-native-calls`: ringrtc `v2.73.0`, cubeb-rs `cubeb-v0.38.0` with its nested cubeb and cubeb-pulse-rs, Signal's webrtc `e47f2d878f`, checked out sparsely for `ringrtc/rffi`; the forks' commits as patch files (D34) |
+| `patches/` | `0001-Frame-encryption-in-non-native-API.patch` (iOS; it applies to 8127 with line offsets, checked with `git apply --check`); new: webrtc-java's native frame cryptor setters on `RTCRtpSender` and `RTCRtpReceiver`; its factory's `packet_socket_factory` (wj:webrtc-jni/src/main/cpp/src/JNI_PeerConnectionFactory.cpp:157-160); its CMake building against our WebRTC build and linking our code; cubeb's PulseAudio loaded at runtime (`pulse-dlopen` in cubeb-pulse-rs, libcubeb's CMake and cubeb-sys's build.rs; `pulse` removed from the cubeb-adm link) |
+| `simplex/` | our code, copied to `webrtc/src/simplex` before `gn gen`: `BUILD.gn`; the frame cryptor (`FrameEncryptorInterface`, `FrameDecryptorInterface`) with the formats of R1 and 4.1; `sxrtc` (the data channel API of the device link); the SOCKS `PacketSocketFactory`; `sx_webrtc_init` (1.5); JNI glue of `chat.simplex.common.platform.WebRTCNative`; Objective-C entries for iOS |
+| `scripts/build.sh` | one entry per target: `ios` (as today, with `simplex/` in the framework), `android-arm64`, `android-arm`, `linux-x64`, `linux-arm64`, `macos` (arm64, and x64 cross-compiled), `windows-x64` |
+| `.github/workflows/webrtc-build.yml` | a job per target: Android and Linux on ubuntu-22.04 (Linux arm64 cross-compiled), macOS on macos-latest, Windows on windows-2022 with the Windows SDK 10.0.28000.0, iOS as today |
+| `.github/workflows/webrtc-release.yml`, `scripts/release.py` | one release per source commit and patch set with every target's assets, as simplex-chat/vlc publishes (its `.github/workflows/build.yml:459-487`) |
+
+GN arguments:
+
+| Target | Arguments |
+|---|---|
+| all | `is_debug=false is_component_build=false rtc_include_tests=false rtc_build_examples=false rtc_build_tools=false rtc_enable_protobuf=false` |
+| Android | `target_os="android"`; `target_cpu="arm64"`, or `"arm"` with `arm_version=7`; `android_static_analysis="off"`; root target `//simplex`; outputs `libwebrtc-simplex.so`, the SDK's JNI with our code, exporting only JNI symbols, and the SDK's `libwebrtc.jar` |
+| desktop | webrtc-java's arguments (wj:webrtc-jni/src/main/cpp/dependencies/webrtc/CMakeLists.txt:144-177), `rtc_rust=false` among them, with `rtc_use_h264=false rtc_use_h265=false` (D11) and `mac_deployment_target="11.0"` as webrtc-java's toolchain; outputs `webrtc-java-<os>-<arch>` with webrtc-java's JNI, the cubeb module and our code, exporting only JNI symbols, and webrtc-java's classes jar |
+| iOS | as today (sw:scripts/build.sh:19, 27), with `simplex/` in `framework_objc` and `sx_webrtc_init` exported |
+
+Every target keeps BoringSSL (`rtc_build_ssl`, w:webrtc.gni:280) inside the library (D44), with data channels
+(`rtc_enable_sctp`, w:webrtc.gni:272). Assets: one library per target, the two jars, the iOS xcframework and its dSYM,
+licence texts, and `SHA256SUMS` with per-file hashes. Archives have fixed timestamps and sorted entries, as only the
+timestamps of archive entries differed between two iOS builds of one commit.
+
+### 6.2 simplexmq
+
+`InvitationConnType` and the `/d` link (4.3); remote control over a `Backend` (4.4); the server page (4.3).
+
+### 6.3 Core
+
+| Module | Change |
+|---|---|
+| chat:Call.hs:197-200 | `h264 :: BoolDef` in `CallCapabilities`; `defaultCallType` (180-181) with `BoolDef False` |
+| chat:Protocol.hs | `x.rtc.*` tags, constructors and encodings beside `x.call.*` (533-537, 1196-1200, 1259-1263, 1323-1327, 1383-1387, 1579-1583, 1653-1657); `hasNotification` (1408-1417) |
+| chat:Controller.hs | the commands and events of 4.5; `deviceSessions` beside 331-333; `toView_` (1826-1837) with the local copies of D52; `allowRemoteEvent` (1121-1131); `allowRemoteCommand` (750-789); `CPDeviceLink` (1180-1185); the device `NtfConn` (1409-1418) |
+| chat:Store/Shared.hs:71-81 | `CLDevice Int64` |
+| chat:Library/Commands.hs | device commands; `CEvtCallHandledOnDesktop` in `APISendCallOffer` and `APIRejectCall` (1607-1631); the hidden agent user in `syncConnections'`, `ShowConnectionsDiff` and `APIGetNtfConns` (263-269, 643-648, 1752-1763); `connectPlan` for `/d` (4612-4633); `DebugLocks` (3846-3855) |
+| chat:Library/Subscriber.hs:135-154 | the device dispatch before `getChatLockEntity` |
+| chat:Library/Internal.hs:1730-1773 | `shortLinkDataP` and the device link data |
+| src/Simplex/Chat.hs:298-306 | the hidden agent user in `agentServers` |
+| chat:Remote.hs | `RCTLan` for old links (151, 470-471); calls ended with the session in `cancelActiveRemoteCtrl` (677-691) |
+| chat:Remote/WebRTC.hs (new) | the `sxrtc_api` table in an `IORef`, the event queue drained by one thread woken by `hs_try_putmvar`, the TLS `Backend` of 4.4, the device session state machine |
+| chat:Mobile.hs:118-180 | `chat_set_webrtc_api` and `chat_free` exported; also in libsimplex.dll.def, flake.nix:469-498 and ios:SimpleXChat/SimpleX.h |
+| chat:View.hs | one line per call event, the first line of today's output (2723, 2739, 2755); `WCallCommand` (89-94), the links and `supporedBrowsers` (2724-2735, 2740-2751, 2756-2758, 2771-2774) removed; `/call` removed (chat:Library/Commands.hs:6992) with its documentation entry (bots/src/API/Docs/Commands.hs:295) |
+| chat:Store/…/Migrations | `linked_devices` (5) |
+| docs/protocol/simplex-chat.md, simplex-chat.schema.json | `h264`; the H.264 frame format; `x.rtc.*` |
+
+### 6.4 Android and desktop
+
+| Place | Change |
+|---|---|
+| kt:commonMain/…/views/call/WebRTC.kt:89-144 | the types of 1.4 |
+| kt:commonMain/…/views/call/CallManager.kt:61-67; kt:commonMain/…/model/SimpleXAPI.kt:3785-3797 | the peer's capabilities and the proxy passed to `start` and `offer` |
+| kt:commonMain/…/views/call/engine/ (new) | the Kotlin engine: commands in, responses out to the handlers that call.js answered (kt:androidMain/…/CallView.android.kt:113-283; kt:desktopMain/…/CallView.desktop.kt:33-151); reconnection as in 2.1 |
+| kt:androidMain/…/views/call/ (new) | `RtcPlatform` over WebRTC's Android SDK: the hardware decoders with `PlatformSoftwareVideoDecoderFactory` as fallback, both outside the app's process (D7); encoders limited to VP8 and H.264; the C++ cryptor attached with `setFrameEncryptor` and `setFrameDecryptor` |
+| kt:desktopMain/…/views/call/ (new) | `RtcPlatform` over webrtc-java: VP8 only; a Kotlin VP8 decoder factory, set with webrtc-java's `setVideoDecoderFactory` (wj:webrtc/src/main/java/dev/onvoid/webrtc/PeerConnectionFactory.java:544; wj:webrtc-jni/src/main/cpp/src/media/video/codec/VideoDecoderFactoryWrapper.cpp:47-80), whose decoder passes each encoded frame to the call's helper process and returns the decoded frame (D7, T1); cubeb audio (D43); the device menu; the screen picker; the call view of 2.3 |
+| kt:androidMain/…/CallView.android.kt:60-71, 700-800, 811-838; apps/multiplatform/android/src/main/java/chat/simplex/app/SimplexApp.kt:341 | the WebView removed; the call screen (113-699) kept |
+| kt:desktopMain/…/CallView.desktop.kt:29, 152-319 | the local server, its WebSocket and its token removed, with desktopTest CallServerAuthTest.kt and CallServerTokenTest.kt |
+| kt:desktopMain/…/chatlist/ChatListView.desktop.kt:106-164 | the floating avatar replaced by the bar of R6 |
+| kt:desktopMain/…/model/NtfManager.desktop.kt:24-54 | Accept brings the window forward with the call |
+| kt:commonMain/…/model/SimpleXAPI.kt | device types, commands and events; `CEvtCallHandledOnDesktop`; `RemoteHostStopped` ends a call of that host (3588-3625) |
+| kt:commonMain/…/views/remote/ConnectDesktopView.kt, ConnectMobileView.kt | the screens of part 1; "Connect without asking" on the phone and "Connect without confirmation" on the desktop |
+| kt:androidMain/… | the foreground service for the whole session; today it runs while the screen is open (kt:commonMain/…/views/remote/ConnectDesktopView.kt:61-68) |
+| apps/multiplatform/desktop/build.gradle.kts:90-91 | the microphone description names calls; a camera description added |
+| apps/multiplatform/common/build.gradle.kts:110, 145; apps/multiplatform/settings.gradle.kts:21; .gitmodules:1-3 | androidx.webkit and nanohttpd removed, with nanohttpd's submodule |
+| scripts/desktop, scripts/android | the WebRTC artefacts fetched and checked by hash, as VLC is (scripts/desktop/prepare-vlc-linux.sh:15-26) |
+
+### 6.5 iOS
+
+| Place | Change |
+|---|---|
+| ios:SimpleXChat/CallTypes.swift:104-110 | `h264` |
+| ios:Shared/Views/Call/WebRTC.swift:121-122, 162-175, 200-213 | the peer's capabilities and the proxy in `start` and `offer` |
+| ios:Shared/Views/Call/WebRTCClient.swift:14-17, 1276-1288 | encoder and decoder factories of VP8 and VideoToolbox H.264 |
+| ios:Shared/Views/Call/WebRTCClient.swift:188, 202 | `h264: true` |
+| ios:Shared/Views/Call/WebRTCClient.swift:96-166, 525-670 | codec preferences of 4.1; the framework's C++ cryptor in place of the Swift delegates, so that the formats have one implementation; the SOCKS factory when the proxy is on |
+| ios:Shared/Views/Call/CallController.swift | during a session, a local `CEvtCallInvitation` reported to CallKit; `CEvtCallHandledOnDesktop` ends that report (D52) |
+| ios:SimpleX NSE/NotificationService.swift:366 | during a session, the pushes passed on as received are hidden (the filtering entitlement, ios:SimpleX NSE/SimpleX NSE.entitlements:13), as the app shows the notifications from its events |
+| ios:Shared/Views/RemoteAccess/ | the screens of part 1, with the background change of `ep/ios-desktop-background` |
+| ios:Shared/Model/SimpleXAPI.swift | device types, commands and events |
+
+### 6.6 Removed and documentation
+
+| What | Where |
+|---|---|
+| call.js, its pages and tests | packages/simplex-chat-webrtc; kt:commonMain/resources/assets/www |
+| the simplex.chat/call page, as Q22 decides | website/src/call; website/copy_call.sh; website/package.json:10, 21; website/.eleventy.js:458 |
+| the webrtc scope's rows | docs/contributing/TESTS.md:308; scripts/ci/README.md:258 |
+| user guide | docs/guide/audio-video-calls.md:73-74 rewritten for the app's call view; a page for linking a desktop; docs/FAQ.md, "My mobile app does not connect to desktop app" |
+
+## 7. Tests per rule
+
+| Rule | Test |
+|---|---|
+| R1 | the format vectors of 4.1 and of today's VP8 and audio, shared by the C++ cryptor and the core (`/WebRTC encryption/`, tests/WebRTCTests.hs), run in the library's CI; a call between a new app and master's call.js in Chromium, in both directions, on VP8; two new phone apps on H.264 in the emulator and the simulator where they encode H.264, otherwise on one device (D41) |
+| R2 | a CI check fails on a WebView library or call.js among the apps' dependencies and assets; the prepare scripts check the WebRTC artefacts' hashes |
+| R3 | the statistics of every call of the harness show frame encryption; a new app with an app without frame encryption shows "no e2e encryption" |
+| R4 | the measures of D39 against master in the same runs (D41) |
+| R5 | the engine's configuration holds the ICE servers and the relay setting (app tests); with SOCKS, a call through a local SOCKS server in the harness, with no UDP sent |
+| R6, R7 | desktop snapshots of the call view, the tile and the window of its own; a scripted case in desktop-linux; the device menu and the picker |
+| R8 | `/SimpleX chat client/direct tests/webrtc calls api/` (tests/ChatTests/Direct.hs:123-127, 1567-1720) read the one-line output |
+| R9 | the decoder implementation that the call's statistics report: a MediaCodec decoder on Android; the Kotlin decoder of the helper process on desktop, with frames counted by the helper |
+| R10, R24 | `/Device link/`: a call during a session; the events in both queues; `CEvtCallHandledOnDesktop` after the desktop's offer and after its rejection |
+| R11-R20, R22 | `/Device link/` (tests/DeviceLinkTests.hs, new) over an in-process loopback: pairing, plan, `/d` rewritten to `/i` and back, sessions from each side with each setting (D46), decline, expiry, reconnect, path events, unlink from each side with the other offline, a second desktop, the upgrade of a local-network link made by `startRemote` (tests/RemoteTests.hs:624-641), the last chat profile deleted on the phone |
+| R21 | with a SOCKS proxy: host candidates of private addresses only, and TURN through the proxy, in the library's loopback test |
+| R23 | the review of each pull request |
+| R25 | `/Device link/`: a session stopped during a call ends the call with `x.call.end`; an invitation not yet answered is kept |
+
+App fixtures: the device events recorded in `tests/fixtures/api/device/` by a recorder beside `recordItemEvent`
+(`eventsFixture` writes under `api/`, tests/ChatTests/Utils.hs:1069-1073), replayed by Kotlin and iOS tests for the
+request sheet, the notification, the session states and the alerts.
+
+## 8. Order of work
+
+```mermaid
+flowchart LR
+  P1["1 WebRTC library:<br>Android and desktop"] --> P5
+  P2["2 WebRTC library:<br>iOS framework"] --> P6
+  P3["3 simplexmq: /d,<br>remote control over a stream"] --> P4
+  P4["4 core: h264, calls with sessions,<br>device link, tests"] --> P5
+  P4 --> P6
+  P5["5 Android and desktop:<br>engine, calls, measurement"] --> P7
+  P6["6 iOS: H.264, SOCKS,<br>C++ cryptor"] --> P8
+  P7["7 Android and desktop:<br>device link screens"] --> P9
+  P8["8 iOS: device link screens,<br>background"] --> P9
+  P9["9 call.js removed,<br>docs, beta"]
+```
+
+| # | Repository | Content | Tested by |
+|---|---|---|---|
+| 1 | simplex-chat/WebRTC | 6.1 for Android and desktop: submodules, builds, our C++ code, patches, CI, release | the library's own tests: the cryptor's vectors, two peer connections over loopback with a data channel, SOCKS through a local server; the exported symbols; a rebuild compared file by file |
+| 2 | simplex-chat/WebRTC | 6.1 for iOS: the framework from the same submodule with our code, after PR #6 (T2) | the same tests in the iOS simulator; the framework's exported symbols |
+| 3 | simplexmq | 4.3, 4.4 | ShortLinkTests, ConnectionRequestTests, RemoteControl over a pair of pipes |
+| 4 | simplex-chat | 6.3, with simplexmq of PR 3; the device transport in tests is an in-process loopback | `/Device link/`, `/Remote session/`, `/SimpleX chat protocol/`, `/WebRTC encryption/`, `/SimpleX chat client/direct tests/webrtc calls api/`, schema dumps, Bot API docs |
+| 5 | simplex-chat | 6.4 for calls, with the library of PR 1 pinned by hash; the measurement harness (D39) | app tests, desktop snapshots, android-emu and desktop-linux, the measures against master |
+| 6 | simplex-chat | 6.5 for calls, with the framework of PR 2 | SimpleX Unit Tests, ios-sim, the format vectors |
+| 7 | simplex-chat | 6.4 for the device link | fixtures, snapshots, android-emu, desktop-linux |
+| 8 | simplex-chat | 6.5 for the device link, with the background change | fixtures, snapshots, ios-sim |
+| 9 | simplex-chat | 6.6; the beta release (D32) | CI of the removed scopes; the beta |
+
+Each pull request adds its tests and its CI coverage. PR 5 decodes desktop video in the call's helper process, which
+the video-sandbox plan provides (D7, D30, T1). PR 8 includes the background change of `ep/ios-desktop-background`
+(D25). The removal of old local-network links (D51) is a pull request of the stable release after this work.
