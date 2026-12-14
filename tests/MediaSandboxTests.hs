@@ -48,7 +48,7 @@ mediaSandboxTests = do
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
   describe "host" $ do
     it "should refuse a decode over the memory limit, the deadline or the pixel limit" testLimits
-    it "should refuse a module trap, an access out of bounds and a recursion past the call depth limit" testTraps
+    it "should refuse a module trap, an access out of bounds after a message and a recursion past the call depth limit" testTraps
     it "should refuse invalid outputs of the module" testModuleOutputChecks
     it "should stop an endless loop and a recursion at the deadline" testNeverEnding
     it "should stop concurrent calls each at its own deadline" testDeadlinesOfConcurrentCalls

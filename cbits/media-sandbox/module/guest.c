@@ -266,6 +266,7 @@ __attribute__((export_name("error"))) uint32_t guest_error(void)
 
 __attribute__((export_name("load"))) uint32_t guest_load(uint32_t address)
 {
+  guest_message("a message before the load");
   return *(volatile const uint8_t *)(uintptr_t)address;
 }
 

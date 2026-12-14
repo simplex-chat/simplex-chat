@@ -457,7 +457,7 @@ static int trapped(sandbox *session)
     return failure(session, session->env.stopped);
   if (session->grow_failed)
     return failure(session, session->grow_failed);
-  if (session->instantiated && copy_guest_message(session, session->message_address))
+  if (session->trap == WASM_RT_TRAP_UNREACHABLE && session->instantiated && copy_guest_message(session, session->message_address))
     return SANDBOX_DECODER;
   return failure(session, SANDBOX_TRAP);
 }
