@@ -14,10 +14,13 @@ module ChatTests.Direct where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
+import ChatTests.Profiles (contactAcceptState)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
 import Control.Monad (forM_, void, (>=>))
+import Control.Monad.Except (runExceptT)
+import Control.Monad.Reader (runReaderT)
 import Data.Aeson (ToJSON)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -32,13 +35,15 @@ import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Library.Subscriber (processAgentMessage)
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
+import Simplex.Chat.Types (AgentConnId (..), ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
+import Simplex.Messaging.Agent.Protocol (AEvent (JOINED))
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (NetworkTimeout (..))
@@ -91,6 +96,7 @@ chatDirectTests = do
     it "direct silent message" testDirectSilentMessage
     it "silent message does not change terminal active chat" testDirectSilentMessageTerminal
     it "repeat AUTH errors disable contact" testRepeatAuthErrorsDisableContact
+    it "event after the connection is ready keeps it ready" testReadyConnectionStaysReady
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
     it "chain addresses in a received message" testChainAddressesMessage
@@ -1179,6 +1185,16 @@ testDirectSilentMessageTerminal =
   where
     activeChat TestCC {chatTerminal = ChatTerminal {activeTo}} = readTVarIO activeTo
 
+testReadyConnectionStaysReady :: HasCallStack => TestParams -> IO ()
+testReadyConnectionStaysReady =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    [Only (AgentConnId connId)] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT agent_conn_id FROM connections"
+    r <- runReaderT (runExceptT $ processAgentMessage "" connId $ JOINED True) (chatController alice)
+    either (fail . show) pure r
+    contactAcceptState alice "bob" `shouldReturn` [("ready", Nothing)]
+    alice <##> bob
+
 testRepeatAuthErrorsDisableContact :: HasCallStack => TestParams -> IO ()
 testRepeatAuthErrorsDisableContact =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
@@ -2109,7 +2125,8 @@ testSubscribeAppNSE ps =
                  "to reject: /rc bob (the sender will NOT be notified)"
                ]
         alice ##> "/ac bob"
-        alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+        alice <## "bob (Bob): accepting contact request..."
+        alice <## "bob (Bob): you can send messages to contact"
         concurrently_
           (bob <## "alice (Alice): contact is connected")
           (alice <## "bob (Bob): contact is connected")
@@ -2406,7 +2423,8 @@ testMultipleUserAddresses =
       alice <#? bob
       alice @@@ [("@bob", "Audio/video calls: enabled")]
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -2424,7 +2442,8 @@ testMultipleUserAddresses =
       alice <#? bob
       alice #$> ("/_get chats 2 pcc=on", chats, [("@bob", "Audio/video calls: enabled"), ("@Ask SimpleX Team", ""), ("*", "")])
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alisa: contact is connected")
         (alice <## "bob (Bob): contact is connected")
@@ -2455,7 +2474,8 @@ testMultipleUserAddresses =
       showActiveUser alice "alisa"
 
       alice ##> "/ac cath"
-      alice <## "cath (Catherine): accepting contact request, you can send messages to contact"
+      alice <## "cath (Catherine): accepting contact request..."
+      alice <## "cath (Catherine): you can send messages to contact"
       concurrently_
         (cath <## "alisa: contact is connected")
         (alice <## "cath (Catherine): contact is connected")
@@ -3812,7 +3832,8 @@ testConnReqChatVRange ct1VRange ct2VRange ps =
       bob ##> ("/c " <> cLink)
       alice <#? bob
       alice ##> "/ac bob"
-      alice <## "bob (Bob): accepting contact request, you can send messages to contact"
+      alice <## "bob (Bob): accepting contact request..."
+      alice <## "bob (Bob): you can send messages to contact"
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")

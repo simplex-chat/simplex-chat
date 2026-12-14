@@ -118,12 +118,12 @@ import Simplex.Messaging.Agent.Store.Interface (execSQL)
 import Simplex.Messaging.Agent.Store.Shared (upMigration)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Agent.Store.Interface (getCurrentMigrations)
-import Simplex.Messaging.Client (NetworkConfig (..), NetworkRequestMode (..), NetworkTimeout (..), SMPWebPortServers (..), SocksMode (SMAlways), pattern NRMInteractive, textToHostMode)
+import Simplex.Messaging.Client (NetworkConfig (..), NetworkRequestMode (..), NetworkTimeout (..), SMPWebPortServers (..), SocksMode (SMAlways), textToHostMode)
 import qualified Simplex.Messaging.Crypto as C
 import qualified Simplex.Messaging.Crypto.ShortLink as SL
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
-import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), pattern IKPQOff, pattern IKPQOn, pattern PQSupportOff, pattern PQSupportOn)
+import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), pqSupportToEnc, pattern IKPQOff, pattern IKPQOn, pattern PQSupportOff, pattern PQSupportOn)
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (base64P)
@@ -1429,6 +1429,8 @@ processChatCommand cxt nm = \case
           when doSendDel $ void (sendDirectContactMessage user ct (XDirectDel (isJust notice_) notice_)) `catchAllErrors` const (pure ())
           contactConnIds <- map aConnId <$> withFastStore' (\db -> getContactConnections db cxt userId ct)
           deleteAgentConnectionsAsync' contactConnIds doSendDel
+          unless (contactReady ct) $ forM_ (contactRequestId' ct) $ \crId ->
+            withFastStore' (\db -> getContactRequest' db user crId) >>= mapM_ (\UserContactRequest {agentInvitationId} -> deleteAgentRequests [agentInvitationId])
     CTContactConnection -> withConnectionLock "deleteChat contactConnection" chatId $ do
       when (isJust notice_) $ throwCmdError "notice is not supported for pending connections"
       when (cdm == CDMArchive) $ throwCmdError "archive is not supported for pending connections"
@@ -1524,45 +1526,55 @@ processChatCommand cxt nm = \case
       Nothing -> do -- address was deleted
         when incognito $ throwCmdError "incognito not allowed when address is not found"
         cReq <- withFastStore $ \db -> getContactRequest db user connReqId
-        (ct, _sqSecured) <- acceptCReq user cReq True
+        ct <- acceptCReq user cReq True
         pure $ CRAcceptingContactRequest user ct
-      Just (uclId, (ucl@UserContactLink {shortLinkDataSet}, gLinkInfo_)) -> do
+      Just (uclId, (UserContactLink {shortLinkDataSet}, gLinkInfo_)) -> do
         when (shortLinkDataSet && incognito) $ throwCmdError "incognito not allowed for address with short link data"
         withUserContactLock "acceptContact" uclId $ do
           cReq <- withFastStore $ \db -> getContactRequest db user connReqId
           let contactUsed = isNothing gLinkInfo_ -- for redundancy, as group link requests are auto-accepted
-          (ct, sqSecured) <- acceptCReq user cReq contactUsed
-          when sqSecured $ sendWelcomeMsg user ct ucl cReq
+          ct <- acceptCReq user cReq contactUsed
           pure $ CRAcceptingContactRequest user ct
     where
-      acceptCReq user cReq contactUsed = do
-        (ct, conn, sqSecured) <- acceptContactRequest nm user cReq incognito
-        ct' <- withStore' $ \db -> do
-          updateContactAccepted db user ct contactUsed
-          conn' <-
-            if sqSecured
-              then updateConnectionStatusFromTo db conn ConnNew ConnSndReady
-              else pure conn
-          pure ct {contactUsed, activeConn = Just conn'}
-        pure (ct', sqSecured)
-      sendWelcomeMsg user ct ucl UserContactRequest {welcomeSharedMsgId} =
-        forM_ (autoReply $ addressSettings ucl) $ \mc -> case welcomeSharedMsgId of
-          Just smId ->
-            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing
+      acceptCReq user@User {userId} cReq@UserContactRequest {contactRequestId, agentInvitationId = AgentInvId invId, contactId_, cReqChatVRange, localDisplayName = cName, profileId, profile = cp, userContactLinkId_, xContactId, pqSupport} contactUsed = do
+        subMode <- chatReadVar subscriptionMode
+        case contactId_ of
           Nothing -> do
-            (msg, _) <- sendDirectContactMessage user ct $ XMsgNew $ mcSimple mc
-            ci <- saveSndChatItem user (CDDirectSnd ct) msg (CISndMsgContent mc)
-            toView $ CEvtNewChatItems user [AChatItem SCTDirect SMDSnd (DirectChat ct) ci]
+            incognitoProfile <- newIncognitoProfile user
+            ((cmdId, acId), presHeader) <- prepareAgentAccept user CFAcceptContactRequest True invId pqSupport
+            let chatV = vr cxt `peerConnChatVersion` cReqChatVRange
+            (ct, conn) <- withStore' $ \db -> do
+              r@(_, Connection {connId}) <- createContactFromRequest db user contactRequestId userContactLinkId_ acId chatV cReqChatVRange cName profileId cp xContactId incognitoProfile subMode pqSupport contactUsed
+              r <$ setCommandConnId db user cmdId connId
+            void $ createChatItem user (CDDirectSnd ct) False CIChatBanner Nothing Nothing (Just epochStart)
+            void $ createChatItem user (CDDirectRcv ct) False (CIRcvDirectE2EEInfo $ e2eInfoEncrypted $ Just $ pqSupportToEnc pqSupport) Nothing Nothing Nothing
+            void $ createFeatureEnabledItems_ user ct
+            profileToSend <- presentUserBadge user incognitoProfile (Just presHeader) $ userProfileDirect user (fromIncognitoProfile <$> incognitoProfile) (Just ct) True
+            acceptContactConnAsync user (contactId' ct) conn cmdId True invId (XInfo profileToSend Nothing) pqSupport subMode
+          Just contactId -> do
+            ct <- withFastStore $ \db -> getContact db cxt user contactId
+            withFastStore' $ \db -> updateContactAccepted db user ct contactUsed
+            case contactConn ct of
+              Nothing -> acceptContactRequestAsync user userContactLinkId_ True ct cReq =<< newIncognitoProfile user
+              Just conn@Connection {connId, connStatus = ConnNew, customUserProfileId} -> do
+                incognitoProfile <- forM customUserProfileId $ \pId -> withFastStore $ \db -> getProfileById db userId pId
+                profileToSend <- presentUserBadgeWith user incognitoProfile (connPresHeader conn) $ userProfileDirect user (fromLocalProfile <$> incognitoProfile) (Just ct) True
+                cmdId <- withFastStore' $ \db -> createCommand db user (Just connId) CFAcceptContactRequest
+                acceptContactConnAsync user contactId conn cmdId True invId (XInfo profileToSend Nothing) pqSupport subMode
+              Just _ -> pure ct {contactUsed}
+      newIncognitoProfile user = if incognito then Just . NewIncognito <$> liftIO (generateIncognitoProfile user) else pure Nothing
   APIRejectContact connReqId notify -> withUser $ \user -> do
     uclId_ <- withFastStore $ \db -> getUserContactLinkIdByCReq db connReqId
     withContactRequestLock "rejectContact" connReqId $ case uclId_ of
       Nothing -> rejectCReq user -- address was deleted
       Just uclId -> withUserContactLock "rejectContact" uclId $ rejectCReq user
     where
-      rejectCReq user = do
+      rejectCReq user@User {userId} = do
         cReq@UserContactRequest {agentInvitationId = AgentInvId invId, contactId_} <-
           withFastStore $ \db -> getContactRequest db user connReqId
-        withAgent $ \a -> rejectContact a NRMInteractive (aUserId user) invId (if notify then Just (strEncode CRRUserRejected) else Nothing)
+        if notify
+          then withAgent $ \a -> rejectContactAsync a (rejectContactCorrId userId) (aUserId user) invId (Just $ strEncode CRRUserRejected)
+          else withAgent (`rejectContact` invId)
         ct_ <-
           withFastStore $ \db -> do
             ct_ <- forM contactId_ $ \contactId -> do
@@ -2425,8 +2437,7 @@ processChatCommand cxt nm = \case
                   _ -> Nothing
             void $ createLinkOwnerMember db cxt user gInfo' ctId_ (MemberId ownerId) ownerKey
           pure g'
-        rs <- withGroupLock "connectPreparedGroup" groupId $
-          mapConcurrently (connectToRelay user g') relays
+        rs <- mapConcurrently (connectToRelay user g') relays
         let relayFailed = \case (_, _, Left _) -> True; _ -> False
             (failed, succeeded) = partition relayFailed rs
         if null succeeded
@@ -2880,24 +2891,19 @@ processChatCommand cxt nm = \case
       relays <- liftIO $ getGroupRelays db gInfo
       pure (gInfo, relays)
     pure $ CRGroupRelays user gInfo relays
-  APIAddGroupRelays groupId relayIds -> withUser $ \user -> withGroupLock "addGroupRelays" groupId $ do
-    (g@(GIK gInfo _), existingRelays) <- withFastStore $ \db -> do
-      g@(GIK gi _) <- getGroupInfoKeys db cxt user groupId
-      rs <- liftIO $ getGroupRelays db gi
-      pure (g, rs)
-    assertUserGroupRole gInfo GROwner
-    unless (useRelays' gInfo) $ throwCmdError "group does not use relays"
-    let existingRelayIds = map (\GroupRelay {userChatRelay = UserChatRelay {chatRelayId = DBEntityId rId}} -> rId) existingRelays
-    when (any (`elem` existingRelayIds) relayIds) $ throwCmdError "some relays are already in the group"
-    gLink@GroupLink {connLinkContact = ccLink} <- withFastStore $ \db -> getGroupLink db user gInfo
-    sLnk <- case connShortLink' ccLink of
-      Just sl -> pure sl
-      Nothing -> throwChatError $ CEException "group link has no short link"
+  APIAddGroupRelays groupId relayIds -> withUser $ \user -> do
+    void $ checkAddRelays user
     relays <- withFastStore $ \db -> mapM (getChatRelayById db user) (L.toList relayIds)
-    results <- addRelays user g sLnk relays
+    subMode <- chatReadVar subscriptionMode
+    relayReqs <- mapConcurrently (\relay -> (relay,) <$> tryAllErrors (getRelayConnReq user relay)) relays
+    (g@(GIK gInfo _), gLink, sLnk, newRelays) <- withGroupLock "addGroupRelays" groupId $ do
+      (g, gLink, sLnk) <- checkAddRelays user
+      newRelays <- forM relayReqs $ \(relay, cReq_) -> (relay,) <$> (pure cReq_ $>>= tryAllErrors . createGroupRelay user g subMode relay)
+      pure (g, gLink, sLnk, newRelays)
+    results <- mapConcurrently (\(relay, newRelay_) -> (relay,) <$> (pure newRelay_ $>>= tryAllErrors . joinGroupRelay user g sLnk subMode)) newRelays
     case partitionEithers (map snd results) of
       ([], _) -> do
-        relays' <- withFastStore $ \db -> liftIO $ getGroupRelays db gInfo
+        relays' <- withGroupLock "addGroupRelays" groupId . withFastStore' $ \db -> getGroupRelays db gInfo
         pure $ CRGroupRelaysAdded user gInfo gLink relays'
       (errors@(e : _), _) -> do
         if all isTempErr errors
@@ -2907,76 +2913,121 @@ processChatCommand cxt nm = \case
                 toRelayResult (r, Right _) = AddRelayResult r Nothing
             pure $ CRGroupRelaysAddFailed user (map toRelayResult results)
     where
+      checkAddRelays :: User -> CM (GroupInfoKeys, GroupLink, ShortLinkContact)
+      checkAddRelays user = do
+        (g@(GIK gInfo _), existingRelays) <- withFastStore $ \db -> do
+          g@(GIK gi _) <- getGroupInfoKeys db cxt user groupId
+          rs <- liftIO $ getGroupRelays db gi
+          pure (g, rs)
+        assertUserGroupRole gInfo GROwner
+        unless (useRelays' gInfo) $ throwCmdError "group does not use relays"
+        let existingRelayIds = map (\GroupRelay {userChatRelay = UserChatRelay {chatRelayId = DBEntityId rId}} -> rId) existingRelays
+        when (any (`elem` existingRelayIds) relayIds) $ throwCmdError "some relays are already in the group"
+        gLink@GroupLink {connLinkContact = ccLink} <- withFastStore $ \db -> getGroupLink db user gInfo
+        sLnk <- case connShortLink' ccLink of
+          Just sl -> pure sl
+          Nothing -> throwChatError $ CEException "group link has no short link"
+        pure (g, gLink, sLnk)
       isTempErr :: ChatError -> Bool
       isTempErr = \case
         ChatErrorAgent {agentError = e} -> temporaryOrHostError e
         _ -> False
-  APIAddMember groupId contactId memRole -> withUser $ \user -> withGroupLock "addMember" groupId $ do
-    -- TODO for large groups: no need to load all members to determine if contact is a member
-    ((group, gks), contact) <- withFastStore $ \db -> (,) <$> getGroupKeys_ db cxt user groupId <*> getContact db cxt user contactId
-    let Group gInfo members = group
-        Contact {localDisplayName = cName} = contact
-    when (useRelays' gInfo) $ throwCmdError "can't invite contact to channel"
-    assertDirectAllowed user MDSnd contact XGrpInv_
-    assertUserGroupRole gInfo $ max GRAdmin memRole
-    -- [incognito] forbid to invite contact to whom user is connected incognito
-    when (contactConnIncognito contact) $ throwChatError CEContactIncognitoCantInvite
-    -- [incognito] forbid to invite contacts if user joined the group using an incognito profile
-    when (incognitoMembership gInfo) $ throwChatError CEGroupIncognitoCantInvite
-    let sendInvitation = sendGrpInvitation user contact (GIK gInfo gks)
-    case contactMember contact members of
-      Nothing -> do
-        gVar <- asks random
-        subMode <- chatReadVar subscriptionMode
-        (agentConnId, CCLink cReq _) <- withAgent $ \a -> createConnection a nm (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff True subMode
-        member <- withFastStore $ \db -> createNewContactMember db gVar user gInfo contact memRole agentConnId cReq subMode
-        sendInvitation member cReq
-        pure $ CRSentGroupInvitation user gInfo contact member
-      Just member@GroupMember {groupMemberId, memberStatus, memberRole = mRole}
-        | memberStatus == GSMemInvited -> do
+  APIAddMember groupId contactId memRole -> withUser $ \user -> do
+    added_ <- withGroupLock "addMember" groupId $ do
+      (g, contact, member_) <- checkAddMember user
+      forM member_ $ addExistingMember user g contact
+    maybe (addNewMember user) pure added_
+    where
+      checkAddMember :: User -> CM (GroupInfoKeys, Contact, Maybe GroupMember)
+      checkAddMember user = do
+        -- TODO for large groups: no need to load all members to determine if contact is a member
+        ((group, gks), contact) <- withFastStore $ \db -> (,) <$> getGroupKeys_ db cxt user groupId <*> getContact db cxt user contactId
+        let Group gInfo members = group
+        when (useRelays' gInfo) $ throwCmdError "can't invite contact to channel"
+        assertDirectAllowed user MDSnd contact XGrpInv_
+        assertUserGroupRole gInfo $ max GRAdmin memRole
+        -- [incognito] forbid to invite contact to whom user is connected incognito
+        when (contactConnIncognito contact) $ throwChatError CEContactIncognitoCantInvite
+        -- [incognito] forbid to invite contacts if user joined the group using an incognito profile
+        when (incognitoMembership gInfo) $ throwChatError CEGroupIncognitoCantInvite
+        pure (GIK gInfo gks, contact, contactMember contact members)
+      addExistingMember :: User -> GroupInfoKeys -> Contact -> GroupMember -> CM ChatResponse
+      addExistingMember user g@(GIK gInfo _) contact@Contact {localDisplayName = cName} member@GroupMember {groupMemberId, memberStatus, memberRole = mRole}
+        | memberStatus == GSMemInvited = do
             unless (mRole == memRole) $ withFastStore' $ \db -> updateGroupMemberRole db user member memRole
             withFastStore' (\db -> getMemberInvitation db user groupMemberId) >>= \case
               Just cReq -> do
-                sendInvitation member {memberRole = memRole} cReq
+                sendGrpInvitation user contact g member {memberRole = memRole} cReq
                 pure $ CRSentGroupInvitation user gInfo contact member {memberRole = memRole}
               Nothing -> throwChatError $ CEGroupCantResendInvitation gInfo cName
-        | otherwise -> throwChatError $ CEGroupDuplicateMember cName
-  APIAddMemberViaGroup groupId viaGroupId gmId memRole -> withUser $ \user -> withGroupLock "addMember" groupId $ do
-    (g@(GIK gInfo _), viaGInfo, m) <- withFastStore $ \db ->
-      (,,) <$> getGroupInfoKeys db cxt user groupId <*> getGroupInfo db cxt user viaGroupId <*> getGroupMember db cxt user viaGroupId gmId
-    let GroupMember {localDisplayName = mName} = m
-    when (viaGroupId == groupId) $ throwChatError $ CEGroupDuplicateMember mName
-    when (useRelays' gInfo) $ throwCmdError "can't invite member to channel"
-    when (useRelays' viaGInfo) $ throwCmdError "can't invite member from channel"
-    assertUserGroupRole gInfo $ max GRAdmin memRole
-    assertUserGroupRole viaGInfo GRAuthor
-    unless (groupFeatureUserAllowed SGFDirectMessages viaGInfo) $ throwCmdError "direct messages not allowed"
-    when (incognitoMembership viaGInfo) $ throwChatError CEContactIncognitoCantInvite
-    when (incognitoMembership gInfo) $ throwChatError CEGroupIncognitoCantInvite
-    mConn <- case memberConn m of
-      Just conn | memberCurrent m -> pure conn
-      _ -> throwChatError CEGroupMemberNotActive
-    unless (m `supportsVersion` groupInvVersion) $ throwChatError CEPeerChatVRangeIncompatible
-    let sendInvitation = sendGrpInvitationViaGroup user viaGInfo m mConn g
-    withFastStore' (\db -> getMemberInvitedVia db cxt user gInfo m) >>= \case
-      Nothing -> do
+        | otherwise = throwChatError $ CEGroupDuplicateMember cName
+      addNewMember :: User -> CM ChatResponse
+      addNewMember user = do
         gVar <- asks random
         subMode <- chatReadVar subscriptionMode
         (agentConnId, CCLink cReq _) <- withAgent $ \a -> createConnection a nm (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff True subMode
-        member <- withFastStore $ \db -> createNewMemberViaGroup db gVar cxt user gInfo m mConn memRole agentConnId cReq subMode
-        sendInvitation member cReq
-        pure $ CRSentGroupInvitationViaGroup user gInfo member viaGInfo m
-      Just member@GroupMember {groupMemberId, memberStatus, memberRole = mRole}
-        | memberStatus == GSMemInvited -> do
+        withGroupLock "addMember" groupId $ do
+          (g@(GIK gInfo _), contact, member_) <- deleteConnOnError agentConnId $ checkAddMember user
+          case member_ of
+            Nothing -> do
+              member <- deleteConnOnError agentConnId . withFastStore $ \db -> createNewContactMember db gVar user gInfo contact memRole agentConnId cReq subMode
+              sendGrpInvitation user contact g member cReq
+              pure $ CRSentGroupInvitation user gInfo contact member
+            Just member -> do
+              deleteAgentConnectionAsync agentConnId
+              addExistingMember user g contact member
+  APIAddMemberViaGroup groupId viaGroupId gmId memRole -> withUser $ \user -> do
+    added_ <- withGroupLock "addMember" groupId $ do
+      (g, viaGInfo, m, mConn, member_) <- checkAddMember user
+      forM member_ $ addExistingMember user g viaGInfo m mConn
+    maybe (addNewMember user) pure added_
+    where
+      checkAddMember :: User -> CM (GroupInfoKeys, GroupInfo, GroupMember, Connection, Maybe GroupMember)
+      checkAddMember user = do
+        (g@(GIK gInfo _), viaGInfo, m) <- withFastStore $ \db ->
+          (,,) <$> getGroupInfoKeys db cxt user groupId <*> getGroupInfo db cxt user viaGroupId <*> getGroupMember db cxt user viaGroupId gmId
+        let GroupMember {localDisplayName = mName} = m
+        when (viaGroupId == groupId) $ throwChatError $ CEGroupDuplicateMember mName
+        when (useRelays' gInfo) $ throwCmdError "can't invite member to channel"
+        when (useRelays' viaGInfo) $ throwCmdError "can't invite member from channel"
+        assertUserGroupRole gInfo $ max GRAdmin memRole
+        assertUserGroupRole viaGInfo GRAuthor
+        unless (groupFeatureUserAllowed SGFDirectMessages viaGInfo) $ throwCmdError "direct messages not allowed"
+        when (incognitoMembership viaGInfo) $ throwChatError CEContactIncognitoCantInvite
+        when (incognitoMembership gInfo) $ throwChatError CEGroupIncognitoCantInvite
+        mConn <- case memberConn m of
+          Just conn | memberCurrent m -> pure conn
+          _ -> throwChatError CEGroupMemberNotActive
+        unless (m `supportsVersion` groupInvVersion) $ throwChatError CEPeerChatVRangeIncompatible
+        member_ <- withFastStore' $ \db -> getMemberInvitedVia db cxt user gInfo m
+        pure (g, viaGInfo, m, mConn, member_)
+      addExistingMember :: User -> GroupInfoKeys -> GroupInfo -> GroupMember -> Connection -> GroupMember -> CM ChatResponse
+      addExistingMember user g@(GIK gInfo _) viaGInfo m@GroupMember {localDisplayName = mName} mConn member@GroupMember {groupMemberId, memberStatus, memberRole = mRole}
+        | memberStatus == GSMemInvited = do
             unless (mRole == memRole) $ withFastStore' $ \db -> updateGroupMemberRole db user member memRole
             withFastStore' (\db -> getMemberInvitation db user groupMemberId) >>= \case
               Just cReq -> do
-                sendInvitation member {memberRole = memRole} cReq
+                sendGrpInvitationViaGroup user viaGInfo m mConn g member {memberRole = memRole} cReq
                 pure $ CRSentGroupInvitationViaGroup user gInfo member {memberRole = memRole} viaGInfo m
               Nothing -> throwChatError $ CEGroupCantResendInvitation gInfo mName
-        | otherwise -> throwChatError $ CEGroupDuplicateMember mName
+        | otherwise = throwChatError $ CEGroupDuplicateMember mName
+      addNewMember :: User -> CM ChatResponse
+      addNewMember user = do
+        gVar <- asks random
+        subMode <- chatReadVar subscriptionMode
+        (agentConnId, CCLink cReq _) <- withAgent $ \a -> createConnection a nm (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff True subMode
+        withGroupLock "addMember" groupId $ do
+          (g@(GIK gInfo _), viaGInfo, m, mConn, member_) <- deleteConnOnError agentConnId $ checkAddMember user
+          case member_ of
+            Nothing -> do
+              member <- deleteConnOnError agentConnId . withFastStore $ \db -> createNewMemberViaGroup db gVar cxt user gInfo m mConn memRole agentConnId cReq subMode
+              sendGrpInvitationViaGroup user viaGInfo m mConn g member cReq
+              pure $ CRSentGroupInvitationViaGroup user gInfo member viaGInfo m
+            Just member -> do
+              deleteAgentConnectionAsync agentConnId
+              addExistingMember user g viaGInfo m mConn member
   APIJoinGroup groupId enableNtfs -> withUser $ \user@User {userId} -> do
-    withGroupLock "joinGroup" groupId $ do
+    (fromMember, agentConnId, connRequest, dm, subMode) <- withGroupLock "joinGroup" groupId $ do
       (invitation, ct_) <- withFastStore $ \db -> do
         inv@ReceivedGroupInvitation {fromMember} <- getGroupInvitation db cxt user groupId
         (inv,) <$> forM (memberContactId fromMember) (\_ -> getContactViaMember db cxt user fromMember)
@@ -3000,17 +3051,22 @@ processChatCommand cxt nm = \case
             updateGroupMemberStatus db userId membership GSMemAccepted
             -- MFAll is default for new groups
             unless (enableNtfs == MFAll) $ updateGroupSettings db user groupId chatSettings {enableNtfs}
-          void (withAgent $ \a -> joinConnection a nm (aUserId user) agentConnId (enableNtfs /= MFNone) connRequest dm PQSupportOff subMode)
-            `catchAllErrors` \e -> do
-              withFastStore' $ \db -> do
-                updateGroupMemberStatus db userId fromMember GSMemInvited
-                updateGroupMemberStatus db userId membership GSMemInvited
-              throwError e
+          pure (fromMember, agentConnId, connRequest, dm, subMode)
+        Left ct -> throwChatError $ CEContactNotActive ct
+    joinResult <- tryAllErrors $ withAgent $ \a -> joinConnection a nm (aUserId user) agentConnId (enableNtfs /= MFNone) connRequest dm PQSupportOff subMode
+    withGroupLock "joinGroup" groupId $ do
+      g@GroupInfo {membership} <- withFastStore $ \db -> getGroupInfo db cxt user groupId
+      case joinResult of
+        Left e -> do
+          when (memberStatus membership == GSMemAccepted) $ withFastStore' $ \db -> do
+            updateGroupMemberStatus db userId fromMember GSMemInvited
+            updateGroupMemberStatus db userId membership GSMemInvited
+          throwError e
+        Right _ -> do
           updateCIGroupInvitationStatus user g CIGISAccepted `catchAllErrors` \case
             ChatErrorStore SEChatItemNotFoundByGroupId {} -> pure ()
             e -> eToView e
-          pure $ CRUserAcceptedGroupSent user g {membership = membership {memberStatus = GSMemAccepted}} Nothing
-        Left ct -> throwChatError $ CEContactNotActive ct
+          pure $ CRUserAcceptedGroupSent user g Nothing
   APIAcceptMember groupId gmId role -> withUser $ \user@User {userId} -> do
     (g@(GIK gInfo _), m) <- withFastStore $ \db -> (,) <$> getGroupInfoKeys db cxt user groupId <*> getGroupMemberById db cxt user gmId
     -- same rule as role change (moderators grant up to member); pending member's role is a stand-in, so treat it as member
@@ -3458,10 +3514,8 @@ processChatCommand cxt nm = \case
             unless (nameResolvesTo groupLink nrSimplexChannel) $ throwChatError $ CESimplexDomainNotReady newDomain SDENoValidLink
         runUpdateGroupProfile user gInfo p {publicGroup = Just pg {publicGroupAccess = Just access}} (isJust newClaim && domainChanged)
       Nothing -> throwChatError $ CECommandError "not a public group"
-  APICreateGroupLink groupId mRole -> withUser $ \user -> withGroupLock "createGroupLink" groupId $ do
-    gInfo@GroupInfo {groupProfile} <- withFastStore $ \db -> getGroupInfo db cxt user groupId
-    assertUserGroupRole gInfo GRAdmin
-    when (mRole > GRMember) $ throwChatError $ CEGroupMemberInitialRole gInfo mRole
+  APICreateGroupLink groupId mRole -> withUser $ \user -> do
+    GroupInfo {groupProfile} <- checkCreateGroupLink user
     groupLinkId <- GroupLinkId <$> drgRandomBytes 16
     subMode <- chatReadVar subscriptionMode
     let userData = encodeShortLinkData $ GroupShortLinkData {groupProfile, publicGroupData = Nothing}
@@ -3470,8 +3524,21 @@ processChatCommand cxt nm = \case
     (connId, ccLink) <- withAgent $ \a -> createConnection a nm (aUserId user) True True SCMContact (Just userLinkData) (Just crClientData) IKPQOff False subMode
     ccLink' <- setShortLinkType CCTGroup <$> shortenCreatedLink ccLink
     gVar <- asks random
-    gLink <- withFastStore $ \db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId mRole subMode
-    pure $ CRGroupLinkCreated user gInfo gLink
+    withGroupLock "createGroupLink" groupId $ do
+      (gInfo@GroupInfo {groupProfile = p}, gLink) <- deleteConnOnError connId $ do
+        gInfo <- checkCreateGroupLink user
+        (gInfo,) <$> withFastStore (\db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId mRole subMode)
+      when (p /= groupProfile) $
+        (withFastStore (\db -> getGroupInfoKeys db cxt user groupId) >>= \g -> setGroupLinkDataAsync user g gLink)
+          `catchAllErrors` eToView
+      pure $ CRGroupLinkCreated user gInfo gLink
+    where
+      checkCreateGroupLink :: User -> CM GroupInfo
+      checkCreateGroupLink user = do
+        gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
+        assertUserGroupRole gInfo GRAdmin
+        when (mRole > GRMember) $ throwChatError $ CEGroupMemberInitialRole gInfo mRole
+        pure gInfo
   APIGroupLinkMemberRole groupId mRole' -> withUser $ \user -> withGroupLock "groupLinkMemberRole" groupId $ do
     gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
     gLnk@GroupLink {acceptMemberRole} <- withFastStore $ \db -> getGroupLink db user gInfo
@@ -4105,7 +4172,7 @@ processChatCommand cxt nm = \case
     connectToRelay user g@(GIK gInfo _) relayLink = do
       gVar <- asks random
       -- Save relayLink to re-use relay member record on retry (check by relayLink)
-      relayMember <- withFastStore $ \db -> getCreateRelayForMember db cxt gVar user gInfo relayLink
+      relayMember <- withGroupLock "connectToRelay" (groupId' gInfo) . withFastStore $ \db -> getCreateRelayForMember db cxt gVar user gInfo relayLink
       r <- tryAllErrors $ do
         (FixedLinkData {rootKey = relayKey, linkEntityId}, _, cReq, sLinkData_) <- getShortLinkConnReq nm user relayLink
         relayMemberId <- case (sLinkData_, linkEntityId) of
@@ -4113,10 +4180,12 @@ processChatCommand cxt nm = \case
             withFastStore $ \db -> updateRelayMemberData db cxt user relayMember (MemberId entityId) (MemberKey relayKey) p
             pure $ MemberId entityId
           _ -> throwChatError $ CEException "relay link: no relay link data or entity id"
+        GroupMember {activeConn} <- withGroupLock "connectToRelay" (groupId' gInfo) . withFastStore $ \db -> getGroupMember db cxt user (groupId' gInfo) (groupMemberId' relayMember)
         let relayLinkToConnect = CCLink cReq (Just relayLink)
-        void $ connectViaContact user (Just $ PCEGroup g (relayMember {memberId = relayMemberId})) (incognitoMembership gInfo) relayLinkToConnect Nothing Nothing
-      relayMember' <- withFastStore $ \db -> getGroupMember db cxt user (groupId' gInfo) (groupMemberId' relayMember)
-      pure (relayLink, relayMember', r)
+        unless (isNothing (memberConn relayMember) && isJust activeConn) $
+          void $ connectViaContact user (Just $ PCEGroup g (relayMember {memberId = relayMemberId})) (incognitoMembership gInfo) relayLinkToConnect Nothing Nothing
+      relayMember' <- tryAllErrors $ withFastStore $ \db -> getGroupMember db cxt user (groupId' gInfo) (groupMemberId' relayMember)
+      pure (relayLink, fromRight relayMember relayMember', relayMember' *> r)
     syncSubscriberRelays :: User -> GroupInfo -> [ShortLinkContact] -> CM ()
     syncSubscriberRelays user gInfo currentRelayLinks = void . tryAllErrors $ do
       localRelayMembers <- withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
@@ -4510,42 +4579,51 @@ processChatCommand cxt nm = \case
       ci <- saveSndChatItem user (CDGroupSnd viaGInfo Nothing) msg content
       toView $ CEvtNewChatItems user [AChatItem SCTGroup SMDSnd (GroupChat viaGInfo Nothing) ci]
     addRelays :: User -> GroupInfoKeys -> ShortLinkContact -> [UserChatRelay] -> CM [(UserChatRelay, Either ChatError GroupRelay)]
-    addRelays user g@(GIK gInfo@GroupInfo {membership} gks) groupSLink relays =
+    addRelays user g groupSLink relays =
       mapConcurrently addRelay relays
       where
         addRelay :: UserChatRelay -> CM (UserChatRelay, Either ChatError GroupRelay)
-        addRelay relay@UserChatRelay {address} = fmap (relay,) . tryAllErrors $ do
-          (_, _, cReq, _) <- getShortLinkConnReq nm user address
-          lift (withAgent' (`connRequestAgentVersion` cReq)) >>= \case
-            Nothing -> throwChatError CEInvalidConnReq
-            Just _ -> do
-              let chatV = initialChatVersion
-              gVar <- asks random
-              subMode <- chatReadVar subscriptionMode
-              (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
-              (relayMember, conn, groupRelay) <- withFastStore $ \db -> do
-                relayMember <- createRelayForOwner db cxt gVar user gInfo relay
-                groupRelay <- createGroupRelayRecord db gInfo relayMember relay
-                conn <- createRelayConnection db cxt user (groupMemberId' relayMember) connId ConnPrepared chatV subMode
-                pure (relayMember, conn, groupRelay)
-              let GroupMember {memberRole = userRole, memberId = userMemberId} = membership
-                  GroupMember {memberId = relayMemberId} = relayMember
-              membershipProfile <- membershipHandshakeProfile user gInfo
-              let relayInv = GroupRelayInvitation {
-                    fromMember = MemberIdRole userMemberId userRole,
-                    fromMemberProfile = membershipProfile,
-                    relayMemberId,
-                    groupLink = groupSLink,
-                    publicGroupId = (\PublicGroupProfile {publicGroupId = gId} -> gId) <$> publicGroup' gInfo,
-                    fromMemberKey = Just $ groupMemberKey gks
-                  }
-                  msg = XGrpRelayInv relayInv
-              dm <- encodeConnInfoSigning PQSupportOff (groupMsgSigning False g msg) msg
-              sqSecured <- withAgent $ \a -> joinConnection a nm (aUserId user) (aConnId conn) True cReq dm PQSupportOff subMode
-              let newConnStatus = if sqSecured then ConnSndReady else ConnJoined
-              withFastStore' $ \db -> do
-                void $ updateConnectionStatusFromTo db conn ConnPrepared newConnStatus
-                updateRelayStatusFromTo db groupRelay RSNew RSInvited
+        addRelay relay = fmap (relay,) . tryAllErrors $ do
+          subMode <- chatReadVar subscriptionMode
+          getRelayConnReq user relay >>= createGroupRelay user g subMode relay >>= joinGroupRelay user g groupSLink subMode
+    getRelayConnReq :: User -> UserChatRelay -> CM ConnReqContact
+    getRelayConnReq user UserChatRelay {address} = do
+      (_, _, cReq, _) <- getShortLinkConnReq nm user address
+      lift (withAgent' (`connRequestAgentVersion` cReq)) >>= \case
+        Nothing -> throwChatError CEInvalidConnReq
+        Just _ -> pure cReq
+    createGroupRelay :: User -> GroupInfoKeys -> SubscriptionMode -> UserChatRelay -> ConnReqContact -> CM (ConnReqContact, GroupMember, Connection, GroupRelay)
+    createGroupRelay user (GIK gInfo _) subMode relay cReq = do
+      let chatV = initialChatVersion
+      gVar <- asks random
+      (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
+      deleteConnOnError connId . withFastStore $ \db -> do
+        relayMember <- createRelayForOwner db cxt gVar user gInfo relay
+        groupRelay <- createGroupRelayRecord db gInfo relayMember relay
+        conn <- createRelayConnection db cxt user (groupMemberId' relayMember) connId ConnPrepared chatV subMode
+        pure (cReq, relayMember, conn, groupRelay)
+    joinGroupRelay :: User -> GroupInfoKeys -> ShortLinkContact -> SubscriptionMode -> (ConnReqContact, GroupMember, Connection, GroupRelay) -> CM GroupRelay
+    joinGroupRelay user g@(GIK gInfo@GroupInfo {membership} gks) groupSLink subMode (cReq, relayMember, conn, groupRelay@GroupRelay {groupRelayId}) = do
+      let GroupMember {memberRole = userRole, memberId = userMemberId} = membership
+          GroupMember {memberId = relayMemberId} = relayMember
+      membershipProfile <- membershipHandshakeProfile user gInfo
+      let relayInv = GroupRelayInvitation {
+            fromMember = MemberIdRole userMemberId userRole,
+            fromMemberProfile = membershipProfile,
+            relayMemberId,
+            groupLink = groupSLink,
+            publicGroupId = (\PublicGroupProfile {publicGroupId = gId} -> gId) <$> publicGroup' gInfo,
+            fromMemberKey = Just $ groupMemberKey gks
+          }
+          msg = XGrpRelayInv relayInv
+      dm <- encodeConnInfoSigning PQSupportOff (groupMsgSigning False g msg) msg
+      sqSecured <- withAgent $ \a -> joinConnection a nm (aUserId user) (aConnId conn) True cReq dm PQSupportOff subMode
+      let newConnStatus = if sqSecured then ConnSndReady else ConnJoined
+      withFastStore $ \db -> do
+        liftIO $ do
+          void $ updateConnectionStatusFromTo db conn ConnPrepared newConnStatus
+          void $ updateRelayStatusFromTo db groupRelay RSNew RSInvited
+        getGroupRelayById db groupRelayId
     privateGetUser :: UserId -> CM User
     privateGetUser userId =
       tryAllErrors (withStore (`getUser` userId)) >>= \case
@@ -4588,6 +4666,7 @@ processChatCommand cxt nm = \case
     deleteChatUser user delSMPQueues = do
       filesInfo <- withFastStore' (`getUserFileInfo` user)
       deleteCIFiles user filesInfo
+      deleteAgentRequests =<< withFastStore' (`getPendingRequestInvIds` user)
       withAgent (\a -> deleteUser a (aUserId user) delSMPQueues)
         `catchAllErrors` \case
           e@(ChatErrorAgent NO_USER _ _) -> eToView e

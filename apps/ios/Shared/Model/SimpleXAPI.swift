@@ -1846,19 +1846,18 @@ func acceptContactRequest(incognito: Bool, contactRequestId: Int64, inProgress: 
     if let contact = await apiAcceptContactRequest(incognito: incognito, contactReqId: contactRequestId) {
         let chat = Chat(chatInfo: ChatInfo.direct(contact: contact), chatItems: [])
         await MainActor.run {
-            if contact.contactRequestId != nil { // means contact request was initially created with contact, so we don't need to replace it
-                ChatModel.shared.updateContact(contact)
+            let requestChatId = contactRequestChatId(contactRequestId)
+            if ChatModel.shared.hasChat(requestChatId) {
+                ChatModel.shared.replaceChat(requestChatId, chat)
             } else {
-                ChatModel.shared.replaceChat(contactRequestChatId(contactRequestId), chat)
+                ChatModel.shared.updateContact(contact)
             }
             inProgress?.wrappedValue = false
         }
-        if contact.sndReady {
-            let chatId = chat.id
-            DispatchQueue.main.async {
-                dismissAllSheets(animated: true) {
-                    ItemsModel.shared.loadOpenChat(chatId)
-                }
+        let chatId = chat.id
+        DispatchQueue.main.async {
+            dismissAllSheets(animated: true) {
+                ItemsModel.shared.loadOpenChat(chatId)
             }
         }
     } else {

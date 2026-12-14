@@ -42,6 +42,31 @@ SEARCH r USING INDEX idx_snd_file_chunk_replicas_snd_file_chunk_id (snd_file_chu
 SEARCH s USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
+              SELECT c.command_id FROM commands c
+              JOIN connections cs ON cs.conn_id = c.conn_id
+              WHERE c.conn_id = ? AND c.host = ? AND c.port = ? AND c.failed = 0
+                AND NOT (c.command_tag IN (?,?) AND cs.ratchet_sync_state IN (?,?,?))
+              ORDER BY c.created_at ASC, c.command_id ASC
+              LIMIT 1
+            
+Plan:
+SEARCH cs USING PRIMARY KEY (conn_id=?)
+SEARCH c USING INDEX idx_commands_server_commands (host=? AND port=?)
+
+Query: 
+              SELECT c.command_id FROM commands c
+              JOIN connections cs ON cs.conn_id = c.conn_id
+              WHERE c.conn_id = ? AND c.host = ? AND c.port = ? AND c.failed = 0
+                AND cs.deleted = 0
+                AND NOT (c.command_tag IN (?,?) AND cs.ratchet_sync_state IN (?,?,?))
+              ORDER BY c.command_id ASC
+              LIMIT 1
+            
+Plan:
+SEARCH cs USING PRIMARY KEY (conn_id=?)
+SEARCH c USING INDEX idx_commands_host_port (host=? AND port=?)
+
+Query: 
               SELECT command_id FROM commands
               WHERE conn_id = ? AND host = ? AND port = ? AND failed = 0
               ORDER BY created_at ASC, command_id ASC
@@ -49,6 +74,15 @@ Query:
             
 Plan:
 SEARCH commands USING INDEX idx_commands_server_commands (host=? AND port=?)
+
+Query: 
+              SELECT command_id FROM commands
+              WHERE conn_id = ? AND host IS NULL AND port IS NULL AND failed = 0
+              ORDER BY command_id ASC
+              LIMIT 1
+            
+Plan:
+SEARCH commands USING INDEX idx_commands_conn_id (conn_id=?)
 
 Query: 
               SELECT command_id FROM commands
@@ -161,6 +195,19 @@ Query:
           
 Plan:
 SEARCH snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_expired (conn_id=? AND snd_queue_id=? AND failed=? AND internal_id<?)
+
+Query: 
+            SELECT internal_id
+            FROM snd_message_deliveries d
+            WHERE conn_id = ? AND snd_queue_id = ? AND failed = 0
+              AND NOT EXISTS (SELECT 1 FROM connections c WHERE c.conn_id = d.conn_id AND c.deleted = 1)
+            ORDER BY internal_id ASC
+            LIMIT 1
+          
+Plan:
+SEARCH d USING COVERING INDEX idx_snd_message_deliveries_expired (conn_id=? AND snd_queue_id=? AND failed=?)
+CORRELATED SCALAR SUBQUERY 1
+SEARCH c USING PRIMARY KEY (conn_id=?)
 
 Query: 
             SELECT internal_id
@@ -481,6 +528,17 @@ SEARCH s USING PRIMARY KEY (host=? AND port=?) LEFT-JOIN
 USE TEMP B-TREE FOR DISTINCT
 
 Query: 
+        SELECT DISTINCT c.host, c.port, COALESCE(c.server_key_hash, s.key_hash)
+        FROM commands c
+        LEFT JOIN servers s ON s.host = c.host AND s.port = c.port
+        WHERE c.conn_id = ? AND c.command_tag IN (?,?)
+      
+Plan:
+SEARCH c USING INDEX idx_commands_conn_id (conn_id=?)
+SEARCH s USING PRIMARY KEY (host=? AND port=?) LEFT-JOIN
+USE TEMP B-TREE FOR DISTINCT
+
+Query: 
         SELECT DISTINCT c.user_id, q.host, q.port, COALESCE(q.server_key_hash, s.key_hash)
         FROM rcv_queues q
         JOIN servers s ON q.host = s.host AND q.port = s.port
@@ -502,6 +560,19 @@ Plan:
 SEARCH q USING INDEX idx_rcv_queues_to_subscribe (to_subscribe=?)
 SEARCH s USING PRIMARY KEY (host=? AND port=?)
 SEARCH c USING PRIMARY KEY (conn_id=?)
+USE TEMP B-TREE FOR DISTINCT
+
+Query: 
+        SELECT DISTINCT cs.user_id, c.conn_id, c.host, c.port, COALESCE(c.server_key_hash, s.key_hash)
+        FROM commands c
+        JOIN connections cs ON c.conn_id = cs.conn_id
+        LEFT JOIN servers s ON s.host = c.host AND s.port = c.port
+        WHERE cs.deleted = 0
+      
+Plan:
+SEARCH cs USING INDEX idx_connections_deleted (deleted=?)
+SEARCH c USING INDEX idx_commands_conn_id (conn_id=?)
+SEARCH s USING PRIMARY KEY (host=? AND port=?) LEFT-JOIN
 USE TEMP B-TREE FOR DISTINCT
 
 Query: 
@@ -1087,6 +1158,21 @@ Query:
     FROM rcv_queues q
     JOIN servers s ON q.host = s.host AND q.port = s.port
     JOIN connections c ON q.conn_id = c.conn_id
+   WHERE q.conn_id = ?
+Plan:
+SEARCH c USING PRIMARY KEY (conn_id=?)
+SEARCH q USING INDEX idx_rcv_queue_id (conn_id=?)
+SEARCH s USING PRIMARY KEY (host=? AND port=?)
+
+Query: 
+    SELECT c.user_id, COALESCE(q.server_key_hash, s.key_hash), q.conn_id, q.host, q.port, q.rcv_id, q.rcv_private_key, q.rcv_dh_secret,
+      q.e2e_priv_key, q.e2e_dh_secret, q.snd_id, q.queue_mode, q.status, c.enable_ntfs, q.client_notice_id,
+      q.rcv_queue_id, q.rcv_primary, q.replace_rcv_queue_id, q.switch_status, q.smp_client_version, q.delete_errors, q.rcv_service_assoc,
+      q.ntf_public_key, q.ntf_private_key, q.ntf_id, q.rcv_ntf_dh_secret,
+      q.link_id, q.link_key, q.link_priv_sig_key, q.link_enc_fixed_data
+    FROM rcv_queues q
+    JOIN servers s ON q.host = s.host AND q.port = s.port
+    JOIN connections c ON q.conn_id = c.conn_id
    WHERE q.conn_id = ? AND q.deleted = 0
 Plan:
 SEARCH c USING PRIMARY KEY (conn_id=?)
@@ -1200,6 +1286,14 @@ Query: DELETE FROM commands WHERE command_id = ?
 Plan:
 SEARCH commands USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: DELETE FROM commands WHERE command_id = ? RETURNING 1
+Plan:
+SEARCH commands USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: DELETE FROM conn_invitations
+Plan:
+SCAN conn_invitations USING COVERING INDEX idx_conn_invitations_contact_conn_id
+
 Query: DELETE FROM conn_invitations WHERE invitation_id = ?
 Plan:
 SEARCH conn_invitations USING PRIMARY KEY (invitation_id=?)
@@ -1280,6 +1374,14 @@ SEARCH rcv_files USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_file_chunks USING COVERING INDEX idx_rcv_file_chunks_rcv_file_id (rcv_file_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_redirect_id (redirect_id=?)
 
+Query: DELETE FROM rcv_queue_creations WHERE created_at < ?
+Plan:
+SEARCH rcv_queue_creations USING INDEX idx_rcv_queue_creations_created_at (created_at<?)
+
+Query: DELETE FROM rcv_queue_creations WHERE rcv_queue_creation_id = ?
+Plan:
+SEARCH rcv_queue_creations USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: DELETE FROM rcv_queues WHERE conn_id = ? AND rcv_queue_id = ?
 Plan:
 SEARCH rcv_queues USING COVERING INDEX idx_rcv_queue_id (conn_id=? AND rcv_queue_id=?)
@@ -1322,6 +1424,9 @@ SEARCH connections USING COVERING INDEX idx_connections_user (user_id=?)
 Query: INSERT INTO commands (host, port, corr_id, conn_id, command_tag, command, server_key_hash, created_at) VALUES (?,?,?,?,?,?,?,?)
 Plan:
 
+Query: INSERT INTO commands (host, port, corr_id, conn_id, command_tag, command, server_key_hash, created_at) VALUES (?,?,?,?,?,?,?,?) RETURNING command_id
+Plan:
+
 Query: INSERT INTO deleted_snd_chunk_replicas (user_id, xftp_server_id, replica_id, replica_key, chunk_digest) VALUES (?,?,?,?,?)
 Plan:
 
@@ -1341,6 +1446,9 @@ Query: INSERT INTO rcv_file_chunks (rcv_file_id, chunk_no, chunk_size, digest) V
 Plan:
 
 Query: INSERT INTO rcv_files (rcv_file_entity_id, user_id, size, digest, key, nonce, chunk_size, prefix_path, tmp_path, save_path, save_file_key, save_file_nonce, status, redirect_id, redirect_entity_id, redirect_digest, redirect_size, approved_relays) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+Plan:
+
+Query: INSERT INTO rcv_queue_creations (host, port, rcv_public_key, rcv_private_key, created_at) VALUES (?,?,?,?,?) RETURNING rcv_queue_creation_id
 Plan:
 
 Query: INSERT INTO servers (host, port, key_hash) VALUES (?,?,?) ON CONFLICT (host, port) DO NOTHING RETURNING 1
@@ -1368,13 +1476,25 @@ SEARCH snd_messages USING COVERING INDEX idx_snd_messages_snd_message_body_id (s
 Query: INSERT INTO snd_message_deliveries (conn_id, snd_queue_id, internal_id) VALUES (?, ?, ?)
 Plan:
 
+Query: INSERT INTO snd_message_deliveries (conn_id, snd_queue_id, internal_id) VALUES (?, ?, ?), (?, ?, ?)
+Plan:
+SCAN 2 CONSTANT ROWS
+
 Query: INSERT INTO users (user_id) VALUES (1)
 Plan:
 
 Query: INSERT INTO users DEFAULT VALUES
 Plan:
 
+Query: SELECT 1 FROM commands WHERE command_id = ?
+Plan:
+SEARCH commands USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: SELECT 1 FROM connections WHERE conn_id = ? AND deleted_at_wait_delivery < ? LIMIT 1
+Plan:
+SEARCH connections USING PRIMARY KEY (conn_id=?)
+
+Query: SELECT 1 FROM connections WHERE conn_id = ? AND deleted_at_wait_delivery IS NOT NULL
 Plan:
 SEARCH connections USING PRIMARY KEY (conn_id=?)
 
@@ -1450,6 +1570,10 @@ Query: SELECT count(1) FROM snd_message_bodies
 Plan:
 SCAN snd_message_bodies
 
+Query: SELECT count(1) FROM snd_message_deliveries
+Plan:
+SCAN snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_conn_id_internal_id
+
 Query: SELECT count(1) FROM snd_message_deliveries WHERE conn_id = ? AND snd_queue_id = ? AND failed = 0
 Plan:
 SEARCH snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_expired (conn_id=? AND snd_queue_id=? AND failed=?)
@@ -1506,6 +1630,10 @@ Query: SELECT rcv_file_id FROM rcv_files WHERE redirect_id = ?
 Plan:
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_redirect_id (redirect_id=?)
 
+Query: SELECT rcv_queue_id FROM rcv_messages WHERE conn_id = ? AND internal_id = ?
+Plan:
+SEARCH rcv_messages USING PRIMARY KEY (conn_id=?)
+
 Query: SELECT rcv_queue_id FROM rcv_queues WHERE conn_id = ? AND host = ? AND port = ? AND snd_id = ?
 Plan:
 SEARCH rcv_queues USING INDEX sqlite_autoindex_rcv_queues_2 (host=? AND port=? AND snd_id=?)
@@ -1554,6 +1682,10 @@ Query: SELECT x3dh_priv_key_1, x3dh_priv_key_2, pq_priv_kem FROM ratchets WHERE 
 Plan:
 SEARCH ratchets USING PRIMARY KEY (conn_id=?)
 
+Query: UPDATE conn_invitations SET accepted = 0, own_conn_info = NULL WHERE invitation_id = ?
+Plan:
+SEARCH conn_invitations USING PRIMARY KEY (invitation_id=?)
+
 Query: UPDATE connections SET deleted = ? WHERE conn_id = ?
 Plan:
 SEARCH connections USING PRIMARY KEY (conn_id=?)
@@ -1585,6 +1717,10 @@ SEARCH connections USING PRIMARY KEY (conn_id=?)
 Query: UPDATE deleted_snd_chunk_replicas SET delay = ?, retries = retries + 1, updated_at = ? WHERE deleted_snd_chunk_replica_id = ?
 Plan:
 SEARCH deleted_snd_chunk_replicas USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE messages SET internal_ts = ? WHERE conn_id = ? AND internal_id = ?
+Plan:
+SEARCH messages USING PRIMARY KEY (conn_id=? AND internal_id=?)
 
 Query: UPDATE messages SET msg_body = x'' WHERE conn_id = ? AND internal_id = ?
 Plan:
@@ -1637,6 +1773,10 @@ SEARCH rcv_messages USING COVERING INDEX idx_rcv_messages_conn_id_internal_id (c
 Query: UPDATE rcv_queues SET delete_errors = delete_errors + 1 WHERE conn_id = ? AND rcv_queue_id = ?
 Plan:
 SEARCH rcv_queues USING COVERING INDEX idx_rcv_queue_id (conn_id=? AND rcv_queue_id=?)
+
+Query: UPDATE rcv_queues SET deleted = 1 WHERE host = ? AND port = ? AND rcv_id = ? AND deleted = 0 AND switch_status = ? RETURNING 1
+Plan:
+SEARCH rcv_queues USING PRIMARY KEY (host=? AND port=? AND rcv_id=?)
 
 Query: UPDATE rcv_queues SET last_broker_ts = ? WHERE conn_id = ? AND rcv_queue_id = ? AND (last_broker_ts IS NULL OR last_broker_ts < ?)
 Plan:

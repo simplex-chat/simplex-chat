@@ -1859,9 +1859,9 @@ updateRelayStatus db relay@GroupRelay {groupRelayId} relayStatus =
 
 updateRelayStatusFromTo :: DB.Connection -> GroupRelay -> RelayStatus -> RelayStatus -> IO GroupRelay
 updateRelayStatusFromTo db relay@GroupRelay {groupRelayId} fromStatus toStatus = do
-  maybeFirstRow fromOnly (DB.query db "SELECT relay_status FROM group_relays WHERE group_relay_id = ?" (Only groupRelayId)) >>= \case
-    Just status | status == fromStatus -> updateRelayStatus_ db groupRelayId toStatus $> relay {relayStatus = toStatus}
-    _ -> pure relay
+  currentTs <- getCurrentTime
+  updated :: Maybe Int <- maybeFirstRow fromOnly $ DB.query db "UPDATE group_relays SET relay_status = ?, updated_at = ? WHERE group_relay_id = ? AND relay_status = ? RETURNING 1" (toStatus, currentTs, groupRelayId, fromStatus)
+  pure $ maybe relay (\_ -> relay {relayStatus = toStatus}) updated
 
 updateRelayStatus_ :: DB.Connection -> Int64 -> RelayStatus -> IO ()
 updateRelayStatus_ db relayId relayStatus = do

@@ -934,6 +934,46 @@ final class ModerationTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testFailedAcceptanceRow() async throws {
+        let chat = try await failedAcceptance()
+        try await hosting(chatRow(chat)) {
+            try await waitFor { self.accessibilityLabels().contains { $0.contains("failed to accept") } }
+        }
+    }
+
+    @MainActor
+    func testFailedAcceptanceRequestActions() async throws {
+        let chat = try await failedAcceptance()
+        try await hosting(composeView(chat, ComposeState())) {
+            try await waitFor { self.accessibilityElement("Reject") != nil && self.accessibilityElement("Accept") != nil }
+        }
+    }
+
+    @MainActor
+    func testAcceptedRequestWithoutContactReplacesRequestChat() async throws {
+        try recorded("connect/accept-request")
+        ChatModel.shared.updateChats(try apiGetChats())
+        XCTAssertTrue(ChatModel.shared.hasChat("<@1"))
+        await acceptContactRequest(incognito: false, contactRequestId: 1)
+        XCTAssertFalse(ChatModel.shared.hasChat("<@1"))
+        XCTAssertTrue(ChatModel.shared.hasChat("@4"))
+        try await waitFor { ChatModel.shared.chatId == "@4" }
+        try await assertRequested { $0.hasPrefix("/_get chat @4 ") }
+    }
+
+    @MainActor
+    func testAcceptedRequestWithContactUpdatesContact() async throws {
+        try recorded("connect/accept-request")
+        ChatModel.shared.updateChats(try apiGetChats())
+        await acceptContactRequest(incognito: false, contactRequestId: 2)
+        guard case let .direct(contact) = try XCTUnwrap(ChatModel.shared.getChat("@3")).chatInfo else { return XCTFail("@3 is not a direct chat") }
+        XCTAssertEqual(contact.activeConn?.connStatus, .joined)
+        XCTAssertTrue(ChatModel.shared.hasChat("<@1"))
+        try await waitFor { ChatModel.shared.chatId == "@3" }
+        try await assertRequested { $0.hasPrefix("/_get chat @3 ") }
+    }
+
+    @MainActor
     func testCustomerRowBlocks() async throws {
         try recorded("bans/business")
         let (groupInfo, _) = try openGroup()
@@ -1142,6 +1182,24 @@ final class ModerationTests: RecordedAPITestCase {
     private func openChat(_ chat: Chat) -> Chat {
         ChatModel.shared.addChat(chat)
         ChatModel.shared.chatId = chat.id
+        return chat
+    }
+
+    @MainActor
+    private func failedAcceptance() async throws -> Chat {
+        try recorded("connect/accept-failed")
+        ChatModel.shared.updateChats(try apiGetChats())
+        let json = try XCTUnwrap((try fixtureJSON("connect/accept-failed-event") as? [Any])?.first)
+        let decoded: APIResult<ChatEvent> = decodeAPIResult(try JSONSerialization.data(withJSONObject: singleFieldJSON(json)))
+        guard case let .result(event) = decoded, case let .contactUpdated(_, failed) = event else { throw UnexpectedRecording(cmd: decoded.responseType) }
+        var accepting = failed
+        accepting.activeConn?.connStatus = .joined
+        ChatModel.shared.updateContact(accepting)
+        await processReceivedMsg(event)
+        let chat = try XCTUnwrap(ChatModel.shared.getChat(failed.id))
+        guard case let .direct(contact) = chat.chatInfo else { throw UnexpectedRecording(cmd: chat.id) }
+        XCTAssertEqual(contact.activeConn?.connStatus, .new)
+        XCTAssertTrue(contact.nextAcceptContactRequest)
         return chat
     }
 
