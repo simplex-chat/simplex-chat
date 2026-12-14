@@ -213,7 +213,7 @@ struct ExpandIconBounds: PreferenceKey {                      // the bounds of t
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?)
 }
 
-// Shared/Assets.xcassets/open.in.full.symbolset: a custom symbol, the icon of Kotlin's ic_open_in_full
+// Shared/Assets.xcassets/open.in.full.symbolset: a custom symbol, arrow.up.left.and.arrow.down.right mirrored
 
 // Shared/Views/Chat/ChatView.swift
 @State var extendedItems: Set<Int64>                       // ChatView
@@ -559,7 +559,9 @@ The icon is in the meta, the last element after the time, at the bottom right co
 - In the classic layout it is at the end of the "Read more" line.
 - In the terminal layout it is at the end of that line of the row.
 - It is drawn on a folded message and on one extended in place.
-- Both apps draw the icon of Material Symbols `open_in_full`, whose arrows point up-right and down-left (D16).
+- Its arrows point up-right and down-left (D16, D20):
+  - Android and desktop draw Material Symbols `open_in_full`;
+  - iOS draws the SF Symbol `arrow.up.left.and.arrow.down.right` mirrored.
 - It is drawn in the link colour, at the size of the meta's icons.
 
 Kotlin, `views/chat/item/CIMetaView.kt`:
@@ -626,8 +628,11 @@ iOS:
   - the SF Symbol `arrow.up.left.and.arrow.down.right` points the other way;
   - `arrow.up.right.and.arrow.down.left` is in SF Symbols 5, iOS 17 (`SFSymbol+AllSymbols+5.0.swift` of SFSafeSymbols);
   - the app supports iOS 15 (`IPHONEOS_DEPLOYMENT_TARGET = 15.0`, `SimpleX.xcodeproj/project.pbxproj`);
-  - so the app adds the custom symbol `open.in.full`: the path of Material's `open_in_full`
-    in the template of custom symbols, as `Shared/Assets.xcassets/checkmark.wide.symbolset`;
+  - so the app adds the custom symbol `open.in.full`, made from the SF Symbols export of the first one (D20):
+    - each of its three variants, Ultralight, Regular and Black, is mirrored horizontally within its own margins;
+    - the template's structure, guides and margins are kept;
+    - its layer tags are named `open.in.full`, and its wiggle angle is mirrored from -135 to -45;
+  - the export is template version 6.0, which Xcode 16 or later reads; CI builds with Xcode 26.6;
   - the meta draws it as text (`SimpleXChat/ChatTypes.swift:4710`).
 - `ciMetaText` (`Shared/Views/Chat/ChatItem/CIMetaView.swift:112-196`), after the time (`:191-194`):
   - `space = separator` after the time;

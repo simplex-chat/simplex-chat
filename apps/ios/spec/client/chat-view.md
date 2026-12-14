@@ -199,6 +199,7 @@ Read more: a long message text is folded.
   See `typingDotsAt` and `readMoreTypingIndex`.
 - A long message, folded or extended, has the expand icon `open.in.full` after the time in its meta.
   See `CIMetaView` `expandIcon`. A tap on it opens `FullMessageView` with the whole text.
+  `open.in.full` is the SF Symbols export of `arrow.up.left.and.arrow.down.right`, mirrored horizontally.
 - `ChatItemInfoView` folds each version alike.
 
 ### [EmojiItemView](../../Shared/Views/Chat/ChatItem/EmojiItemView.swift#L14)

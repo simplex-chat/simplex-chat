@@ -195,6 +195,16 @@ Some were made for the plan of long messages:
 - Date: 2026-12-13
 - Place: the decision page of this plan, a note on Q10.
 - Shapes: R1
+- Note: D20 replaces it for iOS.
+
+### D20. The iOS expand icon is the system symbol mirrored
+- Decision: iOS draws the SF Symbol `arrow.up.left.and.arrow.down.right` mirrored horizontally.
+  Its arrows point up-right and down-left, as the arrows of the Android icon do.
+  The symbol is exported from the SF Symbols app and mirrored into the app's custom symbol, not flipped at runtime.
+- Date: 2026-12-14
+- Place: comments on pull request #8553.
+- Shapes: R1
+- Note: it replaces D16 for iOS: the custom symbol no longer has the path of Material's icon.
 
 ### D8 (Q6). The full-screen view over the chat on desktop
 - Decision: on desktop, the full-screen view is shown over the chat, as a Markdown file is.

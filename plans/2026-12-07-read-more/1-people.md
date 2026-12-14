@@ -87,9 +87,10 @@ Such as an agent's message in a Claude Code session (`hub.ts:678`).
   - On desktop it is shown over the chat.
   - Kotlin `views/chat/item/MarkdownFileView.kt:86-112, 164-195`.
   - iOS `Shared/Views/Chat/ChatItem/MarkdownFileView.swift:190-250`.
-- After (D6, D7, D8, D9, D16):
+- After (D6, D7, D8, D9, D16, D20):
   - in the meta, to the right of the time, at the message's bottom right corner;
-  - the same icon in both apps;
+  - a diagonal icon, its arrows pointing up-right and down-left;
+  - Android and desktop draw Material's `open_in_full`, iOS its system expand symbol mirrored;
   - it opens the whole message on a screen of its own, with Copy;
   - on desktop the screen is shown over the chat.
 
@@ -189,7 +190,7 @@ Principles:
 
 Rules:
 - R1 (U1). A message over 24 lines is shown as its first 16 lines.
-  Source: D1, D2, D3, D5, D7, D9, D15, D16.
+  Source: D1, D2, D3, D5, D7, D9, D15, D16, D20.
   - Lines are counted as drawn:
     - text wraps at 32 characters a line on phones and 80 on desktop;
     - a link counts as the text drawn for it;
@@ -197,7 +198,7 @@ Rules:
   - When the cut falls inside a line, the 16th line ends with "…".
   - Below it, on a line of its own, in the style of links: "Read more", with the time on that line.
   - A diagonal expand icon, in the link colour, is in the meta, to the right of the time.
-    Both apps draw the same icon, its arrows pointing up-right and down-left.
+    Its arrows point up-right and down-left; iOS draws its system expand symbol mirrored.
 - R2 (U3). In the terminal layout, a message is folded as in R1, at the same numbers.
   Source: D12.
 - R3 (U2). After a tap on "Read more", the whole message is shown in place in the chat.
