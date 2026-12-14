@@ -264,7 +264,7 @@ struct NamesFlowView: View {
                 registration(nameOrderId)
             }
         case .names: SimplexNamesView(user: user, openOrder: { flow.push(orderScreen($0)) }, register: { flow.push(.welcome) }, showKey: { flow.push(.yourKey) })
-        case let .name(nameOrderId): SimplexNameView(user: user, nameOrderId: nameOrderId, showKey: { flow.push(.yourKey) })
+        case let .name(nameOrderId): OwnSimplexNameView(user: user, nameOrderId: nameOrderId, showKey: { flow.push(.yourKey) })
         case .yourKey: YourRecoveryKeyView()
         case .saveKey: RecoveryKeyView(created: true, onContinue: flow.back)
         case let .bringIn(code, check): BringInNameView(user: user, code: code, check: check, flow: flow, onMoved: { placed($0, depth: flow.orderDepth) })
@@ -1614,7 +1614,7 @@ private struct RecoveryKeySection: View {
     }
 }
 
-struct SimplexNameView: View {
+struct OwnSimplexNameView: View {
     @EnvironmentObject var names: NamesModel
     var user: User
     var nameOrderId: Int64
