@@ -29,11 +29,14 @@ enum { PREPARE_AUTO = 0, PREPARE_JPEG = 1, PREPARE_PNG = 2, PREPARE_DATA_URI = 4
 
 enum { PREPARE_SQUARE = 1, PREPARE_FITTED = 2 };
 
+enum { CALL_DISPLAY = 0, CALL_PREPARE = 1 };
+
 #define SANDBOX_MAX_PREPARED 2
 
 typedef struct {
   uint64_t memory_limit;
   uint64_t deadline_ns;
+  uint32_t call;
 } sandbox_limits;
 
 typedef struct {

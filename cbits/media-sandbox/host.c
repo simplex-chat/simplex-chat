@@ -42,6 +42,7 @@
 #define INTERRUPT_INTERVAL_NS 50000000u
 #define WORKER_STACK ((size_t)8 << 20)
 #define MAX_WORKERS 4
+#define MAX_PREPARING 2
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -78,6 +79,7 @@ struct sandbox {
   void *context;
   uint32_t size;
   uint32_t memory_mb;
+  uint32_t call;
   sandbox_header header;
   uint32_t frame_width;
   uint32_t frame_height;
@@ -604,7 +606,7 @@ static void wait_pool(void)
 
 static void wake_pool(void)
 {
-  WakeConditionVariable(&pool_changed);
+  WakeAllConditionVariable(&pool_changed);
 }
 
 static void lock_worker(worker *w)
@@ -930,7 +932,7 @@ static void wait_pool(void)
 
 static void wake_pool(void)
 {
-  pthread_cond_signal(&pool_changed);
+  pthread_cond_broadcast(&pool_changed);
 }
 
 static void lock_worker(worker *w)
@@ -1200,15 +1202,17 @@ static void serve(worker *w)
 
 static worker *idle_workers;
 
-static uint32_t workers;
+static uint32_t workers, preparing;
 
-static worker *take_worker(void)
+static worker *take_worker(uint32_t call)
 {
+  const int prepare = call == CALL_PREPARE;
   worker *w;
 
   lock_pool();
-  while (!idle_workers && workers == MAX_WORKERS)
+  while ((!idle_workers && workers == MAX_WORKERS) || (prepare && preparing == MAX_PREPARING))
     wait_pool();
+  preparing += prepare;
   if ((w = idle_workers))
     idle_workers = w->next_idle;
   else
@@ -1219,16 +1223,18 @@ static worker *take_worker(void)
   free(w);
   lock_pool();
   workers--;
+  preparing -= prepare;
   wake_pool();
   unlock_pool();
   return NULL;
 }
 
-static void give_back(worker *w)
+static void give_back(worker *w, uint32_t call)
 {
   lock_pool();
   w->next_idle = idle_workers;
   idle_workers = w;
+  preparing -= call == CALL_PREPARE;
   wake_pool();
   unlock_pool();
 }
@@ -1239,7 +1245,7 @@ static int guarded(sandbox *session, Call call, void *argument)
   worker *w;
   int status;
 
-  if (!(w = take_worker()))
+  if (!(w = take_worker(session->call)))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->env.deadline_ns += sandbox_now_ns() - requested_ns;
   lock_worker(w);
@@ -1255,7 +1261,7 @@ static int guarded(sandbox *session, Call call, void *argument)
     wait_worker(w);
   status = w->status;
   unlock_worker(w);
-  give_back(w);
+  give_back(w, session->call);
   return status;
 }
 
@@ -1282,7 +1288,7 @@ static int start(const sandbox_limits *limits, size_t size, sandbox_reader reade
   sandbox *session;
 
   *result = NULL;
-  if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns)
+  if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns || limits->call > CALL_PREPARE)
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
     return SANDBOX_MEMORY_LIMIT;
@@ -1291,6 +1297,7 @@ static int start(const sandbox_limits *limits, size_t size, sandbox_reader reade
   *result = session;
   session->env.deadline_ns = limits->deadline_ns;
   session->memory_mb = (uint32_t)(limits->memory_limit >> 20);
+  session->call = limits->call;
   session->size = (uint32_t)size;
   session->reader = reader;
   session->context = context;

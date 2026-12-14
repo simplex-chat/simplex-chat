@@ -14,8 +14,8 @@ import Codec.Picture.Jpg (decodeJpeg, encodeDirectJpegAtQualityWithMetadata)
 import Codec.Picture.Png (decodePng, encodePng)
 import Codec.Picture.Tiff (encodeTiff)
 import Control.Concurrent (forkIO, getNumCapabilities, threadDelay)
-import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
-import Control.Monad (forM, forM_, replicateM, void)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar, takeMVar)
+import Control.Monad (forM, forM_, replicateM, replicateM_, void, when)
 import Data.Bits (complement, shiftR)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
@@ -23,7 +23,7 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
-import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (isPrefixOf, isSuffixOf, sort)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
@@ -53,6 +53,7 @@ mediaSandboxTests = do
     it "should stop an endless loop and a recursion at the deadline" testNeverEnding
     it "should stop concurrent calls each at its own deadline" testDeadlinesOfConcurrentCalls
     it "should run four calls at once, and a waiting call with its whole deadline" testWaitingCalls
+    it "should run two prepares at once, and display calls beside them" testDisplayBesidePrepares
     it "should stop a call at the deadline when the read callback returns" testDeadlineInReadCallback
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
@@ -283,6 +284,37 @@ testWaitingCalls = do
   results <- mapM takeMVar calls
   map fst results `shouldBe` replicate 8 (Left (FRefused "deadline exceeded"))
   sort (map snd results) `shouldSatisfy` \ts -> all (< 0.4) (take 4 ts) && all (>= 0.35) (drop 4 ts)
+
+testDisplayBesidePrepares :: IO ()
+testDisplayBesidePrepares = do
+  jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
+  entered <- newEmptyMVar
+  release <- newEmptyMVar
+  count <- newIORef (0 :: Int)
+  let prepare = PrepareOptions defaultLimits maxImagePixels (HalvedWithin 4320) False (const [PrepareFile PrepareAuto 261120])
+  results <- replicateM 4 do
+    first <- newIORef True
+    let blocked =
+          (bytesInput jpeg)
+            { inputRead = \offset p n -> do
+                isFirst <- atomicModifyIORef' first (False,)
+                when isFirst do
+                  modifyIORef' count (+ 1)
+                  putMVar entered ()
+                  readMVar release
+                inputRead (bytesInput jpeg) offset p n
+            }
+    done <- newEmptyMVar
+    _ <- forkIO $ putMVar done =<< prepareImageFrom prepare blocked
+    pure done
+  replicateM_ 2 $ takeMVar entered
+  frames <- either (fail . show) pure =<< openFrames (options defaultLimits wholeBox) (const Still) jpeg
+  fmap snd <$> readFrame frames PremultipliedRGBA (framesSize frames) `shouldReturn` Right 0
+  closeFrames frames
+  readIORef count `shouldReturn` 2
+  putMVar release ()
+  replicateM_ 2 $ takeMVar entered
+  mapM takeMVar results >>= (`shouldSatisfy` all isRight)
 
 testDeadlineInReadCallback :: IO ()
 testDeadlineInReadCallback = do

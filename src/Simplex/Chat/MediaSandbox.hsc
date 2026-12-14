@@ -169,7 +169,7 @@ readImageHeaderFrom limits = headerSource limits . Reader
 
 headerSource :: Limits -> Source -> IO (Either Failure ImageHeader)
 headerSource limits source =
-  withSource source \open -> withLimits limits \l ->
+  withSource source \open -> withLimits #{const CALL_DISPLAY} limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracket (open l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
         session <- peek sessionPtr
@@ -183,7 +183,7 @@ decodeImageFrom options = decodeSource options . Reader
 
 decodeSource :: DecodeOptions -> Source -> IO (Either Failure (ImageHeader, DynamicImage, Metadata))
 decodeSource DecodeOptions {limits, maxPixels, box} source =
-  withSource source \open -> withLimits limits \l ->
+  withSource source \open -> withLimits #{const CALL_DISPLAY} limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracket (open l sessionPtr header) (const $ peek sessionPtr >>= sandboxClose) \status -> do
         session <- peek sessionPtr
@@ -217,7 +217,7 @@ openFramesFrom options playback = openFramesSource options playback . Reader
 
 openFramesSource :: DecodeOptions -> (ImageHeader -> Playback) -> Source -> IO (Either Failure Frames)
 openFramesSource DecodeOptions {limits, maxPixels, box} playback source =
-  withSource source \openSession -> withLimits limits \l ->
+  withSource source \openSession -> withLimits #{const CALL_DISPLAY} limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracketOnError (open sessionPtr =<< openSession l sessionPtr header) (finalizeForeignPtr . snd) \(status, session) ->
         withForeignPtr session (runExceptT . start session status header) >>= either (\e -> Left e <$ finalizeForeignPtr session) (pure . Right)
@@ -302,7 +302,7 @@ prepareImageFrom options = prepareSource options . Reader
 
 prepareSource :: PrepareOptions -> Source -> IO (Either Failure (ImageHeader, [Either String Prepared]))
 prepareSource PrepareOptions {prepareLimits, prepareMaxPixels, prepareBox, prepareSquare, prepareOutputs} source =
-  withSource source \open -> withLimits prepareLimits \l ->
+  withSource source \open -> withLimits #{const CALL_PREPARE} prepareLimits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       allocaBytes (#{size sandbox_prepare_request} * #{const SANDBOX_MAX_PREPARED}) \requests ->
         allocaBytes (#{size sandbox_prepared} * #{const SANDBOX_MAX_PREPARED}) \prepared ->
@@ -439,11 +439,12 @@ statusMessage session status
       #{const SANDBOX_INPUT} -> "input read error"
       _ -> "out of memory"
 
-withLimits :: Limits -> (Ptr () -> IO a) -> IO a
-withLimits Limits {memoryLimitMB, timeoutMs} action =
+withLimits :: Word32 -> Limits -> (Ptr () -> IO a) -> IO a
+withLimits call Limits {memoryLimitMB, timeoutMs} action =
   allocaBytes #{size sandbox_limits} \limits -> do
     #{poke sandbox_limits, memory_limit} limits (fromIntegral memoryLimitMB * 1048576 :: Word64)
     deadlineAfter timeoutMs >>= #{poke sandbox_limits, deadline_ns} limits
+    #{poke sandbox_limits, call} limits call
     action limits
 
 deadlineAfter :: Int -> IO Word64
@@ -452,7 +453,7 @@ deadlineAfter timeoutMs
   | otherwise = pure 0
 
 testCall :: Limits -> (Ptr () -> CString -> IO CInt) -> IO (Either Failure ())
-testCall limits call = withLimits limits \l -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
+testCall limits call = withLimits #{const CALL_DISPLAY} limits \l -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
   status <- call l message
   if status == 0 then pure (Right ()) else Left . statusFailure status <$> peekCAString message
 
