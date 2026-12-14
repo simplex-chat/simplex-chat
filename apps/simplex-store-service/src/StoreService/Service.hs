@@ -54,6 +54,7 @@ import StoreService.Names.Contracts (Contracts, Terms (..), TermsRefusal (..), c
 import StoreService.Names.Env (NamesEnv (..), newNamesEnv)
 import StoreService.Names.Orders (OrdersEnv (..), noteRead, ordersEnv, sentFields)
 import StoreService.Names.Phases (RegistrationId (..))
+import StoreService.Names.Moves (readMoveToSign, relayMove, runMoves)
 import StoreService.Names.Records (runRecordEdits)
 import Simplex.Chat.Names.Registration (cardDisputeDays, codeDisputeDays, cryptoDisputeDays, tldLabel)
 import qualified Simplex.Chat.Names.Registration as NR
@@ -112,7 +113,7 @@ import Simplex.Chat.Bot.Store (withDB, withDB')
 import Simplex.Chat.Controller
 import Simplex.Chat.Core (sendChatCmd, simplexChatCore)
 import Simplex.Chat.Names.Abi (Hex32 (..))
-import Simplex.Chat.Names.Service (NameCommand (..), NameRefusal (..), NameRequest (..), RequestKeyBinding (..), ToSign (..))
+import Simplex.Chat.Names.Service (NameCommand (..), NameMove, NameRefusal (..), NameRequest (..), RequestKeyBinding (..), ToSign (..))
 import qualified Simplex.Chat.Names.Service as NS
 import Simplex.Chat.Options (CoreChatOpts (..))
 import Simplex.Chat.Options.DB (dbString)
@@ -377,9 +378,9 @@ logNamePolicy NamesConfig {nCommunity} ct =
 
 -- | The workers resume every registration in their phases, and the ended sweep and the terms fetch run at the start and then hourly.
 namesLanes :: TVar UTCTime -> TVar UTCTime -> NamesEnv -> IO [IO ()]
-namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords} = do
+namesLanes monthPassAt endedPassAt ne@NamesEnv {neContracts, neSender, neRecords, neMoves} = do
   worker <- newWorker (ordersEnv ne) neSender
-  pure [runSender neSender, runRecordEdits neRecords, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts]
+  pure [runSender neSender, runRecordEdits neRecords, runMoves neMoves, runWorkers worker, runUnregisteredAlerts worker, runMonthEnds monthPassAt worker, runEndedSweep endedPassAt worker, runTermsFetch neContracts]
 
 seedServiceCatalog :: DBStore -> IO ()
 seedServiceCatalog st = do
@@ -617,6 +618,8 @@ requestLane checks cc sigKey reqData = case J.fromJSON (J.Object reqData) of
   J.Success StoreServiceRequest {request = STCGetNamesConfig} -> pure NamesLane
   J.Success StoreServiceRequest {request = STCGetNameToSign {}} -> pure NamesLane
   J.Success StoreServiceRequest {request = STCGetNameTerms {}} -> pure NamesLane
+  J.Success StoreServiceRequest {request = STCGetNameMove {}} -> pure NamesLane
+  J.Success StoreServiceRequest {request = STCMoveName {}} -> pure NamesLane
   _ -> pure MainLane
 
 -- | The router judges a minute ahead, so a handler reading the clock moments later finds due only what the router routed off the main lane.
@@ -708,6 +711,8 @@ storeServiceResponse key verifier checks names_ cc trackerQ_ sigKey reqData = ca
         STCGetNamesConfig -> names namesConfigResponse
         STCGetNameToSign {labelHash, owner} -> names $ \nq -> nameToSignResponse nq labelHash owner
         STCGetNameTerms {labelHash} -> names (`nameTermsResponse` labelHash)
+        STCGetNameMove {labelHash, from, to} -> names $ \nq -> nameMoveToSignResponse nq labelHash from to
+        STCMoveName {move} -> names (`nameMoveResponse` move)
         -- Every command but redeemBadgeCode and purchaseBadge from a store needs a key the service already knows; those two create the purchase, so their key is unknown on a first purchase.
         _ -> case purchaseKey of
           Nothing -> pure $ errorResponse STEUnsupportedVersion
@@ -787,7 +792,7 @@ nameCodeResponse nq code = limitedName nq [] $ either nameRefused codeAnswer <$>
     codeAnswer (now, prepaid@PrepaidCode {pcMinLength, pcYears}) = STPNameCode {minLength = pcMinLength, years = pcYears, state = codeState now prepaid}
 
 namesConfigResponse :: NameRequests -> IO StoreServiceResponse
-namesConfigResponse nq@NameRequests {nqNames = NamesEnv {neConfig = NamesConfig {nTLD, nTermStart, nYears, nCodesOnly, nChain = ChainConfig {cChainId, cSponsor, cResolver}}, neContracts}} =
+namesConfigResponse nq@NameRequests {nqNames = NamesEnv {neConfig = NamesConfig {nTLD, nTermStart, nYears, nCodesOnly, nChain = ChainConfig {cChainId, cSponsor, cResolver, cBaseRegistrar}}, neContracts}} =
   limitedName nq [] $
     namePolicy neContracts >>= \case
       Left e -> nameRefused NRNameCheckUnavailable <$ logWarn ("names: the name policy of a names config request could not be read: " <> tshow e)
@@ -796,7 +801,7 @@ namesConfigResponse nq@NameRequests {nqNames = NamesEnv {neConfig = NamesConfig 
         pure
           STPNamesConfig
             { now,
-              deployment = NS.NamesDeployment {NS.chainId = cChainId, NS.tld = nTLD, NS.sponsor = cSponsor, NS.resolver = cResolver, NS.namePolicy = policy},
+              deployment = NS.NamesDeployment {NS.chainId = cChainId, NS.tld = nTLD, NS.sponsor = cSponsor, NS.resolver = cResolver, NS.namePolicy = policy, NS.registrar = cBaseRegistrar},
               termStart = nTermStart,
               years = nYears,
               communityYears = NR.communityYears,
@@ -810,6 +815,17 @@ nameToSignResponse nq@NameRequests {nqNames = NamesEnv {neContracts}} (Hex32 lh)
     readToSign neContracts "an SMP signing read" owner (LabelHash lh) <&> \case
       TSUnread -> nameRefused NRNameCheckUnavailable
       toSign -> STPNameToSign {toSign}
+
+nameMoveToSignResponse :: NameRequests -> Hex32 -> Address -> Address -> IO StoreServiceResponse
+nameMoveToSignResponse nq@NameRequests {nqNames = NamesEnv {neMoves}} (Hex32 lh) from to =
+  limitedName nq [] $
+    readMoveToSign neMoves (LabelHash lh) from to >>= \case
+      Left e -> nameRefused NRNameCheckUnavailable <$ logWarn ("names: what a move signs could not be read: " <> tshow e)
+      Right moveToSign -> pure STPNameMoveToSign {moveToSign}
+
+nameMoveResponse :: NameRequests -> NameMove -> IO StoreServiceResponse
+nameMoveResponse nq@NameRequests {nqNames = NamesEnv {neMoves}} move =
+  limitedName nq [] $ either nameRefused (\view -> STPNameMoved {move = view}) <$> relayMove neMoves move
 
 nameTermsResponse :: NameRequests -> Hex32 -> IO StoreServiceResponse
 nameTermsResponse nq@NameRequests {nqNames = NamesEnv {neContracts}} (Hex32 lh) =
@@ -1137,6 +1153,8 @@ responseName = \case
   STPNameToSign {} -> "name to sign"
   STPNameTerms {} -> "name terms"
   STPNameOrders {orders} -> "name orders " <> tshow (length orders)
+  STPNameMoveToSign {} -> "name move to sign"
+  STPNameMoved {} -> "name moved"
 
 -- | The command each request ran, so a log can be followed without the request ids. No payload:
 -- a payment holds a store receipt, and an upgrade a receipt code.
@@ -1155,6 +1173,8 @@ commandName = \case
   STCGetNamesConfig -> "getNamesConfig"
   STCGetNameToSign {} -> "getNameToSign"
   STCGetNameTerms {} -> "getNameTerms"
+  STCGetNameMove {} -> "getNameMove"
+  STCMoveName {} -> "moveName"
   where
     paymentName = \case
       SPApple {} -> "(App Store)"

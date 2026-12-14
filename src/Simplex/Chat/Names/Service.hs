@@ -40,6 +40,11 @@ module Simplex.Chat.Names.Service
     NamesDeployment (..),
     NameDisputeDays (..),
     maxTermsBytes,
+    MoveToSign (..),
+    ChainIntent (..),
+    NameMove (..),
+    NameMoveStage (..),
+    NameMoveView (..),
   )
 where
 
@@ -461,8 +466,39 @@ data NamesDeployment = NamesDeployment
     tld :: SimplexTLD,
     sponsor :: Address,
     resolver :: Address,
-    namePolicy :: Address
+    namePolicy :: Address,
+    registrar :: Address
   }
+  deriving (Eq, Show)
+
+-- | What the three intents of a move sign: the release by the owner, the acceptance and the claim by the recipient.
+data MoveToSign = MoveToSign
+  { fromNonce :: Word64,
+    toNonce :: Word64,
+    offer :: Word64,
+    acceptance :: AcceptanceAsked
+  }
+  deriving (Eq, Show)
+
+data ChainIntent = ChainIntent {nonce :: Word64, signature :: RecoverableSignature}
+  deriving (Eq, Show)
+
+data NameMove = NameMove
+  { labelHash :: Hex32,
+    from :: Address,
+    to :: Address,
+    offer :: Word64,
+    deadline :: SystemSeconds,
+    release :: ChainIntent,
+    acceptance :: TermsAcceptance,
+    claim :: ChainIntent
+  }
+  deriving (Eq, Show)
+
+data NameMoveStage = NMSReleased | NMSMoving | NMSMoved | NMSRefused {reason :: Text}
+  deriving (Eq, Show)
+
+data NameMoveView = NameMoveView {stage :: NameMoveStage, tx :: Maybe TxHash}
   deriving (Eq, Show)
 
 data NameDisputeDays = NameDisputeDays {card :: DisputeDays, crypto :: DisputeDays, code :: DisputeDays}
@@ -542,5 +578,15 @@ instance ToJSON NameRefusal where
     v -> $(JQ.mkToJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal) v
 
 $(JQ.deriveJSON defaultJSON ''NamesDeployment)
+
+$(JQ.deriveJSON defaultJSON ''MoveToSign)
+
+$(JQ.deriveJSON defaultJSON ''ChainIntent)
+
+$(JQ.deriveJSON defaultJSON ''NameMove)
+
+$(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "NMS") ''NameMoveStage)
+
+$(JQ.deriveJSON defaultJSON ''NameMoveView)
 
 $(JQ.deriveJSON defaultJSON ''NameDisputeDays)

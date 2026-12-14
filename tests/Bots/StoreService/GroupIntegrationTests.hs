@@ -453,7 +453,7 @@ withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> wit
         | "rpc_url =" `T.isPrefixOf` line = "rpc_url = " <> T.pack fnUrl
         | "sponsor =" `T.isPrefixOf` line = "sponsor = " <> decodeLatin1 (strEncode fakeSponsor)
         | otherwise = line
-      deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = fakeSponsor, resolver, namePolicy = fakeNamePolicy}
+      deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = fakeSponsor, resolver, namePolicy = fakeNamePolicy, registrar}
       termsLink = T.pack fnUrl <> fakeTermsPath fakeGeneralTermsText <> "#sha256=" <> T.drop 2 (hex $ C.sha256Hash fakeGeneralTermsText)
       termsHash = T.unpack $ decodeLatin1 $ strEncode $ Hex32 $ C.keccak256 $ encodeUtf8 termsLink
   forM_ [selector "ens()", selector "GRACE_PERIOD()"] $ \call -> answerCall node registrar call $ Returns $ uint256 (0 :: Int)

@@ -47,8 +47,8 @@ import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Controller (BadgeRedeemError (..), ChatError (..), ChatErrorType (..), badgeRetryInterval, chatErrorAgent)
 import Simplex.Chat.Library.Commands (badgeErrorRetry, badgeFailureTransient, badgeIssueFailure, badgeRenewal, badgeRetryAfter, badgeStalledInterval, boundedSubscriptionState, derivedBadgeAlert, resumableCharge, resumeHoldEnded, storeServiceErrorText, storeTransactionRef)
 import Simplex.Chat.Names.Abi (Hex32 (..))
-import Simplex.Chat.Names.Registration (cardDisputeDays, codeDisputeDays, cryptoDisputeDays)
-import Simplex.Chat.Names.Service (CodeState (..), FoundOrder (..), NameDisputeDays (..), NamePhase (..), NameRefusal (..), NamesDeployment (..), RegistrationId (..), TermsLink (..), ToSign (..))
+import Simplex.Chat.Names.Registration (TermsAcceptance (..), cardDisputeDays, codeDisputeDays, cryptoDisputeDays)
+import Simplex.Chat.Names.Service (AcceptanceAsked (..), ChainIntent (..), CodeState (..), FoundOrder (..), MoveToSign (..), NameDisputeDays (..), NameMove (..), NameMoveStage (..), NameMoveView (..), NamePhase (..), NameRefusal (..), NamesDeployment (..), RegistrationId (..), TermsLink (..), ToSign (..))
 import Simplex.Chat.PaymentService
 import qualified Simplex.Chat.Store.Badges as SB
 import Simplex.Chat.Types (BoolDef (..))
@@ -56,9 +56,11 @@ import Simplex.Messaging.Agent.Protocol (AgentErrorType (..), AgentServiceError 
 import Simplex.Messaging.Agent.RetryInterval (RetryInterval (..), nextRetryDelay)
 import Simplex.Messaging.Crypto.BBS
 import Simplex.Messaging.Crypto.BIP39 (unEntropy)
+import Simplex.Messaging.Encoding (Encoding (..))
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Protocol (BrokerErrorType (..), ErrorType (AUTH), NetworkError (..))
 import Simplex.Messaging.SimplexName (SimplexTLD (..))
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
 import Simplex.Messaging.Version.Internal (Version (..))
 import Test.Hspec
@@ -1616,7 +1618,9 @@ testServiceWireTags = do
           STCCheckNameCode {code = "SN8-4K2P7-TQ9M1-ZX3RB-8HJ5W"},
           STCGetNamesConfig,
           STCGetNameToSign {labelHash = hash32, owner = address},
-          STCGetNameTerms {labelHash = hash32}
+          STCGetNameTerms {labelHash = hash32},
+          STCGetNameMove {labelHash = hash32, from = address, to = address},
+          STCMoveName {move = NameMove {labelHash = hash32, from = address, to = address, offer = 1, deadline = RoundedSystemTime 2000000000, release = ChainIntent {nonce = 0, signature}, acceptance = TermsAcceptance {termsHash = hash32, nonce = 0, signature}, claim = ChainIntent {nonce = 0, signature}}}
         ]
       responses =
         [ STPBadgeCatalog {catalog = BadgeCatalog {prices = [], offers = []}, badgeStatement = Just statement},
@@ -1626,12 +1630,15 @@ testServiceWireTags = do
           STPNameOrdered {registrationId = RegistrationId "registration-1"},
           STPNameRefused {refusal = NRCodeInvalid},
           STPNameCode {minLength = 8, years = 5, state = CSUnused},
-          STPNamesConfig {now = futureTime, deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = address, resolver = address, namePolicy = address}, termStart = futureTime, years = 2, communityYears = 2, disputeDays = NameDisputeDays {card = cardDisputeDays, crypto = cryptoDisputeDays, code = codeDisputeDays}, codesOnly = True},
+          STPNamesConfig {now = futureTime, deployment = NamesDeployment {chainId = 31337, tld = TLDSimplex, sponsor = address, resolver = address, namePolicy = address, registrar = address}, termStart = futureTime, years = 2, communityYears = 2, disputeDays = NameDisputeDays {card = cardDisputeDays, crypto = cryptoDisputeDays, code = codeDisputeDays}, codesOnly = True},
           STPNameToSign {toSign = TSUnread},
           STPNameTerms {community = False, terms = TermsLink {link = "https://simplex.chat/terms#sha256=00", hash = hash32}, text = "terms"},
-          STPNameOrders {orders = [FoundOrder {registrationId = RegistrationId "registration-1", invoiceId = Nothing, phase = PQueued, createdAt = futureTime, labelHash = hash32, sealed = "sealed"}]}
+          STPNameOrders {orders = [FoundOrder {registrationId = RegistrationId "registration-1", invoiceId = Nothing, phase = PQueued, createdAt = futureTime, labelHash = hash32, sealed = "sealed"}]},
+          STPNameMoveToSign {moveToSign = MoveToSign {fromNonce = 0, toNonce = 0, offer = 1, acceptance = AcceptanceAsked {community = False, policy = address, termsHash = hash32, nonce = 0}}},
+          STPNameMoved {move = NameMoveView {stage = NMSRefused {reason = "NotNameOwner"}, tx = Nothing}}
         ]
       hash32 = Hex32 $ B.replicate 32 7
+      signature = either error id $ smpDecode $ B.replicate 64 1 <> "\27"
       address = either error id $ strDecode "0x5147b65F547b766DBaf520127e8f59834475021E"
       errors =
         [ STEBadRequest,
@@ -1676,6 +1683,8 @@ testServiceWireTags = do
       STCGetNamesConfig -> "getNamesConfig"
       STCGetNameToSign {} -> "getNameToSign"
       STCGetNameTerms {} -> "getNameTerms"
+      STCGetNameMove {} -> "getNameMove"
+      STCMoveName {} -> "moveName"
     responseTag = \case
       STPBadgeCatalog {} -> "badgeCatalog"
       STPBadgeInvoice {} -> "badgeInvoice"
@@ -1689,6 +1698,8 @@ testServiceWireTags = do
       STPNameToSign {} -> "nameToSign"
       STPNameTerms {} -> "nameTerms"
       STPNameOrders {} -> "nameOrders"
+      STPNameMoveToSign {} -> "nameMoveToSign"
+      STPNameMoved {} -> "nameMoved"
     errorTag = \case
       STEBadRequest -> "bad_request"
       STEUnsupportedVersion -> "unsupported_version"

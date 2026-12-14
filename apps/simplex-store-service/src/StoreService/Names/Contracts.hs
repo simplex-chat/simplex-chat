@@ -37,6 +37,8 @@ module StoreService.Names.Contracts
     confirmedTag,
     ownerOfToken,
     nameExpires,
+    registrarNonce,
+    nameOffer,
     disputeUntil,
     commitmentTime,
     controllerAvailable,
@@ -416,6 +418,16 @@ ownerOfToken ct tag lh =
 nameExpires :: Contracts -> BlockTag -> LabelHash -> IO (Either ChainError SystemSeconds)
 nameExpires ct tag lh = callAt ct tag (baseRegistrar ct) ("nameExpires(uint256)", labelHashArg lh) decodeSeconds
 {-# INLINE nameExpires #-}
+
+-- | The registrar's next nonce for the signer of an approve or a claim.
+registrarNonce :: Contracts -> Address -> IO (Either ChainError Word64)
+registrarNonce ct a = callAt ct Latest (baseRegistrar ct) ("nonces(address)", addressWord a) decodeWord64
+{-# INLINE registrarNonce #-}
+
+-- | The number of the name's current offer; an approve makes the next one.
+nameOffer :: Contracts -> LabelHash -> IO (Either ChainError Word64)
+nameOffer ct lh = callAt ct Latest (baseRegistrar ct) ("offers(uint256)", labelHashArg lh) decodeWord64
+{-# INLINE nameOffer #-}
 
 disputeUntil :: Contracts -> BlockTag -> LabelHash -> IO (Either ChainError (Maybe SystemSeconds))
 disputeUntil ct tag lh = fmap nonZero <$> callAt ct tag (baseRegistrar ct) ("disputeUntil(uint256)", labelHashArg lh) decodeSeconds

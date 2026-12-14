@@ -25,6 +25,7 @@ import Bots.StoreService.NamesOwnerTests
 import Bots.StoreService.NamesPageService
 import Bots.StoreService.NamesPhasesTests
 import Bots.StoreService.NamesProfilesTests
+import Bots.StoreService.NamesMovesTests
 import Bots.StoreService.NamesRecordsTests
 import Bots.StoreService.NamesRevealTests
 import Bots.StoreService.NamesSearchTests
@@ -121,7 +122,9 @@ main = do
               -- the index is re-created last
               "20260925_badge_store_receipts",
               -- the columns are re-added last
-              "20261012_badge_subscriptions"
+              "20261012_badge_subscriptions",
+              -- the transactions table is copied into a renamed one, whose definition SQLite stores with its name quoted
+              "20261215_name_moves"
             ]
             serviceSchemaDumpDBOpts
             "apps/simplex-store-service/src/StoreService/Store/SQLite/store_service_schema.sql"
@@ -151,6 +154,7 @@ main = do
       namesContractsTests
       namesLabelTests
       namesLinksTests
+      namesMovesTests
       namesOrdersTests
       namesOwnerTests
       namesPhasesTests

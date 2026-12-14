@@ -352,6 +352,20 @@
             "labelHash": {"type": "string"}
           }
         },
+        "getNameMove": {
+          "properties": {
+            "labelHash": {"type": "string"},
+            "from": {"type": "string"},
+            "to": {"type": "string"}
+          }
+        },
+        "moveName": {
+          "properties": {
+            "move": {
+              "metadata": {"comment": "NameMove of Simplex.Chat.Names.Service: labelHash, from, to, offer, deadline, release, acceptance and claim"}
+            }
+          }
+        },
         "nameRequest": {
           "properties": {
             "nameRequest": {
@@ -451,7 +465,8 @@
                 "tld": {"type": "string"},
                 "sponsor": {"type": "string"},
                 "resolver": {"type": "string"},
-                "namePolicy": {"type": "string"}
+                "namePolicy": {"type": "string"},
+                "registrar": {"type": "string"}
               }
             },
             "termStart": {"type": "timestamp"},
@@ -485,6 +500,27 @@
               }
             },
             "text": {"type": "string"}
+          }
+        },
+        "nameMoveToSign": {
+          "properties": {
+            "moveToSign": {
+              "metadata": {"comment": "MoveToSign of Simplex.Chat.Names.Service: fromNonce, toNonce, offer and acceptance"}
+            }
+          }
+        },
+        "nameMoved": {
+          "properties": {
+            "move": {
+              "properties": {
+                "stage": {
+                  "metadata": {"comment": "NameMoveStage: released, moving, moved, or refused with reason"}
+                }
+              },
+              "optionalProperties": {
+                "tx": {"type": "string"}
+              }
+            }
           }
         }
       }

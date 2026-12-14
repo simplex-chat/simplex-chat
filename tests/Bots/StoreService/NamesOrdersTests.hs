@@ -2183,13 +2183,13 @@ testNewFormSignatures = withOrders $ \ctx -> do
   fst <$> sendNames ctx session pk (find binding) `shouldReturn` 200
 
 testAppCodeOrder :: IO ()
-testAppCodeOrder = withOrders $ \ctx@Ctx {cOrders = env@OrdersEnv {oeConfig = NamesConfig {nTLD, nChain = ChainConfig {cChainId, cSponsor, cResolver}}}, cRandom} -> do
+testAppCodeOrder = withOrders $ \ctx@Ctx {cOrders = env@OrdersEnv {oeConfig = NamesConfig {nTLD, nChain = ChainConfig {cChainId, cSponsor, cResolver, cBaseRegistrar}}}, cRandom} -> do
   (code, PrepaidCode {pcId}) <- issueCode ctx 8 2 id
   entropy <- either fail pure $ mkEntropy $ BA.convert $ unhex "6f2d1c9a4b7e3f80d15a2c6e9b04f7a3"
   index <- either fail pure $ mkAccountIndex 0
   account@NameAccount {account = WalletAddress {address = accountAddress}} <- either fail pure =<< nameAccount cRandom entropy index
   accountAddress `shouldBe` ownerA
-  let deployment = NamesDeployment {chainId = cChainId, tld = nTLD, sponsor = cSponsor, resolver = cResolver, namePolicy = fakeNamePolicy}
+  let deployment = NamesDeployment {chainId = cChainId, tld = nTLD, sponsor = cSponsor, resolver = cResolver, namePolicy = fakeNamePolicy, registrar = cBaseRegistrar}
       r = nameRegistration deployment account "alicebakery" RevealLinks {contact = Nothing, channel = Nothing} (yearsDuration 2 orderTime)
       asked = AcceptanceAsked {community = False, policy = fakeNamePolicy, termsHash = Hex32 fakeGeneralTerms, nonce = 0}
   sent <- either fail pure =<< orderFields cRandom account r AgreedTerms {communityName = False, termsHash = Hex32 fakeGeneralTerms}

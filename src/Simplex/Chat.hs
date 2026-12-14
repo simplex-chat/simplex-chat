@@ -84,7 +84,8 @@ defaultChatConfig =
               tld = TLDSimplex,
               sponsor = either error id $ strDecode "0xeC9a522C756e46FB3E44d3405FFDd9368501Eb78",
               resolver = either error id $ strDecode "0x9BDa37F19b59Cbc58BA75932B3c598947fD88B0A",
-              namePolicy = either error id $ strDecode "0x5147b65F547b766DBaf520127e8f59834475021E"
+              namePolicy = either error id $ strDecode "0x5147b65F547b766DBaf520127e8f59834475021E",
+              registrar = either error id $ strDecode "0x4c0589dbC22862Babb25EB72D11bBA49d84AAbE8"
             }
         ],
       nameOrderReadInterval = 10,

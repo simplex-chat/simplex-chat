@@ -9,6 +9,11 @@
 module StoreService.Names.Store
   ( CodeId,
     RecordEditId,
+    MoveId,
+    MoveStep (..),
+    MoveOutcome (..),
+    MoveState (..),
+    NameMoveRow (..),
     OrderHash,
     CodeHash,
     BodyHash,
@@ -133,6 +138,14 @@ module StoreService.Names.Store
     pendingEditIds,
     deleteUnsentEdit,
     relayedEditTimes,
+    insertNameMove,
+    getNameMoveRow,
+    getNameMoveByBody,
+    setNameMoveStep,
+    settleNameMove,
+    pendingMoveIds,
+    moveTransactions,
+    deleteUnsentMove,
     getTermsText,
     setTermsText,
     namesCounts,
@@ -141,8 +154,11 @@ where
 
 import qualified Control.Exception as E
 import Control.Monad (when)
+import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
+import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
@@ -157,7 +173,7 @@ import Simplex.Chat.Badges.Code (NameLength, nameLength, nameLengthInt)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.Names.Abi (Hex32 (..), TxHash (..))
 import Simplex.Chat.Names.Registration (Commitment, DisputeDays, LinkKind, TermsAcceptance (..), TermsHash, codeDisputeDays, methodDisputeDays, mkDisputeDays, unDisputeDays)
-import Simplex.Chat.Names.Service (FailReason (..), InvoiceClose (..), LateWait (..), NamePhase (..))
+import Simplex.Chat.Names.Service (FailReason (..), InvoiceClose (..), LateWait (..), NameMove (..), NamePhase (..))
 import Simplex.Chat.PaymentService.Types (CryptoCurrency, CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider, ServicePaymentMethod)
 import Simplex.Chat.Store.Shared (insertedRowId)
 import Simplex.Messaging.Agent.Store.Common (withSavepoint)
@@ -172,7 +188,7 @@ import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (dropPrefix, enumJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
-import Simplex.Messaging.Util (maybeFirstRow, maybeFirstRow', tshow)
+import Simplex.Messaging.Util (maybeFirstRow, maybeFirstRow', safeDecodeUtf8, tshow)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Revert (RevertName)
 import StoreService.Names.Signatures (AgreedTerms, OrderFields (..))
@@ -194,6 +210,45 @@ import Database.SQLite.Simple.QQ (sql)
 type CodeId = Int64
 
 type RecordEditId = Int64
+
+type MoveId = Int64
+
+-- | The intent of a move that the service sends next, or waits for: the release, then the acceptance, then the claim.
+data MoveStep = MSRelease | MSAccept | MSClaim
+  deriving (Eq, Ord, Show, Enum, Bounded)
+
+instance TextEncoding MoveStep where
+  textEncode = \case
+    MSRelease -> "release"
+    MSAccept -> "accept"
+    MSClaim -> "claim"
+  textDecode = \case
+    "release" -> Just MSRelease
+    "accept" -> Just MSAccept
+    "claim" -> Just MSClaim
+    _ -> Nothing
+
+instance FromField MoveStep where fromField = fromTextField_ textDecode
+
+instance ToField MoveStep where toField = toField . textEncode
+
+data MoveOutcome
+  = -- | the claim mined
+    MOMoved TxHash
+  | -- | the step whose intent reverted, with the revert's name when known
+    MOReverted MoveStep (Maybe RevertName)
+  deriving (Eq, Show)
+
+data MoveState = MVPending | MVSettled MoveOutcome
+  deriving (Eq, Show)
+
+data NameMoveRow = NameMoveRow
+  { nmId :: MoveId,
+    nmMove :: NameMove,
+    nmBodyHash :: BodyHash,
+    nmStep :: MoveStep,
+    nmState :: MoveState
+  }
 
 type OrderHash = Hex32
 
@@ -505,7 +560,7 @@ data CmdSource = FromConsole | FromGroup
 data CodeHashTaken = CodeHashTaken
   deriving (Eq, Show)
 
-data TxFor = TxRegistration RegistrationTx RegistrationId | TxEdit RecordEditId
+data TxFor = TxRegistration RegistrationTx RegistrationId | TxEdit RecordEditId | TxMove MoveStep MoveId
   deriving (Eq, Show)
 
 data RegistrationTx = RTCommit | RTAccept | RTRegister
@@ -1605,40 +1660,42 @@ revokePrepaidCode db codeHash now = do
       | isJust pcRevokedAt = AlreadyRevoked pcId
       | otherwise = AlreadyRedeemed
 
-data TxKind = TKRegistration RegistrationTx | TKEdit
+data TxKind = TKRegistration RegistrationTx | TKEdit | TKMove MoveStep
   deriving (Eq, Show)
 
 instance TextEncoding TxKind where
   textEncode = \case
     TKRegistration step -> textEncode step
     TKEdit -> "edit"
+    TKMove step -> "move_" <> textEncode step
   textDecode = \case
     "edit" -> Just TKEdit
-    t -> TKRegistration <$> textDecode t
+    t -> maybe (TKRegistration <$> textDecode t) (fmap TKMove . textDecode) $ T.stripPrefix "move_" t
 
 instance FromField TxKind where fromField = fromTextField_ textDecode
 
 instance ToField TxKind where toField = toField . textEncode
 
-txKind :: TxFor -> (TxKind, Maybe Text, Maybe RecordEditId)
+txKind :: TxFor -> (TxKind, Maybe Text, Maybe RecordEditId, Maybe MoveId)
 txKind = \case
-  TxRegistration step (RegistrationId rid) -> (TKRegistration step, Just rid, Nothing)
-  TxEdit editId -> (TKEdit, Nothing, Just editId)
+  TxRegistration step (RegistrationId rid) -> (TKRegistration step, Just rid, Nothing, Nothing)
+  TxEdit editId -> (TKEdit, Nothing, Just editId, Nothing)
+  TxMove step moveId -> (TKMove step, Nothing, Nothing, Just moveId)
 
 -- | Saved once signed and before it is sent, so a restart can rebroadcast it.
 insertTransaction :: DB.Connection -> TxFor -> NewTransaction -> UTCTime -> IO Int64
 insertTransaction db for NewTransaction {ntxRaw, ntxHash, ntxNonce} now = do
-  let (kind, rid, editId) = txKind for
+  let (kind, rid, editId, moveId) = txKind for
   DB.execute
     db
     ( prefixQuery
         [sql|
       INSERT INTO @name_transactions
-        (registration_id, name_record_edit_id, kind, raw, tx_hash, registrar_nonce, sent_at, status)
-      VALUES (?,?,?,?,?,?,?,?)
+        (registration_id, name_record_edit_id, name_move_id, kind, raw, tx_hash, registrar_nonce, sent_at, status)
+      VALUES (?,?,?,?,?,?,?,?,?)
     |]
     )
-    (rid, editId, kind, Binary ntxRaw, ntxHash, int64 ntxNonce, now, TSPending)
+    ((rid, editId, moveId, kind, Binary ntxRaw) :. (ntxHash, int64 ntxNonce, now, TSPending))
   insertedRowId db
 
 -- | Moves a transaction on from the status the caller read, so an outcome is never overwritten unseen; False when it is not in that status.
@@ -1659,17 +1716,18 @@ transactionColumns :: Query
 transactionColumns =
   prefixQuery
     [sql|
-    SELECT name_transaction_id, kind, registration_id, name_record_edit_id, raw, tx_hash, registrar_nonce, sent_at, mined_block, status
+    SELECT name_transaction_id, kind, registration_id, name_record_edit_id, name_move_id, raw, tx_hash, registrar_nonce, sent_at, mined_block, status
     FROM @name_transactions
   |]
 
-type TransactionRow = (Int64, TxKind, Maybe Text, Maybe Int64, Binary ByteString, TxHash, Int64, UTCTime, Maybe Int64, TxStatus)
+type TransactionRow = (Int64, TxKind, Maybe Text, Maybe Int64, Maybe Int64, Binary ByteString) :. (TxHash, Int64, UTCTime, Maybe Int64, TxStatus)
 
 toTransaction :: TransactionRow -> Either Text NameTransaction
-toTransaction (ntId, kind, rid_, editId_, Binary ntRaw, ntHash, nonce, ntSentAt, block, status) = do
-  ntFor <- case (kind, rid_, editId_) of
-    (TKRegistration step, Just rid, Nothing) -> Right $ TxRegistration step $ RegistrationId rid
-    (TKEdit, Nothing, Just editId) -> Right $ TxEdit editId
+toTransaction ((ntId, kind, rid_, editId_, moveId_, Binary ntRaw) :. (ntHash, nonce, ntSentAt, block, status)) = do
+  ntFor <- case (kind, rid_, editId_, moveId_) of
+    (TKRegistration step, Just rid, Nothing, Nothing) -> Right $ TxRegistration step $ RegistrationId rid
+    (TKEdit, Nothing, Just editId, Nothing) -> Right $ TxEdit editId
+    (TKMove step, Nothing, Nothing, Just moveId) -> Right $ TxMove step moveId
     _ -> Left $ "name_transactions.kind: " <> textEncode kind
   ntState <- case (status, word64 <$> block) of
     (TSPending, Nothing) -> Right TxPending
@@ -1816,6 +1874,74 @@ relayedEditTimes db lh since =
       db
       (mkQuery "SELECT created_at FROM @name_record_edits WHERE label_hash = ? AND created_at > ? ORDER BY created_at")
       (lh, since)
+
+-- | Nothing when a move with this signed body is stored already.
+insertNameMove :: DB.Connection -> NameMove -> BodyHash -> UTCTime -> IO (Maybe MoveId)
+insertNameMove db move@NameMove {labelHash = Hex32 lh, from, to} bodyHash now = do
+  inserted <-
+    executeChanging
+      db
+      ( prefixQuery
+          [sql|
+        INSERT INTO @name_moves (label_hash, from_address, to_address, move, body_hash, step, state, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?)
+        ON CONFLICT DO NOTHING
+      |]
+      )
+      ((LabelHash lh, from, to, safeDecodeUtf8 $ LB.toStrict $ J.encode move, bodyHash) :. (MSRelease, ETPending, now, now))
+  if inserted > 0 then Just <$> insertedRowId db else pure Nothing
+
+moveColumns :: Query
+moveColumns = mkQuery "SELECT name_move_id, move, body_hash, step, state, revert, mined_tx FROM @name_moves"
+
+type MoveRow = (Int64, Text, BodyHash, MoveStep, EditTag, Maybe Text, Maybe TxHash)
+
+toNameMoveRow :: MoveRow -> Either Text NameMoveRow
+toNameMoveRow (nmId, move, nmBodyHash, nmStep, state, revert, minedTx) = do
+  nmMove <- first (("name_moves move: " <>) . T.pack) $ J.eitherDecodeStrict $ encodeUtf8 move
+  nmState <- case state of
+    ETPending -> Right MVPending
+    ETMined -> MVSettled . MOMoved <$> note ("name_moves mined_tx: " <> tshow nmId) minedTx
+    ETReverted -> MVSettled . MOReverted nmStep <$> mapM (note ("name_moves revert: " <> tshow nmId) . textDecode) revert
+  pure NameMoveRow {nmId, nmMove, nmBodyHash, nmStep, nmState}
+
+getNameMoveRow :: DB.Connection -> MoveId -> IO (Maybe NameMoveRow)
+getNameMoveRow db moveId = firstDecoded toNameMoveRow $ DB.query db (moveColumns <> " WHERE name_move_id = ?") (Only moveId)
+
+getNameMoveByBody :: DB.Connection -> BodyHash -> IO (Maybe NameMoveRow)
+getNameMoveByBody db bodyHash = firstDecoded toNameMoveRow $ DB.query db (moveColumns <> " WHERE body_hash = ?") (Only bodyHash)
+
+setNameMoveStep :: DB.Connection -> MoveId -> MoveStep -> UTCTime -> IO ()
+setNameMoveStep db moveId step now =
+  DB.execute db (mkQuery "UPDATE @name_moves SET step = ?, updated_at = ? WHERE name_move_id = ? AND state = ?") (step, now, moveId, ETPending)
+
+-- | Settles a pending move; False when it was settled already.
+settleNameMove :: DB.Connection -> MoveId -> MoveOutcome -> UTCTime -> IO Bool
+settleNameMove db moveId outcome now =
+  (> 0)
+    <$> executeChanging
+      db
+      (mkQuery "UPDATE @name_moves SET state = ?, revert = ?, mined_tx = ?, updated_at = ? WHERE name_move_id = ? AND state = ?")
+      (tag, revert, minedTx, now, moveId, ETPending)
+  where
+    (tag, revert, minedTx) = case outcome of
+      MOMoved tx -> (ETMined, Nothing, Just tx)
+      MOReverted _ name -> (ETReverted, textEncode <$> name, Nothing)
+
+pendingMoveIds :: DB.Connection -> IO [MoveId]
+pendingMoveIds db = map fromOnly <$> DB.query db (mkQuery "SELECT name_move_id FROM @name_moves WHERE state = ? ORDER BY name_move_id") (Only ETPending)
+
+moveTransactions :: DB.Connection -> MoveId -> IO [NameTransaction]
+moveTransactions db moveId =
+  DB.query db (transactionColumns <> " WHERE name_move_id = ? ORDER BY name_transaction_id") (Only moveId)
+    >>= decodeAll toTransaction
+
+deleteUnsentMove :: DB.Connection -> MoveId -> IO ()
+deleteUnsentMove db moveId =
+  DB.execute
+    db
+    (mkQuery "DELETE FROM @name_moves WHERE name_move_id = ? AND state = ? AND NOT EXISTS (SELECT 1 FROM @name_transactions WHERE name_move_id = ?)")
+    (moveId, ETPending, moveId)
 
 getTermsText :: DB.Connection -> TermsHash -> IO (Maybe ByteString)
 getTermsText db termsHash =

@@ -72,7 +72,7 @@ data StoreServiceResponse
       }
   | STPNameToSign {toSign :: ToSign}
   | STPNameTerms {community :: Bool, terms :: TermsLink, text :: Text}
-  | STPNameMoveToSign {toSign :: MoveToSign} -- PR20
+  | STPNameMoveToSign {moveToSign :: MoveToSign} -- PR20; its own field name, as STPNameToSign's toSign is a ToSign
   | STPNameMoved {move :: NameMoveView} -- PR20
 
 data NameDisputeDays = NameDisputeDays {card :: DisputeDays, crypto :: DisputeDays, code :: DisputeDays, store :: Maybe DisputeDays} -- store from PR25 (Q44)
@@ -160,6 +160,7 @@ data NameOpens
 data NameOrderKind
   = NOKCode {codeShown :: Text, minLength :: Int, years :: Int} -- R2: no price; the code as 2·3 and 2·4 show it, its middle replaced by "…"; the code itself stays in the core; minLength for 2·2 after a take
   | NOKPaid {price :: USDCents, years :: Int} -- the search's price for the term's years
+  | NOKMoved {codeShown :: Text} -- PR21: a name bought on simplex.domains and moved in with its name code; nothing paid or ordered here
 
 data NameOrderStage
   = NOSDraft -- the account made at Register (images/3-03, D16); nothing sent
@@ -167,7 +168,8 @@ data NameOrderStage
   | NOSBrowser {linkExpiresAt :: UTCTime} -- 4·2 waiting: the link is with the page
   | NOSStorePurchase {invoiceId :: Text} -- phase 3: recorded before the store's sheet, as APICreateBadgeInvoice (Commands.hs:3723-3731)
   | NOSReceiptHeld {invoiceId :: Text} -- phase 3: held until answered (R4)
-  | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage}
+  | NOSMoving {move :: NameMoveStage} -- PR21: the move relayed by the service (section 2.4); the worker sends the same NameMove again, which the service answers from its row
+  | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage} -- a moved name: the site order's registration ID, RGRegistered once the lookup names the account
   | NOSRefused {reference :: Maybe RegistrationId, refusal :: Text} -- a refusal that ends the order: a receipt refused (phase 3), a code refused, a refusal a resend can't change; the reference for support when the service named one (R19)
 
 -- D59's stages, derived in the core from the service's PhaseView (section 2)
@@ -199,7 +201,9 @@ data NameTermsText = NameTermsText {community :: Bool, link :: Text, termsHash :
 
 data NameCodeCheck
   = NCCPrepaid {codeShown :: Text, minLength :: Int, years :: Int, state :: CodeState} -- STPNameCode; the code as 2·2 shows it, its middle replaced by "…": the core parses codes, and the code itself is not echoed
-  | NCCNameCode {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, until :: UTCTime, opens :: Text} -- PR21: a name code from simplex.domains (D25, 3·1)
+  | NCCNameCode {codeShown :: Text, simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, until :: UTCTime, opens :: NameCodeOpens, terms :: NameTermsText} -- PR21: a name code from simplex.domains (D25, 3·1): its order found under the code's key (NCFind) and unsealed, the name's owner and records read from the lookup
+
+data NameCodeOpens = NCOAddress | NCOAnotherAddress | NCONothing -- 3·1's Opens: the profile's address, another one (Q63 a: Move into this app off), or no contact link
 
 -- APICreateNameOrder {userId, simplexName, opens, nameCode :: Maybe Text}: the fields the order is drafted from; a channel's group ID comes with NOChannel (PR11)
 
@@ -229,7 +233,7 @@ The client's signatures (PR4), new module `Simplex.Chat.Names.Sign`: the page's 
 
 ```haskell
 -- in Simplex.Chat.Names.Service (PR1), as STPNamesConfig answers it and Names.Sign signs for it
-data NamesDeployment = NamesDeployment {chainId :: Word64, tld :: SimplexTLD, sponsor :: Address, resolver :: Address, namePolicy :: Address} -- D62; the page holds the same five (hardening plan 3.1)
+data NamesDeployment = NamesDeployment {chainId :: Word64, tld :: SimplexTLD, sponsor :: Address, resolver :: Address, namePolicy :: Address, registrar :: Address} -- D62; the page holds the first five (hardening plan 3.1); registrar (PR20): the domain of the move's release and claim, baseRegistrar of the hardening plan's 3.2, 0x4c0589dbC22862Babb25EB72D11bBA49d84AAbE8 on mainnet
 
 data SealedOrder = SealedOrder {label :: Text, contact :: Text, channel :: Text} -- the page's SealedOrder (crypto/seal.ts); simplex.domains#33 adds the method (hardening plan 5.2): Q35
 
@@ -246,6 +250,8 @@ orderFields :: TVar ChaChaDRG -> NameAccount -> Registration -> AgreedTerms -> I
 signReveal :: TVar ChaChaDRG -> NamesDeployment -> NameAccount -> Registration -> DisputeDays -> Word64 -> AcceptanceAsked -> SystemSeconds -> IO (Either String RevealRequest) -- flow.ts:100-112: the intent and the terms acceptance
 sealOrder :: TVar ChaChaDRG -> ScrubbedBytes -> SealedOrder -> IO (Either String Text) -- crypto/seal.ts: AES-GCM, key HMAC-SHA256 (seed, "simplex.domains sealed"), 12-byte IV
 unsealOrder :: ByteString -> Text -> Maybe SealedOrder -- for a name code's order (PR21)
+codeAccount :: NameCodeWallet -> NameAccount -- the name code's key, address and seed (Simplex.Chat.Names.Code), for its binding and its release (PR21)
+signMove :: TVar ChaChaDRG -> NamesDeployment -> NameAccount -> NameAccount -> LabelHash -> MoveToSign -> SystemSeconds -> IO (Either String NameMove) -- PR21: the release by the code's key (ApproveName, the registrar's "SimplexNames" 1 domain, no announcement), the acceptance (Accept…TermsForClaim, the policy's domain) and the claim (ClaimName) by the new account's key
 ```
 
 The seed of the commitment secret and of `sealOrder` follows Q39's recommendation b.
@@ -405,6 +411,18 @@ The page's machine (RS 3-spec section 2), with times by the service's clock, by 
 | moving | the acceptance and the claim mined | moved, after the two-way check (3·3) |
 | any | a refusal of the chain or the service | refused, nothing moved |
 
+The service relays the three intents in order, each after the one before it mined, as `Names/Records.hs` relays an edit: table `@name_moves` keeps the signed move and its step, `@name_transactions` names the move (`TxMove MoveStep MoveId`), and an identical `STCMoveName` is answered from its row (its body hash), so the core reads the move's progress by sending it again. The service refuses a move whose signatures do not recover to `from` and `to`, whose `from` does not own the name, or whose deadline is less than `editDeadlineMargin` past the latest block.
+
+The core's row (section 5.1), stage by stage:
+
+| `name_orders.stage` | `NameOrderStage` | 3·2 and 3·3 |
+|---|---|---|
+| `moving`, the move's stage `released` | `NOSMoving NMSReleased` | Released running |
+| `moving`, `moving` | `NOSMoving NMSMoving` | Released done, Moving running |
+| `moving`, `moved` | `NOSMoving NMSMoved` | Moved done, Shown running: the worker waits for the lookup to name the account |
+| `placed` | `NOSPlaced {registration = RGRegistered}` | Shown done: the two-way check passed and the claim set on the address (D60, Q63 a) |
+| `refused` | `NOSRefused` | the service's or the chain's refusal |
+
 ## 3. Flows
 
 ### 3.1 A name registered with a code (flow 2; D70 phase 1 from the command line)
@@ -535,7 +553,7 @@ Badge and wallet commands are listed in `undocumentedCommands` and `undocumented
 | `APIRemoveOrderName {userId, nameOrderId}` | `/_name remove <userId> <nameOrderId>` | `CRNameOrder` | PR8 | Q48; `APISetUserDomain` with no domain |
 | `APIPayNameInBrowser {userId, nameOrderId, termsHash}` | `/_name browser <userId> <nameOrderId> <termsHash>` | `CRNameBrowserOrder {user, nameOrder, browserOrder :: Text}` | PR15 | `badgePageUrl` (BadgeStore.kt:52-57) |
 | `APIDeleteNameOrder {userId, nameOrderId}` | `/_name delete <userId> <nameOrderId>` | `CRCmdOk` | PR15 | Q43 |
-| `APIMoveName {userId, code, opens, termsHash}` | `/_name move <userId> json <…>` | `CRNameOrder` | PR21 | flow 4 |
+| `APIMoveName {userId, code, termsHash}` | `/_name move <userId> <code> <termsHash>` | `CRNameOrder` | PR21 | flow 4: the name keeps what its records open (D72); the claim on the address is set when they open it (Q63 a) |
 | `APICreateNameInvoice {userId, nameOrderId, termsHash}` | `/_name invoice <userId> <nameOrderId> <termsHash>` | `CRNameOrder`: store_purchase | PR26 | `APICreateBadgeInvoice` |
 | `APIPurchaseName {userId, echoedInvoiceId, payment :: ServicePayment}` | `/_name purchase <userId> [invoice=<id>] <json>` | `CRNameOrder` | PR26 | `APIPurchaseBadge` (Commands.hs:3721) |
 
@@ -612,6 +630,9 @@ CREATE TABLE name_orders (
   terms TEXT NOT NULL,
   asked_terms TEXT,
   sent_order TEXT,
+  move TEXT,
+  move_stage TEXT,
+  code_shown TEXT,
   stage TEXT NOT NULL,
   registration_id TEXT,
   invoice_id TEXT,
@@ -634,7 +655,8 @@ ALTER TABLE wallet_seeds ADD COLUMN words_shown_at TEXT;
 
 - `wallet_account_id` unique: one account, one order (R1, D9). The wallet's own rows are unchanged (M20261207_wallet_seeds.hs).
 - `user_id` `SET NULL`, as `wallet_accounts.user_id` (M20261207_wallet_seeds.hs:22): an account outlives its profile.
-- `code` is set for an order registered with a code, `price` for a paid order: exactly one of them, read into `NameOrderKind`; a row with both or neither is a store error. `years` is the code's years (`STPNameCode`), or the price's.
+- `code` is set for an order registered with a code, `price` for a paid order, `move` for a name moved in (PR21): exactly one of them, read into `NameOrderKind`; a row with none or more is a store error. `years` is the code's years (`STPNameCode`), or the price's; 0 for a moved name, whose `term_ends` is the name's expiry from the lookup.
+- `move` (PR21): the JSON of the signed `NameMove`, sent again unchanged until the service answers it moved or refused; `move_stage`: its last `NameMoveStage`; `code_shown`: the name code as 3·1 shows it, its middle replaced by "…". The name code itself is not stored.
 - `address`: the account's address, which the signing read, the binding and the ownership check name; `contact_link`: the address's short link, signed into the reveal; `term_ends` and `terms`: the term and the terms text that 2·3 shows and the account signs (P4).
 - `opens` is `address`, `channel` or `nothing`; a `channel` row whose `group_id` was set to NULL by the channel's deletion reads `NOChannelDeleted` (Q57).
 - `sent_order`: the JSON of `SentFields`, written once when the order is first sent, so a resend matches its order hash (`existingOrder`, Names/Orders.hs:216-220), as the page stores `request` (flow.ts:117-121) and the badge stash keeps its keys for a retry (Store/Badges.hs:100-101).
@@ -644,7 +666,34 @@ ALTER TABLE wallet_seeds ADD COLUMN words_shown_at TEXT;
 - Phase 3 (PR26) adds the held receipt's columns, as `badge_store_receipts` holds them (chat_schema.sql:1007-1024): `provider`, `transaction_ref`, `store_payment`, `retry_delay`, `retry_count`, `credit_error`, with `UNIQUE (provider, transaction_ref)`.
 - Checked by the schema dumps, down migrations, the lint and the query plans (docs/contributing/TESTS.md:110-119).
 
-### 5.2 Store service (PR25, phase 3)
+### 5.2 Store service
+
+The move (PR20), migration `20261215_name_moves` in both migration lists of the service:
+
+```sql
+CREATE TABLE @name_moves(
+  name_move_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label_hash BLOB NOT NULL,
+  from_address BLOB NOT NULL,
+  to_address BLOB NOT NULL,
+  move TEXT NOT NULL,
+  body_hash BLOB NOT NULL,
+  step TEXT NOT NULL,
+  state TEXT NOT NULL,
+  revert TEXT,
+  mined_tx BLOB,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(body_hash)
+) STRICT;
+-- @name_transactions gains name_move_id INTEGER REFERENCES @name_moves(name_move_id),
+-- and its CHECK names exactly one of registration_id, name_record_edit_id, name_move_id:
+-- SQLite copies the table into a new one, PostgreSQL replaces the constraint
+```
+
+- `move`: the JSON of `NameMove`; `step`: `release`, `accept` or `claim`, the intent sent or to send next; `state`: `pending`, `mined` (the claim mined, `mined_tx` its hash) or `reverted` (`revert` the revert's name when known), as `@name_record_edits` keeps an edit's.
+
+Phase 3 (PR25):
 
 In both migration lists of the service (Store/SQLite/Migrations.hs:21-25, the Postgres list), after `20261013_names`, and after the hardening's migration when #8344's rework merges first (Q35):
 

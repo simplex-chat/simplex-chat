@@ -55,6 +55,14 @@ module Simplex.Chat.Names.Registration
     setTextDigest,
     setTextWithSigCalldata,
     multicallCalldata,
+    registrarDomain,
+    approveNameDigest,
+    approveWithSigCalldata,
+    claimNameDigest,
+    claimWithSigCalldata,
+    claimTermsKind,
+    claimAcceptanceDigest,
+    claimAcceptCalldata,
   )
 where
 
@@ -188,6 +196,10 @@ policyDomain :: Word64 -> Address -> Eip712Domain
 policyDomain edChainId edVerifyingContract = Eip712Domain {edName = "SimplexNamePolicy", edVersion = "1", edChainId, edVerifyingContract}
 {-# INLINE policyDomain #-}
 
+registrarDomain :: Word64 -> Address -> Eip712Domain
+registrarDomain edChainId edVerifyingContract = Eip712Domain {edName = "SimplexNames", edVersion = "1", edChainId, edVerifyingContract}
+{-# INLINE registrarDomain #-}
+
 -- | The owner's acceptance of the terms of the name's kind for a commitment, relayed to the name policy before the register.
 -- Its deadline is the reveal's.
 data TermsAcceptance = TermsAcceptance
@@ -312,6 +324,83 @@ setTextWithSigCalldata (Node node) kind value nonce deadline sig =
 -- | The resolver runs each call on itself in order, and reverts all of them when one fails.
 multicallCalldata :: [ByteString] -> ByteString
 multicallCalldata calls = selector "multicall(bytes[])" <> abiTuple [Dynamic $ abiArray $ map abiBytes calls]
+
+-- | The owner's offer of the name to the recipient, without an announcement: an empty ephemeral key and a zero view tag.
+approveNameDigest :: Eip712Domain -> Address -> Address -> LabelHash -> Word64 -> SystemSeconds -> ByteString
+approveNameDigest domain from to (LabelHash lh) nonce deadline =
+  hashTypedData
+    domain
+    "ApproveName(address from,address to,uint256 tokenId,bytes ephemeralPubKey,bytes1 viewTag,uint256 nonce,uint256 deadline)"
+    [VAddress from, VAddress to, bytes32 lh, VBytes "", VUint 0, VUint $ fromIntegral nonce, VUint $ fromIntegral $ roundedSeconds deadline]
+
+approveWithSigCalldata :: Address -> Address -> LabelHash -> Word64 -> SystemSeconds -> RecoverableSignature -> ByteString
+approveWithSigCalldata from to (LabelHash lh) nonce deadline sig =
+  selector "approveWithSig(address,address,uint256,uint256,uint256,bytes,bytes,bytes1)"
+    <> abiTuple
+      [ Static $ addressWord from,
+        Static $ addressWord to,
+        Static lh,
+        Static $ uint256 nonce,
+        Static $ uint256 $ roundedSeconds deadline,
+        Dynamic $ abiBytes $ smpEncode sig,
+        Dynamic $ abiBytes "",
+        Static $ B.replicate 32 0
+      ]
+
+claimNameDigest :: Eip712Domain -> Address -> Address -> LabelHash -> Word64 -> Word64 -> SystemSeconds -> ByteString
+claimNameDigest domain from to (LabelHash lh) offer nonce deadline =
+  hashTypedData
+    domain
+    "ClaimName(address from,address to,uint256 tokenId,uint256 offer,uint256 nonce,uint256 deadline)"
+    [VAddress from, VAddress to, bytes32 lh, VUint $ fromIntegral offer, VUint $ fromIntegral nonce, VUint $ fromIntegral $ roundedSeconds deadline]
+
+claimWithSigCalldata :: Address -> Address -> LabelHash -> Word64 -> Word64 -> SystemSeconds -> RecoverableSignature -> ByteString
+claimWithSigCalldata from to (LabelHash lh) offer nonce deadline sig =
+  selector "claimWithSig(address,address,uint256,uint256,uint256,uint256,bytes)"
+    <> abiTuple
+      [ Static $ addressWord from,
+        Static $ addressWord to,
+        Static lh,
+        Static $ uint256 offer,
+        Static $ uint256 nonce,
+        Static $ uint256 $ roundedSeconds deadline,
+        Dynamic $ abiBytes $ smpEncode sig
+      ]
+
+-- | The recipient's acceptance of the terms of the name's kind for the claim of one offer.
+claimTermsKind :: CommunityName -> TermsKind
+claimTermsKind community
+  | community =
+      TermsKind
+        { tkAcceptType = "AcceptCommunityTermsForClaim(uint256 tokenId,address from,uint256 offer,bytes32 termsHash,uint256 nonce,uint256 deadline)",
+          tkRelayFunction = "acceptCommunityTermsForClaimWithSig(uint256,address,uint256,bytes32,address,uint256,uint256,bytes)"
+        }
+  | otherwise =
+      TermsKind
+        { tkAcceptType = "AcceptGeneralTermsForClaim(uint256 tokenId,address from,uint256 offer,bytes32 termsHash,uint256 nonce,uint256 deadline)",
+          tkRelayFunction = "acceptGeneralTermsForClaimWithSig(uint256,address,uint256,bytes32,address,uint256,uint256,bytes)"
+        }
+
+claimAcceptanceDigest :: Eip712Domain -> TermsKind -> LabelHash -> Address -> Word64 -> TermsHash -> Word64 -> SystemSeconds -> ByteString
+claimAcceptanceDigest domain TermsKind {tkAcceptType} (LabelHash lh) from offer (Hex32 termsHash) nonce deadline =
+  hashTypedData
+    domain
+    tkAcceptType
+    [bytes32 lh, VAddress from, VUint $ fromIntegral offer, bytes32 termsHash, VUint $ fromIntegral nonce, VUint $ fromIntegral $ roundedSeconds deadline]
+
+claimAcceptCalldata :: TermsKind -> LabelHash -> Address -> Word64 -> Address -> SystemSeconds -> TermsAcceptance -> ByteString
+claimAcceptCalldata TermsKind {tkRelayFunction} (LabelHash lh) from offer recipient deadline TermsAcceptance {termsHash = Hex32 termsHash, nonce, signature} =
+  selector tkRelayFunction
+    <> abiTuple
+      [ Static lh,
+        Static $ addressWord from,
+        Static $ uint256 offer,
+        Static termsHash,
+        Static $ addressWord recipient,
+        Static $ uint256 nonce,
+        Static $ uint256 $ roundedSeconds deadline,
+        Dynamic $ abiBytes $ smpEncode signature
+      ]
 
 bytes32 :: ByteString -> Eip712Value
 bytes32 b = VUint $ fromInteger $ os2ip b
