@@ -501,7 +501,7 @@ The plugin adds:
 | SessionStart hook | Checks the Node.js version and starts the service. It opens the session and its group, and shows the Main group link while the Main group has no owner. |
 | PreToolUse hook of the plugin's tools | Lets the plugin's tools run without a Claude Code prompt, because you approve them in the SimpleX app. |
 | UserPromptSubmit, Stop, PostModelSwitch and PostCompact hooks | Post your terminal prompts, Claude's answers, the usage of each turn and a line for each summary of the session's context in the session's group, keep the model and effort in its description, and post their switches. They run in the background. |
-| Hooks module `hooks/plugin.ts` | Sends the weekly usage, see [Model, effort and usage](#model-effort-and-usage). |
+| Hooks module `hooks/plugin.ts` | [Withdraws prompts](#prompts-and-answers), sends [usage](#model-effort-and-usage) |
 | PreToolUse, PostToolUse and PostToolUseFailure hooks of every tool | Post a line for each step of Claude's work when it starts, and complete it when it ends. They run in the background. |
 | PreToolUse hook of every tool, of type `mcp_tool` | Calls the tool `pre_tool_use` of the session's MCP server, which allows a tool approved for the rest of the session, see [Tool use](#tool-use). It waits up to 5 seconds. |
 | PermissionRequest and Elicitation hooks | Post the tool prompts that the channel doesn't relay, Claude's questions, plans and MCP servers' links as cards, and answer them with the decision in the group, see [Tool use](#tool-use). They wait for the decision up to 24 hours. |
@@ -702,6 +702,35 @@ With the channel, a message from a member of a session's group, other than `User
 - When you reply to a message, Claude gets your text after a line `> ` with the quoted message: its type when it is not a text (link, image, video, voice, file, report or chat), such as `> image: IMG_2041.jpg` or `> video`, and the first line of its text, up to 200 characters, with `…` when it continues. The quote of Claude's answer leaves out its line with the turn's usage. Claude also gets the quoted message's ID and sender.
 - When you react to a message, Claude gets your emoji as a reply to that message: after its quote line, with its ID and sender, as for a reply. Claude gets the eight emoji of the apps: 👍 👎 😀 😂 😢 ❤ 🚀 ✅. To any other reaction, Claude replies `This reaction is not supported.` once for each member and message, and the session gets nothing. A video or a voice message without text is quoted with its file name, such as `> video: ride.mp4`. Claude answers as for any prompt, with the reacted message in place of the prompt. A reaction is never a command or an approval: a 👍 on a card leaves the card pending. Reactions of observers, a removed reaction and reactions in the Main group reach no session. Owners turn reactions off with the group's preference "Message reactions".
 - When you edit a prompt, Claude gets the new text as a new prompt with the same ID, marked edited, and takes it in place of the earlier text. Only an edit of one of the newest 100 prompts since the service started reaches Claude, and only when its text changed. An edit into a `/` command or a `/goal` message reaches neither the commands nor Claude, except an edit of the goal's own message, see [Goals](#goals).
+- When you delete for everyone your newest prompt since the service started, Claude stops using it.
+  The group shows it marked deleted, or removed when the preference "Delete for everyone" is on.
+  - Not read yet, as while Claude works on an earlier prompt: Claude Code drops it, so Claude never reads it.
+    Nothing is posted for it.
+  - Claude works on it: Claude Code stops the turn at once, as Esc does.
+    Background agents and commands keep running.
+    Then Claude says what it stopped.
+  - Answered: Claude says in short that it will not use it.
+
+  These change nothing for Claude:
+  - deleting an older prompt;
+  - deleting it for yourself;
+  - a moderation by another member;
+  - a deletion while the session's Claude Code doesn't run.
+
+  A prompt you delete before it reaches the session is not passed.
+
+  The plugin's hooks module `hooks/plugin.ts` drops and stops the prompts. It runs:
+  - in Claude Code 2.1.286 or later, while its rollout of hooks modules is on, as it is by default;
+  - in 2.1.275 to 2.1.285, only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`
+    or Claude Code's early access to hooks modules.
+
+  Where managed settings allow only the organization's hooks modules (`allowManagedModsOnly`), they must:
+  - enable the plugin from a local marketplace they declare;
+  - or list it in `prependPlugins` or `appendPlugins`.
+
+  Without the hooks module, Claude is only told.
+  Where an app passes prompts to Claude Code as stream-json,
+  the note of a deletion can be lost when Claude Code joins it with a prompt you deleted.
 - A message you type in live mode reaches Claude once, when you send it, not at its first words. When your app closes before you send it, Claude gets its last text before your next message.
 - Prompts reach the session in the order they were sent. A later prompt waits for the file of an earlier one.
 - Every message from a member who can send is a prompt, including one that starts with `!`. Only one-line messages that start with `/`, `/goal` messages of any length and the code of a sign-in are not prompts, see below, [Goals](#goals) and [Sign-in](#sign-in). Claude Code runs no command from a prompt. Claude gets the text, and runs shell commands only as tool use, such as Bash, under Claude Code's permissions, see [Tool use](#tool-use).

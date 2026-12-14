@@ -70,11 +70,12 @@ describe("plugin", () => {
     expect(JSON.parse(stdout)).toEqual({hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "allow"}})
   })
 
-  it("names the one hooks module, which registers the hooks of the plan's weekly usage", () => {
+  it("names the one hooks module, which registers the hooks of the plan's weekly usage and of withdrawn prompts, in the hooks folder that the package ships", () => {
     expect(read("hooks/hooks.json").modules).toEqual(["./plugin.ts"])
     const events: string[] = []
     register((event: string, _hook: unknown) => (events.push(event), {catch: () => undefined}))
-    expect(events).toEqual(expect.arrayContaining(["session.measure"]))
+    expect(events).toEqual(["session.measure", "prompt.submit", "turn.start", "turn.complete"])
+    expect(packageJson.files).toContain("hooks")
   })
 
   it("lists the plugin in the marketplace with an npm source", () => {

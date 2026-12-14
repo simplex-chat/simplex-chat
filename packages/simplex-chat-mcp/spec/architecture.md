@@ -833,7 +833,49 @@ Data flow of a prompt from the session group:
 | <a id="session-servicelink-disconnect"></a>`ServiceLink.disconnect` | drops the connection only when it is the current one |
 | <a id="session-servicelink-open"></a>`ServiceLink.open` | `ensureService`, then `/session` with the parent process ID. A 403 of `/session` is recorded as the refusal. `/attach` with the parent process ID is awaited until its first line, and each line goes to the channel. A `{tools}` line is kept as the approved tools of its attachment. When `/attach` ends, `reconnect` is called. |
 | <a id="session-failuretext"></a>`failureText` | not running or status 503: `The SimpleX service stopped; repeat the call.` |
-| <a id="session-channelnotification"></a>`channelNotification` | attach lines to `notifications/claude/channel`, with `reply_to` and `reply_to_from` from `replyTo` and `edited: "true"` from `edited`, and `notifications/claude/channel/permission`; nothing for a `{tools}` line |
+| <a id="session-channelnotification"></a>`promptMessage` | a `{prompt}` line as a channel message |
+| <a id="session-withdrawals"></a>`Withdrawals` | the withdrawn prompts, [below](#session-withdrawals-details) |
+
+<a id="session-withdrawals-details"></a>The channel and the withdrawn prompts of a session:
+- `startSession` registers two tools for the plugin's hooks module, in every run:
+  - `prompt_submit` answers with `Withdrawals.submitted` and `signal`, the path of `withdrawalsFile`;
+  - `turn_check` answers with `Withdrawals.checked`.
+- Each attach line goes to the channel:
+  - a `{prompt}` line by `Withdrawals.passed`, with the message of `promptMessage`;
+  - a `{permission}` line as `notifications/claude/channel/permission`;
+  - a `{withdrawn}` line by `Withdrawals.withdrawn`.
+- `promptMessage` makes the content and meta of `notifications/claude/channel`:
+  - `reply_to` and `reply_to_from` from `replyTo`;
+  - `edited: "true"` from `edited`.
+- `channelInstructions` has a line on withdrawn messages.
+
+`Withdrawals` keeps sets of items:
+- `queued`: the prompts passed to Claude Code and not yet handed to Claude, with their messages;
+- `read`: the items handed to Claude;
+- `dropping`: the queued items withdrawn;
+- `pending`, then `stopping`: the read items withdrawn whose notice waits.
+
+An edit or a reaction queues a read item again.
+The first three sets keep the newest 100 items, by `maxKept` and `keepNewest`.
+The hooks module is heard once it calls either tool.
+- `passed` keeps the prompt as queued and sends it to the channel.
+- `withdrawn` sends the notice at once while the module is not heard. Otherwise:
+  - a queued item becomes dropping;
+  - a read item, or an item not queued, becomes pending with a timer of `noticeWaitMs`, 2 s;
+  - for a pending item, the given signal writes the withdrawals file, and a failed write is logged.
+- `submitted` answers `{drop: true}` when one of the items is dropping.
+  - Each other queued item of the batch is sent to the channel again, once.
+  - A dropping item stays dropping, so every later copy is dropped.
+  - Without a dropping item, the items become read, and the answer is `{drop: false}`.
+- `checked` sends the notice with the stop for each item in `stopped` that is stopping.
+  - It answers `{stop}`: the pending items among the turn's items.
+  - These become stopping with a new timer of 2 s.
+  - Every other pending item gets its notice at once.
+- A timer that ends sends the notice without the stop.
+- The notice is a `ChannelMessage` of `notifications/claude/channel`:
+  - the text of [API 4.5](api.md#channel);
+  - the meta `from` and `item` of the prompt;
+  - the meta `withdrawn: "true"`.
 
 <a id="measure-details"></a>`ServiceLink.measure` and `sendMeasured`:
 - `session_measure`, registered before `pre_tool_use`, answers with an empty text ([API 4.1](api.md#session-measure)).
@@ -881,6 +923,7 @@ Data flow of a prompt from the session group:
 | <a id="protocol-textbatch"></a>`TextBatch` | `text` of `/turn`: the `message_id` of Claude's text, the batch's index, `final` at the text's last batch, and the batch's text |
 | <a id="protocol-limits"></a>`Limits`, `LimitWindow` | `limits` of `/turn`: the plan's 5-hour and weekly windows of the status line command, each the share used in percent and the reset time in Unix seconds |
 | <a id="protocol-attachline"></a>`AttachLine`, `ApprovedTool` | `{prompt}` lines, with the `replyTo` of a reply or a reaction and `edited` of an edit, `{permission}` and `{tools}` lines of `/attach`; an approved tool with its approver's name |
+| <a id="protocol-withdrawal"></a>`Withdrawal` | a `{withdrawn}` line of `/attach`: a prompt's item and sender |
 | <a id="protocol-titlereply"></a>`TitleReply`, `SessionReply`, `AttachRequest`, `CallRequest`, `CallLine` | replies, `/attach` with the session server's parent process ID, and `/call` |
 | <a id="protocol-statusreply"></a>`StatusReply`, `ResetReply` | `/status`, `/reset-owners` |
 
@@ -955,6 +998,7 @@ Data flow of a prompt from the session group:
 | <a id="hub-session-postnote"></a>`Session.postNote` | a line of the service, such as a Claude Code process that started or ended, posted in small print with a given priority, -1 when none is given; a refused line is replaced as a note is |
 | <a id="hub-session-goal"></a>`Session.resendGoal`, `onDeleted`, `report`, `afterAnswer`, `resumeGoal`, `saveGoal`, `resumable`, `ended` | `resendGoal` sets `resend` of an active, blocked or paused goal, at `compacted` of `/turn` and at a `/title` with `newContext`. `onDeleted` queues on the `delivery` chain the end of the goal whose message was deleted, by `dropGoal`. `report` takes a report of the tool `goal`: it is refused without a goal and after its end; a report made in a turn whose start, the newest turn record not marked as added, is before the time the goal was set is accepted and dropped, as it was made for the goal that this one replaced; any other is kept as the goal's `report`, replacing an earlier one, and accepted. `afterAnswer` runs after the post of each answer, also a blank one and one whose post failed. For a goal that has not ended, `turns` grows by 1. A report blocks the goal, keeping `resend`, or ends it as `completed` or `failed` at the answer's time, and its line is posted; a blocked or paused goal without a report is otherwise unchanged. For an active goal, an answer with `toolUses` 0 to the reminder or check-in sent last adds 1 to `answersWithoutTools`, `toolUses` above 0 sets it to 0, and an answer without `toolUses` leaves it; at 3 the goal is paused with the pause line. Otherwise the reminder becomes `due` with the check-ins of the reminder before and the latest answer's hook start, unless subagents or workflows work, when the goal has no reminder. `resumeGoal` makes a blocked or paused goal active with `answersWithoutTools` 0, keeping `resend` and `report`, and posts `▶️ Goal resumed`. `saveGoal` sets the goal, or none, and writes it into the group's custom data with `saveData` only when `storedData` changes, so nothing is written for a change of the reminder alone; then it sets the descriptions with `describe`. `resumable` is true for a blocked or paused goal, and `ended` for a completed or failed one. |
 | <a id="hub-session-goal-agents"></a>`Session.afterAnswer` | a working named agent or teammate holds the reminder too; an idle teammate holds none |
+| <a id="hub-session-withdraw"></a>`Session.withdraw` | a withdrawn prompt, [below](#hub-session-withdraw-details) |
 | <a id="hub-session-reminder"></a>`Session.followReminder`, `sendReminder`, `dropReminder` | `followReminder` runs after each read of Claude Code's record, so only while the session is attached. A `due` or `held` reminder is dropped when the turn under way has a report, when a later answer's hook started after its `answeredAt`, when a prompt was pushed after it, or when a turn record not marked as added has a time after it, also the record of a typed prompt that Claude Code took after the answered turn, as the next reminder is made at the answer of that turn, and none after a turn ended with Esc. A `due` reminder is kept while the state is `busy` or `waiting`, or while Claude Code's own goal is set; for `shell` it becomes `held` until the time of the next check-in, 30 minutes, 1 hour or 2 hours after the read, by `checkInWaits` and the check-ins sent; otherwise the reminder is sent. A `held` reminder is kept until its time, and also while the state is `waiting` or Claude Code's own goal is set; then it is dropped while the state is `busy`, sent as a check-in with one more check-in while it is `shell`, and sent as a plain reminder with 0 otherwise. So the reminder of the last answer of Claude Code's own goal is sent at the first read after the end of that goal. A `sent` reminder becomes `started` at the first read after the send, whatever the state, so the board shows Claude Code's own state from then, also after an Esc between two reads and in a session without the channel. `sendReminder` makes the reminder `sending`, and `↻ goal reminder` is posted in small print with priority -1, quoting the goal's message. When the post succeeds and the goal still has that reminder, which a detach drops, the prompt, made by `reminderPrompt`, is pushed and written as a prompt line from the hub's profile name, with the line's item and `replyTo` the goal's message and sender; the reminder is then `sent` and `resend` is cleared. A failed post drops the reminder, a refusal for a group preference is replaced as a note is, and another failure is logged as `goal of session N: ERROR`. `dropReminder` drops the reminder of an active goal at each change of the session's writer, `Session.onLine`, at an attachment and at the last detach, and at a failure of a turn. |
 | <a id="hub-session-turn"></a>`Session.turn` | Before any await, the request's `monitor` goes to `onMonitor` with the request's `at`. At an answer or a prompt that is not mid-turn, the permissions created before its hook started are ended, and so are the steps. At a prompt that is not mid-turn, each opening message without an end gets the hook's start as its end. At an answer, the turn's start is the newest turn record not marked as added whose hook started no later than the answer's hook. At both, `endTexts` is queued with the hook's start, and with the answer and the turn's start for an answer. An answer's quote is chosen, and its hook's start is recorded as the latest answer's hook start. A turn record is added for a prompt whose hook started no earlier than the latest answer's hook, unless the prompt is mid-turn and matched no pushed prompt. The record of a mid-turn prompt is marked as added. For a prompt with `takenAt` no earlier than the latest answer's hook, a record is added at `takenAt` without an item, not marked as added, as Claude Code took the prompt as a turn of its own. The model of a request with an answer that equals the shown model without a final `[1m]` counts as the shown model. The model and the effort level of the request are taken only when its `at` is not older than the `at` of the value taken last, kept apart for each (`newer`). After the first request with `statusLine`, the effort level is taken only from requests with `statusLine`. A `/title` passes its model with the `at` of its SessionStart hook. A request without `at` counts as the current time. A switch line is made for a model of a request with `switched` that differs from the shown model, and for an effort level that differs from a known shown level. A changed description is recorded in `session.json`. The request's `limits` are kept when its `at` is not older than that of the limits kept. After these steps, Claude posts the switch lines in one silent send in small print, the request's `text` goes to `text`, its `step` to `step`, Claude posts the request's `note` without a quote, silent, unless `onAgents` ended a known agent or workflow by the request's `task`; a note with `alert`, a stop line, is posted also then, with priority 1, and `User` posts the terminal prompt unless its `typed` is false, or it is blank, made only of this plugin's channel tags, pushed or a command. A prompt without `typed` is posted as typed. The turn record of a prompt is kept whatever its `typed`. A prompt that is not mid-turn, that `User` posts or that matched a pushed prompt, and whose hook started no earlier than the latest answer's hook, gets the opening message from `openTurn`, kept before `User`'s post and sent after it. An answer goes to `answer`, with the result of the claim of `endTexts` and the request's `usage`, and then, also when its post fails, to `afterAnswer` with its quote and `toolUses`. A request with `compacted` sets `resend` of the goal by `resendGoal` before the posts, and a typed prompt resumes a blocked or paused goal after `User`'s post. The changed short description is set, even after a failed post. A prompt, a note, a step's line, a text or an answer that the core refuses for a group preference is replaced by Claude's post with the preference's name. |
 | <a id="hub-session-turn-agents"></a>`Session.turn` | no `note`, also with `alert`, for a `peer` with a card (`Agents.named`) or a `teammateFailure` that `failTeammate` returns a card for |
@@ -1052,6 +1096,21 @@ Data flow of a prompt from the session group:
   Before that, it closes the agents' turns with `Agents.closeTurns` and posts the messages that this releases;
   its promise includes those posts.
 - `endDescribing` sets a waiting description update at once at the hub's stop.
+
+<a id="hub-session-withdraw-details"></a>The withdrawal of a prompt:
+- `Hub.onEvent` passes each deletion of `chatItemsDeleted`, with the item's mark, to `Session.onDeleted`.
+- `deletedBySender` returns the sender of a received item whose deletion is the sender's:
+  - without a mark;
+  - with the mark `deleted`;
+  - with the mark `moderated` by the sender.
+- For such a deletion, `onDeleted`:
+  - keeps the item in `deleted`, which keeps the newest 100 items;
+  - ends the wait for the item's file with an error, by `fileDone`;
+  - queues `withdraw` on the `delivery` chain.
+- `deliver` passes no prompt line and posts no reply for an item in `deleted`.
+- `deliver` keeps in `newest` the item of each member's last message passed as a prompt; an edit keeps it.
+- `withdraw` writes `{withdrawn: {item, from}}` to the attachment when the item is its sender's newest.
+  Without an attachment it writes nothing.
 
 #### [`main-group.ts`](../src/main-group.ts)
 
@@ -1324,6 +1383,8 @@ So an idle teammate counts nowhere.
 | <a id="config-withmachine"></a>[`withMachine`](../src/config.ts) | ` - MACHINE` from `SIMPLEX_MCP_MACHINE` after the Main group name, checked by `validName`, with the `ConfigError` texts of the variable |
 | <a id="files-dataroot"></a>[`dataRoot`](../src/paths.ts), [`hubFolder`, `sessionFolder`](../src/files.ts) | ROOT, `ROOT/_hub`, `ROOT/_sessions/<lower-case ID>`. `files.ts` exports `dataRoot` of `paths.ts`. |
 | <a id="files-sessionfile"></a>[`SessionFile`, `readSessionFile`, `writeSessionFile`, `storedSessions`](../src/files.ts) | `session.json` with number, name, project, creation time, group, aliases, model, effort, a rejected mode `host`, the account, the transcript path, the goal state, the recap and the title read from Claude Code's files, and the Claude Code process of the last registration with its start time. An unparsable file is skipped with a log line. Each write goes to `session.json.tmp`, which is renamed into place. |
+| <a id="files-withdrawalsfile"></a>[`withdrawalsFile`](../src/files.ts) | `withdrawals` in the session folder |
+| [`touchWithdrawalsFile`](../src/files.ts) | a private write of a new text: the monotonic clock in ns |
 | <a id="files-socketpath"></a>[`socketPath`](../src/paths.ts) | `ROOT/service.sock`. A path over 103 bytes is replaced by `TMP/simplex-mcp-HASH.sock`, and Windows uses `\\.\pipe\simplex-mcp-HASH`. `files.ts` exports it. |
 | <a id="paths-servicetokenfile"></a>[`serviceTokenFile`](../src/paths.ts) | `service.token`, the name of the token file in ROOT |
 | <a id="files-logfile"></a>[`logFile`, `trimLog`, `openLog`](../src/files.ts) | `ROOT/service.log`, emptied when over 10 MB, mode 0600 |

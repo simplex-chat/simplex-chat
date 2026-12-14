@@ -209,6 +209,13 @@ export interface AttachLine {
   prompt?: {text: string; from: string; item: number; file?: string; replyTo?: {item?: number; from?: string}; edited?: boolean}
   permission?: {requestId: string; behavior: "allow" | "deny"}
   tools?: ApprovedTool[]
+  withdrawn?: Withdrawal
+}
+
+// spec: spec/architecture.md#protocol-withdrawal
+export interface Withdrawal {
+  item: number
+  from: string
 }
 
 // spec: spec/architecture.md#protocol-attachline

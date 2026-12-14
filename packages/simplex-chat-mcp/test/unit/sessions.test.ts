@@ -1156,6 +1156,41 @@ describe("session channel", () => {
     expect(answers(chat)).toEqual([])
   })
 
+  it("withdraws a member's newest prompt when its sender deletes it for everyone, also fully or by moderating it, and nothing for an older prompt, another member's moderation, User's message or a deletion while Claude Code is not attached, and posts nothing in the group", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines} = await channel(chat)
+    hub.userContactId = 6
+    const sessionUser = {...member(1006, "User"), memberContactId: 6}
+    const deleted = (ci: T.ChatItem, mark?: T.CIDeleted): ChatEvent =>
+      ({type: "chatItemsDeleted", user, chatItemDeletions: [{deletedChatItem: event(sessionGroup, ci), ...(mark === undefined ? {} : {toChatItem: event(sessionGroup, {...ci, meta: {...ci.meta, itemDeleted: mark}})})}], byUser: false, timed: false}) as unknown as ChatEvent
+    const bySender: T.CIDeleted = {type: "deleted", chatType: T.ChatType.Group}
+    const prompts = [item(43, "Run the tests", from(invitedAlice)), item(44, "Fix the build", from(invitedAlice)), item(45, "Lint it", from(bob)), item(47, "Fix the tests", from(sessionUser))]
+    await hub["onEvent"](received(...prompts))
+    await until(() => lines.length === 3)
+    for (const deletion of [
+      deleted(prompts[0], bySender),
+      deleted(prompts[2], {type: "moderated", byGroupMember: invitedAlice}),
+      deleted(prompts[3], bySender),
+      deleted(prompts[1], bySender),
+      deleted(prompts[2]),
+    ]) await hub["onEvent"](deletion)
+    await session["delivery"]
+    expect(lines.slice(3)).toEqual([{withdrawn: {item: 44, from: "Alice"}}, {withdrawn: {item: 45, from: "Bob"}}])
+    await hub["onEvent"](received(item(48, "Run it again", from(bob))))
+    await until(() => lines.length === 6)
+    await hub["onEvent"](deleted(item(48, "Run it again", from(bob)), {type: "moderated", byGroupMember: bob}))
+    await session["delivery"]
+    expect(lines.at(-1)).toEqual({withdrawn: {item: 48, from: "Bob"}})
+    await hub["onEvent"](received(item(49, "Once more", from(bob))))
+    await until(() => lines.length === 8)
+    session.onLine = undefined
+    await hub["onEvent"](deleted(item(49, "Once more", from(bob)), bySender))
+    await session["delivery"]
+    session.onLine = line => lines.push(line)
+    expect(lines.filter(line => line.withdrawn !== undefined)).toHaveLength(3)
+    expect(answers(chat)).toEqual([])
+  })
+
   it("passes a message typed in live mode once, at its final version, and an edit after it as edited", async () => {
     const chat = new FakeChat()
     const {hub, lines} = await channel(chat)
@@ -2246,6 +2281,35 @@ describe("session channel", () => {
     expect(answers(chat)).toEqual([[{text: "The file of this message was not received: SimpleX error: unexpected response cmdOk", quotedItemId: 43}]])
   })
 
+  it("passes and posts nothing for a prompt that its sender deleted while its file was received", async () => {
+    const chat = new FakeChat()
+    const {session, lines} = await channel(chat)
+    const offered = event(sessionGroup, fileItem(43, {type: "file", text: "See the log"}, {type: "rcvInvitation"}, {chatDir: from(invitedAlice), fileId: 8}))
+    session.onMessage(offered)
+    session.onDeleted({deletedChatItem: offered})
+    session.onMessage(event(sessionGroup, item(44, "Fix the build", from(invitedAlice))))
+    await until(() => lines.length === 1)
+    await session["delivery"]
+    expect(lines).toEqual([{prompt: {text: "Fix the build", from: "Alice", item: 44}}])
+    expect(answers(chat)).toEqual([])
+  })
+
+  it("ends the wait for the file of a prompt that its sender deleted during the download, and delivers the next prompt at once", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
+    const chat = new FakeChat()
+    const {session, lines} = await channel(chat)
+    const offered = fileItem(43, {type: "file", text: "See the log"}, {type: "rcvInvitation"}, {chatDir: from(invitedAlice), fileId: 8})
+    const path = join(sessionFolder(root, id1), "files", "group", "8.pdf")
+    chat.responses.set(`/freceive 8 approved_relays=on ${path}`, {type: "rcvFileAccepted", user, chatItem: event(sessionGroup, offered)})
+    session.onMessage(event(sessionGroup, offered))
+    await jest.advanceTimersByTimeAsync(1_000)
+    session.onDeleted({deletedChatItem: event(sessionGroup, offered)})
+    session.onMessage(event(sessionGroup, item(44, "Fix the build", from(invitedAlice))))
+    await jest.advanceTimersByTimeAsync(0)
+    expect(lines).toEqual([{prompt: {text: "Fix the build", from: "Alice", item: 44}}])
+    expect(answers(chat)).toEqual([])
+  })
+
   it("passes an owner's prompt without its file when the file does not arrive in 10 minutes", async () => {
     jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()
@@ -3324,7 +3388,8 @@ describe("goals", () => {
     await send(message(44, "/goal Ship it"), deleted(44))
     expect(goal()).toBeUndefined()
     expect(posts(chat).at(-1)).toEqual({text: "!- ✅ Goal cleared!", quotedItemId: undefined, priority: undefined})
-    expect(lines).toHaveLength(7)
+    expect(lines).toHaveLength(8)
+    expect(lines.at(-1)).toEqual({withdrawn: {item: 44, from: "Alice"}})
   })
 
   it("ends the goal at completed and at failed: no reminder after later answers, and the goal tool refused with No goal is set.", async () => {

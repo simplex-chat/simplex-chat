@@ -710,6 +710,7 @@ stderr: `CONTEXT: ERROR` from [`logError`](../src/log.ts), with CONTEXT one of `
 | The seven tools of [1](#1-tools), `reply` and `goal` are registered on the session's `McpServer`. Claude Code names them `mcp__plugin_simplex_simplex__NAME` | [`startSession`](../src/session.ts), the `PreToolUse` matcher of [`hooks`](../hooks/hooks.json) |
 | The four action tools are registered with `_meta: {"anthropic/requiresUserInteraction": true}` when the option `approve` is `host` at the start of the session process | [`startSession`](../src/session.ts), [`registerTools`](../src/tools.ts) |
 | `pre_tool_use`, with input `{tool}`, answers the PreToolUse hook of type `mcp_tool` of [4.8](#48-plugin-options-files-and-hook-output). For a tool in the approved tools of the session server's current attachment ([4.6](#46-socket-protocol)), its text is `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"Approved for this session by NAME in the session's SimpleX group."}}`; otherwise it is empty. It sends no request to the service and returns no error, also in a run that is not interactive and with an invalid option. Its description, which Claude sees, says that Claude never needs to call it, and what it returns. | [`hookTool`, `startSession`, `ServiceLink.approvedBy`, `hookOutput`](../src/session.ts) |
+| The tools of the hooks module, [in 4.5](#hooks-module-tools) | [`promptTool`, `turnTool`](../src/session.ts) |
 | Instructions: those of [1.1](#11-common-rules), with the display name `Claude` and the host `SimpleX service`, then a blank line and the channel instructions of [4.5](#45-channel) | [`channelInstructions`, `startSession`](../src/session.ts), [`instructions`](../src/tools.ts) |
 | `send`, `receive`, `search`, `download`, `leave` and `list` see only the session's own chats, never the Main group or a session group, even with an owner key; `search` without `chat` searches the session's own group. For any other chat, `send`, `receive`, `download` and `leave` return `No chat CHAT. list shows the agent's chats.` | [`AgentTools.owns`, `knownChat`, `isHubGroup`](../src/tools.ts) |
 | At `connect`, a known chat without an owner becomes the session's chat. `connect` to a chat of another session returns the tool error `The chat of TARGET belongs to another session; an admin or owner of that session's group can give it to this session with /give.` `connect` to the Main group or a session group returns the tool error `The chat of TARGET is the Main group or a session's group, not one of the agent's chats.`, and sets no owner | [`AgentTools.ownChat`, `claim`, `hubGroupChat`](../src/tools.ts) |
@@ -1386,18 +1387,93 @@ The session server attaches again when its `/attach` ends or its start fails, a 
 
 <a id="channel"></a>Capabilities of the session server: `experimental: {"claude/channel": {}, "claude/channel/permission": {}}` ([`startSession`](../src/session.ts)).
 
+Notifications to Claude Code, in [`session.ts`](../src/session.ts):
+- `notifications/claude/channel` of a prompt, by `Withdrawals.passed` with the message of `promptMessage`:
+  - `content`: the prompt's text, after the quote line of a reply or a reaction;
+  - `meta.from`: the sender's display name;
+  - `meta.item`: the item ID in the session group, as a string; for a reaction, the reacted message's ID;
+  - `meta.file`: the path of the prompt's file, when it has one;
+  - `meta.reply_to`: the quoted item's ID, as a string, when the group has it;
+    for a reaction, the reacted message's ID;
+  - `meta.reply_to_from`: the quoted message's sender, when the group knows it;
+    for a reaction, the reacted message's sender;
+  - `meta.edited`: `"true"` for the new text of an edited message.
+- `notifications/claude/channel` of the notice of a withdrawn prompt, by `notice`:
+  - `content`: `Withdrawn by its sender.` (`withdrawnText`);
+  - after a stop, `content` goes on with ` Your turn that worked on it was stopped.` (`stoppedText`);
+  - `meta.from`: the sender of the withdrawn prompt;
+  - `meta.item`: its item;
+  - `meta.withdrawn`: `"true"`.
+- `notifications/claude/channel/permission`, by `startSession`:
+  - `request_id`;
+  - `behavior`: `allow` or `deny`.
+
+Notifications from Claude Code:
+
 | Direction | Method | Params | Code |
 |---|---|---|---|
-| to Claude Code | `notifications/claude/channel` | `content`: the prompt's text, after the quote line of a reply or a reaction<br>`meta.from`: the sender's display name<br>`meta.item`: the item ID in the session group, as a string; for a reaction, the reacted message's ID<br>`meta.file`: the path of the prompt's file, when it has one<br>`meta.reply_to`: the quoted item's ID, as a string, when the group has it; for a reaction, the reacted message's ID<br>`meta.reply_to_from`: the quoted message's sender, when the group knows it; for a reaction, the reacted message's sender<br>`meta.edited`: `"true"` for the new text of an edited message | [`channelNotification`](../src/session.ts) |
-| to Claude Code | `notifications/claude/channel/permission` | `request_id`<br>`behavior`: `allow` or `deny` | [`channelNotification`](../src/session.ts) |
 | from Claude Code | `notifications/claude/channel/permission_request` | `request_id`, `tool_name`, `description`, `input_preview`, all strings | [`permissionFields`, `permissionRequest`, `startSession`](../src/session.ts) |
 
-A `{tools}` line of `/attach` sends no notification. The session server keeps it as the approved tools of that attachment, and `pre_tool_use` answers from the list of the current attachment only, so the list is dropped when the attachment ends or is dropped after a failed call ([`ServiceLink.open`, `ServiceLink.approvedBy`, `channelNotification`](../src/session.ts)).
+A `{tools}` line of `/attach` sends no notification.
+The session server keeps it as the approved tools of that attachment,
+and `pre_tool_use` answers from the list of the current attachment only,
+so the list is dropped when the attachment ends or is dropped after a failed call
+([`ServiceLink.open`, `ServiceLink.approvedBy`](../src/session.ts)).
+
+<a id="withdrawn-prompts"></a>A member withdraws a prompt by deleting it for everyone,
+while it is that member's newest prompt passed to Claude since the service started
+([`Session.withdraw`, `deletedBySender`](../src/hub.ts)).
+These withdraw nothing:
+- a moderation by another member;
+- a deletion of an older prompt;
+- a deletion while the session's Claude Code is not attached.
+
+A prompt that its sender deleted before the service passed it is not passed, also while its file is received.
+The group shows the app's own deletion, and the plugin posts nothing for it.
+The session server then acts by the state of the prompt in Claude Code
+([`Withdrawals`](../src/session.ts), [`hooks/withdraw.ts`](../hooks/withdraw.ts)):
+- Not yet passed to Claude: Claude Code drops it at the turn's start or the step that would pass it,
+  when the plugin's hooks module answers `prompt_submit` with a drop.
+  Each later edit or reaction of it is dropped too.
+- In the running turn: the session server writes the [withdrawals file](architecture.md#files-withdrawalsfile).
+  The module reads its text every second, and at a change stops the turn with `$.turn.abort`, as Esc does.
+  The turn's running tools and foreground subagents stop.
+  Background agents and background commands keep running.
+  Then Claude gets the notice with the stop.
+- Answered: Claude gets the notice 2 s later, or at once at a check of a turn without it.
+  The notice starts a turn when Claude Code is idle.
+- Without the module, Claude gets the notice at once.
+  Claude Code passes the prompt too when it was still queued.
+
+<a id="hooks-module-tools"></a>The tools of the hooks module answer in every run, without the service.
+Their descriptions, which Claude sees, say that Claude never needs to call them.
+- `prompt_submit`, with input `{items}`, answers before Claude Code passes Claude a prompt of this channel:
+  - `{"drop":true}` when one of the items was withdrawn before Claude read it;
+  - `{"drop":false}` otherwise;
+  - with `signal`, the path of the withdrawals file.
+- `turn_check`, with input `{items, stopped?}`, answers when that file changed during a turn:
+  - `{"stop":[...]}`: the items of the turn withdrawn since;
+  - with `stopped`: the items whose turn the module stopped get their notice.
+
+Limits:
+- Hosts on stream-json merge queued channel messages into one prompt.
+  When such a prompt is dropped, its other prompts are sent to the channel again.
+  A notice in it is lost, as is a prompt passed before a restart of the session server.
+- A restart of the session server forgets the withdrawals and the module's calls:
+  - a prompt still queued then reaches Claude with its notice;
+  - until the next prompt of the group passes the module, a withdrawal in the running turn only tells Claude.
+
+Claude Code loads the module in the versions of [4.8](#hooks-module),
+while its rollout flag of plugin hooks modules, `tengu_plugin_hooks_modules`, is on.
+Under managed settings with `allowManagedModsOnly`, it loads only when managed settings:
+- enable the plugin from a local marketplace that they declare;
+- or list it in `prependPlugins` or `appendPlugins`.
 
 Channel instructions, in Markdown ([`channelInstructions`](../src/session.ts)):
 - the attributes of a prompt;
 - the quote line of a reply with examples;
 - edits;
+- withdrawn messages: Claude stops acting on them and says in short what it stopped or will not use;
 - reactions;
 - the posts of a turn and of `reply`;
 - the language name after the opening backticks of every code block, and `text` for output and other text that is not code;
@@ -1589,6 +1665,7 @@ The default is used for a missing or blank variable ([`readConfig`, `mainGroup`,
 | [`hooks/hooks.json`](../hooks/hooks.json) | The SessionStart hook runs `node "${CLAUDE_PLUGIN_ROOT}/dist/cli.js" hook session-start`, with timeout 600 s. The command of PreToolUse, with matcher `mcp__plugin_simplex_simplex__.*`, is `node "${CLAUDE_PLUGIN_ROOT}/plugin/allow.js"`. UserPromptSubmit, Stop, PostModelSwitch and PostCompact use `node "${CLAUDE_PLUGIN_ROOT}/dist/cli.js" hook turn`, with `async: true`, and so do a second PreToolUse entry, PostToolUse and PostToolUseFailure, each with matcher `*`. The second PreToolUse entry also has a hook of type `mcp_tool`: it calls the tool `pre_tool_use` of the server `plugin:simplex:simplex` with the input `{"tool": "${tool_name}"}`, with timeout 5 s ([4.1](#41-tools-in-the-plugin)). MessageDisplay runs `node "${CLAUDE_PLUGIN_ROOT}/dist/display.js"`, with timeout 2 s, without `async`: Claude Code runs this event's hooks in the foreground. PermissionRequest and Elicitation run `node "${CLAUDE_PLUGIN_ROOT}/dist/cli.js" hook ask`, without a matcher, with timeout 86,400 s, which is longer than the longest expiry of a card, 23 hours. StopFailure, and Notification with the matcher `permission_prompt\|worker_permission_prompt\|elicitation_dialog\|elicitation_url_dialog\|agent_needs_input\|quota_auto_resume_stale\|quota_auto_resume_disabled`, run `hook turn` with `async: true` |
 | [`hooks/plugin.ts`](../hooks/plugin.ts) | the hooks module that `modules` names, [below](#hooks-module) |
 | [`hooks/usage.ts`](../hooks/usage.ts) | the module of the weekly usage, [below](#hooks-module) |
+| [`hooks/withdraw.ts`](../hooks/withdraw.ts) | the hooks of withdrawn prompts, [below](#hooks-module-files) |
 | [`package.json`](../package.json) | `files`: the build, `README.md` and the plugin files, without a lockfile. With `bundleDependencies: true`, the pack bundles the production packages of `node_modules`, the dependencies and their dependencies, and no development package. `prepack` deletes `dist` and builds it again. Claude Code installs a plugin's dependencies only when `bun.lock`, `npm-shrinkwrap.json`, `package-lock.json` or `bun.lockb` is in its folder. So it installs nothing here, and the plugin loads its bundled modules |
 | [`package-lock.json`](../package-lock.json) | the tree that `npm ci` installs for development and in `build.yml` before the publication. Its production packages are marked `inBundle`. It is not packed |
 | [`plugin/allow.js`](../plugin/allow.js) | prints `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}` |
@@ -1597,9 +1674,12 @@ The default is used for a missing or blank variable ([`readConfig`, `mainGroup`,
 | [`/.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json) | marketplace `simplex-chat`, plugin `simplex`, source `{"source": "npm", "package": "@simplex-chat/mcp"}` |
 
 <a id="hooks-module"></a>The hooks module:
-- [`hooks/plugin.ts`](../hooks/plugin.ts) registers [`hooks/usage.ts`](../hooks/usage.ts).
+- [`hooks/plugin.ts`](../hooks/plugin.ts) registers:
+  - [`hooks/usage.ts`](../hooks/usage.ts);
+  - [`hooks/withdraw.ts`](../hooks/withdraw.ts).
 - `modules` of hooks.json names `./plugin.ts`; Claude Code loads one hooks module of a plugin.
 - Claude Code runs it from its source. Its `register` calls the `register` of each module of the plugin.
+- It imports the modules' types with `import type`.
 - Claude Code versions:
   - 2.1.286 or later load it;
   - 2.1.275 to 2.1.285 load it only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`
@@ -1612,6 +1692,20 @@ The default is used for a missing or blank variable ([`readConfig`, `mainGroup`,
   - without that window or its `resetsAt`, the input has no week.
 - The hook passes each measurement on without waiting for the call, and ignores a failed call.
 - Claude Code measures after each turn of the main loop, and when a window moves a whole point, appears or leaves.
+
+<a id="hooks-module-files"></a>The hooks of `withdraw.ts`:
+- The `prompt.submit` hook:
+  - asks `prompt_submit` for each prompt of the server `plugin:simplex:simplex`;
+  - names the items of the prompt's tags, without the tags with `withdrawn`;
+  - answers `{drop}` for a withdrawn prompt;
+  - passes the prompt by its `.catch` when the hook fails.
+- The `turn.start` hook checks the main loop's turn every second:
+  - `$.fs.read` of the file `signal`;
+  - at a changed text, `turn_check` with the items of the turn's prompts;
+  - these include the prompts queued before the turn and those added to it;
+  - at a stop, `$.turn.abort`, then `turn_check` with `stopped`.
+- The `turn.complete` hook ends the check.
+- A failed call leaves the prompt or the turn as it is.
 
 Hook input fields used ([`SessionStartInput`, `TurnInput`, `Origin`, `TranscriptEntry`, `Usage`](../src/hook.ts)):
 - SessionStart: `session_id`, `session_title`, `cwd`, `model` and `source`. With `source` `compact`, the model is not sent. With `source` `clear` or `resume`, `newContext: true` is sent.
