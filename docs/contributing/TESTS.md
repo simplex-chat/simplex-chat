@@ -31,6 +31,8 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
   For a core change, in the runs for a pull request, the merge queue and a dispatch,
   `/Media sandbox/` and `/Image resize/` also run on Linux aarch64.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
+- Speed and memory of sending and showing pictures against master's code: the benchmark `picture-bench`
+  ([CI guide, Picture benchmark](../../scripts/ci/README.md#picture-benchmark)).
 
 ### Suites
 

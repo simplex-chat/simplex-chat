@@ -35,6 +35,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 |---|---|---|
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
+| `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, and in build-macos on macos-latest aarch64, without the macos-15-intel build and the macOS tests |
 
 When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
 
@@ -42,6 +43,25 @@ Results:
 - Run and jobs: `GET /repos/<owner>/simplex-chat/actions/runs?head_sha=<commit>&event=workflow_dispatch` returns the run id; `GET /repos/<owner>/simplex-chat/actions/runs/<run id>/jobs` returns each step with its start, end and conclusion.
 - Job log: `GET /repos/<owner>/simplex-chat/actions/jobs/<job id>/logs` returns a redirect to a text file, valid for 1 minute (https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run). The test summary is printed as "Finished in N seconds" and "N examples, N failures".
 - Generated files: `GET /repos/<owner>/simplex-chat/actions/runs/<run id>/artifacts` lists an artifact `generated-files-<job>` for each job in which a test changed a tracked file or wrote a new file in tests/fixtures (step "Check generated files"). It holds generated-files.patch, which `git apply` applies to the tested commit.
+
+#### Picture benchmark
+
+The benchmark `picture-bench` of simplex-chat.cabal (tests/PictureBench.hs) times sending and showing pictures:
+
+- master's send: two decodes and resizes, to the file of at most 261120 bytes and to the preview data URI of 14000,
+  by master's code kept in tests/Simplex/Chat/Image.hs, as the apps call `chat_resize_image_file` and
+  `chat_resize_image_file_uri` on master;
+- the branch's send: one `chat_prepare_image` call;
+- the branch's show: `chat_image_open` of a picture from others within 1080 × 1920, then its frame.
+
+The pictures: four generated at the start, a 4320 × 4320 baseline JPEG, a 4032 × 3024 progressive JPEG,
+a 5120 × 2880 PNG screenshot and a 2000 × 2000 PNG with alpha, and three of tests/fixtures: test.jpg (1280 × 720,
+140 KB), logo-large-rgba.png (1630 × 466, 29 KB) and preview-issue1.png (1200 × 600, 83 KB).
+Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's alternating,
+and each in a child process for its peak RSS, with the apps' RTS options `-A64m -H64m -xn`.
+The table is written to the job summary.
+
+Local, after `cbits/media-sandbox/tools/prepare.sh`: `cabal bench picture-bench`, which writes picture-bench.md.
 
 ### Scopes
 

@@ -23,10 +23,14 @@ on:
         description: the branch that the changes are compared with
         type: string
         default: master
+      bench:
+        description: build at -O2 and run picture-bench on Linux x86-64, Linux aarch64 and macOS aarch64
+        type: boolean
+        default: false
 
 env:
-  opt: ${{ github.event_name == 'push' && 'O2' || 'O0' }}
-  ghc_options: ${{ github.event_name != 'push' && '--ghc-options=-O0' || '' }}
+  opt: ${{ (github.event_name == 'push' || inputs.bench) && 'O2' || 'O0' }}
+  ghc_options: ${{ github.event_name != 'push' && !inputs.bench && '--ghc-options=-O0' || '' }}
   release: ${{ startsWith(github.ref, 'refs/tags/v') }}
   branch: ${{ github.base_ref || github.event.merge_group.base_ref || github.ref_name }}
   cache_o0: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/stable') }}
@@ -677,6 +681,13 @@ jobs:
           docker run -d --name postgres -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 -c max_connections=3000 -c fsync=off
           timeout 60 sh -c 'until pg_isready -h localhost; do sleep 1; done'
 
+      - name: Run picture benchmark
+        if: matrix.should_run == true && inputs.bench && !matrix.postgres
+        shell: bash
+        run: |
+          docker exec builder cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md
+          cat picture-bench.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Mount RAM disk for tests
         if: matrix.should_run == true && (matrix.arch == 'x86_64' || matrix.tests)
         shell: bash
@@ -1139,7 +1150,7 @@ jobs:
   build-macos:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
+    if: (needs.maybe-release.outputs.reduced != 'true' || inputs.bench) && needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1162,7 +1173,7 @@ jobs:
             cli_asset_name: simplex-chat-macos-x86-64
             desktop_asset_name: simplex-desktop-macos-x86_64.dmg
             openssl_dir: "/usr/local/opt"
-            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' }}
+            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' && !inputs.bench }}
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
     steps:
       - name: Checkout Code
@@ -1377,6 +1388,13 @@ jobs:
           github_ref: ${{ github.ref }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Run picture benchmark
+        if: matrix.should_run == true && inputs.bench
+        shell: bash
+        run: |
+          cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md
+          cat picture-bench.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Mount RAM disk for tests
         if: matrix.should_run == true && matrix.arch == 'aarch64'
         shell: bash
@@ -1395,7 +1413,7 @@ jobs:
 
       - name: Run tests
         id: tests
-        if: matrix.should_run == true && matrix.arch == 'aarch64'
+        if: matrix.should_run == true && matrix.arch == 'aarch64' && !inputs.bench
         timeout-minutes: 120
         shell: bash
         run: |
