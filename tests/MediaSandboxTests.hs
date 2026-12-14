@@ -6,12 +6,12 @@
 
 module MediaSandboxTests where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), convertRGBA8, generateImage, pixelMap)
+import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), convertRGBA8, dynamicMap, generateImage, pixelMap)
 import Codec.Picture.Bitmap (encodeBitmap)
 import Codec.Picture.Gif (GifDelay, GifLooping (..), decodeGif, decodeGifImages, encodeGifImage, encodeGifImages)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (decodeJpeg, encodeDirectJpegAtQualityWithMetadata)
-import Codec.Picture.Png (encodePng)
+import Codec.Picture.Png (decodePng, encodePng)
 import Codec.Picture.Tiff (encodeTiff)
 import Control.Concurrent (forkIO, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
@@ -43,7 +43,7 @@ mediaSandboxTests = do
     it "should decode or refuse every test image of mozjpeg, libspng and libtiff" testLibraryImages
     it "should decode JPEG at the scale of the box, 1/8 to 1" testJpegScales
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
-    it "should refuse malformed and unsupported pictures" testMalformed
+    it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
   describe "host" $ do
@@ -59,11 +59,12 @@ mediaSandboxTests = do
     it "should fail calls while another handler replaces a signal handler of the host" testReplacedHandlers
     it "should decode and trap in concurrent calls" testConcurrent
   describe "frames" $ do
-    it "should write a still as the decoded picture, premultiplied" testStillFrames
+    it "should write a JPEG, PNG, BMP, TIFF or WebP still as the decoded picture, premultiplied" testStillFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
   describe "prepare" $ do
     it "should prepare pictures to send with master's bytes" testPrepareAsMaster
+    it "should prepare pictures fitted within a box, oriented and cropped to a square" testPrepareFitted
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
     it "should fail without a refusal when a read fails" testReaderFailures
   describe "bitmap file header" $
@@ -142,8 +143,10 @@ testCutOff = do
 testMalformed :: IO ()
 testMalformed = do
   jpeg <- encodeRGB 100 Nothing $ photo (37, 23)
+  webps <- mapM B.readFile ["cbits/media-sandbox/libwebp/examples/test.webp", "tests/fixtures/webp/animated.webp"]
   let withWidth w = jpegOfSize (w, 23) jpeg
-      inputs = [jpeg, BL.toStrict $ encodePng $ gradient (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23), BL.toStrict $ encodeBitmap $ photo (37, 23)]
+      gif = BL.toStrict $ encodeGifImage (generateImage (\x y -> fromIntegral (x * 3 + y * 5)) 37 23 :: Image Pixel8)
+      inputs = [jpeg, BL.toStrict $ encodePng $ gradient (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23), BL.toStrict $ encodeBitmap $ photo (37, 23), gif] <> webps
   forM_ [B.empty, "not a JPEG", "\xFF\xD8\xFF\xD9", withWidth 0, withWidth 65501] \input ->
     void <$> sandboxed wholeBox input >>= (`shouldSatisfy` isLeft)
   void <$> sandboxed wholeBox "\xFF\xD8\xFF\xD9" `shouldReturn` Left (FRefused "no image in JPEG")
@@ -328,7 +331,8 @@ testStillFrames :: IO ()
 testStillFrames = do
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
   pngs <- mapM (B.readFile . (pngDir </>)) ["basn6a08.png", "basn2c08.png", "basn0g08.png", "tbrn2c08.png", "basn2c16.png", "basn3p08.png", "basi2c08.png"]
-  let inputs = jpeg : pngs <> [BL.toStrict $ encodeBitmap $ photo (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23)]
+  webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  let inputs = jpeg : pngs <> [BL.toStrict $ encodeBitmap $ photo (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23), webp]
   forM_ inputs \input -> forM_ [id, halve] \scale -> do
     size <- either (fail . show) (pure . scale . headerSize) =<< readImageHeader defaultLimits input
     let decodeOptions = options defaultLimits size
@@ -393,6 +397,15 @@ testPrepareAsMaster
           (file, prefix) `shouldBe` (file, if preparedFormat == PreparedPNG then "data:image/png;base64" else "data:image/jpg;base64")
           (file, B64.decode (B.drop 1 base64) == Right sandboxUri) `shouldBe` (file, True)
         _ -> expectationFailure $ file <> ": " <> show (void <$> prepared)
+
+testPrepareFitted :: IO ()
+testPrepareFitted = do
+  jpeg <- encodeRGB 95 Nothing $ photo (200, 100)
+  forM_ [(jpeg, False, (64, 32)), (jpeg, True, (32, 32)), (jpegWithExif 6 jpeg, False, (32, 64)), (jpegWithExif 6 jpeg, True, (32, 32))] \(input, square, size) -> do
+    prepared <- prepareImage (PrepareOptions defaultLimits maxImagePixels (FittedWithin 64) square (const [PrepareFile PreparePNG 1048576])) input
+    case prepared of
+      Right (_, [Right Prepared {preparedFormat = PreparedPNG, preparedBytes}]) -> dynamicMap (\i -> (imageWidth i, imageHeight i)) <$> decodePng preparedBytes `shouldBe` Right size
+      _ -> expectationFailure $ show (void <$> prepared)
 
 testReaderSameAsBytes :: IO ()
 testReaderSameAsBytes = do
