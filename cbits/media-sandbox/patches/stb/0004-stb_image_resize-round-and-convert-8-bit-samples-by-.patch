@@ -1,0 +1,55 @@
+From 733d33f8cca33133e65bdfc064464cd01e5f25b8 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 01:09:33 +0000
+Subject: [PATCH] stb_image_resize: round and convert 8-bit samples by float
+ additions
+
+The encoder of 8-bit linear samples truncated (x + 0.5) with i32x4.trunc_sat_f64x2_zero, and the decoder converted with f32x4.convert_u32x4, which SIMDe emulates with SSE2 by a scalar loop with NaN and range checks and by several instructions.  As x + 0.5 lies in [0.5, 255.5], its truncation is its floor, which is computed exactly by adding 1.5 * 2^52, comparing x + 0.5 with the rounded value and subtracting 1 where that rounded up; the low 32 bits of the result are the integer.  The decoder's samples, below 256, are converted as signed integers.  The output is identical.
+---
+ stb_image_resize.h | 22 +++++++++++++++-------
+ 1 file changed, 15 insertions(+), 7 deletions(-)
+
+diff --git a/stb_image_resize.h b/stb_image_resize.h
+index 3f8ff4d..e2e8d15 100644
+--- a/stb_image_resize.h
++++ b/stb_image_resize.h
+@@ -1264,23 +1264,31 @@ static void stbir__decode_uint8_linear(const unsigned char* input, float* output
+         v128_t bytes = wasm_v128_load(input + i);
+         v128_t low = wasm_u16x8_extend_low_u8x16(bytes), high = wasm_u16x8_extend_high_u8x16(bytes);
+ 
+-        wasm_v128_store(output + i, wasm_f32x4_div(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_low_u16x8(low)), max));
+-        wasm_v128_store(output + i + 4, wasm_f32x4_div(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_high_u16x8(low)), max));
+-        wasm_v128_store(output + i + 8, wasm_f32x4_div(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_low_u16x8(high)), max));
+-        wasm_v128_store(output + i + 12, wasm_f32x4_div(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_high_u16x8(high)), max));
++        wasm_v128_store(output + i, wasm_f32x4_div(wasm_f32x4_convert_i32x4(wasm_u32x4_extend_low_u16x8(low)), max));
++        wasm_v128_store(output + i + 4, wasm_f32x4_div(wasm_f32x4_convert_i32x4(wasm_u32x4_extend_high_u16x8(low)), max));
++        wasm_v128_store(output + i + 8, wasm_f32x4_div(wasm_f32x4_convert_i32x4(wasm_u32x4_extend_low_u16x8(high)), max));
++        wasm_v128_store(output + i + 12, wasm_f32x4_div(wasm_f32x4_convert_i32x4(wasm_u32x4_extend_high_u16x8(high)), max));
+     }
+     for (; i < count; i++)
+         output[i] = ((float)input[i]) / stbir__max_uint8_as_float;
+ }
+ 
++static v128_t stbir__floor_bits(v128_t y)
++{
++    const v128_t shift = wasm_f64x2_splat(0x1.8p52);
++    v128_t t = wasm_f64x2_add(y, shift);
++
++    return wasm_f64x2_sub(t, wasm_v128_and(wasm_f64x2_lt(y, wasm_f64x2_sub(t, shift)), wasm_f64x2_splat(1)));
++}
++
+ static v128_t stbir__rounded_uint8(v128_t f)
+ {
+     const v128_t half = wasm_f64x2_splat(0.5);
+     v128_t scaled = wasm_f32x4_mul(wasm_f32x4_pmin(wasm_f32x4_pmax(f, wasm_f32x4_splat(0)), wasm_f32x4_splat(1)), wasm_f32x4_splat(stbir__max_uint8_as_float));
+ 
+-    return wasm_i32x4_shuffle(wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(scaled), half)),
+-                              wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(scaled, scaled, 2, 3, 2, 3)), half)),
+-                              0, 1, 4, 5);
++    return wasm_i32x4_shuffle(stbir__floor_bits(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(scaled), half)),
++                              stbir__floor_bits(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(scaled, scaled, 2, 3, 2, 3)), half)),
++                              0, 2, 4, 6);
+ }
+ 
+ static void stbir__encode_uint8_linear(const float* input, unsigned char* output, int count)

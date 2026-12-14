@@ -1,0 +1,173 @@
+From fa9939c35d068cbe49f5ac863579706f9851a0e9 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 23:54:25 +0000
+Subject: [PATCH] stb_image_resize: resample and convert 8-bit linear samples
+ with WebAssembly SIMD
+
+When compiled with WebAssembly SIMD, the decoding of 8-bit linear samples to floats, their encoding back, the horizontal downsampling of 3 and 4 channels and the vertical downsampling use 128-bit vectors.  Each sample is computed with the operations of the scalar code in the same order: products and sums in single precision, the division by 255, and the rounding of the encoder in double precision, so that the output is identical.  A vector of 3 channels stores the fourth lane, the first channel of the next pixel, unchanged, and the last output pixel of a row keeps the scalar code.
+---
+ stb_image_resize.h | 92 ++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 92 insertions(+)
+
+diff --git a/stb_image_resize.h b/stb_image_resize.h
+index ef9e6fe..6e78073 100644
+--- a/stb_image_resize.h
++++ b/stb_image_resize.h
+@@ -396,6 +396,10 @@ STBIRDEF int stbir_resize_region(  const void *input_pixels , int input_w , int
+ 
+ #include <math.h>
+ 
++#ifdef __wasm_simd128__
++#include <wasm_simd128.h>
++#endif
++
+ #ifndef STBIR_MALLOC
+ #include <stdlib.h>
+ // use comma operator to evaluate c, to avoid "unused parameter" warnings
+@@ -1249,6 +1253,63 @@ static float* stbir__get_decode_buffer(stbir__info* stbir_info)
+ 
+ #define STBIR__DECODE(type, colorspace) ((int)(type) * (STBIR_MAX_COLORSPACES) + (int)(colorspace))
+ 
++#ifdef __wasm_simd128__
++static void stbir__decode_uint8_linear(const unsigned char* input, float* output, int count)
++{
++    const v128_t max = wasm_f32x4_splat(stbir__max_uint8_as_float);
++    int i = 0;
++
++    for (; i + 16 <= count; i += 16)
++    {
++        v128_t bytes = wasm_v128_load(input + i);
++        v128_t low = wasm_u16x8_extend_low_u8x16(bytes), high = wasm_u16x8_extend_high_u8x16(bytes);
++
++        wasm_v128_store(output + i, wasm_f32x4_div(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_low_u16x8(low)), max));
++        wasm_v128_store(output + i + 4, wasm_f32x4_div(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_high_u16x8(low)), max));
++        wasm_v128_store(output + i + 8, wasm_f32x4_div(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_low_u16x8(high)), max));
++        wasm_v128_store(output + i + 12, wasm_f32x4_div(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_high_u16x8(high)), max));
++    }
++    for (; i < count; i++)
++        output[i] = ((float)input[i]) / stbir__max_uint8_as_float;
++}
++
++static v128_t stbir__rounded_uint8(v128_t f)
++{
++    const v128_t half = wasm_f64x2_splat(0.5);
++    v128_t scaled = wasm_f32x4_mul(wasm_f32x4_min(wasm_f32x4_max(f, wasm_f32x4_splat(0)), wasm_f32x4_splat(1)), wasm_f32x4_splat(stbir__max_uint8_as_float));
++
++    return wasm_i32x4_shuffle(wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(scaled), half)),
++                              wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(scaled, scaled, 2, 3, 2, 3)), half)),
++                              0, 1, 4, 5);
++}
++
++static void stbir__encode_uint8_linear(const float* input, unsigned char* output, int count)
++{
++    int i = 0;
++
++    for (; i + 16 <= count; i += 16)
++    {
++        v128_t low = wasm_i16x8_narrow_i32x4(stbir__rounded_uint8(wasm_v128_load(input + i)), stbir__rounded_uint8(wasm_v128_load(input + i + 4)));
++        v128_t high = wasm_i16x8_narrow_i32x4(stbir__rounded_uint8(wasm_v128_load(input + i + 8)), stbir__rounded_uint8(wasm_v128_load(input + i + 12)));
++
++        wasm_v128_store(output + i, wasm_u8x16_narrow_i16x8(low, high));
++    }
++    for (; i < count; i++)
++        output[i] = (unsigned char)((int)(stbir__saturate(input[i]) * stbir__max_uint8_as_float + 0.5));
++}
++
++static void stbir__add_scaled(float* output, const float* input, float coefficient, int count)
++{
++    const v128_t c = wasm_f32x4_splat(coefficient);
++    int i = 0;
++
++    for (; i + 4 <= count; i += 4)
++        wasm_v128_store(output + i, wasm_f32x4_add(wasm_v128_load(output + i), wasm_f32x4_mul(wasm_v128_load(input + i), c)));
++    for (; i < count; i++)
++        output[i] += input[i] * coefficient;
++}
++#endif
++
+ static void stbir__decode_scanline(stbir__info* stbir_info, int n)
+ {
+     int c;
+@@ -1285,6 +1346,14 @@ static void stbir__decode_scanline(stbir__info* stbir_info, int n)
+         {
+             int decode_pixel_index = x * channels;
+             int input_pixel_index = stbir__edge_wrap(edge_horizontal, x, input_w) * channels;
++#ifdef __wasm_simd128__
++            if (x == 0)
++            {
++                stbir__decode_uint8_linear((const unsigned char*)input_data, decode_buffer, input_w * channels);
++                x = input_w - 1;
++                continue;
++            }
++#endif
+             for (c = 0; c < channels; c++)
+                 decode_buffer[decode_pixel_index + c] = ((float)((const unsigned char*)input_data)[input_pixel_index + c]) / stbir__max_uint8_as_float;
+         }
+@@ -1596,11 +1665,22 @@ static void stbir__resample_horizontal_downsample(stbir__info* stbir_info, float
+                 int in_pixel_index = in_x * 3;
+                 int max_n = n1;
+                 int coefficient_group = coefficient_width * x;
++#ifdef __wasm_simd128__
++                v128_t in = wasm_f32x4_make(decode_buffer[in_pixel_index + 0], decode_buffer[in_pixel_index + 1], decode_buffer[in_pixel_index + 2], 0);
++#endif
+ 
+                 for (k = n0; k <= max_n; k++)
+                 {
+                     int out_pixel_index = k * 3;
+                     float coefficient = horizontal_coefficients[coefficient_group + k - n0];
++#ifdef __wasm_simd128__
++                    if (k < stbir_info->output_w - 1)
++                    {
++                        v128_t out = wasm_v128_load(output_buffer + out_pixel_index);
++                        wasm_v128_store(output_buffer + out_pixel_index, wasm_i32x4_shuffle(wasm_f32x4_add(out, wasm_f32x4_mul(in, wasm_f32x4_splat(coefficient))), out, 0, 1, 2, 7));
++                        continue;
++                    }
++#endif
+                     output_buffer[out_pixel_index + 0] += decode_buffer[in_pixel_index + 0] * coefficient;
+                     output_buffer[out_pixel_index + 1] += decode_buffer[in_pixel_index + 1] * coefficient;
+                     output_buffer[out_pixel_index + 2] += decode_buffer[in_pixel_index + 2] * coefficient;
+@@ -1623,10 +1703,14 @@ static void stbir__resample_horizontal_downsample(stbir__info* stbir_info, float
+                 {
+                     int out_pixel_index = k * 4;
+                     float coefficient = horizontal_coefficients[coefficient_group + k - n0];
++#ifdef __wasm_simd128__
++                    stbir__add_scaled(output_buffer + out_pixel_index, decode_buffer + in_pixel_index, coefficient, 4);
++#else
+                     output_buffer[out_pixel_index + 0] += decode_buffer[in_pixel_index + 0] * coefficient;
+                     output_buffer[out_pixel_index + 1] += decode_buffer[in_pixel_index + 1] * coefficient;
+                     output_buffer[out_pixel_index + 2] += decode_buffer[in_pixel_index + 2] * coefficient;
+                     output_buffer[out_pixel_index + 3] += decode_buffer[in_pixel_index + 3] * coefficient;
++#endif
+                 }
+             }
+             break;
+@@ -1745,6 +1829,9 @@ static void stbir__encode_scanline(stbir__info* stbir_info, int num_pixels, void
+     switch (decode)
+     {
+         case STBIR__DECODE(STBIR_TYPE_UINT8, STBIR_COLORSPACE_LINEAR):
++#ifdef __wasm_simd128__
++            stbir__encode_uint8_linear(encode_buffer, (unsigned char*)output_buffer, num_pixels * channels);
++#else
+             for (x=0; x < num_pixels; ++x)
+             {
+                 int pixel_index = x*channels;
+@@ -1755,6 +1842,7 @@ static void stbir__encode_scanline(stbir__info* stbir_info, int num_pixels, void
+                     ((unsigned char*)output_buffer)[index] = STBIR__ENCODE_LINEAR8(encode_buffer[index]);
+                 }
+             }
++#endif
+             break;
+ 
+         case STBIR__DECODE(STBIR_TYPE_UINT8, STBIR_COLORSPACE_SRGB):
+@@ -2015,6 +2103,10 @@ static void stbir__resample_vertical_downsample(stbir__info* stbir_info, int n)
+ 
+         float* ring_buffer_entry = stbir__get_ring_buffer_scanline(k, ring_buffer, ring_buffer_begin_index, ring_buffer_first_scanline, ring_buffer_entries, ring_buffer_length);
+ 
++#ifdef __wasm_simd128__
++        stbir__add_scaled(ring_buffer_entry, horizontal_buffer, coefficient, output_w * channels);
++        continue;
++#endif
+         switch (channels) {
+             case 1:
+                 for (x = 0; x < output_w; x++)
