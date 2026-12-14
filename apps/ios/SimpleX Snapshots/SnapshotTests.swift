@@ -35,21 +35,24 @@ final class SnapshotTests: XCTestCase {
             let theme = snapshotTheme(dark)
             CurrentColors = theme
             for scene in previewScenes() where scene.allSizes || size == "large" {
-                let themeName = dark ? "dark" : "light"
-                let file = "\(scene.name)-\(themeName)-\(size).png"
-                let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
-                try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
-                index.append([
-                    "scene": scene.name,
-                    "theme": themeName,
-                    "size": size,
-                    "file": file,
-                    "width": Int((image.size.width * image.scale).rounded()),
-                    "height": Int((image.size.height * image.scale).rounded()),
-                    "scale": image.scale,
-                    "contentSizeCategory": UIApplication.shared.preferredContentSizeCategory.rawValue
-                ])
+                try autoreleasepool {
+                    let themeName = dark ? "dark" : "light"
+                    let file = "\(scene.name)-\(themeName)-\(size).png"
+                    let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
+                    try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
+                    index.append([
+                        "scene": scene.name,
+                        "theme": themeName,
+                        "size": size,
+                        "file": file,
+                        "width": Int((image.size.width * image.scale).rounded()),
+                        "height": Int((image.size.height * image.scale).rounded()),
+                        "scale": image.scale,
+                        "contentSizeCategory": UIApplication.shared.preferredContentSizeCategory.rawValue
+                    ])
+                }
             }
+            print("snapshot pass \(dark ? "dark" : "light"): windows \(windowScene.windows.count)")
         }
         let data = try JSONSerialization.data(withJSONObject: index, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: dir.appendingPathComponent("index-\(size).json"))
@@ -1268,7 +1271,9 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
             drawStatusBar(dark: dark)
         }
     }
-    print("snapshot render \(scene.name)-\(dark ? "dark" : "light"): drawHierarchy \(drawn), bounds \(window.bounds), windows \(windowScene.windows.count)")
+    if !drawn {
+        print("snapshot render \(scene.name)-\(dark ? "dark" : "light"): drawHierarchy failed, windows \(windowScene.windows.count)")
+    }
     window.isHidden = true
     window.rootViewController = nil
     return image
