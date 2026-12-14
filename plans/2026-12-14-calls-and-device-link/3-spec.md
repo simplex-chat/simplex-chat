@@ -43,7 +43,11 @@ the phone (D52):
 
 ### 1.2 Core: the device link
 
-As the device-link plan designed them (its 3.2-3.6), with the changes that the decisions of 14 Dec require:
+A linked device is an entity of its own, in its own table (5), whose agent connection is referenced directly, without
+a chat user and without a `connections` row (D17, D28). Its messages are encoded by `encodeChatMessage` with
+`maxEncodedMsgLengthPQ` (chat:Protocol.hs:1011-1012, 1056-1064) and sent with the agent's `sendMessage`
+(mq:Messaging/Agent.hs:629) with `MsgFlags {notification = hasNotification tag}`, without chat items and without the
+`messages` and `msg_deliveries` rows.
 
 ```haskell
 data DeviceRole = DRMobile | DRDesktop
@@ -95,9 +99,9 @@ data DeviceLinkPlan
 data DeviceSettings = DeviceSettings {localName :: Maybe Text, connectWithoutAsking :: Bool}
 ```
 
-Differences from the device-link plan:
+Notes on these types:
 
-| Item | Change | Reason |
+| Item | Design | Reason |
 |---|---|---|
 | `connectWithoutAsking` | stored on both devices: on the phone for sessions that its desktop starts, shown as "Connect without asking" (D27); on the desktop for sessions that its phone starts, shown as "Connect without confirmation" (D46). The core passes it in the request event, and the app accepts at once when it is on (2.2) | D26, D46, D49 |
 | `DSRequestReceived` | holds the request: an invitation on the phone, or the phone's offer on the desktop | D46 |
@@ -158,6 +162,40 @@ Our code in simplex-chat/WebRTC (6.1) and the core are joined at runtime, so the
 and `app-lib` stays as it is (part 1, Packaging):
 
 ```c
+typedef uint64_t sxrtc_id;
+
+typedef enum {
+  SXRTC_LOCAL_SDP = 1,
+  SXRTC_LOCAL_CANDIDATE = 2,
+  SXRTC_ICE_STATE = 3,
+  SXRTC_SELECTED_PAIR = 4,
+  SXRTC_DC_OPEN = 5,
+  SXRTC_DC_MESSAGE = 6,
+  SXRTC_CLOSED = 7
+} sxrtc_event_type;
+
+typedef struct {
+  uint32_t type;
+  sxrtc_id pc;
+  int64_t value;
+  uint8_t *data;
+  size_t len;
+} sxrtc_event;
+
+typedef struct {
+  uint32_t abi_version;
+  sxrtc_id (*pc_create)(const char *config_json);
+  int (*pc_create_offer)(sxrtc_id pc, int ice_restart);
+  int (*pc_create_answer)(sxrtc_id pc);
+  int (*pc_set_remote)(sxrtc_id pc, const char *sdp_json);
+  int (*pc_add_candidates)(sxrtc_id pc, const char *candidates_json);
+  int (*dc_send)(sxrtc_id pc, const uint8_t *buf, size_t len);
+  void (*pc_close)(sxrtc_id pc);
+  void (*events_arm)(int (*wake)(int, void *), void *stable_ptr);
+  size_t (*events_poll)(sxrtc_event *out, size_t max);
+  void (*free)(void *p);
+} sxrtc_api;
+
 typedef struct {
   void *ctl;
   char *(*encrypt_media)(void *ctl, char *key, char *frame, int len);
@@ -169,11 +207,35 @@ typedef struct {
 int sx_webrtc_init(const sx_core_api *core);
 ```
 
-- `sxrtc_api` is the device-link plan's table (its 3.8), unchanged: `pc_create`, `pc_create_offer`,
-  `pc_create_answer`, `pc_set_remote`, `pc_add_candidates`, `dc_send`, `pc_close`, `events_arm`, `events_poll`,
-  `free`. `pc_create`'s JSON configuration gains the proxy of 4.7.
+`sxrtc_api` is the table that the core drives a session's peer connection with:
+
+| Function | Contract |
+|---|---|
+| `pc_create` | a peer connection with one data channel, from the JSON configuration `{iceServers, iceTransportPolicy, hostCandidates, udp, proxy}` of 4.7; 0 on error |
+| `pc_create_offer`, `pc_create_answer` | the local SDP comes as an event; `ice_restart` makes an ICE restart offer |
+| `pc_set_remote`, `pc_add_candidates` | JSON of the remote SDP and of a candidate list, as `WebRTCSession` holds them (4.2); 0 on success |
+| `dc_send` | one message on the data channel; returns when at most 1 MiB is buffered; 0 on success; a `safe` import in the core |
+| `pc_close` | closes the data channel and the peer connection; `SXRTC_CLOSED` follows |
+| `events_arm`, `events_poll` | WebRTC's threads only append events to the library's queue and call `wake`, which the core sets to `hs_try_putmvar` with its `StablePtr`; one Haskell thread drains the queue with `events_poll`; WebRTC's threads never call Haskell |
+| `free` | frees the `data` of an event |
+
+| Event | `value` | `data` |
+|---|---|---|
+| `SXRTC_LOCAL_SDP` | 0 | JSON of the offer or answer |
+| `SXRTC_LOCAL_CANDIDATE` | 0 | JSON of a candidate |
+| `SXRTC_ICE_STATE` | the ICE connection state as WebRTC's `IceConnectionState` numbers it, 0 new to 6 closed (w:api/peer_connection_interface.h:229-238) | none |
+| `SXRTC_SELECTED_PAIR` | the path: 1 local, 2 direct, 3 relay | none |
+| `SXRTC_DC_OPEN` | 0 | none |
+| `SXRTC_DC_MESSAGE` | 0 | the received message |
+| `SXRTC_CLOSED` | 0 | none |
+
+The path of a selected pair: a pair with a relay candidate is relay; a pair of host or peer-reflexive candidates with
+private addresses is local; any other pair is direct.
+
 - `sx_webrtc_init` keeps the core's functions for the frame cryptor and passes the library's `sxrtc_api` to the core
-  with `set_webrtc_api`.
+  with `set_webrtc_api`, which keeps it in an `IORef`; while it is unset, device commands return
+  `CEDeviceLinkUnavailable`, as in the notification and share extensions, the terminal app and the tests without the
+  loopback of section 7.
 - Android and desktop: `WebRTCNative.init(ctrl)`, a JNI function of the library, fills `sx_core_api` with the controller
   and with the functions of libsimplex, which `app-lib` has loaded (android/CMakeLists.txt:48-73;
   desktop/CMakeLists.txt:56-76, under kt:commonMain/cpp), found by name with `dlopen(..., RTLD_NOLOAD)` and `dlsym`,
@@ -256,8 +318,14 @@ on deviceConnect d:
 
 on x.rtc.inv d callId sentAt meta:                       -- phone
   unless valid(sentAt, brokerTs meta) -> drop
-  if busy -> event request with busyWith
-  else DSRequestReceived DRInvitation; event CEvtDeviceSessionRequest {device, expiresAt, connectWithoutAsking}
+  if another request is shown: queue it; drop it when it expires before it is shown
+  else DSRequestReceived DRInvitation
+       event CEvtDeviceSessionRequest {device, expiresAt, connectWithoutAsking, busyWith = the connected desktop, if any}
+
+on APIAcceptDeviceSession d while connected to a:       -- phone, "Switch to d", never without a tap
+  send x.rtc.end switched to a; end the session with a; then as accept for d
+on APIRejectDeviceSession d:
+  send x.rtc.end declined to d; none
 
 on x.rtc.offer d callId offer meta:                      -- desktop
   unless valid(brokerTs meta) -> drop
@@ -283,8 +351,9 @@ on iceState failed or disconnected: DSReconnecting; the phone sends an ICE resta
 on timeout, x.rtc.end, Disconnect: close pc; cancel the remote control session; none
 ```
 
-The app accepts at once, without showing the request, when `connectWithoutAsking` is on: on the desktop always (D46),
-on the phone while the app is open (D26, D49). It first loads the WebRTC library (4.6). A repeated `MSG`
+The app accepts at once, without showing the request, when `connectWithoutAsking` is on and `busyWith` is absent: on
+the desktop always (D46), on the phone while the app is open (D26, D49). It first loads the WebRTC library (4.6). The
+phone has one session at a time, as today (chat:Remote.hs:452-461). A repeated `MSG`
 (`MsgMeta.redelivered`, mq:Messaging/Agent/Protocol.hs:843) of an `x.rtc.*` message is acknowledged and dropped when its
 `callId` belongs to a state the session has left.
 
@@ -396,7 +465,55 @@ sequenceDiagram
   D->>P: x.rtc.answer with the remote control invitation
 ```
 
-The other flows are those of the device-link plan (its 2.2, 2.5-2.9), with the timers of part 1.
+A session that the desktop starts, reconnection, several desktops and a phone that does not answer follow the state
+machine of 2.2; their screens and texts are in part 1, section 4: strips 1-07, 1-09, 1-13 and 1-14.
+
+### 3.5 Upgrade of an old local-network link
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant D as Desktop
+  participant S as SMP server
+  participant P as Phone
+  U->>D: Upgrade link, on an old link's row
+  D->>D: APICreateDeviceLink (Just remoteHostId)
+  D->>S: one-time queue; link data with a remote control invitation of the existing pairing
+  U->>P: Upgrade link, scan
+  P->>S: LKEY, link data
+  P->>P: plan DLPUpgrade
+  U->>P: Upgrade
+  P->>S: join; the confirmation contains x.rtc.answer
+  S->>D: CONF
+  D->>S: allow, x.ok
+  P-->>D: ICE, data channel; remote control over it; the code confirmed
+```
+
+- The plan is `DLPUpgrade` when the invitation's `ca` equals `ctrl_fingerprint` of a stored desktop that has no
+  `linked_devices` row, the lookup that the phone makes today (chat:Remote.hs:467).
+- Both new `linked_devices` rows reference the existing `remote_hosts` and `remote_controllers` rows, so the phone's
+  files on the desktop are kept. Screens and texts: part 1, strip 1-11.
+
+### 3.6 Unlink
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant A as Unlinking device
+  participant B as Other device
+  U->>A: Unlink, confirmed
+  A->>B: x.rtc.end disconnected, during a session
+  A->>B: x.direct.del
+  A->>A: deletes the agent connection and the linked_devices row
+  B->>B: on receipt: ends the session, deletes the connection and the row
+  B-->>B: CEvtDeviceUnlinked
+```
+
+- The desktop also deletes the `remote_hosts` row and the phone's files, as today (chat:Remote.hs:335-344); the phone
+  deletes the `remote_controllers` row (chat:Remote.hs:710-714). Unlinking is allowed during a session, which today is
+  refused (chat:Remote.hs:716-718).
+- The hidden agent user is deleted with the last `linked_devices` row (4.5). A device that is offline receives
+  `x.direct.del` when it connects. Screens and texts: part 1, strip 1-12.
 
 ## 4. Protocol and API
 
@@ -511,8 +628,9 @@ agent user, which it creates first when it has none.
 | chat:Remote.hs:151, 470-471; chat:Library/Commands.hs:3805-3806 | `RCTLan` for old links; the port shown only for them |
 
 The chat module `Simplex.Chat.Remote.WebRTC` builds the `Backend` from a data channel: `backendSend` writes one TLS
-record per `dc_send`, waiting while 1 MiB is buffered; `backendRecv n` returns exactly `n` bytes from the channel's
-queue; `backendFlush` is `pure ()`; `backendClose` closes the session's peer connection with `pc_close`.
+record per `dc_send`, which returns once at most 1 MiB is buffered; `backendRecv n` returns exactly `n` bytes from the
+`SXRTC_DC_MESSAGE` events of the channel, kept in a queue; `backendFlush` is `pure ()`; `backendClose` closes the
+session's peer connection with `pc_close`.
 
 ### 4.5 Core API
 
