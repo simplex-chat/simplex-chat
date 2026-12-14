@@ -55,6 +55,7 @@ import ProtocolTests
 import OperatorTests
 import RandomServers
 import RemoteTests
+import System.Environment (lookupEnv)
 import Test.Hspec hiding (it)
 #if !MIN_VERSION_hspec(2,10,10)
 import Test.Hspec.Core.Spec (sequential)
@@ -81,6 +82,7 @@ import WebRTCTests
 
 main :: IO ()
 main = do
+  lookupEnv aloneVariable >>= mapM_ runAlone
   setLogLevel LogError
 #if !defined(dbPostgres)
   chatQueryStats <- TM.emptyIO

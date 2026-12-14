@@ -15,7 +15,7 @@ import Codec.Picture.Png (decodePng, encodePng)
 import Codec.Picture.Tiff (encodeTiff)
 import Control.Concurrent (forkIO, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar, takeMVar)
-import Control.Monad (forM, forM_, replicateM, replicateM_, void, when)
+import Control.Monad (forM, forM_, replicateM, replicateM_, unless, void, when)
 import Data.Bits (complement, shiftR)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
@@ -31,8 +31,11 @@ import Foreign (castPtr, copyBytes)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.MediaSandbox
 import System.Directory (listDirectory)
+import System.Environment (getEnvironment, getExecutablePath)
+import System.Exit (ExitCode (..), die, exitSuccess)
 import System.FilePath ((</>))
 import System.Info (os)
+import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import Test.Hspec
 
 mediaSandboxTests :: Spec
@@ -53,14 +56,15 @@ mediaSandboxTests = do
     it "should refuse a decode over the memory limit, the deadline or the pixel limit" testLimits
     it "should refuse a module trap, an access out of bounds after a message and a recursion past the call depth limit" testTraps
     it "should refuse invalid outputs of the module" testModuleOutputChecks
-    it "should stop an endless loop and a recursion at the deadline" testNeverEnding
-    it "should stop concurrent calls each at its own deadline" testDeadlinesOfConcurrentCalls
-    it "should run four calls at once, and a waiting call with its whole deadline" testWaitingCalls
-    it "should run two prepares at once, and display calls beside them" testDisplayBesidePrepares
-    it "should stop a call at the deadline when the read callback returns" testDeadlineInReadCallback
+    it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
+    it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
+    it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
+    it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
+    it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
-    it "should fail calls while another handler replaces a signal handler of the host" testReplacedHandlers
+    it "should fail calls while another handler replaces a signal handler of the host" $
+      if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should decode and trap in concurrent calls" testConcurrent
   describe "frames" $ do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still as the decoded picture, premultiplied" testStillFrames
@@ -72,6 +76,29 @@ mediaSandboxTests = do
     it "should fail without a refusal when a read fails" testReaderFailures
   describe "bitmap file header" $
     it "should write the file header of a DIB with a core, info or V5 header, with and without a colour table" testBmpFileHeader
+
+aloneTests :: [(String, IO ())]
+aloneTests =
+  [ ("testNeverEnding", testNeverEnding),
+    ("testDeadlinesOfConcurrentCalls", testDeadlinesOfConcurrentCalls),
+    ("testWaitingCalls", testWaitingCalls),
+    ("testDisplayBesidePrepares", testDisplayBesidePrepares),
+    ("testDeadlineInReadCallback", testDeadlineInReadCallback),
+    ("testReplacedHandlers", testReplacedHandlers)
+  ]
+
+alone :: String -> Expectation
+alone name = do
+  exe <- getExecutablePath
+  environment <- getEnvironment
+  (code, out, err) <- readCreateProcessWithExitCode (proc exe []) {env = Just $ (aloneVariable, name) : environment} ""
+  unless (code == ExitSuccess) $ expectationFailure $ name <> " in a child process, " <> show code <> ":\n" <> out <> err
+
+runAlone :: String -> IO ()
+runAlone name = maybe (die $ "no test " <> name) (>> exitSuccess) $ lookup name aloneTests
+
+aloneVariable :: String
+aloneVariable = "SANDBOX_TEST_ALONE"
 
 jpegDir :: FilePath
 jpegDir = "cbits/media-sandbox/mozjpeg/testimages"
@@ -389,11 +416,9 @@ testCallsWithoutDeadline = do
   void <$> prepareImage prepare jpeg `shouldReturn` Left (FRefused "invalid argument")
 
 testReplacedHandlers :: IO ()
-testReplacedHandlers
-  | os == "mingw32" = pendingWith "the handlers of Windows are vectored exception handlers"
-  | otherwise = do
-      forM_ [0, 1, 2] \replaced -> (replaced,) <$> loadSandboxReplaced small replaced `shouldReturn` (replaced, Left (FTransient "signal handler replaced"))
-      loadSandboxByte small 0 `shouldReturn` Right 0
+testReplacedHandlers = do
+  forM_ [0, 1, 2] \replaced -> (replaced,) <$> loadSandboxReplaced small replaced `shouldReturn` (replaced, Left (FTransient "signal handler replaced"))
+  loadSandboxByte small 0 `shouldReturn` Right 0
   where
     small = defaultLimits {memoryLimitMB = 16}
 
