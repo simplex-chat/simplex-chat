@@ -45,6 +45,7 @@ data Limits = Limits
     maxFileBytes :: Int64,
     memoryMB :: Int
   }
+  deriving (Show)
 
 pickedLimits :: Limits
 pickedLimits = pickedWithin maxDecodeMemoryMB

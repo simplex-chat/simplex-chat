@@ -376,7 +376,7 @@ getRemoteFile rhId rf = do
 processRemoteCommand :: RemoteHostId -> RemoteHostClient -> ChatCommand -> ByteString -> Int -> CM ChatResponse
 processRemoteCommand remoteHostId c cmd s retryNum = case cmd of
   SendFile chatName f -> sendFile "/f" chatName f
-  SendImage chatName f -> sendFile "/img" chatName f
+  SendImage _ chatName f -> sendFile "/img" chatName f
   _ -> chatRemoteSend s
   where
     sendFile cmdName chatName (CryptoFile path cfArgs) = do
