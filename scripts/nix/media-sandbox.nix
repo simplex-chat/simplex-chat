@@ -43,6 +43,7 @@ let
       ${copyLibraries "$out"}
     '' + "/wabt";
     patches = lib.filesystem.listFilesRecursive ../../cbits/media-sandbox/patches/wabt;
+    patchFlags = [ "-p1" "-F0" ];
     nativeBuildInputs = [ pkgs.cmake pkgs.python3 ];
     cmakeFlags = [ "-DBUILD_TESTS=OFF" "-DBUILD_LIBWASM=OFF" "-DWITH_WASI=OFF" ];
     buildPhase = "cmake --build . --target wasm2c --parallel $NIX_BUILD_CORES";
