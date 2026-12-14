@@ -23,16 +23,11 @@ In the SimpleX app, you will need:
 
 ## Step 1. Find a name
 
-Open [simplex.domains](https://simplex.domains), type the name you want and tap
-the search button. A name must have 6 to 63 letters: a–z, 0–9 and single
-hyphens between them.
+Open [simplex.domains](https://simplex.domains) and search for the name you
+want. A name must have 6 to 63 letters: a–z, 0–9 and single hyphens between
+them. If the name is available, tap **Register**.
 
 <img src="./images/register-simplex-name-search.png" alt="mystore.simplex, available, with Register" width="300">
-
-- If the name is available, you will see its price and **Register**. Tap
-  **Register**.
-- If you see **Taken**, somebody has already registered this name, and you will
-  need to choose another one.
 
 ## Step 2. Add your links
 
@@ -43,10 +38,6 @@ You can copy it in the app:
   SimpleX address**;
 - your channel link, for `#mychannel`: tap **Share link** in the channel's
   **Channel link**.
-
-On a phone, you can also scan the link's QR code. If you want to add the other
-link too, tap **Add a channel link** or **Add a contact address**. Then tap
-**Continue**.
 
 <img src="./images/register-simplex-name-links.png" alt="Your name's links with the contact address of My Store" width="300">
 
@@ -59,19 +50,11 @@ year.
 
 ## Step 3. Check your order and pay
 
-On **Check your order**, you will see the name, how long it will be active and
-until which date, and the total price. Choose **Card**, **Bitcoin** or
-**Monero**, tick **I accept the SimpleX Names Conditions of Use** and tap
-**Pay**.
+On **Check your order**, choose **Card**, **Bitcoin** or **Monero**, tick **I
+accept the SimpleX Names Conditions of Use** and tap **Pay**. For Bitcoin or
+Monero, send the amount shown before the invoice expires.
 
 <img src="./images/register-simplex-name-check-order.png" alt="Check your order" width="300">
-
-- **Card**: enter your card details and tap **Pay**.
-- **Bitcoin** or **Monero**: send the amount shown to the address shown before
-  the invoice expires. You can use **Copy**, **Open in wallet** or, on a
-  computer, the QR code.
-
-Until you pay, you can cancel the invoice with **Cancel this invoice**.
 
 If you want to pay in ether, tap **Pay with ETH**. app.simplex.domains will
 open with the name and its links already filled in. There, you will register the
@@ -82,19 +65,14 @@ links in app.simplex.domains. After registering the name, go to Step 5.
 ## Step 4. Keep the page open and save your name key
 
 After you pay, keep the page open until the name is registered. It will take a
-few minutes: you will see **Confirming your payment** or **Paying by card**,
-and then **Registering mystore.simplex**. If you close the page earlier, you can
-open **Your names** and tap **Open** on the name to finish.
+few minutes. If you close the page earlier, you can open **Your names** and tap
+**Open** on the name to finish.
 
 Once your payment has been received, tap **Show name key**, copy the key and
 save it outside this browser. You will need this key to control your name and
 to edit its links, and it is stored only in this browser. Never share it with
 anybody. If you lose it, nobody will be able to recover the key or the control
 of the name.
-
-When the name has been registered, you will see **mystore.simplex is
-registered**, the date until which it is registered, your name key and **Edit
-links**.
 
 <img src="./images/register-simplex-name-name-key.png" alt="Confirming your payment, with the name key shown" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-registered.png" alt="mystore.simplex is registered" width="300">
 
@@ -130,17 +108,12 @@ turn on **Verify SimpleX names** in **Your privacy** > **More privacy**.
 ## Register with a code
 
 If you have a code from SimpleX, open **Check your code** at the top of
-simplex.domains (in the menu on a phone) and enter the code. You will see what
-you can register with it, for example: "Use this code to register a free name
-with 8 or more letters, for 2 years." Tap **Find a name**.
+simplex.domains (in the menu on a phone), enter the code and tap **Find a
+name**. Then follow Steps 1 to 5: on **Check your order**, tick **I accept the
+SimpleX Names Conditions of Use** and tap **Register with your code**. **Show
+name key** will appear while the name is being registered.
 
 <img src="./images/register-simplex-name-code.png" alt="Check your code with a code from SimpleX" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-code-free.png" alt="mychannel.simplex shown as Free" width="300">
-
-When you search, the names that you can register with the code will be shown as
-**Free**. Then follow Steps 2 to 5: on **Check your order**, tick **I accept the
-SimpleX Names Conditions of Use** and tap **Register with your code**. You will
-not need to pay, and **Show name key** will appear while the name is being
-registered.
 
 ## Your names and your name key
 
@@ -161,9 +134,7 @@ To change the links, tap **Edit links** on the page of the registered name or
 in **Your names**. If the name has no links yet, the button will be **Add
 links**.
 
-Change the links and tap **Save links**. The change will be signed with your
-name key, and you will not need to pay for it. Each save will count as one
-edit, and you will see the number of edits left this year under the button. The
+Each save of the links will count as one of the name's edits for the year. The
 app will show the new links within a few minutes.
 
 <img src="./images/register-simplex-name-edit-links.png" alt="Edit links of mychannel.simplex" width="300">
