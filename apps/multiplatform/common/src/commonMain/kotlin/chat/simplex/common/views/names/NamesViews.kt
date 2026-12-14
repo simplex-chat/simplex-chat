@@ -1110,7 +1110,7 @@ internal fun BringInNameLayout(profileName: String, check: NameMoveCheck, accept
   ) {
     NamesTitle(stringResource(MR.strings.names_bring_in_a_name))
     SectionView {
-      NameRow(stringResource(MR.strings.names_order_name_code), check.codeShown)
+      NameRow(stringResource(MR.strings.names_order_name_code), check.codeShown, checked = true)
       NameRow(stringResource(MR.strings.names_order_name), check.simplexDomain)
       NameRow(stringResource(MR.strings.names_order_until), localDate(check.termEnds))
       when (check.opens) {
@@ -1418,11 +1418,14 @@ private fun NameNote(text: AnnotatedString, color: Color, onClick: (() -> Unit)?
 }
 
 @Composable
-private fun NameRow(title: String, value: String, action: Pair<androidx.compose.ui.graphics.painter.Painter, () -> Unit>? = null, link: Pair<String, () -> Unit>? = null, valueColor: Color = Color.Unspecified) {
+private fun NameRow(title: String, value: String, action: Pair<androidx.compose.ui.graphics.painter.Painter, () -> Unit>? = null, link: Pair<String, () -> Unit>? = null, valueColor: Color = Color.Unspecified, checked: Boolean = false) {
   SectionItemViewSpaceBetween {
     Text(title, color = MaterialTheme.colors.secondary)
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text(value, color = valueColor)
+      if (checked) {
+        Icon(painterResource(MR.images.ic_check), null, Modifier.padding(start = 6.dp).size(18.dp), tint = SimplexGreen)
+      }
       if (action != null) {
         Icon(action.first, null, Modifier.padding(start = 6.dp).size(18.dp).clickable(onClick = action.second), tint = MaterialTheme.colors.primary)
       }
