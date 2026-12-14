@@ -29,6 +29,7 @@ struct GroupChatInfoView: View {
     @State private var groupLink: GroupLink?
     @State private var groupLinkMemberRole: GroupMemberRole = .member
     @State private var groupLinkNavLinkActive: Bool = false
+    @State private var channelNameByHand = false
     @State private var addMembersNavLinkActive: Bool = false
     @State private var connectionStats: ConnectionStats?
     @State private var connectionCode: String?
@@ -691,7 +692,33 @@ struct GroupChatInfoView: View {
     }
 
     private func channelSimplexNameButton() -> some View {
-        NavigationLink {
+        let claimed = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.shortName
+        return ZStack {
+            Button {
+                if let user = chatModel.currentUser {
+                    showChannelNames(user, groupId: groupInfo.groupId, claimed: claimed != nil, setNameByHand: { channelNameByHand = true })
+                } else {
+                    channelNameByHand = true
+                }
+            } label: {
+                if let claimed {
+                    Label("\(claimed)", systemImage: "number").foregroundColor(theme.colors.onBackground)
+                } else {
+                    Label("Get SimpleX name (BETA)", systemImage: "number").foregroundColor(theme.colors.onBackground)
+                }
+            }
+            NavigationLink(isActive: $channelNameByHand) {
+                channelNameByHandView()
+            } label: {
+                EmptyView()
+            }
+            .frame(width: 1, height: 1)
+            .hidden()
+        }
+    }
+
+    private func channelNameByHandView() -> some View {
+        Group {
             let domain = if let d = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.shortName { "#\(d)" } else { "" }
             SetSimplexDomainView(
                 title: "SimpleX name",
@@ -713,12 +740,6 @@ struct GroupChatInfoView: View {
                     }
                 }
             )
-        } label: {
-            if let d = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.shortName {
-                Label("\(d)", systemImage: "number")
-            } else {
-                Label("Get SimpleX name (BETA)", systemImage: "number")
-            }
         }
     }
 

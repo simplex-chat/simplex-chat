@@ -33,10 +33,12 @@ enum NamesScreen {
 
 final class NamesFlow: ObservableObject {
     @Published var stack: [NamesScreen]
+    let target: NameOpens
     weak var sheet: UIViewController?
 
-    init(_ root: NamesScreen) {
+    init(_ root: NamesScreen, target: NameOpens) {
         stack = [root]
+        self.target = target
     }
 
     func push(_ screen: NamesScreen) {
@@ -72,8 +74,9 @@ final class NameOrderDraft: ObservableObject {
     let onPlaced: (NameOrder) -> Void
     let remove: (() -> Void)?
     let keptPayment: Bool
+    let target: NameOpens
 
-    init(order: NameOrder, accepted: Bool, changeOpens: @escaping (NameOpens) async throws -> NameOrder, place: @escaping (NameOrder) async throws -> NameOrder, onPlaced: @escaping (NameOrder) -> Void, remove: (() -> Void)? = nil, keptPayment: Bool = false) {
+    init(order: NameOrder, accepted: Bool, changeOpens: @escaping (NameOpens) async throws -> NameOrder, place: @escaping (NameOrder) async throws -> NameOrder, onPlaced: @escaping (NameOrder) -> Void, remove: (() -> Void)? = nil, keptPayment: Bool = false, target: NameOpens) {
         self.order = order
         self.accepted = accepted
         self.changeOpens = changeOpens
@@ -81,13 +84,49 @@ final class NameOrderDraft: ObservableObject {
         self.onPlaced = onPlaced
         self.remove = remove
         self.keptPayment = keptPayment
+        self.target = target
     }
 }
 
-func showNames(_ user: User, _ root: NamesScreen) {
-    let flow = NamesFlow(root)
+func showNames(_ user: User, _ root: NamesScreen, target: NameOpens = .address) {
+    let flow = NamesFlow(root, target: target)
     flow.sheet = showAppSheet {
         NamesFlowView(user: user, flow: flow)
+    }
+}
+
+func showChannelNames(_ user: User, groupId: Int64, claimed: Bool, setNameByHand: @escaping () -> Void) {
+    if user.hidden { return setNameByHand() }
+    Task {
+        await loadNameOrders(user)
+        await MainActor.run {
+            let names = NamesModel.shared
+            let order = names.orders.first { $0.opens == .channel(groupId: groupId) && !$0.draft }
+            if let order, names.userId == user.userId {
+                showNames(user, orderScreen(order), target: order.opens)
+            } else if claimed {
+                setNameByHand()
+            } else {
+                showNames(user, .welcome, target: .channel(groupId: groupId))
+            }
+        }
+    }
+}
+
+private func orderTarget(_ opens: NameOpens) -> NameOpens {
+    if case .channel = opens { opens } else { .address }
+}
+
+private func channelName(_ groupId: Int64) -> String {
+    ChatModel.shared.getGroupChat(groupId)?.chatInfo.displayName ?? "\(groupId)"
+}
+
+private func opensText(_ profileName: String, _ opens: NameOpens) -> String {
+    switch opens {
+    case .address: String.localizedStringWithFormat(NSLocalizedString("%@'s address", comment: "name opens"), profileName)
+    case let .channel(groupId): "#" + channelName(groupId)
+    case .channelDeleted: NSLocalizedString("A deleted channel", comment: "name opens")
+    case .nothing: NSLocalizedString("Nothing", comment: "name opens")
     }
 }
 
@@ -108,7 +147,7 @@ func openNameOrderLink(_ user: User) {
         await MainActor.run {
             let names = NamesModel.shared
             if names.userId == user.userId, let order = names.current ?? names.ended {
-                showNames(user, orderScreen(order))
+                showNames(user, orderScreen(order), target: orderTarget(order.opens))
             }
         }
     }
@@ -246,7 +285,8 @@ struct NamesFlowView: View {
             changeOpens: { _ in order },
             place: { o in try await payInBrowser(userId, o) },
             onPlaced: { inBrowser in NamesModel.shared.update(userId: userId, order: inBrowser) },
-            remove: { removeBrowserOrder(order, depth: depth) }
+            remove: { removeBrowserOrder(order, depth: depth) },
+            target: orderTarget(order.opens)
         )
     }
 
@@ -321,7 +361,7 @@ struct NamesFlowView: View {
         do {
             let order: NameOrder
             do {
-                order = try await apiCreateNameOrder(user.userId, name, .address, code)
+                order = try await apiCreateNameOrder(user.userId, name, flow.target, code)
             } catch let error {
                 guard case .error(.nameOrderError(.noAddressLink)) = error as? ChatError else { throw error }
                 await MainActor.run {
@@ -347,7 +387,8 @@ struct NamesFlowView: View {
                         NamesModel.shared.update(userId: userId, order: placed)
                     }
                 },
-                remove: code == nil ? { removeBrowserOrder(order, depth: depth) } : nil
+                remove: code == nil ? { removeBrowserOrder(order, depth: depth) } : nil,
+                target: flow.target
             )
             await MainActor.run { flow.push(.order(draft: draft)) }
         } catch let error {
@@ -390,7 +431,8 @@ struct NamesFlowView: View {
                     },
                     place: { o in try await apiSelectOrderName(userId, o.nameOrderId, o.simplexDomain, o.opens, o.terms.termsHash) },
                     onPlaced: { placed in self.placed(placed, depth: depth) },
-                    keptPayment: { if case .paid = taken.kind { true } else { false } }()
+                    keptPayment: { if case .paid = taken.kind { true } else { false } }(),
+                    target: orderTarget(taken.opens)
                 )
                 await MainActor.run { flow.push(.order(draft: draft)) }
             } catch let error {
@@ -967,7 +1009,8 @@ struct NameOrderView: View {
             showConditions: { showConditionsSheet(draft.order.terms) { draft.accepted = true } },
             register: register,
             remove: draft.remove,
-            keptPayment: draft.keptPayment
+            keptPayment: draft.keptPayment,
+            target: draft.target
         )
     }
 
@@ -1023,10 +1066,12 @@ struct NameOrderLayout: View {
     var register: () -> Void
     var remove: (() -> Void)? = nil
     var keptPayment = false
+    var target: NameOpens = .address
 
     var body: some View {
         let waiting = if case .browser = order.stage { true } else { false }
-        let opensAddress = String.localizedStringWithFormat(NSLocalizedString("%@'s address", comment: "name opens"), profileName)
+        let fixedOpens = waiting || order.opens == .channelDeleted
+        let openLink = if case .channel = target { NSLocalizedString("Open your channel", comment: "name row link") } else { NSLocalizedString("Open your address", comment: "name row link") }
         GeometryReader { g in
             ScrollView {
                 VStack(spacing: 0) {
@@ -1034,12 +1079,12 @@ struct NameOrderLayout: View {
                     NameRows {
                         NameRow(title: NSLocalizedString("Name", comment: "name row"), value: order.simplexDomain)
                         Divider()
-                        if waiting {
-                            NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: order.opens == .address ? opensAddress : NSLocalizedString("Nothing", comment: "name opens"))
-                        } else if order.opens == .address {
-                            NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: opensAddress, action: (icon: "xmark", run: { setOpens(.nothing) }))
+                        if fixedOpens {
+                            NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: opensText(profileName, order.opens))
+                        } else if order.opens != .nothing {
+                            NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: opensText(profileName, order.opens), action: (icon: "xmark", run: { setOpens(.nothing) }))
                         } else {
-                            NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: NSLocalizedString("Nothing", comment: "name opens"), link: (text: NSLocalizedString("Open your address", comment: "name row link"), run: { setOpens(.address) }))
+                            NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: NSLocalizedString("Nothing", comment: "name opens"), link: (text: openLink, run: { setOpens(target) }))
                         }
                         Divider()
                         NameRow(title: NSLocalizedString("Until", comment: "name row"), value: String.localizedStringWithFormat(NSLocalizedString("%@ · %d years", comment: "name until"), localDate(order.termEnds), order.kind.orderYears))
@@ -1244,9 +1289,11 @@ private func moveSteps(_ progress: NameMoveProgress?) -> [(label: String, state:
 }
 
 private func registeredNote(_ profileName: String, _ opens: NameOpens, _ wordsShown: Bool) -> String {
-    let shown = opens == .address
-        ? String.localizedStringWithFormat(NSLocalizedString("The name is shown on %@'s address now.", comment: "names note"), profileName)
-        : NSLocalizedString("The name is yours. It opens nothing yet.", comment: "names note")
+    let shown = switch opens {
+    case .address: String.localizedStringWithFormat(NSLocalizedString("The name is shown on %@'s address now.", comment: "names note"), profileName)
+    case let .channel(groupId): String.localizedStringWithFormat(NSLocalizedString("The name is shown on #%@ now.", comment: "names note"), channelName(groupId))
+    case .channelDeleted, .nothing: NSLocalizedString("The name is yours. It opens nothing yet.", comment: "names note")
+    }
     return wordsShown ? shown : shown + " " + NSLocalizedString("You can still save your recovery key.", comment: "names note")
 }
 
@@ -1465,8 +1512,10 @@ private func nameStateText(_ profileName: String, _ order: NameOrder) -> String 
         if order.opens == .nothing { return NSLocalizedString("Opens nothing", comment: "name state") }
         switch shownOn {
         case let .another(simplexDomain): return String.localizedStringWithFormat(NSLocalizedString("Replaced by %@", comment: "name state"), simplexDomain)
-        case .notShown: return String.localizedStringWithFormat(NSLocalizedString("Until %@ · not shown on your address", comment: "name state"), until)
-        case .this: return String.localizedStringWithFormat(NSLocalizedString("Until %@ · opens %@", comment: "name state"), until, String.localizedStringWithFormat(NSLocalizedString("%@'s address", comment: "name opens"), profileName))
+        case .notShown:
+            if case .channel = order.opens { return String.localizedStringWithFormat(NSLocalizedString("Until %@ · not shown on your channel", comment: "name state"), until) }
+            return String.localizedStringWithFormat(NSLocalizedString("Until %@ · not shown on your address", comment: "name state"), until)
+        case .this: return String.localizedStringWithFormat(NSLocalizedString("Until %@ · opens %@", comment: "name state"), until, opensText(profileName, order.opens))
         }
     case .taken: return NSLocalizedString("Taken", comment: "name state")
     case .notRegistered: return NSLocalizedString("Not registered", comment: "name state")
@@ -1625,11 +1674,12 @@ struct SimplexNameLayout: View {
                 if let registered {
                     NameRow(title: NSLocalizedString("Until", comment: "name row"), value: localDate(registered.expiresAt))
                 }
-                NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: order.opens == .nothing ? NSLocalizedString("Nothing", comment: "name opens") : String.localizedStringWithFormat(NSLocalizedString("%@'s address", comment: "name opens"), profileName))
+                NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: opensText(profileName, order.opens))
             } footer: {
-                switch registered?.shownOn {
-                case let .another(simplexDomain): Text(String.localizedStringWithFormat(NSLocalizedString("Replaced by %@", comment: "name state"), simplexDomain))
-                case .notShown where order.opens == .address: Text("This name is not shown on your address.")
+                switch (registered?.shownOn, order.opens) {
+                case let (.another(simplexDomain), _): Text(String.localizedStringWithFormat(NSLocalizedString("Replaced by %@", comment: "name state"), simplexDomain))
+                case (.notShown, .address): Text("This name is not shown on your address.")
+                case (.notShown, .channel): Text("This name is not shown on your channel.")
                 default: EmptyView()
                 }
             }

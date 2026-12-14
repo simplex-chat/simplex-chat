@@ -3,12 +3,15 @@ import SimpleXChat
 
 enum NameOpens: Codable, Hashable {
     case address
+    case channel(groupId: Int64)
+    case channelDeleted
     case nothing
 
     var cmdString: String {
         switch self {
         case .address: "address"
-        case .nothing: "nothing"
+        case let .channel(groupId): "channel=\(groupId)"
+        case .channelDeleted, .nothing: "nothing"
         }
     }
 }

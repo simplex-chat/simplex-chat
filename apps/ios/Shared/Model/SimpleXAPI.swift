@@ -2461,6 +2461,7 @@ func nameErrorText(_ error: Error) -> String {
         case .signatureNotAsked: return NSLocalizedString("These conditions are no longer the ones to accept. Open the order again.", comment: "alert message")
         case .nameCodeHoldsNoName: return NSLocalizedString("This name code holds no registered name.", comment: "alert message")
         case .nameOpensAnotherAddress: return NSLocalizedString("Set your address on the name at simplex.domains first.", comment: "alert message")
+        case .notPublicChannel: return NSLocalizedString("A name opens only a public channel you own.", comment: "alert message")
         case let .serviceRefused(refusal, _): return nameRefusalText(refusal)
         case let .invalidResponse(message): return String.localizedStringWithFormat(NSLocalizedString("Invalid service response: %@", comment: "alert message"), message)
         }

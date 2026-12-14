@@ -97,6 +97,17 @@ final class NamesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testChannelOrder() async throws {
+        try recorded("names/channel-order-draft")
+        let order = try await apiCreateNameOrder(1, "alicebakery.simplex", .channel(groupId: 1), "NAME_CODE")
+        XCTAssertEqual(order.opens, .channel(groupId: 1))
+        XCTAssertEqual(order.stage, .draft)
+        try recorded("names/channel-order-registered")
+        await loadNameOrders(User.sampleData)
+        XCTAssertEqual(NamesModel.shared.orders.first?.registration, .registered(expiresAt: expiresAt, shownOn: .this))
+    }
+
+    @MainActor
     func testMoveName() async throws {
         try recorded("names/move-released")
         let order = try await apiMoveName(1, "NAME_KEY", "TERMS_HASH")
