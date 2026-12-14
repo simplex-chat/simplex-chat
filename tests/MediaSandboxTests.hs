@@ -375,7 +375,7 @@ testDisplayBesidePrepares = do
             { inputRead = \offset p n -> do
                 isFirst <- atomicModifyIORef' first (False,)
                 when isFirst do
-                  atomicModifyIORef' count \n -> (n + 1, ())
+                  atomicModifyIORef' count \c -> (c + 1, ())
                   putMVar entered ()
                   readMVar release
                 inputRead (bytesInput jpeg) offset p n
