@@ -18,6 +18,7 @@ const stoppedResult = {content: [{type: "text", text: "The SimpleX service stopp
 let root: string
 let server: Server | undefined
 const seen: string[] = []
+const turns: unknown[] = []
 let statuses = 0
 const service = new EventEmitter()
 
@@ -49,6 +50,10 @@ async function fakeService(onCall: OnCall, onAttach: (res: ServerResponse) => vo
     },
     "POST /permission": async (body, res) => {
       seen.push(`permission ${JSON.stringify(body)}`)
+      sendJson(res, 200, {})
+    },
+    "POST /turn": async (body, res) => {
+      turns.push(body)
       sendJson(res, 200, {})
     },
   })
@@ -102,6 +107,7 @@ const stdins: PassThrough[] = []
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "simplex-mcp-session-"))
   seen.length = 0
+  turns.length = 0
   statuses = 0
   ServiceClient.forRoot(root)
 })
@@ -189,6 +195,7 @@ describe("session server", () => {
     expect((await listCall(client)).result).toEqual(refused)
     expect((await client.request("tools/call", {name: "receive", arguments: {chat: "@1"}})).result).toEqual(refused)
     client.notify("notifications/claude/channel/permission_request", {request_id: "abcde", tool_name: "Bash", description: "Run shell command", input_preview: "ls"})
+    await client.request("tools/call", {name: "session_measure", arguments: {week: {percent: 35.4, resetsAt: 1_797_588_000}}})
     await new Promise(resolve => setTimeout(resolve, 1_500))
     expect(seen).toEqual([registered])
     expect(errors).toEqual([])
@@ -215,7 +222,7 @@ describe("session server", () => {
     const {client} = await session({}, () => (spawned(), pending))
     await spawning
     const {result} = await client.request("tools/list")
-    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "goal", "pre_tool_use"])
+    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "goal", "session_measure", "pre_tool_use"])
   })
 
   it("answers the PreToolUse hook's call with allow for a tool that the service approved, and with an empty text for other tools, after its /attach ends and in a run that is not interactive", async () => {
@@ -238,6 +245,43 @@ describe("session server", () => {
     await again
     expect(await hook(client, "Bash")).toEqual(none)
     for (const env of [{CLAUDE_CODE_ENTRYPOINT: "sdk-cli"}, {CLAUDE_PLUGIN_OPTION_APPROVE: "x"}]) expect(await hook((await session(env)).client, "Bash")).toEqual(none)
+  })
+
+  it("passes the weekly window of the hooks module's session_measure to /turn with the session, Claude Code's process and the time, answers with an empty text, and sends nothing in a non-interactive run", async () => {
+    await fakeService(async res => endWithResult(res, listResult))
+    const week = {percent: 35.4, resetsAt: 1_797_588_000}
+    const measure = async (to: LineClient) => (await to.request("tools/call", {name: "session_measure", arguments: {week}})).result.content
+    const spawn = jest.fn(noSpawn)
+    expect(await measure((await session({CLAUDE_CODE_ENTRYPOINT: "sdk-cli"}, spawn)).client)).toEqual([{type: "text", text: ""}])
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect([seen, turns, spawn.mock.calls]).toEqual([[], [], []])
+    const {client} = await session()
+    await listCall(client)
+    expect(await measure(client)).toEqual([{type: "text", text: ""}])
+    await until(() => turns.length === 1)
+    expect(turns).toEqual([{id, pid: process.ppid, at: expect.any(Number), limits: {week}}])
+  })
+
+  it("stamps session_measure with the time of the call, also while it waits for /attach", async () => {
+    const attachedAt: number[] = []
+    await fakeService(async res => endWithResult(res, listResult), res => void setTimeout(() => (attachedAt.push(Date.now()), attachLine(res)), 200))
+    const {client} = await session()
+    await client.request("tools/call", {name: "session_measure", arguments: {week: {percent: 35.4, resetsAt: 1_797_588_000}}})
+    await until(() => turns.length > 0, 600)
+    expect((turns as {at: number}[]).filter(({at}) => at >= attachedAt[0])).toEqual([])
+  })
+
+  it("sends the last session_measure again, with its time, when /attach starts again", async () => {
+    await fakeService(async res => endWithResult(res, listResult))
+    const attached = next("attach")
+    const {client} = await session()
+    const [res] = await attached
+    await listCall(client)
+    await client.request("tools/call", {name: "session_measure", arguments: {week: {percent: 35.4, resetsAt: 1_797_588_000}}})
+    await until(() => turns.length === 1)
+    res.destroy()
+    await until(() => turns.length === 2, 600)
+    expect(turns[1]).toEqual(turns[0])
   })
 
   it("is a channel: it passes prompts and verdicts of the service to Claude Code, and permission requests to the service", async () => {

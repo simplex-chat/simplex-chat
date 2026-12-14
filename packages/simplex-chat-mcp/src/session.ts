@@ -8,7 +8,7 @@ import {Config, ConfigError, defaultConfig, interactive, readConfig} from "./con
 import {dataRoot, isSessionId} from "./files"
 import {ExitError, errorText, logError} from "./log"
 import {ToolCall} from "./messages"
-import {AttachLine, CallLine, PermissionRequest, SessionRequest, unattendedStatus} from "./protocol"
+import {AttachLine, CallLine, Limits, PermissionRequest, SessionRequest, unattendedStatus} from "./protocol"
 import {SocketError, isNotRunning} from "./socket"
 import {ToolName, goalTool, instructions, registerTools, replyTool} from "./tools"
 import {version} from "./version"
@@ -63,6 +63,12 @@ const permissionFields = ["request_id", "tool_name", "description", "input_previ
 // spec: spec/architecture.md#session-unattendedrun
 const permissionRequest = fromJsonSchema({type: "object", properties: Object.fromEntries(permissionFields.map(field => [field, {type: "string"}])), required: [...permissionFields]} as JsonSchemaType)
 // spec: spec/api.md#plugin-tools
+const measureTool = {
+  description: `You never need to call \`session_measure\`.
+The plugin's hooks module calls it when the plan's usage changes, for the weekly usage in the SimpleX groups. It returns an empty text.`,
+  inputSchema: fromJsonSchema({type: "object", properties: {week: {type: "object", properties: {percent: {type: "number"}, resetsAt: {type: "number"}}, required: ["percent", "resetsAt"], description: "The plan's weekly window: the share used in percent and the reset time in Unix seconds."}}} as JsonSchemaType),
+}
+// spec: spec/api.md#plugin-tools
 const hookTool = {
   description: `You never need to call \`pre_tool_use\`.
 Claude Code calls it before each tool use, for the plugin's PreToolUse hook:
@@ -105,6 +111,10 @@ export async function startSession(env: NodeJS.ProcessEnv = process.env, io: Ses
     if (notification !== undefined) server.server.notification(notification).catch(error => logError("SimpleX channel", error))
   })
   registerTools(server, config.approve, async (name, input, call) => (configError === undefined ? link.call(name, input, call) : toolError(configError)), [replyTool, goalTool])
+  server.registerTool("session_measure", measureTool, async input => {
+    if (configError === undefined) link.measure(input as Limits).catch(error => logError("usage relay", error))
+    return {content: [{type: "text", text: ""}]}
+  })
   server.registerTool("pre_tool_use", hookTool, async input => ({content: [{type: "text", text: hookOutput(link.approvedBy((input as {tool: string}).tool))}]}))
   server.server.setNotificationHandler("notifications/claude/channel/permission_request", {params: permissionRequest}, params => {
     if (configError !== undefined) return
@@ -124,6 +134,7 @@ class ServiceLink {
   private refused = false
   private retry = firstRetry
   private retryTimer?: NodeJS.Timeout
+  private measured?: {limits: Limits; at: number}
   private readonly approvedTools = new WeakMap<AbortController, Map<string, string>>()
 
   constructor(private readonly client: ServiceClient, private readonly request: SessionRequest, private readonly io: SessionIo, private readonly onLine: (line: unknown) => void) {}
@@ -146,7 +157,10 @@ class ServiceLink {
   // spec: spec/architecture.md#session-servicelink-connect
   start(): void {
     this.connect().then(
-      () => (this.retry = firstRetry),
+      () => {
+        this.retry = firstRetry
+        this.sendMeasured().catch(error => logError("usage relay", error))
+      },
       error => {
         if (this.closed || this.refused) return
         logError("SimpleX service", error)
@@ -177,6 +191,21 @@ class ServiceLink {
     if (this.refused) return
     await this.connect()
     await this.client.request("POST", "/permission", request)
+  }
+
+  // spec: spec/architecture.md#session-servicelink-measure
+  async measure(limits: Limits): Promise<void> {
+    this.measured = {limits, at: Date.now()}
+    if (this.refused) return
+    await this.connect()
+    await this.sendMeasured()
+  }
+
+  // spec: spec/architecture.md#session-servicelink-measure
+  private async sendMeasured(): Promise<void> {
+    if (this.measured === undefined) return
+    const {limits, at} = this.measured
+    await this.client.request("POST", "/turn", {id: this.request.id, pid: this.request.pid, at, limits})
   }
 
   // spec: spec/architecture.md#session-servicelink-call
