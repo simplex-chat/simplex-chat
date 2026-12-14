@@ -264,6 +264,7 @@ class NamesTest : RecordedApiTest() {
     }
     onNodeWithText("alicebakery.simplex was taken").assertExists()
     onNodeWithText("What you paid is kept for another name. For a refund, contact the SimpleX team with its reference.").assertExists()
+    onNodeWithText("Paid").assertExists()
     onNodeWithText("Kept for").assertExists()
     onNodeWithText("REGISTRATION_ID").assertExists()
     onNodeWithText("Choose another name").assertExists()

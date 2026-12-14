@@ -3557,7 +3557,7 @@
   <string name="names_taken_code">Your code wasn\'t used: the app keeps it for another name.</string>
   <string name="names_taken_paid_title">%1$s was taken</string>
   <string name="names_taken_paid_body">Someone registered it before your order could.</string>
-  <string name="names_taken_paid_note">What you paid is kept for another name. For a refund, contact the SimpleX team with its reference.</string>
+  <string name="names_taken_paid_note"><![CDATA[What you paid is kept for another name. For a refund, <font color="#0088ff">contact the SimpleX team</font> with its reference.]]></string>
   <string name="names_order_kept_for">Kept for</string>
   <string name="names_choose_another_name">Choose another name</string>
   <string name="names_payment_kept">Your payment is kept for another name, for %1$d years.</string>
@@ -3597,6 +3597,7 @@
   <string name="names_connect_via_name">Let people connect to you via name registered with your SimpleX address.</string>
   <string name="names_order_total">Total</string>
   <string name="names_order_price">Price</string>
+  <string name="names_order_paid">Paid</string>
   <string name="names_price_paid_on_site">%s · simplex.domains</string>
   <string name="names_pay_in_browser">Pay in browser</string>
   <string name="names_waiting_payment">Waiting for your payment. This goes on by itself once it\'s confirmed. %s isn\'t held until then.</string>

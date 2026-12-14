@@ -46,6 +46,7 @@ import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.onboarding.OnboardingActionButton
 import chat.simplex.common.views.onboarding.TextButtonBelowOnboardingButton
 import chat.simplex.common.views.usersettings.SettingsActionItem
+import chat.simplex.common.views.usersettings.simplexTeamUri
 import chat.simplex.common.views.usersettings.networkAndServers.ConditionsMarkdown
 import chat.simplex.common.views.usersettings.networkAndServers.internalUriHandler
 import chat.simplex.res.*
@@ -1117,7 +1118,12 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
         NamesTitle(String.format(stringResource(MR.strings.names_taken_paid_title), name))
         NamesText(stringResource(MR.strings.names_taken_paid_body), Modifier.padding(horizontal = DEFAULT_PADDING))
         RegistrationSteps(registration)
-        NameNote(stringResource(MR.strings.names_taken_paid_note), MaterialTheme.colors.error)
+        val uriHandler = LocalUriHandler.current
+        val primary = MaterialTheme.colors.primary
+        val note = annotatedStringResource(MR.strings.names_taken_paid_note)
+        NameNote(AnnotatedString(note.text, note.spanStyles.map { if (it.item.color == SimplexBlue) it.copy(item = it.item.copy(color = primary)) else it }), MaterialTheme.colors.error) {
+          uriHandler.openVerifiedSimplexUri(simplexTeamUri)
+        }
       }
       registration is RegistrationStage.Taken -> {
         NamesTitle(stringResource(MR.strings.names_taken_title))
@@ -1153,7 +1159,10 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
     SectionView {
       when (kind) {
         is NameOrderKind.Code -> NameRow(stringResource(MR.strings.names_order_code), kind.codeShown)
-        is NameOrderKind.Paid -> NameRow(stringResource(MR.strings.names_order_price), String.format(stringResource(MR.strings.names_price_paid_on_site), usdText(kind.price)))
+        is NameOrderKind.Paid -> {
+          val paid = registration is RegistrationStage.Waiting || registration is RegistrationStage.SignAgain || registration is RegistrationStage.Registering || registration is RegistrationStage.Registered || registration is RegistrationStage.Taken
+          NameRow(stringResource(if (paid) MR.strings.names_order_paid else MR.strings.names_order_price), String.format(stringResource(MR.strings.names_price_paid_on_site), usdText(kind.price)))
+        }
       }
       when (registration) {
         is RegistrationStage.Taken -> NameRow(stringResource(if (kind is NameOrderKind.Paid) MR.strings.names_order_kept_for else MR.strings.names_order_covers), String.format(stringResource(MR.strings.names_covers_one_name), kind.orderYears))
@@ -1246,7 +1255,10 @@ private fun StepIcon(number: Int, state: StepState) {
 }
 
 @Composable
-private fun NameNote(text: String, color: Color) {
+private fun NameNote(text: String, color: Color) = NameNote(AnnotatedString(text), color)
+
+@Composable
+private fun NameNote(text: AnnotatedString, color: Color, onClick: (() -> Unit)? = null) {
   Text(
     text,
     Modifier
@@ -1254,6 +1266,7 @@ private fun NameNote(text: String, color: Color) {
       .fillMaxWidth()
       .clip(RoundedCornerShape(10.dp))
       .background(color.copy(alpha = 0.12f))
+      .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
       .padding(14.dp),
     style = MaterialTheme.typography.body2
   )
