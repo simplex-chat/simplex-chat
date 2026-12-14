@@ -3541,6 +3541,8 @@
   <string name="names_ordering_text">Placing your order. The wait starts once it is in.</string>
   <string name="names_waiting_text">The name is registered when the wait ends.</string>
   <string name="names_registering_text">Registering the name. It is yours in a moment.</string>
+  <string name="names_conditions_changed">SimpleX changed the conditions of use. Accept them to complete the registration.</string>
+  <string name="names_review_conditions">Review conditions</string>
   <string name="names_yours_title">%s is yours</string>
   <string name="names_registered_until">Registered until %s.</string>
   <string name="names_shown_on_address">The name is shown on %s\'s address now.</string>
@@ -3590,6 +3592,7 @@
   <string name="names_confirming_payment">Confirming your payment.</string>
   <string name="names_error_order_not_paid_in_browser">This order is paid with a code.</string>
   <string name="names_error_order_paid">This order is paid. It completes without the app.</string>
+  <string name="names_error_signature_not_asked">These conditions are no longer the ones to accept. Open the order again.</string>
   <string name="names_support_details">Order reference: %1$s\nName address: %2$s</string>
   <string name="names_support_footer">Your name address is public. Send it with the order reference in any support requests.</string>
   <string name="names_replaced_by">Replaced by %s</string>

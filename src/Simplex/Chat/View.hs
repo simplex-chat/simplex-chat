@@ -1984,6 +1984,7 @@ viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, opens, sta
           (NOAddress, NSONone) -> ", not shown on your address"
           (_, NSOAnother {simplexDomain = StrJSON shown}) -> ", your address shows " <> safeDecodeUtf8 (strEncode shown)
           _ -> ""
+        RGSignAgain {terms = NameTermsText {termsHash}} -> "the terms changed, to accept them: /_name sign <user ID> " <> tshow nameOrderId <> " " <> safeDecodeUtf8 (strEncode termsHash)
         RGTaken -> "taken by another order"
         RGNotRegistered {reason} -> "not registered, " <> case reason of
           RNFailed {failReason} -> "failed: " <> textEncode failReason

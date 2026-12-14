@@ -450,6 +450,7 @@ undocumentedCommands =
     "APISendCallOffer",
     "APISendServiceRequest",
     "APISetAppFilePaths",
+    "APISignNameOrder",
     "APISetBadgeSubscriptionStatus",
     "APISetChatItemTTL",
     "APISetChatSettings",

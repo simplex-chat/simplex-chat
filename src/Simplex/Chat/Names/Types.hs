@@ -95,6 +95,7 @@ data RegistrationStage
   | RGWaiting {registerAfter :: UTCTime}
   | RGRegistering
   | RGRegistered {expiresAt :: UTCTime, shownOn :: NameShownOn}
+  | RGSignAgain {terms :: NameTermsText}
   | RGTaken
   | RGNotRegistered {reason :: NotRegisteredReason}
   deriving (Eq, Show)
@@ -142,6 +143,7 @@ data NameOrderError
   | NOENameNotShown
   | NOEOrderNotPaidInBrowser
   | NOEOrderPaid
+  | NOESignatureNotAsked
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int}
   | NOEInvalidResponse {message :: Text}
   deriving (Show)
@@ -200,16 +202,18 @@ nameOrderActive NameOrder {stage} = case stage of
     RGOrdering -> True
     RGWaiting {} -> True
     RGRegistering -> True
+    RGSignAgain {} -> True
   NOSSending -> True
   NOSBrowser {} -> True
   NOSDraft -> False
   NOSRefused {} -> False
 
-registrationStage :: UTCTime -> Bool -> NameShownOn -> PhaseView -> RegistrationStage
-registrationStage now shown shownOn = \case
+registrationStage :: UTCTime -> Bool -> NameShownOn -> Maybe NameTermsText -> PhaseView -> RegistrationStage
+registrationStage now shown shownOn askedTerms = \case
   PVUnpaid -> RGOrdering
   PVQueued -> RGOrdering
   PVCommitting -> RGOrdering
+  PVCommitted {signature = SAwaiting {}} | Just terms <- askedTerms -> RGSignAgain {terms}
   PVCommitted {revealAfter, signature = SSigned}
     | now < registerAfter -> RGWaiting {registerAfter}
     where
@@ -220,6 +224,7 @@ registrationStage now shown shownOn = \case
     | shown -> RGRegistered {expiresAt = roundedToUTCTime expiresAt, shownOn}
     | otherwise -> RGRegistering
   PVTaken -> RGTaken
+  PVFailed {reason = FRUnread} | Just terms <- askedTerms -> RGSignAgain {terms}
   PVFailed {reason = FRUnread} -> RGRegistering
   PVFailed {reason} -> RGNotRegistered {reason = RNFailed reason}
   PVEnded -> RGNotRegistered {reason = RNEnded}
@@ -234,11 +239,11 @@ $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "RN") ''NotRegisteredReason)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NSO") ''NameShownOn)
 
+$(JQ.deriveJSON defaultJSON ''NameTermsText)
+
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "RG") ''RegistrationStage)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NOS") ''NameOrderStage)
-
-$(JQ.deriveJSON defaultJSON ''NameTermsText)
 
 $(JQ.deriveJSON defaultJSON ''NameOrder)
 

@@ -22,6 +22,7 @@ CREATE TABLE name_orders (
   years BIGINT NOT NULL,
   term_ends TIMESTAMPTZ NOT NULL,
   terms TEXT NOT NULL,
+  asked_terms TEXT,
   sent_order TEXT,
   stage TEXT NOT NULL,
   link_expires_at TIMESTAMPTZ,

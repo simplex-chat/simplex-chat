@@ -26,6 +26,8 @@ module Simplex.Chat.Store.Names
     deleteNameOrder,
     setSentNameOrderRefused,
     setPlacedNameOrderRefused,
+    setNameOrderTermsAsked,
+    setNameOrderTermsAccepted,
     setNameOrderView,
   )
 where
@@ -139,18 +141,19 @@ nameOrderQuery =
   [sql|
     SELECT
       o.name_order_id, o.simplex_domain, o.opens, a.account_index, o.address, o.code, o.price, o.years, o.term_ends, o.terms,
-      o.created_at, o.contact_link, o.sent_order, o.stage, o.link_expires_at, o.registration_id, o.refusal, o.last_view, o.shown
+      o.created_at, o.contact_link, o.sent_order, o.stage, o.link_expires_at, o.registration_id, o.refusal, o.last_view, o.shown, o.asked_terms
     FROM name_orders o
     JOIN wallet_accounts a ON a.wallet_account_id = o.wallet_account_id
   |]
 
-type NameOrderRow = (Int64, SimplexDomain, NameOpens, AccountIndex, Address, Maybe Text, Maybe Int64, Int, UTCTime, Text) :. (UTCTime, Maybe Text, Maybe Text, Text, Maybe UTCTime, Maybe Text, Maybe Text, Maybe Text, BoolInt)
+type NameOrderRow = (Int64, SimplexDomain, NameOpens, AccountIndex, Address, Maybe Text, Maybe Int64, Int, UTCTime, Text) :. (UTCTime, Maybe Text, Maybe Text, Text, Maybe UTCTime, Maybe Text, Maybe Text, Maybe Text, BoolInt, Maybe Text)
 
 toStoredNameOrder :: Maybe SimplexDomain -> UTCTime -> NameOrderRow -> Either StoreError StoredNameOrder
-toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex, address, code_, price_, years, termEnds, termsJSON) :. (createdAt, contactLink, sentOrder_, stage, linkExpiresAt_, registrationId, refusal, lastView_, BI shown)) = do
+toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex, address, code_, price_, years, termEnds, termsJSON) :. (createdAt, contactLink, sentOrder_, stage, linkExpiresAt_, registrationId, refusal, lastView_, BI shown, askedTerms_)) = do
   terms <- decoded "terms" termsJSON
   sentOrder <- traverse (decoded "sent order") sentOrder_
   lastView <- traverse (decoded "registration view") lastView_
+  askedTerms <- traverse (decoded "asked terms") askedTerms_
   case (opens, contactLink) of
     (NOAddress, Nothing) -> invalid "opens the address without its link"
     (NONothing, Just _) -> invalid "opens nothing with a link"
@@ -163,7 +166,7 @@ toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex,
     ("draft", _, _) -> Right NOSDraft
     ("browser", _, Just _) -> maybe (invalid "is in the browser without the link's expiry") (Right . NOSBrowser) linkExpiresAt_
     ("sending", _, Just _) -> Right NOSSending
-    ("placed", Just rid, Just _) -> Right NOSPlaced {registrationId = RegistrationId rid, registration = maybe RGOrdering (registrationStage now shown shownOn . vwPhase) lastView}
+    ("placed", Just rid, Just _) -> Right NOSPlaced {registrationId = RegistrationId rid, registration = maybe RGOrdering (registrationStage now shown shownOn askedTerms . vwPhase) lastView}
     ("refused", _, _) -> Right NOSRefused {reference = RegistrationId <$> registrationId, refusal = fromMaybe "" refusal}
     _ -> invalid $ "has the stage " <> T.unpack stage <> " without its order"
   pure
@@ -215,7 +218,7 @@ setNameOrderSelecting db nameOrderId (RegistrationId rid) NewNameOrder {simplexD
             db
             [sql|
               UPDATE name_orders
-              SET stage = 'sending', simplex_domain = ?, opens = ?, contact_link = ?, years = ?, term_ends = ?, terms = ?, sent_order = ?, last_view = NULL, shown = 0, updated_at = ?
+              SET stage = 'sending', simplex_domain = ?, opens = ?, contact_link = ?, years = ?, term_ends = ?, terms = ?, asked_terms = NULL, sent_order = ?, last_view = NULL, shown = 0, updated_at = ?
               WHERE name_order_id = ? AND stage = 'placed' AND registration_id = ?
               RETURNING name_order_id
             |]
@@ -262,6 +265,14 @@ hasNameOrders db = not . null <$> (DB.query_ db "SELECT 1 FROM name_orders WHERE
 deleteDraftNameOrder :: DB.Connection -> Int64 -> IO ()
 deleteDraftNameOrder db nameOrderId =
   DB.execute db "DELETE FROM name_orders WHERE name_order_id = ? AND stage = 'draft'" (Only nameOrderId)
+
+setNameOrderTermsAsked :: DB.Connection -> Int64 -> NameTermsText -> UTCTime -> IO ()
+setNameOrderTermsAsked db nameOrderId terms now =
+  DB.execute db "UPDATE name_orders SET asked_terms = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'placed'" (encodeJSON terms, now, nameOrderId)
+
+setNameOrderTermsAccepted :: DB.Connection -> Int64 -> NameTermsText -> UTCTime -> IO Bool
+setNameOrderTermsAccepted db nameOrderId terms now =
+  not . null <$> (DB.query db "UPDATE name_orders SET terms = ?, asked_terms = NULL, updated_at = ? WHERE name_order_id = ? AND stage = 'placed' AND asked_terms = ? RETURNING name_order_id" (encodeJSON terms, now, nameOrderId, encodeJSON terms) :: IO [Only Int64])
 
 setNameOrderView :: DB.Connection -> Int64 -> RegistrationView -> Bool -> UTCTime -> IO ()
 setNameOrderView db nameOrderId view shown now =

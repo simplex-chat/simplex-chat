@@ -745,6 +745,9 @@ object ChatController {
   suspend fun apiSelectOrderName(rh: Long?, userId: Long, nameOrderId: Long, name: String, opens: NameOpens, termsHash: String): NameResult<NameOrder> =
     nameOrderResult(sendCmd(rh, CC.ApiSelectOrderName(userId, nameOrderId, name, opens, termsHash)))
 
+  suspend fun apiSignNameOrder(rh: Long?, userId: Long, nameOrderId: Long, termsHash: String): NameResult<NameOrder> =
+    nameOrderResult(sendCmd(rh, CC.ApiSignNameOrder(userId, nameOrderId, termsHash)))
+
   suspend fun apiRemoveOrderName(rh: Long?, userId: Long, nameOrderId: Long): NameResult<Pair<User, NameOrder>> {
     val r = sendCmd(rh, CC.ApiRemoveOrderName(userId, nameOrderId))
     return when {
@@ -787,6 +790,7 @@ object ChatController {
         is NameOrderError.NameNotShown -> return generalGetString(MR.strings.names_error_name_not_shown)
         is NameOrderError.OrderNotPaidInBrowser -> return generalGetString(MR.strings.names_error_order_not_paid_in_browser)
         is NameOrderError.OrderPaid -> return generalGetString(MR.strings.names_error_order_paid)
+        is NameOrderError.SignatureNotAsked -> return generalGetString(MR.strings.names_error_signature_not_asked)
         is NameOrderError.ServiceRefused -> return nameRefusalText(e.refusal)
         is NameOrderError.InvalidResponse -> return String.format(generalGetString(MR.strings.names_error_invalid_response), e.message)
       }
@@ -4449,6 +4453,7 @@ sealed class CC {
   class ApiGetNameTerms(val userId: Long, val name: String): CC()
   class ApiSelectOrderName(val userId: Long, val nameOrderId: Long, val name: String, val opens: NameOpens, val termsHash: String): CC()
   class ApiRemoveOrderName(val userId: Long, val nameOrderId: Long): CC()
+  class ApiSignNameOrder(val userId: Long, val nameOrderId: Long, val termsHash: String): CC()
   class ApiGetNameOrders(val userId: Long): CC()
   // misc
   class ShowVersion(): CC()
@@ -4690,6 +4695,7 @@ sealed class CC {
     is ApiGetNameTerms -> "/_name terms $userId $name"
     is ApiSelectOrderName -> "/_name select $userId $nameOrderId $name ${opens.cmdString} $termsHash"
     is ApiRemoveOrderName -> "/_name remove $userId $nameOrderId"
+    is ApiSignNameOrder -> "/_name sign $userId $nameOrderId $termsHash"
     is ApiGetNameOrders -> "/_name orders $userId"
     is ShowVersion -> "/version"
     is ResetAgentServersStats -> "/reset servers stats"
@@ -4890,6 +4896,7 @@ sealed class CC {
     is ApiGetNameTerms -> "apiGetNameTerms"
     is ApiSelectOrderName -> "apiSelectOrderName"
     is ApiRemoveOrderName -> "apiRemoveOrderName"
+    is ApiSignNameOrder -> "apiSignNameOrder"
     is ApiGetNameOrders -> "apiGetNameOrders"
     is ShowVersion -> "showVersion"
     is ResetAgentServersStats -> "resetAgentServersStats"

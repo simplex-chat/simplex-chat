@@ -966,11 +966,25 @@ fun NameRegistrationView(rhId: Long?, user: User, nameOrderId: Long, close: () -
   fun saveKey() {
     ModalManager.start.showModalCloseable { closeKey -> RecoveryKeyView(rhId, created = true, onContinue = closeKey) }
   }
-  NameRegistrationLayout(user.displayName, order, now.value, NamesModel.wordsShown.value, close, ::saveKey, searchAnother = if (order.kind is NameOrderKind.Code) {{ showOrderNameSearch(rhId, user, order) }} else null)
+  val uriHandler = LocalUriHandler.current
+  fun acceptTerms(terms: NameTermsText) {
+    ModalManager.start.showModalCloseable { closeConditions ->
+      NameConditionsView(terms, openLink = { uriHandler.openExternalLink(terms.link) }) {
+        closeConditions()
+        withBGApi {
+          when (val r = chatModel.controller.apiSignNameOrder(rhId, user.userId, order.nameOrderId, terms.termsHash)) {
+            is NameResult.Ok -> withContext(Dispatchers.Main) { NamesModel.update(rhId, user.userId, r.value) }
+            is NameResult.Failed -> showNameErrorAlert(r.err)
+          }
+        }
+      }
+    }
+  }
+  NameRegistrationLayout(user.displayName, order, now.value, NamesModel.wordsShown.value, close, ::saveKey, searchAnother = if (order.kind is NameOrderKind.Code) {{ showOrderNameSearch(rhId, user, order) }} else null, acceptTerms = ::acceptTerms)
 }
 
 @Composable
-internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: kotlinx.datetime.Instant, wordsShown: Boolean, close: () -> Unit, saveKey: () -> Unit, searchAnother: (() -> Unit)?) {
+internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: kotlinx.datetime.Instant, wordsShown: Boolean, close: () -> Unit, saveKey: () -> Unit, searchAnother: (() -> Unit)?, acceptTerms: (NameTermsText) -> Unit = {}) {
   val name = order.simplexDomain
   val stage = order.stage
   val registration = order.registration.let { if (it is RegistrationStage.Waiting && now >= it.registerAfter) RegistrationStage.Registering else it }
@@ -1024,6 +1038,7 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
             NameNote("${left / 60}:${(left % 60).toString().padStart(2, '0')}  " + stringResource(MR.strings.names_waiting_text), MaterialTheme.colors.primary)
           }
           is RegistrationStage.Registering -> NameNote(stringResource(MR.strings.names_registering_text), MaterialTheme.colors.primary)
+          is RegistrationStage.SignAgain -> NameNote(stringResource(MR.strings.names_conditions_changed), MaterialTheme.colors.primary)
           else -> NameNote(stringResource(if (kind is NameOrderKind.Paid) MR.strings.names_confirming_payment else MR.strings.names_ordering_text), MaterialTheme.colors.primary)
         }
       }
@@ -1064,6 +1079,10 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
         NamesPrimaryButton(MR.strings.names_search_another_name, enabled = true, onClick = searchAnother)
         TextButtonBelowOnboardingButton(stringResource(MR.strings.names_close), close)
       }
+      registration is RegistrationStage.SignAgain -> {
+        NamesPrimaryButton(MR.strings.names_review_conditions, enabled = true, onClick = { acceptTerms(registration.terms) })
+        TextButtonBelowOnboardingButton(stringResource(MR.strings.names_close), close)
+      }
       registration is RegistrationStage.Registered && !wordsShown -> {
         NamesPrimaryButton(MR.strings.names_close, enabled = true, onClick = close)
         TextButtonBelowOnboardingButton(stringResource(MR.strings.names_save_your_key), saveKey)
@@ -1082,6 +1101,7 @@ private fun RegistrationSteps(registration: RegistrationStage?) {
     null, is RegistrationStage.Ordering -> listOf(MR.strings.names_step_ordering to StepState.Running, MR.strings.names_step_waiting to StepState.Pending, MR.strings.names_step_registering to StepState.Pending)
     is RegistrationStage.Waiting -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Running, MR.strings.names_step_registering to StepState.Pending)
     is RegistrationStage.Registering -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_step_registering to StepState.Running)
+    is RegistrationStage.SignAgain -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Running, MR.strings.names_step_registering to StepState.Pending)
     is RegistrationStage.Registered -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_step_registered to StepState.Done)
     is RegistrationStage.Taken -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_step_taken to StepState.Failed)
     is RegistrationStage.NotRegistered -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_step_not_registered to StepState.Failed)

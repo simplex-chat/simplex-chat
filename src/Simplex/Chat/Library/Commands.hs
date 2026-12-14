@@ -73,7 +73,7 @@ import Simplex.Chat.Names.Registration (DisputeDays, Registration)
 import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), FailReason (..), FoundOrder (..), NameCommand (..), NameCommandTag (..), NameDisputeDays (..), NamePhase (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationId (..), RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest, SentFields (..), Signing (..), TermsLink (..), ToSign (..), maxTermsBytes)
 import Simplex.Chat.Names.Sign (BrowserOrder (..), NameAccount, NameRequestKey (..), bindRequestKey, browserOrderLink, nameAccount, nameRegistration, orderFields, signReveal)
 import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameShownOn (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText, orderKindYears, shownNameCode)
-import Simplex.Chat.Store.Names (NamePayment (..), NewNameOrder (..), StoredNameOrder (..), createNameOrder, deleteDraftNameOrder, deleteNameOrder, getNameOrder, hasNameOrders, getNameOrders, getUnsentDraftNameOrder, setNameOrderBrowser, setNameOrderPlaced, setNameOrderResent, setNameOrderSelecting, setNameOrderSending, setNameOrderView, setPlacedNameOrderRefused, setSentNameOrderRefused, updateDraftNameOrder)
+import Simplex.Chat.Store.Names (NamePayment (..), NewNameOrder (..), StoredNameOrder (..), createNameOrder, deleteDraftNameOrder, deleteNameOrder, getNameOrder, hasNameOrders, getNameOrders, getUnsentDraftNameOrder, setNameOrderBrowser, setNameOrderPlaced, setNameOrderResent, setNameOrderSelecting, setNameOrderSending, setNameOrderTermsAccepted, setNameOrderTermsAsked, setNameOrderView, setSentNameOrderRefused, updateDraftNameOrder)
 import Simplex.Chat.Wallet (WalletAddress (..), WalletInfo (..), deriveAccount, masterMnemonic, newEntropy)
 import Simplex.Chat.Call
 import Simplex.Chat.Controller
@@ -1623,6 +1623,8 @@ processChatCommand cxt nm = \case
     CRNameTerms user <$> orderableNameTerms nm user domain
   APISelectOrderName userId nameOrderId (StrJSON domain) opens termsHash -> withUserId userId $ \user ->
     CRNameOrder user <$> selectOrderName nm user nameOrderId domain opens termsHash
+  APISignNameOrder userId nameOrderId termsHash -> withUserId userId $ \user ->
+    CRNameOrder user <$> signNameOrderAgain nm user nameOrderId termsHash
   APIRemoveOrderName userId nameOrderId -> withUserId userId $ \user -> do
     serviceNow <- namesNow
     StoredNameOrder {nameOrder = NameOrder {stage}} <- withStore $ \db -> getNameOrder db user serviceNow nameOrderId
@@ -6390,7 +6392,7 @@ nameOwnership user NameOrder {simplexDomain = StrJSON sDomain@SimplexDomain {nam
     sameAddress t a = T.toLower t == T.toLower (safeDecodeUtf8 $ strEncode a)
 
 readPlacedOrder :: User -> StoredNameOrder -> RegistrationId -> CM Bool
-readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, terms}, contactLink, sentOrder, lastView, shown} registrationId = do
+readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, simplexDomain = StrJSON sDomain@SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, terms}, contactLink, sentOrder, lastView, shown} registrationId = do
   view_ <- case lastView of
     Just view@RegistrationView {vwPhase = PVRegistered {}} -> pure $ Just view
     _ -> readView
@@ -6414,33 +6416,68 @@ readPlacedOrder user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId, 
             OwnedByOther -> ClaimNotSet <$ logError ("name order " <> tshow nameOrderId <> ": the lookup names another owner")
     readView = do
       key <- orderRequestKey nameOrderId (orderAccount accountIndex)
-      view <- registrationCommand key NCReadRegistration {registrationId, seenVersion = Nothing}
+      view <- nameRegistrationCommand NRMBackground user nameOrderId key NCReadRegistration {registrationId, seenVersion = Nothing}
       case vwPhase view of
-        PVCommitted {signature = SLapsed} -> Just <$> registrationCommand key NCRetry {registrationId}
+        PVCommitted {signature = SLapsed} -> Just <$> nameRegistrationCommand NRMBackground user nameOrderId key NCRetry {registrationId}
         PVCommitted {signature = SAwaiting {toSign = TSRead {intentNonce, acceptance}}} -> revealAgain key view (intentNonce, acceptance)
         PVFailed {reason = FRUnread} -> maybe (pure $ Just view) (\SentFields {sfLabelHash} -> revealAgain key view =<< nameToSign NRMBackground user sfLabelHash address) sentOrder
         _ -> pure $ Just view
-    registrationCommand key command =
-      nameServiceRequest NRMBackground user (Just key) (nameRequestCommand key command) >>= \case
-        STPNameRegistration {registration} -> pure registration
-        r@STPNameRefused {refusal = NRBadRequest} -> do
-          asks namesClockOffset >>= atomically . (`writeTVar` Nothing)
-          asks nameRequestKeys >>= atomically . TM.delete nameOrderId
-          nameServiceRefused r
-        r -> nameServiceRefused r
     revealAgain key view@RegistrationView {vwDisputeDays} toSign@(_, asked) = do
-      ServiceNamesConfig {deployment} <- namesConfig NRMBackground user
+      ServiceNamesConfig {deployment = deployment@NamesDeployment {chainId}} <- namesConfig NRMBackground user
       case (acceptanceError terms deployment asked, sentOrder) of
-        (Nothing, Just SentFields {sfDuration}) -> do
-          account <- orderAccount accountIndex
-          let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} sfDuration
-          reveal <- signOrderReveal vwDisputeDays deployment account r toSign
-          Just <$> registrationCommand key NCReveal {registrationId, reveal}
+        (Nothing, Just sent) -> Just <$> revealNameOrder NRMBackground user nameOrderId key accountIndex label contactLink deployment registrationId sent vwDisputeDays toSign
         (Just NOETermsNotCurrent, _) -> do
-          now <- liftIO getCurrentTime
-          Nothing <$ withStore' (\db -> setPlacedNameOrderRefused db nameOrderId "terms_changed" now)
+          askedTerms@NameTermsText {community, termsHash} <- readNameTerms NRMBackground user chainId sDomain
+          let AcceptanceAsked {community = askedCommunity, termsHash = askedHash} = asked
+          if community == askedCommunity && termsHash == askedHash
+            then do
+              now <- liftIO getCurrentTime
+              withStore' $ \db -> setNameOrderTermsAsked db nameOrderId askedTerms now
+            else logNote $ "name order " <> tshow nameOrderId <> ": the terms read are not the terms asked yet"
+          pure $ Just view
         (Just e, _) -> throwNameOrderError e
         (Nothing, Nothing) -> pure $ Just view
+
+nameRegistrationCommand :: NetworkRequestMode -> User -> Int64 -> NameRequestKey -> NameCommand -> CM RegistrationView
+nameRegistrationCommand nm user nameOrderId key command =
+  nameServiceRequest nm user (Just key) (nameRequestCommand key command) >>= \case
+    STPNameRegistration {registration} -> pure registration
+    r@STPNameRefused {refusal = NRBadRequest} -> do
+      asks namesClockOffset >>= atomically . (`writeTVar` Nothing)
+      asks nameRequestKeys >>= atomically . TM.delete nameOrderId
+      nameServiceRefused r
+    r -> nameServiceRefused r
+
+revealNameOrder :: NetworkRequestMode -> User -> Int64 -> NameRequestKey -> AccountIndex -> Text -> Maybe Text -> NamesDeployment -> RegistrationId -> SentFields -> DisputeDays -> (Word64, AcceptanceAsked) -> CM RegistrationView
+revealNameOrder nm user nameOrderId key accountIndex label contactLink deployment registrationId SentFields {sfDuration} days toSign = do
+  account <- orderAccount accountIndex
+  let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} sfDuration
+  reveal <- signOrderReveal days deployment account r toSign
+  nameRegistrationCommand nm user nameOrderId key NCReveal {registrationId, reveal}
+
+signNameOrderAgain :: NetworkRequestMode -> User -> Int64 -> Hex32 -> CM NameOrder
+signNameOrderAgain nm user@User {viewPwdHash} nameOrderId shownHash = do
+  when (isJust viewPwdHash) $ throwNameOrderError NOEHiddenProfile
+  serviceNow <- namesNow
+  StoredNameOrder {nameOrder = NameOrder {simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, stage}, contactLink, sentOrder, lastView} <-
+    withStore $ \db -> getNameOrder db user serviceNow nameOrderId
+  (registrationId, askedTerms@NameTermsText {termsHash}, sent@SentFields {sfLabelHash}, RegistrationView {vwDisputeDays}) <- case (stage, sentOrder, lastView) of
+    (NOSPlaced {registrationId, registration = RGSignAgain {terms}}, Just sent, Just view) -> pure (registrationId, terms, sent, view)
+    _ -> throwNameOrderError NOESignatureNotAsked
+  unless (shownHash == termsHash) $ throwNameOrderError NOETermsNotCurrent
+  ServiceNamesConfig {deployment} <- namesConfig nm user
+  toSign@(_, asked) <- nameToSign nm user sfLabelHash address
+  mapM_ throwNameOrderError $ acceptanceError askedTerms deployment asked
+  now <- liftIO getCurrentTime
+  accepted <- withStore' $ \db -> setNameOrderTermsAccepted db nameOrderId askedTerms now
+  unless accepted $ throwNameOrderError NOESignatureNotAsked
+  key <- orderRequestKey nameOrderId (orderAccount accountIndex)
+  view <- revealNameOrder nm user nameOrderId key accountIndex label contactLink deployment registrationId sent vwDisputeDays toSign
+  now' <- liftIO getCurrentTime
+  withStore' $ \db -> setNameOrderView db nameOrderId view False now'
+  lift $ startNameOrderWork user
+  serviceNow' <- namesNow
+  storedNameOrder <$> withStore (\db -> getNameOrder db user serviceNow' nameOrderId)
 
 refuseSentNameOrder :: Int64 -> NameRefusal -> CM ()
 refuseSentNameOrder nameOrderId refusal = do
@@ -7654,6 +7691,7 @@ chatCommandP =
       "/_name orders " *> (APIGetNameOrders <$> A.decimal),
       "/_name terms " *> (APIGetNameTerms <$> A.decimal <* A.space <*> (StrJSON <$> strP)),
       "/_name remove " *> (APIRemoveOrderName <$> A.decimal <* A.space <*> A.decimal),
+      "/_name sign " *> (APISignNameOrder <$> A.decimal <* A.space <*> A.decimal <* A.space <*> strP),
       "/_name select " *> (APISelectOrderName <$> A.decimal <* A.space <*> A.decimal <* A.space <*> (StrJSON <$> strP) <* A.space <*> (maybe (Left "bad name opens") Right . textDecode <$?> (safeDecodeUtf8 <$> A.takeTill (== ' '))) <* A.space <*> strP),
       "/name code " *> (CheckNameCode <$> textP),
       "/name search " *> (SearchName . StrJSON <$> strP),

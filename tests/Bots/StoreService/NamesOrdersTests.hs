@@ -2235,15 +2235,20 @@ testRegistrationStage :: IO ()
 testRegistrationStage = do
   let at s = RoundedSystemTime $ floor (utcTimeToPOSIXSeconds t0) + s
       later = at 60
-      stage shown = registrationStage t0 shown NSOThis
+      stage shown = registrationStage t0 shown NSOThis Nothing
       committed = PVCommitted later (at 600)
+      askedTerms = NameTermsText {community = False, link = "https://simplex.chat/terms#sha256=00", termsHash = Hex32 $ BC.replicate 32 '7', text = "terms"}
   map (stage False) [PVUnpaid, PVQueued, PVCommitting] `shouldBe` replicate 3 RGOrdering
   stage False (committed SSigned) `shouldBe` RGWaiting {registerAfter = roundedToUTCTime later}
-  registrationStage (roundedToUTCTime later) False NSOThis (committed SSigned) `shouldBe` RGRegistering
+  registrationStage (roundedToUTCTime later) False NSOThis Nothing (committed SSigned) `shouldBe` RGRegistering
   map (stage False . committed) [SLapsed, SAwaiting TSUnread] `shouldBe` [RGRegistering, RGRegistering]
+  registrationStage t0 False NSOThis (Just askedTerms) (committed $ SAwaiting TSUnread) `shouldBe` RGSignAgain {terms = askedTerms}
+  registrationStage t0 False NSOThis (Just askedTerms) (PVFailed FRUnread Nothing) `shouldBe` RGSignAgain {terms = askedTerms}
+  registrationStage t0 False NSOThis (Just askedTerms) (committed SSigned) `shouldBe` RGWaiting {registerAfter = roundedToUTCTime later}
+  registrationStage t0 False NSOThis (Just askedTerms) PVTaken `shouldBe` RGTaken
   stage False (PVRegistered later Nothing) `shouldBe` RGRegistering
   stage True (PVRegistered later Nothing) `shouldBe` RGRegistered {expiresAt = roundedToUTCTime later, shownOn = NSOThis}
-  registrationStage t0 True NSONone (PVRegistered later Nothing) `shouldBe` RGRegistered {expiresAt = roundedToUTCTime later, shownOn = NSONone}
+  registrationStage t0 True NSONone Nothing (PVRegistered later Nothing) `shouldBe` RGRegistered {expiresAt = roundedToUTCTime later, shownOn = NSONone}
   stage False PVTaken `shouldBe` RGTaken
   stage False (PVFailed FRUnread Nothing) `shouldBe` RGRegistering
   stage False (PVFailed FRRegistryRefused Nothing) `shouldBe` RGNotRegistered {reason = RNFailed FRRegistryRefused}

@@ -176,7 +176,7 @@ data RegistrationStage
   | RGWaiting {registerAfter :: UTCTime} -- committed, signed, before revealAfter
   | RGRegistering -- committed after revealAfter, registering, or registered before the two-way check (R13)
   | RGRegistered {expiresAt :: UTCTime, shownOn :: NameShownOn} -- the two-way check passed once (D60)
-  | RGSignAgain {terms :: Maybe NameTermsText} -- committed and awaiting, or failed unread: the order waits for a signature (T12, T21, T22; Q40)
+  | RGSignAgain {terms :: NameTermsText} -- committed and awaiting, or failed unread, under terms other than those signed: the order waits for the person to accept the asked terms (T12, T21, T22; Q40 a)
   | RGTaken -- the payment or code is kept (R7)
   | RGNotRegistered {reason :: Text} -- failed for another reason
   | RGCancelled -- ended, or closed reversed (R18)
@@ -216,6 +216,7 @@ data NameOrderError -- as BadgeRedeemError (Controller.hs:1549-1559)
   | NOENameNotShown -- Remove name on a name the address does not show
   | NOEOrderNotPaidInBrowser -- Pay in browser on an order with a code
   | NOEOrderPaid -- Remove order on an order the page paid (Q43 a)
+  | NOESignatureNotAsked -- APISignNameOrder on an order that waits for no signature, or under other asked terms
   | NOETermsNotCurrent -- the accepted terms are not the ones the service reads now (P4)
   | NOEDeploymentNotPinned -- the service's deployment is not one this build pins: the app shows an update request (Q47)
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int} -- NameRefusal's tag, bounded as boundedServiceText bounds an unknown code (Commands.hs:5803-5807)
@@ -344,7 +345,7 @@ The stage is read from the row's last values: `stage`, `last_view` (the service'
 | committed | signed, now < revealAfter | `RGWaiting {registerAfter = revealAfter}` | 2 Waiting, the countdown |
 | committed | signed, now ≥ revealAfter | `RGRegistering` | 3 Registering |
 | committed | awaiting, the asked terms and policy those the account signed | `RGRegistering`, the worker signs the reveal again and sends `NCReveal` (T12; Q40 a) | 3 Registering |
-| committed | awaiting, the asked terms changed | `RGSignAgain {terms}` (Q40 a) | 1·5a again |
+| committed | awaiting, the asked terms changed | `RGSignAgain {terms}`: the worker reads the asked terms by the lookup or the service, checks them against the asked hash and stores them in `asked_terms`; `APISignNameOrder` makes them the order's terms and sends the reveal (Q40 a) | 1·5a again |
 | committed | awaiting, the asked name policy not the pinned deployment's | `RGRegistering`; read again (Q47) | 3 Registering |
 | committed | lapsed | `RGRegistering`, the worker sends `NCRetry` (T13) | 3 Registering |
 | registering | | `RGRegistering` | 3 Registering |
@@ -609,6 +610,7 @@ CREATE TABLE name_orders (
   years INTEGER NOT NULL,
   term_ends TEXT NOT NULL,
   terms TEXT NOT NULL,
+  asked_terms TEXT,
   sent_order TEXT,
   stage TEXT NOT NULL,
   registration_id TEXT,

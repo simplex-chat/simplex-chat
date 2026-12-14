@@ -103,6 +103,7 @@ sealed class RegistrationStage {
   @Serializable @SerialName("waiting") data class Waiting(val registerAfter: Instant): RegistrationStage()
   @Serializable @SerialName("registering") object Registering: RegistrationStage()
   @Serializable @SerialName("registered") data class Registered(val expiresAt: Instant, val shownOn: NameShownOn): RegistrationStage()
+  @Serializable @SerialName("signAgain") data class SignAgain(val terms: NameTermsText): RegistrationStage()
   @Serializable @SerialName("taken") object Taken: RegistrationStage()
   @Serializable @SerialName("notRegistered") data class NotRegistered(val reason: NotRegisteredReason): RegistrationStage()
 }
@@ -144,7 +145,7 @@ data class NameOrder(
   val registration: RegistrationStage? get() = (stage as? NameOrderStage.Placed)?.registration
 
   val active: Boolean get() = stage is NameOrderStage.Sending || stage is NameOrderStage.Browser || when (registration) {
-    is RegistrationStage.Ordering, is RegistrationStage.Waiting, is RegistrationStage.Registering -> true
+    is RegistrationStage.Ordering, is RegistrationStage.Waiting, is RegistrationStage.Registering, is RegistrationStage.SignAgain -> true
     else -> false
   }
 }
@@ -166,6 +167,7 @@ sealed class NameOrderError {
     is NameNotShown -> "nameNotShown"
     is OrderNotPaidInBrowser -> "orderNotPaidInBrowser"
     is OrderPaid -> "orderPaid"
+    is SignatureNotAsked -> "signatureNotAsked"
     is ServiceRefused -> "serviceRefused $refusal"
     is InvalidResponse -> "invalidResponse"
   }
@@ -184,6 +186,7 @@ sealed class NameOrderError {
   @Serializable @SerialName("nameNotShown") object NameNotShown: NameOrderError()
   @Serializable @SerialName("orderNotPaidInBrowser") object OrderNotPaidInBrowser: NameOrderError()
   @Serializable @SerialName("orderPaid") object OrderPaid: NameOrderError()
+  @Serializable @SerialName("signatureNotAsked") object SignatureNotAsked: NameOrderError()
   @Serializable @SerialName("serviceRefused") class ServiceRefused(val refusal: String, val retryAfter: Int? = null): NameOrderError()
   @Serializable @SerialName("invalidResponse") class InvalidResponse(val message: String): NameOrderError()
 }
