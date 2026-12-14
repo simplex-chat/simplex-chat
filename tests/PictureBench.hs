@@ -156,10 +156,15 @@ peakAfter variant path = do
     "master" -> () <$ masterSend path
     "branch" -> () <$ branchSend path
     _ -> pure ()
-  allocaBytes 256 $ \usage -> do
-    _ <- c_getrusage 0 usage
-    rss <- peekByteOff usage 32 :: IO CLong
-    pure $ if os == "darwin" then toInteger rss else toInteger rss * 1024
+  if os == "linux"
+    then do
+      status <- readFile "/proc/self/status"
+      case [kb | ["VmHWM:", kb, "kB"] <- map words $ lines status] of
+        kb : _ -> pure $ read kb * 1024
+        [] -> fail "no VmHWM in /proc/self/status"
+    else allocaBytes 256 $ \usage -> do
+      _ <- c_getrusage 0 usage
+      toInteger <$> (peekByteOff usage 32 :: IO CLong)
 
 childPeak :: String -> FilePath -> IO Integer
 childPeak variant path = do
