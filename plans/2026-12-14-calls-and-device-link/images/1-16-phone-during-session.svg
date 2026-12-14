@@ -40,21 +40,15 @@
 <text x="267.0" y="124.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">B</text>
 <text x="280.0" y="120.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Bob</text>
 <text x="280.0" y="129.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">See you</text>
-<rect x="250.0" y="44.0" width="150.0" height="292.0" rx="0" fill="#000000" stroke="none" stroke-width="1" fill-opacity="0.28"/>
-<rect x="250.0" y="222.0" width="150.0" height="120.0" rx="10" fill="#ffffff" stroke="none" stroke-width="1"/>
-<text x="260.0" y="238.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="start">Use the chats on this</text>
-<text x="260.0" y="250.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="start">phone?</text>
-<text x="260.0" y="264.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="start">Work laptop will be</text>
-<text x="260.0" y="274.4" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="start">disconnected.</text>
-<rect x="260.0" y="284.0" width="130.0" height="18.0" rx="9" fill="#1a73e8" stroke="#1a73e8" stroke-width="1"/>
-<text x="325.0" y="296.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#ffffff" text-anchor="middle">Disconnect and open</text>
-<rect x="260.0" y="306.0" width="130.0" height="18.0" rx="9" fill="none" stroke="none" stroke-width="1"/>
-<text x="325.0" y="318.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1a73e8" text-anchor="middle">Cancel</text>
+<rect x="270.0" y="294.0" width="110.0" height="28.0" rx="6" fill="#2e3136" stroke="none" stroke-width="1"/>
+<text x="325.0" y="306.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#ffffff" text-anchor="middle">Disconnected from Work</text>
+<text x="325.0" y="316.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#ffffff" text-anchor="middle">laptop</text>
 </g>
 <rect x="250.0" y="341.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
 <text x="263.1" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
 <text x="281.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Opening it on the phone</text>
-<text x="281.2" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">ends the session</text>
+<text x="281.2" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">ends the session, without</text>
+<text x="281.2" y="372.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">asking</text>
 <rect x="414.0" y="44.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
 <rect x="414.0" y="44.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
 <rect x="414.0" y="53.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>

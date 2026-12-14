@@ -382,8 +382,8 @@ phone has one session at a time, as today (chat:Remote.hs:452-461). A repeated `
 | Window | bring back, or the window closed | Full |
 | any | call ended, or its session ended (D53) | none |
 
-The tile is dragged to any corner and resized (D50), and keeps its corner and size until the app restarts (R6). The
-window of its own is a second Compose `Window`; closing it brings the call back (R6).
+The tile is dragged to any corner and resized (D50), and keeps its corner and size until the app restarts. The window
+of its own is a second Compose `Window`; closing it brings the call back and never ends it (R6).
 
 ## 3. Flows
 
@@ -433,9 +433,9 @@ sequenceDiagram
   end
 ```
 
-Answered on the phone (R24): on the iPhone's system call screen (CallKit,
-ios:Shared/Views/Call/CallController.swift:66) the answer ends the session at once; on the app's own call screen and
-from Android's call notification, the app asks first, then ends the session and answers.
+Answered on the phone, on the app's call screen, from Android's call notification or on the iPhone's system call screen
+(CallKit, ios:Shared/Views/Call/CallController.swift:66), the answer ends the session without a confirmation (R24). A
+notification opened on the phone ends it the same way.
 
 ### 3.3 The session ends during a desktop call
 
@@ -871,7 +871,7 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | ios:Shared/Views/Call/WebRTCClient.swift:14-17, 1276-1288 | encoder and decoder factories of VP8 and VideoToolbox H.264 |
 | ios:Shared/Views/Call/WebRTCClient.swift:188, 202 | `h264: true` |
 | ios:Shared/Views/Call/WebRTCClient.swift:96-166, 525-670 | codec preferences of 4.1; the framework's C++ cryptor in place of the Swift delegates, so that the formats have one implementation; the factory with the SOCKS socket factory (4.7) |
-| ios:Shared/Views/Call/CallController.swift | during a session, a local `CEvtCallInvitation` reported to CallKit; `CEvtCallHandledOnDesktop` ends that report (D52); an answer on the system's call screen ends the session at once (3.2) |
+| ios:Shared/Views/Call/CallController.swift | during a session, a local `CEvtCallInvitation` reported to CallKit; `CEvtCallHandledOnDesktop` ends that report (D52); an answer on the system's call screen ends the session without a confirmation (3.2) |
 | ios:SimpleX NSE/NotificationService.swift:366 | during a session, the pushes passed on as received are hidden (the filtering entitlement, ios:SimpleX NSE/SimpleX NSE.entitlements:13), as the app shows the notifications from its events |
 | ios:SimpleX NSE/NotificationService.swift:503-515, 1048-1110 | a desktop's request with the app suspended or closed: the extension's entities include the device `NtfConn`, without a chat user; `CEvtDeviceSessionRequest` becomes the request's notification (R13), with the device, `callId` and `expiresAt` in its user info; its tap opens the app, which loads the WebRTC library and sends `APIAcceptDeviceSession` with them (2.2) |
 | ios:Shared/Views/RemoteAccess/ | the screens of part 1, with the background change of `ep/ios-desktop-background` |
