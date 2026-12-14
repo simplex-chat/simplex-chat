@@ -457,7 +457,7 @@ withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> wit
       termsLink = T.pack fnUrl <> fakeTermsPath fakeGeneralTermsText <> "#sha256=" <> T.drop 2 (hex $ C.sha256Hash fakeGeneralTermsText)
       termsHash = T.unpack $ decodeLatin1 $ strEncode $ Hex32 $ C.keccak256 $ encodeUtf8 termsLink
   forM_ [selector "ens()", selector "GRACE_PERIOD()"] $ \call -> answerCall node registrar call $ Returns $ uint256 (0 :: Int)
-  forM_ ["alicebakery", "alicebakes"] $ \label -> do
+  forM_ ["alicebakery", "alicebakes", "alicebakers"] $ \label -> do
     let LabelHash lh = SN.labelHash label
     answerCall node registrar (B.take 4 nameExpiresCall <> lh) $ Returns $ uint256 (0 :: Int)
     answerCall node fakeNamePolicy (B.take 4 reservedNamesCall <> lh) $ Returns $ uint256 (0 :: Int)

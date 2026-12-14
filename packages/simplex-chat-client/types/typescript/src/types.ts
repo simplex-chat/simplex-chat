@@ -3916,6 +3916,7 @@ export type NameOrderError =
   | NameOrderError.NameNotShown
   | NameOrderError.OrderNotPaidInBrowser
   | NameOrderError.OrderPaid
+  | NameOrderError.SignatureNotAsked
   | NameOrderError.ServiceRefused
   | NameOrderError.InvalidResponse
 
@@ -3935,6 +3936,7 @@ export namespace NameOrderError {
     | "nameNotShown"
     | "orderNotPaidInBrowser"
     | "orderPaid"
+    | "signatureNotAsked"
     | "serviceRefused"
     | "invalidResponse"
 
@@ -3998,6 +4000,10 @@ export namespace NameOrderError {
 
   export interface OrderPaid extends Interface {
     type: "orderPaid"
+  }
+
+  export interface SignatureNotAsked extends Interface {
+    type: "signatureNotAsked"
   }
 
   export interface ServiceRefused extends Interface {

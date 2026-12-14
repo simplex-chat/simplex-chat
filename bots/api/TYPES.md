@@ -3629,6 +3629,9 @@ OrderNotPaidInBrowser:
 OrderPaid:
 - type: "orderPaid"
 
+SignatureNotAsked:
+- type: "signatureNotAsked"
+
 ServiceRefused:
 - type: "serviceRefused"
 - refusal: string

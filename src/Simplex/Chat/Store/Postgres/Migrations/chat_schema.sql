@@ -1385,6 +1385,7 @@ CREATE TABLE test_chat_schema.name_orders (
     years bigint NOT NULL,
     term_ends timestamp with time zone NOT NULL,
     terms text NOT NULL,
+    asked_terms text,
     sent_order text,
     stage text NOT NULL,
     link_expires_at timestamp with time zone,
