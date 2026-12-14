@@ -271,7 +271,7 @@ jobs:
             os_underscore: 24_04
             arch: aarch64
             runner: "ubuntu-24.04-arm"
-            should_run: ${{ needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.haskell == 'true' }}
+            should_run: ${{ github.event_name != 'push' && needs.maybe-release.outputs.haskell == 'true' }}
             ghc: ${{ needs.variables.outputs.GHC_VER }}
             hash: 'sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab'
             kotlin: false
