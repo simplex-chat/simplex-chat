@@ -26,7 +26,10 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - `tests/tmp` contains a directory per test (`tmpBracket` in Test.hs) and is emptied at the start and the end of a run (`withTmpFiles` in ChatClient.hs).
 - With `CI=true`, set on GitHub's runners, the tests marked `xdescribe''` and `xit''` are skipped, and on macOS those marked `xitMacCI` ([ChatTests/Utils.hs](../../tests/ChatTests/Utils.hs)); the tests marked `xit'` are skipped on Linux.
 - [tests/fixtures](../../tests/fixtures): images and files sent in the tests, TLS credentials of the test servers, and the [app fixtures](#app-fixtures) in `api`.
-- In the full matrix of build.yml, the whole suite runs on Linux x86_64, with GHC 9.6.3 and 8.10.7, and on macOS aarch64; on a draft pull request, the tests matched by its `ci-tests` block run; on a pull request with a core change, in both, `/Media sandbox/` and `/Image resize/` also run on Linux aarch64.
+- In the full matrix of build.yml, the whole suite runs on Linux x86_64, with GHC 9.6.3 and 8.10.7, and on macOS aarch64;
+  on a draft pull request, the tests matched by its `ci-tests` block run.
+  For a core change, in the runs for a pull request, the merge queue and a dispatch,
+  `/Media sandbox/` and `/Image resize/` also run on Linux aarch64.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 
 ### Suites
@@ -45,7 +48,7 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 | `/Random servers/` | RandomServers.hs | the random choice of preset servers |
 | `/Operators/` | OperatorTests.hs | server operators, usage conditions, validation of user servers |
 | `/Member relations/` | MemberRelationsTests.hs | member relation vectors |
-| `/Image resize/` | ImageTests.hs | master's image resizing, kept as the reference in tests/Simplex/Chat/Image.hs; pictures prepared through the sandbox with its bytes, on Arm with one measured exception within 0.1% of its size and 2 of 255 per pixel; image previews of sent and forwarded pictures |
+| `/Image resize/` | ImageTests.hs | master's image resizing, kept as the reference in tests/Simplex/Chat/Image.hs; pictures prepared through the sandbox with its bytes, on Linux aarch64 with one measured exception, within 0.1% of its size and 2 of 255 per pixel; image previews of sent and forwarded pictures |
 | `/Media sandbox/` | MediaSandboxTests.hs | the picture sandbox of cbits/media-sandbox: its readers on the test images of its libraries, the limits and checks of its host, frames, and pictures prepared with master's bytes |
 | `/Supporter badges/` | BadgeTests.hs | badge credentials and proofs |
 | `/WebRTC encryption/` | WebRTCTests.hs | encryption of call media frames; SQLite only |
