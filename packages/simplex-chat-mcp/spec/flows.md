@@ -1547,15 +1547,44 @@ Notes:
 
 - The tool hooks send a step for each tool use of the main conversation, with the text of [API 4.8](api.md#48-plugin-options-files-and-hook-output), and nothing for a tool use of a subagent or of this plugin, or without `tool_use_id` or `tool_name` ([`turn`, `stepOf`, `stepText`, `displayPath`](../src/hook.ts), [`duration`](../src/messages.ts)). The hook processes load only the hook's modules: the CLI imports the server, the service and the session server when it runs them ([`main`](../src/cli.ts)).
 - The hooks run in parallel processes, so the end of a step can arrive before its start: in a recorded `claude -p` run, the two hooks of `false` started 58 ms apart. The hub posts an end without a known step as a silent message and keeps its ID among the finished IDs. For the start that arrives later, the hub finds the ID there, removes it and posts nothing ([`Session.step`](../src/hub.ts)).
-- Claude Code runs no end hook for a tool use refused at approval. At an answer or a prompt that is not mid-turn, the hub updates the line of each step without an end whose hook started before that request's hook, or posts it when it has none, with its own text and live off, and keeps its ID among the finished IDs; at the last detach and at the hub's stop, it does so for every step without an end. The hub then posts nothing for the step's later end. A prompt added to the running turn leaves the lines live ([`Session.turn`, `endSteps`, `Hub.stop`](../src/hub.ts), [`Service.onAttach`](../src/service.ts)).
+- Claude Code runs no end hook for a tool use refused at approval.
+  The hub updates the line of a step without an end, or posts it when it has none, with its own text and live off,
+  and keeps its ID among the finished IDs:
+  - at an answer or a prompt that is not mid-turn, for each step whose hook started before that request's hook;
+  - at the last detach and at the hub's stop, for every step.
+
+  The hub then posts nothing for the step's later end.
+  A prompt added to the running turn leaves the steps as they are
+  ([`Session.turn`, `endSteps`, `Hub.stop`](../src/hub.ts), [`Service.onAttach`](../src/service.ts)).
 - The hub keeps the IDs of the last 100 finished steps, the oldest dropped first ([`maxFinished`, `Session.remember`](../src/hub.ts)).
-- SimpleX allows edits of a message for 24 hours, and a step can wait longer, as for an approval. So 23 hours after the step's start, by the wall clock, the hub updates a line still live with its own text and live off, without keeping its ID among the finished IDs; the step's later end is posted as a new silent line. For a line that fills the turn's opening message, that time starts at the opening message's send. Timers run on the monotonic clock, which stops while the computer sleeps, so the hub checks the ages every minute while a step, an opening message or a text is live, and before each step. A computer that sleeps through the whole hour from 23 to 24 hours after a start leaves that line live ([`liveLineMs`, `stepCheckMs`, `Session.step`, `endStep`, `expireLive`, `watchLive`](../src/hub.ts)).
-- A line that a group preference refuses is replaced by `Claude's note was not posted: ` and the preference's text, once, and the hub posts nothing more for its step. A live line that fails for another reason is logged, and the hub posts nothing at its end. A failed update of a line is logged, and the hub posts nothing more for that step ([`Session.startLine`, `endStep`](../src/hub.ts)).
+- SimpleX allows edits of a message for 24 hours, and a step can wait longer, as for an approval.
+  So 23 hours after the step's start, by the wall clock,
+  the hub updates a line still live with its own text and live off, without keeping its ID among the finished IDs.
+  The step's later end is posted as a new silent line.
+  For a line that fills the turn's opening message, that time starts at the opening message's send.
+  Timers run on the monotonic clock, which stops while the computer sleeps.
+  So the hub checks the ages before each step, and every minute while a step, an opening message or a text is live.
+  A computer that sleeps through the whole hour from 23 to 24 hours after a start leaves that line live
+  ([`liveLineMs`, `stepCheckMs`, `Session.step`, `endStep`, `expireLive`, `watchLive`](../src/hub.ts)).
+- A line that a group preference refuses is replaced by `Claude's note was not posted: ` and the preference's text,
+  once, and the hub posts nothing more for its step.
+  A live line that fails for another reason is logged, and the hub posts nothing at its end.
+  A failed update of a line is logged, and the hub posts nothing more for that step
+  ([`Session.startLine`, `endStep`](../src/hub.ts)).
 - The hub keeps every started update of a line in one promise, so its stop waits for the updates that the end of the steps at the last detach started before the core closes ([`Session.finalizing`, `endSteps`, `endStep`](../src/hub.ts)).
-- The steps and the finished IDs are kept in memory. When the service stops during a step, the hub's stop updates or posts its line with its own text; after a crash, a live line stays live. The step's end reaches the next service and is posted as a new silent line ([`Hub.stop`](../src/hub.ts)).
+- The steps and the finished IDs are kept in memory.
+  When the service stops during a step, the hub's stop updates or posts its line with its own text.
+  After a crash, a live line stays live.
+  The step's end reaches the next service and is posted as a new silent line ([`Hub.stop`](../src/hub.ts)).
 - The tool hooks send `effort` as the other turn hooks do; the hub takes it by the hook's start time, as in [flow 21](#21-a-terminal-prompt-and-the-answer).
 - An app without silent messages alerts for each line when it is posted. An update of a live message sends no SMP notification.
-- The hub sends a step's line at its end, or 10 s after its start without an end, after the text work queued before, so the line follows the texts whose batches arrived first; the lines of steps that run at once follow the order of their ends ([`stepPostMs`](../src/hub.ts)). A batch of Claude's text whose hook started after a step's start, arriving before the step's end, first queues the step's live line, so the line precedes that text whatever the delay of the end hook ([`Session.showSteps`, `showStep`](../src/hub.ts)). A step's line that is the turn's first post fills the turn's opening message ([flow 37](#37-the-texts-of-a-turn)).
+- The hub sends a step's line at its end, or 10 s after its start without an end ([`stepPostMs`](../src/hub.ts)).
+  The line follows the text work queued before it, so it follows the texts whose batches arrived first.
+  The lines of steps that run at once follow the order of their ends.
+- A batch of Claude's text whose hook started after a step's start, arriving before the step's end,
+  first queues the step's live line.
+  So the line precedes that text whatever the delay of the end hook ([`Session.showSteps`, `showStep`](../src/hub.ts)).
+- A step's line that is the turn's first post fills the turn's opening message ([flow 37](#37-the-texts-of-a-turn)).
 
 Source: [`turn`, `stepOf`, `stepText`, `displayPath`](../src/hook.ts), [`duration`](../src/messages.ts), [`Session.turn`, `endPermissions`, `endSteps`, `answer`, `step`, `startLine`, `endStep`, `expireLive`, `remember`](../src/hub.ts), [`Service.onAttach`](../src/service.ts).
 
@@ -1839,7 +1868,10 @@ sequenceDiagram
 Notes:
 
 - Claude Code runs the display hook for each batch of Claude's text in the main conversation: whole lines, at most every 100 ms, and a last batch with `final: true`, which may end within a line. In the terminal, Claude Code shows each batch only after the hook returns. The hook waits at most 1 s for the service, starts none and makes no retry, and Claude Code gives it 2 s. In `claude -p` and Agent SDK runs, the hook runs once per message with the whole text, and the service answers 409, because such runs have no session ([`display`](../src/display.ts), [`postToService`](../src/service-request.ts)).
-- `Session.turn` queues a batch and returns, so the service answers before the posts. One queue holds the text work, the step starts and the steps' lines, so the texts and the lines are posted in the order their requests, or the steps' timers, arrive ([`Session.text`, `queueLive`, `step`](../src/hub.ts)).
+- `Session.turn` queues a batch and returns, so the service answers before the posts.
+  One queue holds the text work, the step starts and the steps' lines.
+  So the texts and the lines are posted in the order their requests, or the steps' timers, arrive
+  ([`Session.text`, `queueLive`, `step`](../src/hub.ts)).
 - The hub appends a text's batches in index order, and posts the text from its first part that is not blank, live and silent. The turn's first post fills the opening message ([flow 21](#21-a-terminal-prompt-and-the-answer)). The hub updates a live text at most once per 3 s. At its final batch, it updates the text at once with its whole text, still live. It finalizes the text, live off, 10 s later, before the next step or the first batch of the next text, or at Stop with the end line when the text is the answer's message. So the answer's message ends without an edited mark. A text whose first batch's hook started before the latest answer's hook is dropped, and so are the later batches of an ended text ([`textEndMs`, `Session.addBatch`, `completeText`, `endComplete`, `showText`, `step`](../src/hub.ts)).
 - Each part of a text is measured as a part of an answer without a quote. When a text outgrows one message, the hub finalizes its message with the part that fits, and continues the rest in a new live message ([`Session.showText`, `textParts`](../src/hub.ts)).
 - At Stop, the hub first claims the answer, and then ends the live texts whose first batch's hook started before the Stop hook. The claimed text is the newest one, live or among the last 20 ended that have a message or were refused, whose first batch's hook started after the turn's start and before the Stop hook, when its text, trimmed, starts the trimmed answer. The rest of the answer after the text's finished parts, with the end line, then completes that text's message. A text that ended before Stop gets the end line in an edit, with an edited mark. Without such a text, the hub posts the answer with the end line as in [flow 21](#21-a-terminal-prompt-and-the-answer) ([`Session.endTexts`, `claim`, `endText`, `endPart`, `answer`, `withLine`](../src/hub.ts)).
@@ -1970,7 +2002,8 @@ sequenceDiagram
   end
   loop every 2 s, attached
     N->>F: last 256 KiB of agent-ID.jsonl: tokens
-    N->>G: edit when the text changed, at once at a change of state, else at most once a minute, priority -1, as new after a message not of the agents
+    N->>G: edit when the text changed: at once at a change of state, else at most once a minute
+    Note over N,G: priority -1, as new after a message not of the agents
     N->>M: the session's board message: 🤖 N agents working
   end
   A->>K: SubagentStop last_assistant_message

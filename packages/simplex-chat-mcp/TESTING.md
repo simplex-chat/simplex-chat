@@ -268,13 +268,20 @@ In step 1, a packed build is laid out in the same way.
   - A member's edit of a passed prompt reaches the session with the same item, `edited` and the quote line of a reply, once for each new text; an edit into a command, an edit of a message not passed or of `User`'s message, and an update with the same text reach no session.
     A message typed in live mode reaches the session once, at its first version after live, and a later edit reaches it as an edit.
     A pending live message reaches the session at its current text before the same member's next message, and not before another member's message; its later final version reaches the session as an edit.
-  - The hub posts a step's line once at its end, silent, or 10 s after its start as a silent live line, updated at the step's end with live off, also while that send is in flight, and posts an end that arrives before its start as a silent line, and nothing for that start.
+  - The hub posts a step's line once at its end, silent.
+    A step still running 10 s after its start gets a silent live line then,
+    updated at the step's end with live off, also while that send is in flight.
+    The hub posts an end that arrives before its start as a silent line, and nothing for that start.
     A text whose first batch arrives before the end of an earlier step follows that step's live line.
-    Steps without an end are completed, or posted, with their own text at an answer, at a prompt that starts a turn, at the last detach and at the hub's stop, not at a prompt added to the running turn, and the hub posts nothing for their later ends.
     A line still live 23 hours after its start is completed with its text, and the later end is posted as a new silent line.
     When the wall clock moves 23 hours on while the timers stand still, as in a sleep, the line is completed at the next check of the minute or at its step's end.
     The hub's stop waits for the updates that the last detach started.
     A refused step gets one refusal post, `Claude's note was not posted: ...`, as a refused note does; a failed send or update is logged, and nothing more is posted.
+    Steps without an end are completed or posted with their own text, and their later ends post nothing:
+    - at an answer;
+    - at a prompt that starts a turn, and not at a prompt added to the running turn;
+    - at the last detach;
+    - at the hub's stop.
   - A prompt that starts a turn gets an empty silent live message after `User`'s post, as a reply to an owner's prompt or a reacted message once another item follows it in the group, or when the group's last item can't be read, and none for a prompt added to the running turn, a command or Claude Code's own prompt.
     The turn's first text, step or answer fills it, only from a hook that started no earlier than the prompt's, and an opening message that nothing fills gets `⏹️ Stopped`.
     A text that arrives while `User` posts the prompt waits for the opening message and fills it after `User`'s post.
@@ -369,7 +376,11 @@ In step 1, a packed build is laid out in the same way.
   - The goal's text follows the first reminder after a summary and a new context only, and a new hub keeps the goal without a reminder and posts nothing.
     `/goal` alone replies with the goal's state quoting the goal, or `No goal set`; the clear words clear it with ✅, also without Claude Code; the refusals of a long goal, of Claude Code's own goal and of a stopped session keep the goal; a new goal replaces it in every state, an edit of its message into another goal changes it with `✅ Goal set`, Claude refuses an edit by an author who is no longer an admin or owner and the goal is unchanged, and the goal is cleared at an edit into other text or into `/goal clear` and at its deletion.
     The board and the short description show the goal by the rows of the plan.
-  - An agent's live message is edited at most once a minute, and at once when it goes idle, works again or stalls.
+  - An agent's live message is edited at most once a minute, and at once when it:
+    - goes idle;
+    - works again;
+    - stalls, and not again while it stays stalled.
+
     It is edited in place while only the messages of the session's agents follow it, ended ones included,
     and as new once another message follows it.
     The hub's stop waits for the edit of a message that ended before the stop,
@@ -602,7 +613,9 @@ In a session started as in step 2 above:
      Each appears as one line in small print from Claude.
    - While Claude runs a foreground command, type a prompt in the terminal: it appears from `User`.
    - Ask Claude to read a file and run `sleep 12` with Bash.
-     A line from Claude appears for each step when it ends, `📖 Read PATH` and `💻 ...`, all in small print, with its duration, without ✅; the sleep's line appears 10 s after its start, shown as live, and is completed with `12 s` without an edited mark.
+     A line from Claude appears for each step when it ends, `📖 Read PATH` and `💻 ...`, in small print.
+     Each line has its duration and no ✅.
+     The sleep's line appears 10 s after its start, shown as live, and is completed with `12 s` without an edited mark.
    - With an app that supports silent messages, the lines, the notes and Claude's texts do not alert, and an answer posted as a new message, with its end line, does.
 5. Send `Count from 1 to 300, one number per line.` in the group, and at once send `Reply with the word two.`
    The second prompt waits in Claude Code's queue.
@@ -729,7 +742,9 @@ In a session started as in step 2 above:
       `/sessions` replies with the list of sessions, the stopped one in its last line, `⚪ Not running: `.
     - Ask Claude for a background Explore agent and a foreground agent: each gets a live message in small print in the session group, `🤖 TYPE · DESCRIPTION` with its steps, tokens, time and current step, matching the terminal; the board message shows `🤖 2 agents working`.
       After Claude's turn ends while the background agent works, the board message's first line shows 🤖 agents working, and the summary 🤖.
-      Pause one agent on a long `sleep` without a timeout: after 10 minutes it shows `⚠️ no step since HH:MM UTC`, and the board message `1 stalled since HH:MM UTC`, both the time of that step's start.
+      Pause one agent on a long `sleep` without a timeout.
+      After 10 minutes its message shows `⚠️ no step since HH:MM UTC`, the time of that step's start.
+      The board message shows `1 stalled since HH:MM UTC`, the same time.
       Each message ends with ✅, its time, steps, tokens and result, and the agent's notification posts no line.
     - Run a two-phase workflow: one message shows its phases with done/total, and ends with ✅.
 21. Send `Read README.md, say what you are doing before each step, and then summarize it in 30 lines.` in the group.
