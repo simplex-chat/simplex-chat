@@ -13,7 +13,6 @@ module StoreService.Names.Contracts
     Terms (..),
     TermsRefusal (..),
     RegistrarFunds (..),
-    ethUsdFeed,
     newContracts,
     secondsPerYear,
     nameStatus,
@@ -22,6 +21,7 @@ module StoreService.Names.Contracts
     chainPriceCents,
     sponsorNonce,
     registrarFunds,
+    ethPriceCents,
     resolverNonce,
     namePolicy,
     forgetNamePolicy,
@@ -145,7 +145,7 @@ data Terms = Terms {tmLink :: Text, tmHash :: TermsHash, tmFetch :: (String, May
 data TermsRefusal = TRWait Int
   deriving (Eq, Show)
 
-data RegistrarFunds = RegistrarFunds {rfBalanceWei :: Integer, rfAllowanceCents :: Integer, rfEthPriceCents :: Maybe Integer}
+data RegistrarFunds = RegistrarFunds {rfBalanceWei :: Integer, rfAllowanceCents :: Integer}
   deriving (Eq, Show)
 
 secondsPerYear :: Integer
@@ -153,9 +153,6 @@ secondsPerYear = 31536000
 
 attoUsdPerCent :: Integer
 attoUsdPerCent = 10 ^ (16 :: Int)
-
-mainnetChainId :: Word64
-mainnetChainId = 1
 
 ethUsdFeed :: Address
 ethUsdFeed = either error id $ strDecode "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
@@ -255,12 +252,12 @@ sponsorNonce ct owner = call ct (cSponsor $ chainConfig ct) ("nonces(address)", 
 
 registrarFunds :: Contracts -> IO (Either ChainError RegistrarFunds)
 registrarFunds ct@Contracts {ctChain = c@ChainClient {ccRegistrar}} =
-  together $ (\rfBalanceWei rfAllowanceCents rfEthPriceCents -> RegistrarFunds {rfBalanceWei, rfAllowanceCents, rfEthPriceCents}) <$> concurrent (registrarBalance c) <*> concurrent allowance <*> concurrent ethPrice
+  together $ (\rfBalanceWei rfAllowanceCents -> RegistrarFunds {rfBalanceWei, rfAllowanceCents}) <$> concurrent (registrarBalance c) <*> concurrent allowance
   where
     allowance = call ct (cSponsor $ chainConfig ct) ("registrarAllowance(address)", addressWord ccRegistrar) $ fmap (`div` attoUsdPerCent) . decodeUint256
-    ethPrice
-      | cChainId (chainConfig ct) == mainnetChainId = fmap Just <$> call ct ethUsdFeed ("latestRoundData()", "") (fmap (`div` feedUnitsPerCent) . decodeUint256 . B.drop abiWordSize)
-      | otherwise = pure $ Right Nothing
+
+ethPriceCents :: Contracts -> IO (Either ChainError Integer)
+ethPriceCents ct = call ct ethUsdFeed ("latestRoundData()", "") $ fmap (`div` feedUnitsPerCent) . decodeUint256 . B.drop abiWordSize
 
 resolverNonce :: Contracts -> BlockTag -> Address -> IO (Either ChainError Word64)
 resolverNonce ct tag owner = callAt ct tag (resolver ct) ("nonces(address)", addressWord owner) decodeWord64
