@@ -60,6 +60,8 @@ The benchmark `picture-bench` of simplex-chat.cabal (tests/PictureBench.hs) time
 The pictures: four generated at the start, a 4320 × 4320 baseline JPEG, a 4032 × 3024 progressive JPEG,
 a 5120 × 2880 PNG screenshot and a 2000 × 2000 PNG with alpha, and three of tests/fixtures: test.jpg (1280 × 720,
 140 KB), logo-large-rgba.png (1630 × 466, 29 KB) and preview-issue1.png (1200 × 600, 83 KB).
+A picture that master cannot decode is shown only, in a second table:
+the 2048 × 396 lossless WebP of the libwebp submodule, webp_js/test_webp_wasm.webp (1.3 MB).
 Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's alternating,
 and each in a child process for its peak RSS, with the apps' RTS options `-A64m -H64m -xn`:
 VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, and `ru_maxrss` on macOS.

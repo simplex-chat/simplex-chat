@@ -51,6 +51,11 @@ benchmark report = do
     displays <- replicateM rounds $ timed (branchShow file)
     [masterPeak, branchPeak] <- mapM (`childPeak` file) ["master", "branch"]
     row w (map fst sends) (map snd sends) displays masterPeak branchPeak
+  shownRows <- forM shownOnly $ \Workload {picture, file} -> do
+    replicateM_ warmups $ branchShow file
+    displays <- replicateM rounds $ timed (branchShow file)
+    size <- getFileSize file
+    pure $ printf "| %s, %.1f MB | %s |" picture (fromIntegral size / 1e6 :: Double) (spread displays)
   let table =
         [ "### Picture benchmark, " <> os <> " " <> arch,
           "",
@@ -60,6 +65,8 @@ benchmark report = do
           "|---|---|---|---|---|---|---|"
         ]
           <> rows
+          <> ["", "| Picture that master cannot decode | Branch's show |", "|---|---|"]
+          <> shownRows
   writeFile report $ unlines table
   putStr $ unlines table
 
@@ -81,6 +88,9 @@ generated dir = do
     B.writeFile path bytes
     pure Workload {picture = name, file = path}
   pure $ written <> [Workload name ("tests/fixtures" </> name) | name <- ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"]]
+
+shownOnly :: [Workload]
+shownOnly = [Workload "lossless WebP, 2048 x 396" "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"]
 
 photo :: Int -> Int -> Image PixelRGB8
 photo w h = generateImage pixel w h
