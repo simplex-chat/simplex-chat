@@ -345,3 +345,23 @@ flowchart TD
   - a. The worker sets the claim only while the order's profile is active; another profile's name reads Registering until the person opens that profile. No code moves.
   - b. The two definitions become callable for any profile, updating the active profile only when it is the same one, as `presentUserBadgeToContacts` does (:5517-5521); they move out of `processChatCommand`.
 - Recommendation: a.
+
+## From the move of a site name (PR20 to PR24)
+
+### Q62. Where does a device without a recovery key create it for a move?
+
+- Open: D51: the 24 words are made and shown at the first Register on the device. A move (flow 4, images/1-05-flow-site.png) also takes a new account of the device's wallet (R16), and flow 4 draws no key screen.
+- Decisions around it: D51, D66, R12, R16.
+- Options, with what people see:
+  - a. At the first Move into this app on the device: 1·4 Set up your recovery key and 1·4a Your key is created, as at the first Register, then 3·2; 3·3 offers Save your key until the words were shown once. brenzi chose this on 2026-12-05.
+  - b. The move is refused on a device without a key, with a text sending the person to register a name first.
+- Recommendation: a.
+
+### Q63. What does 3·1 do when the name's record opens another address?
+
+- Open: flow 4's 3·1 shows what the name opens. After a move the app sets the name on the person's address only when the name opens that address (R13, D60), and the name's links are edited on the site (R16, D72). Flow 4 draws no state for a name that opens another address.
+- Decisions around it: R13, R16, D60, D72.
+- Options, with what people see:
+  - a. 3·1 shows Opens: Another address in red, the note "Set your address on the name at simplex.domains first", the text button Edit links on simplex.domains, and Move into this app off. brenzi chose this on 2026-12-05.
+  - b. The move goes ahead; the name stays off the address until its links are edited on the site.
+- Recommendation: a.
