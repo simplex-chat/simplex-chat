@@ -18,7 +18,7 @@ import Simplex.Chat.Names.Abi (addressWord, hex, selector, uint256)
 import Simplex.Chat.Names.Service (InvoiceClose (..), NamesDeployment (..))
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OClosed, OCommitted, OEnded, OFailed, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
+import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OClosed, OCommitted, OEnded, OFailed, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), creditBalance, getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.View (addressText)
 import StoreService.Options (StoreServiceOpts (..))
@@ -590,6 +590,8 @@ testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService
     let placeholders = (T.unpack rid, "REGISTRATION_ID") : appOrderPlaceholders ao placed
         setPhase = setPhaseOnService (chatStore cc) (RegistrationId rid)
     apiFixture "names/order-browser-placed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    paidAt <- getCurrentTime
+    withTransaction (chatStore cc) $ \db -> creditBalance db (RegistrationId rid) (USDCents 10000) paidAt
     getCurrentTime >>= setPhase . OTaken
     alice <## "name order 2 alicebakery.simplex: taken by another order"
     apiFixture "names/order-taken-paid" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
