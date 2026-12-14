@@ -36,7 +36,7 @@ on:
         type: string
         default: ""
       bench_cc:
-        description: "with bench: C options added to simplex-chat's cc-options for one more picture-bench run, with all patches, such as -O3"
+        description: "with bench or bench_arm: C options of simplex-chat, such as -O3, for one more picture-bench run with all patches"
         type: string
         default: ""
 
@@ -706,8 +706,10 @@ jobs:
             { echo "#### Patches: \`$patches\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           done <<< "${VARIANTS:-*}"
           if [ -n "$BENCH_CC" ]; then
-            printf 'package simplex-chat\n    cc-options: %s\n' "$BENCH_CC" >> cabal.project.local
+            printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
             docker exec builder cbits/media-sandbox/tools/prepare.sh < /dev/null
+            docker exec builder cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log
+            grep -m1 "cbits/media-sandbox/module.c" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O"
             docker exec builder cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
             { echo "#### Patches: \`*\`, cc-options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -1456,8 +1458,10 @@ jobs:
             { echo "#### Patches: \`$patches\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           done <<< "${VARIANTS:-*}"
           if [ -n "$BENCH_CC" ]; then
-            printf 'package simplex-chat\n    cc-options: %s\n' "$BENCH_CC" >> cabal.project.local
+            printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
             cbits/media-sandbox/tools/prepare.sh < /dev/null
+            cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log
+            grep -m1 "cbits/media-sandbox/module.c" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O"
             cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
             { echo "#### Patches: \`*\`, cc-options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           fi
