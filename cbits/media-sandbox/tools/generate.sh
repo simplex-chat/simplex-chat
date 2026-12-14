@@ -46,7 +46,7 @@ jpeg_sources() {
 }
 
 python3 -I "$root/tools/sources.py" "$root"
-rm -rf "$work" "$gen/image-wasm.c" "$gen/image-wasm.h" "$gen/profiles.h"
+rm -rf "$work" "$gen/profiles.h"
 mkdir -p "$work/jpeg"
 "$WASI_SDK/bin/clang" --version | sed -n 1p
 "$WASM2C" --version
@@ -65,7 +65,14 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"
 $cc $(cat "$work/objects.txt") $link -o "$work/image.wasm"
-"$WASM2C" --module-name=image -o "$gen/image-wasm.c" "$work/image.wasm"
-python3 -I "$root/tools/check.py" "$gen/image-wasm.c" "$gen/image-wasm.h"
+"$WASM2C" --module-name=image -o "$work/image-wasm.c" "$work/image.wasm"
+python3 -I "$root/tools/check.py" "$work/image-wasm.c" "$work/image-wasm.h"
+changed=
+for file in image-wasm.c image-wasm.h; do
+  if ! cmp -s "$work/$file" "$gen/$file"; then
+    mv "$work/$file" "$gen/$file"
+    changed=1
+  fi
+done
 rm -rf "$work"
-touch "$root/module.c"
+[ -z "$changed" ] || touch "$root/module.c"
