@@ -31,11 +31,14 @@ import chat.simplex.common.views.badges.BadgeStore
 import chat.simplex.common.views.badges.BadgeStoreError
 import chat.simplex.common.views.call.*
 import chat.simplex.common.views.chat.item.contentModerationPostLink
+import chat.simplex.common.views.chat.item.openBrowserAlert
 import chat.simplex.common.views.chat.item.showContentBlockedAlert
 import chat.simplex.common.views.chat.item.showQuotedItemDoesNotExistAlert
 import chat.simplex.common.views.chatlist.openGroupChat
 import chat.simplex.common.views.database.deleteDatabaseBackups
 import chat.simplex.common.views.migration.MigrationFileLinkData
+import chat.simplex.common.views.newchat.LinkNoticeTarget
+import chat.simplex.common.views.newchat.showLinkNoticeAlert
 import chat.simplex.common.views.newchat.showNameWarningAlert
 import chat.simplex.common.views.onboarding.OnboardingStage
 import chat.simplex.common.views.usersettings.*
@@ -63,6 +66,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.*
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
@@ -76,6 +80,8 @@ val CREATE_MEMBER_CONTACT_VERSION = 2
 val GROUP_KNOCKING_VERSION = 15
 
 val CALL_RECONNECT_VERSION = 22
+
+val LINK_NOTICE_VERSION = 23
 
 enum class CallOnLockScreen {
   DISABLE,
@@ -137,6 +143,7 @@ class AppPreferences {
   val privacyShowChatPreviews = mkBoolPreference(SHARED_PREFS_PRIVACY_SHOW_CHAT_PREVIEWS, true)
   val privacyShowSignature = mkBoolPreference(SHARED_PREFS_PRIVACY_SHOW_SIGNATURE, true)
   val privacyShowEncryption = mkBoolPreference(SHARED_PREFS_PRIVACY_SHOW_FILE_ENCRYPTION, true)
+  val privacyContactDeletion: SharedPreference<ContactDeletion> = mkSafeEnumPreference(SHARED_PREFS_PRIVACY_CONTACT_DELETION, ContactDeletion.Ask)
   val privacySaveLastDraft = mkBoolPreference(SHARED_PREFS_PRIVACY_SAVE_LAST_DRAFT, true)
   val privacyDeliveryReceiptsSet = mkBoolPreference(SHARED_PREFS_PRIVACY_DELIVERY_RECEIPTS_SET, false)
   val privacyEncryptLocalFiles = mkBoolPreference(SHARED_PREFS_PRIVACY_ENCRYPT_LOCAL_FILES, true)
@@ -205,6 +212,7 @@ class AppPreferences {
   val getStakeBannerDismissed = mkBoolPreference(SHARED_PREFS_GET_STAKE_BANNER_DISMISSED, false)
   val showMuteProfileAlert = mkBoolPreference(SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT, true)
   val showReportsInSupportChatAlert = mkBoolPreference(SHARED_PREFS_SHOW_REPORTS_IN_SUPPORT_CHAT_ALERT, true)
+  val showAddressSigningNotice = mkBoolPreference(SHARED_PREFS_SHOW_ADDRESS_SIGNING_NOTICE, true)
   val appLanguage = mkStrPreference(SHARED_PREFS_APP_LANGUAGE, null)
   val appUpdateChannel = mkEnumPreference(SHARED_PREFS_APP_UPDATE_CHANNEL, AppUpdatesChannel.DISABLED) { AppUpdatesChannel.entries.firstOrNull { it.name == this } }
   val appSkippedUpdate = mkStrPreference(SHARED_PREFS_APP_SKIPPED_UPDATE, "")
@@ -298,6 +306,7 @@ class AppPreferences {
     hintPref(showHiddenProfilesNotice, true),
     hintPref(showMuteProfileAlert, true),
     hintPref(showReportsInSupportChatAlert, true),
+    hintPref(showAddressSigningNotice, true),
     hintPref(showDeleteConversationNotice, true),
     hintPref(showDeleteContactNotice, true),
     hintPref(privacyLinkPreviewsShowAlert, true),
@@ -430,6 +439,7 @@ class AppPreferences {
     private const val SHARED_PREFS_PRIVACY_SHOW_CHAT_PREVIEWS = "PrivacyShowChatPreviews"
     private const val SHARED_PREFS_PRIVACY_SHOW_SIGNATURE = "PrivacyShowSignature"
     private const val SHARED_PREFS_PRIVACY_SHOW_FILE_ENCRYPTION = "PrivacyShowEncryption"
+    private const val SHARED_PREFS_PRIVACY_CONTACT_DELETION = "PrivacyContactDeletion"
     private const val SHARED_PREFS_PRIVACY_SAVE_LAST_DRAFT = "PrivacySaveLastDraft"
     private const val SHARED_PREFS_PRIVACY_DELIVERY_RECEIPTS_SET = "PrivacyDeliveryReceiptsSet"
     private const val SHARED_PREFS_PRIVACY_ENCRYPT_LOCAL_FILES = "PrivacyEncryptLocalFiles"
@@ -491,6 +501,7 @@ class AppPreferences {
     private const val SHARED_PREFS_GET_STAKE_BANNER_DISMISSED = "GetStakeBannerDismissed"
     private const val SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT = "ShowMuteProfileAlert"
     private const val SHARED_PREFS_SHOW_REPORTS_IN_SUPPORT_CHAT_ALERT = "ShowReportsInSupportChatAlert"
+    private const val SHARED_PREFS_SHOW_ADDRESS_SIGNING_NOTICE = "ShowAddressSigningNotice"
     private const val SHARED_PREFS_STORE_DB_PASSPHRASE = "StoreDBPassphrase"
     private const val SHARED_PREFS_INITIAL_RANDOM_DB_PASSPHRASE = "InitialRandomDBPassphrase"
     private const val SHARED_PREFS_ENCRYPTED_DB_PASSPHRASE = "EncryptedDBPassphrase"
@@ -993,16 +1004,16 @@ object ChatController {
       val c = cmd.cmdString
       if (log) {
         chatModel.addTerminalItem(TerminalItem.cmd(rhId, cmd.obfuscated))
-        Log.d(TAG, "sendCmd: ${cmd.cmdType}")
+        Log.d(TAG) { "sendCmd: ${cmd.cmdType}" }
       }
       val rStr = if (rhId == null) chatSendCmdRetry(ctrl, c, retryNum) else chatSendRemoteCmdRetry(ctrl, rhId.toInt(), c, retryNum)
       // coroutine was cancelled already, no need to process response (helps with apiListMembers - very heavy query in large groups)
       interruptIfCancelled()
       val r = json.decodeFromString<API>(rStr)
       if (log) {
-        Log.d(TAG, "sendCmd response type ${r.responseType}")
+        Log.d(TAG) { "sendCmd response type ${r.responseType}" }
         if (r is API.Result && ((r.res is CR.Response && !r.res.type.startsWith("call")) || r.res is CR.Invalid)) {
-          Log.d(TAG, "sendCmd response json $rStr")
+          Log.d(TAG) { "sendCmd response json $rStr" }
         }
         chatModel.addTerminalItem(TerminalItem.resp(rhId, r))
       }
@@ -1017,8 +1028,8 @@ object ChatController {
       null
     } else {
       val r = json.decodeFromString<API>(rStr)
-      Log.d(TAG, "chatRecvMsg: ${r.responseType}")
-      if (r is API.Result && ((r.res is CR.Response && !r.res.type.startsWith("call")) || r.res is CR.Invalid)) Log.d(TAG, "chatRecvMsg json: $rStr")
+      Log.d(TAG) { "chatRecvMsg: ${r.responseType}" }
+      if (r is API.Result && ((r.res is CR.Response && !r.res.type.startsWith("call")) || r.res is CR.Invalid)) Log.d(TAG) { "chatRecvMsg json: $rStr" }
       r
     }
   }
@@ -1183,6 +1194,7 @@ object ChatController {
 
   suspend fun apiDeleteStorage() {
     val r = sendCmd(null, CC.ApiDeleteStorage())
+    clearImageCaches()
     if (r.result is CR.CmdOk) return
     throw Exception("failed to delete storage: ${r.responseType} ${r.details}")
   }
@@ -1711,13 +1723,17 @@ object ChatController {
           generalGetString(MR.strings.contact_already_exists),
           String.format(generalGetString(MR.strings.you_are_already_connected_to_vName_via_this_link), r.res.contact.displayName)
         )
-      r != null -> apiConnectResponseAlert(r)
+      r != null -> apiConnectResponseAlert(r, LinkNoticeTarget.fromConnLink(connLink))
     }
     return null
   }
 
-  private fun apiConnectResponseAlert(r: API) {
+  private fun apiConnectResponseAlert(r: API, noticeTarget: LinkNoticeTarget = LinkNoticeTarget.Contact) {
     when {
+      r is API.Error && r.err is ChatError.ChatErrorChat
+          && r.err.errorType is ChatErrorType.LinkNotice -> {
+        showLinkNoticeAlert(noticeTarget, r.err.errorType.expiresAt)
+      }
       r is API.Error && r.err is ChatError.ChatErrorChat
           && r.err.errorType is ChatErrorType.InvalidConnReq -> {
         AlertManager.shared.showAlertMsg(
@@ -1760,9 +1776,26 @@ object ChatController {
           && r.err.agentError is AgentErrorType.SMP
           && r.err.agentError.smpErr is SMPErrorType.NAME -> {
         when (val nameErr = r.err.agentError.smpErr.nameErr) {
-          is NameErrorType.NOT_FOUND -> AlertManager.shared.showAlertMsg(
-            generalGetString(MR.strings.simplex_name_not_found),
-            generalGetString(MR.strings.simplex_name_not_found_desc)
+          is NameErrorType.NOT_FOUND -> AlertManager.shared.showAlertDialogButtonsColumn(
+            title = generalGetString(MR.strings.simplex_name_not_found),
+            text = generalGetString(MR.strings.simplex_name_not_registered_desc),
+            buttons = {
+              Column {
+                val uriHandler = LocalUriHandler.current
+                val clipboard = LocalClipboardManager.current
+                SectionItemView({
+                  AlertManager.shared.hideAlert()
+                  openBrowserAlert("https://simplex.domains", uriHandler, clipboard)
+                }) {
+                  Text(stringResource(MR.strings.open_simplex_domains), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+                }
+                SectionItemView({
+                  AlertManager.shared.hideAlert()
+                }) {
+                  Text(stringResource(MR.strings.ok), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+                }
+              }
+            }
           )
           is NameErrorType.NO_RESOLVER -> AlertManager.shared.showAlertMsg(
             generalGetString(MR.strings.simplex_name_error),
@@ -1888,17 +1921,17 @@ object ChatController {
     if (r is API.Result && r.res is CR.StartedConnectionToContact) return r.res.contact
     if (r != null) {
       Log.e(TAG, "apiConnectPreparedContact bad response: ${r.responseType} ${r.details}")
-      apiConnectResponseAlert(r)
+      apiConnectResponseAlert(r, LinkNoticeTarget.Contact)
     }
     return null
   }
 
-  suspend fun apiConnectPreparedGroup(rh: Long?, groupId: Long, incognito: Boolean, msg: MsgContent?): Pair<GroupInfo, List<RelayConnectionResult>>? {
+  suspend fun apiConnectPreparedGroup(rh: Long?, groupId: Long, noticeTarget: LinkNoticeTarget, incognito: Boolean, msg: MsgContent?): Pair<GroupInfo, List<RelayConnectionResult>>? {
     val r = sendCmdWithRetry(rh, CC.APIConnectPreparedGroup(groupId, incognito, msg))
     if (r is API.Result && r.res is CR.StartedConnectionToGroup) return Pair(r.res.groupInfo, r.res.relayResults)
     if (r != null) {
       Log.e(TAG, "apiConnectPreparedGroup bad response: ${r.responseType} ${r.details}")
-      apiConnectResponseAlert(r)
+      apiConnectResponseAlert(r, noticeTarget)
     }
     return null
   }
@@ -1908,7 +1941,9 @@ object ChatController {
     val r = sendCmdWithRetry(rh, CC.ApiConnectContactViaAddress(userId, incognito, contactId))
     if (r is API.Result && r.res is CR.SentInvitationToContact) return r.res.contact
     if (r == null) return null
-    if (!(networkErrorAlert(r))) {
+    if (r is API.Error && r.err is ChatError.ChatErrorChat && r.err.errorType is ChatErrorType.LinkNotice) {
+      showLinkNoticeAlert(LinkNoticeTarget.Contact, r.err.errorType.expiresAt)
+    } else if (!(networkErrorAlert(r))) {
       apiErrorAlert("apiConnectContactViaAddress", generalGetString(MR.strings.connection_error), r)
     }
     return null
@@ -1925,7 +1960,7 @@ object ChatController {
 
   suspend fun apiDeleteChat(rh: Long?, type: ChatType, id: Long, chatDeleteMode: ChatDeleteMode = ChatDeleteMode.Full(notify = true)): Boolean {
     chatModel.deletedChats.value += rh to type.type + id
-    val r = sendCmd(rh, CC.ApiDeleteChat(type, id, chatDeleteMode))
+    val r = sendCmd(rh, CC.ApiDeleteChat(type, id, chatDeleteMode, notice = null))
     val res = r.result
     val success = when {
       res is CR.ContactDeleted && type == ChatType.Direct -> true
@@ -1947,19 +1982,33 @@ object ChatController {
     return success
   }
 
-  suspend fun apiDeleteContact(rh: Long?, id: Long, chatDeleteMode: ChatDeleteMode = ChatDeleteMode.Full(notify = true)): Contact? {
+  suspend fun apiDeleteContact(rh: Long?, id: Long, chatDeleteMode: ChatDeleteMode = ChatDeleteMode.Full(notify = true), notice: LinkNotice? = null): Contact? {
     val type = ChatType.Direct
     chatModel.deletedChats.value += rh to type.type + id
-    val r = sendCmd(rh, CC.ApiDeleteChat(type, id, chatDeleteMode))
+    val r = sendCmd(rh, CC.ApiDeleteChat(type, id, chatDeleteMode, notice))
     val contact = if (r is API.Result && r.res is CR.ContactDeleted) {
       r.res.contact
     } else {
-      val titleId = MR.strings.error_deleting_contact
+      val titleId = if (chatDeleteMode is ChatDeleteMode.Archive) MR.strings.error_archiving_contact else MR.strings.error_deleting_contact
       apiErrorAlert("apiDeleteChat", generalGetString(titleId), r)
       null
     }
     chatModel.deletedChats.value -= rh to type.type + id
     return contact
+  }
+
+  suspend fun apiDeleteGroup(rh: Long?, id: Long, chatDeleteMode: ChatDeleteMode, notice: LinkNotice?): GroupInfo? {
+    val type = ChatType.Group
+    chatModel.deletedChats.value += rh to type.type + id
+    val r = sendCmd(rh, CC.ApiDeleteChat(type, id, chatDeleteMode, notice))
+    val groupInfo = if (r is API.Result && r.res is CR.GroupDeletedUser) {
+      r.res.groupInfo
+    } else {
+      apiErrorAlert("apiDeleteChat", generalGetString(MR.strings.error_deleting_group), r)
+      null
+    }
+    chatModel.deletedChats.value -= rh to type.type + id
+    return groupInfo
   }
 
   fun clearChat(chat: Chat, close: (() -> Unit)? = null) {
@@ -2526,8 +2575,8 @@ object ChatController {
     return null
   }
 
-  suspend fun apiRemoveMembers(rh: Long?, groupId: Long, memberIds: List<Long>, withMessages: Boolean): Pair<GroupInfo, List<GroupMember>>? {
-    val r = sendCmd(rh, CC.ApiRemoveMembers(groupId, memberIds, withMessages))
+  suspend fun apiRemoveMembers(rh: Long?, groupId: Long, memberIds: List<Long>, withMessages: Boolean, notice: LinkNotice? = null): Pair<GroupInfo, List<GroupMember>>? {
+    val r = sendCmd(rh, CC.ApiRemoveMembers(groupId, memberIds, withMessages, notice))
     if (r is API.Result && r.res is CR.UserDeletedMembers) return r.res.groupInfo to r.res.members
     if (!(networkErrorAlert(r))) {
       apiErrorAlert("apiRemoveMembers", generalGetString(MR.strings.error_removing_member), r)
@@ -2560,11 +2609,11 @@ object ChatController {
     return null
   }
 
-  suspend fun apiListMembers(rh: Long?, groupId: Long): List<GroupMember> {
+  suspend fun apiListMembers(rh: Long?, groupId: Long): List<GroupMember>? {
     val r = sendCmd(rh, CC.ApiListMembers(groupId))
     if (r is API.Result && r.res is CR.GroupMembers) return r.res.group.members
     Log.e(TAG, "apiListMembers bad response: ${r.responseType} ${r.details}")
-    return emptyList()
+    return null
   }
 
   suspend fun apiUpdateGroup(rh: Long?, groupId: Long, groupProfile: GroupProfile, isChannel: Boolean): GroupInfo? {
@@ -3103,7 +3152,7 @@ object ChatController {
               }
               chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, cItem)
             }
-          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem)) {
+          } else if (cInfo.ntfsEnabled(cItem) && cInfo.countedForUser(cItem)) {
             withContext(Dispatchers.Main) {
               chatModel.chatsContext.increaseUnreadCounter(rhId, r.user)
             }
@@ -3149,7 +3198,7 @@ object ChatController {
       is CR.ChatItemsDeleted -> {
         if (!active(r.user)) {
           r.chatItemDeletions.forEach { (deletedChatItem, toChatItem) ->
-            if (toChatItem == null && deletedChatItem.chatItem.isRcvNew && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem)) {
+            if (toChatItem == null && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem) && deletedChatItem.chatInfo.countedForUser(deletedChatItem.chatItem)) {
               withContext(Dispatchers.Main) {
                 chatModel.chatsContext.decreaseUnreadCounter(rhId, r.user)
               }
@@ -3681,7 +3730,7 @@ object ChatController {
       is CR.StorePurchaseRefused ->
         withLongRunningApi { BadgeStore.storePurchaseRefused(rhId, r.user, r.invoiceId, r.refusal) }
       else ->
-        Log.d(TAG , "unsupported event: ${msg.responseType}")
+        Log.d(TAG) { "unsupported event: ${msg.responseType}" }
     }
     val e = (msg as? API.Error)?.err
     when {
@@ -3690,7 +3739,7 @@ object ChatController {
       e is ChatError.ChatErrorAgent && e.agentError is AgentErrorType.INTERNAL && appPrefs.developerTools.get() && appPrefs.showInternalErrors.get() ->
         chatModel.processedInternalError.newError(e.agentError, false)
       else ->
-        Log.d(TAG , "unsupported event: ${msg.responseType}")
+        Log.d(TAG) { "unsupported event: ${msg.responseType}" }
     }
   }
 
@@ -3848,13 +3897,15 @@ object ChatController {
     val cInfo = update.chatInfo
     val cItem = update.chatItem
     val prevItem = update.prevChatItem
+    val notify = cItem.meta.highPriority && !prevItem.meta.highPriority || cItem.isAsNew(prevItem)
     if (!activeUser(rh, user)) {
-      val unreadChange = unreadCountChange(prevItem, cItem) { it.isRcvNew && cInfo.ntfsEnabled(it) }
+      val unreadChange = unreadCountChange(prevItem, cItem) { cInfo.ntfsEnabled(it) && cInfo.countedForUser(it) }
       if (unreadChange > 0) {
         withContext(Dispatchers.Main) { chatModel.chatsContext.increaseUnreadCounter(rh, user) }
       } else if (unreadChange < 0) {
         withContext(Dispatchers.Main) { chatModel.chatsContext.decreaseUnreadCounter(rh, user) }
       }
+      if (notify) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
     } else {
       val createdChat = withContext(Dispatchers.Main) {
         chatModel.chatsContext.applyChatItemUpdate(rh, cInfo, cItem, prevItem)
@@ -3862,7 +3913,7 @@ object ChatController {
       withContext(Dispatchers.Main) {
         chatModel.secondaryChatsContext.value?.applyChatItemUpdate(rh, cInfo, cItem, prevItem)
       }
-      if (createdChat) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
+      if (createdChat || notify) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
     }
   }
 
@@ -4096,7 +4147,7 @@ sealed class CC {
   class ApiDeleteMemberSupportChat(val groupId: Long, val groupMemberId: Long): CC()
   class ApiMembersRole(val groupId: Long, val memberIds: List<Long>, val memberRole: GroupMemberRole): CC()
   class ApiBlockMembersForAll(val groupId: Long, val memberIds: List<Long>, val blocked: Boolean): CC()
-  class ApiRemoveMembers(val groupId: Long, val memberIds: List<Long>, val withMessages: Boolean): CC()
+  class ApiRemoveMembers(val groupId: Long, val memberIds: List<Long>, val withMessages: Boolean, val notice: LinkNotice?): CC()
   class ApiLeaveGroup(val groupId: Long): CC()
   class ApiListMembers(val groupId: Long): CC()
   class ApiUpdateGroupProfile(val groupId: Long, val groupProfile: GroupProfile): CC()
@@ -4156,7 +4207,7 @@ sealed class CC {
   class APIConnectPreparedGroup(val groupId: Long, val incognito: Boolean, val msg: MsgContent?): CC()
   class APIConnect(val userId: Long, val incognito: Boolean, val connLink: CreatedConnLink): CC()
   class ApiConnectContactViaAddress(val userId: Long, val incognito: Boolean, val contactId: Long): CC()
-  class ApiDeleteChat(val type: ChatType, val id: Long, val chatDeleteMode: ChatDeleteMode): CC()
+  class ApiDeleteChat(val type: ChatType, val id: Long, val chatDeleteMode: ChatDeleteMode, val notice: LinkNotice?): CC()
   class ApiClearChat(val type: ChatType, val id: Long): CC()
   class ApiListContacts(val userId: Long): CC()
   class ApiUpdateProfile(val userId: Long, val profile: Profile): CC()
@@ -4315,7 +4366,7 @@ sealed class CC {
     is ApiDeleteMemberSupportChat -> "/_delete member chat #$groupId $groupMemberId"
     is ApiMembersRole -> "/_member role #$groupId ${memberIds.joinToString(",")} ${memberRole.memberRole}"
     is ApiBlockMembersForAll -> "/_block #$groupId ${memberIds.joinToString(",")} blocked=${onOff(blocked)}"
-    is ApiRemoveMembers -> "/_remove #$groupId ${memberIds.joinToString(",")} messages=${onOff(withMessages)}"
+    is ApiRemoveMembers -> "/_remove #$groupId ${memberIds.joinToString(",")} messages=${onOff(withMessages)}" + (if (notice != null) " notice=${jsonShort.encodeToString(notice)}" else "")
     is ApiLeaveGroup -> "/_leave #$groupId"
     is ApiListMembers -> "/_members #$groupId"
     is ApiUpdateGroupProfile -> "/_group_profile #$groupId ${json.encodeToString(groupProfile)}"
@@ -4378,7 +4429,7 @@ sealed class CC {
     is APIConnectPreparedGroup -> "/_connect group #$groupId incognito=${onOff(incognito)}${maybeContent(msg)}"
     is APIConnect -> "/_connect $userId incognito=${onOff(incognito)} ${connLink.connFullLink} ${connLink.connShortLink ?: ""}"
     is ApiConnectContactViaAddress -> "/_connect contact $userId incognito=${onOff(incognito)} $contactId"
-    is ApiDeleteChat -> "/_delete ${chatRef(type, id, scope = null)} ${chatDeleteMode.cmdString}"
+    is ApiDeleteChat -> "/_delete ${chatRef(type, id, scope = null)} ${chatDeleteMode.cmdString}" + (if (notice != null) " notice=${jsonShort.encodeToString(notice)}" else "")
     is ApiClearChat -> "/_clear chat ${chatRef(type, id, scope = null)}"
     is ApiListContacts -> "/_contacts $userId"
     is ApiUpdateProfile -> "/_profile $userId ${json.encodeToString(profile)}"
@@ -6504,6 +6555,7 @@ data class FullGroupPreferences(
   val history: GroupPreference,
   val support: GroupPreference,
   val signMessages: GroupPreference,
+  val msgPriority: RoleGroupPreference = RoleGroupPreference(GroupFeatureEnabled.ON, role = GroupMemberRole.Admin),
   val commands: List<ChatBotCommand>,
 ) {
   fun toGroupPreferences(): GroupPreferences =
@@ -6519,6 +6571,7 @@ data class FullGroupPreferences(
       history = history,
       support = support,
       signMessages = signMessages,
+      msgPriority = msgPriority,
       commands = commands,
     )
 
@@ -6553,6 +6606,7 @@ data class GroupPreferences(
   val history: GroupPreference? = null,
   val support: GroupPreference? = null,
   val signMessages: GroupPreference? = null,
+  val msgPriority: RoleGroupPreference? = null,
   val commands: List<ChatBotCommand>? = null
 ) {
   companion object {
@@ -7478,15 +7532,32 @@ fun apiChatErrorType(r: API): ChatErrorType? =
   else null
 
 @Serializable
+data class LinkNotice(val ttl: Long? = null)
+
+enum class BanDuration(val ttl: Long?) {
+  Day(86400),
+  Week(604800),
+  Forever(null);
+
+  val notice: LinkNotice get() = LinkNotice(ttl)
+
+  val text: String get() = when (this) {
+    Day -> generalGetString(MR.strings.chat_item_ttl_day)
+    Week -> generalGetString(MR.strings.chat_item_ttl_week)
+    Forever -> generalGetString(MR.strings.ban_duration_forever)
+  }
+}
+
+@Serializable
 sealed class ChatDeleteMode {
   @Serializable @SerialName("full") class Full(val notify: Boolean): ChatDeleteMode()
   @Serializable @SerialName("entity") class Entity(val notify: Boolean): ChatDeleteMode()
-  @Serializable @SerialName("messages") class Messages: ChatDeleteMode()
+  @Serializable @SerialName("archive") class Archive: ChatDeleteMode()
 
   val cmdString: String get() = when (this) {
     is ChatDeleteMode.Full -> "full notify=${onOff(notify)}"
     is ChatDeleteMode.Entity -> "entity notify=${onOff(notify)}"
-    is ChatDeleteMode.Messages -> "messages"
+    is ChatDeleteMode.Archive -> "archive"
   }
 }
 
@@ -7534,36 +7605,36 @@ sealed class BadgeRedeemError {
   @Serializable @SerialName("serviceNotConfigured") object ServiceNotConfigured : BadgeRedeemError()
   @Serializable @SerialName("badgeActive") object BadgeActive : BadgeRedeemError()
   @Serializable @SerialName("storePurchaseOpen") object StorePurchaseOpen : BadgeRedeemError()
-  @Serializable @SerialName("serviceError") class ServiceError(val serviceError: BadgeServiceErrorCode) : BadgeRedeemError()
+  @Serializable @SerialName("serviceError") class ServiceError(val serviceError: StoreServiceErrorCode) : BadgeRedeemError()
   @Serializable @SerialName("invalidResponse") class InvalidResponse(val message: String) : BadgeRedeemError()
   @Serializable @SerialName("unknownKeyIndex") object UnknownKeyIndex : BadgeRedeemError()
   @Serializable @SerialName("credentialNotVerified") object CredentialNotVerified : BadgeRedeemError()
 }
 
 // the service is deployed ahead of clients, so a code this version does not know keeps its tag
-@Serializable(with = BadgeServiceErrorCodeSerializer::class)
-sealed class BadgeServiceErrorCode {
-  object BadRequest: BadgeServiceErrorCode()
-  object UnsupportedVersion: BadgeServiceErrorCode()
-  object UnknownPurchaseKey: BadgeServiceErrorCode()
-  object UnknownOfferId: BadgeServiceErrorCode()
-  object OfferDisabled: BadgeServiceErrorCode()
-  object OfferMismatch: BadgeServiceErrorCode()
-  object ProductUnavailable: BadgeServiceErrorCode()
-  object PaymentNotEntitled: BadgeServiceErrorCode()
-  object PaymentPending: BadgeServiceErrorCode()
-  object ProviderUnavailable: BadgeServiceErrorCode()
-  object ProviderNotConfigured: BadgeServiceErrorCode()
-  object RateLimited: BadgeServiceErrorCode()
-  object CodeInvalid: BadgeServiceErrorCode()
-  object CodeUsed: BadgeServiceErrorCode()
-  object CodeExpired: BadgeServiceErrorCode()
-  object ReceiptInvalid: BadgeServiceErrorCode()
-  object ReceiptUsed: BadgeServiceErrorCode()
-  object TestPurchase: BadgeServiceErrorCode()
-  object TransferLimited: BadgeServiceErrorCode()
-  object Internal: BadgeServiceErrorCode()
-  data class Unknown(val code: String): BadgeServiceErrorCode()
+@Serializable(with = StoreServiceErrorCodeSerializer::class)
+sealed class StoreServiceErrorCode {
+  object BadRequest: StoreServiceErrorCode()
+  object UnsupportedVersion: StoreServiceErrorCode()
+  object UnknownPurchaseKey: StoreServiceErrorCode()
+  object UnknownOfferId: StoreServiceErrorCode()
+  object OfferDisabled: StoreServiceErrorCode()
+  object OfferMismatch: StoreServiceErrorCode()
+  object ProductUnavailable: StoreServiceErrorCode()
+  object PaymentNotEntitled: StoreServiceErrorCode()
+  object PaymentPending: StoreServiceErrorCode()
+  object ProviderUnavailable: StoreServiceErrorCode()
+  object ProviderNotConfigured: StoreServiceErrorCode()
+  object RateLimited: StoreServiceErrorCode()
+  object CodeInvalid: StoreServiceErrorCode()
+  object CodeUsed: StoreServiceErrorCode()
+  object CodeExpired: StoreServiceErrorCode()
+  object ReceiptInvalid: StoreServiceErrorCode()
+  object ReceiptUsed: StoreServiceErrorCode()
+  object TestPurchase: StoreServiceErrorCode()
+  object TransferLimited: StoreServiceErrorCode()
+  object Internal: StoreServiceErrorCode()
+  data class Unknown(val code: String): StoreServiceErrorCode()
 
   val text: String
     get() = when (this) {
@@ -7591,52 +7662,52 @@ sealed class BadgeServiceErrorCode {
     }
 }
 
-fun badgeServiceErrorText(code: BadgeServiceErrorCode): String? = when (code) {
-  is BadgeServiceErrorCode.CodeInvalid -> generalGetString(MR.strings.badges_error_code_invalid)
-  is BadgeServiceErrorCode.CodeUsed -> generalGetString(MR.strings.badges_error_code_used)
-  is BadgeServiceErrorCode.CodeExpired -> generalGetString(MR.strings.badges_error_code_expired)
-  is BadgeServiceErrorCode.RateLimited -> generalGetString(MR.strings.badges_error_rate_limited)
-  is BadgeServiceErrorCode.UnsupportedVersion -> generalGetString(MR.strings.badges_error_unsupported_version)
-  is BadgeServiceErrorCode.UnknownPurchaseKey -> generalGetString(MR.strings.badges_error_unknown_purchase)
-  is BadgeServiceErrorCode.Internal -> generalGetString(MR.strings.badges_error_service_internal)
-  is BadgeServiceErrorCode.ReceiptInvalid -> generalGetString(MR.strings.badges_error_receipt_invalid)
-  is BadgeServiceErrorCode.TestPurchase -> generalGetString(MR.strings.badges_error_test_purchase)
-  is BadgeServiceErrorCode.ReceiptUsed -> generalGetString(MR.strings.badges_error_receipt_used)
-  is BadgeServiceErrorCode.TransferLimited -> generalGetString(MR.strings.badges_error_transfer_limited)
-  is BadgeServiceErrorCode.PaymentPending -> generalGetString(MR.strings.badges_error_payment_pending)
-  is BadgeServiceErrorCode.ProviderUnavailable -> generalGetString(MR.strings.badges_error_provider_unavailable)
-  is BadgeServiceErrorCode.ProviderNotConfigured -> generalGetString(MR.strings.badges_error_provider_not_configured)
-  is BadgeServiceErrorCode.ProductUnavailable -> generalGetString(MR.strings.badges_error_product_unavailable)
+fun badgeServiceErrorText(code: StoreServiceErrorCode): String? = when (code) {
+  is StoreServiceErrorCode.CodeInvalid -> generalGetString(MR.strings.badges_error_code_invalid)
+  is StoreServiceErrorCode.CodeUsed -> generalGetString(MR.strings.badges_error_code_used)
+  is StoreServiceErrorCode.CodeExpired -> generalGetString(MR.strings.badges_error_code_expired)
+  is StoreServiceErrorCode.RateLimited -> generalGetString(MR.strings.badges_error_rate_limited)
+  is StoreServiceErrorCode.UnsupportedVersion -> generalGetString(MR.strings.badges_error_unsupported_version)
+  is StoreServiceErrorCode.UnknownPurchaseKey -> generalGetString(MR.strings.badges_error_unknown_purchase)
+  is StoreServiceErrorCode.Internal -> generalGetString(MR.strings.badges_error_service_internal)
+  is StoreServiceErrorCode.ReceiptInvalid -> generalGetString(MR.strings.badges_error_receipt_invalid)
+  is StoreServiceErrorCode.TestPurchase -> generalGetString(MR.strings.badges_error_test_purchase)
+  is StoreServiceErrorCode.ReceiptUsed -> generalGetString(MR.strings.badges_error_receipt_used)
+  is StoreServiceErrorCode.TransferLimited -> generalGetString(MR.strings.badges_error_transfer_limited)
+  is StoreServiceErrorCode.PaymentPending -> generalGetString(MR.strings.badges_error_payment_pending)
+  is StoreServiceErrorCode.ProviderUnavailable -> generalGetString(MR.strings.badges_error_provider_unavailable)
+  is StoreServiceErrorCode.ProviderNotConfigured -> generalGetString(MR.strings.badges_error_provider_not_configured)
+  is StoreServiceErrorCode.ProductUnavailable -> generalGetString(MR.strings.badges_error_product_unavailable)
   else -> null
 }
 
-object BadgeServiceErrorCodeSerializer : KSerializer<BadgeServiceErrorCode> {
-  override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("BadgeServiceErrorCode", PrimitiveKind.STRING)
-  override fun deserialize(decoder: Decoder): BadgeServiceErrorCode =
+object StoreServiceErrorCodeSerializer : KSerializer<StoreServiceErrorCode> {
+  override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("StoreServiceErrorCode", PrimitiveKind.STRING)
+  override fun deserialize(decoder: Decoder): StoreServiceErrorCode =
     when (val v = decoder.decodeString()) {
-      "bad_request" -> BadgeServiceErrorCode.BadRequest
-      "unsupported_version" -> BadgeServiceErrorCode.UnsupportedVersion
-      "unknown_purchase_key" -> BadgeServiceErrorCode.UnknownPurchaseKey
-      "unknown_offer_id" -> BadgeServiceErrorCode.UnknownOfferId
-      "offer_disabled" -> BadgeServiceErrorCode.OfferDisabled
-      "offer_mismatch" -> BadgeServiceErrorCode.OfferMismatch
-      "product_unavailable" -> BadgeServiceErrorCode.ProductUnavailable
-      "payment_not_entitled" -> BadgeServiceErrorCode.PaymentNotEntitled
-      "payment_pending" -> BadgeServiceErrorCode.PaymentPending
-      "provider_unavailable" -> BadgeServiceErrorCode.ProviderUnavailable
-      "provider_not_configured" -> BadgeServiceErrorCode.ProviderNotConfigured
-      "rate_limited" -> BadgeServiceErrorCode.RateLimited
-      "code_invalid" -> BadgeServiceErrorCode.CodeInvalid
-      "code_used" -> BadgeServiceErrorCode.CodeUsed
-      "code_expired" -> BadgeServiceErrorCode.CodeExpired
-      "receipt_invalid" -> BadgeServiceErrorCode.ReceiptInvalid
-      "receipt_used" -> BadgeServiceErrorCode.ReceiptUsed
-      "test_purchase" -> BadgeServiceErrorCode.TestPurchase
-      "transfer_limited" -> BadgeServiceErrorCode.TransferLimited
-      "internal" -> BadgeServiceErrorCode.Internal
-      else -> BadgeServiceErrorCode.Unknown(v)
+      "bad_request" -> StoreServiceErrorCode.BadRequest
+      "unsupported_version" -> StoreServiceErrorCode.UnsupportedVersion
+      "unknown_purchase_key" -> StoreServiceErrorCode.UnknownPurchaseKey
+      "unknown_offer_id" -> StoreServiceErrorCode.UnknownOfferId
+      "offer_disabled" -> StoreServiceErrorCode.OfferDisabled
+      "offer_mismatch" -> StoreServiceErrorCode.OfferMismatch
+      "product_unavailable" -> StoreServiceErrorCode.ProductUnavailable
+      "payment_not_entitled" -> StoreServiceErrorCode.PaymentNotEntitled
+      "payment_pending" -> StoreServiceErrorCode.PaymentPending
+      "provider_unavailable" -> StoreServiceErrorCode.ProviderUnavailable
+      "provider_not_configured" -> StoreServiceErrorCode.ProviderNotConfigured
+      "rate_limited" -> StoreServiceErrorCode.RateLimited
+      "code_invalid" -> StoreServiceErrorCode.CodeInvalid
+      "code_used" -> StoreServiceErrorCode.CodeUsed
+      "code_expired" -> StoreServiceErrorCode.CodeExpired
+      "receipt_invalid" -> StoreServiceErrorCode.ReceiptInvalid
+      "receipt_used" -> StoreServiceErrorCode.ReceiptUsed
+      "test_purchase" -> StoreServiceErrorCode.TestPurchase
+      "transfer_limited" -> StoreServiceErrorCode.TransferLimited
+      "internal" -> StoreServiceErrorCode.Internal
+      else -> StoreServiceErrorCode.Unknown(v)
     }
-  override fun serialize(encoder: Encoder, value: BadgeServiceErrorCode) = encoder.encodeString(value.text)
+  override fun serialize(encoder: Encoder, value: StoreServiceErrorCode) = encoder.encodeString(value.text)
 }
 
 data class ConnectionPlanResult(
@@ -7720,6 +7791,7 @@ sealed class ContactAddressPlan {
   @Serializable @SerialName("connectingProhibit") class ConnectingProhibit(val contact: Contact): ContactAddressPlan()
   @Serializable @SerialName("known") class Known(val contact: Contact): ContactAddressPlan()
   @Serializable @SerialName("contactViaAddress") class ContactViaAddress(val contact: Contact): ContactAddressPlan()
+  @Serializable @SerialName("linkNotice") class LinkNotice(val expiresAt: Instant? = null, val contactSLinkData_: ContactShortLinkData? = null): ContactAddressPlan()
 }
 
 @Serializable
@@ -7731,6 +7803,7 @@ sealed class GroupLinkPlan {
   @Serializable @SerialName("known") class Known(val groupInfo: GroupInfo): GroupLinkPlan()
   @Serializable @SerialName("noRelays") class NoRelays(val groupSLinkData_: GroupShortLinkData? = null): GroupLinkPlan()
   @Serializable @SerialName("updateRequired") class UpdateRequired(val groupSLinkData_: GroupShortLinkData? = null): GroupLinkPlan()
+  @Serializable @SerialName("linkNotice") class LinkNotice(val expiresAt: Instant? = null): GroupLinkPlan()
 }
 
 abstract class TerminalItem {
@@ -7739,7 +7812,7 @@ abstract class TerminalItem {
   val date: Instant = Clock.System.now()
   abstract val label: String
   abstract val details: String
-  val createdAtNanos: Long = System.nanoTime()
+  val key: Long = keys.incrementAndGet()
 
   class Cmd(override val id: Long, override val remoteHostId: Long?, val cmd: CC): TerminalItem() {
     override val label get() = "> ${cmd.cmdString}"
@@ -7752,6 +7825,8 @@ abstract class TerminalItem {
   }
 
   companion object {
+    private val keys = AtomicLong()
+
     val sampleData = listOf(
         Cmd(0, null, CC.ShowActiveUser()),
         Resp(1, null, API.Result(null, CR.ActiveUser(User.sampleData)))
@@ -8040,6 +8115,7 @@ sealed class ChatErrorType {
       is UnsupportedConnReq -> "unsupportedConnReq"
       is InvalidChatMessage -> "invalidChatMessage"
       is ConnReqMessageProhibited -> "connReqMessageProhibited"
+      is LinkNotice -> "linkNotice"
       is ContactNotReady -> "contactNotReady"
       is ContactNotActive -> "contactNotActive"
       is ContactDisabled -> "contactDisabled"
@@ -8125,6 +8201,7 @@ sealed class ChatErrorType {
   @Serializable @SerialName("unsupportedConnReq") object UnsupportedConnReq: ChatErrorType()
   @Serializable @SerialName("invalidChatMessage") class InvalidChatMessage(val connection: Connection, val message: String): ChatErrorType()
   @Serializable @SerialName("connReqMessageProhibited") object ConnReqMessageProhibited: ChatErrorType()
+  @Serializable @SerialName("linkNotice") class LinkNotice(val expiresAt: Instant? = null): ChatErrorType()
   @Serializable @SerialName("contactNotReady") class ContactNotReady(val contact: Contact): ChatErrorType()
   @Serializable @SerialName("contactNotActive") class ContactNotActive(val contact: Contact): ChatErrorType()
   @Serializable @SerialName("contactDisabled") class ContactDisabled(val contact: Contact): ChatErrorType()
@@ -8817,6 +8894,17 @@ enum class PrivacyChatListOpenLinksMode {
 }
 
 @Serializable
+enum class ContactDeletion {
+  @SerialName("notify") Notify,
+  @SerialName("ask") Ask;
+
+  val text: String get() = when (this) {
+    Notify -> generalGetString(MR.strings.privacy_contact_deletion_notify)
+    Ask -> generalGetString(MR.strings.privacy_contact_deletion_ask)
+  }
+}
+
+@Serializable
 data class AppSettings(
   var networkConfig: NetCfg? = null,
   var networkProxy: NetworkProxy? = null,
@@ -8830,6 +8918,7 @@ data class AppSettings(
   var privacySaveLastDraft: Boolean? = null,
   var privacyProtectScreen: Boolean? = null,
   var privacyMediaBlurRadius: Int? = null,
+  var privacyContactDeletion: ContactDeletion? = null,
   var notificationMode: AppSettingsNotificationMode? = null,
   var notificationPreviewMode: AppSettingsNotificationPreviewMode? = null,
   var webrtcPolicyRelay: Boolean? = null,
@@ -8868,6 +8957,7 @@ data class AppSettings(
     if (privacySaveLastDraft != def.privacySaveLastDraft) { empty.privacySaveLastDraft = privacySaveLastDraft }
     if (privacyProtectScreen != def.privacyProtectScreen) { empty.privacyProtectScreen = privacyProtectScreen }
     if (privacyMediaBlurRadius != def.privacyMediaBlurRadius) { empty.privacyMediaBlurRadius = privacyMediaBlurRadius }
+    if (privacyContactDeletion != def.privacyContactDeletion) { empty.privacyContactDeletion = privacyContactDeletion }
     if (notificationMode != def.notificationMode) { empty.notificationMode = notificationMode }
     if (notificationPreviewMode != def.notificationPreviewMode) { empty.notificationPreviewMode = notificationPreviewMode }
     if (webrtcPolicyRelay != def.webrtcPolicyRelay) { empty.webrtcPolicyRelay = webrtcPolicyRelay }
@@ -8917,6 +9007,7 @@ data class AppSettings(
     privacySaveLastDraft?.let { def.privacySaveLastDraft.set(it) }
     privacyProtectScreen?.let { def.privacyProtectScreen.set(it) }
     privacyMediaBlurRadius?.let { def.privacyMediaBlurRadius.set(it) }
+    privacyContactDeletion?.let { def.privacyContactDeletion.set(it) }
     notificationMode?.let { def.notificationsMode.set(it.toNotificationsMode()) }
     notificationPreviewMode?.let { def.notificationPreviewMode.set(it.toNotificationPreviewMode().name) }
     webrtcPolicyRelay?.let { def.webrtcPolicyRelay.set(it) }
@@ -8956,6 +9047,7 @@ data class AppSettings(
         privacySaveLastDraft = true,
         privacyProtectScreen = false,
         privacyMediaBlurRadius = 0,
+        privacyContactDeletion = ContactDeletion.Ask,
         notificationMode = AppSettingsNotificationMode.INSTANT,
         notificationPreviewMode = AppSettingsNotificationPreviewMode.MESSAGE,
         webrtcPolicyRelay = true,
@@ -8996,6 +9088,7 @@ data class AppSettings(
           privacySaveLastDraft = def.privacySaveLastDraft.get(),
           privacyProtectScreen = def.privacyProtectScreen.get(),
           privacyMediaBlurRadius = def.privacyMediaBlurRadius.get(),
+          privacyContactDeletion = def.privacyContactDeletion.get(),
           notificationMode = AppSettingsNotificationMode.from(def.notificationsMode.get()),
           notificationPreviewMode = AppSettingsNotificationPreviewMode.from(NotificationPreviewMode.valueOf(def.notificationPreviewMode.get()!!)),
           webrtcPolicyRelay = def.webrtcPolicyRelay.get(),

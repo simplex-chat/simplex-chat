@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="350" viewBox="0 0 720 350" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<rect width="720" height="350" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">The session group's info: its short description (D18)</text>
+<rect x="0" y="40" width="390" height="310" fill="#f2f2f7"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="195.0" cy="140" r="56" fill="#cdd3da"/>
+<circle cx="185.0" cy="130" r="13" fill="#fff"/><path d="M161.0 172 C161.0 154 173.0 146 185.0 146 C197.0 146 209.0 154 209.0 172 Z" fill="#fff"/>
+<circle cx="211.0" cy="126" r="10" fill="#fff" fill-opacity="0.85"/>
+<text x="195.0" y="240" font-size="28" font-weight="600" fill="#000" text-anchor="middle">1 · my-project</text>
+<text x="195.0" y="270" font-size="15" fill="#3c3c43" text-anchor="middle">alice@example.com · claude-opus-5-5 ·</text>
+<text x="195.0" y="290" font-size="15" fill="#3c3c43" text-anchor="middle">effort high · goal set</text>
+<path d="M392 266 L404 266 L408 262" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="262" r="9" fill="#d9730d"/>
+<text x="418" y="266" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="434" y="266.5" font-size="13" fill="#3a3a3a">goal set while the goal is active,</text>
+<text x="434" y="283.5" font-size="13" fill="#3a3a3a">blocked or paused; goal completed or</text>
+<text x="434" y="300.5" font-size="13" fill="#3a3a3a">goal failed after its end (D18). At each</text>
+<text x="434" y="317.5" font-size="13" fill="#3a3a3a">change, updated group profile is shown</text>
+<text x="434" y="334.5" font-size="13" fill="#3a3a3a">in the group, at most once a minute.</text>
+</svg>

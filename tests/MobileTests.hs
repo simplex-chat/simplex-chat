@@ -16,6 +16,7 @@ import Codec.Picture (PixelRGB8 (..), generateImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
+import Control.Monad (when)
 import Control.Monad.Except
 import Data.Aeson (FromJSON)
 import qualified Data.Aeson as J
@@ -28,6 +29,8 @@ import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word8, Word32)
+import Database.SQLite.Simple (Only (..))
+import qualified Database.SQLite.Simple as SQL
 import Foreign.C
 import Foreign.Marshal.Alloc (alloca, mallocBytes)
 import Foreign.Marshal.Utils (copyBytes)
@@ -54,17 +57,21 @@ import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types (AgentUserId (..), Profile (..))
 import Simplex.Messaging.Agent.Client (AgentClient (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
-import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
+import Simplex.Messaging.Agent.Protocol (AgentErrorType (..))
+import Simplex.Messaging.Agent.Store.Interface (DBOpts (..), closeDBStore, createDBStore)
+import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
+import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationConfig (..), MigrationConfirmation (..))
 import qualified Simplex.Messaging.Agent.Store.SQLite.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile(..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (dropPrefix, sumTypeJSON)
-import System.Directory (copyFile)
+import System.Directory (canonicalizePath, copyFile, doesFileExist, getSymbolicLinkTarget, listDirectory)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, hSetFileSize, utf8, withBinaryFile)
 import System.IO.Error (tryIOError)
+import System.Info (os)
 import System.Posix.Internals (c_open, fdStat, o_RDONLY, withFilePath)
 import System.Process (createPipeFd)
 import Test.Hspec hiding (it)
@@ -79,6 +86,9 @@ mobileTests = do
     it "start new chat without user" testChatApiNoUser
     it "start new chat with existing user" testChatApi
     it "should set queue size via C API" testChatMigrateInitQueueCApi
+    it "should refuse pending migrations without applying them via C API" testChatMigrateInitRefuseCApi
+    it "should close the chat database when agent migrations are refused via C API" testChatMigrateInitRefuseAgentCApi
+    it "should close the databases when chat initialization throws" testChatMigrateInitException
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -202,6 +212,64 @@ testChatMigrateInitQueueCApi ps = do
     agentQSize `shouldBe` 65536
   where
     jsonStr = LB.unpack . J.encode
+
+testChatMigrateInitRefuseCApi :: TestParams -> IO ()
+testChatMigrateInitRefuseCApi ps = do
+  recordRefusal "upgrade" (init migrations) (length migrations - 1)
+  recordRefusal "downgrade" (migrations <> [newer $ Just "DROP TABLE newer;"]) (length migrations + 1)
+  recordRefusal "incompatible" (migrations <> [newer Nothing]) (length migrations + 1)
+  where
+    newer = Migration "99991231_newer" "CREATE TABLE newer (newer_id INTEGER PRIMARY KEY) STRICT;"
+    recordRefusal fixture dbMigrations applied = do
+      let dbPrefix = tmpPath ps </> fixture
+          chatDb = dbPrefix <> chatSuffix
+      Right st <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) dbMigrations (MigrationConfig MCError Nothing)
+      closeDBStore st
+      cPath <- newCString dbPrefix
+      cKey <- newCString ""
+      cConfirm <- newCString "error"
+      r <- alloca $ \ctrlPtr -> peekCAString =<< cChatMigrateInitKey cPath cKey 1 cConfirm 1 ctrlPtr
+      json <- either fail pure $ J.eitherDecode (LB.pack r)
+      writeFixture ("api/migrations/" <> fixture) $ stableJSON json
+      SQL.withConnection chatDb (`SQL.query_` "SELECT count(1) FROM migrations") `shouldReturn` [Only applied]
+      doesFileExist (dbPrefix <> agentSuffix) `shouldReturn` False
+
+testChatMigrateInitRefuseAgentCApi :: TestParams -> IO ()
+testChatMigrateInitRefuseAgentCApi ps = do
+  let dbPrefix = tmpPath ps </> "1"
+      chatDb = dbPrefix <> chatSuffix
+      agentDb = dbPrefix <> agentSuffix
+  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
+  when (os == "linux") $ openedFiles chatDb >>= (`shouldSatisfy` (> 0))
+  closeDBStore chatSt
+  Right agentSt <- createDBStore (DBOpts agentDb [] "" False True DB.TQOff) (init appMigrations) (MigrationConfig MCError Nothing)
+  closeDBStore agentSt
+  cPath <- newCString dbPrefix
+  cKey <- newCString ""
+  cConfirm <- newCString "error"
+  r <- alloca $ \ctrlPtr -> peekCAString =<< cChatMigrateInitKey cPath cKey 1 cConfirm 1 ctrlPtr
+  r `shouldContain` "\"errorMigration\""
+  r `shouldContain` agentDb
+  when (os == "linux") $ openedFiles chatDb `shouldReturn` 0
+
+testChatMigrateInitException :: TestParams -> IO ()
+testChatMigrateInitException ps = do
+  let dbPrefix = tmpPath ps </> "1"
+      chatDb = dbPrefix <> chatSuffix
+  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
+  withTransaction chatSt (`DB.execute_` "DROP TABLE users")
+  closeDBStore chatSt
+  Left e <- chatMigrateInitKey (ChatDbOpts dbPrefix "" DB.TQOff True) False "error" True mobileQueueSize
+  case e of
+    DBMAgentError INTERNAL {} -> pure ()
+    _ -> expectationFailure $ show e
+  when (os == "linux") $ mapM openedFiles [chatDb, dbPrefix <> agentSuffix] `shouldReturn` [0, 0]
+
+openedFiles :: FilePath -> IO Int
+openedFiles f = do
+  path <- canonicalizePath f
+  fds <- listDirectory "/proc/self/fd"
+  length . filter (== Right path) <$> mapM (tryIOError . getSymbolicLinkTarget . ("/proc/self/fd" </>)) fds
 
 testMediaApi :: HasCallStack => TestParams -> IO ()
 testMediaApi ps = do

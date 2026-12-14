@@ -103,6 +103,7 @@ The `oneHandUI` preference (`appPrefs.oneHandUI.state`) controls the layout:
 | `chatModel.userTags` | `ChatModel.userTags` | User-created custom tags |
 | `chatModel.presetTags` | `ChatModel.presetTags` | Map of `PresetTagKind` to count |
 | `chatModel.unreadTags` | `ChatModel.unreadTags` | Map of tag ID to unread count |
+| `chatModel.priorityTags` | `ChatModel.priorityTags` | Map of tag ID to the count of chats with unread high priority items; the list label shows a bell in place of " ●" |
 | `chatModel.chatId` | `ChatModel.chatId` | Currently selected chat ID (highlights row) |
 | `chatModel.currentUser` | `ChatModel.currentUser` | Active user profile |
 | `chatModel.users` | `ChatModel.users` | All user profiles (for UserPicker) |
@@ -208,12 +209,14 @@ Routes each chat to the appropriate click action and context menu based on `chat
 
 | ChatInfo Type | Click Action | Context Menu |
 |---|---|---|
-| `ChatInfo.Direct` | `directChatAction` (opens chat) | `ContactMenuItems`: mark read/unread, mute, favorite, tag, clear, delete |
-| `ChatInfo.Group` | `groupChatAction` (opens chat or joins) | `GroupMenuItems`: mark read/unread, mute, favorite, tag, clear, leave, delete |
+| `ChatInfo.Direct` | `directChatAction` (opens chat) | `ContactMenuItems`: mark read/unread, mute, tag, clear, archive (`ArchiveContactAction`, when `!contact.chatDeleted`), delete, delete and block (`DeleteAndBanAction`, when `contact.canDeleteAndBan`) |
+| `ChatInfo.Group` | `groupChatAction` (opens chat or joins) | `GroupMenuItems`: mark read/unread, mute, tag, clear, leave, delete, delete and block (`DeleteAndBanAction`, when `groupInfo.isCustomerChatOwner`, the active owner of the business side: `deleteAndBanCustomer` loads the members with `apiListMembers` and shows `deleteAndBanCustomerDialog` when `canDeleteAndBanCustomer`, otherwise "Can't block") |
 | `ChatInfo.Local` | `noteFolderChatAction` (opens notes) | `NoteFolderMenuItems`: mark read, clear, delete |
 | `ChatInfo.ContactRequest` | `contactRequestAlertDialog` (accept/reject) | `ContactRequestMenuItems`: reject |
 | `ChatInfo.ContactConnection` | Sets `chatModel.chatId` (opens connection info) | `ContactConnectionMenuItems`: delete |
 | `ChatInfo.InvalidJSON` | Sets `chatModel.chatId` | No menu |
+
+The tag item (`TagListAction`, "Add to list" or "Change list") always opens `TagListView` for the chat, also when no lists exist; a favorite is set there.
 
 ### Selection Highlight
 
@@ -239,13 +242,13 @@ Layout logic:
 
 - **Single tap:** Toggles the tag filter on `chatModel.activeChatTagFilter`.
 - **Long press / right-click (user tags):** Opens dropdown menu with edit/delete/reorder options.
-- **Unread dot:** Shown on tags that have chats with unread messages.
+- **Unread mark:** a bell when a chat of the tag has unread high priority messages, otherwise "●" when a chat of the tag has unread messages that count; muted chats and chats with only silent unread messages leave the tag unmarked.
 
 <a id="TagListView"></a>
 
 ### TagListView
 
-**Location:** [`TagListView.kt#L47`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/TagListView.kt#L47)
+**Location:** [`TagListView.kt#L48`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/TagListView.kt#L48)
 
 Full-screen tag management view opened from the "+" button or long-press menu.
 
@@ -253,6 +256,7 @@ Full-screen tag management view opened from the "+" button or long-press menu.
 fun TagListView(rhId: Long?, chat: Chat? = null, close: () -> Unit, reorderMode: Boolean)
 ```
 
+- With `chat` set, the first item is the Favorites row: "Favorites" with `ic_star_filled` when the chat is a favorite and `ic_star` otherwise, then a divider; a tap calls `toggleChatFavorite` and closes the view.
 - Displays all user tags in a `LazyColumnWithScrollBar`.
 - Supports drag-and-drop reordering via `rememberDragDropState` (calls `apiReorderChatTags`).
 - Each tag row shows emoji/icon, name, chat count, and a checkbox if opened for a specific chat (to assign/unassign tags).

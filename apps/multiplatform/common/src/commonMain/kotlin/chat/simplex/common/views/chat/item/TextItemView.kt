@@ -1,13 +1,16 @@
 package chat.simplex.common.views.chat.item
 
 import SectionItemView
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
+import androidx.compose.material.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -40,10 +43,12 @@ import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.CurrentColors
 import chat.simplex.common.ui.theme.DEFAULT_PADDING
+import chat.simplex.common.ui.theme.WarningOrange
 import chat.simplex.common.ui.theme.appColors
 import chat.simplex.common.views.chat.ItemSelection
 import chat.simplex.common.views.chat.SelectionHighlightColor
 import chat.simplex.common.views.helpers.*
+import chat.simplex.common.views.newchat.QRCode
 import chat.simplex.res.*
 import kotlinx.coroutines.*
 
@@ -109,7 +114,7 @@ private fun typing(w: FontWeight = FontWeight.Light): AnnotatedString =
   AnnotatedString(".", SpanStyle(fontWeight = w))
 
 // Display text for a single formatted segment — must be coordinated with MarkdownText.
-fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode): String =
+fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean = true): String =
   when (ft.format) {
     is Format.Mention -> {
       val mention = mentions?.get(ft.format.memberName)
@@ -127,6 +132,7 @@ fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, lin
         ?: if (linkMode == SimplexLinkMode.DESCRIPTION) ft.format.linkType.description else null
       if (t != null) "$t ${ft.format.viaHosts}" else ft.text
     }
+    is Format.ChainAddressLink -> ft.format.linkText(messageSigned).shown
     is Format.Command -> ft.text
     is Format.Escape -> ""
     is Format.Markup -> ft.format.token.drawnText
@@ -138,7 +144,7 @@ class ItemDisplay(val parts: List<Pair<String, String>>, val bases: List<Int>)
 fun itemDisplay(ci: ChatItem, linkMode: SimplexLinkMode): ItemDisplay? {
   val fts = ci.formattedText ?: return null
   val segment = { ft: FormattedText ->
-    val display = segmentDisplayText(ft, ci.mentions, linkMode)
+    val display = segmentDisplayText(ft, ci.mentions, linkMode, ci.messageSigned)
     display to if (ft.format is Format.Markup) display else ft.text
   }
   val blocks = ci.markdownBlocks ?: return ItemDisplay(fts.map(segment), listOf(0))
@@ -182,6 +188,7 @@ fun MarkdownText (
   signedFileVerified: Boolean? = null,
   mentions: Map<String, CIMention>? = null,
   userMemberId: String? = null,
+  messageSigned: Boolean? = null,
   toggleSecrets: Boolean,
   sendCommandMsg: ((String) -> Unit)? = null,
   style: TextStyle = MaterialTheme.typography.body1.copy(color = messageTextColor(), lineHeight = 22.sp),
@@ -215,9 +222,9 @@ fun MarkdownText (
   } else null
   if (blockLayout && formattedText != null && markdownBlocks != null && range == null && (prefix == null || blockTextRanges(markdownBlocks).isNotEmpty())) {
     val direction = LocalLayoutDirection.current
-    val terminal = LocalTerminalLayout.current
-    val trailingEmptyLines = if (terminal) 0 else trailingEmptyLines(text, formattedText, markdownBlocks)
-    val ruleMinWidth = if (terminal && meta != null && markdownBlocks.isNotEmpty() && markdownBlocks.all { it is MarkdownBlock.Rule }) {
+    val layout = LocalChatLayout.current
+    val trailingEmptyLines = if (layout == ChatLayoutMode.Terminal) 0 else trailingEmptyLines(text, formattedText, markdownBlocks)
+    val ruleMinWidth = if (layout == ChatLayoutMode.Terminal && meta != null && markdownBlocks.isNotEmpty() && markdownBlocks.all { it is MarkdownBlock.Rule }) {
       val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
       with(LocalDensity.current) { rememberTextMeasurer().measure(copy, style).size.width.toDp() }
     } else 0.dp
@@ -228,17 +235,17 @@ fun MarkdownText (
           MarkdownText(
             text, formattedText, markdownBlocks, sender = if (index == 0) sender else null, meta = if (last) meta else null, chatTTL = chatTTL,
             encrypted = encrypted, signedFileVerified = signedFileVerified,
-            mentions = mentions, userMemberId = userMemberId, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
+            mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
             selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction
           )
         },
-        metaLine = if (terminal && meta?.isLive != true && trailingEmptyLines == 0) null else {
+        metaLine = if (layout == ChatLayoutMode.Terminal && meta?.isLive != true && trailingEmptyLines == 0) null else {
           {
             MarkdownText(
               text, formattedText, markdownBlocks, meta = meta, chatTTL = chatTTL, encrypted = encrypted, signedFileVerified = signedFileVerified, toggleSecrets = toggleSecrets, style = style,
-              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (terminal) direction else null
+              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (layout == ChatLayoutMode.Terminal) direction else null
             )
           }
         },
@@ -317,6 +324,7 @@ fun MarkdownText (
       var hasSecrets = false
       var hasCommands = false
       var hasModals = false
+      val clipboard = LocalClipboardManager.current
       val hiddenSecrets = mutableListOf<IntRange>()
       val annotatedText = buildAnnotatedString {
         inlineContent?.first?.invoke(this)
@@ -421,6 +429,21 @@ fun MarkdownText (
                 withStyle(ftStyle) { append(ft.text) }
               }
             }
+            is Format.ChainAddressLink ->
+              if (messageSigned == null) {
+                append(ft.text)
+              } else {
+                hasLinks = true
+                val linkText = ft.format.linkText(messageSigned)
+                val ftStyle = if (linkText.warning != null) Format.linkStyle.copy(color = WarningOrange) else Format.linkStyle
+                withAnnotation(tag = "CHAIN_ADDRESS", annotation = i.toString()) {
+                  if (linkText.label != null) withStyle(ftStyle) { append("${linkText.label} ") }
+                  if (linkText.signs.isNotEmpty()) withStyle(ftStyle.copy(fontWeight = FontWeight.SemiBold, textDecoration = if (linkText.label == null) TextDecoration.None else ftStyle.textDecoration)) { linkText.signs.forEach { append("$it\u00A0") } }
+                  withStyle(ftStyle) { append(linkText.text) }
+                  if (linkText.chainName != null) withStyle(ftStyle.copy(fontStyle = FontStyle.Italic)) { append(" (${linkText.chainName})") }
+                  if (linkText.warning != null) withStyle(ftStyle) { append(" (${linkText.warning})") }
+                }
+              }
             is Format.Email -> {
               hasLinks = true
               val ftStyle = Format.linkStyle
@@ -431,7 +454,7 @@ fun MarkdownText (
             is Format.Phone -> {
               hasLinks = true
               val ftStyle = Format.linkStyle
-              withAnnotation(tag = "OTHER_URL", annotation = "tel:${ft.text}") {
+              withAnnotation(tag = "OTHER_URL", annotation = "tel:${ft.text.replace(" ", "")}") {
                 withStyle(ftStyle) { append(ft.text) }
               }
             }
@@ -491,7 +514,7 @@ fun MarkdownText (
               annotatedText.getStringAnnotations(tag, start = offset, end = offset).firstOrNull()?.let(f)
             }
             if (hasLinks && uriHandler != null) {
-              withAnnotation("WEB_URL") { a -> openBrowserAlert(a.item, uriHandler) }
+              withAnnotation("WEB_URL") { a -> openBrowserAlert(a.item, uriHandler, clipboard) }
               withAnnotation("OTHER_URL") { a -> safeOpenUri(a.item, uriHandler) }
               withAnnotation("SIMPLEX_URL") { a -> uriHandler.openVerifiedSimplexUri(a.item) }
               withAnnotation("SIMPLEX_NAME") { a ->
@@ -500,6 +523,10 @@ fun MarkdownText (
                 // The name string is routed through the same connect path as a
                 // link; planAndConnect resolves it on the core (name target).
                 if (nameText != null) uriHandler.openVerifiedSimplexUri(nameText)
+              }
+              withAnnotation("CHAIN_ADDRESS") { a ->
+                val link = a.item.toIntOrNull()?.let { formattedText.getOrNull(it)?.format } as? Format.ChainAddressLink
+                if (link != null && messageSigned != null) showOpenWalletAlert(link, messageSigned, uriHandler, clipboard)
               }
             }
             if (hasSecrets) {
@@ -519,7 +546,7 @@ fun MarkdownText (
           },
           onHover = { offset ->
             val hasAnnotation: (String) -> Boolean = { tag -> annotatedText.hasStringAnnotations(tag, start = offset, end = offset) }
-            val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("MODAL")
+            val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("MODAL") || hasAnnotation("CHAIN_ADDRESS")
             icon.value = if (hand) PointerIcon.Hand else PointerIcon.Text
           },
           onHoverExit = {
@@ -531,6 +558,7 @@ fun MarkdownText (
                 || annotatedText.hasStringAnnotations(tag = "SIMPLEX_URL", start = offset, end = offset)
                 || annotatedText.hasStringAnnotations(tag = "OTHER_URL", start = offset, end = offset)
                 || annotatedText.hasStringAnnotations(tag = "MODAL", start = offset, end = offset)
+                || annotatedText.hasStringAnnotations(tag = "CHAIN_ADDRESS", start = offset, end = offset)
           },
           onTextLayout = onTextLayout
         )
@@ -680,50 +708,104 @@ private fun selectionHighlight(selectionRange: IntRange?, textLength: Int, layou
     }
   } else Modifier
 
-fun openBrowserAlert(uri: String, uriHandler: UriHandler) {
+fun openBrowserAlert(uri: String, uriHandler: UriHandler, clipboard: ClipboardManager) {
   val (res, err) = sanitizeUri(uri)
   if (res == null) {
     showInvalidLinkAlert(uri, err)
   } else {
-    val shownUri = displayedUri(uri)
-    val message = if (shownUri.count() > 160) shownUri.substring(0, 159) + "…" else shownUri
-    val sanitizedUri = res.second
-    if (sanitizedUri == null) {
-      AlertManager.shared.showAlertDialog(
-        generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
-        message,
-        confirmText = generalGetString(MR.strings.open_verb),
-        onConfirm = { safeOpenUri(uri, uriHandler) },
-        parseHtml = false
-      )
-    } else {
-      AlertManager.shared.showAlertDialogButtonsColumn(
-        generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
-        message,
-        parseHtml = false,
-        buttons = {
-        Column {
-          SectionItemView({
-            AlertManager.shared.hideAlert()
-            safeOpenUri(uri, uriHandler)
-          }) {
-            Text(generalGetString(MR.strings.privacy_chat_list_open_full_web_link), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
-          }
-          SectionItemView({
-            AlertManager.shared.hideAlert()
-            safeOpenUri(sanitizedUri, uriHandler)
-          }) {
-            Text(generalGetString(MR.strings.privacy_chat_list_open_clean_web_link), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
-          }
-          SectionItemView({
-            AlertManager.shared.hideAlert()
-          }) {
-            Text(generalGetString(MR.strings.cancel_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
-          }
-        }
-      })
-    }
+    showOpenWebLinkAlert(uri, res.second, uriHandler, clipboard)
   }
+}
+
+fun showOpenWebLinkAlert(uri: String, sanitizedUri: String?, uriHandler: UriHandler, clipboard: ClipboardManager) {
+  val shownUri = displayedUri(uri)
+  val message = if (shownUri.count() > 160) shownUri.substring(0, 159) + "…" else shownUri
+  val copy = {
+    clipboard.setText(AnnotatedString(uri))
+    showToast(generalGetString(MR.strings.copied))
+  }
+  if (sanitizedUri == null) {
+    AlertManager.shared.showAlertDialog(
+      generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
+      message,
+      confirmText = generalGetString(MR.strings.open_verb),
+      onConfirm = { safeOpenUri(uri, uriHandler) },
+      parseHtml = false,
+      onCopy = copy
+    )
+  } else {
+    AlertManager.shared.showAlertDialogButtonsColumn(
+      generalGetString(MR.strings.privacy_chat_list_open_web_link_question),
+      message,
+      parseHtml = false,
+      onCopy = copy,
+      buttons = {
+      Column {
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          safeOpenUri(uri, uriHandler)
+        }) {
+          Text(generalGetString(MR.strings.privacy_chat_list_open_full_web_link), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          safeOpenUri(sanitizedUri, uriHandler)
+        }) {
+          Text(generalGetString(MR.strings.privacy_chat_list_open_clean_web_link), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+        }) {
+          Text(generalGetString(MR.strings.cancel_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+      }
+    })
+  }
+}
+
+fun showOpenWalletAlert(link: Format.ChainAddressLink, messageSigned: Boolean, uriHandler: UriHandler, clipboard: ClipboardManager) {
+  val linkText = link.linkText(messageSigned)
+  AlertManager.shared.showAlertDialogButtonsColumn(
+    title = generalGetString(MR.strings.open_in_wallet_question),
+    text = AnnotatedString(linkText.toAddress?.let { String.format(generalGetString(MR.strings.chain_address_to_address), linkText.shown, it) } ?: linkText.shown),
+    buttons = {
+      Row(Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(onClick = { AlertManager.shared.hideAlert() }) { Text(generalGetString(MR.strings.cancel_verb)) }
+        TextButton(onClick = {
+          AlertManager.shared.hideAlert()
+          try {
+            uriHandler.openUri(link.walletUri)
+          } catch (_: Exception) {
+            showNoWalletAlert(link.walletUri, clipboard)
+          }
+        }) { Text(generalGetString(MR.strings.open_verb)) }
+      }
+    }
+  )
+}
+
+fun showNoWalletAlert(walletUri: String, clipboard: ClipboardManager) {
+  AlertManager.shared.showAlertDialogButtonsColumn(
+    title = generalGetString(MR.strings.no_wallet_app),
+    text = generalGetString(MR.strings.no_wallet_app_desc),
+    belowTextContent = { QRCode(walletUri, withLogo = false) },
+    buttons = {
+      Column {
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          clipboard.setText(AnnotatedString(walletUri))
+          showToast(generalGetString(MR.strings.copied))
+        }) {
+          Text(generalGetString(MR.strings.copy_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+        }) {
+          Text(generalGetString(MR.strings.cancel_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+        }
+      }
+    }
+  )
 }
 
 fun safeOpenUri(uri: String, uriHandler: UriHandler) {

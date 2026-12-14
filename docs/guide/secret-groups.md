@@ -13,7 +13,9 @@ them from there. For large audiences, use [channels](./channels.md).
 
 <img src="./images/groups-create.png" alt="Create group screen with the group name field, the Create group button and the Incognito switch" width="330"> <img src="./images/groups-chat.png" alt="A group conversation with messages from several members" width="330">
 
-- Tap on the pencil button in the lower right-hand of the chat list.
+- Tap the pencil button of the chat list:
+  - Android and desktop: in the bottom toolbar, or in the lower right corner when "Reachable app toolbars" is off.
+  - iOS: in the bottom toolbar, or in the top toolbar when "Reachable chat toolbar" is off.
 - Tap on "Create group".
 - Enter group display name.
 - Tap on "Create group".
@@ -43,6 +45,11 @@ When you receive the invitation to join the group you can accept it both from th
 To join a group via its link, open the link in the app, tap "Open group", then
 "Join group" (see [Join some user groups](./README.md#join-some-user-groups)).
 
+You will join the group when the app of the member who invited you, or of the
+member who created the link, is running and connected. When "Review members" in
+"Member admission" is set to "all", members who join via a link will also need
+to be approved by a moderator, admin or owner of the group.
+
 ## Leaving a group
 
 Tap and hold (Android), swipe (iOS) or right-click (desktop) the group in the
@@ -56,7 +63,8 @@ You can also leave the group from the group page:
 
 After you leave, the group stays in the list of the conversations. To delete it
 from your device, tap "Delete group" on the group page. Owners can tap "Delete
-group" without leaving, to delete the group for all members.
+group" without leaving, to delete the group for all members, and turn on "Keep
+conversation" in the next dialog to keep its messages on their device.
 
 ## Member permissions
 
@@ -76,6 +84,22 @@ Open a group and tap on group's name to view members list, there you can tap on 
 Moderators, admins and owners can act only on members with the same or a lower
 role.
 
+## Blocking members
+
+<img src="./images/groups-block-member.png" alt="Block member for all, with Block and Block and remove" width="288">
+
+When a member spams or abuses your group, tap the member on the group page,
+then "Block for all". The member's messages are hidden for everyone, and the
+member is not told.
+
+To stop the member coming back, admins tap "Block and remove": the member
+can't rejoin via the group link for 1 day, 1 week or forever.
+
+<img src="./images/groups-not-allowed.png" alt="Not allowed: blocked by the admins of this group until a date" width="288">
+
+If you were removed this way, the app shows "Not allowed" when you open the
+link. The block is kept only in your app, and other links still work.
+
 ## Link to join group
 
 <img src="./images/groups-info.png" alt="Group page as seen by an admin, with Create group link" width="288">
@@ -87,6 +111,14 @@ If you are a group owner or admin, you can create a link that can be used by any
 - Tap on "Create group link".
 
 Once the link is created, you can also change the role assigned to members when they join.
+
+When a group is listed in [SimpleX Directory](../DIRECTORY.md), new members can
+join it via the link of the directory service while you are offline; when
+"Review members" is "all", each new member will have to wait for approval by a
+moderator, admin or owner. A listed group will be public: the directory service will be an
+admin member and will receive the group's messages, and the group must meet the
+conditions of [Which groups can be
+added](../DIRECTORY.md#which-groups-can-be-added).
 
 ## Welcome message
 
