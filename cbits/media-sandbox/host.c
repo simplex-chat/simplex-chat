@@ -1281,7 +1281,7 @@ static void instantiate(sandbox *session, void *argument)
   wasm2c_image_instantiate(&session->instance, &session->env, &session->wasi);
   w2c_image_0x5Finitialize(&session->instance);
   session->message_address = w2c_image_error(&session->instance);
-  session->too_large_address = w2c_image_too_large(&session->instance);
+  session->too_large_address = w2c_image_oversize(&session->instance);
   first->call(session, first->argument);
 }
 

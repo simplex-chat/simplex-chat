@@ -313,7 +313,7 @@ __attribute__((export_name("error"))) uint32_t guest_error(void)
   return ADDRESS(message);
 }
 
-__attribute__((export_name("too_large"))) uint32_t guest_too_large_error(void)
+__attribute__((export_name("oversize"))) uint32_t guest_oversize(void)
 {
   return ADDRESS(guest_too_large);
 }
