@@ -125,8 +125,6 @@ in **Your names**. The app will show the new links within a few minutes.
 
 ## See also
 
-- [SimpleX Names Conditions of Use](../NAMES-CONDITIONS.md), with cancellation
-  and refunds
-- [Privacy Policy](https://simplex.chat/privacy/), section SimpleX names
 - [Making connections](./making-connections.md)
-- [Channels](./channels.md)
+- [Chat profiles](./chat-profiles.md)
+- [Channel webpage](./channel-webpage.md)
