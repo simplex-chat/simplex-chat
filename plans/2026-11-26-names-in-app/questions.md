@@ -345,3 +345,44 @@ flowchart TD
   - a. The worker sets the claim only while the order's profile is active; another profile's name reads Registering until the person opens that profile. No code moves.
   - b. The two definitions become callable for any profile, updating the active profile only when it is the same one, as `presentUserBadgeToContacts` does (:5517-5521); they move out of `processChatCommand`.
 - Recommendation: a.
+
+## From the implementation
+
+The entries the implementation adds, numbered after Q58: the principle first, then details. The work follows each recommendation until it is answered.
+
+```mermaid
+flowchart TD
+  Q59{"Q59: the built work as D70's phases?"}
+  Q59 -- "a: phase 1, then phase 2" --> R["#8433 and #8439 regrouped"]
+  Q60["Q60: a way to set a name by hand"]
+  Q61["Q61: the lookup names another owner"]
+```
+
+### Q59. Does the built work land as D70's phases?
+
+- Open: D70 sets one pull request per phase: phase 1 the core, the service and the command line; phase 2 the apps with payment in the browser. D73 splits the work at the core's API. #8433 holds rows of both phases for one story, U2 (part 3, 8.1); #8439, stacked on it, adds PR8, PR13, PR15 and PR17. Each was planned in a file of its own, outside this plan; part 3 is now the plan of both.
+- Decisions around it: D70, D73, D42; Q33.
+- Options:
+  - a. As D70: phase 1 (PR1 to PR8, the command line) as one pull request; phase 2's work so far (PR11, PR13, PR15, PR17) as the phase 2 pull request, stacked on it. The commits are regrouped; the code stays.
+  - b. As built: #8433 and #8439, each a story across both phases; section 8 records them, and D70 changes.
+  - c. Q33's option a: one pull request per row of section 8, cut from the code.
+- Recommendation: a: it is D70 as decided, and the regrouping changes no code.
+
+### Q60. Does Welcome keep a way to set a name by hand?
+
+- Open: on app-names, Your SimpleX address → Get SimpleX name (BETA) opens Set SimpleX name, where a person types a name bought on simplex.domains. Part 1's Welcome has Register a name and I have a code (flows 1 and 2); flow 4 brings a site name in by moving it (D44, D72); Q42 asks what the row of a name set by hand opens. The built Welcome adds I already have a name, which opens Set SimpleX name.
+- Decisions around it: D56, D68, D72; Q42.
+- Options, with what people see:
+  - a. I already have a name stays until flow 4 is built (PR21, PR23), then gives way to I have a code, which takes a name code to 3·1. A person with a site name adds it in the app meanwhile.
+  - b. Welcome as part 1 draws it now: until flow 4 is built, a person with a site name can't add it in the app.
+  - c. I already have a name stays after flow 4.
+- Recommendation: a.
+
+### Q61. What does an order show when the lookup names another owner for its name?
+
+- Open: R13 and D60: a name shows as registered once it resolves to the address or channel and that address or channel names it. The worker sets the claim only when the lookup names the order's account as the owner and the resolver of a pinned deployment (part 3, 2.2). An order the service reports registered, whose name the lookup gives another owner, reads Registering and is read again; part 1 draws no screen for it.
+- Decisions around it: R13, D60, D22; R19.
+- Options, with what people see:
+  - a. The order reads Not registered, with 1·7's text for a refused order: contact support with the order reference and the name address.
+  - b. The order reads Registering until the person removes it.
+- Recommendation: a.
