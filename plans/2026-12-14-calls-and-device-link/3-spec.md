@@ -718,7 +718,7 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | What | Where |
 |---|---|
 | call.js, its pages and tests | packages/simplex-chat-webrtc; kt:commonMain/resources/assets/www |
-| the simplex.chat/call page (D5): links of earlier terminal versions then open no call (plans/2026-12-13-webrtc-library/1-people.md:275, where D5 is D16) | website/src/call; website/copy_call.sh; website/package.json:10, 21; website/.eleventy.js:458 |
+| the simplex.chat/call page (D5): earlier terminal versions link to it (chat:View.hs:2724-2726), and their links open no call once the website, deployed from master when website/** changes (.github/workflows/web.yml:3-13), no longer has it | website/src/call; website/copy_call.sh; website/package.json:10, 21; website/.eleventy.js:458 |
 | the webrtc scope's rows | docs/contributing/TESTS.md:308; scripts/ci/README.md:258 |
 | user guide | docs/guide/audio-video-calls.md:73-74 rewritten for the app's call view; a page for linking a desktop; docs/FAQ.md, "My mobile app does not connect to desktop app" |
 

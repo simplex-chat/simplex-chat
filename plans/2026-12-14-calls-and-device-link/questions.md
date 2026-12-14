@@ -2,14 +2,14 @@
 
 Each question states what is true now, the options with what users get and what each costs, and a recommendation.
 The answers of 14 Dec are decisions D11 and D43 to D53 in [2-decisions.md](2-decisions.md). Q21 came from writing
-part 3, [3-spec.md](3-spec.md), which follows its recommended answer until it is decided. The changes of part 1
-listed under "Pending approval" were made without your consultation and wait for your approval. T1 and T2 are
-technical dependencies, built as recommended.
+part 3, [3-spec.md](3-spec.md), which follows its recommended answer until it is decided. The changes of parts 1
+and 2 listed under "Pending approval" wait for your approval: P1 to P3 were made without your consultation, and P4
+and P5 are proposed and not made. T1 and T2 are technical dependencies, built as recommended.
 
 ```mermaid
 flowchart TD
   Q21["Q21. The WebRTC version<br>recommended: (a) M158"]
-  P["Pending approval:<br>three changes of part 1"]
+  P["Pending approval:<br>P1 to P3 made, P4 and P5 proposed"]
   T1["T1. Desktop call video in the helper process"]
   T2["T2. Pull request 6 of simplex-chat/WebRTC"]
   Q21 -->|"(a)"| PA["P1, P2 approved with it"]
@@ -37,18 +37,23 @@ flowchart TD
 - Recommendation: (a), as it is the one combination built and tested by the binding's authors, and iOS is rebuilt
   anyway.
 
-## Pending approval: changes of part 1
+## Pending approval: changes of parts 1 and 2
 
-These changes of [1-people.md](1-people.md) were made after you accepted part 1, without your consultation. Each is
-kept until you approve or reject it; a rejected change is reverted. For P3, a third answer keeps the simplex.chat/call
-page for earlier terminal versions: they keep browser calls, and call.js stays in the website, built from the
-published npm package, compatible only while the call messages and the frame format of VP8 stay as today (R1).
+P1 to P3 were made in [1-people.md](1-people.md) after you accepted part 1, without your consultation; each is kept
+until you approve or reject it, and a rejected change is reverted. P4 and P5 are proposed and not made: the
+superseded library plan's folder, plans/2026-12-13-webrtc-library, was removed from the branch and is kept in git
+history at `23c9de8481`, so parts 1 and 2 name a folder that the branch no longer has until you approve them. For P3,
+a third answer keeps the simplex.chat/call page for earlier terminal versions: they keep browser calls, and call.js
+stays in the website, built from the published npm package, compatible only while the call messages and the frame
+format of VP8 stay as today (R1).
 
-| # | Place in 1-people.md | Change | Commit | Follows |
+| # | Place | Change | Status | Follows |
 |---|---|---|---|---|
-| P1 | section 6, Parts, "WebRTC source and build" | "Google WebRTC M156, the version iOS ships" became "Google WebRTC M158 (branch-heads/8127), the version that the desktop binding builds; iOS moves to it from M156, the version it ships today" | `baed55edf8` | Q21 (a) |
-| P2 | section 4 under U2, and section 6, Parts, "Screen capture" | the citation of the Wayland portal moved from base_capturer_pipewire.cc:198-212 at branch-heads/8078 to 197-211 at branch-heads/8127, the same code | `baed55edf8` | Q21 (a) |
-| P3 | section 3, Product surface, two rows after "Terminal app" | "Earlier terminal app versions, a call": the link opens no call once the simplex.chat/call page is removed with call.js (D5), from the website's deployment when the removal is merged, before the apps' release. "An app user who calls a contact on the terminal app": the call is not answered; the caller's app shows "waiting for answer…" until the caller ends the call, as when a contact does not pick up | `0b499b305f` | D5; the page removed with call.js (3-spec.md, 6.6) |
+| P1 | 1-people.md, section 6, Parts, "WebRTC source and build" | "Google WebRTC M156, the version iOS ships" became "Google WebRTC M158 (branch-heads/8127), the version that the desktop binding builds; iOS moves to it from M156, the version it ships today" | made, `baed55edf8` | Q21 (a) |
+| P2 | 1-people.md, section 4 under U2, and section 6, Parts, "Screen capture" | the citation of the Wayland portal moved from base_capturer_pipewire.cc:198-212 at branch-heads/8078 to 197-211 at branch-heads/8127, the same code | made, `baed55edf8` | Q21 (a) |
+| P3 | 1-people.md, section 3, Product surface, two rows after "Terminal app" | "Earlier terminal app versions, a call": the link opens no call once the simplex.chat/call page is removed with call.js (D5), from the website's deployment when the removal is merged, before the apps' release. "An app user who calls a contact on the terminal app": the call is not answered; the caller's app shows "waiting for answer…" until the caller ends the call, as when a contact does not pick up | made, `0b499b305f` | D5; the page removed with call.js (3-spec.md, 6.6) |
+| P4 | 1-people.md, section 6, the sentence after Parts | "The library plan (plans/2026-12-13-webrtc-library) and the device-link plan (`ep/device-link`) hold the detail that part 3 of this plan will take over." to become "Part 3 takes over the detail of the library plan and of the device-link plan, which this plan supersedes; the library plan is in git history (plans/2026-12-13-webrtc-library at `23c9de8481`), and the device-link plan is on `ep/device-link`." | proposed | the library plan's folder removed from the branch |
+| P5 | 2-decisions.md, the introduction | "(plans/2026-12-13-webrtc-library)", the place of the library plan named for the earlier ids, to become "(plans/2026-12-13-webrtc-library, in git history at `23c9de8481`)"; the decisions are unchanged | proposed | the library plan's folder removed from the branch |
 
 ## T1. Desktop call video in the helper process
 
