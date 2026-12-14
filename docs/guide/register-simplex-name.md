@@ -122,12 +122,12 @@ default.
 
 ## Registering a name with a code in the app
 
-A prepaid code from SimpleX registers one name for your contact address in the
-Android and desktop app, without a website or a wallet app. The code pays for
-the name: the app shows what it covers and no price.
+A prepaid code from SimpleX registers one name for your contact address or your
+channel in the app, without a website or a wallet app. The code pays for the
+name: the app shows what it covers and no price.
 
-1. Open your SimpleX address, tap **Get SimpleX name (BETA)**, then **I have a
-   code**.
+1. Open your SimpleX address, or the information of a channel you own, tap
+   **Get SimpleX name (BETA)**, then **I have a code**.
 2. Paste the code. The app shows the shortest name and the years it covers. Tap
    **Use this code**.
 3. Type the name. When it is available, tap **Register**.
@@ -135,12 +135,15 @@ the name: the app shows what it covers and no price.
    tap **Create a new key**. **Show** shows its words: write them down, in
    order, and keep them safe, as anyone with them can take your names. You can
    save them later from the name's screen.
-5. On **Check your order**, the name opens your address; tap the cross to
-   register it without a link. Accept the conditions and tap **Register with
-   your code**.
+5. On **Check your order**, the name opens your address or your channel; tap
+   the cross to register it without a link. Accept the conditions and tap
+   **Register with your code**.
 6. The name is ordered, then waits about a minute, then is registered. You can
    close the screen; the app finishes when it is open. Once registered, the app
-   sets the name on your address.
+   sets the name on your address or your channel.
+
+When a name you connect to is available, **Register** in its alert opens this
+search with the name.
 
 If SimpleX changes the conditions of use before the name is registered, the
 screen asks you to accept them: tap **Review conditions**, read them and tap
@@ -162,7 +165,7 @@ terms=<hash>` registers it, and `/name orders` shows your orders. Add
 
 ## Paying for a name in the browser
 
-In the Android and desktop apps without a store payment, a name is paid on
+In the apps without a store payment, and in US store builds, a name is paid on
 simplex.domains for the app's own order: no code, no wallet app and no move.
 
 1. Open your SimpleX address, tap **Get SimpleX name (BETA)**, then **Register
@@ -184,8 +187,8 @@ the app and cannot be removed.
 
 ## Bringing in a name bought on simplex.domains
 
-A name bought on simplex.domains comes with a name code, `SN-…`. In the Android
-and desktop apps, the code moves the name into the app, at no charge: the name
+A name bought on simplex.domains comes with a name code, `SN-…`. In the app,
+the code moves the name into the app, at no charge: the name
 is then controlled by your recovery key, and the code can no longer be used for
 it.
 
