@@ -1,8 +1,9 @@
 # Calls and the device link: specification
 
 Part 3 of the plan, for the agents who implement the work and for code reviewers. It follows part 1
-([1-people.md](1-people.md)) and the decisions ([2-decisions.md](2-decisions.md)). The dependencies T1 and T2 of
-section 8 are in [questions.md](questions.md).
+([1-people.md](1-people.md)) and the decisions ([2-decisions.md](2-decisions.md)). It follows the recommended answer
+of the open question Q21, the WebRTC version, in [questions.md](questions.md), which also holds the dependencies T1
+and T2 of section 8.
 
 Citations:
 
@@ -12,7 +13,7 @@ Citations:
 | `mq:` | simplexmq `src/Simplex/` at `475c496eae`, the commit that cabal.project:27 pins |
 | `kt:` | simplex-chat `apps/multiplatform/common/src/` at `e574221e16` |
 | `ios:` | simplex-chat `apps/ios/` at `e574221e16` |
-| `w:` | Google WebRTC `branch-heads/8127` (M158) at `fb1c41a93d92`, the version of every app (6.1) |
+| `w:` | Google WebRTC `branch-heads/8127` (M158) at `fb1c41a93d92`, the version of every app as Q21 (a) recommends (6.1) |
 | `wj:` | devopvoid/webrtc-java at `045b78d89b`, from the repository root |
 | `sw:` | simplex-chat/WebRTC at `7771ab09`, the commit the iOS app pins (ios:SimpleX.xcodeproj/project.pbxproj:2907-2914) |
 
@@ -631,7 +632,7 @@ a `linked_devices` row is an old local-network link. The `calls` table is unchan
 
 | Path | Change |
 |---|---|
-| `webrtc/src` | a git submodule of webrtc.googlesource.com/src at `fb1c41a93d92`, the head of `branch-heads/8127` (M158), the branch that webrtc-java builds; iOS moves to it from M156 (`branch-heads/8078`, release 156.0.0); `.gclient` written by the build script, unmanaged, with `checkout_instrumented_libraries` false and the unnamed test-resources hook suppressed; gclient syncs DEPS without moving the submodule (verified by a run at 8078's `19576e37`) |
+| `webrtc/src` | a git submodule of webrtc.googlesource.com/src at `fb1c41a93d92`, the head of `branch-heads/8127` (M158), the branch that webrtc-java builds, as Q21 (a) recommends; iOS moves to it from M156 (`branch-heads/8078`, release 156.0.0); `.gclient` written by the build script, unmanaged, with `checkout_instrumented_libraries` false and the unnamed test-resources hook suppressed; gclient syncs DEPS without moving the submodule (verified by a run at 8078's `19576e37`) |
 | `depot_tools` | a submodule at `b1c2e86792a7`, the commit that DEPS pins (DEPS:542-543 at `fb1c41a93d92`), with `DEPOT_TOOLS_UPDATE=0`; today sw:scripts/build.sh:105-113 clones and pulls the head of `main` |
 | `third_party/webrtc-java` | a submodule of devopvoid/webrtc-java at `045b78d89b`, whose branch is 8127 (wj:webrtc-jni/pom.xml:15); its six WebRTC patches applied from that path; `windows/clang_fpm_scale_linkage.patch` not applied, as it serves Windows arm64 |
 | `third_party/ringrtc`, `cubeb-rs`, `cubeb`, `cubeb-pulse-rs`, `signal-webrtc` | submodules at the upstream bases of the forks of `sh/desktop-native-calls`: ringrtc `v2.73.0`, cubeb-rs `cubeb-v0.38.0` with its nested cubeb and cubeb-pulse-rs, Signal's webrtc `e47f2d878f`, checked out sparsely for `ringrtc/rffi`; the forks' commits as patch files (D34) |
