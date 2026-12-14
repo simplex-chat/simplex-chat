@@ -704,7 +704,7 @@ The rename to StoreService changed what the operator runs:
 | the binary `simplex-badge-service` | `simplex-store-service` |
 | `port = 8080` | `badges_port = 8080`, the default, which can be omitted |
 | `static_dir = /srv/web` | `badges_static_dir = /srv/badges`, the image's build and the default, which can be omitted in Docker |
-| `webapp_export_dir = /srv/webapp`, host folder `web` | removed: the `webapps` container writes host folder `webapps`, with `badges` and `names` in it |
+| `webapp_export_dir = /srv/webapp`, host folder `web` | removed: the `webapps` container writes host folder `webapps`, with `badges` in it |
 | `names_hosts`, the hosts that got the names site by `Host` | `names_port = 8081`, the default: the names site on its own port (see [Two sites](#two-sites)) |
 
 The service refuses to start with a key from the left column, naming the key that replaced it.
@@ -762,10 +762,10 @@ in a shape this service does not read. It is upgraded in two steps:
 The service's image includes the badges build at `/srv/badges` and the names build at `/srv/names`,
 the defaults of `badges_static_dir` and `names_static_dir` for `serve_webapp = on`; a run outside the
 image sets both. The `webapps` image includes the badges build alone, for Caddy, as GitHub Pages
-serves the names site. The names
-site (simplex.domains) comes from the `apps/simplex-domains` submodule, the simplex.domains
-repository, and is configured beside the badges site in `[listener]`. Fetch the submodule before
-building the image:
+serves the names site. The image's names build comes from the `apps/simplex-domains` submodule, the
+simplex.domains repository, while simplex.domains is built from that repository's master by its own
+workflow. The names site is configured beside the badges site in `[listener]`. Fetch the submodule
+before building the image:
 
 ```
 git submodule update --init apps/simplex-domains
@@ -780,8 +780,9 @@ git -C apps/simplex-domains checkout <commit>
 git add apps/simplex-domains
 ```
 
-`.gitmodules` names `branch = names`, the simplex.domains branch of the names site; it only sets
-what `git submodule update --remote` fetches. The commit committed here is what builds.
+`.gitmodules` names `branch = names`; it only sets what `git submodule update --remote` fetches. The
+commit committed here is what the image builds, while simplex.domains is built from the
+repository's master.
 
 The names site is on when, and only when, the ini has `[names]`. Its `[listener]` keys:
 
@@ -911,7 +912,7 @@ register.simplex.domains {
 	}
 
 	handle {
-		redir https://simplex.domains{uri} permanent
+		redir https://simplex.domains{uri}
 	}
 }
 
@@ -965,12 +966,15 @@ api.simplex.domains {
 - The badges block does not fall back to `index.html`, which would answer a missing `/assets/*` file
   with the shell, status 200, kept a year under that asset's URL.
 - The badges policy is `web/README.md`'s.
-- register.simplex.domains answers every path but `/api` with a redirect to the same path and query
-  on simplex.domains, and browsers keep the fragment, so an order's link `/?order=…` and a link
-  `/register#…` open the same screen there. `/api` is still proxied for the pages opened there
-  before the redirect, which call it on their own origin. Where register.simplex.domains still
-  serves `webapps/names`, change its block first: the next `docker compose up` deletes that folder,
-  as the `webapps` image no longer includes the names site.
+- register.simplex.domains answers every path but `/api` with a temporary redirect to the same path
+  and query on simplex.domains, and browsers keep the fragment, so an order's link `/?order=…` and a
+  link `/register#…` open the same route there. An order, or a name's Edit links, opens there once
+  its name key is entered in Check your code. Browsers do not cache a temporary redirect, so the
+  host can still be changed for them. `/api` is still proxied for the pages opened there before the
+  redirect, which call it on their own origin. Where register.simplex.domains still
+  serves `webapps/names`, change its block first, then run `docker compose up -d --build webapps`,
+  which deletes that folder, as the `webapps` image no longer includes the names site; it rebuilds
+  and runs the `webapps` container alone, so the store service keeps running.
 - Stripe.js runs on simplex.domains itself, in the document that keeps the owner codes and prepaid
   codes in `localStorage`. The owner accepted this on 2026-10-20, rather than a Checkout redirect
   or a separate card origin. Scripts and frames are allowed only from this origin and Stripe's
