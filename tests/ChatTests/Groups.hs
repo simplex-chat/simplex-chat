@@ -731,6 +731,8 @@ testGroupLongMessage =
   testChat3 aliceProfile bobProfile cathProfile $
     \alice bob cath -> do
       createGroup3 "team" alice bob cath
+      bob ##> "/set receipts all off"
+      bob <## "ok"
       Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
       concurrently_
         (receiveMultiline bob "#team alice> " 'a' 16 "")
@@ -16619,6 +16621,9 @@ testChannelLongPostSigned ps =
             bob <## "updated group preferences:"
             bob <## "Sign messages: on"
         ]
+      forM_ [relay, bob] $ \cc -> do
+        cc ##> "/set receipts all off"
+        cc <## "ok"
       let text = intercalate "\n" $ replicate 6 $ replicate 2500 '😀'
       Right _ <- sendChatCmdStr (chatController alice) ("#team " <> text)
       receiveLongText relay "#team> " "" text
@@ -16665,6 +16670,8 @@ testChannelLongPostEachBlock ps =
     test alice bob = withRelay ps $ \relay -> do
       (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
       memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
+      bob ##> "/set receipts all off"
+      bob <## "ok"
       relayConnId <- relayConnIdToMember alice "relay"
       bobConnId <- relayConnIdToMember relay "bob"
       let sendBody sharedId evt = agentSendBody alice relayConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
