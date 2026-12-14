@@ -749,7 +749,8 @@ In a session started as in step 2 above:
       After 10 minutes its message shows `⚠️ no step since HH:MM UTC`, the time of that step's start.
       The board message shows `1 stalled since HH:MM UTC`, the same time.
       Each message ends with ✅, its time, steps, tokens and result, and the agent's notification posts no line.
-    - Run a two-phase workflow: one message shows its phases with done/total, and ends with ✅.
+    - Run a two-phase workflow: one message shows its start time, and the board message its phase with done/total.
+      The message ends with ✅ and each phase with done/total.
 21. Send `Read README.md, say what you are doing before each step, and then summarize it in 30 lines.` in the group.
     An empty message from Claude appears at once, below your message and without a quote, since your message is the group's last, with typing dots.
     Claude's first remark or step fills it, and each later remark and the answer appear from their first line, growing by whole lines, at most every 3 seconds.

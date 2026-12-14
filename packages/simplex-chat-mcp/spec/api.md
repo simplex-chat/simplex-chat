@@ -1122,7 +1122,7 @@ Posts:
 | a teammate idle between its turns | `!- 🤖 @NAME · DESCRIPTION!`, then `!- idle since HH:MM UTC · N steps · X tokens!` | on |
 | stalled | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · ⚠️ no step since HH:MM UTC · last: STEP!` | on |
 | ended | `!- 🤖 TYPE · DESCRIPTION · ✅ M:SS · N steps · X tokens!`, then `!- RESULT!`, the first line of its hand-back or its answer; `❌` for a failure, `⏹️` for a kill, a stop, the last detach, the hub's stop or 23 hours | off |
-| a workflow working | `!- ⚙️ NAME · PHASE d/t · … · K working · X tokens · since HH:MM UTC!` | on |
+| a workflow working | `!- ⚙️ NAME · since HH:MM UTC!`; the board line shows its last phase | on |
 | a workflow ended | `!- ⚙️ NAME · ✅ M:SS · PHASE d/t · … · X tokens!` | off |
 
 - Each line is its own small-print span, with each `!` of the line replaced with `ǃ` (`small`): one span over several lines is left unformatted when a later line starts a block, such as `- ` of a list item (`paragraphP` in [`Markdown.hs`](../../../src/Simplex/Chat/Markdown.hs)).
@@ -1154,7 +1154,6 @@ Posts:
   - STEP is the step open at the message's last edit, else the last step that ended;
   - an idle teammate's message has no clock and no stall;
   - in a workflow's text, d is the ended agents of a phase and t its started ones;
-  - ` ✅` follows a phase that is done when a later one started;
   - RESULT of a failed teammate is its error.
 - A live message is edited only when its state changes between working, stalled and a teammate's idle state.
   Its counts and times show the values of that edit.

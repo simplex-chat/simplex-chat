@@ -748,7 +748,7 @@ With the channel, a message from a member of a session's group, other than `User
   - when the turn ends;
   - when a prompt starts the next turn;
   - when the session ends.
-- Each subagent and each workflow has one live message, silent, edited as it works:
+- Each subagent and each workflow has one live message, silent, edited when its state changes:
 
   ```
   🤖 Explore · find the suspend callers
@@ -762,9 +762,9 @@ With the channel, a message from a member of a session's group, other than `User
   When it ends, the message is completed with its time, steps and tokens and the first line of its result,
   such as `🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens`,
   with ❌ for a failure and ⏹️ for a stop.
-  A workflow shows its phases, done agents of all started:
-  `⚙️ review-changes · Review 4/4 ✅ · Verify 3/8 · 2 working · 412k tokens · since 10:12 UTC`,
-  and ends as `⚙️ review-changes · ✅ 6:30 · Review 4/4 · Verify 8/8 · 412k tokens`.
+  A workflow shows its start, `⚙️ review-changes · since 10:12 UTC`, while the board shows its last phase.
+  It ends with its phases, done agents of all started:
+  `⚙️ review-changes · ✅ 6:30 · Review 4/4 · Verify 8/8 · 412k tokens`.
   The notification of a finished subagent or workflow gets no line, because its message shows the end.
   Tokens are those of the agent's latest request, as the terminal shows them, read from its transcript every 2 seconds.
   The agents of a workflow and Claude Code's internal agents get no message of their own.

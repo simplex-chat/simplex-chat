@@ -33,12 +33,14 @@ describe("agents", () => {
     expect(cardText(agent, 200_000)).toBe("!- 🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens!\n!- Found 6 callersǃ!")
   })
 
-  it("shows a workflow's phases in order of their first agent, done ones marked, its working agents, tokens and start time in UTC", () => {
+  it("shows a working workflow's start time in UTC, and an ended one's time, phases in order of their first agent and tokens", () => {
     const agents = new Agents()
     const workflow = agents.workflow({toolUse: "toolu_2", run: "wf_1", name: "review-changes", folder: "/t/wf_1"}, 0)
     applyJournal(workflow, journal([{type: "launched"}, {type: "started", key: "k1", agentId: "b1", phase: "Review"}, {type: "result", key: "k1", agentId: "b1"}, {type: "started", key: "k2", agentId: "b2", phase: "Verify"}, {type: "started", key: "k3", agentId: "b3", phase: "Verify"}]))
     workflow.tokens.set("b1", 400_000).set("b2", 12_000)
-    expect(cardText(workflow, 390_000)).toBe("!- ⚙️ review-changes · Review 1/1 ✅ · Verify 0/2 · 2 working · 412k tokens · since 00:00 UTC!")
+    const working = cardText(workflow, 390_000)
+    agents.task({toolUse: "toolu_2", status: "completed"}, 390_000)
+    expect([working, cardText(workflow, 390_000)]).toEqual(["!- ⚙️ review-changes · since 00:00 UTC!", "!- ⚙️ review-changes · ✅ 6:30 · Review 1/1 · Verify 0/2 · 412k tokens!"])
   })
 
   it("counts working agents, the agents of workflows and stalled agents, with the start of the longest stall, unchanged while it lasts, and each workflow's phase", () => {

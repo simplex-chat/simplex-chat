@@ -334,19 +334,16 @@ function agentText(agent: Agent, now: number): string {
 
 // spec: spec/architecture.md#agents-agenttext
 function workflowText(workflow: Workflow): string {
+  const {run} = workflow
+  if (run.state !== "ended") return small(`⚙️ ${workflow.name} · since ${utcTime(workflow.startedAt)}`)
   const entries = [...workflow.journal.values()]
-  const ended = workflow.run.state === "ended"
-  const phases = workflow.phases.map((phase, i) => {
+  const phases = workflow.phases.map(phase => {
     const started = entries.filter(entry => entry.phase === phase)
     const done = started.filter(({state}) => state !== "started").length
-    const complete = !ended && done === started.length && i < workflow.phases.length - 1
-    return `${phase === "" ? "" : `${phase} `}${done}/${started.length}${complete ? " ✅" : ""}`
+    return `${phase === "" ? "" : `${phase} `}${done}/${started.length}`
   })
   const tokens = tokensText(workflow.tokens.size === 0 ? undefined : [...workflow.tokens.values()].reduce((sum, count) => sum + count, 0))
-  const {run} = workflow
-  if (run.state === "ended") return small([`⚙️ ${workflow.name}`, `${statusEmoji[run.end.status]} ${clock(run.end.at - workflow.startedAt)}`, ...phases, tokens].filter(part => part !== undefined).join(" · "))
-  const working = entries.filter(({state}) => state === "started").length
-  return small([`⚙️ ${workflow.name}`, ...phases, working === 0 ? undefined : `${working} working`, tokens, `since ${utcTime(workflow.startedAt)}`].filter(part => part !== undefined).join(" · "))
+  return small([`⚙️ ${workflow.name}`, `${statusEmoji[run.end.status]} ${clock(run.end.at - workflow.startedAt)}`, ...phases, tokens].filter(part => part !== undefined).join(" · "))
 }
 
 // spec: spec/architecture.md#agents-agentsline

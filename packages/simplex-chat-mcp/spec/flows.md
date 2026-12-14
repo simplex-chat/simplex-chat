@@ -1995,10 +1995,10 @@ sequenceDiagram
   end
   L->>K: PostToolUse Workflow {runId, workflowName, transcriptDir}
   K->>D: POST /turn workflow
-  N->>G: live !- ⚙️ NAME!
+  N->>G: live !- ⚙️ NAME · since HH:MM UTC!
   loop every 2 s
     N->>F: journal.jsonl appended lines; tokens of its working agents
-    N->>G: edit phases, working agents, tokens, time
+    N->>M: the session's board message: ⚙️ NAME PHASE d/t
   end
   L->>K: the workflow's task notification
   N->>G: edit final, liveMessage false
