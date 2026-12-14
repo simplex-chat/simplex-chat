@@ -48,6 +48,7 @@ library
       Simplex.Chat.Names
       Simplex.Chat.Names.Abi
       Simplex.Chat.Names.Registration
+      Simplex.Chat.Names.Code
       Simplex.Chat.Names.Service
       Simplex.Chat.Names.Sign
       Simplex.Chat.Names.Types
