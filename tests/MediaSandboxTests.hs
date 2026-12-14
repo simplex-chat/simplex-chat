@@ -52,6 +52,7 @@ mediaSandboxTests = do
     it "should refuse invalid outputs of the module" testModuleOutputChecks
     it "should stop an endless loop and a recursion at the deadline" testNeverEnding
     it "should stop concurrent calls each at its own deadline" testDeadlinesOfConcurrentCalls
+    it "should run four calls at once, and a waiting call with its whole deadline" testWaitingCalls
     it "should stop a call at the deadline when the read callback returns" testDeadlineInReadCallback
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
@@ -266,6 +267,16 @@ testDeadlinesOfConcurrentCalls = do
     let deadline = fromIntegral timeout / 1000
     status `shouldBe` Left (FRefused "deadline exceeded")
     t `shouldSatisfy` \s -> s >= deadline && s < deadline + 0.9
+
+testWaitingCalls :: IO ()
+testWaitingCalls = do
+  calls <- replicateM 8 do
+    done <- newEmptyMVar
+    _ <- forkIO $ putMVar done =<< timed (spinSandbox defaultLimits {timeoutMs = 200})
+    pure done
+  results <- mapM takeMVar calls
+  map fst results `shouldBe` replicate 8 (Left (FRefused "deadline exceeded"))
+  sort (map snd results) `shouldSatisfy` \ts -> all (< 0.4) (take 4 ts) && all (>= 0.35) (drop 4 ts)
 
 testDeadlineInReadCallback :: IO ()
 testDeadlineInReadCallback = do

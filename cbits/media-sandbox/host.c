@@ -41,6 +41,7 @@
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define INTERRUPT_INTERVAL_NS 50000000u
 #define WORKER_STACK ((size_t)8 << 20)
+#define MAX_WORKERS 4
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -584,6 +585,8 @@ static int run_watchdog(void)
 
 static SRWLOCK pool_lock = SRWLOCK_INIT;
 
+static CONDITION_VARIABLE pool_changed = CONDITION_VARIABLE_INIT;
+
 static void lock_pool(void)
 {
   AcquireSRWLockExclusive(&pool_lock);
@@ -592,6 +595,16 @@ static void lock_pool(void)
 static void unlock_pool(void)
 {
   ReleaseSRWLockExclusive(&pool_lock);
+}
+
+static void wait_pool(void)
+{
+  SleepConditionVariableSRW(&pool_changed, &pool_lock, INFINITE, 0);
+}
+
+static void wake_pool(void)
+{
+  WakeConditionVariable(&pool_changed);
 }
 
 static void lock_worker(worker *w)
@@ -898,6 +911,8 @@ static int run_watchdog(void)
 
 static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
 
+static pthread_cond_t pool_changed = PTHREAD_COND_INITIALIZER;
+
 static void lock_pool(void)
 {
   pthread_mutex_lock(&pool_lock);
@@ -906,6 +921,16 @@ static void lock_pool(void)
 static void unlock_pool(void)
 {
   pthread_mutex_unlock(&pool_lock);
+}
+
+static void wait_pool(void)
+{
+  pthread_cond_wait(&pool_changed, &pool_lock);
+}
+
+static void wake_pool(void)
+{
+  pthread_cond_signal(&pool_changed);
 }
 
 static void lock_worker(worker *w)
@@ -1173,21 +1198,28 @@ static void serve(worker *w)
 
 static worker *idle_workers;
 
+static uint32_t workers;
+
 static worker *take_worker(void)
 {
   worker *w;
 
   lock_pool();
+  while (!idle_workers && workers == MAX_WORKERS)
+    wait_pool();
   if ((w = idle_workers))
     idle_workers = w->next_idle;
+  else
+    workers++;
   unlock_pool();
-  if (w || !(w = calloc(1, sizeof(*w))))
+  if (w || ((w = calloc(1, sizeof(*w))) && start_worker(w)))
     return w;
-  if (!start_worker(w)) {
-    free(w);
-    return NULL;
-  }
-  return w;
+  free(w);
+  lock_pool();
+  workers--;
+  wake_pool();
+  unlock_pool();
+  return NULL;
 }
 
 static void give_back(worker *w)
@@ -1195,16 +1227,19 @@ static void give_back(worker *w)
   lock_pool();
   w->next_idle = idle_workers;
   idle_workers = w;
+  wake_pool();
   unlock_pool();
 }
 
 static int guarded(sandbox *session, Call call, void *argument)
 {
+  const uint64_t requested_ns = sandbox_now_ns();
   worker *w;
   int status;
 
   if (!(w = take_worker()))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
+  session->env.deadline_ns += sandbox_now_ns() - requested_ns;
   lock_worker(w);
   w->session = session;
   w->call = call;
