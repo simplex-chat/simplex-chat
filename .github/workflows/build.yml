@@ -685,6 +685,22 @@ jobs:
           docker run -d --name postgres -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 -c max_connections=3000 -c fsync=off
           timeout 60 sh -c 'until pg_isready -h localhost; do sleep 1; done'
 
+      - name: Trace a crash of the picture tests (temporary)
+        if: matrix.should_run == true && inputs.bench && matrix.tests
+        shell: bash
+        run: |
+          sudo sysctl -w kernel.core_pattern="$RUNNER_TEMP/core.%p"
+          docker exec -u root builder apt-get install -y gdb < /dev/null
+          mkdir -p tests/tmp
+          for i in 1 2 3 4 5 6; do
+            (ulimit -c unlimited; ./simplex-chat-test -m "/Media sandbox/" -m "/Image resize/" > "$RUNNER_TEMP/tests-$i.log" 2>&1) || echo "run $i: exit $?"
+            tail -n 2 "$RUNNER_TEMP/tests-$i.log"
+          done
+          for core in "$RUNNER_TEMP"/core.*; do
+            [ -e "$core" ] || continue
+            docker exec builder gdb -batch -ex "info registers pc" -ex "x/4i \$pc" -ex "thread apply all bt 40" /out/simplex-chat-test "$core" < /dev/null
+          done
+
       - name: Run picture benchmark
         if: matrix.should_run == true && inputs.bench && !matrix.postgres
         shell: bash
