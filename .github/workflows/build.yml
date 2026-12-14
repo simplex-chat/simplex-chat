@@ -685,22 +685,6 @@ jobs:
           docker run -d --name postgres -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 -c max_connections=3000 -c fsync=off
           timeout 60 sh -c 'until pg_isready -h localhost; do sleep 1; done'
 
-      - name: Trace a crash of the picture tests (temporary)
-        if: matrix.should_run == true && inputs.bench && matrix.tests
-        shell: bash
-        run: |
-          sudo sysctl -w kernel.core_pattern="$RUNNER_TEMP/core.%p"
-          docker exec -u root builder apt-get install -y gdb < /dev/null
-          for i in $(seq 1 12); do
-            docker exec builder sh -c "mkdir -p tests/tmp; ulimit -c unlimited; timeout -s INT 150 gdb -batch -ex 'handle all nostop noprint pass' -ex run -ex 'info threads' -ex 'thread apply all bt 25' --args /out/simplex-chat-test -m '/Media sandbox/' -m '/Image resize/'" > "$RUNNER_TEMP/tests-$i.log" 2>&1 < /dev/null || echo "run $i: exit $?"
-            grep -E "examples, |exited|terminated" "$RUNNER_TEMP/tests-$i.log" | tail -n 3
-            grep -q "examples, 0 failures" "$RUNNER_TEMP/tests-$i.log" || sed -n -e '/Failures:/,$p' -e '/^Thread /,$p' "$RUNNER_TEMP/tests-$i.log" | head -n 600
-          done
-          for core in "$RUNNER_TEMP"/core.*; do
-            [ -e "$core" ] || continue
-            docker exec builder gdb -batch -ex "info registers pc" -ex "x/4i \$pc" -ex "thread apply all bt 40" /out/simplex-chat-test "$core" < /dev/null
-          done
-
       - name: Run picture benchmark
         if: matrix.should_run == true && inputs.bench && !matrix.postgres
         shell: bash
