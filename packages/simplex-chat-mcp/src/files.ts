@@ -53,6 +53,16 @@ export function sessionFolder(root: string, id: string): string {
   return join(sessionsFolder(root), id.toLowerCase())
 }
 
+// spec: spec/architecture.md#files-withdrawalsfile
+export function withdrawalsFile(root: string, id: string): string {
+  return join(sessionFolder(root, id), "withdrawals")
+}
+
+// spec: spec/architecture.md#files-withdrawalsfile
+export function touchWithdrawalsFile(file: string): void {
+  writePrivateFile(file, `${process.hrtime.bigint()}\n`)
+}
+
 // spec: spec/architecture.md#files-sessionfile
 export function readSessionFile(folder: string): SessionFile | undefined {
   const file = join(folder, "session.json")

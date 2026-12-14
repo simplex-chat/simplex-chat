@@ -13,9 +13,9 @@ import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
 import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, followedByOthers, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, utcMinutes, validName, viewName} from "./messages"
-import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
+import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
-import {Machine, limitParts, machineParts, machineState} from "./status-line"
+import {Machine, machineParts, machineState, weekParts} from "./status-line"
 import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
 import {User, userContact} from "./user"
 
@@ -104,6 +104,8 @@ const stoppedState: [string, string] = ["⚪", "stopped"]
 const profileEveryMs = 60_000
 // spec: spec/api.md#agent-messages
 const cardEditMs = 30_000
+// spec: spec/api.md#named-agents
+const claudeRecipients = ["team-lead", "main"]
 // spec: spec/architecture.md#hub-hub-stop
 const lastEditsWaitMs = 10_000
 // spec: spec/api.md#goals
@@ -275,9 +277,11 @@ export class Session {
   readonly control: Control
   readonly number: number
   private name: string
-  private readonly project: string
+  project: string
   private readonly pushed: {text: string; item: T.ChatItem; at: number; quoted?: boolean}[] = []
   private readonly prompted = new Map<number, string>()
+  private readonly newest = new Map<number, number>()
+  private readonly deleted = new Set<number>()
   private readonly liveItems = new Map<number, T.AChatItem>()
   private readonly receiving = new Map<number, {resolve: () => void; reject: (error: Error) => void}>()
   private description: {model?: string; effort?: string}
@@ -480,7 +484,7 @@ export class Session {
     const {title, recap} = this.claude
     const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `*${title}*`
     const lines = [`${emoji} ${this.displayName}: ${text}`, titled, this.details(this.goalParts().board) || undefined, agentsLine(this.agents.all(), Date.now()), recap]
-    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), attention: attentionEmoji.includes(emoji), text: lines.filter(line => line !== undefined).join("\n")}
+    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), attention: attentionEmoji.includes(emoji), text: lines.filter(line => line !== undefined).join("\n"), account: this.claude.account, limits: this.limits}
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
@@ -586,7 +590,11 @@ export class Session {
     if (event !== undefined) this.onAgent(event, at, now)
     const ended = task === undefined ? undefined : this.agents.task(task, at)
     if (ended?.kind === "workflow") void this.readWorkflow(ended).then(() => this.showCard(ended, Date.now()))
-    else if (ended !== undefined) this.showCard(ended, now)
+    else if (ended !== undefined) {
+      if (task?.status !== "completed") this.agents.closeTurn(ended.id, at)
+      this.showCard(ended, now)
+    }
+    this.postReleased()
     return ended !== undefined
   }
 
@@ -614,15 +622,26 @@ export class Session {
       return undefined
     }
     if ("message" in event) {
-      const {toAgent} = event.message
+      const {to, toAgent} = event.message
       if (agent.role !== "subagent" && toAgent !== undefined) this.postBetween(agent.name, toAgent, event.message)
+      else if (claudeRecipients.includes(to)) this.agents.hold(id, event.message.text, at)
       else this.postMarked(id, event.message.text)
       return undefined
     }
     if ("shutdown" in event) return this.agents.shutdown(id, at)
-    if (event.error !== undefined && agent.role === "teammate") return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
-    if (!this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
+    if (event.error !== undefined && agent.role === "teammate") {
+      this.agents.endTurn(id, "", at)
+      this.postReleased()
+      return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
+    }
+    const final = this.agents.endTurn(id, event.stop, at)
+    if (final && !this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
     return this.agents.stop(id, event.stop, at)
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private postReleased(): Promise<void>[] {
+    return this.agents.release().map(({id, text}) => this.postMarked(id, text))
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -639,6 +658,8 @@ export class Session {
   private async failTeammate({name, reason}: TeammateFailure, at: number): Promise<Agent | undefined> {
     const teammate = this.agents.named(name)
     if (teammate?.role !== "teammate") return undefined
+    this.agents.closeTurn(teammate.id, at)
+    this.postReleased()
     if (teammate.run.state === "ended" && teammate.run.end.status === "failed") return teammate
     const error = lastApiError(await tailLines(teammate.transcript))?.error
     if (error === usageLimit) {
@@ -652,11 +673,11 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-readagents
-  private postMarked(id: string, text: string): void {
+  private async postMarked(id: string, text: string): Promise<void> {
     const said = this.agents.newText(id, text)
     if (said === undefined) return
     const mark = `*@${viewName(said.name)}:* `
-    this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
+    await this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -1043,10 +1064,22 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-goal
-  onDeleted({chatItem: {meta}}: T.AChatItem): void {
+  onDeleted(deletion: T.ChatItemDeletion): void {
+    const {meta: {itemId}, file} = deletion.deletedChatItem.chatItem
+    const sender = deletedBySender(deletion)
+    if (sender !== undefined) {
+      bounded(this.deleted.add(itemId))
+      if (file !== undefined) this.fileDone(file.fileId, "deleted")
+    }
     this.queue(async () => {
-      if (meta.itemId === this.data.goal?.item) await this.dropGoal()
+      if (sender !== undefined) this.withdraw(sender, itemId)
+      if (itemId === this.data.goal?.item) await this.dropGoal()
     })
+  }
+
+  // spec: spec/architecture.md#hub-session-withdraw
+  private withdraw({groupMemberId, memberProfile}: T.GroupMember, item: number): void {
+    if (this.newest.get(groupMemberId) === item) this.onLine?.({withdrawn: {item, from: memberProfile.displayName}})
   }
 
   // spec: spec/architecture.md#hub-session-goal
@@ -1328,8 +1361,10 @@ export class Session {
     this.endSteps()
     this.closeOpenings(() => true)
     const now = Date.now()
+    this.agents.closeTurns(now)
+    const posts = this.postReleased()
     for (const card of this.agents.endAll(now)) this.showCard(card, now)
-    return Promise.all([this.endTexts(Infinity), ...this.agents.all().map(({edits}) => edits)]).then(() => this.finalizing)
+    return Promise.all([this.endTexts(Infinity), ...posts, ...this.agents.all().map(({edits}) => edits)]).then(() => this.finalizing)
   }
 
   // spec: spec/architecture.md#hub-session-endpermissions
@@ -1375,9 +1410,10 @@ export class Session {
     if (this.onLine === undefined && left > 0) await nextChange(this.attaching, new AbortController().signal, left)
     const {chatItem} = ci
     const file = this.onLine === undefined || ciFile === undefined ? undefined : await this.receive(ciFile).catch(async error => {
-      await this.post([{text: `The file of this message was not received: ${oneLine(errorText(error))}`}], chatItem.meta.itemId)
+      if (!this.deleted.has(chatItem.meta.itemId)) await this.post([{text: `The file of this message was not received: ${oneLine(errorText(error))}`}], chatItem.meta.itemId)
       return undefined
     })
+    if (this.deleted.has(chatItem.meta.itemId)) return false
     if (this.onLine === undefined) {
       await this.post([{text: sessionNotRunning(this.number), priority: 1}], chatItem.meta.itemId)
       return false
@@ -1386,6 +1422,7 @@ export class Session {
     if (this.pushed.push({text: promptText, item: chatItem, at: Date.now()}) > maxPushed) this.pushed.shift()
     this.onLine({prompt: {text: promptText, from: member.memberProfile.displayName, item: chatItem.meta.itemId, ...(file === undefined ? {} : {file}), ...(replyTo === undefined ? {} : {replyTo: {item: replyTo.item, from: replyTo.from}}), ...(kind === "edit" ? {edited: true} : {})}})
     if (kind === "reaction") return true
+    if (kind === "message") this.newest.set(member.groupMemberId, chatItem.meta.itemId)
     this.prompted.delete(chatItem.meta.itemId)
     bounded(this.prompted.set(chatItem.meta.itemId, text))
     return true
@@ -2073,7 +2110,7 @@ export class Hub implements SessionGroups {
     if (event.type === "chatItemReaction") sessions.find(({control}) => isGroupMessage(event.reaction, control.groupId))?.onReaction(event)
     if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItemUpdate, control.groupId))?.onUpdate(event.chatItemUpdate)
     if (event.type === "chatItemsDeleted") {
-      for (const {deletedChatItem} of event.chatItemDeletions) sessions.find(({control}) => isGroupMessage(deletedChatItem, control.groupId))?.onDeleted(deletedChatItem)
+      for (const deletion of event.chatItemDeletions) sessions.find(({control}) => isGroupMessage(deletion.deletedChatItem, control.groupId))?.onDeleted(deletion)
     }
     const {file} = event.type === "rcvFileComplete" ? event.chatItem.chatItem : {}
     if (file !== undefined) sessions.forEach(session => session.fileDone(file.fileId))
@@ -2140,7 +2177,7 @@ function notAllowedForUser(feature: string): string {
 }
 
 // spec: spec/architecture.md#hub-session-onupdate
-function bounded(known: Map<number, unknown>): void {
+function bounded(known: Map<number, unknown> | Set<number>): void {
   for (const key of known.keys()) {
     if (known.size <= maxPrompted) return
     known.delete(key)
@@ -2237,10 +2274,8 @@ function quoteOf(quoted: T.ChatItem | undefined, text: string): Parameters<typeo
 }
 
 // spec: spec/architecture.md#hub-quoteof
-function endLine(figures: string | undefined, {fiveHour, week}: Limits, machine: Machine | undefined): string {
-  const now = Date.now() / 1_000
-  const current = (window: LimitWindow | undefined): LimitWindow | undefined => (window !== undefined && window.resetsAt > now ? window : undefined)
-  return small([`Done${figures === undefined ? "" : ` in ${figures}`}`, ...limitParts({fiveHour: current(fiveHour), week: current(week)}), ...machineParts(machine)].join(" · "))
+function endLine(figures: string | undefined, {week}: Limits, machine: Machine | undefined): string {
+  return small([`Done${figures === undefined ? "" : ` in ${figures}`}`, ...weekParts(week, Date.now() / 1_000), ...machineParts(machine)].join(" · "))
 }
 
 // spec: spec/architecture.md#hub-quoteof
@@ -2303,6 +2338,15 @@ function goalOf(value: unknown): Goal | undefined {
 function isReport(value: unknown): value is GoalReport {
   const {status, reason} = (value ?? {}) as {status?: unknown; reason?: unknown}
   return (status === "completed" || status === "blocked" || status === "failed") && (reason === undefined || typeof reason === "string")
+}
+
+// spec: spec/architecture.md#hub-session-withdraw
+function deletedBySender({deletedChatItem: {chatItem}, toChatItem}: T.ChatItemDeletion): T.GroupMember | undefined {
+  const {chatDir} = chatItem
+  if (chatDir.type !== "groupRcv") return undefined
+  const mark = toChatItem?.chatItem.meta.itemDeleted
+  const bySender = mark === undefined || mark.type === "deleted" || (mark.type === "moderated" && mark.byGroupMember.groupMemberId === chatDir.groupMember.groupMemberId)
+  return bySender ? chatDir.groupMember : undefined
 }
 
 // spec: spec/architecture.md#hub-session-goal

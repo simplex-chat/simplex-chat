@@ -1029,7 +1029,7 @@ sequenceDiagram
   end
   N->>N: claim: no text of Claude streamed the answer, as without the display hook (flow 37)
   N->>N: available memory, and statfsSync of ROOT or its nearest existing parent
-  N->>N: parts = withLine(parts(answer), "!- Done in USAGE · 5 h: N% · week: N% · RAM SIZE free · disk SIZE free!")
+  N->>N: parts = withLine(parts(answer), "!- Done in USAGE · week: N% D.Dd · RAM SIZE free · disk SIZE free!")
   alt the opening message of the turn was posted
     N->>C: apiUpdateChatItem #35;G the opening message, the first part, live off, priority 1 when it is the only part
     N->>C: apiSendMessages #35;G the other parts, priority -1, the last priority 1
@@ -1055,7 +1055,25 @@ Notes:
 - For an answer without an earlier turn record, the hub quotes the oldest pushed prompt not quoted yet that was pushed at or after the latest answer's hook start, and marks it quoted. An older prompt that no prompt request matched belongs to an earlier turn and is not quoted. The quoted prompt stays pushed, so the hub still matches it to a prompt request handled after the Stop request, and `User` does not post it ([`Session.turnQuote`](../src/hub.ts)).
 - For an empty answer, the hub removes the turn record as for any other answer. It posts nothing, and fills the turn's opening message, when one is open, with the end line, live off and priority 1, the turn's alert ([`Session.turn`, `answer`](../src/hub.ts)).
 - At a prompt that starts a turn, Claude posts the opening message: empty, live and silent. The hub keeps it before `User`'s post and sends it after that post, so a text or a step that arrives meanwhile waits for it. It replies to the member's prompt that the terminal prompt matched, when the quote fits and the group's last item, read at the send, is another item or can't be read; a prompt that is still the group's last item gets no quote. An answer posted as a new message follows the same rule ([`Session.promptQuote`](../src/hub.ts)). It is not posted for a prompt added to the running turn, a `/` command, a prompt that `User` does not post and that matched no pushed prompt, as Claude Code's own prompts, or a prompt whose hook started before the latest answer's hook. The turn's first post fills it: a text of Claude, a step's line, the answer's first part, or the end line of an empty answer, of a hook that started no earlier than the prompt's hook and before the next prompt's hook that starts a turn. When a group preference refuses that post, the text in its place fills the opening message. When the update fails for another reason, as after an admin deleted the opening message, the hub drops the opening message, logs the failure, updates it with `⏹️ Stopped`, and sends that post as a new message. That update fails without harm for a deleted message, and after a transient failure it ends the message's live state. An opening message that no post fills gets `⏹️ Stopped` at the first answer of a hook that started no earlier than the next prompt's hook that starts a turn, or than its own prompt's hook while no such prompt came, at the last detach, at the hub's stop, or 23 hours after its send by the wall clock ([`Session.openTurn`, `takeOpening`, `fill`, `closeOpenings`](../src/hub.ts)).
-- The last part of a non-empty answer ends with the end line `!- Done in USAGE!` after a line break. When the line does not fit in the last part, the last part's last N + 1 characters, N the line's length, move into a new last part before the line. A posted last part has priority 1, the turn's alert, and the other parts priority -1. A last part that fills the opening message, or completes a streamed text, is an update with priority 1. The chat list shows the answer, not the end line. USAGE is the Stop hook's usage text, such as `2 min 51 s · 16K output tokens · 673K tokens in context`. Without it, the line has DURATION, the time from the newest turn record not added mid-turn to the Stop hook's start, as `duration` formats it, and the line is `!- Done!` without such a record. The plan's usage of the newest status line report follows, as ` · 5 h: N% · week: N%`, without a window whose reset time has passed ([flow 38](#38-the-status-line-command)). Last come the free memory and the free disk of the data folder's volume on the service's machine, read when the Stop request is handled, as ` · RAM 12 GB free · disk 3.4 GB free❗️`, each followed by `❗️` below 5% of the memory or 5 GB of disk, inside the small-print span ([`Session.turn`, `answer`, `postAnswer`, `endLine`, `withLine`, `small`, `Hub.machine`](../src/hub.ts), [`machineState`, `machineParts`](../src/status-line.ts), [`duration`](../src/messages.ts)).
+- The last part of a non-empty answer ends with the end line `!- Done in USAGE!` after a line break.
+  - When the line does not fit in the last part, the last part's last N + 1 characters, N the line's length,
+    move into a new last part before the line.
+  - A posted last part has priority 1, the turn's alert, and the other parts priority -1.
+    A last part that fills the opening message, or completes a streamed text, is an update with priority 1.
+  - The chat list shows the answer, not the end line.
+  - USAGE is the Stop hook's usage text, such as `2 min 51 s · 16K output tokens · 673K tokens in context`.
+    Without it, the line has DURATION, the time from the newest turn record not added mid-turn to the Stop hook's start,
+    as `duration` formats it, and the line is `!- Done!` without such a record.
+  - The weekly usage of the newest report follows, as ` · week: 35% 2.3d`, with 2.3 of the week's 7 days passed,
+    until the week resets ([flow 38](#38-the-status-line-command)).
+  - Last come the free memory and the free disk of the data folder's volume on the service's machine,
+    read when the Stop request is handled, as ` · RAM 12 GB free · disk 3.4 GB free❗️`,
+    each followed by `❗️` below 5% of the memory or 5 GB of disk, inside the small-print span.
+
+  Source:
+  - [`Session.turn`, `answer`, `postAnswer`, `endLine`, `withLine`, `small`, `Hub.machine`](../src/hub.ts)
+  - [`machineState`, `machineParts`](../src/status-line.ts)
+  - [`duration`](../src/messages.ts)
 - No turn record is made for a prompt request whose hook started before an answer that was already handled. So that prompt is not quoted in a later answer ([`Session.turn`](../src/hub.ts)).
 - The UserPromptSubmit hook runs for every prompt of the session that queries the model, also for Claude Code's own prompts. It marks a prompt as typed only when the prompt's record in the transcript has the origin `human`. Task notifications, messages of other sessions and channel prompts have other origins. The record is the newest one whose text is the prompt: a user entry, or a `queued_command` attachment of a prompt that Claude Code added to a running turn. It is the entry with `prompt_id` as `promptId`, or a record after the first entry with that ID, tool results included, so a long turn whose first entry is out of the tail is found by its tool results. While a `queue-operation` `enqueue` entry with the prompt's text follows the record, the hook waits: the prompt is a later one with that text, still queued. Claude Code writes the entry only after the synchronous UserPromptSubmit hooks end, such as a slow hook in the user's settings, and it creates the transcript file with the session's first entry. So the hook reads the transcript up to 600 times, 100 ms apart, and it treats a missing file as empty. Until the entry with `prompt_id` is in the tail, the hook waits for it; at the last read it takes any record with the prompt's text, and without `prompt_id` it does so at once. Claude Code runs the hook of a person's prompt when it is submitted, and of its own prompts only when they are taken. So at the last read, the hook classifies a record still followed by such an `enqueue` entry by the record, and marks a typed one mid-turn: the queued prompt is the typed prompt itself, or a later prompt with the text of Claude Code's own prompt, as a repeated monitor event. When no record is written within the reads, an `enqueue` entry with the prompt's text after the entry with `prompt_id`, or anywhere without that entry, makes the prompt typed and mid-turn. Otherwise the prompt is typed when an entry with `prompt_id` has the origin `human` ([`promptReads`, `transcriptReadMs`, `turn`, `promptKind`, `findInTranscript`, `promptRecord`, `isPrompt`, `recordText`, `recordKind`](../src/hook.ts)).
 - Claude Code adds a prompt that arrives during a turn to that turn, and gives its hook the running turn's prompt ID. The hook sends `midTurn: true` for a prompt whose record is not the entry with `prompt_id`. A mid-turn prompt ends no tool-use card. A prompt adds a turn record only when its hook started no earlier than the hook of the last answer handled (`answeredAt`), and a mid-turn prompt only when it also matched a pushed prompt. So the answer of the turn quotes the turn's prompt, or an owner's prompt added to the turn ([`Session.turn`](../src/hub.ts)).
@@ -1719,7 +1737,7 @@ sequenceDiagram
   participant O as Owner
   S->>D: POST /session {id, pid, project, config, record, globalConfig, configDir}
   K->>D: POST /title {..., transcript}
-  D->>N: record, globalConfig, configDir, transcript
+  D->>N: project, record, globalConfig, configDir, transcript
   CC->>R: status busy; oauthAccount; goal_status, away_summary, ai-title
   D->>N: every 2 s: readRecord, the session attached
   N->>R: read status; the config when it changed; the transcript's new lines; the last API error of each transcript
@@ -1852,9 +1870,15 @@ sequenceDiagram
   participant F as ROOT/status-line.js
   participant CC as Claude Code
   participant SL as Status line command
+  participant HM as Hooks module
+  participant SS as Session server
   participant N as Session N
   participant C as Core _hub
   participant O as Owner
+  CC->>HM: session.measure, changed has rateLimits
+  HM->>SS: session_measure {week}, not awaited
+  SS->>S: POST /turn {id, pid, at of the call, limits: {week}}, again after each connect
+  S->>N: turn: limits kept when at is not older than that of the limits kept
   S->>F: at each start: import of its own dist/status-line.js, through status-line.js.tmp
   Note over CC: statusLine: node "${SIMPLEX_MCP_HOME:-$HOME/.simplex-mcp}/status-line.js"
   CC->>SL: the input on stdin, after a response, a change of the effort level or the reset of a window
@@ -1867,19 +1891,41 @@ sequenceDiagram
     N->>C: apiSendMessages #35;G [{text: "!- Effort changed to high!", priority: -1}]
     C->>O: the line, silent
   end
-  Note over N: the next end line has " · 5 h: 34% · week: 61%"
+  Note over N: the next end line has " · week: 61% 2.3d", and the board's summary "week: 61% 2.3d"
 ```
 
 Notes:
 
-- Claude Code passes the plan's usage only to the status line command of the person's settings, which a plugin can't set, and it refuses `${CLAUDE_PLUGIN_ROOT}` in a command that belongs to no plugin. The shell expands `${SIMPLEX_MCP_HOME:-$HOME/.simplex-mcp}` to the data folder of the machine or container, and the service of each version writes `status-line.js` there at its start, so one setting serves every container and every version ([`writeStatusLine`](../src/files.ts), [`Service.start`, `productionDeps`](../src/service.ts)).
+- Claude Code passes the plan's usage to two places:
+  - the `session.measure` hook of a hooks module, when a window moves a whole point, appears or leaves;
+  - the status line command of the person's settings, which a plugin can't set.
+
+  The module sends only the weekly window, which the hub shows
+  ([`hooks/usage.ts`](../hooks/usage.ts), [`ServiceLink.measure`](../src/session.ts)).
+- Claude Code refuses `${CLAUDE_PLUGIN_ROOT}` in a command that belongs to no plugin.
+  The shell expands `${SIMPLEX_MCP_HOME:-$HOME/.simplex-mcp}` to the data folder of the machine or container,
+  and the service of each version writes `status-line.js` there at its start,
+  so one setting serves every container and every version
+  ([`writeStatusLine`](../src/files.ts), [`Service.start`, `productionDeps`](../src/service.ts)).
 - The command loads only Node modules, `paths.ts` and `service-request.ts`. It prints its line first, sends nothing without an effort level and a window, starts no service and makes no retry ([`statusLine`, `runStatusLine`](../src/status-line.ts), [`postToService`](../src/service-request.ts)).
 - The line ends with the machine's available memory and the free disk of the data folder's volume, each followed by ❗️ when low: memory below 5% of the total, which a container's limit caps, or disk below 5 GB. The command does not send them: the service reads its own for the end line ([flow 21](#21-a-terminal-prompt-and-the-answer)) ([`machineState`, `machineParts`](../src/status-line.ts)).
-- The hub keeps the limits in memory. A window whose `resetsAt` has passed is left out of the end line, as Claude Code leaves it out of the input. Without the setting, the end line has no plan's usage, and an effort change shows at the next tool step or the end of the next turn ([`Session.turn`, `endLine`](../src/hub.ts), [`limitParts`](../src/status-line.ts)).
+- The hub keeps the limits in memory ([`Session.turn`, `endLine`](../src/hub.ts), [`weekParts`](../src/status-line.ts)):
+  - after a restart of the service, the session server sends the module's last report again, with its time,
+    when it connects;
+  - without the module, the usage shows again at the next report of the status line;
+  - a week whose `resetsAt` has passed is left out of the end line and the board,
+    as Claude Code leaves it out of the input;
+  - without the module and the setting, the end line has no plan's usage;
+  - without the setting, an effort change shows at the next tool step or the end of the next turn.
 - The hooks send the level of the turn, which is `xhigh` after `ultrathink` and can be a skill's or the prompt's own level, while the command sends the session's level. After the first request of the command, the hub takes the effort level only from the command, so the level of one turn posts no line ([`Session.turn`](../src/hub.ts)).
 - Claude Code runs `status-line.js` also when no service could start in the data folder, so that folder must be writable only by the user.
 
-Source: [`statusLine`, `limitParts`, `runStatusLine`](../src/status-line.ts), [`writeStatusLine`](../src/files.ts), [`Session.turn`, `endLine`](../src/hub.ts).
+Source:
+- [`statusLine`, `limitParts`, `weekParts`, `runStatusLine`](../src/status-line.ts)
+- [`writeStatusLine`](../src/files.ts)
+- [`Session.turn`, `endLine`](../src/hub.ts)
+- [`usageLines`](../src/main-group.ts)
+- [`hooks/usage.ts`](../hooks/usage.ts)
 
 ---
 
@@ -2257,15 +2303,16 @@ sequenceDiagram
   N->>G: edit at most every 30 s, as new after a message not of the agents
   R->>K: PostToolUse SendMessage to team-lead, success
   K->>N: POST /turn agent {id, agent, message}, in full
-  N->>G: *@reviewer:* TEXT, priority -1
+  N->>N: the message held as MESSAGE until the turn ends
   alt the turn ends
     R->>K: SubagentStop last_assistant_message
     K->>N: POST /turn agent {id, agent, stop}, in full
-    N->>G: *@reviewer:* RESULT, priority -1, unless it repeats TEXT
+    N->>G: *@reviewer:* RESULT, priority -1, or MESSAGE without RESULT
     N->>G: edit in place: !- idle since HH:MM UTC · N steps · X tokens!
   else the turn ends at an API error
     R->>K: StopFailure {agent_id, error, last_assistant_message}
     K->>N: POST /turn agent {id, agent, stop: TEXT, error}
+    N->>G: *@reviewer:* MESSAGE, priority -1
     alt error rate_limit
       N->>G: edit in place: idle; !- ⛔ Teammate "reviewer" stopped: TEXT!, priority 1, once
     else another error
@@ -2306,6 +2353,7 @@ Notes:
 - A teammate killed in its turn runs SubagentStop without `last_assistant_message` at its next streamed event,
   as one interrupted by Esc does, and goes idle.
   One killed while idle runs no hook, and its card stays idle.
+- A teammate's approved shutdown aborts its loop; the SubagentStop that follows has no result.
 
 Source:
 - [`agentEvent`, `agentRole`, `agentChange`, `messageOf`, `stepText`, `recipientOf`](../src/hook.ts)

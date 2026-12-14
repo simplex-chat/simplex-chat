@@ -681,6 +681,7 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         shell: bash
         run: |
+          git add --intent-to-add tests/fixtures
           git diff > "$RUNNER_TEMP/generated-files.patch"
           git diff --stat --exit-code
 
@@ -1337,6 +1338,7 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         shell: bash
         run: |
+          git add --intent-to-add tests/fixtures
           git diff > "$RUNNER_TEMP/generated-files.patch"
           git diff --stat --exit-code
 
