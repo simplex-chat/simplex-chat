@@ -2808,11 +2808,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             if
               | sameGroupLinkId groupLinkId groupLinkId' ->
                   joinGroupAsync g hostId conn connRequest (Just ct) True
-              | isTrue (autoAcceptGroupInvitations user) ->
-                  -- a resent invitation returns the existing group, so only join while still invited
-                  when (memberStatus membership == GSMemInvited) $ do
-                    joinGroupAsync g hostId conn connRequest Nothing False
-                    createInvitationItem CIGISAccepted
+              | isTrue (autoAcceptGroupInvitations user) -> do
+                  joinGroupAsync g hostId conn connRequest Nothing False
+                  createInvitationItem CIGISAccepted
               | otherwise -> do
                   createInvitationItem CIGISPending
                   toView $ CEvtReceivedGroupInvitation {user, groupInfo = gInfo, contact = ct, fromMemberRole = fromRole, memberRole = memRole}
