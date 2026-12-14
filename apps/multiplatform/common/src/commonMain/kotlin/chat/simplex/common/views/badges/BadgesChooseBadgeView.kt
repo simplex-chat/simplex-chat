@@ -125,7 +125,7 @@ fun BadgesChooseBadgeView(modalManager: ModalManager, unwindToDepth: Int) {
         } else {
           TextButtonBelowOnboardingButton("", null)
         }
-        BadgeInvestorOffer(selectedLevel)
+        if (outsidePaymentLinksAllowed()) BadgeInvestorOffer(selectedLevel)
       }
     }
   }

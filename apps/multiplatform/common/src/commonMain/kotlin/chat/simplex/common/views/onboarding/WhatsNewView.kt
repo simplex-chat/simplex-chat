@@ -975,7 +975,7 @@ private val versionDescriptions: List<VersionDescription> = listOf(
   VersionDescription(
     // the trailing space differs from the previously released "v7.0", so that What's new is shown again
     version = if (isInUs()) "v7.0.1" else "v7.0",
-    post = "https://simplex.chat/blog/20260819-simplex-chat-crowdfunding.html",
+    post = if (outsidePaymentLinksAllowed()) "https://simplex.chat/blog/20260819-simplex-chat-crowdfunding.html" else null,
     features = listOf(
       VersionFeature.FeatureView(
         icon = null,
@@ -1025,7 +1025,7 @@ private val versionDescriptions: List<VersionDescription> = listOf(
         icon = MR.images.ic_alternate_email,
         titleId = MR.strings.v7_1_simplex_names,
         descrId = MR.strings.v7_1_simplex_names_descr,
-        learnMoreLink = "https://simplex.domains/?utm_source=$APP_UTM_SOURCE",
+        learnMoreLink = if (outsidePaymentLinksAllowed()) "https://simplex.domains/?utm_source=$APP_UTM_SOURCE" else null,
         descrFrom = simplexNamesRegistrationStart to MR.strings.v7_1_simplex_names_open_descr
       ),
       VersionFeature.FeatureDescription(
@@ -1136,6 +1136,7 @@ else
 // Google Play policy restricts promoting investments, so Play builds only show it in the US
 @Composable
 fun crowdfundingAvailable(): Boolean {
+  if (!outsidePaymentLinksAllowed()) return false
   if (!platform.androidIsPlayStoreBuild) return true
   if (androidPlayStoreCountry.value == null) {
     LaunchedEffect(Unit) {

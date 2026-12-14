@@ -37,6 +37,8 @@ val databaseBackend: String = if (appPlatform == AppPlatform.ANDROID) "sqlite" e
 // Country of the Google Play account, only set in the google flavor of the Android app
 val androidPlayStoreCountry: MutableState<String?> = mutableStateOf(null)
 
+fun outsidePaymentLinksAllowed(): Boolean = !platform.androidIsPlayStoreBuild
+
 class FifoQueue<E>(private var capacity: Int) : LinkedList<E>() {
   override fun add(element: E): Boolean {
     if (size > capacity) removeFirstOrNull()

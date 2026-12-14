@@ -330,7 +330,12 @@ Uses `AnimatedViewState` (`GONE`, `VISIBLE`, `HIDING`) with a `MutableStateFlow`
 fun GetStakeBanner(showDismiss: Boolean, onTap: () -> Unit, onDismiss: () -> Unit)
 ```
 
-Gradient card inviting the user to invest on Wefunder. Shown only when `crowdfundingAvailable()` — always outside Play Store builds, and in Play builds only once the store country is known and is the US (or empty) — and only while `getStakeBannerDismissed` is false.
+Gradient card inviting the user to invest on Wefunder. It is shown while `getStakeBannerDismissed` is false and
+`crowdfundingAvailable()` is true. `crowdfundingAvailable()` returns:
+
+- false while `outsidePaymentLinksAllowed()` is false, as in Play Store builds;
+- otherwise, true outside Play Store builds;
+- otherwise, in Play Store builds, true once the store country is known and is the US (or empty).
 
 ### Placement
 
