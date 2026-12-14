@@ -89,10 +89,15 @@
       let iosCpu = if system == "aarch64-darwin"
         then drv: drv.overrideAttrs (old: { env = old.env or { } // { NIX_CFLAGS_COMPILE = toString iosCpuFlags; }; })
         else drv: drv; in
-      let iosCpuGhcOptions = { config, lib, ... }: {
-        packages = lib.genAttrs (map (p: p.pkg-name) config.plan-json.install-plan) (_: {
-          ghcOptions = config.ghcOptions ++ map (f: "-optc${f}") iosCpuFlags ++ map (f: "-opta${f}") iosCpuFlags;
-        });
+      let iosCpuPackages = { config, lib, ... }: {
+        packages = lib.mkMerge [
+          (lib.genAttrs (map (p: p.pkg-name) config.plan-json.install-plan) (_: {
+            ghcOptions = config.ghcOptions ++ lib.concatMap (opt: map (f: opt + f) iosCpuFlags) [ "-optc" "-optcxx" "-opta" ];
+          }))
+          (lib.genAttrs [ "zlib" "digest" ] (_: {
+            components.library.pkgconfig = lib.mkForce [ [ (iosCpu pkgs.zlib) ] ];
+          }))
+        ];
       }; in
       let checkCpu = allFeatures: minimumCpu: files: let objdump = "${pkgs.lib.getBin pkgs.llvmPackages.llvm}/bin/llvm-objdump"; in ''
         awk -f ${./scripts/nix/check-cpu.awk} <(${objdump} -d ${allFeatures} ${files}) <(${objdump} -d ${minimumCpu} ${files})
@@ -516,7 +521,7 @@
                     # TODO: have a cross override for iOS, that sets this.
                     (iosCpu (pkgs.openssl.override { static = true; }))
                   ];
-                } iosCpuGhcOptions];
+                } iosCpuPackages];
               }).simplex-chat.components.library.override (
                 iosOverrides "pkg-ios-aarch64-swift-json"
               );
@@ -532,7 +537,7 @@
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
                     (iosCpu (pkgs.openssl.override { static = true; }))
                   ];
-                } iosCpuGhcOptions];
+                } iosCpuPackages];
               }).simplex-chat.components.library.override (
                 iosOverrides "pkg-ios-aarch64-tagged-json"
               );
