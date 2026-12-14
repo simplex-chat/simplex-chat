@@ -66,6 +66,8 @@ mediaSandboxTests = do
     it "should prepare pictures to send with master's bytes" testPrepareAsMaster
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
     it "should fail without a refusal when a read fails" testReaderFailures
+  describe "bitmap file header" $
+    it "should write the file header of a DIB with a core, info or V5 header, with and without a colour table" testBmpFileHeader
 
 jpegDir :: FilePath
 jpegDir = "cbits/media-sandbox/mozjpeg/testimages"
@@ -418,6 +420,26 @@ testReaderFailures = do
         throwing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then fail "read failed" else inputRead (bytesInput input) offset p n}
     void <$> decodeImageFrom (options defaultLimits Right) failing `shouldReturn` Left (FTransient "input read error")
     void <$> decodeImageFrom (options defaultLimits Right) throwing `shouldReturn` Left (FTransient "input read error")
+
+testBmpFileHeader :: IO ()
+testBmpFileHeader = forM_ dibs \(name, dib, offset) ->
+  (name, bmpFileHeader dib) `shouldBe` (name, "BM" <> le 4 (14 + B.length dib) <> le 4 0 <> le 4 offset)
+  where
+    dibs =
+      [ ("core, 24 bits" :: String, core 24 <> pixels, 14 + 12),
+        ("core, 8 bits", core 8 <> B.replicate (256 * 3) 0 <> pixels, 14 + 12 + 256 * 3),
+        ("info, 24 bits", info 40 24 0 0 <> pixels, 14 + 40),
+        ("info, 8 bits", info 40 8 0 0 <> B.replicate 1024 0 <> pixels, 14 + 40 + 1024),
+        ("info, 8 bits, 16 colours", info 40 8 0 16 <> B.replicate 64 0 <> pixels, 14 + 40 + 64),
+        ("info, 32 bits, bit fields", info 40 32 3 0 <> B.replicate 12 0 <> pixels, 14 + 40 + 12),
+        ("info, 32 bits, alpha bit fields", info 40 32 6 0 <> B.replicate 16 0 <> pixels, 14 + 40 + 16),
+        ("V5, 32 bits, bit fields", info 124 32 3 0 <> pixels, 14 + 124),
+        ("V5, 8 bits", info 124 8 0 0 <> B.replicate 1024 0 <> pixels, 14 + 124 + 1024),
+        ("V5, 4 bits, 3 colours", info 124 4 0 3 <> B.replicate 12 0 <> pixels, 14 + 124 + 12)
+      ]
+    pixels = B.replicate 16 7
+    core bits = le 4 12 <> le 2 2 <> le 2 2 <> le 2 1 <> le 2 bits
+    info size bits compression colours = B.take size $ le 4 size <> le 4 2 <> le 4 2 <> le 2 1 <> le 2 bits <> le 4 compression <> le 4 0 <> le 4 0 <> le 4 0 <> le 4 colours <> le 4 0 <> B.replicate 84 0
 
 type Samples = (String, Int, Int, V.Vector Word8)
 
