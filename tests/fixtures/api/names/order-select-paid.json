@@ -20,9 +20,11 @@
           },
           "simplexDomain": "alicebakers.simplex",
           "stage": {
-            "reference": "REGISTRATION_ID",
-            "refusal": "bad_request",
-            "type": "refused"
+            "registration": {
+              "type": "ordering"
+            },
+            "registrationId": "REGISTRATION_ID",
+            "type": "placed"
           },
           "termEnds": "2030-01-01T00:00:00Z",
           "terms": {
