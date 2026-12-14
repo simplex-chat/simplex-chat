@@ -31,6 +31,10 @@ on:
         description: "the module variants of picture-bench, one SANDBOX_PATCHES value per line; empty: all patches"
         type: string
         default: ""
+      bench_arm:
+        description: "a JSON array of bench_patches values, each run by picture-bench-arm on its own ubuntu-24.04-arm runner at -O2"
+        type: string
+        default: ""
 
 env:
   opt: ${{ (github.event_name == 'push' || inputs.bench) && 'O2' || 'O0' }}
@@ -686,10 +690,10 @@ jobs:
           timeout 60 sh -c 'until pg_isready -h localhost; do sleep 1; done'
 
       - name: Run picture benchmark
-        if: matrix.should_run == true && inputs.bench && !matrix.postgres
+        if: matrix.should_run == true && (inputs.bench || matrix.bench_patches) && !matrix.postgres
         shell: bash
         env:
-          VARIANTS: ${{ inputs.bench_patches }}
+          VARIANTS: ${{ matrix.bench_patches || inputs.bench_patches }}
         run: |
           while read -r patches; do
             docker exec -e SANDBOX_PATCHES="$patches" builder cbits/media-sandbox/tools/prepare.sh < /dev/null
@@ -993,6 +997,37 @@ jobs:
             hash: 'sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5'
             should_run: true
             kotlin: false
+    steps: *linux-steps
+
+  picture-bench-arm:
+    name: "picture-bench on ubuntu-24.04-arm, part ${{ strategy.job-index }}"
+    needs: [maybe-release, variables]
+    if: github.event_name == 'workflow_dispatch' && inputs.bench_arm != ''
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+      packages: write
+    env:
+      image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
+      source_hashes: dist-newstyle/sources.sha256
+      opt: O2
+      ghc_options: ""
+      cache_o0: false
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-picture-bench-arm-${{ strategy.job-index }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["24.04"]
+        os_underscore: ["24_04"]
+        arch: [aarch64]
+        runner: ["ubuntu-24.04-arm"]
+        ghc: ["${{ needs.variables.outputs.GHC_VER }}"]
+        hash: ["sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab"]
+        should_run: [true]
+        kotlin: [false]
+        bench_patches: ${{ fromJSON(inputs.bench_arm || '[""]') }}
     steps: *linux-steps
 
 # =================================
@@ -2192,7 +2227,7 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-ghc8, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
+    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-ghc8, picture-bench-arm, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:

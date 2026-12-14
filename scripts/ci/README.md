@@ -37,6 +37,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
 | `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, and in build-macos on macos-latest aarch64, without the macos-15-intel build and the macOS tests |
 | `bench_patches` | empty | with `bench`: the module variants that picture-bench runs one after another, one `SANDBOX_PATCHES` value per line (`\n` in JSON); empty: all patches |
+| `bench_arm` | empty | a JSON array of `bench_patches` values: the job picture-bench-arm builds at -O2 and runs picture-bench on one ubuntu-24.04-arm runner per value |
 
 When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
 
@@ -62,6 +63,8 @@ Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's
 and each in a child process for its peak RSS, with the apps' RTS options `-A64m -H64m -xn`:
 VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, and `ru_maxrss` on macOS.
 The table is written to the job summary, after the line "Patches:" with the variant's `SANDBOX_PATCHES`.
+The A/B of a patch compares tables of one runner, with `none` or the patches before it among its variants,
+as the runners of one label differ in speed.
 
 The module's patches are cbits/media-sandbox/patches/<library>/*.patch for mozjpeg, stb and hs-jpeg-turbo.
 generate.sh copies a patched library into its work directory and applies the patches there with `patch -p1 -F0`.
