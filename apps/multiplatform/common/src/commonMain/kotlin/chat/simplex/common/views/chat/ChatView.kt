@@ -2421,7 +2421,7 @@ fun BoxScope.ChatItemsList(
   }
 
   val manager = LocalSelectionManager.current
-  val modifier = if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, extendedItems, linkMode) else Modifier
+  val modifier = if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, linkMode) else Modifier
 
   LazyColumnWithScrollBar(
     modifier.align(Alignment.BottomCenter),
@@ -2494,7 +2494,7 @@ fun BoxScope.ChatItemsList(
             if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) }
           }
         }
-        CompositionLocalProvider(LocalItemContext provides ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore)) {
+        CompositionLocalProvider(LocalItemContext provides ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore, longText = remember(item.id) { mutableStateOf(false) })) {
           ChatViewListItem(index == 0, rememberUpdatedState(range), showAvatar, item, itemSeparation, prevItemSeparationLargeGap, terminalGap, isRevealed) {
             if (merged is MergedItem.Grouped) merged.reveal(it, revealedItems)
           }

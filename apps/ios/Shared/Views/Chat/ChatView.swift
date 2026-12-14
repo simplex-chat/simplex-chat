@@ -1773,6 +1773,7 @@ struct ChatView: View {
         @State private var showArchivingReports = false
         @State private var showChatItemInfoSheet: Bool = false
         @State private var showFullMessageSheet: Bool = false
+        @State private var longText: Bool = false
         @State private var chatItemInfo: ChatItemInfo?
         @State private var chatItemInfoItem: ChatItem?
         @State private var msgWidth: CGFloat = 0
@@ -2300,7 +2301,6 @@ struct ChatView: View {
             let markedDeleted = ci.meta.itemDeleted != nil && (!revealed || ci.isDeletedContent)
             let live = composeState.liveMessage != nil
             let canReply = ci.meta.itemDeleted == nil && !ci.isLiveDummy && !live && !ci.localNote && selectedChatItems == nil && chat.chatInfo.sendMsgEnabled
-            let fold = itemFold(ci)
             return ZStack(alignment: .trailing) {
                 Image(systemName: "arrowshape.turn.up.left")
                     .font(.system(size: 18))
@@ -2323,10 +2323,11 @@ struct ChatView: View {
                             endButton: chatLayout == .terminal && !searchIsNotBlank && ci.meta.itemForwarded?.chatTypeApiIdMsgId != nil ? AnyView(goToItemButton(false)) : nil
                         )
                         .environment(\.revealed, revealed)
-                        .environment(\.readMore, fold.flatMap { f in readMore.map { (fold: f, extend: $0) } })
+                        .environment(\.readMore, readMore)
                         .environment(\.showTimestamp, itemSeparation.timestamp)
+                        .onPreferenceChange(LongText.self) { longText = $0 }
                         .if(chatLayout != .terminal) { $0.modifier(ChatItemClipped(ci, tailVisible: itemSeparation.largeGap && (ci.meta.itemDeleted == nil || revealed))) }
-                        .contextMenu { menu(ci, range, live: live, folded: fold != nil) }
+                        .contextMenu { menu(ci, range, live: live) }
                         .accessibilityLabel("")
                         if !alignEnd && (chatLayout != .terminal || searchIsNotBlank || markedDeleted) {
                             goToItemButton(false)
@@ -2478,12 +2479,12 @@ struct ChatView: View {
         }
 
         @ViewBuilder
-        private func menu(_ ci: ChatItem, _ range: ClosedRange<Int>?, live: Bool, folded: Bool) -> some View {
+        private func menu(_ ci: ChatItem, _ range: ClosedRange<Int>?, live: Bool) -> some View {
             if case let .group(gInfo, _) = chat.chatInfo, ci.isReport, ci.meta.itemDeleted == nil {
                 if ci.chatDir != .groupSnd, gInfo.membership.memberRole >= .moderator {
                     archiveReportButton(ci)
                 }
-                if folded {
+                if longText {
                     fullScreenButton
                 }
                 deleteButton(ci, label: "Delete report")
@@ -2502,7 +2503,7 @@ struct ChatView: View {
                     shareButton(ci)
                     copyButton(ci)
                 }
-                if folded {
+                if longText {
                     fullScreenButton
                 }
                 if let fileSource = fileSource, fileExists {

@@ -2,6 +2,7 @@ package chat.simplex.common.views.chat.item
 
 import SectionItemView
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,25 +19,37 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.*
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.AnnotatedString.Range
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
@@ -54,6 +67,8 @@ import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.newchat.QRCode
 import chat.simplex.res.*
 import kotlinx.coroutines.*
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 val reserveTimestampStyle = SpanStyle(color = Color.Transparent)
 val boldFont = SpanStyle(fontWeight = FontWeight.Medium)
@@ -124,9 +139,8 @@ fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) 
         MarkedDeletedItemView(chatsCtx, m.item, chatInfo, chatInfo.timedMessagesTTL, remember { mutableStateOf(true) }, showViaProxy = false, showTimestamp = true)
       }
       is FullMessage.Text -> FullMessageScreen(chat, m.item, layout) {
-        val shown = itemShownText(m.item)
         MarkdownText(
-          itemText(m.item), shown.formattedText, shown.markdownBlocks,
+          itemText(m.item), m.item.formattedText, m.item.markdownBlocks,
           mentions = m.item.mentions,
           userMemberId = if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.membership.memberId else null,
           messageSigned = m.item.messageSigned,
@@ -137,6 +151,7 @@ fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) 
           linkMode = chatModel.simplexLinkMode.value,
           modifier = Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = DEFAULT_PADDING),
           prefix = itemPrefix(m.item),
+          stripLink = (m.item.content.msgContent as? MsgContent.MCChat)?.chatLink?.connLinkStr,
           blockLayout = true,
           cardColor = if (m.item.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
         )
@@ -179,7 +194,7 @@ private fun typing(w: FontWeight = FontWeight.Light): AnnotatedString =
   AnnotatedString(".", SpanStyle(fontWeight = w))
 
 // Display text for a single formatted segment — must be coordinated with MarkdownText.
-fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean? = true): String =
+fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean = true): String =
   when (ft.format) {
     is Format.Mention -> {
       val mention = mentions?.get(ft.format.memberName)
@@ -197,153 +212,108 @@ fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, lin
         ?: if (linkMode == SimplexLinkMode.DESCRIPTION) ft.format.linkType.description else null
       if (t != null) "$t ${ft.format.viaHosts}" else ft.text
     }
-    is Format.ChainAddressLink -> if (messageSigned == null) ft.text else ft.format.linkText(messageSigned).shown
+    is Format.ChainAddressLink -> ft.format.linkText(messageSigned).shown
     is Format.Command -> ft.text
     is Format.Escape -> ""
     is Format.Markup -> ft.format.token.drawnText
     else -> ft.text
   }
 
-class FoldLimits(val maxLines: Int, val shownLines: Int, val lineChars: Int)
+class FoldLimits(val maxLines: Int, val shownLines: Int)
 
-class ShownText(val formattedText: List<FormattedText>, val markdownBlocks: List<MarkdownBlock>?)
+fun foldLimits(meta: CIMeta): FoldLimits =
+  if (meta.silent) FoldLimits(maxLines = 8, shownLines = 4) else FoldLimits(maxLines = 24, shownLines = 16)
 
-fun foldLimits(meta: CIMeta): FoldLimits {
-  val lineChars = if (appPlatform.isDesktop) 80 else 32
-  return if (meta.silent) FoldLimits(maxLines = 8, shownLines = 4, lineChars = lineChars)
-  else FoldLimits(maxLines = 24, shownLines = 16, lineChars = lineChars)
-}
-
-private class TextCut(val position: Int, val mark: Boolean, val lineStart: Int, val lineEnd: Int)
-
-fun foldedText(text: ShownText, limits: FoldLimits, drawnText: (FormattedText) -> String): ShownText? {
-  val fts = text.formattedText
-  val unwrapped = text.markdownBlocks.orEmpty().mapNotNull(::unwrappedSegments)
-  val drawn = StringBuilder()
-  val starts = mutableListOf<Int>()
-  val ends = mutableListOf<Int>()
-  var used = 0
-  var lineStart = 0
-  var lineSegment = -1
-  var cut: TextCut? = null
-  fun lineEnds(segment: Int): Boolean {
-    val start = lineStart
-    val end = drawn.length
-    val lineSeg = if (lineSegment < 0) segment else lineSegment
-    val c = if (unwrapped.any { lineSeg in it }) 1 else maxOf(1, (end - start + limits.lineChars - 1) / limits.lineChars)
-    if (cut == null && used + c >= limits.shownLines) cut = cutIn(drawn, start, end, used, c, limits)
-    used += c
-    return used > limits.maxLines
-  }
-  for ((i, ft) in fts.withIndex()) {
-    val s = drawnText(ft)
-    starts += drawn.length
-    ends += drawn.length + s.length
-    for (ch in s) {
-      if (lineSegment < 0) lineSegment = i
-      if (ch == '\n') {
-        if (lineEnds(i)) return keptText(text, drawn, starts, ends, cut!!)
-        lineStart = drawn.length + 1
-        lineSegment = -1
-      }
-      drawn.append(ch)
+@Composable
+fun ReadMoreFold(
+  limits: FoldLimits,
+  lineHeight: TextUnit,
+  readMore: (() -> Unit)?,
+  longText: MutableState<Boolean>?,
+  readMoreLine: @Composable () -> Unit,
+  content: @Composable () -> Unit
+) {
+  val line = with(LocalDensity.current) { lineHeight.toPx() }
+  Layout({
+    Box(Modifier.foldedText((line * (limits.maxLines + 0.5f)).roundToInt(), (line * limits.shownLines).roundToInt(), line.roundToInt(), folds = readMore != null, longText)) {
+      content()
     }
-  }
-  return if (lineEnds(fts.size)) keptText(text, drawn, starts, ends, cut!!) else null
-}
-
-private fun unwrappedSegments(block: MarkdownBlock): IntRange? = when (block) {
-  is MarkdownBlock.CodeBlock -> block.content.from until block.content.to
-  is MarkdownBlock.Table -> {
-    val first = block.header.firstOrNull() ?: block.rows.firstOrNull()?.firstOrNull()
-    val last = block.rows.lastOrNull()?.lastOrNull() ?: block.header.lastOrNull()
-    if (first != null && last != null) first.from until last.to else null
-  }
-  else -> null
-}
-
-private fun cutIn(drawn: CharSequence, start: Int, end: Int, used: Int, c: Int, limits: FoldLimits): TextCut =
-  if (used + c == limits.shownLines) TextCut(end, mark = false, lineStart = start, lineEnd = end)
-  else {
-    val q = start + (limits.shownLines - used) * limits.lineChars
-    val space = (q downTo q - limits.lineChars + 1).firstOrNull { it < end && drawn[it] == ' ' }
-    val p = space ?: q
-    TextCut(if (p > 0 && drawn[p - 1].isHighSurrogate()) p - 1 else p, mark = true, lineStart = start, lineEnd = end)
-  }
-
-private fun keptText(text: ShownText, drawn: CharSequence, starts: List<Int>, ends: List<Int>, cut: TextCut): ShownText {
-  val fts = text.formattedText
-  fun segmentAt(p: Int): Pair<Int, Int> {
-    val i = starts.indices.firstOrNull { starts[it] <= p && p < ends[it] } ?: starts.size
-    val cuttable = when (fts.getOrNull(i)?.format) {
-      null, is Format.Bold, is Format.Italic, is Format.StrikeThrough, is Format.Snippet, is Format.Secret, is Format.Small, is Format.Colored -> true
-      else -> false
-    }
-    return i to if (i < fts.size && cuttable) p - starts[i] else 0
-  }
-  var mark = cut.mark
-  var (i, o) = segmentAt(cut.position)
-  fun lineHasText(): Boolean {
-    val keptEnd = if (i < starts.size) starts[i] + o else drawn.length
-    return (segmentAt(cut.lineStart).first until minOf(i + 1, starts.size)).any { j ->
-      fts[j].format !is Format.Markup && minOf(ends[j], keptEnd) > maxOf(starts[j], cut.lineStart)
-    }
-  }
-  if (mark && !lineHasText()) {
-    if (cut.lineStart == 0) {
-      mark = i < ends.size && cut.lineEnd > ends[i]
-      i += 1
-      o = 0
+    if (readMore != null) Box { readMoreLine() }
+  }) { measurables, constraints ->
+    val unbounded = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+    val shown = measurables[0].measure(unbounded)
+    val foldBottom = shown[FoldBottom]
+    if (foldBottom == AlignmentLine.Unspecified) {
+      layout(shown.width, shown.height) { shown.placeRelative(0, 0) }
     } else {
-      mark = false
-      val before = segmentAt(cut.lineStart - 1)
-      i = before.first
-      o = before.second
+      val more = measurables[1].measure(unbounded.copy(minWidth = 0))
+      val width = maxOf(shown.width, more.width)
+      val lines = mapOf(LastBaseline to foldBottom + more[LastBaseline], LastLineLeft to width, LastLineRight to 0, CardBottom to 0)
+      layout(width, foldBottom + more.height, lines) {
+        shown.placeRelativeWithLayer(0, 0) { clip = true }
+        more.placeRelative(0, foldBottom)
+      }
     }
   }
-  val kept = fts.subList(0, minOf(i, fts.size)).toMutableList()
-  if (o > 0) kept += FormattedText(fts[i].text.take(o), fts[i].format)
-  val n = kept.size
-  if (mark) kept += FormattedText("…")
-  return ShownText(kept, text.markdownBlocks?.mapNotNull { cutBlock(it, n, mark) })
 }
 
-private fun cutRange(r: SegmentRange, n: Int, mark: Boolean): SegmentRange? = when {
-  r.from >= n -> null
-  mark && r.to >= n -> SegmentRange(r.from, n + 1)
-  else -> SegmentRange(r.from, minOf(r.to, n))
-}
+private val FoldBottom = HorizontalAlignmentLine(::min)
 
-private fun cutEntries(entries: List<ListEntry>, n: Int, mark: Boolean): List<ListEntry> =
-  entries.mapNotNull { e -> cutRange(e.content, n, mark)?.let { ListEntry(e.number, it, cutEntries(e.items, n, mark)) } }
+private fun Modifier.foldedText(maxHeight: Int, shownHeight: Int, fadeHeight: Int, folds: Boolean, longText: MutableState<Boolean>?): Modifier =
+  this then FoldedTextElement(maxHeight, shownHeight, fadeHeight, folds, longText)
 
-private fun cutBlock(block: MarkdownBlock, n: Int, mark: Boolean): MarkdownBlock? = when (block) {
-  is MarkdownBlock.Paragraph -> cutRange(block.content, n, mark)?.let { MarkdownBlock.Paragraph(it) }
-  is MarkdownBlock.Heading -> cutRange(block.content, n, mark)?.let { MarkdownBlock.Heading(block.level, it) }
-  is MarkdownBlock.CodeBlock -> cutRange(block.content, n, mark)?.let { MarkdownBlock.CodeBlock(block.language, it) }
-  is MarkdownBlock.Quote -> cutRange(block.content, n, mark)?.let { MarkdownBlock.Quote(it) }
-  is MarkdownBlock.ItemList -> cutEntries(block.items, n, mark).ifEmpty { null }?.let { MarkdownBlock.ItemList(it) }
-  is MarkdownBlock.Table -> {
-    val header = block.header.mapNotNull { cutRange(it, n, mark) }
-    if (header.isEmpty()) null else MarkdownBlock.Table(block.columns, header, block.rows.map { row -> row.mapNotNull { cutRange(it, n, mark) } }.filter { it.isNotEmpty() })
-  }
-  is MarkdownBlock.Rule -> if (block.mark.from < n) block else null
-}
+private data class FoldedTextElement(
+  val maxHeight: Int,
+  val shownHeight: Int,
+  val fadeHeight: Int,
+  val folds: Boolean,
+  val longText: MutableState<Boolean>?
+): ModifierNodeElement<FoldedTextNode>() {
+  override fun create() = FoldedTextNode(maxHeight, shownHeight, fadeHeight, folds, longText)
 
-fun withReadMore(fold: ShownText, readMore: String): ShownText {
-  val blocks = fold.markdownBlocks
-  return if (blocks != null) {
-    val fts = fold.formattedText + FormattedText("\n", Format.Markup(BlockToken.LineBreak())) + FormattedText(readMore, Format.Modal(Format.Modal.Message, ""))
-    ShownText(fts, blocks + MarkdownBlock.Paragraph(SegmentRange(fts.size - 1, fts.size)))
-  } else {
-    ShownText(fold.formattedText + FormattedText("\n") + FormattedText(readMore, Format.Modal(Format.Modal.Message, "")), null)
+  override fun update(node: FoldedTextNode) {
+    node.maxHeight = maxHeight
+    node.shownHeight = shownHeight
+    node.fadeHeight = fadeHeight
+    node.folds = folds
+    node.longText = longText
+    node.invalidateMeasurement()
   }
 }
 
-fun endsWithReadMore(fts: List<FormattedText>): Boolean = (fts.lastOrNull()?.format as? Format.Modal)?.modalName == Format.Modal.Message
+private class FoldedTextNode(
+  var maxHeight: Int,
+  var shownHeight: Int,
+  var fadeHeight: Int,
+  var folds: Boolean,
+  var longText: MutableState<Boolean>?
+): Modifier.Node(), LayoutModifierNode, DrawModifierNode {
+  private var folded = false
 
-fun readMoreTypingIndex(fts: List<FormattedText>, blocks: List<MarkdownBlock>): Int? =
-  if (endsWithReadMore(fts) && blocks.getOrNull(blocks.size - 2)?.isCard == false) blockTextRanges(blocks).size - 2 else null
+  override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+    val placeable = measurable.measure(constraints)
+    val long = placeable.height > maxHeight
+    longText?.value = long
+    if (folded != (folds && long)) {
+      folded = folds && long
+      invalidateDraw()
+    }
+    return if (folded) layout(placeable.width, shownHeight, mapOf(FoldBottom to shownHeight)) { placeable.placeRelative(0, 0) }
+    else layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+  }
+
+  override fun ContentDrawScope.draw() {
+    if (!folded) return drawContent()
+    drawIntoCanvas { it.saveLayer(size.toRect(), Paint()) }
+    drawContent()
+    drawRect(
+      Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - fadeHeight, endY = size.height),
+      topLeft = Offset(0f, size.height - fadeHeight),
+      blendMode = BlendMode.DstIn
+    )
+    drawIntoCanvas { it.restore() }
+  }
+}
 
 class ItemDisplay(val parts: List<Pair<String, String>>, val bases: List<Int>)
 
@@ -394,7 +364,6 @@ fun MarkdownText (
   markdownBlocks: List<MarkdownBlock>? = null,
   sender: String? = null,
   meta: CIMeta? = null,
-  liveMeta: CIMeta? = meta,
   chatTTL: Int? = null,
   encrypted: Boolean? = null,
   signedFileVerified: Boolean? = null,
@@ -437,7 +406,6 @@ fun MarkdownText (
     val direction = LocalLayoutDirection.current
     val layout = LocalChatLayout.current
     val trailingEmptyLines = if (layout == ChatLayoutMode.Terminal) 0 else trailingEmptyLines(text, formattedText, markdownBlocks)
-    val typingAt = readMoreTypingIndex(formattedText, markdownBlocks)
     val ruleMinWidth = if (layout == ChatLayoutMode.Terminal && meta != null && markdownBlocks.isNotEmpty() && markdownBlocks.all { it is MarkdownBlock.Rule }) {
       val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
       with(LocalDensity.current) { rememberTextMeasurer().measure(copy, style).size.width.toDp() }
@@ -447,14 +415,12 @@ fun MarkdownText (
         formattedText, markdownBlocks, trailingEmptyLines, style, modifier, cardColor ?: MaterialTheme.appColors.receivedQuote,
         blockText = { index, r, blockStyle, blockModifier, blockSoftWrap, last ->
           MarkdownText(
-            text, formattedText, markdownBlocks, sender = if (index == 0) sender else null, meta = if (last) meta else null,
-            liveMeta = liveMeta.takeIf { typingAt?.let { it == index } ?: last }, chatTTL = chatTTL,
+            text, formattedText, markdownBlocks, sender = if (index == 0) sender else null, meta = if (last) meta else null, chatTTL = chatTTL,
             encrypted = encrypted, signedFileVerified = signedFileVerified,
             mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
-            selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction,
-            onReadMore = onReadMore
+            selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction
           )
         },
         metaLine = if (layout == ChatLayoutMode.Terminal && meta?.isLive != true && trailingEmptyLines == 0) null else {
@@ -492,7 +458,7 @@ fun MarkdownText (
       timer = null
     }
     fun switchTyping() {
-      if (liveMeta != null && liveMeta.isLive && liveMeta.recent) {
+      if (meta != null && meta.isLive && meta.recent) {
         timer = timer ?: scope.launch {
           while (isActive) {
             typingIdx = (typingIdx + 1) % typingIndicators.size
@@ -503,8 +469,8 @@ fun MarkdownText (
         stopTyping()
       }
     }
-    if (liveMeta?.isLive == true) {
-      LaunchedEffect(liveMeta.recent, liveMeta.isLive) {
+    if (meta?.isLive == true) {
+      LaunchedEffect(meta.recent, meta.isLive) {
         switchTyping()
       }
       DisposableEffectOnGone(
@@ -523,8 +489,8 @@ fun MarkdownText (
         if (text is String) append(text)
         else if (text is AnnotatedString) append(text)
         selectableEnd = this.length
-        if (liveMeta?.isLive == true) {
-          append(typingIndicator(liveMeta.recent, typingIdx))
+        if (meta?.isLive == true) {
+          append(typingIndicator(meta.recent, typingIdx))
         }
         if (reserve != null) withStyle(reserveTimestampStyle) { append(reserve) }
       }
@@ -547,7 +513,6 @@ fun MarkdownText (
         appendSender(this, sender, senderBold)
         if (prefix != null) append(prefix)
         val headings = if (range == null && markdownBlocks != null) headingSegments(formattedText.size, markdownBlocks) else null
-        val typingBefore = if (range == null && endsWithReadMore(formattedText)) formattedText.lastIndex - 1 else null
         fun appendSecret(s: String) {
           val start = length
           withStyle(hiddenSecretStyle) { append(s) }
@@ -555,7 +520,6 @@ fun MarkdownText (
         }
         for (i in range?.let { it.first.coerceAtLeast(0) .. minOf(it.last, formattedText.lastIndex) } ?: formattedText.indices) {
           val ft = formattedText[i]
-          if (i == typingBefore && liveMeta?.isLive == true) append(typingIndicator(liveMeta.recent, typingIdx))
           val heading = headings?.get(i) == true
           if (heading) pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
           if (ft.format == null) append(ft.text)
@@ -694,8 +658,8 @@ fun MarkdownText (
           if (heading) pop()
         }
         selectableEnd = this.length
-        if (liveMeta?.isLive == true && typingBefore == null) {
-          append(typingIndicator(liveMeta.recent, typingIdx))
+        if (meta?.isLive == true) {
+          append(typingIndicator(meta.recent, typingIdx))
         }
         // With RTL language set globally links looks bad sometimes, better to add a new line to bo sure everything looks good
         /*if (metaText != null && hasLinks && LocalLayoutDirection.current == LayoutDirection.Rtl)

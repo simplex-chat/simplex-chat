@@ -130,19 +130,6 @@ struct MsgContentView: View {
     }
 
     private func blockTextView(_ fts: [FormattedText], _ blocks: [MarkdownBlock], _ index: Int, _ range: Range<Int>, _ font: UIFont, _ secretStart: Int, _ last: Bool, _ textAlpha: Double) -> some View {
-        let r = blockText(fts, blocks, index, range, font, secretStart, last)
-        let t: Text
-        if last, let mt = meta {
-            t = Text(AttributedString(r.string)) + reserveSpaceForMeta(mt)
-        } else {
-            t = Text(AttributedString(r.string))
-        }
-        let bodyFont = UIFont.preferredFont(forTextStyle: textStyle)
-        let box = chatLayout == .terminal ? terminalLineBox(font, messageColor.opacity(textAlpha), theme, capsOf: font.pointSize > bodyFont.pointSize ? bodyFont : nil) : nil
-        return msgTextView(r, t, box)
-    }
-
-    func blockText(_ fts: [FormattedText], _ blocks: [MarkdownBlock], _ index: Int, _ range: Range<Int>, _ font: UIFont, _ secretStart: Int, _ last: Bool) -> MsgTextResult {
         let r = messageText(
             text,
             fts,
@@ -161,10 +148,19 @@ struct MsgContentView: View {
             secretStart: secretStart,
             textColor: UIColor(messageColor)
         )
-        if let mt = meta, mt.isLive, readMoreTypingIndex(fts, blocks).map({ $0 == index }) ?? last {
-            r.string.append(typingIndicator(mt.recent))
+        let s = r.string
+        let t: Text
+        if last, let mt = meta {
+            if mt.isLive {
+                s.append(typingIndicator(mt.recent))
+            }
+            t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
+        } else {
+            t = Text(AttributedString(s))
         }
-        return r
+        let bodyFont = UIFont.preferredFont(forTextStyle: textStyle)
+        let box = chatLayout == .terminal ? terminalLineBox(font, messageColor.opacity(textAlpha), theme, capsOf: font.pointSize > bodyFont.pointSize ? bodyFont : nil) : nil
+        return msgTextView(r, t, box)
     }
 
     @ViewBuilder
@@ -176,18 +172,6 @@ struct MsgContentView: View {
 
     @inline(__always)
     private func msgContentView() -> some View {
-        let r = msgText()
-        let t: Text
-        if let mt = meta {
-            t = Text(AttributedString(r.string)) + reserveSpaceForMeta(mt)
-        } else {
-            t = Text(AttributedString(r.string))
-        }
-        let box = chatLayout == .terminal ? terminalLineBox(UIFont.preferredFont(forTextStyle: textStyle), messageColor, theme) : nil
-        return msgTextView(r, t, box)
-    }
-
-    func msgText() -> MsgTextResult {
         let r = messageText(
             text,
             formattedText,
@@ -204,10 +188,18 @@ struct MsgContentView: View {
             stripLink: stripLink,
             textColor: UIColor(messageColor)
         )
-        if let mt = meta, mt.isLive {
-            r.string.insert(typingIndicator(mt.recent), at: typingDotsAt(r.string, formattedText))
+        let s = r.string
+        let t: Text
+        if let mt = meta {
+            if mt.isLive {
+                s.append(typingIndicator(mt.recent))
+            }
+            t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
+        } else {
+            t = Text(AttributedString(s))
         }
-        return r
+        let box = chatLayout == .terminal ? terminalLineBox(UIFont.preferredFont(forTextStyle: textStyle), messageColor, theme) : nil
+        return msgTextView(r, t, box)
     }
 
     @ViewBuilder private func msgTextView(_ r: MsgTextResult, _ t: Text, _ box: TerminalLineBox?) -> some View {
@@ -238,10 +230,6 @@ struct MsgContentView: View {
         }
         return (rightToLeft && newLine ? textNewLine : Text(verbatim: "   ")) + ciMetaText(mt, chatTTL: chat.chatInfo.timedMessagesTTL, encrypted: nil, colorMode: .transparent, showViaProxy: showSentViaProxy, showTimesamp: showTimestamp, showSignature: showSignature)
     }
-}
-
-func typingDotsAt(_ s: NSAttributedString, _ fts: [FormattedText]?) -> Int {
-    if endsWithReadMore(fts), let readMore = fts?.last { s.length - (readMore.text as NSString).length - 1 } else { s.length }
 }
 
 private func withLineSpacing(_ s: NSAttributedString, _ lineSpacing: CGFloat) -> NSAttributedString {
@@ -525,13 +513,13 @@ struct FullMessageView: View {
         case let .text(item):
             screen(item, copyText: item.content.text) {
                 let text = itemText(item)
-                let shown = itemShownText(item)
                 let rtl = isRightToLeft(text)
                 let prefix: NSAttributedString? = if case let .report(_, reason) = item.content.msgContent { reason.attrString } else { nil }
+                let stripLink: String? = if case let .chat(_, chatLink, _) = item.content.msgContent { chatLink.connLinkStr } else { nil }
                 MsgContentView(
-                    chat: chat, text: text, formattedText: shown.formattedText, markdownBlocks: shown.markdownBlocks,
+                    chat: chat, text: text, formattedText: item.formattedText, markdownBlocks: item.markdownBlocks,
                     textStyle: .body, mentions: item.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
-                    messageSigned: item.messageSigned, rightToLeft: rtl, prefix: prefix, blockLayout: true,
+                    messageSigned: item.messageSigned, rightToLeft: rtl, prefix: prefix, stripLink: stripLink, blockLayout: true,
                     cardColor: item.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
                 )
                 .environment(\.containerBackground, UIColor(theme.colors.background))
@@ -569,6 +557,110 @@ struct FullMessageView: View {
             }
         }
         .navigationViewStyle(.stack)
+    }
+}
+
+struct FoldLimits {
+    var maxLines: Int
+    var shownLines: Int
+}
+
+func foldLimits(_ meta: CIMeta) -> FoldLimits {
+    meta.silent ? FoldLimits(maxLines: 8, shownLines: 4) : FoldLimits(maxLines: 24, shownLines: 16)
+}
+
+struct LongText: PreferenceKey {
+    static var defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+struct ReadMoreFold<Content: View, ReadMoreLine: View>: View {
+    var limits: FoldLimits
+    var lineHeight: CGFloat
+    var background: Color
+    var folds: Bool
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var readMoreLine: () -> ReadMoreLine
+
+    var body: some View {
+        let maxHeight = lineHeight * (CGFloat(limits.maxLines) + 0.5)
+        let shownHeight = lineHeight * CGFloat(limits.shownLines)
+        let text = content().background {
+            GeometryReader { g in
+                Color.clear.preference(key: LongText.self, value: g.size.height > maxHeight)
+            }
+        }
+        if folds {
+            if #available(iOS 16, *) {
+                FoldLayout(maxHeight: maxHeight, shownHeight: shownHeight, fadeHeight: lineHeight) {
+                    text
+                        .clipShape(FoldShape(maxHeight: maxHeight, shownHeight: shownHeight, inkMargin: lineHeight))
+                        .contentShape(FoldShape(maxHeight: maxHeight, shownHeight: shownHeight, inkMargin: 0))
+                    LinearGradient(colors: [background.opacity(0), background], startPoint: .top, endPoint: .bottom)
+                        .allowsHitTesting(false)
+                    readMoreLine()
+                }
+            } else {
+                text
+            }
+        } else {
+            text
+        }
+    }
+}
+
+private struct FoldShape: Shape {
+    var maxHeight: CGFloat
+    var shownHeight: CGFloat
+    var inkMargin: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let bottom = rect.height > maxHeight ? rect.minY + shownHeight : rect.maxY + inkMargin
+        return Path(CGRect(x: rect.minX - inkMargin, y: rect.minY - inkMargin, width: rect.width + 2 * inkMargin, height: bottom - rect.minY + inkMargin))
+    }
+}
+
+@available(iOS 16, *)
+private struct FoldLayout: Layout {
+    var maxHeight: CGFloat
+    var shownHeight: CGFloat
+    var fadeHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let p = ProposedViewSize(width: proposal.width, height: nil)
+        let text = subviews[0].sizeThatFits(p)
+        if text.height <= maxHeight { return text }
+        let more = subviews[2].sizeThatFits(p)
+        return CGSize(width: max(text.width, more.width), height: shownHeight + more.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let p = ProposedViewSize(width: proposal.width, height: nil)
+        subviews[0].place(at: bounds.origin, proposal: p)
+        if subviews[0].sizeThatFits(p).height <= maxHeight {
+            subviews[1].place(at: bounds.origin, proposal: .zero)
+            subviews[2].place(at: bounds.origin, proposal: .zero)
+        } else {
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + shownHeight - fadeHeight), proposal: ProposedViewSize(width: bounds.width, height: fadeHeight))
+            subviews[2].place(at: CGPoint(x: bounds.minX, y: bounds.minY + shownHeight), proposal: p)
+        }
+    }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        let p = ProposedViewSize(width: proposal.width, height: nil)
+        let text = subviews[0].dimensions(in: p)
+        if text.height <= maxHeight || guide == .firstTextBaseline {
+            return text[explicit: guide].map { bounds.minY + $0 }
+        }
+        return guide == .lastTextBaseline ? subviews[2].dimensions(in: p)[explicit: guide].map { bounds.minY + shownHeight + $0 } : nil
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        let text = subviews[0].dimensions(in: ProposedViewSize(width: proposal.width, height: nil))
+        return text.height <= maxHeight ? text[explicit: guide].map { bounds.minX + $0 } : nil
     }
 }
 
@@ -1290,38 +1382,6 @@ private struct HScroll<Content: View>: View {
 @inline(__always)
 private func mentionText(_ name: String) -> String {
     name.contains(" @") ? "@'\(name)'" : "@\(name)"
-}
-
-func segmentDisplayText(_ ft: FormattedText, mentions: [String: CIMention]?, messageSigned: Bool?) -> String {
-    switch ft.format {
-    case .uri: displayedUri(ft.text)
-    case let .hyperLink(text, _): text ?? ft.text
-    case let .simplexLink(text, linkType, _, smpHosts):
-        if let s = text ?? (privacySimplexLinkModeDefault.get() == .description ? linkType.description : nil) {
-            s + " " + viaHost(smpHosts)
-        } else {
-            ft.text
-        }
-    case let .chainAddressLink(showText, chainAddress, shortAddress, amount, _):
-        if let messageSigned {
-            chainAddress.linkText(showText, shortAddress: shortAddress, amount: amount, messageSigned: messageSigned).shown
-        } else {
-            ft.text
-        }
-    case let .mention(memberName):
-        if let m = mentions?[memberName] {
-            if let ref = m.memberRef {
-                mentionText(ref.localAlias.map { $0 == "" ? ref.displayName : "\($0) (\(ref.displayName))" } ?? ref.displayName)
-            } else {
-                mentionText(memberName)
-            }
-        } else {
-            ft.text
-        }
-    case .escape: ""
-    case let .markup(token): token.drawnText
-    default: ft.text
-    }
 }
 
 func simplexLinkText(_ linkType: SimplexLinkType, _ smpHosts: [String]) -> String {

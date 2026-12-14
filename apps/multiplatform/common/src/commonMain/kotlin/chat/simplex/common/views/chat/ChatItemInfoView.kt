@@ -54,7 +54,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
   val extendedVersions = remember { mutableStateOf(setOf<Long>()) }
 
   @Composable
-  fun TextBubble(text: String, formattedText: List<FormattedText>?, markdownBlocks: List<MarkdownBlock>?, sender: String?, showMenu: MutableState<Boolean>, mentions: Map<String, CIMention>? = null, userMemberId: String? = null, onReadMore: (() -> Unit)? = null) {
+  fun TextBubble(text: String, formattedText: List<FormattedText>?, markdownBlocks: List<MarkdownBlock>?, sender: String?, showMenu: MutableState<Boolean>, mentions: Map<String, CIMention>? = null, userMemberId: String? = null, ) {
     if (text != "") {
       MarkdownText(
         text, if (text.isEmpty()) emptyList() else formattedText, markdownBlocks,
@@ -66,8 +66,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
         linkMode = SimplexLinkMode.DESCRIPTION, uriHandler = uriHandler,
         onLinkLongClick = { showMenu.value = true },
         blockLayout = true,
-        cardColor = if (sent) appColors.sentQuote else appColors.receivedQuote,
-        onReadMore = onReadMore
+        cardColor = if (sent) appColors.sentQuote else appColors.receivedQuote
       )
     } else {
       Text(
@@ -82,13 +81,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
     val showMenu = remember { mutableStateOf(false) }
     val text = ciVersion.msgContent.text
     val itemColor = if (sent) appColors.sentMessage else appColors.receivedMessage
-    val readMoreText = stringResource(MR.strings.whats_new_read_more)
-    val fold = remember(ciVersion) {
-      foldedText(ShownText(ciVersion.formattedText ?: FormattedText.plain(text), ciVersion.markdownBlocks), foldLimits(ci.meta)) {
-        segmentDisplayText(it, ci.mentions, SimplexLinkMode.DESCRIPTION, messageSigned = null)
-      }
-    }
-    val folded = if (fold != null && ciVersion.chatItemVersionId !in extendedVersions.value) withReadMore(fold, readMoreText) else null
+    val readMore = if (ciVersion.chatItemVersionId in extendedVersions.value) null else { { extendedVersions.value += ciVersion.chatItemVersionId } }
 
     Column {
       Box(
@@ -97,15 +90,20 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
           .onRightClick { showMenu.value = true }
       ) {
         Box(Modifier.padding(vertical = 6.dp, horizontal = 12.dp)) {
-          TextBubble(
-            text, if (folded != null) folded.formattedText else ciVersion.formattedText, if (folded != null) folded.markdownBlocks else ciVersion.markdownBlocks,
-            sender = null, showMenu = showMenu, mentions = ci.mentions,
-            userMemberId = when {
-              chatInfo is ChatInfo.Group -> chatInfo.groupInfo.membership.memberId
-              else -> null
-            },
-            onReadMore = if (folded != null) { { extendedVersions.value += ciVersion.chatItemVersionId } } else null
-          )
+          ReadMoreFold(foldLimits(ci.meta), 22.sp, readMore, longText = null, readMoreLine = {
+            val readMoreText = stringResource(MR.strings.whats_new_read_more)
+            MarkdownText(
+              readMoreText, listOf(FormattedText(readMoreText, Format.Modal(Format.Modal.Message, ""))), toggleSecrets = false,
+              linkMode = SimplexLinkMode.DESCRIPTION, onLinkLongClick = { showMenu.value = true }, onReadMore = readMore
+            )
+          }) {
+            TextBubble(text, ciVersion.formattedText, ciVersion.markdownBlocks, sender = null, showMenu = showMenu, mentions = ci.mentions,
+              userMemberId = when {
+                chatInfo is ChatInfo.Group -> chatInfo.groupInfo.membership.memberId
+                else -> null
+              }
+            )
+          }
         }
       }
       Row(Modifier.padding(start = 12.dp, top = 3.dp, bottom = 16.dp)) {

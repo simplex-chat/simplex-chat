@@ -38,7 +38,6 @@ import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
 import chat.simplex.common.views.chat.item.itemPrefixText
 import chat.simplex.common.views.chat.item.itemDisplay
-import chat.simplex.common.views.chat.item.itemFold
 import chat.simplex.common.views.helpers.generalGetString
 import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
@@ -49,7 +48,8 @@ val SelectionHighlightColor = Color(0x4D0066FF)
 
 data class ItemContext(
     val selectionIndex: Int = -1,
-    val readMore: (() -> Unit)? = null
+    val readMore: (() -> Unit)? = null,
+    val longText: MutableState<Boolean>? = null
 )
 
 val LocalItemContext = compositionLocalOf { ItemContext() }
@@ -121,10 +121,10 @@ class SelectionManager {
     }
 
     // Snaps boundary offsets to include full transformed segments (mentions, links with showText).
-    fun snapSelection(items: List<MergedItem>, extendedItems: Set<Long>, linkMode: SimplexLinkMode) {
+    fun snapSelection(items: List<MergedItem>, linkMode: SimplexLinkMode) {
         val r = range ?: return
-        val startCi = items.getOrNull(r.startIndex)?.newest()?.item?.let { selectionItem(it, extendedItems, linkMode) }
-        val endCi = items.getOrNull(r.endIndex)?.newest()?.item?.let { selectionItem(it, extendedItems, linkMode) }
+        val startCi = items.getOrNull(r.startIndex)?.newest()?.item
+        val endCi = items.getOrNull(r.endIndex)?.newest()?.item
         // expandRight: snap in the direction that grows the selection
         val startExpandRight = if (r.startIndex == r.endIndex) r.startOffset > r.endOffset else r.startIndex < r.endIndex
         val endExpandRight = if (r.startIndex == r.endIndex) r.endOffset > r.startOffset else r.endIndex < r.startIndex
@@ -214,7 +214,7 @@ class SelectionManager {
         }
     }
 
-    fun getSelectedCopiedText(items: List<MergedItem>, revealedItems: Set<Long>, extendedItems: Set<Long>, linkMode: SimplexLinkMode): String {
+    fun getSelectedCopiedText(items: List<MergedItem>, revealedItems: Set<Long>, linkMode: SimplexLinkMode): String {
         val r = range ?: return ""
         val lo = minOf(r.startIndex, r.endIndex)
         val hi = maxOf(r.startIndex, r.endIndex)
@@ -225,14 +225,10 @@ class SelectionManager {
             if (ci.content.msgContent == null) return@mapNotNull null
             if (ci.meta.itemDeleted != null && (!revealedItems.contains(ci.id) || ci.isDeletedContent)) return@mapNotNull null
             val sel = selectedRange(range, idx) ?: return@mapNotNull null
-            selectedItemCopiedText(selectionItem(ci, extendedItems, linkMode), sel, linkMode)
+            selectedItemCopiedText(ci, sel, linkMode)
         }.reversed().joinToString("\n")
     }
 }
-
-private fun selectionItem(ci: ChatItem, extendedItems: Set<Long>, linkMode: SimplexLinkMode): ChatItem =
-    if (ci.id in extendedItems) ci
-    else itemFold(ci, linkMode)?.let { ci.copy(formattedText = it.formattedText, markdownBlocks = it.markdownBlocks) } ?: ci
 
 // Returns the character range selected within a given item.
 // Offsets are cursor positions (between characters), so the selected characters
@@ -323,7 +319,6 @@ fun BoxScope.SelectionHandler(
     listState: State<LazyListState>,
     mergedItems: State<MergedItems>,
     revealedItems: State<Set<Long>>,
-    extendedItems: State<Set<Long>>,
     linkMode: SimplexLinkMode
 ): Modifier {
     val touchSlop = LocalViewConfiguration.current.touchSlop
@@ -344,7 +339,7 @@ fun BoxScope.SelectionHandler(
 
     LaunchedEffect(manager, linkMode) {
         snapshotFlow {
-            if (manager.selectionState == SelectionState.Selected) manager.getSelectedCopiedText(mergedItems.value.items, revealedItems.value, extendedItems.value, linkMode) else ""
+            if (manager.selectionState == SelectionState.Selected) manager.getSelectedCopiedText(mergedItems.value.items, revealedItems.value, linkMode) else ""
         }
             .filter { it.isNotEmpty() }
             .collect { copyToPrimarySelection(it) }
@@ -353,7 +348,7 @@ fun BoxScope.SelectionHandler(
     manager.listState = listState
     manager.mergedItemsState = mergedItems
     manager.onCopySelection = {
-        clipboard.setText(AnnotatedString(manager.getSelectedCopiedText(mergedItems.value.items, revealedItems.value, extendedItems.value, linkMode)))
+        clipboard.setText(AnnotatedString(manager.getSelectedCopiedText(mergedItems.value.items, revealedItems.value, linkMode)))
         showToast(generalGetString(MR.strings.copied))
     }
 
@@ -417,7 +412,7 @@ fun BoxScope.SelectionHandler(
                         SelectionState.Selecting -> {
                             if (!event.pressed) {
                                 manager.endSelection()
-                                manager.snapSelection(mergedItems.value.items, extendedItems.value, linkMode)
+                                manager.snapSelection(mergedItems.value.items, linkMode)
                                 return@awaitEachGesture
                             }
                             val windowPos = event.position + manager.viewportPosition

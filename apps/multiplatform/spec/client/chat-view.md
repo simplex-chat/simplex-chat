@@ -143,21 +143,21 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
   visible item. After a page or a received message below a split at the newest message, the list is not scrolled to the
   newest message; a message the member sends is scrolled to as above.
 - **Read more:** a long message text is folded.
-  - Over 24 lines, it shows its first 16; a silent one over 8 lines shows its first 4.
-  - "…" ends the last line when the cut falls inside a line; "Read more" follows on a line of its own.
-  - The fold: `itemFold` in `item/FramedItemView.kt`; `foldedText` and `withReadMore` in `item/TextItemView.kt`.
-  - A line is 32 characters on phones and 80 on desktop; code blocks and tables count one line per line.
+  - The text is laid out whole. Taller than 24 lines of its style, it shows the height of 16;
+    a silent one over 8, of 4.
+  - The last shown line fades out; "Read more" follows on a line of its own, with the time.
+  - The fold: `ReadMoreFold` and `foldLimits` in `item/TextItemView.kt`, in `CIMarkdownText`.
+    A folded text declares the alignment lines of its Read more line, so the terminal time is on that line.
   - "Read more" adds the item to `extendedItems` (per chat, `ItemContext.readMore`).
     The top of its row stays in place (`keepTopOfRow`, `placeTopOfRow`).
     In a chat shorter than the window, the row may move up.
-  - A folded live message draws its typing dots at the end of its last shown line.
-    See `MarkdownText` `liveMeta` and `readMoreTypingIndex`.
-  - The message menu of a long message, folded or extended, has "Full screen".
+  - A folded live message draws its typing dots after "Read more".
+  - The message menu of a long message, folded or extended, has "Full screen", by `ItemContext.longText`.
     See `FullScreenItemAction` in `ChatItemView`.
     It opens the whole text in `ModalManager.center` (`showFullMessage`, `fullMessage`).
     A report has its reason before the text (`itemPrefix`), as in the chat.
   - Item info folds each version alike.
-  - A drag selection copies a folded message as drawn.
+  - A drag selection copies a folded message whole, its hidden part too.
 - **Unread Marking:** `MarkItemsReadAfterDelay` composable marks newly visible received items as read after a brief delay.
 - **Date Separators:** `DateSeparator` composable renders between messages when the date changes (via `ItemSeparation.date`).
 - **Swipe to Reply:** `SwipeToDismiss` modifier on each item (EndToStart direction, 30dp threshold) sets `ComposeContextItem.QuotedItem`.
@@ -229,9 +229,9 @@ When `LocalChatLayout.current` is `ChatLayoutMode.Terminal` (each view compares 
 - Images, videos, link previews and chat link cards are cards (below), start at the text edge,
   [`terminalCardTop(item)`][terminalCardTop] below the part above them (`TERMINAL_PARAGRAPH_GAP` below a header or the
   quote, otherwise 0), and keep the message corner clip
-  ([`mediaModifier`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L59)).
+  ([`mediaModifier`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L58)).
   Link previews and chat links are cards in the quote colour
-  ([`cardModifier`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L61)). An
+  ([`cardModifier`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L60)). An
   image, a video or the image of a link preview is as wide as `flatMediaWidth` of the width it is given
   (`Modifier.mediaWidth`, `CIImageView.kt`): that width up to `DEFAULT_MAX_IMAGE_WIDTH` (500dp) when the media is
   wide, 0.75 of it when it is tall or square (`isTallMedia`: width × 0.97 ≤ height); classic: `fixedMediaWidth`, 0.75 of
@@ -324,7 +324,7 @@ bubbles follow one inset (plans/2026-10-25-classic-bubbles.md). The previews of 
   (14dp, user) is the distance from the bubble sides to message text, captions, an emoji under a quote or header and the
   end of the time. Header bands, the quote band and deleted and error items use
   [`Modifier.bubbleTextPadding(firstLineFontSize,
-  bottom)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L604-L606):
+  bottom)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L598-L600):
   `BUBBLE_SIDE_INSET` at the sides and the inset by the first and last baselines; a header followed by a quote or a
   forwarded header has no inset below. The header starts at `BUBBLE_SIDE_INSET` and its icon takes no height. Deleted
   and error items are drawn by
@@ -345,7 +345,7 @@ bubbles follow one inset (plans/2026-10-25-classic-bubbles.md). The previews of 
   with `TerminalMetaLayout`). In deleted and error items the time follows the text on its last baseline
   (`bubbleMetaOnBaseline`, the text aligned by `LastBaseline`), so a wrapped text keeps the time on its last line; in
   group invitations [`MetaOnLastBaseline(meta,
-  content)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L629-L641) places
+  content)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L623-L635) places
   it at the end of the card on its last baseline (the card bottom without a baseline, in intrinsic measurement; user).
   Message text, an emoji under a quote or header, decryption errors and group invitations end with `metaReserveCopy`;
   after text it starts with a breaking space (`breakBefore`), so the time alone moves to the next line, except in group
@@ -699,10 +699,10 @@ Layout controls:
 | Appearance › Themes, profile destination | `profileChatLayout(null)` "(default)"; the other layout | profile theme record, by `saveThemeToDatabase` and `apiSetUserUIThemes` |
 
 [terminalCardTop]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L147-L148
-[textBoxPadding]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L608-L615
+[textBoxPadding]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L602-L609
 [shapeStyleWithTail]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1346-L1398
 [fileIconOnBaseline]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIFileView.kt#L258-L262
-[bubbleMeta]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L617-L621
+[bubbleMeta]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L611-L615
 [chatItemTailEnabled]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1232
 [terminalTextTop]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L141-L145
 [hasQuoteOrHeader]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L848-L849

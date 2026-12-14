@@ -17,7 +17,6 @@ import chat.simplex.common.model.*
 import chat.simplex.common.platform.ntfManager
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.*
-import chat.simplex.common.views.chat.item.itemFold
 import chat.simplex.common.views.helpers.withBGApi
 import kotlinx.coroutines.*
 import kotlinx.coroutines.swing.Swing
@@ -446,8 +445,7 @@ class ChatPositionTest {
       LazyColumn(state = listState, reverseLayout = true, contentPadding = PaddingValues(top = TOP_PADDING.dp)) {
         itemsIndexed(items.value.items, key = { _, merged -> keyForItem(merged.newest().item) }) { _, merged ->
           val item = merged.newest().item
-          val fold = if (item.id in extended.value) null else itemFold(item, SimplexLinkMode.DESCRIPTION)
-          Text(fold?.formattedText?.joinToString("") { it.text } ?: item.text, Modifier.width(ROW_WIDTH.dp).record(placed, item.id.toString()))
+          Text(item.text, Modifier.width(ROW_WIDTH.dp).record(placed, item.id.toString()), maxLines = if (item.id in extended.value) Int.MAX_VALUE else 16)
         }
       }
     }

@@ -277,20 +277,21 @@ struct ChatItemInfoView: View {
 
     private func itemVersionView(_ itemVersion: ChatItemVersion, _ maxWidth: CGFloat, current: Bool) -> some View {
         let backgroundColor = chatItemFrameColor(ci, theme)
-        let text = itemVersion.msgContent.text
-        let fold = foldedText(ShownText(formattedText: itemVersion.formattedText ?? FormattedText.plain(text), markdownBlocks: itemVersion.markdownBlocks), foldLimits(ci.meta)) {
-            segmentDisplayText($0, mentions: ci.mentions, messageSigned: nil)
-        }
-        let folded: ShownText? = if let fold, !extendedVersions.contains(itemVersion.chatItemVersionId) {
-            withReadMore(fold, NSLocalizedString("Read more", comment: "profile description teaser"))
-        } else {
-            nil
-        }
+        let readMore = NSLocalizedString("Read more", comment: "profile description teaser")
         return VStack(alignment: .leading, spacing: 4) {
-            textBubble(
-                text, folded?.formattedText ?? itemVersion.formattedText, folded == nil ? itemVersion.markdownBlocks : folded?.markdownBlocks, nil, backgroundColor: backgroundColor,
-                openModal: folded == nil ? nil : { if case .modal(Format.modalMessage, _) = $0 { extendedVersions.insert(itemVersion.chatItemVersionId) } }
-            )
+            ReadMoreFold(
+                limits: foldLimits(ci.meta),
+                lineHeight: UIFont.preferredFont(forTextStyle: .body).lineHeight,
+                background: backgroundColor,
+                folds: !extendedVersions.contains(itemVersion.chatItemVersionId)
+            ) {
+                textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
+            } readMoreLine: {
+                textBubble(
+                    readMore, [FormattedText(text: readMore, format: .modal(modalName: Format.modalMessage, text: ""))], nil, nil, backgroundColor: backgroundColor,
+                    openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }
+                )
+            }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(backgroundColor)

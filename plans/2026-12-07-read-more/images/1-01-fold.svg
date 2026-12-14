@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="874" height="544" viewBox="0 0 874 544">
+<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000" stop-opacity="0.1"/></linearGradient></defs>
 <rect width="874" height="544" fill="#ffffff"/>
 <text x="20.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">Android and desktop app</text><text x="452.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">iOS app</text>
 <rect x="20" y="44" width="402" height="424" rx="8" fill="#ffffff" stroke="#D6D9E0"/><rect x="452" y="44" width="402" height="424" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
@@ -18,7 +19,7 @@
 <text x="46.00" y="347.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
 <text x="46.00" y="369.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards messages</text>
 <text x="46.00" y="391.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">  in the order received</text>
-<text x="46.00" y="413.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="46.00" y="413.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="url(#fade)" xml:space="preserve">Expected: [2, 3, 4]</text>
 <text x="46.00" y="435.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
 <text x="262.72" y="435.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
 <rect x="468" y="60" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
@@ -37,8 +38,8 @@
 <text x="480.00" y="346.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
 <text x="480.00" y="368.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards messages</text>
 <text x="480.00" y="390.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">  in the order received</text>
-<text x="480.00" y="412.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="480.00" y="412.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="url(#fade)" xml:space="preserve">Expected: [2, 3, 4]</text>
 <text x="480.00" y="434.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
 <text x="692.95" y="434.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-<text x="20.00" y="494.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A received message of 36 lines, folded to its first 16 lines; "Read more" with the time (R1, D3, D7, D22).</text><text x="20.00" y="512.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Light theme, 1 px = 1 dp on Android and 1 pt on iOS. Text 16 sp in 22 sp lines (Inter); 17 pt in 22 pt lines on iOS, drawn here with a substitute for SF Pro.</text><text x="20.00" y="530.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Bubble insets, maximum widths and the place of the time as in the apps; the tail of the bubble is not drawn.</text>
+<text x="20.00" y="494.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A received message of 36 lines, folded to its first 16 lines, the last one fading out; "Read more" with the time (R1, D3, D22, D23).</text><text x="20.00" y="512.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Light theme, 1 px = 1 dp on Android and 1 pt on iOS. Text 16 sp in 22 sp lines (Inter); 17 pt in 22 pt lines on iOS, drawn here with a substitute for SF Pro.</text><text x="20.00" y="530.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Bubble insets, maximum widths and the place of the time as in the apps; the tail of the bubble is not drawn.</text>
 </svg>

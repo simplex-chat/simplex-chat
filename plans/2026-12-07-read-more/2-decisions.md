@@ -64,7 +64,8 @@ Some were made for the plan of long messages:
 - Note: later decisions replace parts of it:
   - the numbers of the terminal layout are replaced by D12;
   - silent messages have their own numbers (D10);
-  - the 1,000 characters are replaced by D15: those places stay as they are.
+  - the 1,000 characters are replaced by D15: those places stay as they are;
+  - lines are the lines drawn, not 32 or 80 characters (D23).
 
 ### D3 (Q1). The control on a line of its own
 - Decision: the control of the fold is drawn on a line of its own below the 16th line.
@@ -90,6 +91,7 @@ Some were made for the plan of long messages:
 - Place: the decision page of this plan, Q10, option A.
 - Shapes: R1, R8, part 1 section 3
 - Note: R5, the cut to 1,000 characters of D2, is removed.
+- Note: D23 replaces the counting of lines and the copy up to "…": a drag selection copies the hidden part too.
 
 ### D5 (Q3). The mark of the cut
 - Decision: the 16th line ends with "…" only when the cut falls inside a line.
@@ -98,6 +100,7 @@ Some were made for the plan of long messages:
 - Date: 2026-12-07
 - Place: the SimpleX group of the Claude Code session, item 40725; Q3, option A.
 - Shapes: R1, R2
+- Note: D23 replaces it: the last shown line fades, and no "…" is added.
 
 ### D10. Silent messages fold to 4 lines
 - Decision: a message sent without notification, silent, is folded when it has over 8 lines, to its first 4.
@@ -117,6 +120,7 @@ Some were made for the plan of long messages:
 - Date: 2026-12-13
 - Place: the decision page of this plan, a note on Q14, without an option.
 - Shapes: R4, part 1 section 3
+- Note: D23 replaces it: the dots of a folded live message follow "Read more".
 
 ### D12. The terminal layout folds as the classic one
 - Decision: the terminal layout folds messages at the same numbers as the classic layout.
@@ -125,6 +129,23 @@ Some were made for the plan of long messages:
 - Place: the SimpleX group of the Claude Code session, on line 1 of Q31 of the plan of long messages (its D46).
 - Shapes: R2
 - Note: it replaces the 500 and 400 lines of D2.
+
+### D23. The fold clips the text as drawn
+- Decision: the text of a message is laid out whole.
+  When it is taller than 24 of its lines, 8 for a silent message, the height of its first 16 lines is shown, 4 silent.
+  The last shown line fades out, and "Read more" follows on a line of its own, with the time.
+  The text is not cut, and no "…" is added.
+- Date: 2026-12-14
+- Place: the SimpleX group of the Claude Code session, option A of the simpler fold.
+- Shapes: R1, R2, R4, R7, R8, part 1 section 3
+- Note: what changes for users:
+  - the last shown line fades, in place of "…" (D5);
+  - lines are the lines drawn, so wide screens fold later (D2, D15);
+  - a heading or a code block can be clipped across its middle;
+  - the typing dots of a folded live message follow "Read more" (D19);
+  - on desktop, a drag selection copies the hidden part too (D15).
+- Note: it replaces the estimate of lines by characters:
+  32 or 80 characters a line, a code or table line as one, a link as its shown text.
 
 ## Extending and the full-screen view
 

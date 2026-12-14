@@ -77,7 +77,7 @@ The main conversation view. Key responsibilities:
 - Search button: toggles in-chat message search
 
 ### Scroll Behavior
-[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3527) applies each change of the items:
+[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3528) applies each change of the items:
 - At the bottom (the newest message is laid out, `firstVisibleItemIndex == 0` before the change), the list follows new messages, messages moved down and the growth of the newest message
 - Otherwise the top message on the screen stays in place ([`anchorOnTopVisibleItem`](../../Shared/Views/Chat/EndlessScrollView.swift#L302)): a change of a message moves only the messages below it; a removed or moved top message gives its upper edge to the next message, and a top message that shrinks above the screen gives the top of the screen to the next message ([`adaptItems`](../../Shared/Views/Chat/EndlessScrollView.swift#L322))
 - A new sent message scrolls the list by 34 pt when it is not at the bottom
@@ -189,16 +189,15 @@ The standard message bubble. Renders:
 - Metadata line (`CIMetaView`)
 
 Read more: a long message text is folded.
-- Over 24 lines, it shows its first 16; a silent one over 8 lines shows its first 4.
-- "…" ends the last line when the cut falls inside a line; "Read more" follows on a line of its own.
-- The fold: `itemFold` here; `foldedText` and `withReadMore` in `SimpleXChat/ChatTypes.swift`.
-  `ChatItemWithMenu` computes it once per row, for the item (environment `readMore`) and its menu.
-- A line is 32 characters; code blocks and tables count one line per line.
+- The text is laid out whole. Taller than 24 lines of its font, it shows the height of 16; a silent one over 8, of 4.
+- The last shown line fades to the background; "Read more" follows on a line of its own, with the time.
+- The fold: `ReadMoreFold` and `foldLimits` in `MsgContentView.swift`; it decides in its `Layout`, before drawing.
+  From iOS 16; on iOS 15 the text is drawn whole.
 - "Read more" adds the item to `ChatView.extendedItems` (environment `readMore`).
   The top of its cell stays in place (`updateItemsKeepingTop`).
-- A folded live message draws its typing dots at the end of its last shown line.
-  See `typingDotsAt` and `readMoreTypingIndex`.
-- The message menu of a long message, folded or extended, has "Full screen" (`fullScreenButton`).
+- A folded live message draws its typing dots after "Read more".
+- The message menu of a long message, folded or extended, has "Full screen" (`fullScreenButton`),
+  by the preference `LongText` that the fold sets.
   It opens `FullMessageView` with the whole text in a sheet; a report has its reason before the text.
 - `ChatItemInfoView` folds each version alike.
 

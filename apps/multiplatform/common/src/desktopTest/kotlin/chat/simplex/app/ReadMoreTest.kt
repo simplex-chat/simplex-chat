@@ -1,9 +1,7 @@
 package chat.simplex.app
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.ModalBottomSheetValue
@@ -18,11 +16,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -54,75 +51,14 @@ import chat.simplex.common.views.helpers.ParsedFormattedText
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
-import org.jetbrains.skia.Bitmap
 import kotlin.math.abs
 import kotlin.test.*
-
-private val phone = FoldLimits(maxLines = 24, shownLines = 16, lineChars = 32)
-
-private val longLink = "https://example.com/" + "a".repeat(60)
 
 @OptIn(ExperimentalTestApi::class)
 class ReadMoreTest {
   @Test
-  fun foldsOver24LinesTo16() {
-    assertNull(fold(lines(1..24)))
-    assertEquals(lines(1..16), drawn(fold(lines(1..25))))
-  }
-
-  @Test
-  fun cutsLongLineAfterLastWord() {
-    val words = (1..130).joinToString(" ") { "word$it" }
-    assertEquals((1..74).joinToString(" ") { "word$it" } + "…", drawn(fold(words)))
-  }
-
-  @Test
-  fun foldsListByEntries() {
-    val f = assertNotNull(fold("# Steps\n" + (1..30).joinToString("\n") { "- step $it" }))
-    assertEquals(2, f.markdownBlocks?.size)
-    assertEquals(15, (f.markdownBlocks?.last() as MarkdownBlock.ItemList).items.size)
-    assertTrue(drawn(f).endsWith("step 15"))
-  }
-
-  @Test
-  fun foldsCodeBlockByLines() {
-    assertEquals("\n" + codeLines(100..114), drawn(fold("```\n" + codeLines(100..129) + "\n```")))
-  }
-
-  @Test
-  fun foldsTableByRows() {
-    val f = assertNotNull(fold("| n | value |\n|---|---|\n" + (1..30).joinToString("\n") { "| $it | v$it |" }))
-    val table = f.markdownBlocks?.single() as MarkdownBlock.Table
-    assertEquals(2 to 14, table.header.size to table.rows.size)
-  }
-
-  @Test
-  fun countsSimplexLinkAsDescription() {
-    assertNull(fold(recordedMarkdown().keys.single { it.startsWith("https://simplex.chat/invitation") }))
-  }
-
-  @Test
-  fun cutsBeforeLinkInsideLine() {
-    assertEquals(lines(1..15) + "\nsee…", drawn(fold(linkInsideLine())))
-  }
-
-  @Test
-  fun cutsAfterLineBeforeLinkAtCut() {
-    assertEquals(lines(1..15), drawn(fold(lines(1..15) + "\n" + longLink + " end\n" + lines(1..10))))
-  }
-
-  @Test
-  fun keepsFirstLinkWhole() {
-    val link = "https://example.com/" + "a".repeat(800)
-    assertEquals("$link…", drawn(fold("$link end")))
-  }
-
-  @Test
-  fun desktopLinesHave80Characters() {
-    val limits = recordedItems().map { foldLimits(it.meta) }
-    assertEquals(listOf(24 to 16, 24 to 16, 8 to 4, 8 to 4, 24 to 16), limits.map { it.maxLines to it.shownLines })
-    assertEquals(setOf(80), limits.map { it.lineChars }.toSet())
-    assertNull(fold((1..130).joinToString(" ") { "word$it" }, limits.first()))
+  fun limitsByPriority() {
+    assertEquals(listOf(24 to 16, 24 to 16, 8 to 4, 8 to 4, 24 to 16), recordedItems().map { foldLimits(it.meta).let { l -> l.maxLines to l.shownLines } })
   }
 
   @Test
@@ -131,26 +67,64 @@ class ReadMoreTest {
     for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest {
       var readMore = 0
       setContent { ItemViews(items, layout) { readMore++ } }
-      for ((shown, hidden) in listOf("line 16" to "line 17", "important 16" to "important 17", "agent 4" to "agent 5")) {
-        assertEquals(1 to 0, texts(shown) to texts(hidden), "$layout: $shown")
-      }
-      assertEquals(1 to 3, texts("note 8") to texts("Read more"), "$layout")
-      tapText("line 16", "Read more")
+      assertEquals(listOf(16, 16, 4, 8), listOf("line 1", "important 1", "agent 1", "note 1").map { shownLines(it) }, "$layout")
+      assertEquals(3, texts("Read more"), "$layout")
+      tapReadMore()
       assertEquals(1, readMore, "$layout")
     }
   }
 
   @Test
-  fun chatCardIsFoldedWithoutItsLink() = runComposeUiTest {
-    val (text, parsed) = recordedMarkdown().entries.single { it.key.startsWith("line 1\n") && it.key.contains("invitation") }
-    val fts = assertNotNull(parsed.formattedText)
-    val card = ChatItem.getSampleData(1, CIDirection.GroupRcv(GroupMember.sampleData), text = text, status = CIStatus.RcvRead())
-      .copy(content = CIContent.RcvMsgContent(MsgContent.MCChat(text, MsgChatLink.Invitation(fts.last().text, Profile.sampleData))), formattedText = fts)
-    val drawnText: (FormattedText) -> String = { segmentDisplayText(it, null, SimplexLinkMode.DESCRIPTION) }
-    assertNotNull(foldedText(ShownText(fts, null), phone, drawnText))
-    assertNull(foldedText(itemShownText(card), phone, drawnText))
-    setContent { ItemViews(listOf(card), ChatLayoutMode.Classic) {} }
-    assertEquals(1 to 0, texts("line 23") to texts("Read more"))
+  fun timeIsOnTheReadMoreLine() {
+    val code = "```\n" + codeLines(100..129) + "\n```"
+    val parsed = recordedMarkdown().getValue(code)
+    val coded = ChatItem.getSampleData(1_000_001L, CIDirection.GroupRcv(GroupMember.sampleData), text = code, status = CIStatus.RcvRead())
+      .copy(formattedText = parsed.formattedText, markdownBlocks = parsed.markdownBlocks)
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) for (item in listOf(recordedItems().first(), coded)) runComposeUiTest {
+      setContent { ItemViews(listOf(item), layout) {} }
+      val readMore = onNode(hasText("Read more", substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+      val time = onAllNodes(hasText(item.timestampText), useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.boundsInRoot.right }.boundsInRoot
+      assertTrue(time.center.y in readMore.top..readMore.bottom, "$layout, ${item.text.take(10)}: the time at $time, Read more at $readMore")
+    }
+  }
+
+  @Test
+  fun foldClipsAndFadesTheLastShownLine() = runComposeUiTest {
+    val text = (11..40).joinToString("\n") { "line $it " + "m".repeat(10) }
+    val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = text, status = CIStatus.RcvRead())
+    setContent { Box(Modifier.width(402.dp)) { ItemViews(listOf(item), ChatLayoutMode.Classic) {} } }
+    val shown = onNode(hasText("line 11 ", substring = true), useUnmergedTree = true).fetchSemanticsNode()
+    val layout = textLayout(shown)
+    val readMore = onNode(hasText("Read more", substring = true), useUnmergedTree = true).fetchSemanticsNode()
+    val readMoreEnd = readMore.boundsInRoot.left + textLayout(readMore).getBoundingBox("Read more".length - 1).right
+    val time = onAllNodes(hasText(item.timestampText), useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.boundsInRoot.right }.boundsInRoot
+    val pixels = onRoot().captureToImage().toPixelMap()
+    val background = pixels[readMoreEnd.toInt() + 8, readMore.boundsInRoot.top.toInt() + 1].luminance()
+    fun ink(left: Float, top: Float, right: Float, bottom: Float): Float =
+      (left.toInt() until right.toInt()).sumOf { x -> (top.toInt() until bottom.toInt()).sumOf { y -> abs(pixels[x, y].luminance() - background).toDouble() } }.toFloat()
+    fun lineInk(line: Int): Float =
+      ink(shown.boundsInRoot.left, shown.boundsInRoot.top + layout.getLineTop(line), shown.boundsInRoot.right, shown.boundsInRoot.top + layout.getLineBottom(line))
+    val hidden = ink(readMoreEnd + 4, readMore.boundsInRoot.top, time.left - 4, readMore.boundsInRoot.bottom)
+    assertEquals(16, shownLines("line 11 "))
+    assertTrue(hidden < 1f, "ink of the hidden lines between Read more and the time: $hidden")
+    assertTrue(lineInk(15) < lineInk(14) * 0.7f, "ink of the last shown line ${lineInk(15)}, of the line above ${lineInk(14)}")
+  }
+
+  @Test
+  fun hiddenPartTakesNoTaps() = runComposeUiTest {
+    val email = "a@example.com"
+    val fts = listOf(FormattedText(lines(1..25) + "\n"), FormattedText(email, Format.Email()))
+    val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = fts.joinToString("") { it.text }, status = CIStatus.RcvRead()).copy(formattedText = fts)
+    val opened = mutableListOf<String>()
+    val uriHandler = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
+    setContent { Box(Modifier.width(402.dp)) { ItemViews(listOf(item), ChatLayoutMode.Classic, uriHandler) {} } }
+    val node = onNode(hasText(email, substring = true), useUnmergedTree = true).fetchSemanticsNode()
+    val layout = textLayout(node)
+    val link = node.boundsInRoot.topLeft + layout.getBoundingBox(layout.layoutInput.text.text.indexOf(email) + 1).center
+    assertTrue(link.y > node.boundsInRoot.bottom && onRoot().fetchSemanticsNode().boundsInRoot.contains(link), "the hidden link at $link, the shown text ${node.boundsInRoot}")
+    onRoot().performTouchInput { click(link) }
+    waitForIdle()
+    assertEquals(emptyList(), opened)
   }
 
   @Test
@@ -158,39 +132,18 @@ class ReadMoreTest {
     val events = recordedEvents()
     val item = mutableStateOf(newItem(events[4]))
     setContent { ItemViews(listOf(item.value), ChatLayoutMode.Classic) {} }
-    assertEquals(1 to 0, texts("live 10") to texts("Read more"))
+    assertEquals(10 to 0, shownLines("live 1") to texts("Read more"))
     item.value = assertNotNull((events[5].result as CR.ChatItemUpdated).chatItemUpdate).chatItem
     waitForIdle()
-    assertEquals(Triple(1, 0, 1), Triple(texts("live 16"), texts("live 17"), texts("Read more")))
+    assertEquals(16 to 1, shownLines("live 1") to texts("Read more"))
   }
 
   @Test
-  fun liveTypingDotsEndTheLastShownLine() = runComposeUiTest {
+  fun typingDotsFollowReadMore() = runComposeUiTest {
     val live = assertNotNull((recordedEvents()[5].result as CR.ChatItemUpdated).chatItemUpdate).chatItem
-    val steps = recordedMarkdown().entries.single { it.key.startsWith("# Steps") }.value
-    val listed = live.copy(meta = live.meta.copy(itemId = live.meta.itemId + 1), formattedText = steps.formattedText, markdownBlocks = steps.markdownBlocks)
-    val code = recordedMarkdown().getValue("```\n" + codeLines(100..129) + "\n```")
-    val coded = live.copy(meta = live.meta.copy(itemId = live.meta.itemId + 2), formattedText = code.formattedText, markdownBlocks = code.markdownBlocks)
-    setContent { ItemViews(listOf(live, listed, coded), ChatLayoutMode.Classic) {} }
-    fun drawnText(line: String) = onNode(hasText(line, substring = true), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
-    assertTrue(Regex("live 16[ .]{3}\nRead more").containsMatchIn(drawnText("live 16")), drawnText("live 16"))
-    assertTrue(Regex("step 15[ .]{3}").matches(drawnText("step 15")), drawnText("step 15"))
-    val readMores = onAllNodes(hasText("Read more", substring = true), useUnmergedTree = true).fetchSemanticsNodes().map { n -> n.config[SemanticsProperties.Text].joinToString("") { it.text } }
-    assertEquals(1, readMores.count { Regex("^Read more[ .]{3}").containsMatchIn(it) }, "$readMores")
-  }
-
-  @Test
-  fun selectionCopiesFoldedMessageAsDrawn() {
-    val text = linkInsideLine()
-    val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = text, status = CIStatus.RcvRead()).copy(formattedText = recordedMarkdown().getValue(text).formattedText)
-    val items = MergedItems.create(listOf(item), mutableStateOf(0), emptySet(), ChatModel.ChatsContext(secondaryContextFilter = null).chatState, false)
-    val manager = SelectionManager()
-    manager.mergedItemsState = mutableStateOf(items)
-    manager.startSelection(0, 0f, 0f)
-    manager.setAnchorOffset(0)
-    manager.updateFocusOffset(Int.MAX_VALUE)
-    assertEquals(lines(1..15) + "\nsee…", manager.getSelectedCopiedText(items.items, emptySet(), emptySet(), SimplexLinkMode.DESCRIPTION))
-    assertEquals(text, manager.getSelectedCopiedText(items.items, emptySet(), setOf(item.id), SimplexLinkMode.DESCRIPTION))
+    setContent { ItemViews(listOf(live), ChatLayoutMode.Classic) {} }
+    val readMore = onNode(hasText("Read more", substring = true), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
+    assertTrue(Regex("^Read more[ .]{3}").containsMatchIn(readMore), readMore)
   }
 
   @Test
@@ -206,15 +159,14 @@ class ReadMoreTest {
     fun positions() = "window ${onRoot().fetchSemanticsNode().boundsInRoot}, 'older 20' at ${textTopOrNull("older 20")}, 'newer' at ${textTopOrNull("newer")}"
     val top = textTop("line 16")
     val before = positions()
-    tapText("line 16", "Read more")
-    waitForIdle()
-    assertEquals(1 to 0, texts("line 17") to texts("Read more"))
-    assertEquals(top, textTop("line 17"), 0.5f, "before: $before; after: ${positions()}")
+    tapReadMore()
+    assertEquals(30 to 0, shownLines("line 1") to texts("Read more"))
+    assertEquals(top, textTop("line 16"), 0.5f, "before: $before; after: ${positions()}")
     chat.value = group.copy(chatInfo = info.copy(groupInfo = info.groupInfo.copy(groupId = 2)))
     waitForIdle()
     chat.value = group
     waitForIdle()
-    assertEquals(0 to 1, texts("line 17") to texts("Read more"))
+    assertEquals(16 to 1, shownLines("line 1") to texts("Read more"))
   }
 
   @Test
@@ -224,9 +176,8 @@ class ReadMoreTest {
     val older = ChatItem.getSampleData(1_000_001L, CIDirection.GroupRcv(GroupMember.sampleData), text = "older", status = CIStatus.RcvRead())
     showView { ChatWithItems(listOf(older, newItem(events[0])), chat) }
     val (olderTop, top) = textTop("older") to textTop("line 16")
-    tapText("line 16", "Read more")
-    waitForIdle()
-    val (olderMove, move) = olderTop - textTop("older") to top - textTop("line 17")
+    tapReadMore()
+    val (olderMove, move) = olderTop - textTop("older") to top - textTop("line 16")
     val observed = "window ${onRoot().fetchSemanticsNode().boundsInRoot}; 'older' at $olderTop, moved up $olderMove; the message at $top, moved up $move"
     assertTrue(move > 0.5f && abs(move - olderMove) < 0.5f, observed)
   }
@@ -241,53 +192,22 @@ class ReadMoreTest {
         ChatItemInfoView(null, info.chatItem.chatItem, info.chatItemInfo, false, info.chatItem.chatInfo)
       }
     }
-    assertEquals(listOf(1, 0, 1, 0, 2), listOf(texts("first 16"), texts("first 17"), texts("second 16"), texts("second 17"), texts("Read more")))
-    onNode(hasText("first 16", substring = true), useUnmergedTree = true).performScrollTo()
-    tapText("first 16", "Read more")
+    assertEquals(listOf(16, 16, 2), listOf(shownLines("first 1"), shownLines("second 1"), texts("Read more")))
+    fun readMoreBelow(version: String): Int {
+      val bottom = onNode(hasText(version, substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
+      return onAllNodes(hasText("Read more", substring = true), useUnmergedTree = true).fetchSemanticsNodes().withIndex().minBy { abs(it.value.boundsInRoot.top - bottom) }.index
+    }
+    onNode(hasText("first 1", substring = true), useUnmergedTree = true).performScrollTo()
+    tapReadMore(readMoreBelow("first 1"))
+    assertEquals(listOf(30, 16, 1), listOf(shownLines("first 1"), shownLines("second 1"), texts("Read more")))
+    onNode(hasText("second 1", substring = true), useUnmergedTree = true).performScrollTo()
+    onNode(hasText("Read more", substring = true), useUnmergedTree = true).performTouchInput { longClick(Offset(4.dp.toPx(), centerY)) }
     waitForIdle()
-    assertEquals(listOf(1, 0, 1), listOf(texts("first 30"), texts("second 17"), texts("Read more")))
-    onNode(hasText("second 16", substring = true), useUnmergedTree = true).performScrollTo()
-    val point = tapText("second 16", "Read more", long = true)
     if (onAllNodesWithText("Copy").fetchSemanticsNodes().isEmpty()) {
-      fail("no menu after a long press at $point; second version ${texts("second 17")} extended; nodes there: ${nodesAt(point)}")
+      fail("no menu after a long press on Read more of the second version, shown lines ${shownLines("second 1")}")
     }
     onNodeWithText("Copy").performClick()
     assertEquals(listOf((1..30).joinToString("\n") { "second $it" }), clipboard.copied)
-  }
-
-  @Test
-  fun terminalMessageWithFoldKeepsHeadingDescenders() {
-    fun item(entries: Int): ChatItem {
-      val fts = (1..entries).flatMap {
-        listOf(FormattedText("- ", Format.Markup(BlockToken.ListMark())), FormattedText("step $it"), FormattedText("\n", Format.Markup(BlockToken.LineBreak())))
-      } + listOf(FormattedText("# ", Format.Markup(BlockToken.HeadingMark(1))), FormattedText("Gap"))
-      val blocks = listOf(
-        MarkdownBlock.ItemList((0 until entries).map { ListEntry(null, SegmentRange(3 * it + 1, 3 * it + 2), emptyList()) }),
-        MarkdownBlock.Heading(1, SegmentRange(3 * entries + 1, 3 * entries + 2))
-      )
-      val text = (1..entries).joinToString("\n") { "- step $it" } + "\n# Gap"
-      return ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = text, status = CIStatus.RcvRead()).copy(formattedText = fts, markdownBlocks = blocks)
-    }
-    fun inkBelowItem(ci: ChatItem): Int {
-      val placed = mutableMapOf<String, Placed>()
-      val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 1200) {
-        SimpleXTheme {
-          Box(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) {
-            Box(Modifier.record(placed, "item")) { ItemViews(listOf(ci), ChatLayoutMode.Terminal, readMore = null) }
-          }
-        }
-      })
-      val bounds = placed.getValue("item")
-      val background = Color(bitmap.getColor(0, 1199)).luminance()
-      val inkBottom = (1199 downTo 0).first { y -> (0 until 402).any { x -> abs(Color(bitmap.getColor(x, y)).luminance() - background) > 0.03f } }
-      return inkBottom + 1 - (bounds.y + bounds.height)
-    }
-    val folded = item(30)
-    val whole = item(10)
-    assertNotNull(itemFold(folded, SimplexLinkMode.DESCRIPTION))
-    assertNull(itemFold(whole, SimplexLinkMode.DESCRIPTION))
-    val (wholeInk, foldedInk) = inkBelowItem(whole) to inkBelowItem(folded)
-    assertEquals(wholeInk, foldedInk, "ink of the last heading below the item: drawn whole $wholeInk px, with a fold $foldedInk px")
   }
 
   @Test
@@ -332,7 +252,7 @@ class ReadMoreTest {
       runComposeUiTest {
         val chat = mutableStateOf<Chat?>(Chat.sampleData.copy(chatInfo = chatInfo(events[0])))
         showView { Box { ChatWithItems(listOf(short, item), chat); ModalManager.center.showInView() } }
-        if (extended) tapText(nodeText, "Read more")
+        if (extended) tapReadMore()
         atText(nodeText, nodeText) { node, at -> node.performMouseInput { rightClick(at) } }
         shown = listOf("Copy", "Full screen", "Delete report").filter { onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
         if ("Full screen" in shown) {
@@ -354,43 +274,6 @@ class ReadMoreTest {
     assertEquals(listOf("Copy", "Full screen"), menu(agent, "agent 4"))
     assertEquals(listOf("Copy", "Full screen"), menu(agent, "agent 4", extended = true))
     assertEquals(listOf("Full screen", "Delete report"), menu(report, "report 2"))
-  }
-
-  @Test
-  fun tapOnTheEndOfALinkIsAsWithoutTheFold() {
-    val email = "a".repeat(300) + "@example.com"
-    val link = FormattedText(email, Format.Email())
-    val wholeLast = listOf(FormattedText(lines(1..3) + "\n"), link)
-    val wholeBefore = listOf(FormattedText(lines(1..3) + "\n"), link, FormattedText(" end"))
-    val folded = listOf(FormattedText(lines(1..12) + "\n"), link, FormattedText("\n" + lines(13..30)))
-    val extended = listOf(FormattedText(lines(1..21) + "\n"), link)
-    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) {
-      fun tap(fts: List<FormattedText>, readMore: (() -> Unit)?): String {
-        var outcome = ""
-        runComposeUiTest {
-          val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = fts.joinToString("") { it.text }, status = CIStatus.RcvRead()).copy(formattedText = fts)
-          val opened = mutableListOf<String>()
-          val uriHandler = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
-          setContent { Box(Modifier.width(402.dp)) { ItemViews(listOf(item), layout, uriHandler, readMore = readMore) } }
-          val node = onNode(hasText("@example.com", substring = true), useUnmergedTree = true).fetchSemanticsNode()
-          val layouts = mutableListOf<TextLayoutResult>()
-          node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
-          val text = layouts.single()
-          val last = text.layoutInput.text.text.indexOf(email) + email.length - 1
-          onRoot().performTouchInput { click(node.boundsInRoot.topLeft + text.getBoundingBox(last).center) }
-          waitForIdle()
-          outcome = "fold ${itemFold(item, SimplexLinkMode.DESCRIPTION) != null}, opened $opened, full screen ${ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE)}"
-          runOnIdle { ModalManager.center.closeModals() }
-        }
-        return outcome
-      }
-      val outcomes = listOf(tap(wholeBefore, {}), tap(folded, {}), tap(wholeLast, {}), tap(extended, null))
-      assertEquals(
-        listOf(outcomes[0], outcomes[0].replace("fold false", "fold true"), outcomes[2], outcomes[2].replace("fold false", "fold true")),
-        outcomes, "$layout: text after the link, whole and folded; the link last, whole and extended"
-      )
-      assertTrue(outcomes[0].startsWith("fold false") && outcomes[2].startsWith("fold false"), "$layout: $outcomes")
-    }
   }
 
   @Test
@@ -418,21 +301,9 @@ class ReadMoreTest {
     }
   }
 
-  private fun fold(text: String, limits: FoldLimits = phone): ShownText? {
-    val parsed = recordedMarkdown()[text] ?: fail("not recorded: ${text.take(40)}")
-    return foldedText(ShownText(parsed.formattedText ?: FormattedText.plain(text), parsed.markdownBlocks), limits) {
-      segmentDisplayText(it, null, SimplexLinkMode.DESCRIPTION)
-    }
-  }
-
-  private fun drawn(text: ShownText?): String =
-    assertNotNull(text).formattedText.joinToString("") { segmentDisplayText(it, null, SimplexLinkMode.DESCRIPTION) }
-
   private fun lines(range: IntRange): String = range.joinToString("\n") { "line $it" }
 
   private fun codeLines(range: IntRange): String = range.joinToString("\n") { "$it" + "x".repeat(97) }
-
-  private fun linkInsideLine(): String = lines(1..15) + "\nsee " + longLink + "\n" + lines(1..10)
 
   private fun recordedMarkdown(): Map<String, ParsedFormattedText> =
     Json.parseToJsonElement(fixtureText("read-more")).jsonObject.getValue("markdown").jsonObject
@@ -458,34 +329,38 @@ class ReadMoreTest {
   private fun ComposeUiTest.texts(text: String): Int =
     onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
 
+  private fun ComposeUiTest.shownLines(nodeText: String): Int {
+    val node = onNode(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNode()
+    val layout = textLayout(node)
+    return (0 until layout.lineCount).count { layout.getLineBottom(it) <= node.boundsInRoot.height + 0.5f }
+  }
+
+  private fun textLayout(node: SemanticsNode): TextLayoutResult {
+    val layouts = mutableListOf<TextLayoutResult>()
+    node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    return layouts.single()
+  }
+
   private fun ComposeUiTest.textTop(nodeText: String): Float =
     onNode(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
 
   private fun ComposeUiTest.textTopOrNull(nodeText: String): Float? =
     onAllNodes(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
 
-  private fun ComposeUiTest.nodesAt(point: Offset): String =
-    onAllNodes(SemanticsMatcher("any node") { true }, useUnmergedTree = true).fetchSemanticsNodes()
-      .filter { it.boundsInRoot.contains(point) }
-      .joinToString("; ") { node ->
-        val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text.take(20) }
-        "${node.boundsInRoot} text=$text description=${node.config.getOrNull(SemanticsProperties.ContentDescription)}"
-      }
-
-  private fun ComposeUiTest.tapText(nodeText: String, target: String, long: Boolean = false): Offset =
-    atText(nodeText, target) { node, at -> node.performTouchInput { if (long) longClick(at) else click(at) } }
+  private fun ComposeUiTest.tapReadMore(index: Int = 0) {
+    onAllNodes(hasText("Read more", substring = true), useUnmergedTree = true)[index].performTouchInput { click(Offset(4.dp.toPx(), centerY)) }
+    waitForIdle()
+  }
 
   private fun ComposeUiTest.atText(nodeText: String, target: String, input: (SemanticsNodeInteraction, Offset) -> Unit): Offset {
     val node = onNode(hasText(nodeText, substring = true), useUnmergedTree = true)
-    val layouts = mutableListOf<TextLayoutResult>()
-    node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
-    val layout = layouts.single()
+    val layout = textLayout(node.fetchSemanticsNode())
     val box = layout.getBoundingBox(layout.layoutInput.text.text.indexOf(target) + 1)
     val bounds = node.fetchSemanticsNode().boundsInRoot
     val point = bounds.topLeft + box.center
     val root = onRoot().fetchSemanticsNode().boundsInRoot
     assertTrue(root.contains(point), "$target at $point is outside the window $root")
-    assertEquals(layout.size.height.toFloat(), bounds.height, 1f, "the text of $nodeText is cut to $bounds")
+    assertTrue(bounds.contains(point), "$target at $point is outside the shown text $bounds")
     input(node, box.center)
     waitForIdle()
     return point

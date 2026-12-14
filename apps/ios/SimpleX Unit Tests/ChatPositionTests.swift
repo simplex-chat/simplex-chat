@@ -397,8 +397,8 @@ final class ChatPositionTests: XCTestCase {
     }
 
     private func rowText(_ ci: ChatItem) -> String {
-        guard let extended, !extended.contains(ci.id), let fold = itemFold(ci) else { return ci.text }
-        return fold.formattedText.map(\.text).joined()
+        guard let extended, !extended.contains(ci.id) else { return ci.text }
+        return ci.text.components(separatedBy: "\n").prefix(foldLimits(ci.meta).shownLines).joined(separator: "\n")
     }
 
     @MainActor

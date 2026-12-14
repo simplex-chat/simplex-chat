@@ -49,9 +49,8 @@ In the session hub's messages of 2026-12-08 to 12, the median was 62 lines on ph
 - Today: every message is drawn whole:
   - Kotlin `views/chat/item/FramedItemView.kt:506-550`;
   - iOS `Shared/Views/Chat/ChatItem/FramedItemView.swift:435-471`.
-- After, over 24 lines (D2, D3, D5, D7, D22):
-  - the first 16 lines;
-  - "…" when the cut falls inside a line;
+- After, over 24 lines as drawn (D2, D3, D7, D22, D23):
+  - the first 16 lines, the last one fading out;
   - "Read more" on a line of its own, with the time.
 
 ### Chat, terminal layout
@@ -67,9 +66,7 @@ Such as an agent's message in a Claude Code session (`hub.ts:678`).
 ### Live message
 - Today: drawn whole while it is updated.
 - After: folded while it is updated (D2).
-  - Its typing dots are at the end of the last shown line, before "Read more" (D19).
-  - After a code block, table or rule, the dots follow "Read more", on the line below the card.
-    An unfolded message draws them there.
+  - Its typing dots follow "Read more" (D23).
 
 ### "Read more"
 - Today: messages are never folded.
@@ -105,10 +102,6 @@ Such as an agent's message in a Claude Code session (`hub.ts:678`).
 A received message of a CI log, folded, at the real size of a phone:
 
 ![The fold in both apps](images/1-01-fold.svg)
-
-A cut inside a long line:
-
-![The mark of the cut](images/1-06-cut-mark.svg)
 
 The fold in the terminal layout, in a Claude Code session:
 
@@ -152,8 +145,8 @@ These places show the beginning of a message, as now (D15):
   - Kotlin `platform/NtfManager.kt`;
   - iOS `SimpleXChat/Notifications.swift`.
 
-On desktop, a drag selection copies a folded message as it is shown, up to "…".
-See Kotlin `views/chat/TextSelection.kt:215-306` and D15.
+On desktop, a drag selection copies the whole text of a folded message, its hidden part too (D23).
+See Kotlin `views/chat/TextSelection.kt:215-306`.
 
 Search results are folded as other messages, so a match below the fold is shown after "Read more".
 
@@ -163,9 +156,9 @@ The full-screen view of a captioned image, video, file or link preview shows its
 
 ```mermaid
 flowchart LR
-  M["A message in the chat, in any layout"] --> L{"Over 24 lines; a silent one over 8"}
+  M["A message in the chat, in any layout"] --> L{"Over 24 lines as drawn; a silent one over 8"}
   L -->|"no"| W["Drawn whole"]
-  F["The first 16 lines, of a silent one 4<br/>'…' when the cut is inside a line<br/>Read more and the time"]
+  F["The first 16 lines, of a silent one 4<br/>the last one fading out<br/>Read more and the time"]
   L -->|"yes"| F
   F -->|"Read more"| E["The whole message in place"]
   E -->|"the chat is opened again"| F
@@ -188,12 +181,10 @@ Principles:
 
 Rules:
 - R1 (U1). A message over 24 lines is shown as its first 16 lines.
-  Source: D1, D2, D3, D5, D7, D15, D22.
-  - Lines are counted as drawn:
-    - text wraps at 32 characters a line on phones and 80 on desktop;
-    - a link counts as the text drawn for it;
-    - a line of a code block or a table row is drawn unwrapped and counts as one.
-  - When the cut falls inside a line, the 16th line ends with "…".
+  Source: D1, D2, D3, D7, D22, D23.
+  - Lines are the lines drawn: the text is laid out whole, and its height is measured in lines of its text.
+  - The height of the first 16 lines is shown, and the last of them fades out.
+    A taller heading or a code block can be cut across its middle.
   - Below it, on a line of its own, in the style of links: "Read more", with the time on that line.
   - The meta has no icon.
 - R2 (U3). In the terminal layout, a message is folded as in R1, at the same numbers.
@@ -203,8 +194,8 @@ Rules:
   - The part on the screen stays where it is, and the rest appears below it.
   - On Android and desktop, in a chat shorter than the window, the part may move up.
   - The message stays whole until the chat is opened again.
-- R4 (U4). A live message is folded while it is updated.
-  Source: D2.
+- R4 (U4). A live message is folded while it is updated. Its typing dots follow "Read more".
+  Source: D2, D23.
 - R6 (U6). The menu of a folded message has "Full screen", also after "Read more".
   It shows the whole message on a screen of its own, drawn as in the chat, with Copy.
   Source: D6, D8, D21.
@@ -213,7 +204,7 @@ Rules:
   - On iOS it is a sheet.
   - On desktop it is over the chat.
 - R7 (U7). A silent message, sent without notification, is shown as its first 4 lines when it has over 8.
-  It has "…" and "Read more" as in R1. Source: D10.
+  It fades and has "Read more" as in R1. Source: D10, D23.
   - A message is silent by the priority its sender set, which every item has.
   - Agents' messages in Claude Code sessions are sent silent.
   - Other messages, high priority included, fold as in R1.
@@ -233,11 +224,11 @@ The core and the protocol are unchanged (D13).
 ```mermaid
 flowchart LR
   I["Chat item: its text, its formatted text, its priority"]
-  FD["Item view<br/>the fold and the mark<br/>Read more"]
+  FD["Item view<br/>the whole text laid out, clipped and faded<br/>Read more"]
   I --> FD
   FD -->|"Read more"| WH["Item view: the whole text"]
   WH -->|"the chat is opened again"| FD
-  MN["Message menu: Full screen, when the fold rule applies"]
+  MN["Message menu: Full screen, when the text is over the limit"]
   FD --> MN
   WH --> MN
   MN --> FS["Full-screen view: the whole text, Copy"]

@@ -393,7 +393,7 @@ fun ChatItemView(
 
             @Composable
             fun FullScreenItemAction() {
-              if (itemFold(cItem, linkMode) != null) {
+              if (LocalItemContext.current.longText?.value == true) {
                 ItemAction(stringResource(MR.strings.full_screen_view), painterResource(MR.images.ic_article), onClick = {
                   showFullMessage(chatsCtx, chat, cItem)
                   showMenu.value = false
