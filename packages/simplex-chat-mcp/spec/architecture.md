@@ -1142,7 +1142,11 @@ Data flow of a prompt from the session group:
 
 <a id="agents-texts"></a>The texts of [api.md](api.md#agent-messages), in small print by `small`:
 - `cardText` gives the text of a card, by `agentText` or `workflowText`, with `statusEmoji` at an end;
-- `tokensText`: `850 tokens`, `38.2k tokens` with one decimal rounded down under 100k, `412k tokens`, `1.2M tokens`;
+- `tokensText`, with one decimal rounded down under 100k:
+  - `850 tokens`;
+  - `38.2k tokens`;
+  - `412k tokens`;
+  - `1.2M tokens`;
 - `clock`: `M:SS`, `H:MM:SS` from 1 hour, for ended messages;
 - `minutesText`: whole minutes for live messages, `12 min`, `1 h 5 min` from 1 hour;
 - `utcTime`: `HH:MM UTC`;
@@ -1650,8 +1654,10 @@ a text's update refused for NAME:  refuseText; "Claude's text was not posted: " 
 a text's send refused for NAME:    refuseText, after the refusal of startLine
 refuseText:                        dropText; recent += text unless refused before, at most 20; text marked refused
 on /turn step {id, text, end}:     id finished: id leaves finished, nothing posted
-                                   no end: endComplete, queued after the live posts; steps += (id, at, text,
-                                   sentAt of the opening it would fill, or now, a timer: showStep 10 s later)
+                                   no end: endComplete, queued after the live posts; steps += the step by id:
+                                     at and text
+                                     sentAt of the opening it would fill, or now
+                                     a timer: showStep 10 s later
                                    end, id in steps: id leaves steps; the line updated with text, live off;
                                    no line yet: startLine(text, at), not live, queued
                                    end, else: id enters finished; Claude posts text with priority -1

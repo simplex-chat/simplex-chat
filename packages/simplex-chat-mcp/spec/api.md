@@ -1063,10 +1063,20 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
 | Claude | the rights of the member's role, below. They are posted once for each join and each role change of a member other than `User`, at its `joinedGroupMember`, `connectedToGroupMember` or `memberRole` | [`Session.announceRights`, `Hub.onEvent`](../src/hub.ts), [`approverRights`, `senderRights`, `observerRights`, `sessionApproverRoles`, `canSend`, `rightsText`](../src/control.ts) |
 
 <a id="step-lines"></a>The line of a step, `step` of a `/turn` request. Source:
-- [`Session.turn`, `step`, `showSteps`, `showStep`](../src/hub.ts)
-- [`startLine`, `endStep`, `endSteps`, `endLive`](../src/hub.ts)
-- [`expireLive`, `watchLive`, `remember`, `Hub.stop`](../src/hub.ts)
-- [`liveLineMs`, `stepCheckMs`, `stepPostMs`](../src/hub.ts)
+- [hub.ts](../src/hub.ts):
+  - `Session.turn`
+  - `step`
+  - `showSteps`
+  - `showStep`
+  - `startLine`
+  - `endStep`
+  - `endSteps`
+  - `endLive`
+  - `expireLive`
+  - `watchLive`
+  - `remember`
+  - `Hub.stop`
+  - `liveLineMs`, `stepCheckMs`, `stepPostMs`
 - [`Service.onAttach`](../src/service.ts)
 - [`stepOf`, `stepText`, `displayPath`](../src/hook.ts)
 - [`duration`](../src/messages.ts)
