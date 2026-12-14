@@ -201,7 +201,7 @@ data NameCodeCheck
   = NCCPrepaid {codeShown :: Text, minLength :: Int, years :: Int, state :: CodeState} -- STPNameCode; the code as 2·2 shows it, its middle replaced by "…": the core parses codes, and the code itself is not echoed
   | NCCNameCode {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, until :: UTCTime, opens :: Text} -- PR21: a name code from simplex.domains (D25, 3·1)
 
-data NewNameOrder = NewNameOrder {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, code :: Maybe Text} -- APICreateNameOrder's JSON
+-- APICreateNameOrder {userId, simplexName, opens, nameCode :: Maybe Text}: the fields the order is drafted from; a channel's group ID comes with NOChannel (PR11)
 
 data NameOrderError -- as BadgeRedeemError (Controller.hs:1549-1559)
   = NOEServiceNotConfigured
@@ -379,7 +379,7 @@ The order's transitions, with the actor of each:
 | placed | a read, at once, at `revealAfter`, 10 s after a change, then at twice its last delay, up to 60 s (`nameOrderReadInterval`, `nameOrderIdleInterval` in `ChatConfig`) | worker | placed, `last_view` written | `runBadgeWorker`; `heldFor` (Web/Names/Registration.hs:151) |
 | placed, registered, `shown = 0`, the profile active | the lookup names the order's account as the owner and the resolver of a pinned deployment; the claim is set; the link's data names the name | worker | `shown = 1` | `APISetUserDomain` (Commands.hs:1675-1693), `APISetPublicGroupAccess` (:3446-3455), `verifyEntityDomain` (:5405-5429); the profile not active: Q58 |
 | placed, registered, `shown = 1` | Remove name on 1·11 | person | the claim unset; `shownOn = NSONone` (Q48) | `APISetUserDomain` with no domain (Commands.hs:1675-1693); `APISetPublicGroupAccess` with no claim (:3446-3455) |
-| placed, taken | Choose another name, Register | person | placed, the same account and payment or code (T24) | D10, D11 |
+| placed, taken | Choose another name, Register | person | sending, then placed: the same account and payment or code (T24); a code's name within its length, a paid order's name at a price its payment covers, signed with the dispute days of its registration's view | D10, D11 |
 | placed, awaiting or failed unread | Q40 | person or worker | placed | T12, T22 |
 
 The worker is per profile and is started by `APIGetNameOrders` and at chat start, as `startBadgeWork` is started by `APIGetBadgeState` (Commands.hs:3732-3735) and at chat start (:286, :636), and by an order sent and the profile's activation; each change is sent as `CEvtNameOrderChanged`, as `CEvtBadgeChanged` (Controller.hs:1026). It waits while the agent is suspended or offline, keeps its schedule in memory, and reads every active order at its start. An update of a profile writes the active user only when it is that profile, so that a claim does not change the active profile (Q58 a). The wallet is not deleted while it holds an order's account.
@@ -526,7 +526,7 @@ Badge and wallet commands are listed in `undocumentedCommands` and `undocumented
 | `APIExportWalletMnemonic` | `/_wallet export master` | `CRWalletMnemonic`; records `wordsShown` | PR6 | Commands.hs:1574-1575 |
 | `APISearchName {userId, simplexDomain}` | `/_name search <userId> <name>` | `CRNameSearch {user, nameSearch}` | PR3 | `nameRecordOrWarning` (Commands.hs:5390-5403) |
 | `APICheckNameCode {userId, code}` | `/_name code <userId> <code>` | `CRNameCodeCheck {user, nameCodeCheck}` | PR6 | `APIRedeemBadgeCode` (Commands.hs:3720) |
-| `APICreateNameOrder {userId, newNameOrder}` | `/_name order <userId> json <NewNameOrder>` | `CRNameOrder {user, nameOrder}` | PR6 | `APICreateBadgeInvoice` (Commands.hs:3723-3731) |
+| `APICreateNameOrder {userId, simplexName, opens, nameCode}` | `/_name order <userId> <name> <address\|nothing> [<code>]` | `CRNameOrder {user, nameOrder}` | PR6 | `APICreateBadgeInvoice` (Commands.hs:3723-3731) |
 | `APIRegisterNameWithCode {userId, nameOrderId, termsHash}` | `/_name register <userId> <nameOrderId> <termsHash>` | `CRNameOrder` | PR6 | `redeemBadgeCode` (Commands.hs:5535-5563) |
 | `APIGetNameOrders {userId}` | `/_name orders <userId>` | `CRNameOrders {user, nameOrders, wordsShown}` | PR6 | `APIGetBadgeState` (Commands.hs:3732-3735) |
 | `APIGetNameTerms {userId, simplexName}` | `/_name terms <userId> <name>` | `CRNameTerms {user, termsOfName}` | PR8 | the terms 2·3 shows for another name of a taken order, before `APISelectOrderName` |

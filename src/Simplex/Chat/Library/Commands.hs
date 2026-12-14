@@ -6011,22 +6011,30 @@ selectOrderName nm user@User {viewPwdHash} nameOrderId sDomain@SimplexDomain {do
   when (isJust viewPwdHash) $ throwNameOrderError NOEHiddenProfile
   unless (null subDomain) $ throwNameOrderError NOENameNotOrderable
   serviceNow <- namesNow
-  StoredNameOrder {nameOrder = NameOrder {account = WalletAddress {accountIndex, address}, stage}, payment} <- withStore $ \db -> getNameOrder db user serviceNow nameOrderId
+  StoredNameOrder {nameOrder = NameOrder {account = WalletAddress {accountIndex, address}, kind, stage}, payment, lastView} <- withStore $ \db -> getNameOrder db user serviceNow nameOrderId
   registrationId <- case stage of
     NOSPlaced {registrationId, registration = RGTaken} -> pure registrationId
     _ -> throwNameOrderError NOEOrderNotTaken
-  code <- paymentCode payment
-  NameCodeCheck {minLength, years = codeYears} <- checkNameCode nm user code
-  when (T.length label < minLength) $ throwNameOrderError NOECodeNotCovering {minLength}
   (config@ServiceNamesConfig {deployment, termStart, disputeDays = NameDisputeDays {code = codeDays}}, terms@NameTermsText {termsHash}) <- orderableName nm user sDomain
   unless (shownHash == termsHash) $ throwNameOrderError NOETermsNotCurrent
+  (paidYears, days) <- case payment of
+    NPCode {code} -> do
+      NameCodeCheck {minLength, years = codeYears} <- checkNameCode nm user code
+      when (T.length label < minLength) $ throwNameOrderError NOECodeNotCovering {minLength}
+      pure (codeYears, codeDays)
+    NPPaid {price = paid} -> do
+      searchName nm user sDomain >>= \case
+        NameSearch {availability = NAAvailable {price}} | price <= paid -> pure ()
+        _ -> throwNameOrderError NOENameNotOrderable
+      RegistrationView {vwDisputeDays} <- maybe (throwNameOrderError NOEOrderNotTaken) pure lastView
+      pure (orderKindYears kind, vwDisputeDays)
   contactLink <- openedLink user opens
   account <- orderAccount accountIndex
   serviceNow' <- namesNow
-  let years = orderYears config terms codeYears
+  let years = orderYears config terms paidYears
       termEnds = orderTermEnds years termStart serviceNow'
   (sent, signedReveal) <- signNameOrder nm user deployment account address label contactLink (orderDuration years termStart serviceNow') terms
-  reveal <- signedReveal codeDays
+  reveal <- signedReveal days
   now <- liftIO getCurrentTime
   selecting <- withStore' $ \db -> setNameOrderSelecting db nameOrderId registrationId NewNameOrder {simplexDomain = sDomain, opens, contactLink, payment, years, termEnds, terms} sent now
   unless selecting $ throwNameOrderError NOEOrderNotTaken
@@ -6351,31 +6359,33 @@ readNameOrder user@User {userId} stored@StoredNameOrder {nameOrder = NameOrder {
         _ -> (addUTCTime delay now, delay)
 
 resendNameOrder :: User -> StoredNameOrder -> CM ()
-resendNameOrder user StoredNameOrder {nameOrder = NameOrder {nameOrderId, simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, kind, terms = NameTermsText {community, termsHash}}, payment, contactLink, sentOrder, selection} = case payment of
-  NPPaid {} -> logError $ "name order " <> tshow nameOrderId <> ": a paid order is sent by the page"
-  NPCode {code} -> forM_ sentOrder $ \sent@SentFields {sfDuration, sfLabelHash} -> do
-    ServiceNamesConfig {deployment = deployment@NamesDeployment {namePolicy}, termStart, disputeDays = NameDisputeDays {code = codeDays}} <- namesConfig NRMBackground user
-    account <- orderAccount accountIndex
-    let years = orderKindYears kind
-        signed duration = do
-          (intentNonce, AcceptanceAsked {policy, nonce}) <- nameToSign NRMBackground user sfLabelHash address
-          unless (policy == namePolicy) $ throwNameOrderError NOEDeploymentNotPinned
-          let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} duration
-          (r,) <$> signOrderReveal codeDays deployment account r (intentNonce, AcceptanceAsked community policy termsHash nonce)
-        refuse = mapM_ (refuseSentNameOrder nameOrderId)
-        command order reveal = maybe NCCodeOrder {order, code, reveal} (\registrationId -> NCSelectName {registrationId, order, reveal}) selection
-    (_, reveal) <- signed sfDuration
-    serviceNow <- namesNow
-    let duration = orderDuration years termStart serviceNow
-    sendNameOrder NRMBackground user nameOrderId account (command sent reveal) >>= \case
-      Just NRBadRequest | duration /= sfDuration -> do
-        (r, reveal') <- signed duration
-        g <- asks random
-        sent' <- liftIO (orderFields g account r AgreedTerms {communityName = community, termsHash}) >>= either (throwChatError . CEInternalError) pure
-        now <- liftIO getCurrentTime
-        whenM (withStore' $ \db -> setNameOrderResent db nameOrderId sent' (orderTermEnds years termStart serviceNow) now) $
-          refuse =<< sendNameOrder NRMBackground user nameOrderId account (command sent' reveal')
-      refusal_ -> refuse refusal_
+resendNameOrder user StoredNameOrder {nameOrder = NameOrder {nameOrderId, simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, kind, terms = NameTermsText {community, termsHash}}, payment, contactLink, sentOrder, selection, lastView} = case (payment, selection, lastView) of
+  (NPCode {code}, _, _) -> resend (\NameDisputeDays {code = codeDays} -> codeDays) $ \order reveal -> maybe NCCodeOrder {order, code, reveal} (\registrationId -> NCSelectName {registrationId, order, reveal}) selection
+  (NPPaid {}, Just registrationId, Just RegistrationView {vwDisputeDays}) -> resend (const vwDisputeDays) $ \order reveal -> NCSelectName {registrationId, order, reveal}
+  (NPPaid {}, _, _) -> logError $ "name order " <> tshow nameOrderId <> ": a paid order is sent by the page"
+  where
+    resend orderDays command = forM_ sentOrder $ \sent@SentFields {sfDuration, sfLabelHash} -> do
+      ServiceNamesConfig {deployment = deployment@NamesDeployment {namePolicy}, termStart, disputeDays} <- namesConfig NRMBackground user
+      account <- orderAccount accountIndex
+      let years = orderKindYears kind
+          signed duration = do
+            (intentNonce, AcceptanceAsked {policy, nonce}) <- nameToSign NRMBackground user sfLabelHash address
+            unless (policy == namePolicy) $ throwNameOrderError NOEDeploymentNotPinned
+            let r = nameRegistration deployment account label RevealLinks {contact = contactLink, channel = Nothing} duration
+            (r,) <$> signOrderReveal (orderDays disputeDays) deployment account r (intentNonce, AcceptanceAsked community policy termsHash nonce)
+          refuse = mapM_ (refuseSentNameOrder nameOrderId)
+      (_, reveal) <- signed sfDuration
+      serviceNow <- namesNow
+      let duration = orderDuration years termStart serviceNow
+      sendNameOrder NRMBackground user nameOrderId account (command sent reveal) >>= \case
+        Just NRBadRequest | duration /= sfDuration -> do
+          (r, reveal') <- signed duration
+          g <- asks random
+          sent' <- liftIO (orderFields g account r AgreedTerms {communityName = community, termsHash}) >>= either (throwChatError . CEInternalError) pure
+          now <- liftIO getCurrentTime
+          whenM (withStore' $ \db -> setNameOrderResent db nameOrderId sent' (orderTermEnds years termStart serviceNow) now) $
+            refuse =<< sendNameOrder NRMBackground user nameOrderId account (command sent' reveal')
+        refusal_ -> refuse refusal_
 
 data NameOwnership = OwnedByAccount | NotResolved | OwnedByOther
 

@@ -3554,6 +3554,14 @@
   <string name="names_taken_title">Someone registered it first</string>
   <string name="names_taken_body">%s was registered just before your order.</string>
   <string name="names_taken_code">Your code wasn\'t used: the app keeps it for another name.</string>
+  <string name="names_taken_paid_title">%1$s was taken</string>
+  <string name="names_taken_paid_body">Someone registered it before your order could.</string>
+  <string name="names_taken_paid_note">What you paid is kept for another name. For a refund, contact the SimpleX team with its reference.</string>
+  <string name="names_order_kept_for">Kept for</string>
+  <string name="names_choose_another_name">Choose another name</string>
+  <string name="names_payment_kept">Your payment is kept for another name, for %1$d years.</string>
+  <string name="names_covered_by_payment">Covered by your payment</string>
+  <string name="names_register_with_payment">Register with your payment</string>
   <string name="names_order_covers">Covers</string>
   <string name="names_covers_one_name">One name, %d years</string>
   <string name="names_search_another_name">Search another name</string>

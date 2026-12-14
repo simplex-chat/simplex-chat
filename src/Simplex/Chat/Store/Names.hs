@@ -219,7 +219,8 @@ setNameOrderSelecting db nameOrderId (RegistrationId rid) NewNameOrder {simplexD
             db
             [sql|
               UPDATE name_orders
-              SET stage = 'sending', simplex_domain = ?, opens = ?, contact_link = ?, years = ?, term_ends = ?, terms = ?, asked_terms = NULL, sent_order = ?, last_view = NULL, shown = 0, updated_at = ?
+              SET stage = 'sending', simplex_domain = ?, opens = ?, contact_link = ?, years = ?, term_ends = ?, terms = ?, asked_terms = NULL, sent_order = ?,
+                last_view = CASE WHEN price IS NULL THEN NULL ELSE last_view END, shown = 0, updated_at = ?
               WHERE name_order_id = ? AND stage = 'placed' AND registration_id = ?
               RETURNING name_order_id
             |]

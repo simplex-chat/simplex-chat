@@ -278,12 +278,12 @@ private fun removeBrowserOrder(rhId: Long?, user: User, order: NameOrder, onRemo
 }
 
 private fun showOrderNameSearch(rhId: Long?, user: User, order: NameOrder) {
-  val kind = order.kind as NameOrderKind.Code
-  val check = NameCodeCheck(codeShown = kind.codeShown, minLength = kind.minLength, years = kind.years, state = NameCodeState.Unused)
+  val kind = order.kind
+  val check = (kind as? NameOrderKind.Code)?.let { NameCodeCheck(codeShown = it.codeShown, minLength = it.minLength, years = it.years, state = NameCodeState.Unused) }
   val depth = ModalManager.start.openModalCount() - 1
   val ordering = mutableStateOf(false)
   ModalManager.start.showModalCloseable { _ ->
-    NameSearchView(rhId, user, "", check, ordering.value, onRegister = { name -> selectOrderName(rhId, user, order, name, depth, ordering) }, onRemoveCode = null)
+    NameSearchView(rhId, user, if (check != null) "" else null, check, ordering.value, onRegister = { name -> selectOrderName(rhId, user, order, name, depth, ordering) }, onRemoveCode = null, kept = kind as? NameOrderKind.Paid)
   }
 }
 
@@ -301,7 +301,8 @@ private fun selectOrderName(rhId: Long?, user: User, taken: NameOrder, name: Str
               user, order, accepted,
               changeOpens = { opens -> NameResult.Ok(order.value.copy(opens = opens)) },
               place = { o -> chatModel.controller.apiSelectOrderName(rhId, user.userId, o.nameOrderId, o.simplexDomain, o.opens, o.terms.termsHash) },
-              onPlaced = { placed -> showPlacedOrder(rhId, user, placed, depth) }
+              onPlaced = { placed -> showPlacedOrder(rhId, user, placed, depth) },
+              keptPayment = taken.kind is NameOrderKind.Paid
             )
           }
         }
@@ -629,7 +630,7 @@ private fun NameCodeField(code: MutableState<TextFieldValue>) {
 }
 
 @Composable
-fun NameSearchView(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, ordering: Boolean, onRegister: (String) -> Unit, onRemoveCode: (() -> Unit)?) {
+fun NameSearchView(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, ordering: Boolean, onRegister: (String) -> Unit, onRemoveCode: (() -> Unit)?, kept: NameOrderKind.Paid? = null) {
   val label = remember { mutableStateOf(TextFieldValue("")) }
   val search = remember { mutableStateOf<NameSearch?>(null) }
   val searchError = remember { mutableStateOf<String?>(null) }
@@ -645,7 +646,7 @@ fun NameSearchView(rhId: Long?, user: User, code: String?, check: NameCodeCheck?
       }
     }
   }
-  NameSearchLayout(label, code, check, search.value, searchError.value, ordering, onRegister, onRemoveCode)
+  NameSearchLayout(label, code, check, search.value, searchError.value, ordering, onRegister, onRemoveCode, kept)
 }
 
 @Composable
@@ -657,10 +658,11 @@ internal fun NameSearchLayout(
   searchError: String?,
   ordering: Boolean,
   onRegister: (String) -> Unit,
-  onRemoveCode: (() -> Unit)?
+  onRemoveCode: (() -> Unit)?,
+  kept: NameOrderKind.Paid? = null
 ) {
   val name = label.value.text + nameTLD
-  val available = search?.takeIf { it.simplexDomain == name && it.availability is NameAvailability.Available }
+  val available = search?.takeIf { s -> s.simplexDomain == name && s.availability.let { it is NameAvailability.Available && (kept == null || it.price <= kept.price) } }
   ColumnWithScrollBar(
     Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = 20.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -689,25 +691,29 @@ internal fun NameSearchLayout(
       Text(nameTLD, color = MaterialTheme.colors.secondary)
     }
     Text(
-      if (check != null) String.format(stringResource(MR.strings.names_your_code_covers), check.codeShown, check.minLength) else stringResource(MR.strings.names_connect_via_name),
+      when {
+        check != null -> String.format(stringResource(MR.strings.names_your_code_covers), check.codeShown, check.minLength)
+        kept != null -> String.format(stringResource(MR.strings.names_payment_kept), kept.years)
+        else -> stringResource(MR.strings.names_connect_via_name)
+      },
       style = MaterialTheme.typography.caption,
       color = MaterialTheme.colors.secondary
     )
     if (search != null && search.simplexDomain == name) {
-      NameSearchResult(search, check?.years)
+      NameSearchResult(search, check?.years, kept)
     } else if (searchError != null) {
       Text(searchError, color = MaterialTheme.colors.error)
     }
     Spacer(Modifier.weight(1f))
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-      NamesPrimaryButton(MR.strings.names_register, enabled = available != null && !ordering) { onRegister(name) }
+      NamesPrimaryButton(if (kept != null) MR.strings.names_register_with_payment else MR.strings.names_register, enabled = available != null && !ordering) { onRegister(name) }
       TextButtonBelowOnboardingButton(if (onRemoveCode != null) stringResource(MR.strings.names_remove_code) else "", onRemoveCode)
     }
   }
 }
 
 @Composable
-private fun NameSearchResult(search: NameSearch, codeYears: Int?) {
+private fun NameSearchResult(search: NameSearch, codeYears: Int?, kept: NameOrderKind.Paid? = null) {
   val (status, color) = when (val a = search.availability) {
     is NameAvailability.Available -> stringResource(MR.strings.names_available) to SimplexGreen
     is NameAvailability.Registered -> stringResource(MR.strings.names_registered) to MaterialTheme.colors.error
@@ -725,8 +731,11 @@ private fun NameSearchResult(search: NameSearch, codeYears: Int?) {
     val available = search.availability
     if (available is NameAvailability.Available) {
       Column(horizontalAlignment = Alignment.End) {
-        if (codeYears == null) Text(usdText(available.price), fontWeight = FontWeight.Bold)
-        Text(String.format(stringResource(MR.strings.names_years), codeYears ?: available.years), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary)
+        when {
+          kept != null && available.price <= kept.price -> Text(stringResource(MR.strings.names_covered_by_payment), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary, textAlign = TextAlign.End)
+          codeYears == null -> Text(usdText(available.price), fontWeight = FontWeight.Bold)
+        }
+        if (kept == null) Text(String.format(stringResource(MR.strings.names_years), codeYears ?: available.years), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary)
       }
     }
   }
@@ -838,7 +847,8 @@ fun NameOrderView(
   changeOpens: suspend (NameOpens) -> NameResult<NameOrder>,
   place: suspend (NameOrder) -> NameResult<NameOrder>,
   onPlaced: (NameOrder) -> Unit,
-  remove: (() -> Unit)? = null
+  remove: (() -> Unit)? = null,
+  keptPayment: Boolean = false
 ) {
   val submitting = remember { mutableStateOf(false) }
   val uriHandler = LocalUriHandler.current
@@ -881,7 +891,7 @@ fun NameOrderView(
       }
     }
   }
-  NameOrderLayout(user.displayName, order.value, accepted, submitting.value, ::setOpens, ::showConditions, ::register, remove)
+  NameOrderLayout(user.displayName, order.value, accepted, submitting.value, ::setOpens, ::showConditions, ::register, remove, keptPayment)
 }
 
 @Composable
@@ -893,7 +903,8 @@ internal fun NameOrderLayout(
   setOpens: (NameOpens) -> Unit,
   showConditions: () -> Unit,
   register: () -> Unit,
-  remove: (() -> Unit)? = null
+  remove: (() -> Unit)? = null,
+  keptPayment: Boolean = false
 ) {
   val kind = order.kind
   val waiting = order.stage is NameOrderStage.Browser
@@ -913,7 +924,7 @@ internal fun NameOrderLayout(
       NameRow(stringResource(MR.strings.names_order_until), String.format(stringResource(MR.strings.names_until_years), localDate(order.termEnds), kind.orderYears))
       when (kind) {
         is NameOrderKind.Code -> NameRow(stringResource(MR.strings.names_order_code), kind.codeShown)
-        is NameOrderKind.Paid -> NameRow(stringResource(MR.strings.names_order_total), usdText(kind.price))
+        is NameOrderKind.Paid -> NameRow(stringResource(MR.strings.names_order_total), if (keptPayment) stringResource(MR.strings.names_covered_by_payment) else usdText(kind.price))
       }
     }
     if (kind is NameOrderKind.Code) {
@@ -934,7 +945,11 @@ internal fun NameOrderLayout(
       )
     }
     NamesPrimaryButton(
-      if (kind is NameOrderKind.Paid) MR.strings.names_pay_in_browser else MR.strings.names_register_with_code,
+      when {
+        keptPayment -> MR.strings.names_register_with_payment
+        kind is NameOrderKind.Paid -> MR.strings.names_pay_in_browser
+        else -> MR.strings.names_register_with_code
+      },
       enabled = (accepted.value || waiting) && !submitting,
       onClick = register
     )
@@ -996,7 +1011,7 @@ fun NameRegistrationView(rhId: Long?, user: User, nameOrderId: Long, close: () -
       }
     }
   }
-  NameRegistrationLayout(user.displayName, order, now.value, NamesModel.wordsShown.value, close, ::saveKey, searchAnother = if (order.kind is NameOrderKind.Code) {{ showOrderNameSearch(rhId, user, order) }} else null, acceptTerms = ::acceptTerms, developerTools = chatModel.controller.appPrefs.developerTools.get())
+  NameRegistrationLayout(user.displayName, order, now.value, NamesModel.wordsShown.value, close, ::saveKey, searchAnother = { showOrderNameSearch(rhId, user, order) }, acceptTerms = ::acceptTerms, developerTools = chatModel.controller.appPrefs.developerTools.get())
 }
 
 @Composable
@@ -1006,7 +1021,7 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
   val registration = order.registration.let { if (it is RegistrationStage.Waiting && now >= it.registerAfter) RegistrationStage.Registering else it }
   val kind = order.kind
   val reference = when (stage) {
-    is NameOrderStage.Placed -> stage.registrationId.takeIf { registration !is RegistrationStage.Registered && registration !is RegistrationStage.Taken }
+    is NameOrderStage.Placed -> stage.registrationId.takeIf { registration !is RegistrationStage.Registered && (registration !is RegistrationStage.Taken || kind is NameOrderKind.Paid) }
     is NameOrderStage.Refused -> stage.reference
     else -> null
   }
@@ -1032,6 +1047,12 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
           if (order.opens == NameOpens.Address) String.format(stringResource(MR.strings.names_shown_on_address), profileName) else stringResource(MR.strings.names_opens_nothing_yet),
           SimplexGreen
         )
+      }
+      registration is RegistrationStage.Taken && kind is NameOrderKind.Paid -> {
+        NamesTitle(String.format(stringResource(MR.strings.names_taken_paid_title), name))
+        NamesText(stringResource(MR.strings.names_taken_paid_body), Modifier.padding(horizontal = DEFAULT_PADDING))
+        RegistrationSteps(registration)
+        NameNote(stringResource(MR.strings.names_taken_paid_note), MaterialTheme.colors.error)
       }
       registration is RegistrationStage.Taken -> {
         NamesTitle(stringResource(MR.strings.names_taken_title))
@@ -1070,7 +1091,7 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
         is NameOrderKind.Paid -> NameRow(stringResource(MR.strings.names_order_price), String.format(stringResource(MR.strings.names_price_paid_on_site), usdText(kind.price)))
       }
       when (registration) {
-        is RegistrationStage.Taken -> NameRow(stringResource(MR.strings.names_order_covers), String.format(stringResource(MR.strings.names_covers_one_name), kind.orderYears))
+        is RegistrationStage.Taken -> NameRow(stringResource(if (kind is NameOrderKind.Paid) MR.strings.names_order_kept_for else MR.strings.names_order_covers), String.format(stringResource(MR.strings.names_covers_one_name), kind.orderYears))
         is RegistrationStage.Registered -> {}
         else -> NameRow(stringResource(MR.strings.names_order_until), String.format(stringResource(MR.strings.names_until_years), localDate(order.termEnds), kind.orderYears))
       }
@@ -1098,7 +1119,7 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
     Spacer(Modifier.weight(1f))
     when {
       registration is RegistrationStage.Taken && searchAnother != null -> {
-        NamesPrimaryButton(MR.strings.names_search_another_name, enabled = true, onClick = searchAnother)
+        NamesPrimaryButton(if (kind is NameOrderKind.Paid) MR.strings.names_choose_another_name else MR.strings.names_search_another_name, enabled = true, onClick = searchAnother)
         TextButtonBelowOnboardingButton(stringResource(MR.strings.names_close), close)
       }
       registration is RegistrationStage.SignAgain -> {
