@@ -425,7 +425,7 @@ static int failure(sandbox *session, int status)
     set_message(session, "input read error");
     break;
   case SANDBOX_SIGNAL_HANDLER:
-    set_message(session, "deadline signal handler replaced");
+    set_message(session, "signal handler replaced");
     break;
   case SANDBOX_TRAP:
     snprintf(session->message, SANDBOX_MESSAGE_SIZE, "sandbox trap %u", session->trap);
@@ -972,6 +972,11 @@ static int handle_faults(void)
 {
   return 1;
 }
+
+static int faults_kept(void)
+{
+  return 1;
+}
 #elif defined(_WIN32)
 static INIT_ONCE faults_once = INIT_ONCE_STATIC_INIT;
 static int faults_handled;
@@ -1003,6 +1008,11 @@ static BOOL CALLBACK install_fault_handler(PINIT_ONCE once, PVOID parameter, PVO
 static int handle_faults(void)
 {
   return InitOnceExecuteOnce(&faults_once, install_fault_handler, NULL, NULL) && faults_handled;
+}
+
+static int faults_kept(void)
+{
+  return 1;
 }
 #else
 static pthread_once_t faults_once = PTHREAD_ONCE_INIT;
@@ -1050,6 +1060,18 @@ static int handle_faults(void)
 {
   return pthread_once(&faults_once, install_fault_handlers) == 0 && faults_handled;
 }
+
+static int fault_handled(int signal)
+{
+  struct sigaction installed;
+
+  return sigaction(signal, NULL, &installed) == 0 && (installed.sa_flags & SA_SIGINFO) && installed.sa_sigaction == fault_signal;
+}
+
+static int faults_kept(void)
+{
+  return fault_handled(SIGSEGV) && fault_handled(SIGBUS);
+}
 #endif
 
 static void watch_deadlines(void)
@@ -1081,7 +1103,7 @@ static int arm(sandbox *session, worker *w)
   session->worker = w;
   if (!run_watchdog())
     return SANDBOX_OUT_OF_MEMORY;
-  if (!deadline_handled())
+  if (!deadline_handled() || !faults_kept())
     return SANDBOX_SIGNAL_HANDLER;
   session->interrupt_ns = session->env.deadline_ns;
   lock_watchdog();
@@ -1776,4 +1798,28 @@ int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t he
   int status = run_test(limits, 0, read_placed_frame, &placed, message);
 
   return status ? status : placed.status;
+}
+
+int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message)
+{
+  Test test = {0, 0};
+#ifdef _WIN32
+  (void)replaced;
+  return run_test(limits, 0, load, &test, message);
+#else
+  const int signal = replaced == 0 ? DEADLINE_SIGNAL : replaced == 1 ? SIGSEGV : SIGBUS;
+  struct sigaction other, saved;
+  int status;
+
+  if (!run_watchdog() || !handle_faults())
+    return SANDBOX_OUT_OF_MEMORY;
+  memset(&other, 0, sizeof(other));
+  other.sa_handler = SIG_IGN;
+  sigemptyset(&other.sa_mask);
+  if (sigaction(signal, &other, &saved) != 0)
+    return SANDBOX_INVALID_ARGUMENT;
+  status = run_test(limits, 0, load, &test, message);
+  sigaction(signal, &saved, NULL);
+  return status;
+#endif
 }

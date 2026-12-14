@@ -118,4 +118,6 @@ int sandbox_read_start(const sandbox_limits *limits, uint32_t address, const uin
 int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
                        char *message);
 
+int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message);
+
 #endif

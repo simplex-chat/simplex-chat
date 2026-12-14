@@ -55,6 +55,7 @@ mediaSandboxTests = do
     it "should stop a call at the deadline when the read callback returns" testDeadlineInReadCallback
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
+    it "should fail calls while another handler replaces a signal handler of the host" testReplacedHandlers
     it "should decode and trap in concurrent calls" testConcurrent
   describe "frames" $ do
     it "should write a still as the decoded picture, premultiplied" testStillFrames
@@ -288,6 +289,13 @@ testCallsWithoutDeadline = do
   void <$> sandboxedWith unlimited Right jpeg `shouldReturn` Left (FRefused "invalid argument")
   void <$> openFrames (options unlimited Right) (const Still) jpeg `shouldReturn` Left (FRefused "invalid argument")
   void <$> prepareImage prepare jpeg `shouldReturn` Left (FRefused "invalid argument")
+
+testReplacedHandlers :: IO ()
+testReplacedHandlers = do
+  forM_ [0, 1, 2] \replaced -> (replaced,) <$> loadSandboxReplaced small replaced `shouldReturn` (replaced, Left (FTransient "signal handler replaced"))
+  loadSandboxByte small 0 `shouldReturn` Right 0
+  where
+    small = defaultLimits {memoryLimitMB = 16}
 
 testConcurrent :: IO ()
 testConcurrent = do

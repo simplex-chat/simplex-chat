@@ -47,6 +47,7 @@ module Simplex.Chat.MediaSandbox
   , prepareImageFrom
   , prepareSource
   , loadSandboxByte
+  , loadSandboxReplaced
   , spinSandbox
   , treeSandbox
   , growSandbox
@@ -450,6 +451,9 @@ loadSandboxByte limits address = with 0 \value -> do
   r <- testCall limits \l message -> sandboxLoad l address value message
   traverse (const $ peek value) r
 
+loadSandboxReplaced :: Limits -> Word32 -> IO (Either Failure ())
+loadSandboxReplaced limits replaced = testCall limits \l message -> sandboxLoadReplaced l replaced message
+
 spinSandbox :: Limits -> IO (Either Failure ())
 spinSandbox limits = testCall limits sandboxSpin
 
@@ -515,6 +519,8 @@ foreign import ccall "&sandbox_close" sandboxCloseFinalizer :: FinalizerPtr Sand
 foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> IO CString
 
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_load_replaced" sandboxLoadReplaced :: Ptr () -> Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_spin" sandboxSpin :: Ptr () -> CString -> IO CInt
 
