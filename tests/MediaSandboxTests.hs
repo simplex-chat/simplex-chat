@@ -63,7 +63,7 @@ mediaSandboxTests = do
   describe "prepare" $ do
     it "should prepare pictures to send with master's bytes" testPrepareAsMaster
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
-    it "should refuse a picture when its read fails" testReaderFailures
+    it "should fail without a refusal when a read fails" testReaderFailures
 
 jpegDir :: FilePath
 jpegDir = "cbits/media-sandbox/mozjpeg/testimages"
@@ -397,8 +397,8 @@ testReaderFailures = do
   forM_ inputs \input -> forM_ [0, B.length input `div` 3, B.length input - 1] \cut -> do
     let failing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then pure False else inputRead (bytesInput input) offset p n}
         throwing = (bytesInput input) {inputRead = \offset p n -> if toInteger offset + toInteger n > toInteger cut then fail "read failed" else inputRead (bytesInput input) offset p n}
-    void <$> decodeImageFrom (options defaultLimits Right) failing >>= (`shouldSatisfy` isLeft)
-    void <$> decodeImageFrom (options defaultLimits Right) throwing >>= (`shouldSatisfy` isLeft)
+    void <$> decodeImageFrom (options defaultLimits Right) failing `shouldReturn` Left (FTransient "input read error")
+    void <$> decodeImageFrom (options defaultLimits Right) throwing `shouldReturn` Left (FTransient "input read error")
 
 type Samples = (String, Int, Int, V.Vector Word8)
 

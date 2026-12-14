@@ -75,6 +75,7 @@ data PreparedPicture
   | PPUnsupported
   | PPTooLarge
   | PPRefused {refusal :: String}
+  | PPTransient {failure :: String}
   deriving (Eq, Show)
 
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "PP") ''PreparedPicture)
@@ -216,7 +217,7 @@ cResizeImage encode output input = do
 
 cChatPrepareImage :: CString -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
 cChatPrepareImage cPath fd picked share maxSize png previewMaxSize memoryMB = do
-  r <- withInput (\input -> prepare limits input box False outputs) `catchAll` (pure . Left . FRefused . show)
+  r <- withInput (\input -> prepare limits input box False outputs) `catchAll` (pure . Left . FTransient . show)
   newCStringFromLazyBS $ J.encode $ preparedPicture r
   where
     withInput = if cPath == nullPtr then readFd fd else readFilePath cPath
@@ -237,14 +238,15 @@ cChatPrepareImage cPath fd picked share maxSize png previewMaxSize memoryMB = do
       Left FUnsupported -> PPUnsupported
       Left FTooLarge -> PPTooLarge
       Left (FRefused e) -> PPRefused {refusal = e}
+      Left (FTransient e) -> PPTransient {failure = e}
 
 cChatImageOpen :: CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
 cChatImageOpen cSource cCryptoArgs picked maxWidth maxHeight info =
-  (openSource =<< B.packCString cSource) `catchAll` (pure . Left . FRefused . show) >>= \case
+  (openSource =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show) >>= \case
     Right (opened, Info {width, height, frameCount, loopCount, hasAlpha, profile}, frames) -> do
       pokeInfo [openedStatus opened, width, height, frameCount, loopCount, fromEnum hasAlpha, fromEnum $ profile == CPDisplayP3]
       castStablePtrToPtr <$> newStablePtr frames
-    Left e -> nullPtr <$ pokeInfo [if e == FUnsupported then 1 else 2, 0, 0, 0, 0, 0, 0]
+    Left e -> nullPtr <$ pokeInfo [failureStatus e, 0, 0, 0, 0, 0, 0]
   where
     pokeInfo = zipWithM_ (pokeElemOff info) [0 ..] . map fromIntegral
     box = (fromIntegral maxWidth, fromIntegral maxHeight)
@@ -254,7 +256,7 @@ cChatImageOpen cSource cCryptoArgs picked maxWidth maxHeight info =
           (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (\bytes -> open othersLimits (InputBytes bytes) box) $ B64.decode $ B.drop 8 encoded
           _ -> pure $ Left $ FRefused "invalid data URI"
       | cCryptoArgs == nullPtr = readFilePath cSource $ \input -> open limits input box
-      | otherwise = runCatchExceptT (openEncrypted =<< liftIO (peekCString cSource)) >>= either (pure . Left . FRefused) pure
+      | otherwise = runExceptT (openEncrypted =<< liftIO (peekCString cSource)) >>= either (pure . Left . FRefused) pure
     openEncrypted path = do
       cfArgs <- liftEither . J.eitherDecodeStrict =<< liftIO (B.packCString cCryptoArgs)
       let file = CryptoFile path $ Just cfArgs
@@ -267,6 +269,10 @@ cChatImageOpen cSource cCryptoArgs picked maxWidth maxHeight info =
       OpenedAnimation -> 0
       OpenedFirstFrame -> 3
       OpenedBeyondOthers -> 4 :: Int
+    failureStatus = \case
+      FUnsupported -> 1
+      FTransient _ -> 5
+      _ -> 2
 
 cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> IO CInt
 cChatImageNextFrame image pixels rowBytes bgra = do

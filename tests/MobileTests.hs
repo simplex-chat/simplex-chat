@@ -567,7 +567,7 @@ testPrepareImageStatusesCApi ps = do
     (name, r) `shouldBe` (name, PPUnsupported)
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
   PPRefused _ <- prepareImageC (Just broken) 1 0 0
-  PPRefused _ <- prepareImageC (Just "./tests/fixtures/missing.jpg") 1 0 0
+  PPTransient _ <- prepareImageC (Just "./tests/fixtures/missing.jpg") 1 0 0
   prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 17 `shouldReturn` PPTooLarge
   PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 512
   pure ()
@@ -636,7 +636,7 @@ testImageOpenCApi ps = do
   cChatImageClose p3Image
   heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
-  forM_ [(heic, (4320, 4320), 1), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 2), ("./tests/fixtures/test.jpg", (0, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
+  forM_ [(heic, (4320, 4320), 1), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 5), ("./tests/fixtures/test.jpg", (0, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
     (info', image') <- imageOpen source Nothing 1 box
     (source, take 1 info', image' == nullPtr) `shouldBe` (source, [status :: Int], True)
 

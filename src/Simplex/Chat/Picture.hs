@@ -144,6 +144,7 @@ failureText = \case
   S.FUnsupported -> "unsupported image format"
   S.FTooLarge -> "image is too large"
   S.FRefused e -> e
+  S.FTransient e -> e
 
 withSource :: Limits -> Input -> (S.Source -> Int64 -> IO (Either S.Failure a)) -> IO (Either S.Failure a)
 withSource Limits {maxFileBytes} input action = case input of

@@ -101,7 +101,7 @@ data Limits = Limits
 defaultLimits :: Limits
 defaultLimits = Limits {memoryLimitMB = 256, timeoutMs = 10000, nsPerPixel = 0}
 
-data Failure = FUnsupported | FTooLarge | FRefused String
+data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String
   deriving (Eq, Show)
 
 data DecodeOptions = DecodeOptions
@@ -415,6 +415,9 @@ statusFailure :: CInt -> String -> Failure
 statusFailure status message = case status of
   #{const SANDBOX_UNSUPPORTED} -> FUnsupported
   #{const SANDBOX_MEMORY_LIMIT} -> FTooLarge
+  #{const SANDBOX_OUT_OF_MEMORY} -> FTransient message
+  #{const SANDBOX_SIGNAL_HANDLER} -> FTransient message
+  #{const SANDBOX_INPUT} -> FTransient message
   _ -> FRefused message
 
 statusMessage :: Ptr Sandbox -> CInt -> IO String
