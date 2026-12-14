@@ -43,10 +43,6 @@ You can copy it in the app:
 Please note that the links will be public in the registry, together with their
 history.
 
-You can also tap **Skip for now** and add the links later with **Add links**,
-before Step 5. Adding them later will count as one of the name's edits for the
-year.
-
 ## Step 3. Check your order and pay
 
 On **Check your order**, choose **Card**, **Bitcoin** or **Monero**, tick **I
@@ -81,14 +77,10 @@ Now add the name to the address or channel whose link you added in Step 2.
 
 - For `@mystore.simplex`: tap your profile image, then **Your SimpleX
   address**. Tap **Get SimpleX name**, enter `@mystore.simplex` and tap
-  **Save**. The app will ask whether to send the profile update to your
-  contacts; tap **Save**.
+  **Save**.
 - For `#mychannel`: open the channel and tap its name to open the channel
   information. Tap **Get SimpleX name** below **Channel link**, enter
-  `#mychannel` and tap **Save**. Only channel owners can see this button.
-
-You can save the name only if its links on simplex.domains include the link of
-this address or channel. Otherwise, the app will show **Error saving name**.
+  `#mychannel` and tap **Save**.
 
 Until you add the name in the app, people who type it will see **Unconfirmed
 name** and will not be able to connect.
@@ -97,12 +89,6 @@ name** and will not be able to connect.
 
 On another device, type `@mystore.simplex` or `#mychannel` into the search
 field of the chat list and tap **Connect to …**.
-
-You will see the name in the chat information of a contact or a channel. A
-check mark next to the name means that the name has been verified, and a cross
-means that it is not verified. To verify a name, tap **Verify name** next to
-it. If you want names to be verified whenever you open the chat information,
-turn on **Verify SimpleX names** in **Your privacy** > **More privacy**.
 
 ## Register with a code
 
@@ -130,11 +116,7 @@ order in another browser, tap **Enter your name key**, paste the key and tap
 ## Change the links
 
 To change the links, tap **Edit links** on the page of the registered name or
-in **Your names**. If the name has no links yet, the button will be **Add
-links**.
-
-Each save of the links will count as one of the name's edits for the year. The
-app will show the new links within a few minutes.
+in **Your names**. The app will show the new links within a few minutes.
 
 <img src="./images/register-simplex-name-edit-links.png" alt="Edit links of mychannel.simplex" width="300">
 
@@ -148,10 +130,8 @@ app will show the new links within a few minutes.
 | **The name key is not in this browser** | The order was made in another browser. | Tap **Enter your name key**, paste the key you saved and tap **Add to Your names**. |
 | **Paid, not registered** or **Not registered** | The name was not registered. | If you see **Continue**, tap it before the date shown. Otherwise, please contact support with the reference shown. |
 | **Unconfirmed name** | The name has not been added in the app yet. | Add it as described in [Step 5](#step-5-add-the-name-in-the-app). |
-| **Error saving name** | The links of the name do not include the link of this address or channel. | Add the link on simplex.domains with **Edit links** or **Add links**, and try to save the name again a few minutes later. |
-| **No valid link** | The name has no link of the kind you typed: a contact address for `@mystore.simplex` or a channel link for `#mychannel`. | Add that link on simplex.domains with **Edit links** (or **Add links**, if the name has no links yet). |
-| **Name not registered** | Nobody has registered this name. | Check the spelling, or register the name ([Step 1](#step-1-find-a-name)). |
-| **None of your servers are set to resolve SimpleX names** | No server in the app is set to resolve names. | In **Network & servers**, open a server operator, turn on **To resolve names** and tap **Save servers**. |
+| **Error saving name** | The links of the name do not include the link of this address or channel. | Add the link on simplex.domains with **Edit links**, and try to save the name again a few minutes later. |
+| **No valid link** | The name has no link of the kind you typed: a contact address for `@mystore.simplex` or a channel link for `#mychannel`. | Add that link on simplex.domains with **Edit links**. |
 
 ## See also
 
