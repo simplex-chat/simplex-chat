@@ -10,6 +10,7 @@ module Simplex.Chat.Store.Wallets
     createWallet,
     deleteWallet,
     getWalletInfo,
+    setWalletWordsShown,
     createAccount,
   )
 where
@@ -18,7 +19,9 @@ import Control.Monad (when)
 import Control.Monad.Except
 import Control.Monad.IO.Class (liftIO)
 import Data.Int (Int64)
-import Simplex.Chat.Store.Shared (StoreError (..))
+import Data.Maybe (isJust)
+import Data.Time.Clock (UTCTime)
+import Simplex.Chat.Store.Shared (StoreError (..), insertedRowId)
 import Simplex.Chat.Types (User (..))
 import Simplex.Chat.Wallet (WalletInfo (..))
 import Simplex.Messaging.Agent.Store.AgentStore (firstRow)
@@ -41,7 +44,7 @@ getWalletEntropy db =
 
 createWallet :: DB.Connection -> WalletEntropy -> ExceptT StoreError IO WalletInfo
 createWallet db entropy =
-  ExceptT . firstRow (WalletInfo [] . fromOnly) SEDuplicateWallet $
+  ExceptT . firstRow (\(Only nextAccountIndex) -> WalletInfo [] nextAccountIndex False) SEDuplicateWallet $
     DB.query
       db
       [sql|
@@ -58,9 +61,9 @@ deleteWallet db = do
 
 getWalletInfo :: DB.Connection -> User -> ExceptT StoreError IO WalletInfo
 getWalletInfo db User {userId} = do
-  (walletSeedId :: Int64, nextAccountIndex) <-
+  (walletSeedId :: Int64, nextAccountIndex, wordsShownAt :: Maybe UTCTime) <-
     ExceptT . firstRow id SEWalletNotFound $
-      DB.query_ db "SELECT wallet_seed_id, next_account_index FROM wallet_seeds"
+      DB.query_ db "SELECT wallet_seed_id, next_account_index, words_shown_at FROM wallet_seeds"
   accountIndexes <-
     liftIO $
       map fromOnly
@@ -72,9 +75,14 @@ getWalletInfo db User {userId} = do
             ORDER BY account_index
           |]
           (walletSeedId, userId)
-  pure WalletInfo {accountIndexes, nextAccountIndex}
+  pure WalletInfo {accountIndexes, nextAccountIndex, wordsShown = isJust wordsShownAt}
 
-createAccount :: DB.Connection -> User -> ExceptT StoreError IO (WalletEntropy, AccountIndex)
+setWalletWordsShown :: DB.Connection -> UTCTime -> ExceptT StoreError IO ()
+setWalletWordsShown db now = do
+  updated :: [Only Int64] <- liftIO $ DB.query db "UPDATE wallet_seeds SET words_shown_at = ? RETURNING wallet_seed_id" (Only now)
+  when (null updated) $ throwError SEWalletNotFound
+
+createAccount :: DB.Connection -> User -> ExceptT StoreError IO (WalletEntropy, AccountIndex, Int64)
 createAccount db User {userId} = do
   (walletSeedId :: Int64, entropy, n) <-
     ExceptT . firstRow id SEWalletNotFound $
@@ -85,4 +93,5 @@ createAccount db User {userId} = do
           RETURNING wallet_seed_id, entropy, next_account_index - 1
         |]
   liftIO $ DB.execute db "INSERT INTO wallet_accounts (wallet_seed_id, account_index, user_id) VALUES (?,?,?)" (walletSeedId, n, userId)
-  pure (entropy, n)
+  walletAccountId <- liftIO $ insertedRowId db
+  pure (entropy, n, walletAccountId)

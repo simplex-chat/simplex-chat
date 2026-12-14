@@ -595,6 +595,10 @@ class ChangesTest(GitRepoTest):
     def test_core_badge_or_payment_change_builds_the_core_and_tests_the_store_service(self):
         self.assertEqual(self.builds("src/Simplex/Chat/Badges.hs", "src/Simplex/Chat/PaymentService/Types.hs"), {"haskell", "store-service"})
 
+    def test_core_names_change_builds_the_core_and_tests_the_store_service_and_the_names_page_against_it(self):
+        self.assertEqual(self.builds("src/Simplex/Chat/Names/Service.hs"), {"haskell", "store-service"})
+        self.assertEqual(self.values["scopes"], "names-e2e")
+
 
 class PackageStateTest(GitRepoTest):
     def setUp(self):

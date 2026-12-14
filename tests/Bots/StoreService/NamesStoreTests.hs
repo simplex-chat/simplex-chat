@@ -32,7 +32,7 @@ import Simplex.Messaging.SimplexName (labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Registration (LinkKind (..), TermsAcceptance (TermsAcceptance), minDisputeDays, unDisputeDays)
+import Simplex.Chat.Names.Registration (LinkKind (..), TermsAcceptance (TermsAcceptance), minDisputeDays, unDisputeDays)
 import StoreService.Names.Revert (RevertName (..))
 import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), communityTermsPrefix, parseSignature)
 import StoreService.Names.Store
@@ -270,7 +270,7 @@ testStoredTags = do
   roundTrip [minBound .. maxBound :: InvoiceClose]
   roundTrip [minBound .. maxBound :: FailReason]
   roundTrip [minBound .. maxBound :: LatePending]
-  roundTrip [minBound .. maxBound :: LateWait]
+  roundTrip [LWConfirming, LWCrediting, LWSupport]
   roundTrip [LSUncreditable UCHighSpeed, LSUncreditable UCUncounted, LSUncreditable UCNoConfirmationShown, LSRateFloor, LSUnconfirmed]
   roundTrip [minBound .. maxBound :: RegistrationTx]
   roundTrip [minBound .. maxBound :: TxStatus]

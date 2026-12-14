@@ -10,6 +10,7 @@ module StoreService.Web.Http
     Bucket (..),
     takeFrom,
     takeToken,
+    takeTokens,
     limited,
     limitedWith,
     requestToken,
@@ -240,19 +241,19 @@ takeFrom limit now = \case
   _ -> Right Bucket {bkCount = 1, bkStarted = now}
 
 takeToken :: HttpEnv -> Limit -> Text -> IO (Maybe Int)
-takeToken env limit client = takeTokens env [(limit, client)]
+takeToken HttpEnv {heBuckets} limit client = takeTokens heBuckets [(limit, client)]
 
-takeTokens :: HttpEnv -> [(Limit, Text)] -> IO (Maybe Int)
-takeTokens HttpEnv {heBuckets} limits = do
+takeTokens :: TVar (Map Text Bucket) -> [(Limit, Text)] -> IO (Maybe Int)
+takeTokens bucketsVar limits = do
   now <- getCurrentTime
   atomically $ do
-    buckets <- reclaim maxBuckets (fresh now) bkCount <$> readTVar heBuckets
+    buckets <- reclaim maxBuckets (fresh now) bkCount <$> readTVar bucketsVar
     let takeOne taken (Limit {lmName, lmPerMinute}, client) =
           let key = lmName <> "\t" <> client
            in (\bucket -> Map.insert key bucket taken) <$> takeFrom lmPerMinute now (Map.lookup key taken)
-        count taken = writeTVar heBuckets taken >> pure Nothing
+        count taken = writeTVar bucketsVar taken >> pure Nothing
         -- write the reclaimed map back here too, or a refused request redoes the filtering every time and the map stays at the limit
-        refuse seconds = writeTVar heBuckets buckets >> pure (Just seconds)
+        refuse seconds = writeTVar bucketsVar buckets >> pure (Just seconds)
     either (refuse . max 1 . ceiling) count (foldM takeOne buckets limits)
 
 limited :: HttpEnv -> Limit -> Request -> Respond -> IO ResponseReceived -> IO ResponseReceived
@@ -269,8 +270,8 @@ requestToken env limit req = takeToken env limit (clientKey networkPrefix env re
 
 -- | The client network's limit and the one every client shares, taken just before the provider is asked, so refused requests do not use them.
 limitedCheckout :: HttpEnv -> CheckoutClient -> ServicePaymentMethod -> (Int -> IO a) -> IO a -> IO a
-limitedCheckout env (CheckoutClient client) method refuse action =
-  takeTokens env [(checkoutLimit, client), (invoicesLimit method, "")] >>= maybe action refuse
+limitedCheckout HttpEnv {heBuckets} (CheckoutClient client) method refuse action =
+  takeTokens heBuckets [(checkoutLimit, client), (invoicesLimit method, "")] >>= maybe action refuse
 
 only :: Method -> Request -> Respond -> IO ResponseReceived -> IO ResponseReceived
 only method req respond action

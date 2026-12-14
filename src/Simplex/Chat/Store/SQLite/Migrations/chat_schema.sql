@@ -1034,12 +1034,37 @@ CREATE TABLE wallet_seeds(
   entropy BLOB NOT NULL CHECK(length(entropy) IN(16, 20, 24, 28, 32)),
   next_account_index INTEGER NOT NULL CHECK(next_account_index BETWEEN 0 AND 2147483648),
   single_seed INTEGER NOT NULL DEFAULT 1
+  ,
+  words_shown_at TEXT
 ) STRICT;
 CREATE TABLE wallet_accounts(
   wallet_account_id INTEGER PRIMARY KEY AUTOINCREMENT,
   wallet_seed_id INTEGER NOT NULL REFERENCES wallet_seeds ON DELETE CASCADE,
   account_index INTEGER NOT NULL CHECK(account_index BETWEEN 0 AND 2147483647),
   user_id INTEGER REFERENCES users ON DELETE SET NULL
+) STRICT;
+CREATE TABLE name_orders(
+  name_order_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+  wallet_account_id INTEGER NOT NULL REFERENCES wallet_accounts(wallet_account_id) ON DELETE CASCADE,
+  address BLOB NOT NULL,
+  simplex_domain TEXT NOT NULL,
+  opens TEXT NOT NULL,
+  contact_link TEXT,
+  code TEXT,
+  price INTEGER,
+  years INTEGER NOT NULL,
+  term_ends TEXT NOT NULL,
+  terms TEXT NOT NULL,
+  sent_order TEXT,
+  stage TEXT NOT NULL,
+  link_expires_at TEXT,
+  registration_id TEXT,
+  refusal TEXT,
+  last_view TEXT,
+  shown INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 ) STRICT;
 CREATE INDEX contact_profiles_index ON contact_profiles(
   display_name,
@@ -1618,6 +1643,13 @@ CREATE UNIQUE INDEX idx_wallet_accounts_wallet_seed_id_account_index ON wallet_a
   account_index
 );
 CREATE INDEX idx_wallet_accounts_user_id ON wallet_accounts(user_id);
+CREATE UNIQUE INDEX idx_name_orders_wallet_account_id ON name_orders(
+  wallet_account_id
+);
+CREATE UNIQUE INDEX idx_name_orders_registration_id ON name_orders(
+  registration_id
+);
+CREATE INDEX idx_name_orders_user_id ON name_orders(user_id);
 CREATE TRIGGER on_group_members_insert_update_summary
 AFTER INSERT ON group_members
 FOR EACH ROW

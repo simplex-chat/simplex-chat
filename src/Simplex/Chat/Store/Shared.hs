@@ -172,6 +172,7 @@ data StoreError
   | SEDeliveryJobNotFound {jobId :: Int64}
   | SEWalletNotFound
   | SEDuplicateWallet
+  | SENameOrderNotFound {nameOrderId :: Int64}
   | -- | Error when reading work item that suspends worker - do not use!
     SEWorkItemError {errContext :: String}
   deriving (Show, Exception)

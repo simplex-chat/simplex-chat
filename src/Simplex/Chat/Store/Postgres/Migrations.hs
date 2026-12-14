@@ -61,6 +61,7 @@ import Simplex.Chat.Store.Postgres.Migrations.M20261019_chat_layout
 import Simplex.Chat.Store.Postgres.Migrations.M20261021_badge_subscriptions
 import Simplex.Chat.Store.Postgres.Migrations.M20261107_link_notices
 import Simplex.Chat.Store.Postgres.Migrations.M20261207_wallet_seeds
+import Simplex.Chat.Store.Postgres.Migrations.M20261208_name_orders
 import Simplex.Messaging.Agent.Store.Shared (Migration (..))
 
 schemaMigrations :: [(String, Text, Maybe Text)]
@@ -121,7 +122,8 @@ schemaMigrations =
     ("20261019_chat_layout", m20261019_chat_layout, Just down_m20261019_chat_layout),
     ("20261021_badge_subscriptions", m20261021_badge_subscriptions, Just down_m20261021_badge_subscriptions),
     ("20261107_link_notices", m20261107_link_notices, Just down_m20261107_link_notices),
-    ("20261207_wallet_seeds", m20261207_wallet_seeds, Just down_m20261207_wallet_seeds)
+    ("20261207_wallet_seeds", m20261207_wallet_seeds, Just down_m20261207_wallet_seeds),
+    ("20261208_name_orders", m20261208_name_orders, Just down_m20261208_name_orders)
   ]
 
 -- | The list of migrations in ascending order by date

@@ -30,7 +30,7 @@ import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNameOrderChanged, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
 import Simplex.Chat.Markdown (viewName)
 import Simplex.Chat.Mobile (chatParseMarkdown, chatParseUri, chatSendCmd, eitherToResult)
@@ -1018,15 +1018,18 @@ apiFixture fixture tc@TestCC {chatController = cc} placeholders FixtureRequests 
   responses <- mapM (\cmd -> (JK.fromString cmd J..=) <$> (decodeJSON =<< chatSendCmd cc (B.pack cmd))) frCommands
   parses <- mapM (\text -> (JK.fromString text J..=) <$> decodeJSON (chatParseMarkdown $ B.pack text)) frMarkdown
   uris <- mapM (\uri -> (JK.fromString uri J..=) <$> decodeJSON (chatParseUri False $ B.pack uri)) frUris
-  writeFixture ("api/" <> fixture) . withPlaceholders . stableJSON $ J.object ["commands" J..= J.object responses, "markdown" J..= J.object parses, "uris" J..= J.object uris]
+  writeFixture ("api/" <> fixture) . withPlaceholders placeholders . stableJSON $ J.object ["commands" J..= J.object responses, "markdown" J..= J.object parses, "uris" J..= J.object uris]
   where
     decodeJSON :: LB.ByteString -> IO J.Value
     decodeJSON = either fail pure . J.eitherDecode
-    withPlaceholders = \case
-      J.Object o -> J.Object $ JM.fromList [(JK.fromText $ replaced $ JK.toText k, withPlaceholders v) | (k, v) <- JM.toList o]
-      J.Array a -> J.Array $ fmap withPlaceholders a
-      J.String s -> J.String $ replaced s
-      v -> v
+
+withPlaceholders :: [(String, String)] -> J.Value -> J.Value
+withPlaceholders placeholders = \case
+  J.Object o -> J.Object $ JM.fromList [(JK.fromText $ replaced $ JK.toText k, withPlaceholders placeholders v) | (k, v) <- JM.toList o]
+  J.Array a -> J.Array $ fmap (withPlaceholders placeholders) a
+  J.String s -> J.String $ replaced s
+  v -> v
+  where
     replaced s = foldl' (\t (actual, placeholder) -> T.replace (T.pack actual) (T.pack placeholder) t) s placeholders
 
 dropOutputs :: [TestCC] -> IO ()
@@ -1061,14 +1064,22 @@ recordSndFileEvent events evt = case evt of
   Right CEvtSndFileError {} -> recordEvent events evt
   _ -> pure ()
 
+recordNameOrderEvent :: TVar [J.Value] -> Either ChatError ChatEvent -> IO ()
+recordNameOrderEvent events evt = case evt of
+  Right CEvtNameOrderChanged {} -> recordEvent events evt
+  _ -> pure ()
+
 recordEvent :: TVar [J.Value] -> Either ChatError ChatEvent -> IO ()
 recordEvent events evt = atomically $ modifyTVar' events (<> [J.toJSON $ eitherToResult Nothing evt])
 
 eventsFixture :: String -> TVar [J.Value] -> IO () -> IO ()
-eventsFixture fixture events steps = do
+eventsFixture fixture = eventsFixtureWith fixture []
+
+eventsFixtureWith :: String -> [(String, String)] -> TVar [J.Value] -> IO () -> IO ()
+eventsFixtureWith fixture placeholders events steps = do
   atomically $ writeTVar events []
   steps
-  readTVarIO events >>= writeFixture ("api/" <> fixture) . stableJSON . J.toJSON
+  readTVarIO events >>= writeFixture ("api/" <> fixture) . withPlaceholders placeholders . stableJSON . J.toJSON
 
 writeFixture :: String -> J.Value -> IO ()
 #if defined(dbPostgres)
@@ -1094,10 +1105,11 @@ stableJSON value = stable value
       v -> v
     stableField k v
       | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "itemTs", "deletedTs", "fileExpires"] = J.String "1970-01-01T00:00:00Z"
-      | k == "expiresAt", J.String _ <- v = J.String "2099-01-01T12:00:00Z"
+      | k `elem` ["expiresAt", "linkExpiresAt"], J.String _ <- v = J.String "2099-01-01T12:00:00Z"
+      | k == "termEnds", J.String _ <- v = J.String "2030-01-01T00:00:00Z"
       | k `elem` memberIdKeys, J.String s <- v = J.String $ maybe (JK.toText k) (\i -> "memberId" <> T.pack (show i)) (elemIndex s memberIds)
       | k `elem` ["agentConnId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "simplexUri", "memberPubKey", "publicGroupId", "groupLinkId", "relayLink", "itemSharedMsgId", "fileDescrText"], J.String _ <- v = J.String $ JK.toText k
-      | k `elem` ["agentSndFileId", "privateSndFileDescr", "errorMessage"] = J.String $ JK.toText k
+      | k `elem` ["agentSndFileId", "privateSndFileDescr", "errorMessage", "browserOrder"] = J.String $ JK.toText k
       | k == "groupRelays", J.Array a <- v = J.Array $ J.String "groupRelay" <$ a
       | k == "authErrCounter", J.Number _ <- v = J.Number 0
       | otherwise = stable v

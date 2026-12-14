@@ -75,7 +75,7 @@ import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import Simplex.Messaging.Util (tryAllErrors', tshow)
-import StoreService.Names.Registration (LinkKind (..))
+import Simplex.Chat.Names.Registration (LinkKind (..))
 import StoreService.Web.Http (sockHost)
 import System.Timeout (timeout)
 

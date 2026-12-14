@@ -30,10 +30,10 @@ import Simplex.Messaging.Encoding.String (StrEncoding (..), TextEncoding (..))
 import Simplex.Messaging.Eth.Address (Address, recoverAddress)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
-import StoreService.Names.Abi (AbiError (..), AbiValue (..), abiBytes, abiTuple, decodeAddress, decodeBool, decodeBytes, decodeBytes32, decodeLabels, decodeString, decodeUint256, uint256)
+import Simplex.Chat.Names.Abi (AbiError (..), AbiValue (..), abiBytes, abiTuple, decodeAddress, decodeBool, decodeBytes, decodeBytes32, decodeLabels, decodeString, decodeUint256, uint256)
 import StoreService.Names.Chain (Hex32 (..))
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Registration
+import Simplex.Chat.Names.Registration
 import StoreService.Names.Signatures (RequestKeyBinding)
 import StoreService.Names.Signatures hiding (RequestKeyBinding (..))
 import Test.Hspec

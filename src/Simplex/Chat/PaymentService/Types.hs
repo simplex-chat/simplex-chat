@@ -149,6 +149,10 @@ instance TextEncoding InvoiceStatus where
 instance FromJSON InvoiceStatus where
   parseJSON = textParseJSON "InvoiceStatus"
 
+instance ToJSON InvoiceStatus where
+  toJSON = textToJSON
+  toEncoding = textToEncoding
+
 instance FromField InvoiceStatus where fromField = fromTextField_ textDecode
 
 instance ToField InvoiceStatus where toField = toField . textEncode

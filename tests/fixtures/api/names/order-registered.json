@@ -1,0 +1,125 @@
+{
+  "commands": {
+    "/_name orders 1": {
+      "result": {
+        "nameOrders": [
+          {
+            "account": {
+              "accountIndex": 1,
+              "address": "0x014f9c09CcEeDEF1B713110d04D3a07d5B5D9b73",
+              "keyPath": "m/44'/60'/1'/0/0"
+            },
+            "createdAt": "1970-01-01T00:00:00Z",
+            "kind": {
+              "codeShown": "SN8-CODE…SHOWN",
+              "minLength": 8,
+              "type": "code",
+              "years": 2
+            },
+            "nameOrderId": 1,
+            "opens": {
+              "type": "address"
+            },
+            "simplexDomain": "alicebakery.simplex",
+            "stage": {
+              "registration": {
+                "expiresAt": "2099-01-01T12:00:00Z",
+                "shownOn": {
+                  "type": "this"
+                },
+                "type": "registered"
+              },
+              "registrationId": "REGISTRATION_ID",
+              "type": "placed"
+            },
+            "termEnds": "2030-01-01T00:00:00Z",
+            "terms": {
+              "community": false,
+              "link": "TERMS_LINK",
+              "termsHash": "TERMS_HASH",
+              "text": "SimpleX general terms v1"
+            }
+          }
+        ],
+        "type": "nameOrders",
+        "user": {
+          "activeOrder": 1,
+          "activeUser": true,
+          "agentUserId": "1",
+          "autoAcceptGroupInvitations": false,
+          "autoAcceptMemberContacts": false,
+          "clientService": false,
+          "fullPreferences": {
+            "calls": {
+              "allow": "yes"
+            },
+            "commands": [],
+            "files": {
+              "allow": "always"
+            },
+            "fullDelete": {
+              "allow": "no"
+            },
+            "reactions": {
+              "allow": "yes"
+            },
+            "sessions": {
+              "allow": "no"
+            },
+            "timedMessages": {
+              "allow": "yes"
+            },
+            "voice": {
+              "allow": "yes"
+            }
+          },
+          "localDisplayName": "alice",
+          "profile": {
+            "contactDomain": {
+              "domain": "alicebakery.simplex"
+            },
+            "contactLink": "contactLink",
+            "displayName": "alice",
+            "fullName": "",
+            "localAlias": "",
+            "preferences": {
+              "calls": {
+                "allow": "yes"
+              },
+              "commands": [],
+              "files": {
+                "allow": "always"
+              },
+              "fullDelete": {
+                "allow": "no"
+              },
+              "reactions": {
+                "allow": "yes"
+              },
+              "sessions": {
+                "allow": "no"
+              },
+              "timedMessages": {
+                "allow": "yes"
+              },
+              "voice": {
+                "allow": "yes"
+              }
+            },
+            "profileId": 1,
+            "shortDescr": "Alice"
+          },
+          "sendRcptsContacts": true,
+          "sendRcptsSmallGroups": true,
+          "showNtfs": true,
+          "userChatRelay": false,
+          "userContactId": 1,
+          "userId": 1
+        },
+        "wordsShown": false
+      }
+    }
+  },
+  "markdown": {},
+  "uris": {}
+}

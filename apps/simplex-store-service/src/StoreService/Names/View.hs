@@ -2,7 +2,6 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TemplateHaskell #-}
 
 module StoreService.Names.View
   ( RegistrationView (..),
@@ -26,126 +25,26 @@ where
 
 import Control.Concurrent.Async (concurrently)
 import Control.Logger.Simple (logWarn)
-import qualified Data.Aeson as J
-import qualified Data.Aeson.TH as JQ
 import Data.Int (Int64)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
-import Data.Word (Word64)
 import Simplex.Chat.Badges.Ledger (addMonths)
+import Simplex.Chat.Names.Abi (Hex32 (..))
+import Simplex.Chat.Names.Service (AgreedTerms (..), BalanceView (..), LateWait, NameRefusal (..), PaidWith (..), PhaseView (..), RegistrationView (..), Signing (..), ToSign (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Encoding.String (strEncode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Names.Record (USDCents)
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..))
-import Simplex.Messaging.SystemTime (SystemSeconds, roundedToUTCTime)
+import Simplex.Messaging.SystemTime (roundedToUTCTime)
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
 import StoreService.Config (NamesConfig (..))
-import StoreService.Names.Chain (Hex32 (..), TxHash (..))
-import StoreService.Names.Community (AcceptanceAsked, Community, TermsLink, communityOf, currentAcceptance)
+import StoreService.Names.Community (communityOf, currentAcceptance)
 import StoreService.Names.Contracts (Contracts (ctDeadline, ctViewSlots), sponsorNonce)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Profiles (deadlineIn, withSlot)
-import StoreService.Names.Registration (DisputeDays, LinkKind)
-import StoreService.Names.Signatures (AgreedTerms (..))
-import StoreService.Names.Store (Balance (..), Commit (..), FailReason, InvoiceClose, LateWait, NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice)
-
-data PaidWith
-  = PWInvoice {method :: Text}
-  | PWCode
-  deriving (Eq, Show)
-
-data BalanceView = BalanceView {amount :: USDCents, refunded :: USDCents}
-  deriving (Eq, Show)
-
-data PhaseView
-  = PVUnpaid
-  | PVClosed {closedBy :: InvoiceClose}
-  | PVQueued
-  | PVCommitting
-  | PVCommitted {revealAfter :: SystemSeconds, revealBefore :: SystemSeconds, signature :: Signing}
-  | PVRegistering
-  | PVRegistered {expiresAt :: SystemSeconds, disputeUntil :: Maybe SystemSeconds}
-  | PVTaken
-  | PVFailed {reason :: FailReason, heldUntil :: Maybe UTCTime}
-  | PVEnded
-  deriving (Eq, Show)
-
-data Signing = SAwaiting {toSign :: ToSign} | SSigned | SLapsed
-  deriving (Eq, Show)
-
--- | What the owner signs with the reveal; unread when either chain read failed.
-data ToSign = TSUnread | TSRead {intentNonce :: Word64, acceptance :: AcceptanceAsked}
-  deriving (Eq, Show)
-
-data RegistrationView = RegistrationView
-  { vwId :: Text,
-    vwVersion :: Int64,
-    vwPhase :: PhaseView,
-    vwLabelHash :: Hex32,
-    vwLabel :: Maybe Text,
-    vwOwner :: Address,
-    vwCommitment :: Hex32,
-    vwSealed :: Text,
-    vwYears :: Int,
-    vwDuration :: Word64,
-    vwPrice :: USDCents,
-    vwPayment :: PaidWith,
-    vwDisputeDays :: DisputeDays,
-    vwBalance :: Maybe BalanceView,
-    vwLatePayment :: Maybe LateWait,
-    vwCommitTx :: Maybe TxHash,
-    vwRegisterTx :: Maybe TxHash,
-    vwCommunity :: Maybe Community,
-    vwTerms :: AgreedTerms
-  }
-  deriving (Eq, Show)
-
-$(JQ.deriveToJSON (taggedObjectJSON $ dropPrefix "PW") ''PaidWith)
-
-$(JQ.deriveToJSON defaultJSON {J.omitNothingFields = False} ''BalanceView)
-
-$(JQ.deriveToJSON (taggedObjectJSON $ dropPrefix "TS") ''ToSign)
-
-$(JQ.deriveToJSON (taggedObjectJSON $ dropPrefix "S") ''Signing)
-
-$(JQ.deriveToJSON (taggedObjectJSON $ dropPrefix "PV") ''PhaseView)
-
-$(JQ.deriveToJSON defaultJSON {J.omitNothingFields = False, J.fieldLabelModifier = dropPrefix "vw"} ''RegistrationView)
-
-data NameRefusal
-  = NRBadRequest
-  | NRInvalidName
-  | NRInvalidLink {kind :: Maybe LinkKind}
-  | NRNotFound
-  | NRSessionExpired
-  | NRInternal
-  | NROrderExists
-  | NRNameTaken
-  | NRNameCheckUnavailable
-  | NRCatalogChanged {price :: USDCents}
-  | NRTermsChanged {terms :: TermsLink, community :: Maybe Community}
-  | NRCodesOnly
-  | NRCodeInvalid
-  | NRCodeUsed
-  | NRCodeReserved
-  | NRCodeExpired
-  | NRCodeNotCovering
-  | NRPaymentPending
-  | NRRegistrationChanged {registration :: RegistrationView}
-  | NRStaleNonce
-  | NRRecordReverted
-  | NREditLimit {nextAt :: UTCTime}
-  | NRRateLimited {retryAfter :: Int}
-  | NRProviderUnavailable
-  | NRTermsUnavailable {wait :: Maybe Int}
-  | NREditPending
-  deriving (Eq, Show)
-
-$(JQ.deriveToJSON (taggedObjectJSON $ J.camelTo2 '_' . dropPrefix "NR") {J.omitNothingFields = False} ''NameRefusal)
+import StoreService.Names.Store (Balance (..), Commit (..), NameRegistrationOrder (..), NameReveal (..), OrderPayment (..), OrderPhase (..), TxHistory (..), getBalance, getRegistration, lateWait, orderLive, paymentInvoice)
 
 -- | The balance, and what a closed order's late money waits on.
 registrationView :: DBStore -> NamesConfig -> Contracts -> UTCTime -> NameRegistrationOrder -> IO RegistrationView

@@ -31,6 +31,7 @@ import Data.Time.Clock (getCurrentTime, nominalDay)
 import Simplex.Chat.Badges (badgeServerCredential, defaultFileSizeLimits)
 import Simplex.Chat.Call (supportedCallVRange)
 import Simplex.Chat.Controller
+import Simplex.Chat.Names.Service (NamesDeployment (..))
 import Simplex.Chat.Library.Commands
 import Simplex.Chat.Operators
 import Simplex.Chat.Operators.Presets
@@ -77,6 +78,17 @@ defaultChatConfig =
       badgeConsecutiveRetries = 3,
       badgeDevRequests = False,
       badgeDevRequestInterval = Nothing,
+      namesDeployments =
+        [ NamesDeployment
+            { chainId = 1,
+              tld = TLDSimplex,
+              sponsor = either error id $ strDecode "0xeC9a522C756e46FB3E44d3405FFDd9368501Eb78",
+              resolver = either error id $ strDecode "0x9BDa37F19b59Cbc58BA75932B3c598947fD88B0A",
+              namePolicy = either error id $ strDecode "0x5147b65F547b766DBaf520127e8f59834475021E"
+            }
+        ],
+      nameOrderReadInterval = 10,
+      nameOrderIdleInterval = 60,
       confirmMigrations = MCConsole,
       -- this property should NOT use operator = Nothing
       -- non-operator servers can be passed via options
@@ -203,6 +215,9 @@ newChatController
         relayRequestWorkers <- TM.emptyIO
         badgeWorkers <- TM.emptyIO
         storeReceiptWorkers <- TM.emptyIO
+        nameOrderWorkers <- TM.emptyIO
+        nameRequestKeys <- TM.emptyIO
+        namesClockOffset <- newTVarIO Nothing
         badgeSeq <- newTVarIO 0
         relayGroupLinkChecksAsync <- newTVarIO Nothing
         webPreviewState <- forM webPreviewConfig $ \_ -> newWebPreviewState
@@ -252,6 +267,9 @@ newChatController
               relayRequestWorkers,
               badgeWorkers,
               storeReceiptWorkers,
+              nameOrderWorkers,
+              nameRequestKeys,
+              namesClockOffset,
               badgeSeq,
               relayGroupLinkChecksAsync,
               webPreviewState,

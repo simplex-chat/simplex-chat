@@ -85,6 +85,7 @@ For the agents: each closed question and the decision that records its answer.
 | Q29 Which profile restored names join | D45 | #7951 6·2, 6·3; `restore.svg` |
 | Q32 The phases of the work | D70 | item 18086 |
 | Q34 Streams of the work | D73 | Claude Code session, 2026-12-02 |
+| Q59 How the built work lands | D70: one pull request per phase | brenzi, 2026-12-14 |
 
 ## From part 3
 
@@ -344,4 +345,53 @@ flowchart TD
 - Options, with what people see:
   - a. The worker sets the claim only while the order's profile is active; another profile's name reads Registering until the person opens that profile. No code moves.
   - b. The two definitions become callable for any profile, updating the active profile only when it is the same one, as `presentUserBadgeToContacts` does (:5517-5521); they move out of `processChatCommand`.
+- Recommendation: a.
+
+## From the implementation
+
+The entries the implementation adds, numbered after Q58; Q59 is closed. The work follows each recommendation until it is answered.
+
+```mermaid
+flowchart TD
+  Q60["Q60: a way to set a name by hand"]
+  Q61["Q61: the lookup names another owner"]
+  Q62["Q62: the recovery key at the first move"]
+  Q63["Q63: a name that opens another address"]
+```
+
+### Q60. Does Welcome keep a way to set a name by hand?
+
+- Open: on app-names, Your SimpleX address → Get SimpleX name (BETA) opens Set SimpleX name, where a person types a name bought on simplex.domains. Part 1's Welcome has Register a name and I have a code (flows 1 and 2); flow 4 brings a site name in by moving it (D44, D72); Q42 asks what the row of a name set by hand opens. The built Welcome adds I already have a name, which opens Set SimpleX name.
+- Decisions around it: D56, D68, D72; Q42.
+- Options, with what people see:
+  - a. I already have a name stays until flow 4 is built (PR21, PR23), then gives way to I have a code, which takes a name code to 3·1. A person with a site name adds it in the app meanwhile.
+  - b. Welcome as part 1 draws it now: until flow 4 is built, a person with a site name can't add it in the app.
+  - c. I already have a name stays after flow 4.
+- Recommendation: a.
+
+### Q61. What does an order show when the lookup names another owner for its name?
+
+- Open: R13 and D60: a name shows as registered once it resolves to the address or channel and that address or channel names it. The worker sets the claim only when the lookup names the order's account as the owner and the resolver of a pinned deployment (part 3, 2.2). An order the service reports registered, whose name the lookup gives another owner, reads Registering and is read again; part 1 draws no screen for it.
+- Decisions around it: R13, D60, D22; R19.
+- Options, with what people see:
+  - a. The order reads Not registered, with 1·7's text for a refused order: contact support with the order reference and the name address.
+  - b. The order reads Registering until the person removes it.
+- Recommendation: a.
+
+### Q62. Where does a device without a recovery key create it for a move?
+
+- Open: D51: the 24 words are made and shown at the first Register on the device. A move (flow 4, images/1-05-flow-site.png) also takes a new account of the device's wallet (R16), and flow 4 draws no key screen.
+- Decisions around it: D51, D66, R12, R16.
+- Options, with what people see:
+  - a. At the first Move into this app on the device: 1·4 Set up your recovery key and 1·4a Your key is created, as at the first Register, then 3·2; 3·3 offers Save your key until the words were shown once. brenzi chose this on 2026-12-05.
+  - b. The move is refused on a device without a key, with a text sending the person to register a name first.
+- Recommendation: a.
+
+### Q63. What does 3·1 do when the name's record opens another address?
+
+- Open: flow 4's 3·1 shows what the name opens. After a move the app sets the name on the person's address only when the name opens that address (R13, D60), and the name's links are edited on the site (R16, D72). Flow 4 draws no state for a name that opens another address.
+- Decisions around it: R13, R16, D60, D72.
+- Options, with what people see:
+  - a. 3·1 shows Opens: Another address in red, the note "Set your address on the name at simplex.domains first", the text button Edit links on simplex.domains, and Move into this app off. brenzi chose this on 2026-12-05.
+  - b. The move goes ahead; the name stays off the address until its links are edited on the site.
 - Recommendation: a.
