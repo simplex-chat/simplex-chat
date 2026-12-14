@@ -15,10 +15,10 @@ import StoreService.Group (GroupAction (..), GroupEvent (..), codeInTracker, ens
 import StoreService.Group.Command (maxUses)
 import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
 import Simplex.Chat.Names.Abi (addressWord, hex, selector, uint256)
-import Simplex.Chat.Names.Service (NamesDeployment (..))
+import Simplex.Chat.Names.Service (InvoiceClose (..), NamesDeployment (..))
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OCommitted, OFailed, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
+import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OClosed, OCommitted, OEnded, OFailed, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.View (addressText)
 import StoreService.Options (StoreServiceOpts (..))
@@ -516,6 +516,9 @@ testAppNameOrder ps = withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoC
     withCCTransaction alice (\db -> DB.query_ db "SELECT stage, registration_id, simplex_domain FROM name_orders" :: IO [(Text, Maybe Text, Text)]) `shouldReturn` [("placed", Just rid, "alicebakes.simplex")]
     PrepaidCode {pcReservedBy = reservedAgain} <- fromMaybe (error "no prepaid code row") <$> withTransaction (chatStore cc) (`getPrepaidCode` prepaidCodeHash code)
     reservedAgain `shouldBe` Just (RegistrationId rid)
+    setPhaseOnService (chatStore cc) (RegistrationId rid) OEnded
+    alice <## "name order 1 alicebakes.simplex: cancelled"
+    apiFixture "names/order-cancelled" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
 
 testAppNameRegistered :: HasCallStack => TestParams -> IO ()
 testAppNameRegistered ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg} ->
@@ -559,7 +562,7 @@ testAppNameRegistered ps = withSmpServerAndNames ps $ \names -> withAppOrderServ
     alice <## "the wallet words are not shown yet, to show: /_wallet export master"
 
 testAppNameBrowser :: HasCallStack => TestParams -> IO ()
-testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoClientCfg, aoTermsLink, aoTermsHash} ->
+testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoTermsLink, aoTermsHash} ->
   withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
     registerAvailableName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) appNamePricing
     enableNamesRole alice
@@ -584,7 +587,20 @@ testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService
     paidByPage ao link
     alice <## "name order 2 alicebakery.simplex: ordering"
     placed@NameOrder {stage = NOSPlaced {registrationId = RegistrationId rid}} <- appNameOrder alice
-    apiFixture "names/order-browser-placed" alice ((T.unpack rid, "REGISTRATION_ID") : appOrderPlaceholders ao placed) FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    let placeholders = (T.unpack rid, "REGISTRATION_ID") : appOrderPlaceholders ao placed
+        setPhase = setPhaseOnService (chatStore cc) (RegistrationId rid)
+    apiFixture "names/order-browser-placed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    getCurrentTime >>= setPhase . OTaken
+    alice <## "name order 2 alicebakery.simplex: taken by another order"
+    apiFixture "names/order-taken-paid" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    registerAvailableName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakers" []) appNamePricing
+    apiFixture "names/order-select-paid" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name terms 1 alicebakers.simplex", "/_name select 1 2 alicebakers.simplex address " <> aoTermsHash]}
+    alice ##> "/_name orders 1"
+    alice <## "name order 2 alicebakers.simplex: ordering"
+    alice <## "the wallet words are not shown yet, to show: /_wallet export master"
+    setPhase $ OClosed ICExpired
+    alice <##. "name order 2 alicebakers.simplex: paid in the browser, the link expires at "
+    apiFixture "names/order-browser-closed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
 
 -- | $50 a year, as the chain's rentPriceUSD answers for 11 letters in withAppOrderService.
 appNamePricing :: NamePricing

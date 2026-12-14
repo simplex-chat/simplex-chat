@@ -251,6 +251,49 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
+  fun paidOrderTaken() = recorded("names/order-taken-paid") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Taken), order.stage)
+    assertIs<NameOrderKind.Paid>(order.kind)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
+      }
+    }
+    onNodeWithText("alicebakery.simplex was taken").assertExists()
+    onNodeWithText("What you paid is kept for another name. For a refund, contact the SimpleX team with its reference.").assertExists()
+    onNodeWithText("Kept for").assertExists()
+    onNodeWithText("REGISTRATION_ID").assertExists()
+    onNodeWithText("Choose another name").assertExists()
+  }
+
+  @Test
+  fun closedBrowserOrder() = recorded("names/order-browser-closed") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertIs<NameOrderStage.Browser>(order.stage)
+    assertEquals("alicebakers.simplex", order.simplexDomain)
+  }
+
+  @Test
+  fun cancelledOrder() = recorded("names/order-cancelled") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Cancelled), order.stage)
+    assertFalse(order.active)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
+      }
+    }
+    onNodeWithText("The order of alicebakes.simplex was cancelled. Contact support with the order reference.").assertExists()
+  }
+
+  @Test
   fun draftOrder() = recorded("names/order-draft") {
     val r = runBlocking { ChatController.apiCreateNameOrder(null, 1, "alicebakery.simplex", NameOpens.Address, "NAME_CODE") }
     val order = assertIs<NameResult.Ok<NameOrder>>(r).value

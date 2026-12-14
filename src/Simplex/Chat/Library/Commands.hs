@@ -5907,9 +5907,9 @@ searchName nm user sDomain@SimplexDomain {domain = label} = do
 
 readNameTerms :: NetworkRequestMode -> User -> Word64 -> SimplexDomain -> CM NameTermsText
 readNameTerms nm user chainId sDomain@SimplexDomain {domain = label} = do
-  NameResponse {registration} <- withAgent $ \a -> resolveSimplexName a nm (aUserId user) sDomain
-  case registration of
-    NRAvailable {nameTerms = Just terms} | Just termsText <- lookupNameTerms chainId terms -> validTerms termsText
+  lookup_ <- tryAllErrors $ withAgent $ \a -> resolveSimplexName a nm (aUserId user) sDomain
+  case lookup_ of
+    Right NameResponse {registration = NRAvailable {nameTerms = Just terms}} | Just termsText <- lookupNameTerms chainId terms -> validTerms termsText
     _ ->
       nameServiceRequest nm user Nothing STCGetNameTerms {labelHash = Hex32 lh} >>= \case
         STPNameTerms {community, terms, text} -> validTerms $ nameTermsText chainId community terms text
