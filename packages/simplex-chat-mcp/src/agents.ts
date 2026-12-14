@@ -303,7 +303,7 @@ export function workflowAgentTranscript(workflow: Workflow, agentId: string): st
 
 // spec: spec/architecture.md#agents-agenttext
 export function cardText(card: Card, now: number): string {
-  return card.kind === "agent" ? agentText(card, now) : workflowText(card, now)
+  return card.kind === "agent" ? agentText(card, now) : workflowText(card)
 }
 
 // spec: spec/architecture.md#agents-agenttext
@@ -327,13 +327,13 @@ function agentText(agent: Agent, now: number): string {
   if (run.state === "idle") return `${small(title)}\n${small([`idle since ${utcTime(run.since)}`, stepsText(agent.steps), tokensText(agent.tokens)].filter(part => part !== undefined).join(" · "))}`
   const stalled = stalledFor(agent, now)
   const open = [...agent.open.values()].at(-1)
-  const activity = stalled !== undefined ? [`⚠️ no step since ${utcTime(agent.lastEventAt)}`, last(agent)] : [minutesText(now - agent.startedAt), open !== undefined ? `now: ${open}` : last(agent)]
+  const activity = stalled !== undefined ? [`⚠️ no step since ${utcTime(agent.lastEventAt)}`, last(agent)] : [`since ${utcTime(agent.startedAt)}`, open !== undefined ? `last: ${open}` : last(agent)]
   const line = [stepsText(agent.steps), tokensText(agent.tokens), ...activity].filter(part => part !== undefined).join(" · ")
   return `${small(title)}\n${small(line)}`
 }
 
 // spec: spec/architecture.md#agents-agenttext
-function workflowText(workflow: Workflow, now: number): string {
+function workflowText(workflow: Workflow): string {
   const entries = [...workflow.journal.values()]
   const ended = workflow.run.state === "ended"
   const phases = workflow.phases.map((phase, i) => {
@@ -346,7 +346,7 @@ function workflowText(workflow: Workflow, now: number): string {
   const {run} = workflow
   if (run.state === "ended") return small([`⚙️ ${workflow.name}`, `${statusEmoji[run.end.status]} ${clock(run.end.at - workflow.startedAt)}`, ...phases, tokens].filter(part => part !== undefined).join(" · "))
   const working = entries.filter(({state}) => state === "started").length
-  return small([`⚙️ ${workflow.name}`, ...phases, working === 0 ? undefined : `${working} working`, tokens, minutesText(now - workflow.startedAt)].filter(part => part !== undefined).join(" · "))
+  return small([`⚙️ ${workflow.name}`, ...phases, working === 0 ? undefined : `${working} working`, tokens, `since ${utcTime(workflow.startedAt)}`].filter(part => part !== undefined).join(" · "))
 }
 
 // spec: spec/architecture.md#agents-agentsline
@@ -398,12 +398,6 @@ export function clock(ms: number): string {
   const [hours, minutes, rest] = [Math.floor(seconds / 3_600), Math.floor((seconds % 3_600) / 60), seconds % 60]
   const pad = (value: number): string => String(value).padStart(2, "0")
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${minutes}:${pad(rest)}`
-}
-
-// spec: spec/architecture.md#agents-agenttext
-function minutesText(ms: number): string {
-  const minutes = Math.max(0, Math.floor(ms / 60_000))
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
 // spec: spec/architecture.md#agents-agenttext

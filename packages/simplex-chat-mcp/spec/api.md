@@ -1117,13 +1117,12 @@ Posts:
 
 | State | Text | Live |
 |---|---|---|
-| a subagent working | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · TIME · now: STEP!` | on |
-| a subagent working with no open step | as above, with `· last: STEP` in place of `· now: STEP` | on |
+| a subagent working | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · since HH:MM UTC · last: STEP!` | on |
 | a named agent or a teammate | as a subagent, with `@NAME` in place of TYPE | on |
 | a teammate idle between its turns | `!- 🤖 @NAME · DESCRIPTION!`, then `!- idle since HH:MM UTC · N steps · X tokens!` | on |
 | stalled | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · ⚠️ no step since HH:MM UTC · last: STEP!` | on |
 | ended | `!- 🤖 TYPE · DESCRIPTION · ✅ M:SS · N steps · X tokens!`, then `!- RESULT!`, the first line of its hand-back or its answer; `❌` for a failure, `⏹️` for a kill, a stop, the last detach, the hub's stop or 23 hours | off |
-| a workflow working | `!- ⚙️ NAME · PHASE d/t · … · K working · X tokens · TIME!` | on |
+| a workflow working | `!- ⚙️ NAME · PHASE d/t · … · K working · X tokens · since HH:MM UTC!` | on |
 | a workflow ended | `!- ⚙️ NAME · ✅ M:SS · PHASE d/t · … · X tokens!` | off |
 
 - Each line is its own small-print span, with each `!` of the line replaced with `ǃ` (`small`): one span over several lines is left unformatted when a later line starts a block, such as `- ` of a list item (`paragraphP` in [`Markdown.hs`](../../../src/Simplex/Chat/Markdown.hs)).
@@ -1146,11 +1145,13 @@ Posts:
   - steps are the agent's tool uses;
   - X is the input, cache and output tokens of its latest request in its transcript, read every 2 s,
     and at the end the figures of the lead's result or task notification;
-  - TIME, while working, is the time since its start or its resumption in whole minutes, as `12 min` or `1 h 5 min`;
-  - M:SS, at the end, is that time in minutes and seconds;
+  - M:SS, at the end, is the time since its start or its resumption;
   - stalled is an agent with no event for over 2 min with no open step, or for over 10 min with one;
-  - a stalled message shows no TIME;
-  - HH:MM is the time of an idle teammate's last turn's end, or of a stalled agent's last event;
+  - HH:MM is a time in UTC:
+    - while working, of the start or the resumption;
+    - while idle, of a teammate's last turn's end;
+    - while stalled, of the last event, in place of the start;
+  - STEP is the step open at the message's last edit, else the last step that ended;
   - an idle teammate's message has no clock and no stall;
   - in a workflow's text, d is the ended agents of a phase and t its started ones;
   - ` ✅` follows a phase that is done when a later one started;

@@ -1149,8 +1149,7 @@ Data flow of a prompt from the session group:
   - `412k tokens`;
   - `1.2M tokens`;
 - `clock`: `M:SS`, `H:MM:SS` from 1 hour, for ended messages;
-- `minutesText`: whole minutes for live messages, `12 min`, `1 h 5 min` from 1 hour;
-- `utcTime`: `HH:MM UTC`;
+- `utcTime`: `HH:MM UTC`, for live messages;
 - `cardState`, a `CardState`: `stalled` for a working agent that `stalledFor` finds stalled,
   otherwise the state of the card's run.
 

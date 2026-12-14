@@ -740,7 +740,10 @@ In a session started as in step 2 above:
     - Ask Claude to ask you a question with AskUserQuestion: the line shows ⛔️ waiting for you in Claude Code.
     - Exit the second Claude Code: its message shows ⚪ stopped.
       `/sessions` replies with the list of sessions, the stopped one in its last line, `⚪ Not running: `.
-    - Ask Claude for a background Explore agent and a foreground agent: each gets a live message in small print in the session group, `🤖 TYPE · DESCRIPTION` with its steps, tokens, time and current step, matching the terminal; the board message shows `🤖 2 agents working`.
+    - Ask Claude for a background Explore agent and a foreground agent.
+      Each gets a live message in small print in the session group, `🤖 TYPE · DESCRIPTION`,
+      with its steps, tokens, start time and last step as of its last edit.
+      The board message shows `🤖 2 agents working`.
       After Claude's turn ends while the background agent works, the board message's first line shows 🤖 agents working, and the summary 🤖.
       Pause one agent on a long `sleep` without a timeout.
       After 10 minutes its message shows `⚠️ no step since HH:MM UTC`, the time of that step's start.

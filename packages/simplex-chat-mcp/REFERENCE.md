@@ -752,18 +752,18 @@ With the channel, a message from a member of a session's group, other than `User
 
   ```
   🤖 Explore · find the suspend callers
-  14 steps · 38.2k tokens · 1 min · now: 📖 Read SuspendChat.swift
+  14 steps · 38.2k tokens · since 10:12 UTC · last: 📖 Read SuspendChat.swift
   ```
   Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps.
   The message is edited only when its state changes, and shows the counts of that edit.
-  The time shows whole minutes while the agent works, `1 h 5 min` from 1 hour.
+  While the agent works, the message shows the time of its start and its last step at that edit.
   A subagent with no step for 2 minutes, or 10 minutes while a step runs,
-  shows `⚠️ no step since 10:13 UTC · last: 💻 cabal build` instead of its time and `now:`.
+  shows `⚠️ no step since 10:13 UTC · last: 💻 cabal build` in place of its start time.
   When it ends, the message is completed with its time, steps and tokens and the first line of its result,
   such as `🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens`,
   with ❌ for a failure and ⏹️ for a stop.
   A workflow shows its phases, done agents of all started:
-  `⚙️ review-changes · Review 4/4 ✅ · Verify 3/8 · 2 working · 412k tokens · 6 min`,
+  `⚙️ review-changes · Review 4/4 ✅ · Verify 3/8 · 2 working · 412k tokens · since 10:12 UTC`,
   and ends as `⚙️ review-changes · ✅ 6:30 · Review 4/4 · Verify 8/8 · 412k tokens`.
   The notification of a finished subagent or workflow gets no line, because its message shows the end.
   Tokens are those of the agent's latest request, as the terminal shows them, read from its transcript every 2 seconds.
@@ -834,7 +834,7 @@ Each has a live message, as a subagent has, with its name:
 
 ```
 🤖 @reviewer · Review the diff
-14 steps · 38.2k tokens · 1 min · now: 📖 Read src/hub.ts
+14 steps · 38.2k tokens · since 10:12 UTC · last: 📖 Read src/hub.ts
 ```
 
 What the agent says is posted in full, as `@reviewer: The diff is fine…` with the name in bold, silent:
