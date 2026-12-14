@@ -32,7 +32,7 @@ on:
         type: string
         default: ""
       bench_arm:
-        description: "a JSON array of bench_patches values, each run by picture-bench-arm on its own ubuntu-24.04-arm runner at -O2"
+        description: "a JSON array of bench_patches values, each run by picture-bench-arm on its own ubuntu-24.04-arm runner at -O2; the dispatch runs no other build or test job"
         type: string
         default: ""
       bench_cc:
@@ -137,6 +137,7 @@ jobs:
 
       - name: Check changes
         id: changes
+        if: github.event_name != 'workflow_dispatch' || inputs.bench_arm == ''
         shell: bash
         env:
           BASE_BRANCH: ${{ inputs.base }}
