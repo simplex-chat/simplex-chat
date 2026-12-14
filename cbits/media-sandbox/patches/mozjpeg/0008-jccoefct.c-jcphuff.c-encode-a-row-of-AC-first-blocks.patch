@@ -1,0 +1,188 @@
+From 7d306a730976a15647b784821668faf306f05ded Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 23:36:32 +0000
+Subject: [PATCH 8/8] jccoefct.c, jcphuff.c: encode a row of AC first blocks
+ per call
+
+compress_output() called the entropy encoder once per MCU, and a noninterleaved scan has one block per MCU, so that each block cost an indirect call, a copy of the destination state in and out of the encoder, and a check of the restart interval.  The entropy encoder now has an optional encode_blocks() method, which encodes the blocks of one MCU row of a noninterleaved scan; the progressive Huffman encoder defines it for AC first scans without restart markers, with the coefficient code of encode_mcu_AC_first(), and compress_output() calls it for a scan of one component when it is set.  The sequential and arithmetic encoders set it to NULL.  The output is identical.
+---
+ jcarith.c  |  1 +
+ jccoefct.c |  7 +++++++
+ jchuff.c   |  1 +
+ jcphuff.c  | 59 +++++++++++++++++++++++++++++++++++++++++-------------
+ jpegint.h  |  2 ++
+ 5 files changed, 56 insertions(+), 14 deletions(-)
+
+diff --git a/jcarith.c b/jcarith.c
+index b7d2068..4f88b03 100644
+--- a/jcarith.c
++++ b/jcarith.c
+@@ -928,6 +928,7 @@ jinit_arith_encoder(j_compress_ptr cinfo)
+                                 sizeof(arith_entropy_encoder));
+   cinfo->entropy = (struct jpeg_entropy_encoder *)entropy;
+   entropy->pub.start_pass = start_pass;
++  entropy->pub.encode_blocks = NULL;
+   entropy->pub.finish_pass = finish_pass;
+ 
+   /* Mark tables unallocated */
+diff --git a/jccoefct.c b/jccoefct.c
+index 547d724..04c0468 100644
+--- a/jccoefct.c
++++ b/jccoefct.c
+@@ -557,6 +557,13 @@ compress_output(j_compress_ptr cinfo, _JSAMPIMAGE input_buf)
+   /* Loop to process one whole iMCU row */
+   for (yoffset = coef->MCU_vert_offset; yoffset < coef->MCU_rows_per_iMCU_row;
+        yoffset++) {
++    if (cinfo->comps_in_scan == 1 && cinfo->entropy->encode_blocks) {
++      (*cinfo->entropy->encode_blocks) (cinfo,
++                                        buffer[0][yoffset] + coef->mcu_ctr,
++                                        cinfo->MCUs_per_row - coef->mcu_ctr);
++      coef->mcu_ctr = 0;
++      continue;
++    }
+     for (MCU_col_num = coef->mcu_ctr; MCU_col_num < cinfo->MCUs_per_row;
+          MCU_col_num++) {
+       /* Construct list of pointers to DCT blocks belonging to this MCU */
+diff --git a/jchuff.c b/jchuff.c
+index 0b63c09..171055d 100644
+--- a/jchuff.c
++++ b/jchuff.c
+@@ -1166,6 +1166,7 @@ jinit_huff_encoder(j_compress_ptr cinfo)
+                                 sizeof(huff_entropy_encoder));
+   cinfo->entropy = (struct jpeg_entropy_encoder *)entropy;
+   entropy->pub.start_pass = start_pass_huff;
++  entropy->pub.encode_blocks = NULL;
+ 
+   /* Mark tables unallocated */
+   for (i = 0; i < NUM_HUFF_TBLS; i++) {
+diff --git a/jcphuff.c b/jcphuff.c
+index 3499e96..e56c6a3 100644
+--- a/jcphuff.c
++++ b/jcphuff.c
+@@ -133,6 +133,8 @@ METHODDEF(void) encode_mcu_AC_first_prepare
+    UJCOEF *values, size_t *zerobits);
+ METHODDEF(boolean) encode_mcu_AC_first(j_compress_ptr cinfo,
+                                        JBLOCKROW *MCU_data);
++METHODDEF(void) encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
++                                       JDIMENSION num_blocks);
+ METHODDEF(boolean) encode_mcu_DC_refine(j_compress_ptr cinfo,
+                                         JBLOCKROW *MCU_data);
+ METHODDEF(int) encode_mcu_AC_refine_prepare
+@@ -192,11 +194,15 @@ start_pass_phuff(j_compress_ptr cinfo, boolean gather_statistics)
+   /* We assume jcmaster.c already validated the scan parameters. */
+ 
+   /* Select execution routines */
++  entropy->pub.encode_blocks = NULL;
+   if (cinfo->Ah == 0) {
+     if (is_DC_band)
+       entropy->pub.encode_mcu = encode_mcu_DC_first;
+-    else
++    else {
+       entropy->pub.encode_mcu = encode_mcu_AC_first;
++      if (!cinfo->restart_interval)
++        entropy->pub.encode_blocks = encode_blocks_AC_first;
++    }
+ #ifdef WITH_SIMD
+     if (jsimd_can_encode_mcu_AC_first_prepare())
+       entropy->AC_first_prepare = jsimd_encode_mcu_AC_first_prepare;
+@@ -647,10 +653,11 @@ label \
+   } \
+ }
+ 
+-METHODDEF(boolean)
+-encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
++INLINE
++LOCAL(void)
++encode_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
++                const JCOEF *block)
+ {
+-  phuff_entropy_ptr entropy = (phuff_entropy_ptr)cinfo->entropy;
+   register int temp, temp2;
+   register int nbits, r;
+   int Sl = cinfo->Se - cinfo->Ss + 1;
+@@ -667,14 +674,6 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+   memset(bits, 0, sizeof(bits));
+ #endif
+ 
+-  entropy->next_output_byte = cinfo->dest->next_output_byte;
+-  entropy->free_in_buffer = cinfo->dest->free_in_buffer;
+-
+-  /* Emit restart marker if needed */
+-  if (cinfo->restart_interval)
+-    if (entropy->restarts_to_go == 0)
+-      emit_restart(entropy, entropy->next_restart_num);
+-
+ #ifdef WITH_SIMD
+   cvalue = values = (UJCOEF *)PAD((JUINTPTR)values_unaligned, 16);
+ #else
+@@ -683,8 +682,7 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+ #endif
+ 
+   /* Prepare data */
+-  entropy->AC_first_prepare(MCU_data[0][0],
+-                            cinfo->master->block_order + cinfo->Ss,
++  entropy->AC_first_prepare(block, cinfo->master->block_order + cinfo->Ss,
+                             Sl, Al, values, bits);
+ 
+   zerobits = bits[0];
+@@ -722,6 +720,22 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+     if (entropy->EOBRUN == 0x7FFF)
+       emit_eobrun(entropy);     /* force it out to avoid overflow */
+   }
++}
++
++METHODDEF(boolean)
++encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
++{
++  phuff_entropy_ptr entropy = (phuff_entropy_ptr)cinfo->entropy;
++
++  entropy->next_output_byte = cinfo->dest->next_output_byte;
++  entropy->free_in_buffer = cinfo->dest->free_in_buffer;
++
++  /* Emit restart marker if needed */
++  if (cinfo->restart_interval)
++    if (entropy->restarts_to_go == 0)
++      emit_restart(entropy, entropy->next_restart_num);
++
++  encode_AC_first(cinfo, entropy, MCU_data[0][0]);
+ 
+   cinfo->dest->next_output_byte = entropy->next_output_byte;
+   cinfo->dest->free_in_buffer = entropy->free_in_buffer;
+@@ -739,6 +753,23 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+   return TRUE;
+ }
+ 
++METHODDEF(void)
++encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
++                       JDIMENSION num_blocks)
++{
++  phuff_entropy_ptr entropy = (phuff_entropy_ptr)cinfo->entropy;
++  JDIMENSION i;
++
++  entropy->next_output_byte = cinfo->dest->next_output_byte;
++  entropy->free_in_buffer = cinfo->dest->free_in_buffer;
++
++  for (i = 0; i < num_blocks; i++)
++    encode_AC_first(cinfo, entropy, blocks[i]);
++
++  cinfo->dest->next_output_byte = entropy->next_output_byte;
++  cinfo->dest->free_in_buffer = entropy->free_in_buffer;
++}
++
+ 
+ /*
+  * MCU encoding for DC successive approximation refinement scan.
+diff --git a/jpegint.h b/jpegint.h
+index bd8aaf2..0834ab4 100644
+--- a/jpegint.h
++++ b/jpegint.h
+@@ -268,6 +268,8 @@ struct jpeg_entropy_encoder {
+ 
+   /* Lossy mode */
+   boolean (*encode_mcu) (j_compress_ptr cinfo, JBLOCKROW *MCU_data);
++  void (*encode_blocks) (j_compress_ptr cinfo, JBLOCKROW blocks,
++                         JDIMENSION num_blocks);
+   /* Lossless mode */
+   JDIMENSION (*encode_mcus) (j_compress_ptr cinfo, JDIFFIMAGE diff_buf,
+                              JDIMENSION MCU_row_num, JDIMENSION MCU_col_num,

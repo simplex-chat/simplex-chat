@@ -1,0 +1,227 @@
+From 95ba4dfccd9764a374220ae86cdfb6d32608f9e4 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 00:20:06 +0000
+Subject: [PATCH] jcphuff.c: count or emit a row of AC refinement blocks with
+ the bit buffer in locals
+
+compress_output() called encode_mcu_AC_refine() for each block of an AC refinement scan, which emits each correction bit through emit_bits() with the bit buffer and the output pointer in the entropy encoder, and checks gather_statistics for each symbol and bit.  The progressive Huffman encoder now defines encode_blocks() for AC refinement scans without restart markers too: a gather pass counts the symbols and the correction bits without storing them, and an output pass keeps the bit buffer, the output pointer, EOBRUN and BE in local variables.  The output is identical.
+---
+ jcphuff.c | 190 ++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 190 insertions(+)
+
+diff --git a/jcphuff.c b/jcphuff.c
+index 8ed32a7..b047a38 100644
+--- a/jcphuff.c
++++ b/jcphuff.c
+@@ -142,6 +142,9 @@ METHODDEF(int) encode_mcu_AC_refine_prepare
+    UJCOEF *absvalues, size_t *bits);
+ METHODDEF(boolean) encode_mcu_AC_refine(j_compress_ptr cinfo,
+                                         JBLOCKROW *MCU_data);
++METHODDEF(void) encode_blocks_AC_refine(j_compress_ptr cinfo,
++                                        JBLOCKROW blocks,
++                                        JDIMENSION num_blocks);
+ METHODDEF(void) finish_pass_phuff(j_compress_ptr cinfo);
+ METHODDEF(void) finish_pass_gather_phuff(j_compress_ptr cinfo);
+ 
+@@ -214,6 +217,8 @@ start_pass_phuff(j_compress_ptr cinfo, boolean gather_statistics)
+       entropy->pub.encode_mcu = encode_mcu_DC_refine;
+     else {
+       entropy->pub.encode_mcu = encode_mcu_AC_refine;
++      if (!cinfo->restart_interval)
++        entropy->pub.encode_blocks = encode_blocks_AC_refine;
+ #ifdef WITH_SIMD
+       if (jsimd_can_encode_mcu_AC_refine_prepare())
+         entropy->AC_refine_prepare = jsimd_encode_mcu_AC_refine_prepare;
+@@ -1198,6 +1203,191 @@ encode_mcu_AC_refine(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+   return TRUE;
+ }
+ 
++#define COUNT_EOBRUN_LOCAL { \
++  if (EOBRUN > 0) { \
++    int eob_nbits = JPEG_NBITS_NONZERO(EOBRUN) - 1; \
++    if (eob_nbits > 14) \
++      ERREXIT(cinfo, JERR_HUFF_MISSING_CODE); \
++    counts[eob_nbits << 4]++; \
++    EOBRUN = 0; \
++    BE = 0; \
++  } \
++}
++
++#define EMIT_BUFFERED_BITS_LOCAL(bufstart, nbits) { \
++  char *buffered = (bufstart); \
++  unsigned int buffered_bits = (nbits); \
++  while (buffered_bits > 0) { \
++    EMIT_BITS_LOCAL((unsigned int)(*buffered), 1) \
++    buffered++; \
++    buffered_bits--; \
++  } \
++}
++
++#define EMIT_EOBRUN_LOCAL { \
++  if (EOBRUN > 0) { \
++    int eob_nbits = JPEG_NBITS_NONZERO(EOBRUN) - 1; \
++    if (eob_nbits > 14) \
++      ERREXIT(cinfo, JERR_HUFF_MISSING_CODE); \
++    EMIT_BITS_LOCAL(tbl->ehufco[eob_nbits << 4], tbl->ehufsi[eob_nbits << 4]) \
++    if (eob_nbits) \
++      EMIT_BITS_LOCAL(EOBRUN, eob_nbits) \
++    EOBRUN = 0; \
++    EMIT_BUFFERED_BITS_LOCAL(entropy->bit_buffer, BE) \
++    BE = 0; \
++  } \
++}
++
++METHODDEF(void)
++encode_blocks_AC_refine(j_compress_ptr cinfo, JBLOCKROW blocks,
++                        JDIMENSION num_blocks)
++{
++  phuff_entropy_ptr entropy = (phuff_entropy_ptr)cinfo->entropy;
++  int Sl = cinfo->Se - cinfo->Ss + 1;
++  int Al = cinfo->Al;
++  const int *order = cinfo->master->block_order + cinfo->Ss;
++  int temp, r, idx, k, eob, position, word;
++  char *BR_buffer;
++  unsigned int BR;
++  unsigned int EOBRUN = entropy->EOBRUN;
++  unsigned int BE = entropy->BE;
++  UJCOEF absvalues_unaligned[DCTSIZE2 + 15];
++  UJCOEF *absvalues;
++  size_t zerobits, signbits;
++  size_t bits[16 / SIZEOF_SIZE_T];
++  JOCTET *next_output_byte;
++  size_t free_in_buffer;
++  size_t put_buffer;
++  int put_bits;
++  JDIMENSION i;
++
++#ifdef ZERO_BUFFERS
++  memset(absvalues_unaligned, 0, sizeof(absvalues_unaligned));
++  memset(bits, 0, sizeof(bits));
++#endif
++
++#ifdef WITH_SIMD
++  absvalues = (UJCOEF *)PAD((JUINTPTR)absvalues_unaligned, 16);
++#else
++  absvalues = absvalues_unaligned;
++#endif
++
++  entropy->next_output_byte = cinfo->dest->next_output_byte;
++  entropy->free_in_buffer = cinfo->dest->free_in_buffer;
++
++  if (entropy->gather_statistics) {
++    long *counts = entropy->count_ptrs[entropy->ac_tbl_no];
++
++    for (i = 0; i < num_blocks; i++) {
++      eob = entropy->AC_refine_prepare(blocks[i], order, Sl, Al, absvalues,
++                                       bits);
++
++      r = 0;
++      BR = 0;
++      position = 0;
++      for (word = 0; word < 8 / SIZEOF_SIZE_T; word++) {
++        zerobits = bits[word];
++        k = word * 8 * SIZEOF_SIZE_T;
++        while (zerobits) {
++          k += count_zeroes(&zerobits);
++          r += k - position;
++          position = k;
++          while (r > 15 && position <= eob) {
++            COUNT_EOBRUN_LOCAL
++            counts[0xF0]++;
++            r -= 16;
++            BR = 0;
++          }
++          temp = absvalues[position++];
++          if (temp > 1)
++            BR++;
++          else {
++            COUNT_EOBRUN_LOCAL
++            counts[(r << 4) + 1]++;
++            BR = 0;
++            r = 0;
++          }
++          k++;
++          zerobits >>= 1;
++        }
++      }
++
++      r |= Sl - position;
++
++      if (r > 0 || BR > 0) {
++        EOBRUN++;
++        BE += BR;
++        if (EOBRUN == 0x7FFF || BE > (MAX_CORR_BITS - DCTSIZE2 + 1))
++          COUNT_EOBRUN_LOCAL
++      }
++    }
++  } else {
++    c_derived_tbl *tbl = entropy->derived_tbls[entropy->ac_tbl_no];
++
++    LOAD_LOCAL_STATE
++    for (i = 0; i < num_blocks; i++) {
++      eob = entropy->AC_refine_prepare(blocks[i], order, Sl, Al, absvalues,
++                                       bits);
++
++      r = 0;
++      BR = 0;
++      BR_buffer = entropy->bit_buffer + BE;
++      position = 0;
++      for (word = 0; word < 8 / SIZEOF_SIZE_T; word++) {
++        zerobits = bits[word];
++        signbits = bits[word + 8 / SIZEOF_SIZE_T];
++        k = word * 8 * SIZEOF_SIZE_T;
++        while (zerobits) {
++          idx = count_zeroes(&zerobits);
++          signbits >>= idx;
++          k += idx;
++          r += k - position;
++          position = k;
++          while (r > 15 && position <= eob) {
++            EMIT_EOBRUN_LOCAL
++            EMIT_BITS_LOCAL(tbl->ehufco[0xF0], tbl->ehufsi[0xF0])
++            r -= 16;
++            EMIT_BUFFERED_BITS_LOCAL(BR_buffer, BR)
++            BR_buffer = entropy->bit_buffer;
++            BR = 0;
++          }
++          temp = absvalues[position++];
++          if (temp > 1)
++            BR_buffer[BR++] = (char)(temp & 1);
++          else {
++            EMIT_EOBRUN_LOCAL
++            EMIT_BITS_LOCAL(tbl->ehufco[(r << 4) + 1],
++                            tbl->ehufsi[(r << 4) + 1])
++            EMIT_BITS_LOCAL((unsigned int)(signbits & 1), 1)
++            EMIT_BUFFERED_BITS_LOCAL(BR_buffer, BR)
++            BR_buffer = entropy->bit_buffer;
++            BR = 0;
++            r = 0;
++          }
++          k++;
++          signbits >>= 1;
++          zerobits >>= 1;
++        }
++      }
++
++      r |= Sl - position;
++
++      if (r > 0 || BR > 0) {
++        EOBRUN++;
++        BE += BR;
++        if (EOBRUN == 0x7FFF || BE > (MAX_CORR_BITS - DCTSIZE2 + 1))
++          EMIT_EOBRUN_LOCAL
++      }
++    }
++    STORE_LOCAL_STATE
++  }
++
++  entropy->EOBRUN = EOBRUN;
++  entropy->BE = BE;
++  cinfo->dest->next_output_byte = entropy->next_output_byte;
++  cinfo->dest->free_in_buffer = entropy->free_in_buffer;
++}
++
+ 
+ /*
+  * Finish up at the end of a Huffman-compressed progressive scan.

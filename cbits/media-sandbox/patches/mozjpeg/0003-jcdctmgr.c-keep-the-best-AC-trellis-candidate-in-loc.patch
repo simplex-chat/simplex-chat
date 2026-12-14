@@ -1,0 +1,116 @@
+From 9590e68240b7e657ffe3df8e7b9009cbf1e1636e Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 22:59:08 +0000
+Subject: [PATCH 3/5] jcdctmgr.c: keep the best AC trellis candidate in local
+ variables
+
+The search of quantize_trellis() for each AC coefficient stored every better candidate into the coefficient block, accumulated_cost[] and run_start[], and read the cost back for each comparison.  Where the arrays and the block share one memory, as in WebAssembly, the compiler then has to reload every value of the search after each store.  The search now keeps the lowest cost, its candidate and its run start in local variables and stores them once.  It also reads the ZRL code size once, sums the costs of a run start once for its candidates, and skips the division of a coefficient that is below half its quantizer.  The candidates are compared in the same order with the same floating-point operations, so the output is identical.
+---
+ jcdctmgr.c | 49 ++++++++++++++++++++++++++++---------------------
+ 1 file changed, 28 insertions(+), 21 deletions(-)
+
+diff --git a/jcdctmgr.c b/jcdctmgr.c
+index 489c9f7..9b5def7 100644
+--- a/jcdctmgr.c
++++ b/jcdctmgr.c
+@@ -964,9 +964,11 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+   float cost_all_zeros;
+   float best_cost_skip;
+   float cost;
++  float run_cost;
+   int zero_run;
+   int run_bits;
+   int rate;
++  const int zrl_bits = actbl->ehufsi[0xf0];
+   float *accumulated_dc_cost[DC_TRELLIS_MAX_CANDIDATES];
+   int *dc_cost_backtrack[DC_TRELLIS_MAX_CANDIDATES];
+   JCOEF *dc_candidate[DC_TRELLIS_MAX_CANDIDATES];
+@@ -1129,15 +1131,17 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+       int x = abs(src[bi][z]);
+       int q = 8 * qtbl->quantval[z];
+       int candidate[16];
+-      int candidate_bits[16];
+       float candidate_dist[16];
+       int num_candidates;
+       int r;
+       int qval;
++      float zero_dist = accumulated_zero_dist[i-1];
++      float min_cost = 1e38;
++      int min_k = -1, min_j = 0;
+       
+-      accumulated_zero_dist[i] = x * x * lambda * lambda_tbl[z] + accumulated_zero_dist[i-1];
+-      
+-      qval = (x + q/2) / q; /* quantized value (round nearest) */
++      accumulated_zero_dist[i] = x * x * lambda * lambda_tbl[z] + zero_dist;
++
++      qval = x < q/2 ? 0 : (x + q/2) / q; /* quantized value (round nearest) */
+ 
+       if (qval == 0) {
+         coef_blocks[bi][z] = 0;
+@@ -1147,45 +1151,48 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+ 
+       if (qval >= (1<<max_coef_bits))
+         qval = (1<<max_coef_bits)-1;
+-      
++
+       num_candidates = JPEG_NBITS(qval);
+       for (k = 0; k < num_candidates; k++) {
+         int delta;
+         candidate[k] = (k < num_candidates - 1) ? (2 << k) - 1 : qval;
+         delta = candidate[k] * q - x;
+-        candidate_bits[k] = k+1;
+         candidate_dist[k] = delta * delta * lambda * lambda_tbl[z];
+       }
+-      
+-      accumulated_cost[i] = 1e38;
+-      
++
+       for (r = 0; r < num_run_starts; r++) {
+         j = run_starts[r];
+ 
+         zero_run = i - 1 - j;
+-        if ((zero_run >> 4) && actbl->ehufsi[0xf0] == 0)
++        if ((zero_run >> 4) && zrl_bits == 0)
+           continue;
+-        
+-        run_bits = (zero_run >> 4) * actbl->ehufsi[0xf0];
++
++        run_bits = (zero_run >> 4) * zrl_bits;
+         zero_run &= 15;
++        run_cost = zero_dist - accumulated_zero_dist[j] + accumulated_cost[j];
+ 
+         for (k = 0; k < num_candidates; k++) {
+-          int coef_bits = actbl->ehufsi[16 * zero_run + candidate_bits[k]];
++          int coef_bits = actbl->ehufsi[16 * zero_run + k + 1];
+           if (coef_bits == 0)
+             continue;
+-          
+-          rate = coef_bits + candidate_bits[k] + run_bits;
++
++          rate = coef_bits + k + 1 + run_bits;
+           cost = rate + candidate_dist[k];
+-          cost += accumulated_zero_dist[i-1] - accumulated_zero_dist[j] + accumulated_cost[j];
+-          
+-          if (cost < accumulated_cost[i]) {
+-            coef_blocks[bi][z] = (candidate[k] ^ sign) - sign;
+-            accumulated_cost[i] = cost;
+-            run_start[i] = j;
++          cost += run_cost;
++
++          if (cost < min_cost) {
++            min_cost = cost;
++            min_k = k;
++            min_j = j;
+           }
+         }
+       }
+ 
++      accumulated_cost[i] = min_cost;
++      if (min_k >= 0) {
++        coef_blocks[bi][z] = (candidate[min_k] ^ sign) - sign;
++        run_start[i] = min_j;
++      }
+       if (coef_blocks[bi][z] != 0)
+         run_starts[num_run_starts++] = i;
+     }

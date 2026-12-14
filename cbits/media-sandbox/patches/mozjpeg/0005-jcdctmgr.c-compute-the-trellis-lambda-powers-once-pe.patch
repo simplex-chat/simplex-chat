@@ -1,0 +1,35 @@
+From 7e7872efea1cae562cdd07ae2ccef2912eb6301d Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 23:01:02 +0000
+Subject: [PATCH 5/5] jcdctmgr.c: compute the trellis lambda powers once per
+ call
+
+quantize_trellis() computed pow(2.0, lambda_log_scale1) and pow(2.0, lambda_log_scale2) for every block.  It now computes them once per call; the lambda of each block is the same.
+---
+ jcdctmgr.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/jcdctmgr.c b/jcdctmgr.c
+index 03c0e9f..260f404 100644
+--- a/jcdctmgr.c
++++ b/jcdctmgr.c
+@@ -952,6 +952,8 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+   float lambda_base;
+   float lambda;
+   float lambda_dc;
++  const double lambda_scale1 = pow(2.0, cinfo->master->lambda_log_scale1);
++  const double lambda_scale2 = pow(2.0, cinfo->master->lambda_log_scale2);
+   const float *lambda_tbl = (cinfo->master->use_lambda_weight_tbl) ?
+                             jpeg_lambda_weights_csf_luma :
+                             jpeg_lambda_weights_flat;
+@@ -1035,8 +1037,7 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+     norm /= 63.0;
+     
+     if (cinfo->master->lambda_log_scale2 > 0.0)
+-      lambda = pow(2.0, cinfo->master->lambda_log_scale1) * lambda_base /
+-                   (pow(2.0, cinfo->master->lambda_log_scale2) + norm);
++      lambda = lambda_scale1 * lambda_base / (lambda_scale2 + norm);
+     else
+       lambda = pow(2.0, cinfo->master->lambda_log_scale1 - 12.0) * lambda_base;
+     

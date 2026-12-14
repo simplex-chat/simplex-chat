@@ -1,0 +1,31 @@
+From c3c5590c20458401e57cc7e408e28b56d1502fd8 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 23:19:05 +0000
+Subject: [PATCH 7/8] jcphuff.c: inline emit_bits() and emit_symbol()
+
+The progressive Huffman encoder calls emit_symbol() and emit_bits() for every nonzero coefficient, twice per scan with Huffman optimization, and emit_bits() returns at once in the statistics pass.  Both are now always inlined, as count_zeroes() is, so that a coefficient costs no call.  The output is identical.
+---
+ jcphuff.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/jcphuff.c b/jcphuff.c
+index 522a07a..3499e96 100644
+--- a/jcphuff.c
++++ b/jcphuff.c
+@@ -319,6 +319,7 @@ dump_buffer(phuff_entropy_ptr entropy)
+  * between calls, so 24 bits are sufficient.
+  */
+ 
++INLINE
+ LOCAL(void)
+ emit_bits(phuff_entropy_ptr entropy, unsigned int code, int size)
+ /* Emit some bits, unless we are in gather mode */
+@@ -371,6 +372,7 @@ flush_bits(phuff_entropy_ptr entropy)
+  * Emit (or just count) a Huffman symbol.
+  */
+ 
++INLINE
+ LOCAL(void)
+ emit_symbol(phuff_entropy_ptr entropy, int tbl_no, int symbol)
+ {

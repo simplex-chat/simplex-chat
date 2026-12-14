@@ -1,0 +1,109 @@
+From 155865b1b559a4270af8fbe4db489be020c267ab Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 00:13:36 +0000
+Subject: [PATCH 11/11] jcdctmgr.c: compute the zero distortions of a trellis
+ block in one pass
+
+For each coefficient of the band, the AC trellis loaded the coefficient, its quantization value and its lambda weight in zigzag order to compute its distortion when quantized to zero and whether it rounds to zero, which is the outcome for most coefficients.  A pass over the block in natural order now computes these distortions, with the same float operations, and a mask of the coefficients that round to a nonzero value, with WebAssembly SIMD when it is available, so that the zigzag loop adds the distortion and loads the coefficient only when it rounds to a nonzero value.  The output is identical.
+---
+ jcdctmgr.c | 53 ++++++++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 46 insertions(+), 7 deletions(-)
+
+diff --git a/jcdctmgr.c b/jcdctmgr.c
+index 50d0b12..cf0a7a4 100644
+--- a/jcdctmgr.c
++++ b/jcdctmgr.c
+@@ -26,6 +26,9 @@
+ #include "jpeg_nbits.h"
+ #include <assert.h>
+ #include <math.h>
++#ifdef __wasm_simd128__
++#include <wasm_simd128.h>
++#endif
+ 
+ 
+ /* Private subobject for this module */
+@@ -941,6 +944,8 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+   int i, j, k, l;
+   float accumulated_zero_dist[DCTSIZE2];
+   float accumulated_cost[DCTSIZE2];
++  float coef_zero_dist[DCTSIZE2];
++  unsigned long long nonzero_coefs;
+   int run_start[DCTSIZE2];
+   int run_starts[DCTSIZE2];
+   int num_run_starts;
+@@ -1121,14 +1126,45 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+     }
+ 
+     /* Do AC coefficients */
++    nonzero_coefs = 0;
++#ifdef __wasm_simd128__
++    for (k = 0; k < DCTSIZE2; k += 8) {
++      const v128_t coefs = wasm_v128_load(src[bi] + k);
++      const v128_t quantvals = wasm_v128_load(qtbl->quantval + k);
++      const v128_t x_low = wasm_i32x4_abs(wasm_i32x4_extend_low_i16x8(coefs));
++      const v128_t x_high = wasm_i32x4_abs(wasm_i32x4_extend_high_i16x8(coefs));
++      const v128_t nonzero = wasm_i16x8_narrow_i32x4(
++        wasm_i32x4_ge(x_low, wasm_i32x4_shl(wasm_u32x4_extend_low_u16x8(quantvals), 2)),
++        wasm_i32x4_ge(x_high, wasm_i32x4_shl(wasm_u32x4_extend_high_u16x8(quantvals), 2)));
++
++      wasm_v128_store(coef_zero_dist + k,
++                      wasm_f32x4_mul(wasm_f32x4_mul(wasm_f32x4_convert_i32x4(wasm_i32x4_mul(x_low, x_low)),
++                                                    wasm_f32x4_splat(lambda)),
++                                     wasm_v128_load(lambda_tbl + k)));
++      wasm_v128_store(coef_zero_dist + k + 4,
++                      wasm_f32x4_mul(wasm_f32x4_mul(wasm_f32x4_convert_i32x4(wasm_i32x4_mul(x_high, x_high)),
++                                                    wasm_f32x4_splat(lambda)),
++                                     wasm_v128_load(lambda_tbl + k + 4)));
++      nonzero_coefs |= (unsigned long long)wasm_i16x8_bitmask(nonzero) << k;
++    }
++#else
++    for (k = 0; k < DCTSIZE2; k++) {
++      int x = abs(src[bi][k]);
++
++      coef_zero_dist[k] = x * x * lambda * lambda_tbl[k];
++      if (x >= 4 * qtbl->quantval[k])
++        nonzero_coefs |= 1ULL << k;
++    }
++#endif
++
+     run_starts[0] = Ss-1;
+     num_run_starts = 1;
+     for (i = Ss; i <= Se; i++) {
+       int z = jpeg_natural_order[i];
+ 
+-      int sign = src[bi][z] >> 31;
+-      int x = abs(src[bi][z]);
+-      int q = 8 * qtbl->quantval[z];
++      int sign;
++      int x;
++      int q;
+       int candidate[16];
+       float candidate_dist[16];
+       int num_candidates;
+@@ -1137,17 +1173,20 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+       float zero_dist = accumulated_zero_dist[i-1];
+       float min_cost = 1e38;
+       int min_k = -1, min_j = 0;
+-      
+-      accumulated_zero_dist[i] = x * x * lambda * lambda_tbl[z] + zero_dist;
+ 
+-      qval = x < q/2 ? 0 : (x + q/2) / q; /* quantized value (round nearest) */
++      accumulated_zero_dist[i] = coef_zero_dist[z] + zero_dist;
+ 
+-      if (qval == 0) {
++      if (!((nonzero_coefs >> z) & 1)) {
+         coef_blocks[bi][z] = 0;
+         accumulated_cost[i] = 1e38; /* Shouldn't be needed */
+         continue;
+       }
+ 
++      sign = src[bi][z] >> 31;
++      x = abs(src[bi][z]);
++      q = 8 * qtbl->quantval[z];
++      qval = (x + q/2) / q; /* quantized value (round nearest) */
++
+       if (qval >= (1<<max_coef_bits))
+         qval = (1<<max_coef_bits)-1;
+ 

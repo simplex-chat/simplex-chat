@@ -1,0 +1,148 @@
+From dc97c6a5cb1fa288422e123a8ee95f9297a54dee Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 23:14:53 +0000
+Subject: [PATCH 6/8] jccoefct.c, jcphuff.c: keep coefficients in zigzag order
+ for progressive scans
+
+A progressive encode reads every coefficient block in each scan, twice with Huffman optimization, through jpeg_natural_order, and with optimize_scans in many candidate scans.  Before the first pass that only reads the full coefficient buffer, after any trellis passes, the coefficient controller now stores each buffered block in zigzag order, once, and sets cinfo->master->block_order, the position in a buffered block of each coefficient in zigzag order, from jpeg_natural_order to jpeg_identity_order.  The progressive Huffman encoder reads the blocks through block_order, so that the coefficients of a scan are consecutive in memory.  Sequential and arithmetic-coded scans keep the natural order.  The output is identical.
+---
+ jccoefct.c | 36 ++++++++++++++++++++++++++++++++++++
+ jcmaster.c |  1 +
+ jcphuff.c  |  6 ++++--
+ jpegint.h  |  2 ++
+ jutils.c   | 11 +++++++++++
+ 5 files changed, 54 insertions(+), 2 deletions(-)
+
+diff --git a/jccoefct.c b/jccoefct.c
+index c4e7998..547d724 100644
+--- a/jccoefct.c
++++ b/jccoefct.c
+@@ -99,6 +99,38 @@ start_iMCU_row(j_compress_ptr cinfo)
+ }
+ 
+ 
++#ifdef FULL_COEF_BUFFER_SUPPORTED
++
++LOCAL(void)
++store_blocks_in_zigzag_order(j_compress_ptr cinfo)
++{
++  my_coef_ptr coef = (my_coef_ptr)cinfo->coef;
++  JDIMENSION row, col, rows, cols;
++  JBLOCKARRAY buffer;
++  JCOEF zigzag[DCTSIZE2];
++  int ci, k;
++
++  for (ci = 0; ci < cinfo->num_components; ci++) {
++    rows = (JDIMENSION)jround_up((long)cinfo->comp_info[ci].height_in_blocks,
++                                 (long)cinfo->comp_info[ci].v_samp_factor);
++    cols = (JDIMENSION)jround_up((long)cinfo->comp_info[ci].width_in_blocks,
++                                 (long)cinfo->comp_info[ci].h_samp_factor);
++    for (row = 0; row < rows; row++) {
++      buffer = (*cinfo->mem->access_virt_barray)
++        ((j_common_ptr)cinfo, coef->whole_image[ci], row, (JDIMENSION)1, TRUE);
++      for (col = 0; col < cols; col++) {
++        for (k = 0; k < DCTSIZE2; k++)
++          zigzag[k] = buffer[0][col][jpeg_natural_order[k]];
++        memcpy(buffer[0][col], zigzag, sizeof(zigzag));
++      }
++    }
++  }
++  cinfo->master->block_order = jpeg_identity_order;
++}
++
++#endif
++
++
+ /*
+  * Initialize for a processing pass.
+  */
+@@ -126,6 +158,10 @@ start_pass_coef(j_compress_ptr cinfo, J_BUF_MODE pass_mode)
+   case JBUF_CRANK_DEST:
+     if (coef->whole_image[0] == NULL)
+       ERREXIT(cinfo, JERR_BAD_BUFFER_MODE);
++    if (cinfo->progressive_mode && !cinfo->arith_code &&
++        !cinfo->master->trellis_passes &&
++        cinfo->master->block_order == jpeg_natural_order)
++      store_blocks_in_zigzag_order(cinfo);
+     coef->pub._compress_data = compress_output;
+     break;
+ #endif
+diff --git a/jcmaster.c b/jcmaster.c
+index 39eb373..7237985 100644
+--- a/jcmaster.c
++++ b/jcmaster.c
+@@ -1051,6 +1051,7 @@ jinit_c_master_control(j_compress_ptr cinfo, boolean transcode_only)
+   master->pub.finish_pass = finish_pass_master;
+   master->pub.is_last_pass = FALSE;
+   master->pub.call_pass_startup = FALSE;
++  master->pub.block_order = jpeg_natural_order;
+ 
+   if (cinfo->scan_info != NULL) {
+ #ifdef NEED_SCAN_SCRIPT
+diff --git a/jcphuff.c b/jcphuff.c
+index e1a2f70..522a07a 100644
+--- a/jcphuff.c
++++ b/jcphuff.c
+@@ -681,7 +681,8 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+ #endif
+ 
+   /* Prepare data */
+-  entropy->AC_first_prepare(MCU_data[0][0], jpeg_natural_order + cinfo->Ss,
++  entropy->AC_first_prepare(MCU_data[0][0],
++                            cinfo->master->block_order + cinfo->Ss,
+                             Sl, Al, values, bits);
+ 
+   zerobits = bits[0];
+@@ -952,7 +953,8 @@ encode_mcu_AC_refine(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+ 
+   /* Prepare data */
+   EOBPTR = absvalues +
+-    entropy->AC_refine_prepare(MCU_data[0][0], jpeg_natural_order + cinfo->Ss,
++    entropy->AC_refine_prepare(MCU_data[0][0],
++                               cinfo->master->block_order + cinfo->Ss,
+                                Sl, Al, absvalues, bits);
+ 
+   /* Encode the AC coefficients per section G.1.2.3, fig. G.7 */
+diff --git a/jpegint.h b/jpegint.h
+index e4f17fe..bd8aaf2 100644
+--- a/jpegint.h
++++ b/jpegint.h
+@@ -107,6 +107,7 @@ struct jpeg_comp_master {
+   boolean use_lambda_weight_tbl; /* TRUE=use lambda weighting table */
+   boolean use_scans_in_trellis; /* TRUE=use scans in trellis optimization */
+   boolean trellis_passes; /* TRUE=currently doing trellis-related passes [not exposed] */
++  const int *block_order;
+   boolean trellis_q_opt; /* TRUE=optimize quant table in trellis loop */
+   boolean overshoot_deringing; /* TRUE=preprocess input to reduce ringing of edges on white background */
+ 
+@@ -672,6 +673,7 @@ EXTERN(void) quantize_trellis_arith
+ extern const int jpeg_zigzag_order[]; /* natural coef order to zigzag order */
+ #endif
+ extern const int jpeg_natural_order[]; /* zigzag coef order to natural order */
++extern const int jpeg_identity_order[];
+ 
+ /* Arithmetic coding probability estimation tables in jaricom.c */
+ extern const JLONG jpeg_aritab[];
+diff --git a/jutils.c b/jutils.c
+index 24caac1..7969736 100644
+--- a/jutils.c
++++ b/jutils.c
+@@ -69,6 +69,17 @@ const int jpeg_natural_order[DCTSIZE2 + 16] = {
+  63, 63, 63, 63, 63, 63, 63, 63
+ };
+ 
++const int jpeg_identity_order[DCTSIZE2] = {
++  0,  1,  2,  3,  4,  5,  6,  7,
++  8,  9, 10, 11, 12, 13, 14, 15,
++ 16, 17, 18, 19, 20, 21, 22, 23,
++ 24, 25, 26, 27, 28, 29, 30, 31,
++ 32, 33, 34, 35, 36, 37, 38, 39,
++ 40, 41, 42, 43, 44, 45, 46, 47,
++ 48, 49, 50, 51, 52, 53, 54, 55,
++ 56, 57, 58, 59, 60, 61, 62, 63
++};
++
+ 
+ /*
+  * Arithmetic utilities

@@ -1,0 +1,59 @@
+From 5bb017548a1cde0112928d8703c22b4cc53bd617 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 22:59:52 +0000
+Subject: [PATCH 4/5] jcdctmgr.c: count DC trellis bits with JPEG_NBITS and
+ keep the best in locals
+
+The DC trellis of quantize_trellis() counted the bits of each difference between two candidates in a loop, and stored each better predecessor and its cost into accumulated_dc_cost[] and dc_cost_backtrack[] before comparing the next.  It now counts the bits with JPEG_NBITS(), whose argument is at most twice the largest DC coefficient, below 65536, and keeps the best predecessor in local variables until all are compared.  The output is identical.
+---
+ jcdctmgr.c | 23 ++++++++++-------------
+ 1 file changed, 10 insertions(+), 13 deletions(-)
+
+diff --git a/jcdctmgr.c b/jcdctmgr.c
+index 9b5def7..03c0e9f 100644
+--- a/jcdctmgr.c
++++ b/jcdctmgr.c
+@@ -1091,32 +1091,29 @@ quantize_trellis(j_compress_ptr cinfo, c_derived_tbl *dctbl, c_derived_tbl *actb
+           dc_delta = dc_candidate[k][bi] - *last_dc_val;
+ 
+           /* Derive number of suffix bits */
+-          bits = 0;
+           dc_delta = abs(dc_delta);
+-          while (dc_delta) {
+-            dc_delta >>= 1;
+-            bits++;
+-          }
++          bits = JPEG_NBITS(dc_delta);
+           cost = bits + dctbl->ehufsi[bits] + dc_candidate_dist;
+           accumulated_dc_cost[k][0] = cost;
+           dc_cost_backtrack[k][0] = -1;
+         } else {
++          float min_cost = 0;
++          int min_l = 0;
++
+           for (l = 0; l < dc_trellis_candidates; l++) {
+             dc_delta = dc_candidate[k][bi] - dc_candidate[l][bi-1];
+ 
+             /* Derive number of suffix bits */
+-            bits = 0;
+             dc_delta = abs(dc_delta);
+-            while (dc_delta) {
+-              dc_delta >>= 1;
+-              bits++;
+-            }
++            bits = JPEG_NBITS(dc_delta);
+             cost = bits + dctbl->ehufsi[bits] + dc_candidate_dist + accumulated_dc_cost[l][bi-1];
+-            if (l == 0 || cost < accumulated_dc_cost[k][bi]) {
+-              accumulated_dc_cost[k][bi] = cost;
+-              dc_cost_backtrack[k][bi] = l;
++            if (l == 0 || cost < min_cost) {
++              min_cost = cost;
++              min_l = l;
+             }
+           }
++          accumulated_dc_cost[k][bi] = min_cost;
++          dc_cost_backtrack[k][bi] = min_l;
+         }
+       }
+     }

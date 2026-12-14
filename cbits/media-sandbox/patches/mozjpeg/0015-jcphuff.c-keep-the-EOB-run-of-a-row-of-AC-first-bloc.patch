@@ -1,0 +1,170 @@
+From d926e9126814ad6fb0a0860ff34ad0c16b48f0ad Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 01:26:20 +0000
+Subject: [PATCH 15/16] jcphuff.c: keep the EOB run of a row of AC first blocks
+ in a local variable
+
+encode_blocks_AC_first() stored its local bit buffer in the entropy encoder and called emit_eobrun() for each block that ended a run of empty blocks, and kept EOBRUN in the entropy encoder.  It now keeps EOBRUN and BE in local variables and counts or emits the EOB run with the macros of encode_blocks_AC_refine(), which do what emit_eobrun() does; BE stays 0 in AC first scans, so no correction bits are emitted.  The output is identical.
+---
+ jcphuff.c | 100 ++++++++++++++++++++++++++----------------------------
+ 1 file changed, 49 insertions(+), 51 deletions(-)
+
+diff --git a/jcphuff.c b/jcphuff.c
+index ef7d3e3..742f298 100644
+--- a/jcphuff.c
++++ b/jcphuff.c
+@@ -796,6 +796,41 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+   put_bits = entropy->put_bits; \
+ }
+ 
++#define COUNT_EOBRUN_LOCAL { \
++  if (EOBRUN > 0) { \
++    int eob_nbits = JPEG_NBITS_NONZERO(EOBRUN) - 1; \
++    if (eob_nbits > 14) \
++      ERREXIT(cinfo, JERR_HUFF_MISSING_CODE); \
++    counts[eob_nbits << 4]++; \
++    EOBRUN = 0; \
++    BE = 0; \
++  } \
++}
++
++#define EMIT_BUFFERED_BITS_LOCAL(bufstart, nbits) { \
++  char *buffered = (bufstart); \
++  unsigned int buffered_bits = (nbits); \
++  while (buffered_bits > 0) { \
++    EMIT_BITS_LOCAL((unsigned int)(*buffered), 1) \
++    buffered++; \
++    buffered_bits--; \
++  } \
++}
++
++#define EMIT_EOBRUN_LOCAL { \
++  if (EOBRUN > 0) { \
++    int eob_nbits = JPEG_NBITS_NONZERO(EOBRUN) - 1; \
++    if (eob_nbits > 14) \
++      ERREXIT(cinfo, JERR_HUFF_MISSING_CODE); \
++    EMIT_BITS_LOCAL(tbl->ehufco[eob_nbits << 4], tbl->ehufsi[eob_nbits << 4]) \
++    if (eob_nbits) \
++      EMIT_BITS_LOCAL(EOBRUN, eob_nbits) \
++    EOBRUN = 0; \
++    EMIT_BUFFERED_BITS_LOCAL(entropy->bit_buffer, BE) \
++    BE = 0; \
++  } \
++}
++
+ INLINE
+ LOCAL(int)
+ lowest_bit(unsigned long long x)
+@@ -853,6 +888,8 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+   const int *order = cinfo->master->block_order + cinfo->Ss;
+   int max_coef_bits = cinfo->data_precision + 2;
+   int temp, temp2, nbits, r, k, next;
++  unsigned int EOBRUN = entropy->EOBRUN;
++  unsigned int BE = entropy->BE;
+   UJCOEF values_unaligned[2 * DCTSIZE2 + 15];
+   UJCOEF *values;
+   unsigned long long zerobits;
+@@ -883,8 +920,8 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+     for (i = 0; i < num_blocks; i++) {
+       zerobits = nonzero_AC_first(cinfo, entropy, blocks[i], Sl, values, bits);
+ 
+-      if (zerobits && (entropy->EOBRUN > 0))
+-        emit_eobrun(entropy);
++      if (zerobits)
++        COUNT_EOBRUN_LOCAL
+ 
+       next = 0;
+       while (zerobits) {
+@@ -905,9 +942,9 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+       }
+ 
+       if (next < Sl) {
+-        entropy->EOBRUN++;
+-        if (entropy->EOBRUN == 0x7FFF)
+-          emit_eobrun(entropy);
++        EOBRUN++;
++        if (EOBRUN == 0x7FFF)
++          COUNT_EOBRUN_LOCAL
+       }
+     }
+   } else {
+@@ -917,11 +954,8 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+     for (i = 0; i < num_blocks; i++) {
+       zerobits = nonzero_AC_first(cinfo, entropy, blocks[i], Sl, values, bits);
+ 
+-      if (zerobits && (entropy->EOBRUN > 0)) {
+-        STORE_LOCAL_STATE
+-        emit_eobrun(entropy);
+-        LOAD_LOCAL_STATE
+-      }
++      if (zerobits)
++        EMIT_EOBRUN_LOCAL
+ 
+       next = 0;
+       while (zerobits) {
+@@ -948,17 +982,16 @@ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+       }
+ 
+       if (next < Sl) {
+-        entropy->EOBRUN++;
+-        if (entropy->EOBRUN == 0x7FFF) {
+-          STORE_LOCAL_STATE
+-          emit_eobrun(entropy);
+-          LOAD_LOCAL_STATE
+-        }
++        EOBRUN++;
++        if (EOBRUN == 0x7FFF)
++          EMIT_EOBRUN_LOCAL
+       }
+     }
+     STORE_LOCAL_STATE
+   }
+ 
++  entropy->EOBRUN = EOBRUN;
++  entropy->BE = BE;
+   cinfo->dest->next_output_byte = entropy->next_output_byte;
+   cinfo->dest->free_in_buffer = entropy->free_in_buffer;
+ }
+@@ -1244,41 +1277,6 @@ encode_mcu_AC_refine(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+   return TRUE;
+ }
+ 
+-#define COUNT_EOBRUN_LOCAL { \
+-  if (EOBRUN > 0) { \
+-    int eob_nbits = JPEG_NBITS_NONZERO(EOBRUN) - 1; \
+-    if (eob_nbits > 14) \
+-      ERREXIT(cinfo, JERR_HUFF_MISSING_CODE); \
+-    counts[eob_nbits << 4]++; \
+-    EOBRUN = 0; \
+-    BE = 0; \
+-  } \
+-}
+-
+-#define EMIT_BUFFERED_BITS_LOCAL(bufstart, nbits) { \
+-  char *buffered = (bufstart); \
+-  unsigned int buffered_bits = (nbits); \
+-  while (buffered_bits > 0) { \
+-    EMIT_BITS_LOCAL((unsigned int)(*buffered), 1) \
+-    buffered++; \
+-    buffered_bits--; \
+-  } \
+-}
+-
+-#define EMIT_EOBRUN_LOCAL { \
+-  if (EOBRUN > 0) { \
+-    int eob_nbits = JPEG_NBITS_NONZERO(EOBRUN) - 1; \
+-    if (eob_nbits > 14) \
+-      ERREXIT(cinfo, JERR_HUFF_MISSING_CODE); \
+-    EMIT_BITS_LOCAL(tbl->ehufco[eob_nbits << 4], tbl->ehufsi[eob_nbits << 4]) \
+-    if (eob_nbits) \
+-      EMIT_BITS_LOCAL(EOBRUN, eob_nbits) \
+-    EOBRUN = 0; \
+-    EMIT_BUFFERED_BITS_LOCAL(entropy->bit_buffer, BE) \
+-    BE = 0; \
+-  } \
+-}
+-
+ INLINE
+ LOCAL(unsigned long long)
+ nonzero_AC_refine(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
