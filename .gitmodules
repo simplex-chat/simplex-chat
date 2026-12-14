@@ -19,7 +19,7 @@
 	url = https://github.com/nothings/stb
 [submodule "cbits/media-sandbox/libwebp"]
 	path = cbits/media-sandbox/libwebp
-	url = https://github.com/webmproject/libwebp
+	url = https://github.com/simplex-chat/libwebp
 [submodule "cbits/media-sandbox/wuffs"]
 	path = cbits/media-sandbox/wuffs
 	url = https://github.com/google/wuffs-mirror-release-c
