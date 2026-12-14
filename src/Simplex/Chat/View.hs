@@ -1961,12 +1961,17 @@ viewNameTerms NameTermsText {community, link, termsHash} =
 viewNameOrder :: NameOrder -> [StyledString]
 viewNameOrder order@NameOrder {opens, kind, stage, termEnds, terms} =
   [ viewNameOrderStage order,
-    plain ("opens " <> (case opens of NOAddress -> "your address"; NONothing -> "nothing") <> ", " :: Text) <> paidWith <> plain (", until " <> tshow termEnds)
+    plain ("opens " <> opensText <> ", " :: Text) <> paidWith <> plain (", until " <> tshow termEnds)
   ]
     <> viewNameTerms terms
     <> (if stage == NOSDraft then draftTerms else [])
   where
     NameTermsText {text} = terms
+    opensText = case opens of
+      NOAddress -> "your address"
+      NOChannel {groupId} -> "your channel " <> tshow groupId
+      NOChannelDeleted -> "a deleted channel"
+      NONothing -> "nothing"
     paidWith = case kind of
       NOKCode {codeShown, years} -> plain $ "code " <> codeShown <> ", " <> tshow years <> " years"
       NOKPaid {price, years} -> namePriceStr NamePrice {amount = price, years}
@@ -2000,6 +2005,8 @@ viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, opens, sta
         RGRegistering -> "registering"
         RGRegistered {expiresAt, shownOn} -> "registered until " <> tshow expiresAt <> case (opens, shownOn) of
           (NOAddress, NSONone) -> ", not shown on your address"
+          (NOChannel {}, NSONone) -> ", not shown on your channel"
+          (NOChannel {}, NSOAnother {simplexDomain = StrJSON shown}) -> ", your channel shows " <> safeDecodeUtf8 (strEncode shown)
           (_, NSOAnother {simplexDomain = StrJSON shown}) -> ", your address shows " <> safeDecodeUtf8 (strEncode shown)
           _ -> ""
         RGSignAgain {terms = NameTermsText {termsHash}} -> "the terms changed, to accept them: /_name sign <user ID> " <> tshow nameOrderId <> " " <> safeDecodeUtf8 (strEncode termsHash)
@@ -3071,6 +3078,7 @@ viewChatError isCmd logLevel testView = \case
             NOESignatureNotAsked -> "the order waits for no new terms, or for other ones"
             NOENameCodeHoldsNoName -> "the name code holds no registered name"
             NOENameOpensAnotherAddress -> "the name opens another address, set your address on it at simplex.domains first"
+            NOENotPublicChannel -> "names open only the public channels you own"
             NOEServiceRefused {refusal, retryAfter} -> "the service refused: " <> refusal <> maybe "" (\s -> ", retry in " <> tshow s <> " seconds") retryAfter
             NOEInvalidResponse {message} -> "invalid service response: " <> message
        in ["cannot order name: " <> plain reason]

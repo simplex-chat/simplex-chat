@@ -1394,7 +1394,12 @@ CREATE TABLE test_chat_schema.name_orders (
     last_view text,
     shown smallint DEFAULT 0 NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
+    updated_at timestamp with time zone NOT NULL,
+    move text,
+    move_progress text,
+    code_shown text,
+    group_id bigint,
+    channel_link text
 );
 
 
@@ -3014,6 +3019,10 @@ CREATE INDEX idx_msg_deliveries_message_id ON test_chat_schema.msg_deliveries US
 
 
 
+CREATE INDEX idx_name_orders_group_id ON test_chat_schema.name_orders USING btree (group_id);
+
+
+
 CREATE UNIQUE INDEX idx_name_orders_registration_id ON test_chat_schema.name_orders USING btree (registration_id);
 
 
@@ -3793,6 +3802,11 @@ ALTER TABLE ONLY test_chat_schema.msg_deliveries
 
 ALTER TABLE ONLY test_chat_schema.msg_deliveries
     ADD CONSTRAINT msg_deliveries_message_id_fkey FOREIGN KEY (message_id) REFERENCES test_chat_schema.messages(message_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.name_orders
+    ADD CONSTRAINT name_orders_group_id_fkey FOREIGN KEY (group_id) REFERENCES test_chat_schema.groups(group_id) ON DELETE SET NULL;
 
 
 

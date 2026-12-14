@@ -187,6 +187,7 @@ import Simplex.Chat.Store.SQLite.Migrations.M20261107_link_notices
 import Simplex.Chat.Store.SQLite.Migrations.M20261207_wallet_seeds
 import Simplex.Chat.Store.SQLite.Migrations.M20261208_name_orders
 import Simplex.Chat.Store.SQLite.Migrations.M20261215_name_moves
+import Simplex.Chat.Store.SQLite.Migrations.M20261216_name_order_channels
 import Simplex.Messaging.Agent.Store.Shared (Migration (..))
 
 schemaMigrations :: [(String, Query, Maybe Query)]
@@ -373,7 +374,8 @@ schemaMigrations =
     ("20261107_link_notices", m20261107_link_notices, Just down_m20261107_link_notices),
     ("20261207_wallet_seeds", m20261207_wallet_seeds, Just down_m20261207_wallet_seeds),
     ("20261208_name_orders", m20261208_name_orders, Just down_m20261208_name_orders),
-    ("20261215_name_moves", m20261215_name_moves, Just down_m20261215_name_moves)
+    ("20261215_name_moves", m20261215_name_moves, Just down_m20261215_name_moves),
+    ("20261216_name_order_channels", m20261216_name_order_channels, Just down_m20261216_name_order_channels)
   ]
 
 -- | The list of migrations in ascending order by date

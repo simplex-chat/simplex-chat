@@ -3919,6 +3919,7 @@ export type NameOrderError =
   | NameOrderError.SignatureNotAsked
   | NameOrderError.NameCodeHoldsNoName
   | NameOrderError.NameOpensAnotherAddress
+  | NameOrderError.NotPublicChannel
   | NameOrderError.ServiceRefused
   | NameOrderError.InvalidResponse
 
@@ -3941,6 +3942,7 @@ export namespace NameOrderError {
     | "signatureNotAsked"
     | "nameCodeHoldsNoName"
     | "nameOpensAnotherAddress"
+    | "notPublicChannel"
     | "serviceRefused"
     | "invalidResponse"
 
@@ -4016,6 +4018,10 @@ export namespace NameOrderError {
 
   export interface NameOpensAnotherAddress extends Interface {
     type: "nameOpensAnotherAddress"
+  }
+
+  export interface NotPublicChannel extends Interface {
+    type: "notPublicChannel"
   }
 
   export interface ServiceRefused extends Interface {

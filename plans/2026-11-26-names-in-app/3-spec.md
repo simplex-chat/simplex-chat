@@ -223,6 +223,9 @@ data NameOrderError -- as BadgeRedeemError (Controller.hs:1549-1559)
   | NOEOrderNotPaidInBrowser -- Pay in browser on an order with a code
   | NOEOrderPaid -- Remove order on an order the page paid (Q43 a)
   | NOESignatureNotAsked -- APISignNameOrder on an order that waits for no signature, or under other asked terms
+  | NOENameCodeHoldsNoName -- PR21: the name code finds no registered order whose name the lookup gives the code's address
+  | NOENameOpensAnotherAddress -- PR21: Move into this app for a name whose record opens another address (Q63 a)
+  | NOENotPublicChannel -- NOChannel for a group that is not a public channel the user owns, or NOChannelDeleted
   | NOETermsNotCurrent -- the accepted terms are not the ones the service reads now (P4)
   | NOEDeploymentNotPinned -- the service's deployment is not one this build pins: the app shows an update request (Q47)
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int} -- NameRefusal's tag, bounded as boundedServiceText bounds an unknown code (Commands.hs:5803-5807)
@@ -625,6 +628,7 @@ CREATE TABLE name_orders (
   opens TEXT NOT NULL,
   group_id INTEGER REFERENCES groups(group_id) ON DELETE SET NULL,
   contact_link TEXT,
+  channel_link TEXT,
   code TEXT,
   price INTEGER,
   years INTEGER NOT NULL,
@@ -660,7 +664,7 @@ ALTER TABLE wallet_seeds ADD COLUMN words_shown_at TEXT;
 - `code` is set for an order registered with a code, `price` for a paid order, `move` for a name moved in (PR21): exactly one of them, read into `NameOrderKind`; a row with none or more is a store error. `years` is the code's years (`STPNameCode`), or the price's; 0 for a moved name, whose `term_ends` is the name's expiry from the lookup.
 - `move` (PR21, migration `20261215_name_moves`): the JSON of the signed `NameMove`, sent again unchanged until the service answers it moved or refused; `move_progress`: `released`, `moving` or `moved`, from its last answer; `code_shown`: the name code as 3·1 shows it, its middle replaced by "…". The name code itself is not stored.
 - `address`: the account's address, which the signing read, the binding and the ownership check name; `contact_link`: the address's short link, signed into the reveal; `term_ends` and `terms`: the term and the terms text that 2·3 shows and the account signs (P4).
-- `opens` is `address`, `channel` or `nothing`; a `channel` row whose `group_id` was set to NULL by the channel's deletion reads `NOChannelDeleted` (Q57).
+- `opens` is `address`, `channel` or `nothing`; a `channel` row whose `group_id` was set to NULL by the channel's deletion reads `NOChannelDeleted` (Q57). `group_id` and `channel_link` come with migration `20261216_name_order_channels`; `channel_link` is the channel's short link, signed into the reveal as `RevealLinks.channel`; the claim on a channel is its public group access's domain claim (`APISetPublicGroupAccess`), and "shown" compares the order's name with the channel profile's `group_domain`.
 - `sent_order`: the JSON of `SentFields`, written once when the order is first sent, so a resend matches its order hash (`existingOrder`, Names/Orders.hs:216-220), as the page stores `request` (flow.ts:117-121) and the badge stash keeps its keys for a retry (Store/Badges.hs:100-101).
 - `last_view`: the JSON of the service's last `RegistrationView`, read by `APIGetNameOrders` without a request.
 - `shown`: 1 once the two-way check passed (D60); the worker sets the claim only while it is 0, so Remove name is not undone (Q48).
@@ -750,7 +754,7 @@ The store payment is a row of the generic `@payments`, whose `(provider, provide
 |---|---|---|
 | PR9 | `scripts/ci/desktop-linux/backend.sh`, `scripts/ci/ios-sim/backend.sh`, `names-resolver.py`, `scripts/ci/*/README.md` | continues #8249: the names chain and the store service in the app test backend |
 | PR10 | `src/Simplex/Chat/Controller.hs`, `Library/Commands.hs` | continues #8223: a test build points at a dev store service |
-| PR11, PR12 | Kotlin `views/names/*.kt` (new), `model/SimpleXAPI.kt`, `UserAddressView.kt`, `GroupChatInfoView.kt`, `ConnectPlan.kt`, `SettingsView.kt`, `strings.xml`, `SnapshotTest.kt`, `NamesTest.kt` (new); iOS `Views/Names/*.swift` (new), `AppAPITypes.swift`, `SimpleXAPI.swift`, `UserAddressView.swift`, `GroupChatInfoView.swift`, `NewChatView.swift`, `SettingsView.swift`, `project.pbxproj`, `SnapshotTests.swift`, `NamesTests.swift` (new); `docs/guide/register-simplex-name.md` | Welcome, the address and channel rows, 1·2, 1·4, 1·4a, 2·1 to 2·3, 1·7 to 1·9; the alerts' Register and Re-register open 1·2 (D49) in place of simplex.domains/#testing (NewChatView.swift:1380; ConnectPlan.kt:142); the update alert for `NOEDeploymentNotPinned` (Q47) |
+| PR11, PR12 | Kotlin `views/names/*.kt` (new), `model/SimpleXAPI.kt`, `UserAddressView.kt`, `GroupChatInfoView.kt`, `ConnectPlan.kt`, `SettingsView.kt`, `strings.xml`, `SnapshotTest.kt`, `NamesTest.kt` (new); iOS `Views/Names/*.swift` (new), `AppAPITypes.swift`, `SimpleXAPI.swift`, `UserAddressView.swift`, `GroupChatInfoView.swift`, `NewChatView.swift`, `SettingsView.swift`, `project.pbxproj`, `SnapshotTests.swift`, `NamesTests.swift` (new); `docs/guide/register-simplex-name.md` | on iOS the flow is one app sheet (`showAppSheet`, AppSheet.swift:35) holding a stack of screens, as the Kotlin flow stacks its modals, with 2·1 and 1·5a as sheets over it; Welcome, the address and channel rows, 1·2, 1·4, 1·4a, 2·1 to 2·3, 1·7 to 1·9; the alerts' Register and Re-register open 1·2 (D49) in place of simplex.domains/#testing (NewChatView.swift:1380; ConnectPlan.kt:142); the update alert for `NOEDeploymentNotPinned` (Q47) |
 | PR13, PR14 | the same files | 5·1 to 5·3, 1·10, 1·11 with Remove name, 5·2's Replaced by (Q48), 2·4, 1·7 Taken, sign again |
 | PR15 | `Library/Commands.hs`, `Names/Sign.hs`, `Names/Types.hs` | `BrowserOrder`; `APIPayNameInBrowser`; the worker's `NCFind`; `APIDeleteNameOrder`; recordings `names/order-browser*.json` |
 | PR16 | simplex.domains `webapp/` | the page opened with a `BrowserOrder`: the fragment removed from the address at load with `history.replaceState`, as the search replaces its query (views/search.ts:87); 4·3; 4·4's Open in SimpleX as `simplexchat:/name/order`, as the badge page's `simplexchat:/badge/code/` (apps/simplex-store-service/web/src/routing.ts:24); nothing stored (D65) |

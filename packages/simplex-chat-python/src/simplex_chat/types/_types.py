@@ -2790,6 +2790,9 @@ class NameOrderError_nameCodeHoldsNoName(TypedDict):
 class NameOrderError_nameOpensAnotherAddress(TypedDict):
     type: Literal["nameOpensAnotherAddress"]
 
+class NameOrderError_notPublicChannel(TypedDict):
+    type: Literal["notPublicChannel"]
+
 class NameOrderError_serviceRefused(TypedDict):
     type: Literal["serviceRefused"]
     refusal: str
@@ -2817,11 +2820,12 @@ NameOrderError = (
     | NameOrderError_signatureNotAsked
     | NameOrderError_nameCodeHoldsNoName
     | NameOrderError_nameOpensAnotherAddress
+    | NameOrderError_notPublicChannel
     | NameOrderError_serviceRefused
     | NameOrderError_invalidResponse
 )
 
-NameOrderError_Tag = Literal["serviceNotConfigured", "hiddenProfile", "nameNotOrderable", "noAddressLink", "invalidCode", "codeNotUsable", "codeNotCovering", "termsNotCurrent", "deploymentNotPinned", "orderNotDraft", "orderNotTaken", "nameNotShown", "orderNotPaidInBrowser", "orderPaid", "signatureNotAsked", "nameCodeHoldsNoName", "nameOpensAnotherAddress", "serviceRefused", "invalidResponse"]
+NameOrderError_Tag = Literal["serviceNotConfigured", "hiddenProfile", "nameNotOrderable", "noAddressLink", "invalidCode", "codeNotUsable", "codeNotCovering", "termsNotCurrent", "deploymentNotPinned", "orderNotDraft", "orderNotTaken", "nameNotShown", "orderNotPaidInBrowser", "orderPaid", "signatureNotAsked", "nameCodeHoldsNoName", "nameOpensAnotherAddress", "notPublicChannel", "serviceRefused", "invalidResponse"]
 
 class NamePrice(TypedDict):
     amount: int  # int64

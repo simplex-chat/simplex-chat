@@ -3638,6 +3638,9 @@ NameCodeHoldsNoName:
 NameOpensAnotherAddress:
 - type: "nameOpensAnotherAddress"
 
+NotPublicChannel:
+- type: "notPublicChannel"
+
 ServiceRefused:
 - type: "serviceRefused"
 - refusal: string

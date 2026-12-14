@@ -1069,7 +1069,9 @@ CREATE TABLE name_orders(
   ,
   move TEXT,
   move_progress TEXT,
-  code_shown TEXT
+  code_shown TEXT,
+  group_id INTEGER REFERENCES groups(group_id) ON DELETE SET NULL,
+  channel_link TEXT
 ) STRICT;
 CREATE INDEX contact_profiles_index ON contact_profiles(
   display_name,
@@ -1655,6 +1657,7 @@ CREATE UNIQUE INDEX idx_name_orders_registration_id ON name_orders(
   registration_id
 );
 CREATE INDEX idx_name_orders_user_id ON name_orders(user_id);
+CREATE INDEX idx_name_orders_group_id ON name_orders(group_id);
 CREATE TRIGGER on_group_members_insert_update_summary
 AFTER INSERT ON group_members
 FOR EACH ROW

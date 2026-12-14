@@ -37,7 +37,8 @@ import Bots.StoreService.NamesOwnerTests (labelBytes, ownerOfSelector)
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import NameResolver (contactNameRecord, registerAvailableName, registerName, registerNameUntil)
+import NameResolver (channelNameRecord, contactNameRecord, registerAvailableName, registerName, registerNameUntil)
+import ChatTests.Groups (prepareChannel1Relay)
 import Bots.StoreService.WebUIMock (EphemeralWallet (..), newEphemeralWallet)
 import Control.Applicative ((<|>))
 import Control.Concurrent (threadDelay)
@@ -438,6 +439,7 @@ namesAppRegistrationTests =
     it "registers a name ordered with a prepaid code over SMP: searches it, reads the order waiting, registering and registered, sets the name on the address, removes it from the address, and reads it replaced by another name" testAppNameRegistered
     it "orders a paid name for the browser: drafts it with the price, makes the page's link, removes the order, and places the order the page paid with the link's key" testAppNameBrowser
     it "moves a name bought on the site with its name code: finds its order under the code's key, relays the release, the acceptance and the claim, and sets the name once the lookup names the new account" testAppNameMove
+    it "registers a name for a channel with a prepaid code: signs the channel's link, and sets the name on the channel once the lookup names the account" testAppNameChannelOrder
 
 data AppOrder = AppOrder
   { aoService :: ChatController,
@@ -611,6 +613,50 @@ testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService
     setPhase $ OClosed ICExpired
     alice <##. "name order 2 alicebakers.simplex: paid in the browser, the link expires at "
     apiFixture "names/order-browser-closed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+
+testAppNameChannelOrder :: HasCallStack => TestParams -> IO ()
+testAppNameChannelOrder ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoCode, aoTermsLink, aoTermsHash} ->
+  withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "cath" cathProfile $ \cath -> do
+      enableNamesRole alice
+      (shortLink, _) <- prepareChannel1Relay "team" alice cath
+      [Only (groupId :: Int64)] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT group_id FROM groups WHERE local_display_name = 'team'"
+      let codeText = T.unpack $ formatNameCode aoCode
+          orderCmd = "/_name order 1 alicebakery.simplex channel=" <> show groupId <> " " <> codeText
+          opensLine = "opens your channel " <> show groupId <> ", code "
+      alice ##> orderCmd
+      alice <## "name order 1 alicebakery.simplex: draft"
+      alice <##. opensLine
+      alice <## ("terms: " <> T.unpack aoTermsLink)
+      alice <## ("terms hash: " <> aoTermsHash)
+      alice <## "SimpleX general terms v1"
+      alice <## "to accept the terms and register, repeat the command with terms=<terms hash>"
+      draft <- appNameOrder alice
+      apiFixture "names/channel-order-draft" alice (appOrderPlaceholders ao draft) FixtureRequests {frMarkdown = [], frUris = [], frCommands = [orderCmd]}
+      alice ##> ("/_name register 1 1 " <> aoTermsHash)
+      alice <## "name order 1 alicebakery.simplex: ordering"
+      alice <##. opensLine
+      alice <## ("terms: " <> T.unpack aoTermsLink)
+      alice <## ("terms hash: " <> aoTermsHash)
+      [Only (Just rid)] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT registration_id FROM name_orders" :: IO [Only (Maybe Text)]
+      placeholders <- placedOrderPlaceholders ao alice rid
+      NameOrder {account = W.WalletAddress {W.address = accountAddress}} <- appNameOrder alice
+      RoundedSystemTime now <- getSystemSeconds
+      let setPhase = setPhaseOnService (chatStore cc) (RegistrationId rid)
+          revealAfter = RoundedSystemTime $ now + 10
+      setPhase $ OCommitted Commit {cmTx = Nothing, cmRevealAfter = revealAfter, cmRevealBefore = RoundedSystemTime $ now + 3600}
+      alice <## ("name order 1 alicebakery.simplex: waiting until " <> show (roundedToUTCTime revealAfter))
+      pollUntilTrue $ (\NameOrder {stage} -> stage == NOSPlaced (RegistrationId rid) RGRegistering) <$> appNameOrder alice
+      registerName names (SimplexNameInfo NTPublicGroup $ SimplexDomain TLDSimplex "alicebakery" []) (channelNameRecord "alicebakery.simplex" $ T.pack shortLink) {nrOwner = decodeLatin1 $ strEncode accountAddress, nrResolver = resolverAddr}
+      getCurrentTime >>= setPhase . ORegistered (RoundedSystemTime 1861833600) Nothing
+      concurrentlyN_
+        [ alice <## "name order 1 alicebakery.simplex: registered until 2028-12-31 00:00:00 UTC",
+          do
+            cath <## "alice updated group #team: (signed)"
+            cath <## "updated public group access: domain=alicebakery.simplex"
+        ]
+      apiFixture "names/channel-order-registered" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+      withCCTransaction alice (\db -> DB.query_ db "SELECT group_domain FROM group_profiles WHERE group_domain IS NOT NULL" :: IO [Only Text]) `shouldReturn` [Only "alicebakery.simplex"]
 
 testAppNameMove :: HasCallStack => TestParams -> IO ()
 testAppNameMove ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoTermsLink, aoTermsHash, aoNode = node} ->

@@ -64,21 +64,8 @@ data NameOrder = NameOrder
   }
   deriving (Show)
 
-data NameOpens = NOAddress | NONothing
+data NameOpens = NOAddress | NOChannel {groupId :: Int64} | NOChannelDeleted | NONothing
   deriving (Eq, Show)
-
-instance TextEncoding NameOpens where
-  textEncode = \case
-    NOAddress -> "address"
-    NONothing -> "nothing"
-  textDecode = \case
-    "address" -> Just NOAddress
-    "nothing" -> Just NONothing
-    _ -> Nothing
-
-instance FromField NameOpens where fromField = fromTextField_ textDecode
-
-instance ToField NameOpens where toField = toField . textEncode
 
 data NameOrderKind
   = NOKCode {codeShown :: Text, minLength :: Int, years :: Int}
@@ -182,6 +169,7 @@ data NameOrderError
   | NOESignatureNotAsked
   | NOENameCodeHoldsNoName
   | NOENameOpensAnotherAddress
+  | NOENotPublicChannel
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int}
   | NOEInvalidResponse {message :: Text}
   deriving (Show)

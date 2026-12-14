@@ -73,6 +73,7 @@ data StoredNameOrder = StoredNameOrder
   { nameOrder :: NameOrder,
     payment :: NamePayment,
     contactLink :: Maybe Text,
+    channelLink :: Maybe Text,
     sentOrder :: Maybe SentFields,
     selection :: Maybe RegistrationId,
     lastView :: Maybe RegistrationView,
@@ -97,6 +98,7 @@ data NewNameOrder = NewNameOrder
   { simplexDomain :: SimplexDomain,
     opens :: NameOpens,
     contactLink :: Maybe Text,
+    channelLink :: Maybe Text,
     payment :: NamePayment,
     years :: Int,
     termEnds :: UTCTime,
@@ -109,33 +111,42 @@ paymentColumns = \case
   NPPaid {price = USDCents cents} -> (Nothing, Just $ fromIntegral cents)
   NPMoved -> (Nothing, Nothing)
 
+opensColumns :: NameOpens -> (Text, Maybe Int64)
+opensColumns = \case
+  NOAddress -> ("address", Nothing)
+  NOChannel {groupId} -> ("channel", Just groupId)
+  NOChannelDeleted -> ("channel", Nothing)
+  NONothing -> ("nothing", Nothing)
+
 createNameOrder :: DB.Connection -> User -> Int64 -> Address -> NewNameOrder -> UTCTime -> ExceptT StoreError IO Int64
-createNameOrder db User {userId} walletAccountId address NewNameOrder {simplexDomain, opens, contactLink, payment, years, termEnds, terms} now =
+createNameOrder db User {userId} walletAccountId address NewNameOrder {simplexDomain, opens, contactLink, channelLink, payment, years, termEnds, terms} now =
   ExceptT . firstRow fromOnly (SEInternalError "name order not created") $
     DB.query
       db
       [sql|
         INSERT INTO name_orders
-          (user_id, wallet_account_id, address, simplex_domain, opens, contact_link, code, price, years, term_ends, terms, stage, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)
+          (user_id, wallet_account_id, address, simplex_domain, opens, group_id, contact_link, channel_link, code, price, years, term_ends, terms, stage, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)
         RETURNING name_order_id
       |]
-      ((userId, walletAccountId, address, simplexDomain, opens, contactLink, code, price) :. (years, termEnds, encodeJSON terms, now, now))
+      ((userId, walletAccountId, address, simplexDomain, opensKind, groupId, contactLink, channelLink, code, price) :. (years, termEnds, encodeJSON terms, now, now))
   where
     (code, price) = paymentColumns payment
+    (opensKind, groupId) = opensColumns opens
 
 updateDraftNameOrder :: DB.Connection -> Int64 -> NewNameOrder -> UTCTime -> IO ()
-updateDraftNameOrder db nameOrderId NewNameOrder {simplexDomain, opens, contactLink, payment, years, termEnds, terms} now =
+updateDraftNameOrder db nameOrderId NewNameOrder {simplexDomain, opens, contactLink, channelLink, payment, years, termEnds, terms} now =
   DB.execute
     db
     [sql|
       UPDATE name_orders
-      SET simplex_domain = ?, opens = ?, contact_link = ?, code = ?, price = ?, years = ?, term_ends = ?, terms = ?, updated_at = ?
+      SET simplex_domain = ?, opens = ?, group_id = ?, contact_link = ?, channel_link = ?, code = ?, price = ?, years = ?, term_ends = ?, terms = ?, updated_at = ?
       WHERE name_order_id = ? AND stage = 'draft' AND sent_order IS NULL
     |]
-    ((simplexDomain, opens, contactLink, code, price, years, termEnds, encodeJSON terms) :. (now, nameOrderId))
+    ((simplexDomain, opensKind, groupId, contactLink, channelLink, code, price, years, termEnds, encodeJSON terms) :. (now, nameOrderId))
   where
     (code, price) = paymentColumns payment
+    (opensKind, groupId) = opensColumns opens
 
 getUnsentDraftNameOrder :: DB.Connection -> User -> IO (Maybe (Int64, SimplexDomain))
 getUnsentDraftNameOrder db User {userId} =
@@ -161,23 +172,33 @@ nameOrderQuery =
     SELECT
       o.name_order_id, o.simplex_domain, o.opens, a.account_index, o.address, o.code, o.price, o.years, o.term_ends, o.terms,
       o.created_at, o.contact_link, o.sent_order, o.stage, o.link_expires_at, o.registration_id, o.refusal, o.last_view, o.shown, o.asked_terms,
-      o.move, o.move_progress, o.code_shown
+      o.move, o.move_progress, o.code_shown, o.group_id, o.channel_link, gp.group_domain
     FROM name_orders o
     JOIN wallet_accounts a ON a.wallet_account_id = o.wallet_account_id
+    LEFT JOIN groups g ON g.group_id = o.group_id
+    LEFT JOIN group_profiles gp ON gp.group_profile_id = g.group_profile_id
   |]
 
-type NameOrderRow = (Int64, SimplexDomain, NameOpens, AccountIndex, Address, Maybe Text, Maybe Int64, Int, UTCTime, Text) :. (UTCTime, Maybe Text, Maybe Text, Text, Maybe UTCTime, Maybe Text, Maybe Text, Maybe Text, BoolInt, Maybe Text) :. (Maybe Text, Maybe NameMoveProgress, Maybe Text)
+type NameOrderRow = (Int64, SimplexDomain, Text, AccountIndex, Address, Maybe Text, Maybe Int64, Int, UTCTime, Text) :. (UTCTime, Maybe Text, Maybe Text, Text, Maybe UTCTime, Maybe Text, Maybe Text, Maybe Text, BoolInt, Maybe Text) :. (Maybe Text, Maybe NameMoveProgress, Maybe Text, Maybe Int64, Maybe Text, Maybe SimplexDomain)
 
 toStoredNameOrder :: Maybe SimplexDomain -> UTCTime -> NameOrderRow -> Either StoreError StoredNameOrder
-toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex, address, code_, price_, years, termEnds, termsJSON) :. (createdAt, contactLink, sentOrder_, stage, linkExpiresAt_, registrationId, refusal, lastView_, BI shown, askedTerms_) :. (move_, moveProgress_, codeShown_)) = do
+toStoredNameOrder userClaimed now ((nameOrderId, simplexDomain, opensKind, accountIndex, address, code_, price_, years, termEnds, termsJSON) :. (createdAt, contactLink, sentOrder_, stage, linkExpiresAt_, registrationId, refusal, lastView_, BI shown, askedTerms_) :. (move_, moveProgress_, codeShown_, groupId_, channelLink, channelClaimed)) = do
   terms <- decoded "terms" termsJSON
   sentOrder <- traverse (decoded "sent order") sentOrder_
   lastView <- traverse (decoded "registration view") lastView_
   askedTerms <- traverse (decoded "asked terms") askedTerms_
   move <- traverse (decoded "move") move_
-  case (opens, contactLink) of
-    (NOAddress, Nothing) -> invalid "opens the address without its link"
-    (NONothing, Just _) -> invalid "opens nothing with a link"
+  opens <- case (opensKind, groupId_) of
+    ("address", _) -> Right NOAddress
+    ("channel", Just groupId) -> Right NOChannel {groupId}
+    ("channel", Nothing) -> Right NOChannelDeleted
+    ("nothing", _) -> Right NONothing
+    _ -> invalid $ "opens " <> T.unpack opensKind
+  case (opens, contactLink, channelLink) of
+    (NOAddress, Nothing, _) -> invalid "opens the address without its link"
+    (NOChannel {}, _, Nothing) -> invalid "opens the channel without its link"
+    (NONothing, Just _, _) -> invalid "opens nothing with a link"
+    (NONothing, _, Just _) -> invalid "opens nothing with a link"
     _ -> Right ()
   (payment, kind) <- case (code_, price_, move_) of
     (Just code, Nothing, Nothing) -> Right (NPCode {code}, NOKCode {codeShown = shownNameCode code, minLength = maybe 0 (nameLengthInt . namePrepaidCodeLength) (parseNameCode code), years})
@@ -209,6 +230,7 @@ toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex,
             },
         payment,
         contactLink,
+        channelLink,
         sentOrder,
         selection = if stage == "sending" then RegistrationId <$> registrationId else Nothing,
         lastView,
@@ -216,11 +238,15 @@ toStoredNameOrder claimed now ((nameOrderId, simplexDomain, opens, accountIndex,
         move
       }
   where
-    shownOn = case (opens, claimed) of
-      (NOAddress, Just d)
+    shownOn = case claimed of
+      Just d
         | d == simplexDomain -> NSOThis
         | otherwise -> NSOAnother (StrJSON d)
-      _ -> NSONone
+      Nothing -> NSONone
+    claimed = case (opensKind, groupId_) of
+      ("address", _) -> userClaimed
+      ("channel", Just _) -> channelClaimed
+      _ -> Nothing
     invalid :: String -> Either StoreError a
     invalid e = Left $ SEInternalError $ "name order " <> show nameOrderId <> " " <> e
     decoded :: FromJSON a => String -> Text -> Either StoreError a
@@ -237,20 +263,22 @@ sentFieldsWritten db stage nameOrderId sent termEnds now =
   not . null <$> (DB.query db "UPDATE name_orders SET stage = 'sending', sent_order = ?, term_ends = ?, updated_at = ? WHERE name_order_id = ? AND stage = ? RETURNING name_order_id" (encodeJSON sent, termEnds, now, nameOrderId, stage) :: IO [Only Int64])
 
 setNameOrderSelecting :: DB.Connection -> Int64 -> RegistrationId -> NewNameOrder -> SentFields -> UTCTime -> IO Bool
-setNameOrderSelecting db nameOrderId (RegistrationId rid) NewNameOrder {simplexDomain, opens, contactLink, years, termEnds, terms} sent now =
+setNameOrderSelecting db nameOrderId (RegistrationId rid) NewNameOrder {simplexDomain, opens, contactLink, channelLink, years, termEnds, terms} sent now =
   not . null
     <$> ( DB.query
             db
             [sql|
               UPDATE name_orders
-              SET stage = 'sending', simplex_domain = ?, opens = ?, contact_link = ?, years = ?, term_ends = ?, terms = ?, asked_terms = NULL, sent_order = ?,
+              SET stage = 'sending', simplex_domain = ?, opens = ?, group_id = ?, contact_link = ?, channel_link = ?, years = ?, term_ends = ?, terms = ?, asked_terms = NULL, sent_order = ?,
                 last_view = CASE WHEN price IS NULL THEN NULL ELSE last_view END, shown = 0, updated_at = ?
               WHERE name_order_id = ? AND stage = 'placed' AND registration_id = ?
               RETURNING name_order_id
             |]
-            ((simplexDomain, opens, contactLink, years, termEnds, encodeJSON terms, encodeJSON sent, now) :. (nameOrderId, rid)) ::
+            ((simplexDomain, opensKind, groupId, contactLink, channelLink, years, termEnds, encodeJSON terms, encodeJSON sent, now) :. (nameOrderId, rid)) ::
             IO [Only Int64]
         )
+  where
+    (opensKind, groupId) = opensColumns opens
 
 setNameOrderPlaced :: DB.Connection -> Int64 -> RegistrationId -> UTCTime -> IO ()
 setNameOrderPlaced db nameOrderId (RegistrationId rid) now =
@@ -318,7 +346,7 @@ createMovedName db User {userId} walletAccountId address MovedName {simplexDomai
         VALUES (?,?,?,?,?,?,0,?,?,'moving',?,?,?,?,?,?)
         RETURNING name_order_id
       |]
-      ((userId, walletAccountId, address, simplexDomain, opens, contactLink, termEnds, encodeJSON terms) :. (rid, encodeJSON move, NMPReleased, codeShown, now, now))
+      ((userId, walletAccountId, address, simplexDomain, fst $ opensColumns opens, contactLink, termEnds, encodeJSON terms) :. (rid, encodeJSON move, NMPReleased, codeShown, now, now))
 
 setNameMoveProgress :: DB.Connection -> Int64 -> NameMoveProgress -> UTCTime -> IO ()
 setNameMoveProgress db nameOrderId progress now =
