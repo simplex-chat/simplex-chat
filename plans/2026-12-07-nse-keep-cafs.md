@@ -2,9 +2,9 @@
 
 ## Problem
 
-The notification service extension (NSE) uses more memory with the GHC 9.14.1 core than with the GHC 9.6.3 core: 0.35 to 0.61 MiB more after start in seven runs, and from the third notification on 1 MiB more in 5 of 6 rounds of one run (macOS harness of the NSE's core API flow).
+The notification service extension (NSE) uses more memory with the GHC 9.14 core than with the GHC 9.6.3 core: with 9.14.2, 0.48 MiB more after start, 0.50 MiB more at the peak with one notification and 0.72 MiB more with five; with 9.14.1, 0.35 to 0.61 MiB more after start in seven runs (macOS harness of the NSE's core API flow).
 
-In each major collection, the RTS writes the static link field of every reachable static closure that can refer to a CAF, so the pages of the core's data segment that hold these closures become dirty: 7.88 MiB with 9.6.3, 8.42 MiB with 9.14.1, of 10.45 and 10.97 MiB. With page-in linking (iOS 16 and newer), a page of the core's data that the process does not write stays clean.
+In each major collection, the RTS writes the static link field of every reachable static closure that can refer to a CAF, so the pages of the core's data segment that hold these closures become dirty: 7.88 MiB with 9.6.3, 8.42 MiB with 9.14.1 and 9.14.2, of 10.45, 10.97 and 11.05 MiB. With page-in linking (iOS 16 and newer), a page of the core's data that the process does not write stays clean.
 
 ## Decisions
 
@@ -42,4 +42,4 @@ flowchart TD
 - The SimpleXChat framework, with hs_init.c compiled at -Os with full LTO, in Debug and in Release, which also links with the export list: `haskell_init_nse` calls `rtsSupportsKeepCAFs` of this core and tests its result.
 - The core tests, built with this compiler: the whole suite with `+RTS --keep-cafs`; the Mobile API and direct chat tests with the options of the NSE, with and without `--keep-cafs`.
 - ios-sim smoke test: `haskell_init_nse` of the app's framework, run in a process of the simulator, returns, and the RTS's `keepCAFs` is 0 with the ios-sim core and 1 with the Nix core of this change.
-- On one device with iOS 16 or newer: page-in linking active in the NSE process: the NSE's footprint is below 11 MiB when `haskell_init_nse` starts. When dyld applies all fixups at launch, the footprint at that point includes the 701 pages of the SimpleXChat framework's `__DATA` that have fixups (10.95 MiB), resident or compressed.
+- On one device with iOS 16 or newer: page-in linking active in the NSE process: the NSE's footprint is below 11 MiB when `haskell_init_nse` starts. When dyld applies all fixups at launch, the footprint at that point includes the 706 pages of the SimpleXChat framework's `__DATA` that have fixups (11.03 MiB with the 9.14.2 core), resident or compressed.
