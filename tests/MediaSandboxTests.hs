@@ -34,7 +34,7 @@ import Simplex.Chat.Image (ImageFormat (..), decodeResizable, imageFormat, resiz
 import Simplex.Chat.MediaSandbox
 import System.Directory (listDirectory)
 import System.FilePath ((</>))
-import System.Info (arch, os)
+import System.Info (os)
 import Test.Hspec
 
 mediaSandboxTests :: Spec
@@ -468,21 +468,20 @@ testOrientedFrames = do
       (False, False) -> PixelRGB8 255 255 255
 
 testPrepareAsMaster :: IO ()
-testPrepareAsMaster
-  | arch /= "x86_64" = pendingWith "master's Neon code paths encode other bytes on Arm"
-  | otherwise = forM_ ["tests/fixtures/test.jpg", "tests/fixtures/logo-large-rgba.png", "tests/fixtures/preview-issue1.png"] \file -> do
-      input <- B.readFile file
-      Right (img, profile) <- decodeResizable input
-      Right masterFile <- resizeImage (imageFormat img) 261120 img profile
-      Right masterUri <- resizeImageDataUri 14000 img profile
-      prepared <- prepareImage (PrepareOptions defaultLimits maxImagePixels (HalvedWithin 4320) False (const [PrepareFile PrepareAuto 261120, PrepareDataUri 14000])) input
-      case prepared of
-        Right (_, [Right Prepared {preparedBytes = sandboxFile}, Right Prepared {preparedFormat, preparedBytes = sandboxUri}]) -> do
-          (file, sandboxFile == BL.toStrict masterFile) `shouldBe` (file, True)
-          let (prefix, base64) = B.breakSubstring "," $ BL.toStrict masterUri
-          (file, prefix) `shouldBe` (file, if preparedFormat == PreparedPNG then "data:image/png;base64" else "data:image/jpg;base64")
-          (file, B64.decode (B.drop 1 base64) == Right sandboxUri) `shouldBe` (file, True)
-        _ -> expectationFailure $ file <> ": " <> show (void <$> prepared)
+testPrepareAsMaster =
+  forM_ ["tests/fixtures/test.jpg", "tests/fixtures/logo-large-rgba.png", "tests/fixtures/preview-issue1.png"] \file -> do
+    input <- B.readFile file
+    Right (img, profile) <- decodeResizable input
+    Right masterFile <- resizeImage (imageFormat img) 261120 img profile
+    Right masterUri <- resizeImageDataUri 14000 img profile
+    prepared <- prepareImage (PrepareOptions defaultLimits maxImagePixels (HalvedWithin 4320) False (const [PrepareFile PrepareAuto 261120, PrepareDataUri 14000])) input
+    case prepared of
+      Right (_, [Right Prepared {preparedBytes = sandboxFile}, Right Prepared {preparedFormat, preparedBytes = sandboxUri}]) -> do
+        (file, sandboxFile == BL.toStrict masterFile) `shouldBe` (file, True)
+        let (prefix, base64) = B.breakSubstring "," $ BL.toStrict masterUri
+        (file, prefix) `shouldBe` (file, if preparedFormat == PreparedPNG then "data:image/png;base64" else "data:image/jpg;base64")
+        (file, B64.decode (B.drop 1 base64) == Right sandboxUri) `shouldBe` (file, True)
+      _ -> expectationFailure $ file <> ": " <> show (void <$> prepared)
 
 testPrepareFitted :: IO ()
 testPrepareFitted = do

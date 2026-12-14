@@ -16,7 +16,6 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
-import Data.Maybe (isJust)
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
 import Data.Word (Word32)
@@ -580,25 +579,39 @@ asMaster :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO ()
 asMaster name input square outputs = forM_ outputs $ \output -> do
   prepared <- either (const Nothing) Just <$> prepareOne pickedLimits (InputBytes input) square output
   master <- either (const Nothing) Just <$> masterPrepared input square output
-  if arch == "x86_64"
-    then (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
-    else comparedOnArm name output prepared master
+  when (arch /= "x86_64") $ putStrLn $ armComparison name output prepared master
+  if arch /= "x86_64" && (name, output) == armException
+    then nearMaster name output prepared master
+    else (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
 
-comparedOnArm :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> IO ()
-comparedOnArm name output prepared master = case (picture =<< prepared, picture =<< master) of
-  (Just (format, img), Just (masterFormat, masterImg)) -> do
-    let size = imageSize img
-        masterSize = imageSize masterImg
-        diffs = if size == masterSize then Just (channelDiffs (convertRGBA8 img) (convertRGBA8 masterImg)) else Nothing
-    putStrLn $ "Arm comparison of " <> name <> ", " <> show output <> ": " <> format <> " and master's " <> masterFormat <> "; " <> show (B.length <$> prepared) <> " and " <> show (B.length <$> master) <> " bytes; " <> show size <> " and " <> show masterSize <> "; mean and maximum difference per channel " <> show diffs
-    (name, output, format, nearSize size masterSize, all ((<= 8) . fst) (concat diffs)) `shouldBe` (name, output, masterFormat, True, True)
-  (p, m) -> (name, output, isJust p) `shouldBe` (name, output, isJust m)
+armException :: (String, PrepareOutput)
+armException = ("preview-issue1.png", PrepareFile PrepareJPEG 10000)
+
+armComparison :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> String
+armComparison name output prepared master =
+  "Arm comparison of " <> name <> ", " <> show output <> ": " <> (if prepared == master then "equal bytes" else "different bytes") <> "; " <> show (B.length <$> prepared) <> " and master's " <> show (B.length <$> master) <> " bytes; " <> pictures
   where
-    picture bytes = do
-      encoded <- if "data:image/" `B.isPrefixOf` bytes then either (const Nothing) Just $ B64.decode $ B.drop 8 $ snd $ B.breakSubstring ";base64," bytes else Just bytes
-      img <- either (const Nothing) Just $ decodeImage encoded
-      pure (if "\x89PNG" `B.isPrefixOf` encoded then "PNG" else "JPEG" :: String, img)
-    nearSize (w, h) (w', h') = abs (w - w') * 4 <= max w w' && abs (h - h') * 4 <= max h h'
+    pictures = case (picture =<< prepared, picture =<< master) of
+      (Just (format, img), Just (masterFormat, masterImg)) -> format <> " and " <> masterFormat <> "; " <> show (imageSize img) <> " and " <> show (imageSize masterImg) <> "; mean and maximum difference per channel " <> show (pixelDiffs img masterImg)
+      _ -> "not decoded"
+
+nearMaster :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> IO ()
+nearMaster name output prepared master = case (prepared, master, picture =<< prepared, picture =<< master) of
+  (Just bytes, Just masterBytes, Just (format, img), Just (masterFormat, masterImg)) ->
+    (name, output, format, imageSize img, abs (B.length bytes - B.length masterBytes) * 1000 <= B.length masterBytes, all ((<= 2) . snd) (concat $ pixelDiffs img masterImg))
+      `shouldBe` (name, output, masterFormat, imageSize masterImg, True, True)
+  _ -> expectationFailure $ name <> ", " <> show output <> ": not prepared or not decoded"
+
+picture :: B.ByteString -> Maybe (String, DynamicImage)
+picture bytes = do
+  encoded <- if "data:image/" `B.isPrefixOf` bytes then either (const Nothing) Just $ B64.decode $ B.drop 8 $ snd $ B.breakSubstring ";base64," bytes else Just bytes
+  img <- either (const Nothing) Just $ decodeImage encoded
+  pure (if "\x89PNG" `B.isPrefixOf` encoded then "PNG" else "JPEG", img)
+
+pixelDiffs :: DynamicImage -> DynamicImage -> Maybe [(Double, Int)]
+pixelDiffs img masterImg
+  | imageSize img == imageSize masterImg = Just $ channelDiffs (convertRGBA8 img) (convertRGBA8 masterImg)
+  | otherwise = Nothing
 
 channelDiffs :: Image PixelRGBA8 -> Image PixelRGBA8 -> [(Double, Int)]
 channelDiffs a b = map channel [0 .. 3]
