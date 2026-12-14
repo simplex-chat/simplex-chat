@@ -93,3 +93,4 @@ store_service.ini
 badge_service.ini
 
 cbits/media-sandbox/generated/
+__pycache__/
