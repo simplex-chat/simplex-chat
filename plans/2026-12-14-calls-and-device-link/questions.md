@@ -25,10 +25,10 @@ flowchart TD
 
 - Premise: during a session, the phone's core sends its events to the desktop, so the desktop shows the notifications
   of the phone's profiles, as today (R10). Today the phone stays on its session screen, as leaving it ends the session;
-  with this plan the session continues while the phone is locked (R17), and the phone then shows no notification of
-  its messages and calls: Android shows none, and the iPhone shows "Encrypted message or another app event" for each
-  message. Using the chats on both devices at once is further work (D42). The options are drawn in
-  images/q-19-phone-notifications.svg.
+  with this plan the session continues while the phone is locked (R17), and the phone then shows no notification that
+  names the chat: Android shows none, and the iPhone shows "Encrypted message or another app event" for each message
+  and call, without a call screen. Using the chats on both devices at once is further work (D42). The options are drawn
+  in images/q-19-phone-notifications.svg.
 - Options:
   - (a) Only the desktop notifies.
     No notification twice at the desk; away from the desk, messages and calls reach the user only on the desktop until
@@ -52,8 +52,11 @@ flowchart TD
   - (a) recommended. The call goes on while its own connection holds and ends with the session; Disconnect during a
     call asks first.
     A short loss of the session does not drop the call; the call never outlives its session, so the phone's record of
-    it stays right. Costs: if the call's own connection breaks while the session reconnects, the call waits for the
-    session.
+    it stays right. When the session ends, the phone's core ends the call and tells the contact, at once when the
+    phone is online; otherwise the contact's call ends by itself after 30 s without a connection. Disconnect on the
+    phone ends the call with the session: the session screen asks first, and the Disconnect of the Live Activity and of
+    the notification does not. Costs: if the call's own connection breaks while the session reconnects, the call waits
+    for the session up to its own 30 s, then ends.
   - (b) The call ends as soon as the session is lost.
     Calls drop at every network change of the session.
 - Recommendation: (a), as it keeps calls through short losses and ends them with the session.
@@ -231,7 +234,7 @@ Google's WebRTC M156; "device-link plan" is plans/2026-11-21-device-link.md on `
 | Question | Facts and sources; how the options work |
 |---|---|
 | Q19 | During a session the phone's core sends its events to the desktop (Controller.hs:1832-1837; `allowRemoteEvent` holds back only session events, :1121-1131). Android's notifications of messages and calls come from those events (SimpleXAPI.kt:3170; CallManager.kt:11-17), so the phone shows none during a session. The iOS background change (D25) keeps the chat active in the background during a session (SimpleXApp.swift on `ep/ios-desktop-background`); with the chat active, the notification extension shows each push as it arrives (NotificationService.swift:366), and the push reads "Encrypted message or another app event" (simplexmq at `475c496eae`, Notifications/Server/Push/APNS.hs:301); CallKit's call screen is shown only when the extension processes messages (NotificationService.swift:652-705). The extension may hide notifications (the filtering entitlement, SimpleX NSE.entitlements:13). The desktop shows a system notification of a call when its window is not focused (NtfManager.desktop.kt:24-53). |
-| Q20 | A desktop call of the phone's profile sends its offer, answer, candidates and status through the phone's core (CallView.desktop.kt:40-59, 78); its audio and video go between the desktop and the contact. When a session stops, the desktop switches to its own profiles (SimpleXAPI.kt:3621-3624), and nothing ends the call. A call restarts ICE every 10 s through its messages and ends when it does not reconnect in 30 s (call.ts:312-314, 517-618). |
+| Q20 | A desktop call of the phone's profile sends its offer, answer, candidates and status through the phone's core (CallView.desktop.kt:40-59, 78); its audio and video go between the desktop and the contact. When a session stops, the desktop switches to its own profiles (SimpleXAPI.kt:3621-3624), and nothing ends the call. A call restarts ICE every 10 s through its messages and ends when it does not reconnect in 30 s (call.ts:312-314, 517-618). The iOS background change runs the Live Activity's Disconnect as an App Intent, without a dialog (RemoteCtrlLiveActivity.swift:72 on `ep/ios-desktop-background`). |
 | Q13 | Today a session needs the desktop's action: it shows a QR code, or announces itself on the local network after Connect, and the phone connects to it (device-link plan, section 1). The device-link plan's flow of a session that the phone starts: the desktop accepts while its app runs, switches to the phone and shows "Connected to <phone>" (its 2.3). "Connect without asking" is a setting of the phone, per desktop, off by default (D27). |
 | Q14 | Today the phone reads a desktop's address only in its desktop screen: by a scan, or, with developer tools on, by "Paste desktop address" (ConnectDesktopView.swift:159-161, 333-339); chats and the new-chat scanner do not recognise a desktop's address (Markdown.hs and the NewChatView files contain no `xrcp`). The `/d` path is recognised without reading the link's data (D19), so the app can tell a desktop's code from a contact's invitation wherever it is opened. |
 | Q15 | The notification: title "<desktop> wants to connect", body "Tap to use SimpleX Chat from this desktop.", action "Decline"; on Android in the channel "Desktop connection requests"; a request older than 2 minutes shows neither a notification nor a sheet, and a tap after that asks "Request expired … Connect now?" (device-link plan, 2.2). |

@@ -46,7 +46,7 @@ The device link:
 | U15 | A user who unlinks on either device | The link is removed on both |
 | U16 | A user with several desktops | One session at a time; another desktop's request asks to switch |
 | U17 | A user whose phone is offline, or whose app is closed with notifications off | The desktop says so, with a hint and then "No response" |
-| U18 | A user whose phone is locked or away from the desk during a session | Messages and calls are not missed: the desktop shows them, and the phone as Q19 decides |
+| U18 | A user whose phone is locked or away from the desk during a session | Messages and calls reach the user at the desk, and away from it as Q19 decides |
 | U19 | A user in a call on the desktop when the session reconnects or ends | The call goes on through a short loss, and ends cleanly when the session ends: Q20 |
 
 ## 3. Product surface
@@ -257,7 +257,7 @@ During a session the desktop runs the call's media, and the phone's core sends t
 | TLS of WebRTC | question Q10. |
 | Linked devices | A linked device has its own SMP connection (D16), owned by a hidden agent user (D28); its entity is chosen by analysis (D17). |
 | Pairing | The desktop shows a one-time invitation with the path `/d`, whose data holds the first offer (D19); the phone joins, and the code of the connection is checked once. |
-| Built in, as recommended in the device-link plan | The code expires after 10 minutes; a request after 2 minutes, with the desktop's hint at 20 seconds; reconnection lasts up to 2 minutes. A `/d` link opened in a browser shows the server's page: "Open this link in SimpleX Chat on your phone, in Use from desktop." (strip U9). |
+| Built in, as recommended in the device-link plan | The code expires after 10 minutes; a request after 2 minutes, with the desktop's hint at 20 seconds; reconnection lasts up to 2 minutes. A `/d` link, on the host of the SMP server that holds it, opened in a browser shows that server's page, on servers updated for `/d` links: "Open this link in SimpleX Chat on your phone, in Use from desktop." (strip U9); pairing works without the page, as the code is scanned in the app. |
 | Sessions | `x.rtc.*` messages over the pair's connection start a session (D18); WebRTC connects directly, over the local network or through a relay (D20); the remote-control session runs over the data channel as a stream, with HTTP/2 (D21). |
 | Old links | Local-network links keep today's code and their files, with a notice; the upgrade reuses their records (D23). |
 | Network | Calls and sessions use the ICE servers and static TURN credentials (D13); with a SOCKS proxy, the device link reaches the relay through it over TCP (D29); calls: question Q12. |

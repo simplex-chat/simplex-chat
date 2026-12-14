@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1202 959" width="1202" height="959" role="img" aria-label="U9. When linking does not work">
-<rect width="1202" height="959" fill="#faf9f6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1202 986" width="1202" height="986" role="img" aria-label="U9. When linking does not work">
+<rect width="1202" height="986" fill="#faf9f6"/>
 <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#62666d"/></marker></defs>
 <text x="16.0" y="24.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1c1d20" text-anchor="start">U9. When linking does not work</text>
 <rect x="16.0" y="44.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
@@ -225,5 +225,7 @@
 </g>
 <rect x="16.0" y="919.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
 <text x="29.1" y="928.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
-<text x="47.2" y="928.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">A /d link opened in a browser: the server's page</text>
+<text x="47.2" y="928.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">A /d link opened in a browser: the page of its SMP server, on servers updated</text>
+<text x="47.2" y="939.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">for /d links</text>
+<text x="16.0" y="956.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Pairing works without the page: the code is scanned in the app</text>
 </svg>

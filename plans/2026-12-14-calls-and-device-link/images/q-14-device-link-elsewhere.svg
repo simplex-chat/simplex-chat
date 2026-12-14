@@ -9,8 +9,8 @@
 <text x="24.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1a73e8" text-anchor="start">‹</text>
 <text x="91.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Alice</text>
 <line x1="16.0" y1="82.0" x2="166.0" y2="82.0" stroke="#d6d3ca" stroke-width="1"/>
-<rect x="24.0" y="88.0" width="82.4" height="16.0" rx="6" fill="#f2f1ec" stroke="none" stroke-width="1"/>
-<text x="30.0" y="99.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">simplex.chat/d#…</text>
+<rect x="24.0" y="88.0" width="95.6" height="16.0" rx="6" fill="#f2f1ec" stroke="none" stroke-width="1"/>
+<text x="30.0" y="99.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">smp.example.com/d#…</text>
 <rect x="16.0" y="44.0" width="150.0" height="292.0" rx="0" fill="#000000" stroke="none" stroke-width="1" fill-opacity="0.28"/>
 <rect x="26.0" y="142.0" width="130.0" height="96.0" rx="8" fill="#ffffff" stroke="none" stroke-width="1"/>
 <text x="91.0" y="158.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Desktop link</text>
@@ -32,8 +32,8 @@
 <text x="188.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1a73e8" text-anchor="start">‹</text>
 <text x="255.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Alice</text>
 <line x1="180.0" y1="82.0" x2="330.0" y2="82.0" stroke="#d6d3ca" stroke-width="1"/>
-<rect x="188.0" y="88.0" width="82.4" height="16.0" rx="6" fill="#f2f1ec" stroke="none" stroke-width="1"/>
-<text x="194.0" y="99.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">simplex.chat/d#…</text>
+<rect x="188.0" y="88.0" width="95.6" height="16.0" rx="6" fill="#f2f1ec" stroke="none" stroke-width="1"/>
+<text x="194.0" y="99.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">smp.example.com/d#…</text>
 <rect x="180.0" y="44.0" width="150.0" height="292.0" rx="0" fill="#000000" stroke="none" stroke-width="1" fill-opacity="0.28"/>
 <rect x="190.0" y="141.0" width="130.0" height="98.0" rx="8" fill="#ffffff" stroke="none" stroke-width="1"/>
 <text x="255.0" y="157.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Link a desktop?</text>
