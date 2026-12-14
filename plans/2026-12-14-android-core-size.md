@@ -9,7 +9,7 @@ libsimplex.so is 188.2 MB and 205.1 MB of that:
 - it exports 369,009 symbols (arm64), every Haskell closure and every global C symbol;
   their tables take 49.9 MB, while libapp-lib.so imports 21 `chat_*` functions and `hs_init_with_rtsopts`;
 - its relocations are stored unpacked: 20.5 MB of `R_AARCH64_RELATIVE` entries;
-- it contains all code of every Haskell package it depends on:
+- it contains all code of each Haskell module it links:
   haskell.nix compiles packages for Android without split sections (overlays/linux-cross.nix:43),
   so the linker can remove only whole objects.
 
@@ -21,11 +21,22 @@ flake.nix, both Android cores:
 - `--gc-sections`: the linker keeps only the sections reachable from the exports and the initializers;
 - `--pack-dyn-relocs=android`: relocations in Android's packed format, read by Android 6 and newer (minSdk is 26);
 - `configureFlags = pkgs.lib.mkForce [ ]` removes haskell.nix's `--disable-split-sections`,
-  so every Haskell package is compiled with split sections, one section per top-level definition.
+  so the Haskell packages that the core build compiles have one section per top-level definition,
+  except network, whose configure line keeps `--disable-split-sections`.
+  GHC's own libraries, such as base, ghc-internal, bytestring, text and containers, come compiled with the cross GHC,
+  without split sections (hadrian's default flavour), so the linker removes only their whole objects.
+
+CI, android-emu:
+
+- the armeabi-v7a app runs in the emulator, with the Google APIs image of API 30,
+  as the image of API 34 runs no 32-bit Arm code;
+- check-imports.py also checks libapp-lib.so,
+  so it fails when libsimplex.so does not export a function that the JNI bridge calls.
 
 ```mermaid
 flowchart LR
   P["Haskell packages<br>split sections"] --> L["lld: --gc-sections"]
+  G["GHC's libraries<br>whole objects"] --> L
   C["C libraries"] --> L
   V["version script:<br>chat_*, hs_init*"] -->|roots| L
   I[".init_array:<br>foreign export registration"] -->|roots| L
@@ -33,18 +44,27 @@ flowchart LR
   S -->|"chat_*, hs_init_with_rtsopts"| A["libapp-lib.so (JNI)"]
 ```
 
-The Haskell code, the app code and the build scripts are unchanged.
+```mermaid
+flowchart LR
+  K["core-armv7a"] --> B["app-armv7a:<br>debug APK"]
+  B --> U["upload APK"]
+  U --> X["check-imports.py<br>libsimplex.so, libapp-lib.so"]
+  X --> E["emulator, API 30"]
+  E --> T["smoke-test.sh:<br>onboarding, local group,<br>both layouts"]
+```
+
+The Haskell code, the app code and scripts/android are unchanged.
 
 ## Tests
 
 - Both cores built twice, on different runners: equal libsimplex.so.
-- android-emu: the arm64 app's smoke test.
-- The armeabi-v7a debug app in the API 30 emulator, whose image translates 32-bit Arm code:
+- android-emu: the arm64 app's smoke test;
+  the armeabi-v7a app in the emulator of API 30, whose image translates 32-bit Arm code:
   onboarding, a local group and both chat list layouts; its image pickers are not scripted, so no image is sent.
+- check-imports.py in both app jobs: the exports of libsimplex.so cover the imports of libapp-lib.so.
 - Release APKs of both ABIs built by scripts/android/build-android.sh with these cores,
   in the container of Dockerfile.build that the reproduce script uses: onboarding in the emulator.
-- The exports cover the undefined symbols of libapp-lib.so,
-  and each `external fun` of Core.kt called on Android is a JNI function of libapp-lib.so.
+- Each `external fun` of Core.kt called on Android is a JNI function of libapp-lib.so.
 - Build time of simplexmq and simplex-chat in the core jobs, against the same jobs of master-914.
 
 ## Results
@@ -59,15 +79,18 @@ Bytes, master-914 → this change; release APKs packed by `compressApk` at compr
 
 - Each core is equal in two builds on different runners: arm64 be9b5e48…, armv7a afa43001….
 - Every test above passed.
-- Build time, two core jobs of each, minutes, master-914 → this change:
+- Build time of simplexmq and simplex-chat together, two core jobs of each, minutes, master-914 → this change.
+  The runners differed in speed, so each job's time is also scaled by the time of the cross GHC,
+  which this change leaves unchanged, to that of the paired master-914 job:
 
   | | arm64-v8a | armeabi-v7a |
   |---|---|---|
-  | simplexmq | 3.1, 3.0 → 2.1, 2.7 | 5.9, 7.0 → 8.2, 9.3 |
-  | simplex-chat | 9.6, 9.5 → 7.1, 7.5 | 15.4, 17.9 → 25.6, 19.3 |
+  | measured | 12.7, 12.5 → 9.2, 10.2 | 21.3, 24.9 → 33.8, 28.6 |
+  | cross GHC | 61.6, 62.4 → 39.0, 51.7 | 91.8, 113.9 → 72.7, 90.2 |
+  | at the speed of the master-914 job | 12.7, 12.5 → 14.5, 12.3 | 21.3, 24.9 → 42.7, 36.1 |
 
   On armv7a the increase is in the first module of each package that runs Template Haskell,
   where GHC starts its interpreter under qemu-arm:
   in simplex-chat 14 and 17 s → 733 and 253 s, in simplexmq 5 s (one build of master-914) → 191 and 192 s.
-  haskell.nix gives this cost as its reason to build GHC's own libraries for Android without split sections
+  haskell.nix notes this cost where it sets split sections off for GHC's own libraries on Android
   ("loading split sections through iserv on qemu-aarch64, is particularly slow", compiler/ghc/default.nix:340).
