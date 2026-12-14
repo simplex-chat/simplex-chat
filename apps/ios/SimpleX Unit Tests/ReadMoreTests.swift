@@ -83,13 +83,24 @@ final class ReadMoreTests: XCTestCase {
     }
 
     func testLiveTypingDotsEndTheLastShownLine() throws {
-        let text = withReadMore(try XCTUnwrap(try fold(lines(1...25))), "Read more")
-        let r = messageText("", text.formattedText, sender: nil, mentions: nil, userMemberId: nil, showSecrets: nil, backgroundColor: .white)
-        XCTAssertTrue((r.string.string as NSString).substring(to: typingDotsAt(r.string, text.formattedText)).hasSuffix("line 16"))
-        let list = withReadMore(try XCTUnwrap(try fold("# Steps\n" + (1...30).map { "- step \($0)" }.joined(separator: "\n"))), "Read more")
-        let blocks = try XCTUnwrap(list.markdownBlocks)
-        let last = blockTextRanges(blocks)[try XCTUnwrap(readMoreTypingIndex(list.formattedText, blocks))].range
-        XCTAssertEqual(list.formattedText[last.from..<last.to].map { segmentDisplayText($0, mentions: nil, messageSigned: true) }.joined(), "step 15")
+        let live = try XCTUnwrap(try recordedEvents("updates/group-read-more").compactMap { event -> ChatItem? in
+            if case let .chatItemUpdated(_, update) = event { update.chatItem } else { nil }
+        }.first)
+        XCTAssertTrue(live.meta.isLive)
+        let text = withReadMore(try XCTUnwrap(itemFold(live)), "Read more")
+        let plain = MsgContentView(chat: Chat.sampleData, text: itemText(live), formattedText: text.formattedText, textStyle: .body, meta: live.meta, textColor: .black)
+        XCTAssertTrue(plain.msgText().string.string.contains("live 16   \nRead more"))
+        func blockTexts(_ source: String) throws -> [String] {
+            let folded = withReadMore(try XCTUnwrap(try fold(source)), "Read more")
+            let blocks = try XCTUnwrap(folded.markdownBlocks)
+            let view = MsgContentView(chat: Chat.sampleData, text: source, formattedText: folded.formattedText, markdownBlocks: blocks, textStyle: .body, meta: live.meta, blockLayout: true, textColor: .black)
+            let ranges = blockTextRanges(blocks)
+            return ranges.indices.map { i in
+                view.blockText(folded.formattedText, blocks, i, ranges[i].range.from..<ranges[i].range.to, UIFont.preferredFont(forTextStyle: .body), 0, i == ranges.count - 1).string.string
+            }
+        }
+        XCTAssertEqual(Array(try blockTexts("# Steps\n" + (1...30).map { "- step \($0)" }.joined(separator: "\n")).suffix(2)), ["step 15   ", "Read more"])
+        XCTAssertEqual(try blockTexts("```\n" + codeLines(100...129) + "\n```").last, "Read more   ")
     }
 
     func testRecordedItemsFoldByPriority() throws {

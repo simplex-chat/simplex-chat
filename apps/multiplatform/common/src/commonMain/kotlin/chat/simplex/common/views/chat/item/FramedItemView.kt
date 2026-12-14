@@ -514,12 +514,12 @@ fun FramedItemView(
         }
       }
     }
-    if (fold != null) ExpandArea(metaBounds.value) { showFullMessage(chatsCtx, chat, ci) }
+    if (fold != null) ExpandArea(metaBounds.value, onLongClick = { showMenu.value = true }) { showFullMessage(chatsCtx, chat, ci) }
   }
 }
 
 @Composable
-private fun BoxScope.ExpandArea(meta: Rect?, onClick: () -> Unit) {
+private fun BoxScope.ExpandArea(meta: Rect?, onLongClick: () -> Unit, onClick: () -> Unit) {
   if (meta == null) return
   val label = stringResource(MR.strings.full_screen_view)
   val end = if (LocalLayoutDirection.current == LayoutDirection.Rtl) meta.left else meta.right
@@ -528,7 +528,8 @@ private fun BoxScope.ExpandArea(meta: Rect?, onClick: () -> Unit) {
       Modifier
         .absoluteOffset { IntOffset((end - 36.dp.toPx()).roundToInt(), meta.top.roundToInt()) }
         .size(72.dp, 48.dp)
-        .clickable(role = Role.Button, onClick = onClick)
+        .combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
+        .onRightClick(onLongClick)
         .semantics { contentDescription = label }
     )
   }

@@ -131,6 +131,19 @@ struct MsgContentView: View {
     }
 
     private func blockTextView(_ fts: [FormattedText], _ blocks: [MarkdownBlock], _ index: Int, _ range: Range<Int>, _ font: UIFont, _ secretStart: Int, _ last: Bool, _ textAlpha: Double) -> some View {
+        let r = blockText(fts, blocks, index, range, font, secretStart, last)
+        let t: Text
+        if last, let mt = meta {
+            t = Text(AttributedString(r.string)) + reserveSpaceForMeta(mt)
+        } else {
+            t = Text(AttributedString(r.string))
+        }
+        let bodyFont = UIFont.preferredFont(forTextStyle: textStyle)
+        let box = chatLayout == .terminal ? terminalLineBox(font, messageColor.opacity(textAlpha), theme, capsOf: font.pointSize > bodyFont.pointSize ? bodyFont : nil) : nil
+        return msgTextView(r, t, box)
+    }
+
+    func blockText(_ fts: [FormattedText], _ blocks: [MarkdownBlock], _ index: Int, _ range: Range<Int>, _ font: UIFont, _ secretStart: Int, _ last: Bool) -> MsgTextResult {
         let r = messageText(
             text,
             fts,
@@ -149,19 +162,10 @@ struct MsgContentView: View {
             secretStart: secretStart,
             textColor: UIColor(messageColor)
         )
-        let s = r.string
         if let mt = meta, mt.isLive, readMoreTypingIndex(fts, blocks).map({ $0 == index }) ?? last {
-            s.append(typingIndicator(mt.recent))
+            r.string.append(typingIndicator(mt.recent))
         }
-        let t: Text
-        if last, let mt = meta {
-            t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
-        } else {
-            t = Text(AttributedString(s))
-        }
-        let bodyFont = UIFont.preferredFont(forTextStyle: textStyle)
-        let box = chatLayout == .terminal ? terminalLineBox(font, messageColor.opacity(textAlpha), theme, capsOf: font.pointSize > bodyFont.pointSize ? bodyFont : nil) : nil
-        return msgTextView(r, t, box)
+        return r
     }
 
     @ViewBuilder
@@ -173,6 +177,18 @@ struct MsgContentView: View {
 
     @inline(__always)
     private func msgContentView() -> some View {
+        let r = msgText()
+        let t: Text
+        if let mt = meta {
+            t = Text(AttributedString(r.string)) + reserveSpaceForMeta(mt)
+        } else {
+            t = Text(AttributedString(r.string))
+        }
+        let box = chatLayout == .terminal ? terminalLineBox(UIFont.preferredFont(forTextStyle: textStyle), messageColor, theme) : nil
+        return msgTextView(r, t, box)
+    }
+
+    func msgText() -> MsgTextResult {
         let r = messageText(
             text,
             formattedText,
@@ -189,18 +205,10 @@ struct MsgContentView: View {
             stripLink: stripLink,
             textColor: UIColor(messageColor)
         )
-        let s = r.string
-        let t: Text
-        if let mt = meta {
-            if mt.isLive {
-                s.insert(typingIndicator(mt.recent), at: typingDotsAt(s, formattedText))
-            }
-            t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
-        } else {
-            t = Text(AttributedString(s))
+        if let mt = meta, mt.isLive {
+            r.string.insert(typingIndicator(mt.recent), at: typingDotsAt(r.string, formattedText))
         }
-        let box = chatLayout == .terminal ? terminalLineBox(UIFont.preferredFont(forTextStyle: textStyle), messageColor, theme) : nil
-        return msgTextView(r, t, box)
+        return r
     }
 
     @ViewBuilder private func msgTextView(_ r: MsgTextResult, _ t: Text, _ box: TerminalLineBox?) -> some View {
