@@ -11,6 +11,7 @@ module Simplex.Chat.MediaSandbox
   , ImageHeader(..)
   , Limits(..)
   , defaultLimits
+  , initialMemoryBytes
   , Failure(..)
   , DecodeOptions(..)
   , Metadata(..)
@@ -500,6 +501,8 @@ readSandboxFrame limits (width, height) address bytes = BU.unsafeUseAsCStringLen
 data Sandbox
 
 foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
+
+foreign import ccall unsafe "sandbox_initial_memory" initialMemoryBytes :: Word64
 
 foreign import ccall safe "sandbox_open" sandboxOpen :: Ptr Word8 -> CSize -> Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 

@@ -44,7 +44,7 @@ import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
 import ImageTests (blankPng, pngShortImageData, pngSideAbove16384, pngWithSides)
 import JSONFixtures
-import MediaSandboxTests (jpegOfSize, jpegWithExif, jpegWithIcc, tiffWith)
+import MediaSandboxTests (jpegOfSize, jpegWithExif, jpegWithIcc, tiffWith, webpWithCanvas)
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatDatabase (..))
@@ -561,6 +561,8 @@ testPrepareImageStatusesCApi ps = do
   PPAnimation _ <- prepareImageC (Just "./tests/fixtures/gif/animated-1921x1920.gif") 0 0 0
   PPAnimationBeyondOthers _ <- prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") 1 0 0
   prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") 0 0 0 `shouldReturn` PPTooLarge
+  wide <- writeTmp ps "wide.webp" . webpWithCanvas (4320, 4320) =<< B.readFile "./tests/fixtures/webp/animated.webp"
+  PPAnimationBeyondOthers _ <- prepareImageC (Just wide) 1 0 0
   forM_ unsupported $ \(name, bytes) -> do
     path <- writeTmp ps name bytes
     r <- prepareImageC (Just path) 1 0 0
@@ -641,7 +643,7 @@ testImageOpenCApi ps = do
     (source, take 1 info', image' == nullPtr) `shouldBe` (source, [status :: Int], True)
 
 testImageOpenAnimationsCApi :: TestParams -> IO ()
-testImageOpenAnimationsCApi _ = do
+testImageOpenAnimationsCApi ps = do
   ([0, 160, 128, 2, 0, 1, 0], gif) <- imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (4320, 4320)
   durations <- mapM (const $ fst <$> nextImageFrame gif (160, 128) 0) [1 .. 3 :: Int]
   cChatImageClose gif
@@ -658,6 +660,9 @@ testImageOpenAnimationsCApi _ = do
   duration `shouldBe` 0
   (2 : _, refused) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 0 (100, 100)
   refused `shouldBe` nullPtr
+  wide <- writeTmp ps "wide.webp" . webpWithCanvas (4320, 4320) =<< B.readFile "./tests/fixtures/webp/animated.webp"
+  ([4, 100, 100, 2, 0, 1, 0], beyondOthersMemory) <- imageOpen wide Nothing 1 (100, 100)
+  cChatImageClose beyondOthersMemory
 
 testImageBmpHeaderCApi :: TestParams -> IO ()
 testImageBmpHeaderCApi _ =

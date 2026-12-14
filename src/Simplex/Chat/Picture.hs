@@ -89,13 +89,15 @@ open limits@Limits {maxPixels} input box@(boxWidth, boxHeight)
        in Info {width = w, height = h, frameCount, loopCount, hasAlpha = S.framesAlpha frames, profile = S.framesProfile frames}
 
 openedAs :: Int64 -> S.ImageHeader -> Opened
-openedAs fileBytes S.ImageHeader {S.frameCount, S.width, S.height}
+openedAs fileBytes S.ImageHeader {S.format, S.frameCount, S.width, S.height}
   | frameCount < 2 = OpenedStill
   | frameCount <= 1000 && max width height <= 4096 && pixels <= 1920 * 1920 && fileBytes <= 32 * 1048576 = OpenedAnimation
-  | pixels > toInteger (maxPixels othersLimits) || fileBytes > maxFileBytes othersLimits = OpenedBeyondOthers
+  | pixels > toInteger (maxPixels othersLimits) || fileBytes > maxFileBytes othersLimits || memory > toInteger (memoryMB othersLimits) * 1048576 = OpenedBeyondOthers
   | otherwise = OpenedFirstFrame
   where
     pixels = toInteger width * toInteger height
+    memory = toInteger S.initialMemoryBytes + toInteger fileBytes + canvasBuffers * 4 * pixels
+    canvasBuffers = if format == S.GIF then 1 else 2
 
 prepare :: Limits -> Input -> S.PrepareBox -> Bool -> (Opened -> [S.PrepareOutput]) -> IO (Either S.Failure (Opened, [Either String ByteString]))
 prepare limits@Limits {maxPixels} input box square outputs = withSource limits input $ \source fileBytes -> do

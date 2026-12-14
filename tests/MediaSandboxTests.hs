@@ -547,6 +547,9 @@ webpWithExif orientation webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <
     width = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 2 $ B.drop 6 frame) `mod` 16384
     height = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 2 $ B.drop 8 frame) `mod` 16384
 
+webpWithCanvas :: (Int, Int) -> ByteString -> ByteString
+webpWithCanvas (w, h) webp = B.take 24 webp <> le 3 (w - 1) <> le 3 (h - 1) <> B.drop 30 webp
+
 tiffWith :: [(Int, Int, Int)] -> ByteString
 tiffWith entries = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap (\(tag, kind, value) -> le 2 tag <> le 2 kind <> le 4 1 <> le 4 value) entries <> le 4 0
 

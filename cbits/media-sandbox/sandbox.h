@@ -100,7 +100,7 @@ void sandbox_close(sandbox *session);
 
 const char *sandbox_message(const sandbox *session);
 
-uint64_t sandbox_memory_bytes(const sandbox *session);
+uint64_t sandbox_initial_memory(void);
 
 int sandbox_load(const sandbox_limits *limits, uint32_t address, uint32_t *value, char *message);
 

@@ -1657,9 +1657,9 @@ const char *sandbox_message(const sandbox *session)
   return session->message;
 }
 
-uint64_t sandbox_memory_bytes(const sandbox *session)
+uint64_t sandbox_initial_memory(void)
 {
-  return session->env.memory.size;
+  return (uint64_t)wasm2c_image_min_env_memory * WASM_DEFAULT_PAGE_SIZE;
 }
 
 typedef struct {
