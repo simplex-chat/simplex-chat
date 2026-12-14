@@ -1247,7 +1247,7 @@ build. Codes for investors come from the group (needs `[group]`, see
 With `sale_start` set and `codes_only = off`:
 
 - before the presale, a paid order answers `403 codes_only`, unless it has the testing token;
-- in the presale, a paid order waits without an invoice, and its page shows its place in the queue. At
+- in the presale, a paid order waits without an invoice, and its page shows that it waits. At
   most 7 orders from one address (an IPv4 address or an IPv6 /64) and 100 from one network (an IPv4 /24
   or an IPv6 /48) wait at once, counted in memory;
 - once the sale is open, the waiting orders get invoices in the order they were placed, and a new order
