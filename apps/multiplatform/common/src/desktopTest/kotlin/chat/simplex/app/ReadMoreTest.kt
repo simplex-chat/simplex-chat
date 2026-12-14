@@ -324,19 +324,24 @@ class ReadMoreTest {
   fun fullScreenIsInTheMenuOfFoldedMessages() {
     val events = recordedEvents()
     val short = ChatItem.getSampleData(1_000_001L, CIDirection.GroupRcv(GroupMember.sampleData), text = "short", status = CIStatus.RcvRead())
-    fun menu(nodeText: String, extended: Boolean): List<String> {
+    val reportText = lines(1..30).replace("line", "report")
+    val report = ChatItem.getSampleData(1_000_002L, CIDirection.GroupRcv(GroupMember.sampleData), text = reportText, status = CIStatus.RcvRead())
+      .copy(content = CIContent.RcvMsgContent(MsgContent.MCReport(reportText, ReportReason.Spam)))
+    fun menu(item: ChatItem, nodeText: String, extended: Boolean = false): List<String> {
       var shown = emptyList<String>()
       runComposeUiTest {
         val chat = mutableStateOf<Chat?>(Chat.sampleData.copy(chatInfo = chatInfo(events[0])))
-        showView { ChatWithItems(listOf(short, newItem(events[2])), chat) }
-        if (extended) tapText("agent 4", "Read more")
+        showView { Box { ChatWithItems(listOf(short, item), chat); ModalManager.center.showInView() } }
+        if (extended) tapText(nodeText, "Read more")
         atText(nodeText, nodeText) { node, at -> node.performMouseInput { rightClick(at) } }
-        shown = listOf("Copy", "Full screen").filter { onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+        shown = listOf("Copy", "Full screen", "Delete report").filter { onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
         if ("Full screen" in shown) {
           try {
+            val prefixed = texts("Spam: report 1")
             onNodeWithText("Full screen").performClick()
             waitForIdle()
             assertTrue(ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE), "$nodeText, extended $extended")
+            if (item == report) waitUntil(timeoutMillis = 5_000) { texts("Spam: report 1") == prefixed + 1 }
           } finally {
             runOnIdle { ModalManager.center.closeModals() }
           }
@@ -344,9 +349,11 @@ class ReadMoreTest {
       }
       return shown
     }
-    assertEquals(listOf("Copy"), menu("short", extended = false))
-    assertEquals(listOf("Copy", "Full screen"), menu("agent 4", extended = false))
-    assertEquals(listOf("Copy", "Full screen"), menu("agent 4", extended = true))
+    val agent = newItem(events[2])
+    assertEquals(listOf("Copy"), menu(agent, "short"))
+    assertEquals(listOf("Copy", "Full screen"), menu(agent, "agent 4"))
+    assertEquals(listOf("Copy", "Full screen"), menu(agent, "agent 4", extended = true))
+    assertEquals(listOf("Full screen", "Delete report"), menu(report, "report 2"))
   }
 
   @Test

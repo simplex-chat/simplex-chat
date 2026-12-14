@@ -77,7 +77,7 @@ The main conversation view. Key responsibilities:
 - Search button: toggles in-chat message search
 
 ### Scroll Behavior
-[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3505) applies each change of the items:
+[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3527) applies each change of the items:
 - At the bottom (the newest message is laid out, `firstVisibleItemIndex == 0` before the change), the list follows new messages, messages moved down and the growth of the newest message
 - Otherwise the top message on the screen stays in place ([`anchorOnTopVisibleItem`](../../Shared/Views/Chat/EndlessScrollView.swift#L302)): a change of a message moves only the messages below it; a removed or moved top message gives its upper edge to the next message, and a top message that shrinks above the screen gives the top of the screen to the next message ([`adaptItems`](../../Shared/Views/Chat/EndlessScrollView.swift#L322))
 - A new sent message scrolls the list by 34 pt when it is not at the bottom
@@ -192,13 +192,14 @@ Read more: a long message text is folded.
 - Over 24 lines, it shows its first 16; a silent one over 8 lines shows its first 4.
 - "…" ends the last line when the cut falls inside a line; "Read more" follows on a line of its own.
 - The fold: `itemFold` here; `foldedText` and `withReadMore` in `SimpleXChat/ChatTypes.swift`.
+  `ChatItemWithMenu` computes it once per row, for the item (environment `readMore`) and its menu.
 - A line is 32 characters; code blocks and tables count one line per line.
 - "Read more" adds the item to `ChatView.extendedItems` (environment `readMore`).
   The top of its cell stays in place (`updateItemsKeepingTop`).
 - A folded live message draws its typing dots at the end of its last shown line.
   See `typingDotsAt` and `readMoreTypingIndex`.
 - The message menu of a long message, folded or extended, has "Full screen" (`fullScreenButton`).
-  It opens `FullMessageView` with the whole text in a sheet.
+  It opens `FullMessageView` with the whole text in a sheet; a report has its reason before the text.
 - `ChatItemInfoView` folds each version alike.
 
 ### [EmojiItemView](../../Shared/Views/Chat/ChatItem/EmojiItemView.swift#L14)

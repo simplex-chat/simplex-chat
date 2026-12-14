@@ -49,6 +49,9 @@ sealed class FullMessage {
 fun fullMessage(items: List<ChatItem>, opened: ChatItem): FullMessage
 
 fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem)
+
+// the reason of a report, as the chat draws it before the text; null for other items
+fun itemPrefix(ci: ChatItem): AnnotatedString?
 ```
 
 Kotlin, `views/chat/item/FramedItemView.kt`:
@@ -160,7 +163,8 @@ iOS, changed and new declarations:
 
 ```swift
 // Shared/Views/Chat/ChatItemView.swift, EnvironmentValues
-var readMore: (() -> Void)?      // default nil: the message is drawn whole
+// the fold of the item and the action of "Read more"; default nil: the message is drawn whole
+var readMore: (fold: ShownText, extend: () -> Void)?
 
 // Shared/Views/Chat/ChatItem/MsgContentView.swift
 var openModal: ((Format) -> Void)? = nil      // MsgContentView and MarkdownView
@@ -189,15 +193,12 @@ func itemText(_ ci: ChatItem) -> String
 func itemShownText(_ ci: ChatItem) -> ShownText
 func itemFold(_ ci: ChatItem) -> ShownText?
 @Environment(\.readMore) private var readMore                // FramedItemView
-private func framedMsgContentView(_ fold: ShownText?) -> some View  // FramedItemView
-private func ciMsgContentView(
-    _ ci: ChatItem, fold: ShownText?, txtPrefix: NSAttributedString? = nil, stripLink: String? = nil
-) -> some View
-private func ciFileView(_ ci: ChatItem, _ text: String, fold: ShownText?) -> some View
 
 // Shared/Views/Chat/ChatView.swift
 @State var extendedItems: Set<Int64>                       // ChatView
 let readMore: (() -> Void)?                                // ChatItemWithMenu
+// ChatItemWithMenu: folded, the item's fold is not null
+private func menu(_ ci: ChatItem, _ range: ClosedRange<Int>?, live: Bool, folded: Bool) -> some View
 @State private var showFullMessageSheet: Bool              // ChatItemWithMenu: the full-screen view is shown
 var fullScreenButton: Button<some View>                    // ChatItemWithMenu: "Full screen" in the message menu
 func updateItemsKeepingTop(of id: Int64, _ scrollView: EndlessScrollView<MergedItem>, _ items: [MergedItem])
@@ -262,8 +263,9 @@ sequenceDiagram
   participant IV as Item view: CIMarkdownText
   participant MN as Message menu
   participant FS as Full-screen view
-  CV->>IV: readMore (null when extended)
-  Note over IV: fold = itemFold(item): null for a short message; limits by the item's priority
+  Note over CV,IV: fold = itemFold(item): null for a short message; limits by the item's priority
+  Note over CV,IV: Kotlin computes it in the item view; iOS in the row, for the item view and the menu
+  CV->>IV: readMore (null when extended); iOS: with the fold
   IV->>U: the first 16 or 4 lines, "…" when inside a line
   IV->>U: Read more with the time
   U->>IV: tap on Read more
@@ -492,8 +494,10 @@ iOS:
   - `@State var extendedItems: Set<Int64> = Set()` beside `revealedItems` (`:50`);
   - `ChatItemWithMenu` (`:949-970`, declared at `:1736`) is passed
     `readMore: extendedItems.contains(ci.id) ? nil : { readMore(ci.id) }`;
-  - `chatItemWithMenu` (`:2287`) adds `.environment(\.readMore, readMore)` beside `.environment(\.revealed, revealed)`
-    (`:2314`).
+  - `chatItemWithMenu` (`:2287`) computes the fold once per row: `let fold = itemFold(ci)`;
+  - it passes `menu(ci, range, live: live, folded: fold != nil)` to `.contextMenu` (`:2317`);
+  - beside `.environment(\.revealed, revealed)` (`:2314`) it adds `.environment(\.readMore, ...)`:
+    the fold with `readMore` when both are not null, else null.
 - `ChatView.readMore(id)`:
   - `extendedItems.insert(id)`;
   - `updateItemsKeepingTop(of: id, scrollView, mergedItems.boxedValue.items)`.
@@ -512,13 +516,12 @@ iOS:
   - `itemShownText(ci)` as in Kotlin, with `stripFormattedTextLink(fts, link) ?? []` for `.chat`
     (`MsgContentView.swift:1219-1229`);
   - `itemFold(ci)` as in Kotlin, with `segmentDisplayText($0, mentions: ci.mentions, messageSigned: ci.messageSigned)`;
-  - `FramedItemView` reads `@Environment(\.readMore)`.
-- `FramedItemView.body` (`:40-172`): `let fold = itemFold(chatItem)`.
-  - Through `msgContentView: { framedMsgContentView(fold) }` (`:142`), it reaches the nine calls of `ciMsgContentView`:
-    `:211, 227, 233, 238, 242, 252, 256, 261`, and `:478` in `ciFileView` (`:473-480`), which takes `fold` too.
-- `ciMsgContentView(ci, fold:, ...)` (`:435-471`), when `fold != nil && readMore != nil`:
-  - `MsgContentView` draws `withReadMore(fold, NSLocalizedString("Read more", comment: "profile description teaser"))`;
-  - with `openModal: { if case .modal(Format.modalMessage, _) = $0 { readMore?() } }`.
+  - `FramedItemView` reads `@Environment(\.readMore)` and computes no fold.
+- `ciMsgContentView` (`:435-471`), when `readMore` is not null:
+  - `MsgContentView` draws `withReadMore(readMore.fold, readMoreText)`,
+    with `NSLocalizedString("Read more", comment: "profile description teaser")`;
+  - with `openModal: { if case .modal(Format.modalMessage, _) = $0 { readMore?.extend() } }`.
+- Items drawn outside a chat row, such as previews, get no `readMore`, so they are drawn whole.
 - `Shared/Views/Chat/ChatItem/MsgContentView.swift`:
   `msgTextView` (`:204-211`) passes `openModal` to `msgTextResultView`, which handles `.modal` taps
   (`:243-255, 342-343`).
@@ -539,8 +542,8 @@ The message menu has "Full screen" when the fold rule applies to the item: `item
 - The menu opens as now: a long press on phones, a right click on desktop.
 - The item opens the full-screen view (6.4).
 - The meta has no icon, and its reserve is unchanged (D22).
-- The menu computes the fold again; it reads at most `maxLines` lines of the text (6.1).
-- Kotlin composes the menu's items only while the menu is shown (`DropdownMenu`).
+- Kotlin computes the fold for the menu only while the menu is shown, as `DropdownMenu` composes its items then.
+- iOS builds the menu with each row's body, so the row computes the fold once for its view and its menu (6.2).
 
 Kotlin, `views/chat/item/ChatItemView.kt`:
 - A local `FullScreenItemAction()` in `ChatItemView`, beside `DeleteItemMenu` (`:384`):
@@ -561,7 +564,7 @@ Kotlin, `views/chat/item/ChatItemView.kt`:
 - The new string `full_screen_view`, "Full screen", is in `moko-resources/base/strings.xml`.
 
 iOS, `Shared/Views/Chat/ChatView.swift`, in `ChatItemWithMenu`:
-- `menu(ci, range, live:)` (`:2466`) shows `fullScreenButton` when `itemFold(ci) != nil`:
+- `menu(ci, range, live:, folded:)` (`:2466`) shows `fullScreenButton` when `folded`:
   - in the menu of a message, after Copy (`:2485`);
   - in the menu of a report, after "Archive report" (`:2469`).
 - `fullScreenButton`, beside `forwardButton` (`:2577`):
@@ -573,10 +576,11 @@ iOS, `Shared/Views/Chat/ChatView.swift`, in `ChatItemWithMenu`:
   ```swift
   .appSheet(isPresented: $showFullMessageSheet) {
       FullMessageView(chat: chat, im: im, chatItem: ci, close: { showFullMessageSheet = false })
-          .environment(\.chatLayout, chatLayout)
   }
   ```
-  - The sheet takes the chat's theme from the environment, as the item info sheet does.
+  - The sheet takes the chat's theme and layout from the environment of the row, as the item info sheet does.
+    The row sets the layout (`ChatView.swift:976`).
+    `testSheetTakesTheChatLayoutOfItsView` checks that a sheet takes it.
   - The menu is the item's `contextMenu` (`:2317`).
 
 ### 6.4. The full-screen view
@@ -593,6 +597,7 @@ fullMessage(items, opened):
 
 - `Text`: the text as in the chat, and Copy is shown. The text has:
   - `itemText` and `itemShownText`;
+  - the reason of a report before it, as the chat draws it;
   - mentions, and the user's member id;
   - chain-address links with `messageSigned`;
   - commands that send as in the chat;
@@ -634,7 +639,7 @@ showFullMessage(chatsCtx, chat, ci):
                         mentions = m.item.mentions, userMemberId, messageSigned = m.item.messageSigned,
                         toggleSecrets = true, sendCommandMsg as CIMarkdownText (FramedItemView.kt:535),
                         uriHandler = LocalUriHandler.current, linkMode = chatModel.simplexLinkMode.value,
-                        blockLayout = true, cardColor = sent ? sentQuote : receivedQuote,
+                        prefix = itemPrefix(m.item), blockLayout = true, cardColor = sent ? sentQuote : receivedQuote,
                         body1 in 22 sp lines, padding horizontal DEFAULT_PADDING
                       )
             }
@@ -645,6 +650,9 @@ showFullMessage(chatsCtx, chat, ci):
 ```
 
 Notes on the Kotlin view:
+- `itemPrefix(ci)`, after `itemPrefixText` (`views/chat/item/TextItemView.kt:173-176`):
+  the reason of a report in red italics, else null.
+  The report branch of the chat draws it too, in place of its own copy (`views/chat/item/FramedItemView.kt:477-484`).
 - The copy button is the Markdown file viewer's (`views/chat/item/MarkdownFileView.kt:171-195`):
   - `fileSize` is the text's UTF-8 size;
   - `maxSize` is null, as on desktop (`:166`).
@@ -671,7 +679,8 @@ FullMessageView(chat, im, chatItem, close):
                  chat: chat, text: itemText(item),
                  formattedText: itemShownText(item).formattedText, markdownBlocks: itemShownText(item).markdownBlocks,
                  textStyle: .body, mentions: item.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
-                 messageSigned: item.messageSigned, blockLayout: true, cardColor: sent ? sentQuote : receivedQuote
+                 messageSigned: item.messageSigned, prefix: the reason of a report as attrString, else nil,
+                 blockLayout: true, cardColor: sent ? sentQuote : receivedQuote
                )
                  .environment(\.containerBackground, UIColor(theme.colors.background)).padding()
       }
@@ -695,14 +704,12 @@ Notes on the iOS view:
   - The view draws on the theme's background (`ThemedBackground`), as `FullProfileDescriptionView` does (`:480`).
 - `MsgContentView` draws as `ciMsgContentView` does (`FramedItemView.swift:435-457`):
   - commands that send (`:142`);
-  - chain-address links with `messageSigned` (`:42`).
-- `im` is the `ItemsModel` of the item view (`FramedItemView.swift:22`).
+  - chain-address links with `messageSigned` (`:42`);
+  - the reason of a report, `reason.attrString`, as the chat's `.report` case (`FramedItemView.swift:237-238`).
+- `im` is the `ItemsModel` of `ChatItemWithMenu` (`Shared/Views/Chat/ChatView.swift:1737`).
   - It publishes each change of `reversedChatItems` (`Shared/Model/ChatModel.swift:74-107`).
   - An update replaces the item at its index (`:904-907`).
-- The chat's theme and layout are passed to the sheet:
-  `.environmentObject(theme)` and `.environment(\.chatLayout, chatLayout)`.
-  They are applied inside `showAppSheet`, whose own `AppTheme.shared` is outside them
-  (`Shared/Views/Helpers/AppSheet.swift:35-40`).
+- The sheet takes the chat's theme and layout from the row's environment (6.3).
 
 ### 6.5. Item info
 
@@ -886,7 +893,9 @@ R6:
   - a right click on the short message opens its menu with Copy and without "Full screen";
   - a right click on the folded message opens its menu with "Full screen";
   - after "Read more", its menu still has "Full screen";
-  - "Full screen" opens `FULL_MESSAGE`.
+  - "Full screen" opens `FULL_MESSAGE`;
+  - a right click on a folded report opens its menu with "Full screen" and "Delete report";
+  - there "Full screen" opens the view with the reason before the text, "Spam: report 1".
 - Kotlin, `runComposeUiTest`, a link at the end of the text, in both layouts:
   a tap on the centre of the link's last character does the same as in the message without a fold.
 - Kotlin, `runComposeUiTest`, the view:
@@ -894,8 +903,11 @@ R6:
   - its removal closes the view;
   - `getSelectedCopiedText` of a folded item inside a selection ends at "…".
 - iOS, `ReadMoreTests`:
-  - `fullMessage`, the same four cases.
-- iOS: a snapshot of `FullMessageView` with a hidden secret.
+  - `fullMessage`, the same four cases;
+  - a sheet takes the chat layout of the view that presents it.
+- iOS snapshots of `FullMessageView`:
+  - a message with a hidden secret;
+  - a report, with its reason before the text.
 
 R8:
 - Kotlin, `ChatItemInfoView` with `read-more-info.json` in `runComposeUiTest`:
@@ -909,7 +921,8 @@ iOS taps and menus have no unit test.
 - The routing of a touch between SwiftUI gestures needs a touch, which the unit-test target that CI runs cannot deliver
   (`scripts/ci/README.md:101`).
 - `ReadMoreTests` checks that "Read more" is drawn as a tappable modal link named `message`.
-- The menu shows "Full screen" by `itemFold`, which `ReadMoreTests` checks on the recorded items.
+- The menu shows "Full screen" by the fold of the row.
+  `ReadMoreTests` checks that fold, `itemFold`, on the recorded items.
 - The taps are cases of the device test plan of the branch (`scripts/ci/ios-sim/device-test-plan.md`).
   The Claude job of the ios-sim workflow runs it when the owner asks for it (`scripts/ci/ios-sim/README.md:3`):
   - RM1: the fold, with nothing right of the time;

@@ -205,7 +205,7 @@ Some were made for the plan of long messages:
   Its arrows point up-right and down-left, as the arrows of the Android icon do.
   The symbol is exported from the SF Symbols app and mirrored into the app's custom symbol, not flipped at runtime.
 - Date: 2026-12-14
-- Place: comments on pull request #8553.
+- Place: the SimpleX group of the Claude Code session.
 - Shapes: R1
 - Note: it replaces D16 for iOS: the custom symbol no longer has the path of Material's icon.
 - Note: D22 drops the icon on the same day, and the custom symbol is removed.
@@ -214,7 +214,7 @@ Some were made for the plan of long messages:
 - Decision: the message menu of a folded message has the item "Full screen", which opens the full-screen view.
   The menu opens with a long press on phones and a right click on desktop.
 - Date: 2026-12-14
-- Place: a comment on pull request #8553, option A.
+- Place: the SimpleX group of the Claude Code session, option A.
 - Shapes: R6
 - Note: a message extended in place keeps the item, as the fold rule applies to it (part 3, section 6.3).
 
@@ -222,7 +222,7 @@ Some were made for the plan of long messages:
 - Decision: neither app draws an expand icon.
   The meta of a folded or extended message is drawn as the meta of any other message.
 - Date: 2026-12-14
-- Place: a comment on pull request #8553, with D21.
+- Place: the SimpleX group of the Claude Code session, with D21.
 - Shapes: R1, R3, R6, R7
 - Note: it replaces D9, D16, D20 and the icon of D7.
 

@@ -527,10 +527,11 @@ struct FullMessageView: View {
                 let text = itemText(item)
                 let shown = itemShownText(item)
                 let rtl = isRightToLeft(text)
+                let prefix: NSAttributedString? = if case let .report(_, reason) = item.content.msgContent { reason.attrString } else { nil }
                 MsgContentView(
                     chat: chat, text: text, formattedText: shown.formattedText, markdownBlocks: shown.markdownBlocks,
                     textStyle: .body, mentions: item.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
-                    messageSigned: item.messageSigned, rightToLeft: rtl, blockLayout: true,
+                    messageSigned: item.messageSigned, rightToLeft: rtl, prefix: prefix, blockLayout: true,
                     cardColor: item.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
                 )
                 .environment(\.containerBackground, UIColor(theme.colors.background))

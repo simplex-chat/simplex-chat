@@ -155,6 +155,21 @@ final class ReadMoreTests: XCTestCase {
         guard case .closed = fullMessage([], live) else { return XCTFail("not closed") }
     }
 
+    @MainActor
+    func testSheetTakesTheChatLayoutOfItsView() async throws {
+        let state = SheetState()
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: SheetHost(state: state).environment(\.chatLayout, .terminal))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        state.shown = true
+        try await waitFor { state.seen != nil }
+        XCTAssertEqual(state.seen, .terminal)
+        state.shown = false
+        try await waitFor { window.rootViewController?.presentedViewController == nil }
+    }
+
     private func newItem(_ event: ChatEvent) -> ChatItem? {
         if case let .newChatItems(_, items) = event { items.first?.chatItem } else { nil }
     }
@@ -183,5 +198,27 @@ final class ReadMoreTests: XCTestCase {
         return try markdown.mapValues { parsed in
             try jsonDecoder.decode(ParsedMarkdown.self, from: JSONSerialization.data(withJSONObject: singleFieldJSON(parsed)))
         }
+    }
+}
+
+private final class SheetState: ObservableObject {
+    @Published var shown = false
+    var seen: ChatLayout? = nil
+}
+
+private struct SheetHost: View {
+    @ObservedObject var state: SheetState
+
+    var body: some View {
+        Color.clear.appSheet(isPresented: $state.shown) { LayoutProbe(state: state) }
+    }
+}
+
+private struct LayoutProbe: View {
+    @Environment(\.chatLayout) private var chatLayout
+    let state: SheetState
+
+    var body: some View {
+        Color.clear.onAppear { state.seen = chatLayout }
     }
 }

@@ -476,12 +476,7 @@ fun FramedItemView(
                   }
                 }
                 is MsgContent.MCReport -> {
-                  val prefix = buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color.Red, fontStyle = FontStyle.Italic)) {
-                      append(itemPrefixText(ci))
-                    }
-                  }
-                  CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = prefix, fold = fold)
+                  CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = itemPrefix(ci), fold = fold)
                 }
                 else -> CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, fold = fold)
               }

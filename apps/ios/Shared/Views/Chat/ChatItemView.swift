@@ -23,7 +23,7 @@ extension EnvironmentValues {
     }
 
     struct ReadMore: EnvironmentKey {
-        static let defaultValue: (() -> Void)? = nil
+        static let defaultValue: (fold: ShownText, extend: () -> Void)? = nil
     }
 
     var showTimestamp: Bool {
@@ -41,7 +41,7 @@ extension EnvironmentValues {
         set { self[ContainerBackground.self] = newValue }
     }
 
-    var readMore: (() -> Void)? {
+    var readMore: (fold: ShownText, extend: () -> Void)? {
         get { self[ReadMore.self] }
         set { self[ReadMore.self] = newValue }
     }

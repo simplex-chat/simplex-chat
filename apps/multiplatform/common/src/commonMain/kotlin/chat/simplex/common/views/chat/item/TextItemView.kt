@@ -136,6 +136,7 @@ fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) 
           uriHandler = LocalUriHandler.current,
           linkMode = chatModel.simplexLinkMode.value,
           modifier = Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = DEFAULT_PADDING),
+          prefix = itemPrefix(m.item),
           blockLayout = true,
           cardColor = if (m.item.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
         )
@@ -379,6 +380,11 @@ fun itemPrefixText(ci: ChatItem): String = when (val mc = ci.content.msgContent)
   is MsgContent.MCReport -> if (mc.text.isEmpty()) mc.reason.text else "${mc.reason.text}: "
   else -> ""
 }
+
+fun itemPrefix(ci: ChatItem): AnnotatedString? =
+  if (ci.content.msgContent is MsgContent.MCReport) buildAnnotatedString {
+    withStyle(SpanStyle(color = Color.Red, fontStyle = FontStyle.Italic)) { append(itemPrefixText(ci)) }
+  } else null
 
 // Text transformations in MarkdownText must match segmentDisplayText above
 @Composable
