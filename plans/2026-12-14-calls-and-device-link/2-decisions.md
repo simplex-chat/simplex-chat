@@ -10,8 +10,8 @@ The user's decisions on calls, the device link and the way this work is made, fr
 ### D1. UX first, in one plan
 - Decision: no work on calls or the device link starts until the user accepts their UX, presented in one high-level
   structured plan of both.
-- Date and place: 13 Dec 2026, the library plan's page, a comment on Q3, 23:46 UTC; the same day, on the device-link
-  plan.
+- Date and place: 13 Dec 2026, the library plan's page, a comment on Q3, 23:46 UTC; and conversation, on the
+  device-link plan's pull request 8295.
 - Earlier id: none.
 - Shapes: this plan and the order of work
 
