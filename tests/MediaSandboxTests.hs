@@ -6,7 +6,7 @@
 
 module MediaSandboxTests where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), convertRGBA8, dynamicMap, generateImage, pixelMap)
+import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8 (..), PixelRGB8 (..), PixelRGBA8 (..), convertRGBA8, dynamicMap, generateImage, pixelMap)
 import Codec.Picture.Bitmap (encodeBitmap)
 import Codec.Picture.Gif (GifDelay, GifLooping (..), decodeGif, decodeGifImages, encodeGifImage, encodeGifImages)
 import Codec.Picture.JPEGTurbo (encodeRGB)
@@ -29,6 +29,7 @@ import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word64, Word8)
 import Foreign (castPtr, copyBytes)
+import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Image (ImageFormat (..), decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.MediaSandbox
 import System.Directory (listDirectory)
@@ -46,6 +47,10 @@ mediaSandboxTests = do
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
+    it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
+    it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
+    it "should read TIFF floating-point samples as 8 bits" testTiffFloats
+    it "should refuse a progressive JPEG of more than 500 scans" testScanLimit
   describe "host" $ do
     it "should refuse a decode over the memory limit, the deadline or the pixel limit" testLimits
     it "should refuse a module trap, an access out of bounds after a message and a recursion past the call depth limit" testTraps
@@ -186,6 +191,49 @@ testOrientations = do
   fmap headerOrientation <$> readImageHeader defaultLimits webp `shouldReturn` Right 1
   where
     headerOrientation ImageHeader {orientation} = orientation
+
+testCmyk :: IO ()
+testCmyk = do
+  let cmyk = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty $ generateImage (\_ _ -> PixelCMYK8 255 128 0 255) 16 16
+      adobe = B.take 2 cmyk <> "\xFF\xEE\0\x0E" <> "Adobe" <> "\0\x64\0\0\0\0\0" <> B.drop 2 cmyk
+  forM_ [("Adobe" :: String, adobe), ("plain", cmyk)] \(name, jpeg) -> do
+    frames <- either (fail . show) pure =<< openFrames (options defaultLimits wholeBox) (const Still) jpeg
+    Right (pixels, _) <- readFrame frames PremultipliedRGBA (16, 16)
+    closeFrames frames
+    (name, near [255, 128, 0, 255] (V.take 4 pixels)) `shouldBe` (name, True)
+
+testOtherProfiles :: IO ()
+testOtherProfiles = do
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  adobeRgb <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/AdobeCompat-v4.icc"
+  jpeg <- encodeRGB 100 Nothing $ generateImage (\_ _ -> PixelRGB8 128 128 128) 16 16
+  frames <- either (fail . show) pure =<< openFrames (options defaultLimits wholeBox) (const Still) (jpegWithIcc rec709 jpeg)
+  framesProfile frames `shouldBe` CPNone
+  Right (pixels, _) <- readFrame frames PremultipliedRGBA (16, 16)
+  closeFrames frames
+  near [140, 140, 140, 255] (V.take 4 pixels) `shouldBe` True
+  wide <- either (fail . show) pure =<< openFrames (options defaultLimits wholeBox) (const Still) (jpegWithIcc adobeRgb jpeg)
+  framesProfile wide `shouldBe` CPDisplayP3
+  closeFrames wide
+
+testTiffFloats :: IO ()
+testTiffFloats = forM_ [(32, foldMap (le 4 . fromIntegral . castFloatToWord32) [0.25, 1.5, -1, 0.5]), (16, foldMap (le 2) [0x3400, 0x3E00, 0xBC00, 0x3800])] \(bits, samples) -> do
+  let tiff = tiffWith [(256, 3, 4), (257, 3, 1), (258, 3, bits), (259, 3, 1), (262, 3, 1), (273, 4, 134), (277, 3, 1), (278, 3, 1), (279, 4, B.length samples), (339, 3, 3)] <> samples
+  fmap (rgba8 . fst) <$> sandboxed wholeBox tiff `shouldReturn` Right (V.fromList $ concatMap (\v -> [v, v, v, 255]) [64, 255, 0, 128])
+
+testScanLimit :: IO ()
+testScanLimit = do
+  jpeg <- encodeRGB 90 Nothing $ photo (32, 32)
+  let sos = B.length $ fst $ B.breakSubstring "\xFF\xDA" jpeg
+      scan = B.take (scanStart jpeg + scanLength (B.drop (scanStart jpeg) jpeg) - sos) $ B.drop sos jpeg
+      scans n = B.take sos jpeg <> B.concat (replicate n scan) <> B.drop sos jpeg
+  void <$> sandboxed wholeBox (scans 100) >>= (`shouldSatisfy` isRight)
+  void <$> sandboxed wholeBox (scans 600) `shouldReturn` Left (FRefused "Progressive JPEG image has more than 500 scans")
+  where
+    scanLength s = length $ takeWhile (\i -> not (B.index s i == 0xFF && B.index s (i + 1) /= 0 && (B.index s (i + 1) < 0xD0 || B.index s (i + 1) > 0xD7))) [0 .. B.length s - 2]
+
+near :: [Int] -> V.Vector Word8 -> Bool
+near expected actual = length expected == V.length actual && and (zipWith (\e a -> abs (e - fromIntegral a) <= 4) expected (V.toList actual))
 
 testLimits :: IO ()
 testLimits = do
