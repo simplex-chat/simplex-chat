@@ -90,20 +90,10 @@ name** and will not be able to connect.
 On another device, type `@mystore.simplex` or `#mychannel` into the search
 field of the chat list and tap **Connect to …**.
 
-## Register with a code
-
-If you have a code from SimpleX, open **Check your code** at the top of
-simplex.domains (in the menu on a phone), enter the code and tap **Find a
-name**. Then follow Steps 1 to 5: on **Check your order**, tick **I accept the
-SimpleX Names Conditions of Use** and tap **Register with your code**. **Show
-name key** will appear while the name is being registered.
-
-<img src="./images/register-simplex-name-code.png" alt="Check your code with a code from SimpleX" width="300"> &nbsp;&nbsp; <img src="./images/register-simplex-name-code-free.png" alt="mychannel.simplex shown as Free" width="300">
-
 ## Your names and your name key
 
 In **Your names**, at the top of simplex.domains (in the menu on a phone), you
-can see the names and codes stored in this browser. Tap **Name key** to see the
+can see the names stored in this browser. Tap **Name key** to see the
 key of a name.
 
 If you want to use a name in another browser, open **Check your code** there,
