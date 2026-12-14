@@ -12,7 +12,7 @@ On desktop, each call opens the browser, and on Android, frame encryption and ca
 phone has. A phone and a desktop link only on a local network that lets them connect, each session needs a new scan
 or a search on both devices, and a session ends at any network change or when the phone's screen closes.
 
-Not in this plan: the in-app browser (D33).
+Not in this plan: the in-app browser (D33), and using the phone's chats on both devices at once (D42).
 
 ## 2. User stories
 

@@ -70,6 +70,12 @@ The user's decisions on calls, the device link and the way this work is made, fr
 - Earlier id: library D23.
 - Shapes: the work this builds on
 
+### D42. Both devices at once: further work
+- Decision: using the phone's chats on both devices at once is further work, in another pull request, outside this plan.
+- Date and place: 5 Nov 2026, conversation, item 51.
+- Earlier id: none.
+- Shapes: the problem of part 1
+
 ## Calls
 
 ### D10. Frame encryption compatible with today
