@@ -923,96 +923,84 @@ window.addEventListener('click',(e)=>{
                         </div>
                     </div> -->
                     <div><h1 id="registering-a-simplex-name" tabindex="-1">Registering a SimpleX name</h1>
-<p>A SimpleX name lets people reach you by typing a short <code>@name</code> instead of pasting
-a long link. You register the name on a website and add your SimpleX link to it,
-then claim the name in the app, to connect it with your SimpleX address or
-channel.</p>
-<p>A name is optional. It is useful for those who want to be found, such as
-channels and businesses. When the app looks up a name, the server sees only a
-hash of the name and cannot link the lookup with the address.</p>
-<blockquote>
-<p>Names currently run on a testing network. The registration page is
-<a href="https://testing-names.simplex.chat">testing-names.simplex.chat</a> and names end
-in <code>.testing</code>. The steps stay the same when the main names launch.</p>
-<p>In the app, <strong>How to register a test name</strong> on the SimpleX name screen of <a href="#step-4-claim-the-name-in-the-app">Step
-4</a> opens
-<a href="https://simplex.domains/#testing">simplex.domains/#testing</a>. Test names stop
-working in the app when SimpleX names launch, on 12 December 2026 at
-18:00 UTC.</p>
-</blockquote>
+<p>With a SimpleX name, people will be able to connect to your SimpleX address by
+typing, for example, <code>@mystore.simplex</code>, or to join your channel by typing
+<code>#mychannel</code>, instead of using a link. You can use one name for both.</p>
+<p>To get a name, you need to register it on
+<a href="https://simplex.domains">simplex.domains</a> and then add it to your address or
+channel in the SimpleX app.</p>
 <h2 id="what-you-need" tabindex="-1">What you need</h2>
+<p>In the SimpleX app, you will need:</p>
 <ul>
-<li>A crypto wallet such as MetaMask.</li>
-<li>The SimpleX app.</li>
-<li>A link for the name to open: your <strong>contact address</strong> (for one-to-one chats),
-your <strong>channel link</strong> (to join a channel), or both.</li>
+<li>a SimpleX address, if you want people to connect to you with
+<code>@mystore.simplex</code>. If you see <strong>Upgrade address</strong> in <strong>Your SimpleX
+address</strong>, tap it first;</li>
+<li>or a channel that you own, if you want people to join it with <code>#mychannel</code>.</li>
 </ul>
-<h2 id="how-it-works" tabindex="-1">How it works</h2>
-<p>Setting up a name takes two parts. On the website you register the name and add
-your link, so people can find your link by name. In the app you set the same name
-on your profile - to prevent any other names from opening your profile or channel.</p>
-<p><img src="diagrams/simplex-name-steps.svg" alt="Steps to register a SimpleX name"></p>
-<h2 id="step-1-create-a-wallet" tabindex="-1">Step 1. Create a wallet</h2>
-<p>Install MetaMask (browser extension or mobile app) and create a wallet. Write
-down your recovery phrase somewhere safe and offline, as anyone with that phrase
-controls your names.</p>
-<p>On the testing network you need a small amount of test ETH to pay network fees.</p>
-<h2 id="step-2-register-the-name-and-add-your-link" tabindex="-1">Step 2. Register the name and add your link</h2>
-<p>Open the registration page and tap <strong>Connect</strong> to link your wallet. Type the
-name you want in <strong>Search for a name</strong> and open it. Choose how many years to
-register for, then tap <strong>Next</strong>. Names are currently 6 characters or more, and
-some names are reserved.</p>
-<p><img src="images/register-name.png" alt="Register your name and choose the registration period"></p>
-<p>On <strong>Create your profile</strong>, paste your SimpleX link into the matching field:</p>
-<p><img src="images/create-your-profile.png" alt="Create your profile"></p>
+<h2 id="step-1-find-a-name" tabindex="-1">Step 1. Find a name</h2>
+<p>Open <a href="https://simplex.domains">simplex.domains</a> and search for the name you
+want. If the name is available, tap <strong>Register</strong>.</p>
+<img src="./images/register-simplex-name-search.png" alt="mystore.simplex, available, with Register" width="300">
+<h2 id="step-2-add-your-links" tabindex="-1">Step 2. Add your links</h2>
+<p>On <strong>Your name's links</strong>, paste your SimpleX contact address or channel link.
+You can copy it in the app:</p>
 <ul>
-<li><strong>SimpleX contact</strong> for one-to-one chats. Copy your address from the app
-(<strong>Create SimpleX address</strong>) and paste it here. People reach it with <code>@name</code>.</li>
-<li><strong>SimpleX channel</strong> for a channel. Copy your <strong>Channel link</strong> and paste it here.
-People join it with <code>#name</code>.</li>
-<li><strong>Advanced usage:</strong> fill both to use one name for your chat (<code>@name</code>) and your
-channel (<code>#name</code>).</li>
+<li>your SimpleX address, for <code>@mystore.simplex</code>: tap <strong>Share address</strong> in <strong>Your
+SimpleX address</strong>;</li>
+<li>your channel link, for <code>#mychannel</code>: tap <strong>Share link</strong> in the channel's
+<strong>Channel link</strong>.</li>
 </ul>
-<p>Then tap <strong>Next</strong>.</p>
-<p>The name is registered in two transactions, at least 60
-seconds apart. The first transaction holds only a secret code for the name, not
-the name itself, so nobody watching the blockchain can see which name you want.
-In the second, the name is revealed and registered. Without these two steps,
-someone could see your registration in progress and register the name first.</p>
-<h2 id="step-3-check-what-the-app-sees" tabindex="-1">Step 3. Check what the app sees</h2>
-<p>Copy your <code>#name.testing</code> (or <code>@name.testing</code>). Paste the name into the search
-field, or simply type it, and tap <strong>Connect to …</strong>.</p>
-<p>The app reports that the name is registered but not yet added to your profile:</p>
-<blockquote>
-<p>Unconfirmed name. The SimpleX name is registered, but not added to profile.
-Please add it to your address or channel profile, if you are the owner.</p>
-</blockquote>
-<p>This is expected, and confirms the name points at your link. The next step
-finishes the setup.</p>
-<h2 id="step-4-claim-the-name-in-the-app" tabindex="-1">Step 4. Claim the name in the app</h2>
-<p>Set the name on the same profile the record points at.</p>
+<img src="./images/register-simplex-name-links.png" alt="Your name's links with the contact address of My Store" width="300">
+<p>Please note that the links will be public in the registry, together with their
+history.</p>
+<h2 id="step-3-check-your-order-and-pay" tabindex="-1">Step 3. Check your order and pay</h2>
+<p>On <strong>Check your order</strong>, choose <strong>Card</strong>, <strong>Bitcoin</strong> or <strong>Monero</strong>, tick <strong>I
+accept the SimpleX Names Conditions of Use</strong> and tap <strong>Pay</strong>. For Bitcoin or
+Monero, send the amount shown before the invoice expires.</p>
+<img src="./images/register-simplex-name-check-order.png" alt="Check your order" width="300">
+<p>If you want to pay in ether, tap <strong>Pay with ETH</strong>. app.simplex.domains will
+open with the name and its links already filled in. There, you will register the
+name and control it with the key of the address you pay from. In this case, you
+will not need Step 4, the name key or <strong>Your names</strong>, and you will change the
+links in app.simplex.domains. After registering the name, go to Step 5.</p>
+<h2 id="step-4-keep-the-page-open-and-save-your-name-key" tabindex="-1">Step 4. Keep the page open and save your name key</h2>
+<p>After you pay, keep the page open until the name is registered. It will take a
+few minutes. If you close the page earlier, you can open <strong>Your names</strong> and tap
+<strong>Open</strong> on the name to finish.</p>
+<p>Once your payment has been received, tap <strong>Show name key</strong>, copy the key and
+save it outside this browser. You will need this key to control your name and
+to edit its links, and it is stored only in this browser. Never share it with
+anybody. If you lose it, nobody will be able to recover the key or the control
+of the name.</p>
+<p><img src="./images/register-simplex-name-name-key.png" alt="Confirming your payment, with the name key shown" width="300">    <img src="./images/register-simplex-name-registered.png" alt="mystore.simplex is registered" width="300"></p>
+<h2 id="step-5-add-the-name-in-the-app" tabindex="-1">Step 5. Add the name in the app</h2>
+<p>Now add the name to the address or channel whose link you added in Step 2.</p>
 <ul>
-<li>For your <strong>contact address</strong>, open your SimpleX address, tap <strong>Get SimpleX
-name (BETA)</strong>, enter the full name, for example <code>@name.testing</code>, and save.</li>
-<li>For your <strong>channel</strong>, open the channel information, tap <strong>Get SimpleX name
-(BETA)</strong> (under <strong>Channel link</strong>), enter the full name, for example
-<code>#name.testing</code>, and save.</li>
+<li>For <code>@mystore.simplex</code>: tap your profile image, then <strong>Your SimpleX
+address</strong>. Tap <strong>Get SimpleX name</strong>, enter <code>@mystore.simplex</code> and tap
+<strong>Save</strong>.</li>
+<li>For <code>#mychannel</code>: open the channel and tap its name to open the channel
+information. Tap <strong>Get SimpleX name</strong> below <strong>Channel link</strong>, enter
+<code>#mychannel</code> and tap <strong>Save</strong>.</li>
 </ul>
-<p>A name entered without a dot is saved with <code>.simplex</code>, so enter it with
-<code>.testing</code>.</p>
-<p>This proves to people who connect to you that <code>#name.testing</code> (or <code>@name.testing</code>) is your name.</p>
-<h2 id="step-5-connect-by-name" tabindex="-1">Step 5. Connect by name</h2>
-<p>On another device, copy <code>#name.testing</code> (or <code>@name.testing</code>). Paste the name
-into the search field, or simply type it, and tap <strong>Connect to …</strong>. This time
-the app connects, and the name shows a check mark next to it.</p>
-<p>You can paste the name in your own device too - the app will warn you that it is your own name.</p>
-<p>Anyone can now reach you by name, and their app confirms it is really you.</p>
-<p>When a contact or a channel has a SimpleX name, its chat info shows the name. A
-check mark next to the name means that the app verified it, and a red cross
-means that the verification failed. To verify a name, tap <strong>Verify name</strong> next
-to it. To verify names automatically when you open the chat info, turn on
-<strong>Verify SimpleX names</strong> in <strong>Your privacy</strong> &gt; <strong>More privacy</strong>. It is off by
-default.</p>
+<p>Until you add the name in the app, people who type it will see <strong>Unconfirmed
+name</strong> and will not be able to connect.</p>
+<h2 id="check-that-your-name-works" tabindex="-1">Check that your name works</h2>
+<p>On another device, type <code>@mystore.simplex</code> or <code>#mychannel</code> into the search
+field of the chat list and tap <strong>Connect to …</strong>.</p>
+<h2 id="your-names-and-your-name-key" tabindex="-1">Your names and your name key</h2>
+<p>In <strong>Your names</strong>, at the top of simplex.domains (in the menu on a phone), you
+can see the names stored in this browser. Tap <strong>Name key</strong> to see the
+key of a name.</p>
+<p>If you want to use a name in another browser, open <strong>Check your code</strong> there,
+paste the name key and tap <strong>Add to Your names</strong>. If you open the link of an
+order in another browser, tap <strong>Enter your name key</strong>, paste the key and tap
+<strong>Add to Your names</strong>.</p>
+<p><img src="./images/register-simplex-name-your-names.png" alt="Your names" width="300">    <img src="./images/register-simplex-name-add-name-key.png" alt="Check your code with a name key" width="300"></p>
+<h2 id="change-the-links" tabindex="-1">Change the links</h2>
+<p>To change the links, tap <strong>Edit links</strong> on the page of the registered name or
+in <strong>Your names</strong>. The app will show the new links within a few minutes.</p>
+<img src="./images/register-simplex-name-edit-links.png" alt="Edit links of mychannel.simplex" width="300">
 <h2 id="if-something-doesnt-work" tabindex="-1">If something doesn't work</h2>
 <table>
 <thead>
@@ -1026,17 +1014,17 @@ default.</p>
 <tr>
 <td>Unconfirmed name</td>
 <td>The name points at a link, but the link's profile does not claim the name yet.</td>
-<td>Do step 4: set the name on the profile it points at.</td>
+<td>Do step 5: set the name on the profile it points at.</td>
 </tr>
 <tr>
-<td>Name not found</td>
+<td>Name not registered</td>
 <td>No name is registered.</td>
-<td>Check the spelling, or register it (step 2).</td>
+<td>Check the spelling, or register it (step 1).</td>
 </tr>
 <tr>
 <td>No valid link</td>
 <td>The name has no contact or channel link.</td>
-<td>Add a link to the name on the website, on its <strong>Records</strong> tab.</td>
+<td>Add a link to the name on simplex.domains, with <strong>Edit links</strong>.</td>
 </tr>
 <tr>
 <td>Error saving name</td>
