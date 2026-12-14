@@ -2,8 +2,9 @@
 
 The user's decisions on calls, the device link and the way this work is made, from the conversations of 24 Oct to
 14 Dec 2026 and the pages of the plans. Each decision names its earlier id: "library" for the WebRTC library plan
-(plans/2026-12-13-webrtc-library), "device link" for the device-link plan (plans/2026-11-21-device-link.md on
-`ep/device-link`). The questionnaire of 24–25 Oct numbered its questions; an answer is named by that number.
+(plans/2026-12-13-webrtc-library, in git history at `23c9de8481`), "device link" for the device-link plan
+(plans/2026-11-21-device-link.md on `ep/device-link`). The questionnaire of 24–25 Oct numbered its questions; an
+answer is named by that number.
 
 ## Scope and UX
 
@@ -340,6 +341,13 @@ The user's decisions on calls, the device link and the way this work is made, fr
 - Date and place: 13 Dec 2026, the library plan's page, option (a) of Q9.
 - Earlier id: library D17.
 - Shapes: R2
+
+### D55 (Q21). WebRTC M158 in every app
+- Decision: every app is built on Google WebRTC M158 (branch-heads/8127), the version that the desktop binding builds;
+  iOS moves to it from M156.
+- Date and place: 14 Dec 2026, the plan's page, option (a) of Q21, 22:18 UTC.
+- Earlier id: none.
+- Shapes: R2, the WebRTC build of the system design
 
 ### D36. Pull requests do not move code
 - Decision: pull requests prepared by agents do not move code from one place to another; renaming a file is allowed.

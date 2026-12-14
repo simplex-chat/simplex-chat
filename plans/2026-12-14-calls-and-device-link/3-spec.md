@@ -1,9 +1,8 @@
 # Calls and the device link: specification
 
 Part 3 of the plan, for the agents who implement the work and for code reviewers. It follows part 1
-([1-people.md](1-people.md)) and the decisions ([2-decisions.md](2-decisions.md)). It follows the recommended answers
-of the open questions Q21 to Q24 in [questions.md](questions.md), which also holds the dependencies T1 and T2 of
-section 8.
+([1-people.md](1-people.md)) and the decisions ([2-decisions.md](2-decisions.md)). It follows the recommended answer
+of the open question Q22 in [questions.md](questions.md), which also holds the dependencies T1 and T2 of section 8.
 
 Citations:
 
@@ -13,7 +12,7 @@ Citations:
 | `mq:` | simplexmq `src/Simplex/` at `475c496eae`, the commit that cabal.project:27 pins |
 | `kt:` | simplex-chat `apps/multiplatform/common/src/` at `e574221e16` |
 | `ios:` | simplex-chat `apps/ios/` at `e574221e16` |
-| `w:` | Google WebRTC `branch-heads/8127` (M158) at `fb1c41a93d92`, the version of every app as Q21 (a) recommends (6.1) |
+| `w:` | Google WebRTC `branch-heads/8127` (M158) at `fb1c41a93d92`, the version of every app (D55; 6.1) |
 | `wj:` | devopvoid/webrtc-java at `045b78d89b`, from the repository root |
 | `sw:` | simplex-chat/WebRTC at `7771ab09`, the commit the iOS app pins (ios:SimpleX.xcodeproj/project.pbxproj:2907-2914) |
 
@@ -191,7 +190,7 @@ typedef struct {
   int (*pc_add_candidates)(sxrtc_id pc, const char *candidates_json);
   int (*dc_send)(sxrtc_id pc, const uint8_t *buf, size_t len);
   void (*pc_close)(sxrtc_id pc);
-  void (*events_arm)(int (*wake)(int, void *), void *stable_ptr);
+  void (*events_arm)(void (*wake)(int, void *), void *stable_ptr);
   size_t (*events_poll)(sxrtc_event *out, size_t max);
   void (*free)(void *p);
 } sxrtc_api;
@@ -216,7 +215,7 @@ int sx_webrtc_init(const sx_core_api *core);
 | `pc_set_remote`, `pc_add_candidates` | JSON of the remote SDP and of a candidate list, as `WebRTCSession` holds them (4.2); 0 on success |
 | `dc_send` | one message on the data channel; returns when at most 1 MiB is buffered; 0 on success; a `safe` import in the core |
 | `pc_close` | closes the data channel and the peer connection; `SXRTC_CLOSED` follows |
-| `events_arm`, `events_poll` | WebRTC's threads only append events to the library's queue and call `wake`, which the core sets to `hs_try_putmvar` with its `StablePtr`; one Haskell thread drains the queue with `events_poll`; WebRTC's threads never call Haskell |
+| `events_arm`, `events_poll` | WebRTC's threads only append events to the library's queue and call `wake`, which the core sets to `hs_try_putmvar`, `void hs_try_putmvar(int capability, HsStablePtr sp)` in GHC's HsFFI.h (rts/include/HsFFI.h:140 of GHC 9.6.3), with its `StablePtr`; one Haskell thread drains the queue with `events_poll`; WebRTC's threads never call Haskell |
 | `free` | frees the `data` of an event |
 
 | Event | `value` | `data` |
@@ -230,7 +229,9 @@ int sx_webrtc_init(const sx_core_api *core);
 | `SXRTC_CLOSED` | 0 | none |
 
 The path of a selected pair: a pair with a relay candidate is relay; a pair of host or peer-reflexive candidates with
-private addresses is local; any other pair is direct.
+private addresses, whose local candidate's network is Ethernet or Wi-Fi (WebRTC's `ADAPTER_TYPE_ETHERNET` and
+`ADAPTER_TYPE_WIFI`, w:rtc_base/network_constants.h:60-73), is local; any other pair is direct, a VPN or cellular
+network included. Each device sets its own label from its local candidate.
 
 - `sx_webrtc_init` keeps the core's functions for the frame cryptor and passes the library's `sxrtc_api` to the core
   with `set_webrtc_api`, which keeps it in an `IORef`; while it is unset, device commands return
@@ -325,12 +326,14 @@ on x.rtc.inv d callId sentAt meta:                       -- phone
   if state of d is DSOffered: drop                       -- both pressed Connect: the phone's offer wins
   if another request is shown: queue it; drop it when it expires before it is shown
   else DSRequestReceived DRInvitation
-       event CEvtDeviceSessionRequest {device, callId, expiresAt, connectWithoutAsking, busyWith}
-  busyWith: the connected desktop, or the contact of a call on the phone (Q22)
+       event CEvtDeviceSessionRequest {device, callId, expiresAt, connectWithoutAsking, busyWith, callWith}
+  busyWith: the connected desktop, if any
+  callWith: the contact of a call that runs now, on the connected desktop (R20) or on the phone (Q22)
 
-on APIAcceptDeviceSession d callId while busy:          -- phone, never without a tap
-  connected to a: send x.rtc.end switched to a; end the session with a
-  in a call:      end the call (APIEndCall), after the app's confirmation (Q22)
+on APIAcceptDeviceSession d callId while busyWith or callWith:   -- phone, never without a tap
+  the app's sheet says that the call ends, when callWith is set (R20, D53)
+  connected to a: send x.rtc.end switched to a; end the session with a, which ends a's call (2.1)
+  in a call on the phone: end the call (APIEndCall) (Q22)
   then as accept for d
 on APIRejectDeviceSession d:
   send x.rtc.end declined to d; none
@@ -361,7 +364,8 @@ on iceState failed or disconnected: DSReconnecting; the phone sends an ICE resta
 on timeout, x.rtc.end, Disconnect: close pc; cancel the remote control session; none
 ```
 
-The app accepts at once, without showing the request, when `connectWithoutAsking` is on and `busyWith` is absent: on
+The app accepts at once, without showing the request, when `connectWithoutAsking` is on and `busyWith` and `callWith`
+are absent: on
 the desktop always (D46), on the phone while the app is open (D26, D49). It first loads the WebRTC library (4.6). The
 phone has one session at a time, as today (chat:Remote.hs:452-461). A repeated `MSG`
 (`MsgMeta.redelivered`, mq:Messaging/Agent/Protocol.hs:843) of an `x.rtc.*` message is acknowledged and dropped when its
@@ -378,8 +382,8 @@ phone has one session at a time, as today (chat:Remote.hs:452-461). A repeated `
 | Window | bring back, or the window closed | Full |
 | any | call ended, or its session ended (D53) | none |
 
-The tile is dragged to any corner and resized (D50). The window of its own is a second Compose `Window`. Closing it,
-and the tile's corner and size kept until the app restarts, follow the recommended answer of Q24.
+The tile is dragged to any corner and resized (D50), and keeps its corner and size until the app restarts (R6). The
+window of its own is a second Compose `Window`; closing it brings the call back (R6).
 
 ## 3. Flows
 
@@ -429,7 +433,7 @@ sequenceDiagram
   end
 ```
 
-Answered on the phone, as Q23 recommends: on the iPhone's system call screen (CallKit,
+Answered on the phone (R24): on the iPhone's system call screen (CallKit,
 ios:Shared/Views/Call/CallController.swift:66) the answer ends the session at once; on the app's own call screen and
 from Android's call notification, the app asks first, then ends the session and answers.
 
@@ -518,16 +522,21 @@ sequenceDiagram
   U->>A: Unlink, confirmed
   A->>B: x.rtc.end disconnected, during a session
   A->>B: x.direct.del
-  A->>A: deletes the agent connection and the linked_devices row
+  A->>A: deletes the linked_devices row; deletes the agent connection after the delivery of x.direct.del
   B->>B: on receipt: ends the session, deletes the connection and the row
   B-->>B: CEvtDeviceUnlinked
 ```
 
+- The agent connection is deleted with `deleteAgentConnectionsAsync' [connId] True`, whose `waitDelivery` keeps it
+  until the queued `x.direct.del` is delivered, as a contact's deletion does (chat:Library/Commands.hs:1427-1431;
+  chat:Library/Internal.hs:3243-3246; mq:Messaging/Agent.hs:1029-1041). A device that is offline receives
+  `x.direct.del` when it connects.
+- The hidden agent user of the last link is deleted after its connection's deletion completes, which the agent reports
+  with `DEL_CONNS` (mq:Messaging/Agent.hs:3050, 3074; chat:Library/Subscriber.hs:140-141), as deleting the user would
+  delete the connection with its undelivered message (4.5).
 - The desktop also deletes the `remote_hosts` row and the phone's files, as today (chat:Remote.hs:335-344); the phone
   deletes the `remote_controllers` row (chat:Remote.hs:710-714). Unlinking is allowed during a session, which today is
-  refused (chat:Remote.hs:716-718).
-- The hidden agent user is deleted with the last `linked_devices` row (4.5). A device that is offline receives
-  `x.direct.del` when it connects. Screens and texts: part 1, strip 1-12.
+  refused (chat:Remote.hs:716-718). Screens and texts: part 1, strip 1-12.
 
 ## 4. Protocol and API
 
@@ -663,7 +672,8 @@ Commands, all local: `allowRemoteCommand` returns `False` for them (chat:Control
 | `APISetDeviceSettings LinkedDeviceId DeviceSettings` | `CRLinkedDevice` | both |
 | `APIListDevices` | `CRLinkedDevices` | both |
 
-Events: `CEvtDeviceLinked`, `CEvtDeviceSessionRequest {device, callId, expiresAt, connectWithoutAsking, busyWith}`,
+Events: `CEvtDeviceLinked`,
+`CEvtDeviceSessionRequest {device, callId, expiresAt, connectWithoutAsking, busyWith, callWith}`,
 `CEvtDeviceSessionState {device, state, path}`, `CEvtDeviceSessionEnded {device, reason}`,
 `CEvtDeviceUnlinked {device}`, and `CEvtCallHandledOnDesktop` (1.1). `allowRemoteEvent` (chat:Controller.hs:1121-1131)
 returns `False` for every device event, so that a second desktop's request reaches the phone and not the connected
@@ -692,7 +702,8 @@ servers, or the preset ones without a user (chat:Library/Commands.hs:504-516). I
   of the agent deletes unknown agent users (mq:Messaging/Agent.hs:1873-1878);
 - in `APIGetNtfConns` (chat:Library/Commands.hs:1752-1763), with the device `NtfConn`.
 
-It is deleted with the last `linked_devices` row.
+It is deleted with the agent's `deleteUser` (mq:Messaging/Agent.hs:373-375) once the last link's connection is
+deleted (3.6).
 
 Dispatch: in `processAgentMessage` (chat:Library/Subscriber.hs:135-154), before `getChatLockEntity` (147), an agent
 connection with a `linked_devices` row is handled by `processDeviceMessage` under `withEntityLock (CLDevice id)`;
@@ -784,7 +795,7 @@ a `linked_devices` row is an old local-network link. The `calls` table is unchan
 
 | Path | Change |
 |---|---|
-| `webrtc/src` | a git submodule of webrtc.googlesource.com/src at `fb1c41a93d92`, the head of `branch-heads/8127` (M158), the branch that webrtc-java builds, as Q21 (a) recommends; iOS moves to it from M156 (`branch-heads/8078`, release 156.0.0); `.gclient` written by the build script, unmanaged, with `checkout_instrumented_libraries` false and the unnamed test-resources hook suppressed; gclient syncs DEPS without moving the submodule (verified by a run at 8078's `19576e37`) |
+| `webrtc/src` | a git submodule of webrtc.googlesource.com/src at `fb1c41a93d92`, the head of `branch-heads/8127` (M158), the branch that webrtc-java builds (D55); iOS moves to it from M156 (`branch-heads/8078`, release 156.0.0); `.gclient` written by the build script, unmanaged, with `checkout_instrumented_libraries` false and the unnamed test-resources hook suppressed; gclient syncs DEPS without moving the submodule (verified by a run at 8078's `19576e37`) |
 | `depot_tools` | a submodule at `b1c2e86792a7`, the commit that DEPS pins (DEPS:542-543 at `fb1c41a93d92`), with `DEPOT_TOOLS_UPDATE=0`; today sw:scripts/build.sh:105-113 clones and pulls the head of `main` |
 | `third_party/webrtc-java` | a submodule of devopvoid/webrtc-java at `045b78d89b`, whose branch is 8127 (wj:webrtc-jni/pom.xml:15); its six WebRTC patches applied from that path; `windows/clang_fpm_scale_linkage.patch` not applied, as it serves Windows arm64 |
 | `third_party/ringrtc`, `cubeb-rs`, `cubeb`, `cubeb-pulse-rs`, `signal-webrtc` | submodules at the upstream bases of the forks of `sh/desktop-native-calls`: ringrtc `v2.73.0`, cubeb-rs `cubeb-v0.38.0` with its nested cubeb and cubeb-pulse-rs, Signal's webrtc `e47f2d878f`, checked out sparsely for `ringrtc/rffi`; the forks' commits as patch files (D34) |
@@ -844,7 +855,7 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | kt:desktopMain/…/CallView.desktop.kt:29, 152-319 | the local server, its WebSocket and its token removed, with desktopTest CallServerAuthTest.kt and CallServerTokenTest.kt |
 | kt:desktopMain/…/chatlist/ChatListView.desktop.kt:106-164 | the floating avatar replaced by the bar of R6 |
 | kt:desktopMain/…/model/NtfManager.desktop.kt:24-54 | Accept brings the window forward with the call |
-| kt:commonMain/…/model/SimpleXAPI.kt | device types, commands and events; `CEvtCallHandledOnDesktop`; `RemoteHostStopped` ends a call of that host and removes its ringing invitations (3588-3625; 2.1); no automatic file receipt while a session runs (3160-3169; 4.5); a request with `busyWith` never accepted without a tap (2.2) |
+| kt:commonMain/…/model/SimpleXAPI.kt | device types, commands and events; `CEvtCallHandledOnDesktop`; `RemoteHostStopped` ends a call of that host and removes its ringing invitations (3588-3625; 2.1); no automatic file receipt while a session runs (3160-3169; 4.5); a request with `busyWith` or `callWith` never accepted without a tap, its sheet saying that a call ends (2.2) |
 | kt:commonMain/…/views/remote/ConnectDesktopView.kt, ConnectMobileView.kt | the screens of part 1; "Connect without asking" on the phone and "Connect without confirmation" on the desktop |
 | kt:androidMain/… | the foreground service for the whole session; today it runs while the screen is open (kt:commonMain/…/views/remote/ConnectDesktopView.kt:61-68) |
 | apps/multiplatform/desktop/build.gradle.kts:90-91 | the microphone description names calls; a camera description added |
@@ -887,8 +898,8 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | R6, R7 | desktop snapshots of the call view, the tile and the window of its own; a scripted case in desktop-linux; the device menu and the picker |
 | R8 | `/SimpleX chat client/direct tests/webrtc calls api/` (tests/ChatTests/Direct.hs:123-127, 1567-1720) read the one-line output |
 | R9 | the decoder implementation that the call's statistics report: a MediaCodec decoder on Android; the Kotlin decoder of the helper process on desktop, with frames counted by the helper |
-| R10, R24 | `/Device link/`: a call during a session; the events in both queues; `CEvtCallHandledOnDesktop` after the desktop's offer and after its rejection; app tests: the phone's app does not receive files automatically during a session; iOS: an answer through CallKit ends the session (Q23) |
-| R11-R20, R22 | `/Device link/` (tests/DeviceLinkTests.hs, new) over an in-process loopback: pairing with the code verified, plan, `/d` rewritten to `/i` and back, sessions from each side with each setting (D46), decline, expiry, reconnect, path events, unlink from each side with the other offline, a second desktop, both devices pressing Connect at once, a request during a call on the phone (Q22), the upgrade of a local-network link made by `startRemote` (tests/RemoteTests.hs:624-641), the last chat profile deleted on the phone; iOS SimpleX Unit Tests: a recorded `x.rtc.inv` through the notification extension's flow gives the request's notification, and its tap sends `APIAcceptDeviceSession` with its `callId` |
+| R10, R24 | `/Device link/`: a call during a session; the events in both queues; `CEvtCallHandledOnDesktop` after the desktop's offer and after its rejection; app tests: the phone's app does not receive files automatically during a session; iOS: an answer through CallKit ends the session (R24) |
+| R11-R20, R22 | `/Device link/` (tests/DeviceLinkTests.hs, new) over an in-process loopback: pairing with the code verified, plan, `/d` rewritten to `/i` and back, sessions from each side with each setting (D46), decline, expiry, reconnect, path events, unlink from each side with the other offline, receiving `x.direct.del` when it connects, and the hidden agent user deleted after the last link's connection, a second desktop, its request during a call on the connected desktop (`callWith`), both devices pressing Connect at once, a request during a call on the phone (Q22), the path label on a VPN, the upgrade of a local-network link made by `startRemote` (tests/RemoteTests.hs:624-641), the last chat profile deleted on the phone; iOS SimpleX Unit Tests: a recorded `x.rtc.inv` through the notification extension's flow gives the request's notification, and its tap sends `APIAcceptDeviceSession` with its `callId` |
 | R21 | with a SOCKS proxy: host candidates of private addresses only, TURN through the proxy, and no DNS query or UDP packet to a public address, in the library's loopback test |
 | R23 | the review of each pull request |
 | R25 | `/Device link/`: a session stopped during a call ends the call with `x.call.end`; an invitation not yet answered is kept; desktop app tests: the stopped host's call and ringing invitations end |

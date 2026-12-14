@@ -57,8 +57,9 @@ The device link:
 | Where | Master | With this plan |
 |---|---|---|
 | Android call screen | the app's controls over a WebView page (CallView.android.kt:701-784) | the same screen; the video drawn by the app |
+| Calls on Android 8 and 9 | as on other Android versions, in the WebView | as on other Android versions: the WebRTC library is built for Android 6 and later (WebRTC's .gn:59, 70), and the first pull request tests it on Android 8, the app's minimum (android/build.gradle.kts:17) |
 | iOS call screen | native calls | unchanged |
-| Desktop call | a page of a local server in the default browser (CallView.desktop.kt:176-179); a floating avatar in the chat list opens the contact's chat (ChatListView.desktop.kt:107-151) | the call fills the app's window; Back leads to the chats; a green bar at the top returns to the call; the contact's video in a tile over the chats, dragged to any corner and resized; an eject button in the top right corner of the call and of the tile moves the call to a window of its own, with a button that brings it back (D50) |
+| Desktop call | a page of a local server in the default browser (CallView.desktop.kt:176-179); a floating avatar in the chat list opens the contact's chat (ChatListView.desktop.kt:107-151) | the call fills the app's window; Back leads to the chats; a green bar at the top returns to the call; the contact's video in a tile over the chats, dragged to any corner and resized; an eject button in the top right corner of the call and of the tile moves the call to a window of its own, with a button that brings it back (D50); closing that window also brings it back |
 | Desktop, an incoming call while the window is not focused | a system notification with Accept and Reject (NtfManager.desktop.kt:24-53; only when not focused, :25) | the same notification; Accept brings the window forward with the call |
 | Desktop chat list and chat header in a call | a floating call avatar (ChatListView.desktop.kt:107-151); the header's duration and end button (ChatView.kt:1277-1305) | the green bar at the top in place of the avatar; the header's duration and end button stay |
 | Desktop devices and screen sharing | the browser's devices and screen picker | a device menu in the call; the app's picker of screens and windows on Windows, macOS and Linux with X11; the system's dialog under Wayland; on macOS, the system's permission dialogs for the app |
@@ -166,7 +167,7 @@ What each story does on master, in code:
 | R3 (U1, U2, U4) | The apps of this plan encrypt the frames of every call; a call with an app that does not encrypt frames works as today (D6). |
 | R4 (U5) | What users experience in calls is at least master's, and battery use is lower, measured against master in the same runs (D14, D38, D39). |
 | R5 (U6) | Calls use the user's ICE servers and relay setting as today; with a SOCKS proxy on, a call reaches the relay over TCP through the proxy and sends nothing over UDP (D45). |
-| R6 (U2) | A desktop call fills the app's window; Back leads to the chats; a green bar at the top with the contact and the duration returns to the call (D2). After Back, the contact's video stays in a tile that the user drags to any corner and resizes; an eject button, two overlapping rectangles, in the top right corner of the call and of the tile moves the call to a window of its own, which has a button that brings it back (D50). |
+| R6 (U2) | A desktop call fills the app's window; Back leads to the chats; a green bar at the top with the contact and the duration returns to the call (D2). After Back, the contact's video stays in a tile that the user drags to any corner and resizes; an eject button, two overlapping rectangles, in the top right corner of the call and of the tile moves the call to a window of its own, which has a button that brings it back (D50); closing that window also brings the call back, and the tile keeps its corner and size until the app restarts. |
 | R7 (U3) | Desktop calls keep what the browser gives: audio and video, screen sharing and the choice of devices, which follows the system's default and falls back to it when a device is unplugged (D43). Under Wayland the system's dialog chooses the screen; on macOS the system asks for the app's permission for the camera at the first video call, for the microphone unless allowed for voice messages, and for the screen at the first share. |
 | R8 (U7) | The terminal app shows one line per call event (D5). |
 | R9 (U1, U2) | A call's video is decoded outside the app's process on Android and desktop, and its packets and audio in it; iOS as today (D7). |
@@ -180,11 +181,11 @@ What each story does on master, in code:
 | R17 (U13) | A session continues while the phone is locked or in the background (D25): on iOS 17 and later with a Live Activity with Disconnect; on iOS 16.1 to 16.x with a Live Activity whose tap opens the desktop screen; on iOS 15 to 16.0, or with Live Activities off, with a notification with Disconnect; on Android with a notification for the whole session, with Disconnect. |
 | R18 (U14) | No new local-network links; an old link keeps working with a notice until the stable release after this work (D51), and one scan with a confirmation on the phone upgrades it, keeping its files (D22, D23, D24). |
 | R19 (U15) | Unlinking on either device removes the link on both, also during a session. |
-| R20 (U16) | The phone has one session at a time; another desktop's request asks to switch, never without a tap. |
+| R20 (U16) | The phone has one session at a time; another desktop's request asks to switch, never without a tap; during a call on the connected desktop, the switch says that the call ends, as Disconnect asks first (D53). |
 | R21 (U9–U17) | With a SOCKS proxy on, the local path is allowed, and the relay is reached through the proxy over TCP (D29), as for calls (D45). |
 | R22 (U9–U16) | A link stays when chat profiles are deleted, and a desktop without a profile can link (D28). |
 | R23 | The design is the simplest that meets these rules, built for the end state, without moved code; third-party code as submodules with patch files (D34, D36, D37, D40). |
-| R24 (U18) | During a session, both devices show the notifications of the phone's profiles; opening one on the phone, or answering a call there, ends the session after a confirmation; a call that rings on both stops on one when the other answers (D52). |
+| R24 (U18) | During a session, both devices show the notifications of the phone's profiles; opening one on the phone, or answering a call there, ends the session: after a confirmation in the app, and at once when the call is answered on the iPhone's lock-screen call screen, which answers before the app can ask; a call that rings on both stops on one when the other answers (D52). |
 | R25 (U19) | A desktop call during a session goes on while its own connection holds and ends when its session ends; the phone's core then ends the call with the contact. Disconnect during the call asks first on the desktop and on the phone's session screen; the Disconnect of the phone's Live Activity or notification ends both without asking (D53). |
 
 ## 6. System design
@@ -260,7 +261,7 @@ During a session the desktop runs the call's media, and the phone's core sends t
 
 | Part | Design |
 |---|---|
-| WebRTC source and build | Google WebRTC M158 (branch-heads/8127), the version that the desktop binding builds; iOS moves to it from M156, the version it ships today; as a submodule of simplex-chat/WebRTC with patch files; one pipeline builds every target, with data channels, and the apps pin each artefact by hash (D34, D35). |
+| WebRTC source and build | Google WebRTC M158 (branch-heads/8127), the version that the desktop binding builds; iOS moves to it from M156, the version it ships today (D55); as a submodule of simplex-chat/WebRTC with patch files; one pipeline builds every target, with data channels, and the apps pin each artefact by hash (D34, D35). |
 | Packaging | On Android and desktop, one native library of its own, loaded at the first call or session; `app-lib` stays as it is; iOS as today. You asked on 25 Oct why WebRTC cannot be added to the JNI library that links libsimplex; it was considered. That library, `app-lib`, is loaded at every start of the app, also when Android starts it in the background (SimplexApp.kt:76; AppCommon.android.kt:69; desktop Main.kt:66): WebRTC's native code, about 11 MB, would load at every start, a failure to load it would stop the whole app, and `app-lib` would be built with WebRTC's toolchain. A library of its own leaves the start and `app-lib` as today, and a failure to load it stops only calls and the device link; it costs one more library per target. Proposed: the library of its own. |
 | Call engine | iOS as today; Android and desktop share one Kotlin engine over the WebRTC Android SDK and webrtc-java; the call screens and their commands stay (D8). |
 | Media | Video decoded outside the app's process: Android by MediaCodec, desktop in the video-sandbox helper process; packets and audio in the app's process (D7). Desktop audio: Signal's cubeb module from RingRTC, with PulseAudio loaded when a call starts on Linux (D43). Codecs: Opus; H.264 from the phones' hardware encoders between two phone apps of this work, VP8 otherwise (D11). |
@@ -279,8 +280,9 @@ During a session the desktop runs the call's media, and the phone's core sends t
 | Release | Calls and the device link in one beta release; until then the work stays on its beta branch (D32). |
 | Removed | call.js, its pages and tests, the desktop's local call server, the Android call WebView, and the terminal app's call command (D5). |
 
-The library plan (plans/2026-12-13-webrtc-library) and the device-link plan (`ep/device-link`) hold the detail that
-part 3 of this plan will take over.
+Part 3 takes over the detail of the library plan and of the device-link plan, which this plan supersedes; the library
+plan is in git history (plans/2026-12-13-webrtc-library at `23c9de8481`), and the device-link plan is on
+`ep/device-link`.
 
 ## 7. Core types
 
