@@ -74,6 +74,8 @@ flowchart LR
 
 ## Results
 
+Measured at 4cf3411ec, before master-914 with #8554 and #8560 was merged into this branch.
+
 Bytes, master-914 → this change: the Nix release core of each, and the app of this branch archived with it
 by `xcodebuild archive`, Release, arm64, on the macos-26 image, in two runs of one workflow.
 
