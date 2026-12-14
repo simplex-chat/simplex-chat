@@ -3050,6 +3050,7 @@ viewChatError isCmd logLevel testView = \case
             NOENameNotShown -> "the name is not shown on your address"
             NOEOrderNotPaidInBrowser -> "the order is paid with a code"
             NOEOrderPaid -> "the order is paid, it completes without the app"
+            NOESignatureNotAsked -> "the order waits for no new terms, or for other ones"
             NOEServiceRefused {refusal, retryAfter} -> "the service refused: " <> refusal <> maybe "" (\s -> ", retry in " <> tshow s <> " seconds") retryAfter
             NOEInvalidResponse {message} -> "invalid service response: " <> message
        in ["cannot order name: " <> plain reason]

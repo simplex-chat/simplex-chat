@@ -111,7 +111,7 @@ class NamesTest : RecordedApiTest() {
     onNodeWithText("Ordering").assertExists()
     onNodeWithText("REGISTRATION_ID").assertExists()
     onNodeWithText("SN8-CODE…SHOWN").assertExists()
-    onNodeWithText("0x014f…9b73").assertExists()
+    onNodeWithText("0x014f…9b73").assertDoesNotExist()
     onNodeWithText("Your name address is public. Send it with the order reference in any support requests.").assertExists()
   }
 
