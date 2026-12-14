@@ -16,7 +16,7 @@ import StoreService.Group.Command (maxUses)
 import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
 import Simplex.Chat.Names.Abi (addressWord, hex, selector, uint256)
 import Simplex.Chat.Names.Service (InvoiceClose (..), NamesDeployment (..))
-import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), newChainClient, signTransaction)
+import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), decodeSignedTx, newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase), NewTransaction (..), OrderPhase (OClosed, OCommitted, OEnded, OFailed, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), creditBalance, getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
 import StoreService.Names.Turns (newTurns, withCodeTurn)
@@ -27,7 +27,7 @@ import StoreService.Store (ManagedGroup (..), getManagedGroup)
 import StoreService.Store.Migrate (withInstanceLock)
 import Bots.StoreService.BotTests (badgeBotName, badgeCmdUsage, badgeProfile, consoleIssueUsage, badgeTypeOf, credentialOf, devKeysIni, entryOf, issueCode, issueRaw, mkStoreServiceOpts, newPurchaseKeys, operatorCmd, redeemWithQueue, requestObject, revokeNamed, revokeRaw, serviceDbPrefix, shouldAnswerError, statementOf, stopStoreService, testIssuerKeyIdx, withStoreService)
 import Bots.StoreService.ConfigTests (chainSection, controllerAddr, namesSection, registrarAddr, resolverAddr, withChainId, withRpcUrl)
-import Bots.StoreService.FakeEthNode (CallAnswer (..), FakeEthNode (..), Fault (..), address, answerCall, awaitSent, fakeGeneralTermsText, fakeNamePolicy, fakeSponsor, fakeTermsPath, linkTermsOnNode, mine, setFault, withFakeEthNode)
+import Bots.StoreService.FakeEthNode (CallAnswer (..), FakeEthNode (..), Fault (..), address, answerCall, awaitSent, fakeGeneralTermsText, fakeNamePolicy, fakeSponsor, fakeTermsPath, linkTermsOnNode, mine, sentTransactions, setFault, withFakeEthNode)
 import Bots.StoreService.NamesContractsTests (nameExpiresCall, rentPriceAnswer, rentPriceCall, reservedNamesCall)
 import Bots.StoreService.WebTests (answerOf, blockedInSTM, capturingStderr, digestFixture, refusedWith, siteConfigJson, statusOf)
 import Bots.StoreService.NamesSearchTests (aliceHex)
@@ -37,7 +37,8 @@ import Bots.StoreService.NamesOwnerTests (labelBytes, ownerOfSelector)
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import NameResolver (contactNameRecord, registerAvailableName, registerName)
+import NameResolver (contactNameRecord, registerAvailableName, registerName, registerNameUntil)
+import Bots.StoreService.WebUIMock (EphemeralWallet (..), newEphemeralWallet)
 import Control.Applicative ((<|>))
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, takeMVar)
@@ -45,9 +46,11 @@ import Control.Concurrent.Async (Async, async, asyncThreadId, cancel, poll, wait
 import Control.Concurrent.STM (TQueue, TVar, atomically, newTMVarIO, newTQueueIO, newTVarIO, orElse, readTMVar, readTQueue, readTVar, readTVarIO, tryReadTMVar, writeTQueue)
 import Control.Exception (IOException, bracket, catch, finally, throwIO, try)
 import Control.Monad (forM_, guard, mfilter, replicateM_, unless, void, when)
+import Control.Monad.Except (runExceptT)
 import qualified Data.Aeson as J
 import qualified Data.ByteArray as BA
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Char8 as B8
 import qualified Data.ByteString.Lazy as LB
 import Data.Either (isLeft, isRight)
 import Data.Int (Int64)
@@ -60,7 +63,7 @@ import qualified Data.Aeson.KeyMap as KM
 import Data.Bifunctor (first)
 import Data.Maybe (fromJust, fromMaybe, isJust, isNothing, listToMaybe)
 import Network.HTTP.Types (hContentType, statusCode)
-import StoreService.Names.Signatures (requestMessage)
+import StoreService.Names.Signatures (OrderFields (..), requestMessage)
 import Bots.StoreService.FakeBTCPay (FakeBTCPay (..), withFakeBTCPay)
 import Data.String (fromString)
 import Data.Text (Text)
@@ -77,7 +80,10 @@ import Simplex.Chat.Badges.Code (NamePrepaidCode, formatBadgeCode, formatNameCod
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.StoreService
 import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatHooks (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo, CRNameBrowserOrder, CRNameOrders, CRUserContactLink), defaultChatHooks)
+import Simplex.Chat.Names.Code (NameCodeWallet (..), formatNameOwnerCode, nameCodeWallet)
+import Simplex.Chat.Names.Sign (SealedOrder (..), sealOrder)
 import Simplex.Chat.Names.Types (NameOrder (..), NameOrderKind (..), NameOrderStage (..), RegistrationStage (..), shownNameCode)
+import Simplex.Chat.Store.Wallets (getWalletEntropy)
 import qualified Simplex.Chat.Wallet as W
 import Simplex.Chat.Core (sendChatCmd, sendChatCmdStr)
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTGroup))
@@ -431,6 +437,7 @@ namesAppRegistrationTests =
   describe "StoreService names: app orders" $ do
     it "registers a name ordered with a prepaid code over SMP: searches it, reads the order waiting, registering and registered, sets the name on the address, removes it from the address, and reads it replaced by another name" testAppNameRegistered
     it "orders a paid name for the browser: drafts it with the price, makes the page's link, removes the order, and places the order the page paid with the link's key" testAppNameBrowser
+    it "moves a name bought on the site with its name code: finds its order under the code's key, relays the release, the acceptance and the claim, and sets the name once the lookup names the new account" testAppNameMove
 
 data AppOrder = AppOrder
   { aoService :: ChatController,
@@ -440,7 +447,8 @@ data AppOrder = AppOrder
     aoTermsHash :: String,
     aoEvents :: TVar [J.Value],
     aoNamesPort :: Int,
-    aoBTCPay :: FakeBTCPay
+    aoBTCPay :: FakeBTCPay,
+    aoNode :: FakeEthNode
   }
 
 withAppOrderService :: HasCallStack => TestParams -> (AppOrder -> IO ()) -> IO ()
@@ -476,7 +484,7 @@ withAppOrderService ps test = withFakeEthNode $ \node@FakeEthNode {fnUrl} -> wit
     events <- newTVarIO []
     let hooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordNameOrderEvent events evt}
         clientCfg = testCfg {storeServiceAddress = Just $ CTShortContact $ CTLink serviceLink, namesDeployments = [deployment], nameOrderReadInterval = 1, nameOrderIdleInterval = 1, chatHooks = hooks}
-    test AppOrder {aoService = cc, aoClientCfg = clientCfg, aoCode = code, aoTermsLink = termsLink, aoTermsHash = termsHash, aoEvents = events, aoNamesPort = read $ testPort 6 ps, aoBTCPay = btcpay}
+    test AppOrder {aoService = cc, aoClientCfg = clientCfg, aoCode = code, aoTermsLink = termsLink, aoTermsHash = termsHash, aoEvents = events, aoNamesPort = read $ testPort 6 ps, aoBTCPay = btcpay, aoNode = node}
     poll t >>= (`shouldSatisfy` isNothing)
 
 testAppNameOrder :: HasCallStack => TestParams -> IO ()
@@ -603,6 +611,78 @@ testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService
     setPhase $ OClosed ICExpired
     alice <##. "name order 2 alicebakers.simplex: paid in the browser, the link expires at "
     apiFixture "names/order-browser-closed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+
+testAppNameMove :: HasCallStack => TestParams -> IO ()
+testAppNameMove ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoTermsLink, aoTermsHash, aoNode = node} ->
+  withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
+    enableNamesRole alice
+    alice ##> "/ad"
+    (shortLink, _) <- getContactLinks alice True
+    g <- C.newRandom
+    EphemeralWallet {ewCode, ewAddress = codeAddress} <- newEphemeralWallet g
+    NameCodeWallet {codeSeed} <- either fail pure =<< nameCodeWallet g ewCode
+    sealed <- either fail pure =<< sealOrder g codeSeed SealedOrder {label = "alicebakery", contact = T.pack shortLink, channel = ""}
+    let st = chatStore cc
+        siteOrder = "site-registration"
+        expiry = RoundedSystemTime 1861833600
+        LabelHash lh = SN.labelHash "alicebakery"
+        registrar = address $ encodeUtf8 registrarAddr
+        codeText = T.unpack $ formatNameOwnerCode ewCode
+        codeShown = T.unpack $ shownNameCode $ formatNameOwnerCode ewCode
+        nameRecord owner = (contactNameRecord "alicebakery.simplex" $ T.pack shortLink) {nrOwner = owner, nrResolver = resolverAddr}
+        registered owner = registerNameUntil names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) expiry $ nameRecord owner
+    prepaid <- issue st 9 usable
+    placeCode st siteOrder codeAddress (order "alicebakery" 9) {ofSealed = sealed} prepaid `shouldReturn` Right ()
+    getCurrentTime >>= setPhaseOnService st (RegistrationId siteOrder) . ORegistered expiry Nothing
+    registered $ decodeLatin1 $ strEncode codeAddress
+    alice ##> "/_wallet create new"
+    alice <## "wallet, next account 1, no accounts for this profile"
+    entropy <- withCCTransaction alice $ \db -> either (error . show) id <$> runExceptT (getWalletEntropy db)
+    [Only n] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT next_account_index FROM wallet_seeds"
+    W.WalletAddress {W.address = to} <- either fail pure =<< W.deriveAccount g entropy n
+    forM_
+      [ (registrar, selector "ownerOf(uint256)" <> lh, addressWord codeAddress),
+        (registrar, selector "nonces(address)" <> addressWord codeAddress, uint256 (0 :: Int)),
+        (registrar, selector "nonces(address)" <> addressWord to, uint256 (0 :: Int)),
+        (registrar, selector "offers(uint256)" <> lh, uint256 (0 :: Int)),
+        (fakeNamePolicy, selector "communityNames(bytes32)" <> lh, uint256 (0 :: Int)),
+        (fakeNamePolicy, selector "nonces(address)" <> addressWord to, uint256 (0 :: Int))
+      ]
+      $ \(contract, call, answer) -> answerCall node contract call $ Returns answer
+    let placeholders = [(codeText, "NAME_KEY"), (codeShown, "SN-NAME…KEY"), (T.unpack aoTermsLink, "TERMS_LINK"), (aoTermsHash, "TERMS_HASH"), (T.unpack $ decodeLatin1 $ strEncode to, "0x014f9c09CcEeDEF1B713110d04D3a07d5B5D9b73")]
+    EphemeralWallet {ewCode = emptyCode} <- newEphemeralWallet g
+    alice ##> ("/_name code 1 " <> T.unpack (formatNameOwnerCode emptyCode))
+    alice <## "cannot order name: the name code holds no registered name"
+    alice ##> ("/_name code 1 " <> codeText)
+    alice <## "name code of alicebakery.simplex, registered until 2028-12-31 00:00:00 UTC, opens your address"
+    alice <## "to move it into this account: /_name move <user ID> <code> <terms hash>"
+    alice <## ("terms: " <> T.unpack aoTermsLink)
+    alice <## ("terms hash: " <> aoTermsHash)
+    apiFixture "names/move-check" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name code 1 " <> codeText]}
+    apiFixture "names/move-released" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name move 1 " <> codeText <> " " <> aoTermsHash, "/_name orders 1"]}
+    alice ##> "/_name orders 1"
+    alice <## "name order 1 alicebakery.simplex: moving, released by its name code"
+    alice <## "the wallet words are not shown yet, to show: /_wallet export master"
+    let mineSent function = do
+          raw <- timeout waitLimit (sentCalling function) >>= maybe (fail $ "not sent: " <> function) pure
+          _ <- mine node [(C.keccak256 raw, True)]
+          replicateM_ 3 $ mine node []
+        sentCalling function = do
+          sent <- sentTransactions node
+          case [raw | raw <- sent, Right Eip1559Tx {txData} <- [decodeSignedTx raw], selector (B8.pack function) `B.isPrefixOf` txData] of
+            raw : _ -> pure raw
+            [] -> threadDelay 100000 >> sentCalling function
+    mineSent "approveWithSig(address,address,uint256,uint256,uint256,bytes,bytes,bytes1)"
+    alice <## "name order 1 alicebakery.simplex: moving into this account"
+    apiFixture "names/move-moving" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    mineSent "acceptGeneralTermsForClaimWithSig(uint256,address,uint256,bytes32,address,uint256,uint256,bytes)"
+    mineSent "claimWithSig(address,address,uint256,uint256,uint256,uint256,bytes)"
+    alice <## "name order 1 alicebakery.simplex: moved, waiting for the lookup"
+    apiFixture "names/move-moved" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    registered $ decodeLatin1 $ strEncode to
+    alice <## "name order 1 alicebakery.simplex: registered until 2028-12-31 00:00:00 UTC"
+    apiFixture "names/move-registered" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    withCCTransaction alice (\db -> DB.query_ db "SELECT contact_domain FROM contact_profiles WHERE contact_domain IS NOT NULL" :: IO [Only Text]) `shouldReturn` [Only "alicebakery.simplex"]
 
 -- | $50 a year, as the chain's rentPriceUSD answers for 11 letters in withAppOrderService.
 appNamePricing :: NamePricing

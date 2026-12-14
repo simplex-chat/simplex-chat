@@ -3917,6 +3917,8 @@ export type NameOrderError =
   | NameOrderError.OrderNotPaidInBrowser
   | NameOrderError.OrderPaid
   | NameOrderError.SignatureNotAsked
+  | NameOrderError.NameCodeHoldsNoName
+  | NameOrderError.NameOpensAnotherAddress
   | NameOrderError.ServiceRefused
   | NameOrderError.InvalidResponse
 
@@ -3937,6 +3939,8 @@ export namespace NameOrderError {
     | "orderNotPaidInBrowser"
     | "orderPaid"
     | "signatureNotAsked"
+    | "nameCodeHoldsNoName"
+    | "nameOpensAnotherAddress"
     | "serviceRefused"
     | "invalidResponse"
 
@@ -4004,6 +4008,14 @@ export namespace NameOrderError {
 
   export interface SignatureNotAsked extends Interface {
     type: "signatureNotAsked"
+  }
+
+  export interface NameCodeHoldsNoName extends Interface {
+    type: "nameCodeHoldsNoName"
+  }
+
+  export interface NameOpensAnotherAddress extends Interface {
+    type: "nameOpensAnotherAddress"
   }
 
   export interface ServiceRefused extends Interface {

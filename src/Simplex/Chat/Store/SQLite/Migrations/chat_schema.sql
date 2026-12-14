@@ -1066,6 +1066,10 @@ CREATE TABLE name_orders(
   shown INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+  ,
+  move TEXT,
+  move_progress TEXT,
+  code_shown TEXT
 ) STRICT;
 CREATE INDEX contact_profiles_index ON contact_profiles(
   display_name,

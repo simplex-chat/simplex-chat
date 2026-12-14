@@ -168,7 +168,7 @@ data NameOrderStage
   | NOSBrowser {linkExpiresAt :: UTCTime} -- 4·2 waiting: the link is with the page
   | NOSStorePurchase {invoiceId :: Text} -- phase 3: recorded before the store's sheet, as APICreateBadgeInvoice (Commands.hs:3723-3731)
   | NOSReceiptHeld {invoiceId :: Text} -- phase 3: held until answered (R4)
-  | NOSMoving {move :: NameMoveStage} -- PR21: the move relayed by the service (section 2.4); the worker sends the same NameMove again, which the service answers from its row
+  | NOSMoving {progress :: NameMoveProgress} -- PR21: the move relayed by the service (section 2.4); the worker sends the same NameMove again, which the service answers from its row; NameMoveProgress = NMPReleased | NMPMoving | NMPMoved, as the core converts the service's NameMoveStage
   | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage} -- a moved name: the site order's registration ID, RGRegistered once the lookup names the account
   | NOSRefused {reference :: Maybe RegistrationId, refusal :: Text} -- a refusal that ends the order: a receipt refused (phase 3), a code refused, a refusal a resend can't change; the reference for support when the service named one (R19)
 
@@ -199,11 +199,13 @@ data NameAvailability
 
 data NameTermsText = NameTermsText {community :: Bool, link :: Text, termsHash :: Hex32, text :: Text} -- the file from termsZstd; termsHash is keccak256 of the link, whose #sha256= is the file's digest (Contracts.hs:299-302)
 
-data NameCodeCheck
-  = NCCPrepaid {codeShown :: Text, minLength :: Int, years :: Int, state :: CodeState} -- STPNameCode; the code as 2·2 shows it, its middle replaced by "…": the core parses codes, and the code itself is not echoed
-  | NCCNameCode {codeShown :: Text, simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, until :: UTCTime, opens :: NameCodeOpens, terms :: NameTermsText} -- PR21: a name code from simplex.domains (D25, 3·1): its order found under the code's key (NCFind) and unsealed, the name's owner and records read from the lookup
+data NameCodeCheck = NameCodeCheck {codeShown :: Text, minLength :: Int, years :: Int, state :: CodeState} -- STPNameCode; the code as 2·2 shows it, its middle replaced by "…": the core parses codes, and the code itself is not echoed
 
-data NameCodeOpens = NCOAddress | NCOAnotherAddress | NCONothing -- 3·1's Opens: the profile's address, another one (Q63 a: Move into this app off), or no contact link
+-- PR21: the answer of APICheckNameCode for a name code from simplex.domains (D25, 3·1), as CRNameMoveCheck: its order found under the code's key (NCFind) and unsealed, the name's owner and records read from the lookup;
+-- a response of its own, so a prepaid code's answer and its recordings stay as they are
+data NameMoveCheck = NameMoveCheck {codeShown :: Text, simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, termEnds :: UTCTime, opens :: NameCodeOpens, registrationId :: RegistrationId, terms :: NameTermsText}
+
+data NameCodeOpens = NCOAddress | NCOAnotherAddress | NCONothing -- 3·1's Opens: the profile's address, another one (Q63 a: Move into this app off, Edit links opens https://simplex.domains/#/edit/<registrationId>), or no contact link
 
 -- APICreateNameOrder {userId, simplexName, opens, nameCode :: Maybe Text}: the fields the order is drafted from; a channel's group ID comes with NOChannel (PR11)
 
@@ -406,7 +408,7 @@ The page's machine (RS 3-spec section 2), with times by the service's clock, by 
 | State | Event | Next |
 |---|---|---|
 | none | Move into this app (3·1): `STCGetNameMove` read | to sign |
-| to sign | the name code's key signs the release; a new account's key signs the acceptance and the claim | released, sent as one `STCMoveName` |
+| to sign | the name code's key signs the release; the key of the wallet's next account signs the acceptance and the claim; that account is created at its index with the order (`createAccountAt`), so a move refused before the row leaves no account | released, sent as one `STCMoveName` |
 | released | the service's approve transaction mined | moving |
 | moving | the acceptance and the claim mined | moved, after the two-way check (3·3) |
 | any | a refusal of the chain or the service | refused, nothing moved |
@@ -417,9 +419,9 @@ The core's row (section 5.1), stage by stage:
 
 | `name_orders.stage` | `NameOrderStage` | 3·2 and 3·3 |
 |---|---|---|
-| `moving`, the move's stage `released` | `NOSMoving NMSReleased` | Released running |
-| `moving`, `moving` | `NOSMoving NMSMoving` | Released done, Moving running |
-| `moving`, `moved` | `NOSMoving NMSMoved` | Moved done, Shown running: the worker waits for the lookup to name the account |
+| `moving`, `move_progress` `released` | `NOSMoving NMPReleased` | Released running |
+| `moving`, `moving` | `NOSMoving NMPMoving` | Released done, Moving running |
+| `moving`, `moved` | `NOSMoving NMPMoved` | Moved done, Shown running: the worker waits for the lookup to name the account |
 | `placed` | `NOSPlaced {registration = RGRegistered}` | Shown done: the two-way check passed and the claim set on the address (D60, Q63 a) |
 | `refused` | `NOSRefused` | the service's or the chain's refusal |
 
@@ -631,7 +633,7 @@ CREATE TABLE name_orders (
   asked_terms TEXT,
   sent_order TEXT,
   move TEXT,
-  move_stage TEXT,
+  move_progress TEXT,
   code_shown TEXT,
   stage TEXT NOT NULL,
   registration_id TEXT,
@@ -656,7 +658,7 @@ ALTER TABLE wallet_seeds ADD COLUMN words_shown_at TEXT;
 - `wallet_account_id` unique: one account, one order (R1, D9). The wallet's own rows are unchanged (M20261207_wallet_seeds.hs).
 - `user_id` `SET NULL`, as `wallet_accounts.user_id` (M20261207_wallet_seeds.hs:22): an account outlives its profile.
 - `code` is set for an order registered with a code, `price` for a paid order, `move` for a name moved in (PR21): exactly one of them, read into `NameOrderKind`; a row with none or more is a store error. `years` is the code's years (`STPNameCode`), or the price's; 0 for a moved name, whose `term_ends` is the name's expiry from the lookup.
-- `move` (PR21): the JSON of the signed `NameMove`, sent again unchanged until the service answers it moved or refused; `move_stage`: its last `NameMoveStage`; `code_shown`: the name code as 3·1 shows it, its middle replaced by "…". The name code itself is not stored.
+- `move` (PR21, migration `20261215_name_moves`): the JSON of the signed `NameMove`, sent again unchanged until the service answers it moved or refused; `move_progress`: `released`, `moving` or `moved`, from its last answer; `code_shown`: the name code as 3·1 shows it, its middle replaced by "…". The name code itself is not stored.
 - `address`: the account's address, which the signing read, the binding and the ownership check name; `contact_link`: the address's short link, signed into the reveal; `term_ends` and `terms`: the term and the terms text that 2·3 shows and the account signs (P4).
 - `opens` is `address`, `channel` or `nothing`; a `channel` row whose `group_id` was set to NULL by the channel's deletion reads `NOChannelDeleted` (Q57).
 - `sent_order`: the JSON of `SentFields`, written once when the order is first sent, so a resend matches its order hash (`existingOrder`, Names/Orders.hs:216-220), as the page stores `request` (flow.ts:117-121) and the badge stash keeps its keys for a retry (Store/Badges.hs:100-101).
@@ -757,7 +759,7 @@ The store payment is a row of the generic `@payments`, whose `(provider, provide
 | PR20 | `StoreService.hs`, `Service.hs`, `Names/Records.hs` or a module beside it | `STCGetNameMove`, `STCMoveName`, relayed as the record edits (`relayEdit`, Names/Records.hs:166) |
 | PR21 | `Library/Commands.hs`, `Names/Sign.hs` | `APIMoveName`; a name code parsed into its wallet, as `WebUIMock.hs:74-102` does in tests; its order found with `NCFind` under the code's key and unsealed (flow.ts:187-199) |
 | PR22 | simplex.domains `webapp/` | 3·0: Open in SimpleX with the name code, as `simplexchat:/name/code/<code>` |
-| PR23, PR24 | the apps | 3·1 to 3·3; `simplexchat:/name/code/` opens 3·1, as `/badge/code/` opens the badge code (ContentView.swift:504-530; ChatListView.kt:817-838) |
+| PR23, PR24 | the apps | 3·1 to 3·3; 2·1 answers a name code with "Name code of X." and Continue to 3·1; the first move passes through 1·4 and 1·4a (Q62 a), as the first order; `simplexchat:/name/code/` opens 3·1, as `/badge/code/` opens the badge code (ContentView.swift:504-530; ChatListView.kt:817-838), and 2·2 for a prepaid code |
 | PR31 | `apps/simplex-domains` | the pin moved to PR16's merge, as step 8 of the hardening plan 3.6 moves it, so that names-page and names-e2e test the service with that page |
 | PR32 | `apps/simplex-domains` | the pin moved to PR22's merge |
 

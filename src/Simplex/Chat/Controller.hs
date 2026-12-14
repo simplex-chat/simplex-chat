@@ -72,7 +72,7 @@ import Simplex.Chat.Util (liftIOEither)
 import Simplex.Chat.Names.Abi (Hex32)
 import Simplex.Chat.Names.Service (NamesDeployment)
 import Simplex.Chat.Names.Sign (NameRequestKey)
-import Simplex.Chat.Names.Types (NameCodeCheck, NameOpens, NameOrder, NameOrderError, NameSearch, NameTermsText)
+import Simplex.Chat.Names.Types (NameCodeCheck, NameMoveCheck, NameOpens, NameOrder, NameOrderError, NameSearch, NameTermsText)
 import Simplex.Chat.Wallet (WalletAddress, WalletInfo)
 import Simplex.FileTransfer.Description (FileDescriptionURI)
 import Simplex.Messaging.Server.Information (ServerPublicInfo)
@@ -475,6 +475,7 @@ data ChatCommand
   | APISelectOrderName {userId :: UserId, nameOrderId :: Int64, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, termsHash :: Hex32}
   | APIRemoveOrderName {userId :: UserId, nameOrderId :: Int64}
   | APISignNameOrder {userId :: UserId, nameOrderId :: Int64, termsHash :: Hex32}
+  | APIMoveName {userId :: UserId, code :: Text, termsHash :: Hex32}
   | CheckNameCode Text
   | SearchName (StrJSON "SimplexDomain" SimplexDomain)
   | RegisterName (StrJSON "SimplexDomain" SimplexDomain) Text NameOpens (Maybe Hex32)
@@ -803,6 +804,7 @@ allowRemoteCommand = \case
   APISelectOrderName {} -> False
   APIRemoveOrderName {} -> False
   APISignNameOrder {} -> False
+  APIMoveName {} -> False
   CheckNameCode _ -> False
   SearchName _ -> False
   RegisterName {} -> False
@@ -944,6 +946,7 @@ data ChatResponse
   | CRWallet {user :: User, walletInfo :: WalletInfo}
   | CRWalletMnemonic {user :: User, mnemonic :: Text}
   | CRNameCodeCheck {user :: User, nameCodeCheck :: NameCodeCheck}
+  | CRNameMoveCheck {user :: User, nameMoveCheck :: NameMoveCheck}
   | CRNameSearch {user :: User, nameSearch :: NameSearch}
   | CRNameOrder {user :: User, nameOrder :: NameOrder}
   | CRNameOrders {user :: User, nameOrders :: [NameOrder], wordsShown :: Bool}

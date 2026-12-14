@@ -12,6 +12,7 @@ module Simplex.Chat.Store.Wallets
     getWalletInfo,
     setWalletWordsShown,
     createAccount,
+    createAccountAt,
   )
 where
 
@@ -92,6 +93,24 @@ createAccount db User {userId} = do
           UPDATE wallet_seeds SET next_account_index = next_account_index + 1
           RETURNING wallet_seed_id, entropy, next_account_index - 1
         |]
-  liftIO $ DB.execute db "INSERT INTO wallet_accounts (wallet_seed_id, account_index, user_id) VALUES (?,?,?)" (walletSeedId, n, userId)
-  walletAccountId <- liftIO $ insertedRowId db
+  walletAccountId <- liftIO $ insertAccount db walletSeedId n userId
   pure (entropy, n, walletAccountId)
+
+createAccountAt :: DB.Connection -> User -> AccountIndex -> ExceptT StoreError IO Int64
+createAccountAt db User {userId} n = do
+  walletSeedId <-
+    ExceptT . firstRow fromOnly (SEInternalError "the wallet's next account was taken by another order") $
+      DB.query
+        db
+        [sql|
+          UPDATE wallet_seeds SET next_account_index = next_account_index + 1
+          WHERE next_account_index = ?
+          RETURNING wallet_seed_id
+        |]
+        (Only n)
+  liftIO $ insertAccount db walletSeedId n userId
+
+insertAccount :: DB.Connection -> Int64 -> AccountIndex -> Int64 -> IO Int64
+insertAccount db walletSeedId n userId = do
+  DB.execute db "INSERT INTO wallet_accounts (wallet_seed_id, account_index, user_id) VALUES (?,?,?)" (walletSeedId, n, userId)
+  insertedRowId db

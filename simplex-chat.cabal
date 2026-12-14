@@ -190,6 +190,7 @@ library
           Simplex.Chat.Store.Postgres.Migrations.M20261107_link_notices
           Simplex.Chat.Store.Postgres.Migrations.M20261207_wallet_seeds
           Simplex.Chat.Store.Postgres.Migrations.M20261208_name_orders
+          Simplex.Chat.Store.Postgres.Migrations.M20261215_name_moves
   else
       exposed-modules:
           Simplex.Chat.Archive
@@ -377,6 +378,7 @@ library
           Simplex.Chat.Store.SQLite.Migrations.M20261107_link_notices
           Simplex.Chat.Store.SQLite.Migrations.M20261207_wallet_seeds
           Simplex.Chat.Store.SQLite.Migrations.M20261208_name_orders
+          Simplex.Chat.Store.SQLite.Migrations.M20261215_name_moves
   other-modules:
       Paths_simplex_chat
   hs-source-dirs:

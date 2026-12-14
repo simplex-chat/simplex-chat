@@ -3632,6 +3632,12 @@ OrderPaid:
 SignatureNotAsked:
 - type: "signatureNotAsked"
 
+NameCodeHoldsNoName:
+- type: "nameCodeHoldsNoName"
+
+NameOpensAnotherAddress:
+- type: "nameOpensAnotherAddress"
+
 ServiceRefused:
 - type: "serviceRefused"
 - refusal: string

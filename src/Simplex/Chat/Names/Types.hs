@@ -17,6 +17,9 @@ module Simplex.Chat.Names.Types
     NameAvailability (..),
     NameTermsText (..),
     NameCodeCheck (..),
+    NameMoveCheck (..),
+    NameCodeOpens (..),
+    NameMoveProgress (..),
     NameOrderError (..),
     nameTermsText,
     nameOrderActive,
@@ -80,12 +83,14 @@ instance ToField NameOpens where toField = toField . textEncode
 data NameOrderKind
   = NOKCode {codeShown :: Text, minLength :: Int, years :: Int}
   | NOKPaid {price :: USDCents, years :: Int}
+  | NOKMoved {codeShown :: Text}
   deriving (Show)
 
 data NameOrderStage
   = NOSDraft
   | NOSBrowser {linkExpiresAt :: UTCTime}
   | NOSSending
+  | NOSMoving {progress :: NameMoveProgress}
   | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage}
   | NOSRefused {reference :: Maybe RegistrationId, refusal :: Text}
   deriving (Eq, Show)
@@ -128,6 +133,37 @@ data NameTermsText = NameTermsText {community :: Bool, link :: Text, termsHash :
 data NameCodeCheck = NameCodeCheck {codeShown :: Text, minLength :: Int, years :: Int, state :: CodeState}
   deriving (Show)
 
+data NameMoveCheck = NameMoveCheck
+  { codeShown :: Text,
+    simplexDomain :: StrJSON "SimplexDomain" SimplexDomain,
+    termEnds :: UTCTime,
+    opens :: NameCodeOpens,
+    registrationId :: RegistrationId,
+    terms :: NameTermsText
+  }
+  deriving (Show)
+
+data NameCodeOpens = NCOAddress | NCOAnotherAddress | NCONothing
+  deriving (Eq, Show)
+
+data NameMoveProgress = NMPReleased | NMPMoving | NMPMoved
+  deriving (Eq, Show)
+
+instance TextEncoding NameMoveProgress where
+  textEncode = \case
+    NMPReleased -> "released"
+    NMPMoving -> "moving"
+    NMPMoved -> "moved"
+  textDecode = \case
+    "released" -> Just NMPReleased
+    "moving" -> Just NMPMoving
+    "moved" -> Just NMPMoved
+    _ -> Nothing
+
+instance FromField NameMoveProgress where fromField = fromTextField_ textDecode
+
+instance ToField NameMoveProgress where toField = toField . textEncode
+
 data NameOrderError
   = NOEServiceNotConfigured
   | NOEHiddenProfile
@@ -144,6 +180,8 @@ data NameOrderError
   | NOEOrderNotPaidInBrowser
   | NOEOrderPaid
   | NOESignatureNotAsked
+  | NOENameCodeHoldsNoName
+  | NOENameOpensAnotherAddress
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int}
   | NOEInvalidResponse {message :: Text}
   deriving (Show)
@@ -192,6 +230,7 @@ orderKindYears :: NameOrderKind -> Int
 orderKindYears = \case
   NOKCode {years} -> years
   NOKPaid {years} -> years
+  NOKMoved {} -> 0
 
 nameOrderActive :: NameOrder -> Bool
 nameOrderActive NameOrder {stage} = case stage of
@@ -206,6 +245,7 @@ nameOrderActive NameOrder {stage} = case stage of
     RGSignAgain {} -> True
   NOSSending -> True
   NOSBrowser {} -> True
+  NOSMoving {} -> True
   NOSDraft -> False
   NOSRefused {} -> False
 
@@ -245,6 +285,8 @@ $(JQ.deriveJSON defaultJSON ''NameTermsText)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "RG") ''RegistrationStage)
 
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NMP") ''NameMoveProgress)
+
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NOS") ''NameOrderStage)
 
 $(JQ.deriveJSON defaultJSON ''NameOrder)
@@ -254,5 +296,9 @@ $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NA") ''NameAvailability)
 $(JQ.deriveJSON defaultJSON ''NameSearch)
 
 $(JQ.deriveJSON defaultJSON ''NameCodeCheck)
+
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NCO") ''NameCodeOpens)
+
+$(JQ.deriveJSON defaultJSON ''NameMoveCheck)
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "NOE") ''NameOrderError)

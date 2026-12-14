@@ -428,6 +428,7 @@ undocumentedCommands =
     "APIGroupMemberQueueInfo",
     "APIHideUser",
     "APIImportArchive",
+    "APIMoveName",
     "APIMuteUser",
     "APIPayNameInBrowser",
     "APIPlanForwardChatItems",

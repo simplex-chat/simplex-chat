@@ -192,6 +192,7 @@ undocumentedResponses =
     "CRMemberContactAccepted",
     "CRNameBrowserOrder",
     "CRNameCodeCheck",
+    "CRNameMoveCheck",
     "CRNameOrder",
     "CRNameOrders",
     "CRNameSearch",

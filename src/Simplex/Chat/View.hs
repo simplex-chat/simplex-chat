@@ -57,7 +57,7 @@ import Simplex.Chat.Store (AddressSettings (..), AutoAccept (..), StoreError (..
 import Simplex.Chat.Styled
 import Simplex.Chat.Names (SimplexDomainClaim (..), claimDomain)
 import Simplex.Chat.Names.Service (RegistrationId (..))
-import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameShownOn (..), NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..))
+import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameCodeOpens (..), NameMoveCheck (..), NameMoveProgress (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderKind (..), NameOrderStage (..), NameSearch (..), NameShownOn (..), NameTermsText (..), NotRegisteredReason (..), RegistrationStage (..))
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
@@ -205,6 +205,7 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRWalletMnemonic u mnemonic -> ttyUser u [plain mnemonic]
   CRWalletAddress u a -> ttyUser u [viewWalletAddress a]
   CRNameCodeCheck u check -> ttyUser u $ viewNameCodeCheck check
+  CRNameMoveCheck u check -> ttyUser u $ viewNameMoveCheck check
   CRNameSearch u search -> ttyUser u $ viewNameSearch search
   CRNameOrder u order -> ttyUser u $ viewNameOrder order
   CRNameOrders u orders wordsShown -> ttyUser u $ viewNameOrders orders wordsShown
@@ -1930,6 +1931,18 @@ viewNameCodeCheck :: NameCodeCheck -> [StyledString]
 viewNameCodeCheck NameCodeCheck {minLength, years, state} =
   [plain $ "name code " <> textEncode state <> ": " <> tshow years <> " years, names of " <> tshow minLength <> " characters or more"]
 
+viewNameMoveCheck :: NameMoveCheck -> [StyledString]
+viewNameMoveCheck NameMoveCheck {simplexDomain = StrJSON d, termEnds, opens, terms} =
+  [ plain $ "name code of " <> safeDecodeUtf8 (strEncode d) <> ", registered until " <> tshow termEnds <> ", " <> opensText,
+    plain ("to move it into this account: " :: Text) <> highlight' "/_name move <user ID> <code> <terms hash>"
+  ]
+    <> viewNameTerms terms
+  where
+    opensText = case opens of
+      NCOAddress -> "opens your address"
+      NCOAnotherAddress -> "opens another address, set your address on it at simplex.domains first"
+      NCONothing -> "opens nothing"
+
 viewNameSearch :: NameSearch -> [StyledString]
 viewNameSearch NameSearch {simplexDomain = StrJSON d, availability} = case availability of
   NAAvailable {} -> [plain (name <> " is available, to see its terms: ") <> highlight ("/name register " <> name <> " <code>")]
@@ -1957,6 +1970,7 @@ viewNameOrder order@NameOrder {opens, kind, stage, termEnds, terms} =
     paidWith = case kind of
       NOKCode {codeShown, years} -> plain $ "code " <> codeShown <> ", " <> tshow years <> " years"
       NOKPaid {price, years} -> namePriceStr NamePrice {amount = price, years}
+      NOKMoved {codeShown} -> plain $ "moved with name code " <> codeShown
     draftTerms = termsTextLines text <> ["to accept the terms and register, repeat the command with " <> highlight' "terms=<terms hash>"]
 
 termsTextLines :: Text -> [StyledString]
@@ -1975,6 +1989,10 @@ viewNameOrderStage NameOrder {nameOrderId, simplexDomain = StrJSON d, opens, sta
       NOSDraft -> "draft"
       NOSBrowser {linkExpiresAt} -> "paid in the browser, the link expires at " <> tshow linkExpiresAt
       NOSSending -> "sending the order"
+      NOSMoving {progress} -> case progress of
+        NMPReleased -> "moving, released by its name code"
+        NMPMoving -> "moving into this account"
+        NMPMoved -> "moved, waiting for the lookup"
       NOSRefused {reference, refusal} -> "refused, " <> refusal <> maybe "" (\(RegistrationId rid) -> ", order reference " <> rid) reference
       NOSPlaced {registration} -> case registration of
         RGOrdering -> "ordering"
@@ -3051,6 +3069,8 @@ viewChatError isCmd logLevel testView = \case
             NOEOrderNotPaidInBrowser -> "the order is paid with a code"
             NOEOrderPaid -> "the order is paid, it completes without the app"
             NOESignatureNotAsked -> "the order waits for no new terms, or for other ones"
+            NOENameCodeHoldsNoName -> "the name code holds no registered name"
+            NOENameOpensAnotherAddress -> "the name opens another address, set your address on it at simplex.domains first"
             NOEServiceRefused {refusal, retryAfter} -> "the service refused: " <> refusal <> maybe "" (\s -> ", retry in " <> tshow s <> " seconds") retryAfter
             NOEInvalidResponse {message} -> "invalid service response: " <> message
        in ["cannot order name: " <> plain reason]
