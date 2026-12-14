@@ -19,7 +19,6 @@ import Control.Monad (forM, forM_, replicateM, replicateM_, void, when)
 import Data.Bits (complement, shiftR)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
@@ -30,7 +29,6 @@ import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word64, Word8)
 import Foreign (castPtr, copyBytes)
 import GHC.Float (castFloatToWord32)
-import Simplex.Chat.Image (ImageFormat (..), decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.MediaSandbox
 import System.Directory (listDirectory)
 import System.FilePath ((</>))
@@ -69,7 +67,6 @@ mediaSandboxTests = do
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
   describe "prepare" $ do
-    it "should prepare pictures to send with master's bytes" testPrepareAsMaster
     it "should prepare pictures fitted within a box, oriented and cropped to a square" testPrepareFitted
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
     it "should fail without a refusal when a read fails" testReaderFailures
@@ -466,22 +463,6 @@ testOrientedFrames = do
       (False, True) -> PixelRGB8 0 255 0
       (True, False) -> PixelRGB8 0 0 255
       (False, False) -> PixelRGB8 255 255 255
-
-testPrepareAsMaster :: IO ()
-testPrepareAsMaster =
-  forM_ ["tests/fixtures/test.jpg", "tests/fixtures/logo-large-rgba.png", "tests/fixtures/preview-issue1.png"] \file -> do
-    input <- B.readFile file
-    Right (img, profile) <- decodeResizable input
-    Right masterFile <- resizeImage (imageFormat img) 261120 img profile
-    Right masterUri <- resizeImageDataUri 14000 img profile
-    prepared <- prepareImage (PrepareOptions defaultLimits maxImagePixels (HalvedWithin 4320) False (const [PrepareFile PrepareAuto 261120, PrepareDataUri 14000])) input
-    case prepared of
-      Right (_, [Right Prepared {preparedBytes = sandboxFile}, Right Prepared {preparedFormat, preparedBytes = sandboxUri}]) -> do
-        (file, sandboxFile == BL.toStrict masterFile) `shouldBe` (file, True)
-        let (prefix, base64) = B.breakSubstring "," $ BL.toStrict masterUri
-        (file, prefix) `shouldBe` (file, if preparedFormat == PreparedPNG then "data:image/png;base64" else "data:image/jpg;base64")
-        (file, B64.decode (B.drop 1 base64) == Right sandboxUri) `shouldBe` (file, True)
-      _ -> expectationFailure $ file <> ": " <> show (void <$> prepared)
 
 testPrepareFitted :: IO ()
 testPrepareFitted = do

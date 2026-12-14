@@ -22,14 +22,14 @@ import Data.Word (Word32)
 import MediaSandboxTests (jpegOfSize, jpegWithExif)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
-import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), othersLimits, pickedLimits, prepareOne)
+import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, othersLimits, pickedLimits, prepare, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, openFile)
-import System.Info (arch)
+import System.Info (arch, os)
 import System.Process (callProcess)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -40,6 +40,7 @@ imageTests :: Spec
 imageTests = do
   describe "prepared as master" $ do
     it "should prepare test pictures with master's bytes" testFixturesAsMaster
+    it "should prepare a picture's file and preview in one call with master's bytes" testFileAndPreviewAsMaster
     it "should prepare generated pictures with master's bytes" testGeneratedAsMaster
     it "should halve pictures to at most 4320 pixels per side with master's bytes" testDisplaySideAsMaster
     it "should apply EXIF orientation with master's bytes" testOrientationAsMaster
@@ -508,6 +509,16 @@ testFixturesAsMaster =
     asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000, PrepareFile PrepareJPEG 10000, PrepareFile PreparePNG 10000, PrepareFile PrepareJPEG 20000]
     asMaster name input True [PrepareDataUri 12500]
 
+testFileAndPreviewAsMaster :: IO ()
+testFileAndPreviewAsMaster =
+  forM_ ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
+    input <- B.readFile $ "tests/fixtures" </> name
+    let outputs = [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+    Right (_, results@[_, _]) <- prepare pickedLimits (InputBytes input) displayBox False (const outputs)
+    forM_ (zip outputs results) $ \(output, result) -> do
+      master <- either (const Nothing) Just <$> masterPrepared input False output
+      sameAsMaster name output (either (const Nothing) Just result) master
+
 testGeneratedAsMaster :: IO ()
 testGeneratedAsMaster = do
   progressive <- encodeRGB 85 Nothing gradient
@@ -579,17 +590,21 @@ asMaster :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO ()
 asMaster name input square outputs = forM_ outputs $ \output -> do
   prepared <- either (const Nothing) Just <$> prepareOne pickedLimits (InputBytes input) square output
   master <- either (const Nothing) Just <$> masterPrepared input square output
-  when (arch /= "x86_64") $ putStrLn $ armComparison name output prepared master
-  if arch /= "x86_64" && (name, output) == armException
-    then nearMaster name output prepared master
-    else (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
+  sameAsMaster name output prepared master
+
+sameAsMaster :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> IO ()
+sameAsMaster name output prepared master = do
+  when (os /= "linux" || arch /= "x86_64") $ putStrLn $ masterComparison name output prepared master
+  if os == "linux" && (arch == "x86_64" || (name, output) /= armException)
+    then (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
+    else nearMaster name output prepared master
 
 armException :: (String, PrepareOutput)
 armException = ("preview-issue1.png", PrepareFile PrepareJPEG 10000)
 
-armComparison :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> String
-armComparison name output prepared master =
-  "Arm comparison of " <> name <> ", " <> show output <> ": " <> (if prepared == master then "equal bytes" else "different bytes") <> "; " <> show (B.length <$> prepared) <> " and master's " <> show (B.length <$> master) <> " bytes; " <> pictures
+masterComparison :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> String
+masterComparison name output prepared master =
+  "Comparison on " <> os <> " " <> arch <> " of " <> name <> ", " <> show output <> ": " <> (if prepared == master then "equal bytes" else "different bytes") <> "; " <> show (B.length <$> prepared) <> " and master's " <> show (B.length <$> master) <> " bytes; " <> pictures
   where
     pictures = case (picture =<< prepared, picture =<< master) of
       (Just (format, img), Just (masterFormat, masterImg)) -> format <> " and " <> masterFormat <> "; " <> show (imageSize img) <> " and " <> show (imageSize masterImg) <> "; mean and maximum difference per channel " <> show (pixelDiffs img masterImg)

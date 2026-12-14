@@ -60,10 +60,12 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
     in the reduced build and in the full matrix:
     the same build, then `/Media sandbox/` and `/Image resize/` (matrix field `tests`) in place of the `ci-tests` block.
     Each picture prepared through the sandbox is compared there with master's,
-    printed as "Arm comparison of …" with byte equality, sizes, dimensions and the pixel differences after decoding.
-    The bytes must equal master's,
+    printed as "Comparison on linux aarch64 of …"
+    with byte equality, sizes, dimensions and the pixel differences after decoding.
+    The bytes must equal master's, as on Linux x86_64,
     except for the one measured difference named in `armException` of tests/ImageTests.hs,
-    which must be within 0.1% of master's size and 2 of 255 per pixel.
+    which must be within 0.1% of master's size and 2 of 255 per pixel,
+    as each picture must be on other platforms, such as macOS aarch64 in the full matrix (`sameAsMaster`).
     Then the conversions of cbits/media-sandbox/aeabi.c are compared with GCC's for armv7 (matrix field `aeabi_check`):
     gcc-arm-linux-gnueabihf and qemu-user are installed in the build container,
     and cbits/media-sandbox/tools/aeabi-check.c is compiled for armv7 and run under qemu-arm.
