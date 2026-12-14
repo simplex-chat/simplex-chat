@@ -188,16 +188,18 @@ The standard message bubble. Renders:
 - Reaction summary bar
 - Metadata line (`CIMetaView`)
 
-Read more: a message text over 24 lines, 8 for a silent one, shows its first 16 lines, 4 for a silent one,
-with "…" when the cut falls inside a line, then "Read more" on a line of its own
-(`itemFold` here, `foldedText` and `withReadMore` in `SimpleXChat/ChatTypes.swift`).
-A line is 32 characters; code blocks and tables count one line per line.
-"Read more" adds the item to `ChatView.extendedItems` (environment `readMore`),
-and the top of its cell stays in place (`updateItemsKeepingTop`).
-A folded live message draws its typing dots at the end of its last shown line (`typingDotsAt`, `readMoreTypingIndex`).
-A long message, folded or extended, has the expand icon `open.in.full` after the time in its meta
-(`CIMetaView` `expandIcon`); a tap on it opens `FullMessageView` with the whole text.
-`ChatItemInfoView` folds each version alike.
+Read more: a long message text is folded.
+- Over 24 lines, it shows its first 16; a silent one over 8 lines shows its first 4.
+- "…" ends the last line when the cut falls inside a line; "Read more" follows on a line of its own.
+- The fold: `itemFold` here; `foldedText` and `withReadMore` in `SimpleXChat/ChatTypes.swift`.
+- A line is 32 characters; code blocks and tables count one line per line.
+- "Read more" adds the item to `ChatView.extendedItems` (environment `readMore`).
+  The top of its cell stays in place (`updateItemsKeepingTop`).
+- A folded live message draws its typing dots at the end of its last shown line.
+  See `typingDotsAt` and `readMoreTypingIndex`.
+- A long message, folded or extended, has the expand icon `open.in.full` after the time in its meta.
+  See `CIMetaView` `expandIcon`. A tap on it opens `FullMessageView` with the whole text.
+- `ChatItemInfoView` folds each version alike.
 
 ### [EmojiItemView](../../Shared/Views/Chat/ChatItem/EmojiItemView.swift#L14)
 
