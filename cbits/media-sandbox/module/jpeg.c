@@ -240,8 +240,7 @@ static void read_markers(j_decompress_ptr cinfo, jpeg_saved_marker_ptr last, Ima
 
 static int scale_of(j_decompress_ptr cinfo, uint32_t width, uint32_t height, unsigned int *denominator)
 {
-  static const unsigned int factors[][2] = {{2, 1}, {15, 8}, {7, 4}, {13, 8}, {3, 2}, {11, 8}, {5, 4}, {9, 8},
-                                            {1, 1}, {7, 8}, {3, 4}, {5, 8}, {1, 2}, {3, 8}, {1, 4}, {1, 8}};
+  static const unsigned int factors[][2] = {{1, 1}, {7, 8}, {3, 4}, {5, 8}, {1, 2}, {3, 8}, {1, 4}, {1, 8}};
   size_t i;
   uint64_t w, h;
 
@@ -266,7 +265,6 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
   unsigned int denominator;
   size_t channels, bytes, i;
   const char *error;
-  int eighths;
 
   if (!d)
     return "out of memory";
@@ -285,12 +283,6 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
   error = read_header(d, TRUE);
   for (last = cinfo->marker_list; last && last->next; last = last->next)
     ;
-  for (eighths = 8; !error && eighths >= 1 &&
-                    !(width == ((uint64_t)cinfo->image_width * eighths + 7) / 8 && height == ((uint64_t)cinfo->image_height * eighths + 7) / 8);
-       eighths--)
-    ;
-  if (!error && eighths < 1)
-    error = "invalid decode options";
   if (!error && !scale_of(cinfo, width, height, &denominator))
     error = "invalid decode options";
   if (!error) {
