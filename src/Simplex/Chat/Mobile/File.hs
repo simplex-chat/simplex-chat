@@ -223,7 +223,7 @@ cChatPrepareImage cPath fd picked share maxSize png previewMaxSize memoryMB = do
     withInput = if cPath == nullPtr then readFd fd else readFilePath cPath
     limits
       | picked == 0 = othersLimits
-      | share /= 0 = pickedWithin $ max 0 $ fromIntegral memoryMB - 16
+      | share /= 0 = pickedWithin $ min 4096 $ max 0 $ fromIntegral memoryMB - 16
       | otherwise = pickedLimits
     box = if share /= 0 then shareBox else displayBox
     outputs = \case

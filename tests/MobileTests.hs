@@ -572,6 +572,7 @@ testPrepareImageStatusesCApi ps = do
   PPTransient _ <- prepareImageC (Just "./tests/fixtures/missing.jpg") 1 0 0
   prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 17 `shouldReturn` PPTooLarge
   PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 512
+  PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 100000
   pure ()
   where
     unsupported =
