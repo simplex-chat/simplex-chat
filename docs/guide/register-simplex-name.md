@@ -14,15 +14,12 @@ channel in the SimpleX app.
 
 ## What you need
 
-- The SimpleX app, with:
-  - a SimpleX address, if you want people to connect to you with
-    `@mystore.simplex`. If you see **Upgrade address** in **Your SimpleX
-    address**, tap it first;
-  - or a channel that you own, if you want people to join it with
-    `#mychannel`.
-- A card, Bitcoin or Monero to pay for the name.
-- Or a code from SimpleX, with which you can register a name: see [Register
-  with a code](#register-with-a-code).
+In the SimpleX app, you will need:
+
+- a SimpleX address, if you want people to connect to you with
+  `@mystore.simplex`. If you see **Upgrade address** in **Your SimpleX
+  address**, tap it first;
+- or a channel that you own, if you want people to join it with `#mychannel`.
 
 ## Step 1. Find a name
 
