@@ -112,11 +112,13 @@ in **Your names**. The app will show the new links within a few minutes.
 
 ## If something doesn't work
 
-| Message | What it means | What to do |
+| Message | Meaning | Fix |
 |---|---|---|
-| **Unconfirmed name** | The name has not been added in the app yet. | Add it as described in [Step 5](#step-5-add-the-name-in-the-app). |
-| **Error saving name** | The links of the name do not include the link of this address or channel. | Add the link on simplex.domains with **Edit links**, and try to save the name again a few minutes later. |
-| **No valid link** | The name has no link of the kind you typed: a contact address for `@mystore.simplex` or a channel link for `#mychannel`. | Add that link on simplex.domains with **Edit links**. |
+| Unconfirmed name | The name points at a link, but the link's profile does not claim the name yet. | Do step 5: set the name on the profile it points at. |
+| Name not registered | No name is registered. | Check the spelling, or register it (step 1). |
+| No valid link | The name has no contact or channel link. | Add a link to the name on simplex.domains, with **Edit links**. |
+| Error saving name | You tried to claim a name that has no matching link on the website. | Add your contact address or channel link to the name, then set the name again. |
+| None of your servers are set to resolve SimpleX names | No server in the app is set to resolve names. | In **Network & servers**, open a server operator and turn on **To resolve names**. |
 
 ## See also
 
