@@ -152,8 +152,8 @@ oneLargeAtATime limits action
   | memoryMB limits > memoryMB othersLimits = withMVar largeCallLock $ const action
   | otherwise = action
 
-sandboxLimits :: Int -> Limits -> S.Limits
-sandboxLimits nsPerPixel Limits {memoryMB} = S.Limits {S.memoryLimitMB = memoryMB, S.timeoutMs = 10000, S.nsPerPixel = nsPerPixel}
+sandboxLimits :: Int -> Limits -> S.CallLimits
+sandboxLimits nsPerPixel Limits {memoryMB} = S.CallLimits {S.memoryLimitMB = memoryMB, S.timeoutMs = 10000, S.nsPerPixel = nsPerPixel}
 
 maxDisplaySide :: Int
 maxDisplaySide = 4320

@@ -498,7 +498,7 @@ maxImagePixels = 2 ^ (28 :: Int)
 testFiles :: FilePath -> String -> IO [FilePath]
 testFiles dir ext = map (dir </>) . sort . filter (ext `isSuffixOf`) <$> listDirectory dir
 
-options :: Limits -> (Int, Int) -> DecodeOptions
+options :: CallLimits -> (Int, Int) -> DecodeOptions
 options l b = DecodeOptions {limits = l, maxPixels = maxImagePixels, box = b}
 
 wholeBox :: (Int, Int)
@@ -507,7 +507,7 @@ wholeBox = (65535, 65535)
 sandboxed :: (Int, Int) -> ByteString -> IO (Either Failure (DynamicImage, Metadata))
 sandboxed = sandboxedWith defaultLimits
 
-sandboxedWith :: Limits -> (Int, Int) -> ByteString -> IO (Either Failure (DynamicImage, Metadata))
+sandboxedWith :: CallLimits -> (Int, Int) -> ByteString -> IO (Either Failure (DynamicImage, Metadata))
 sandboxedWith l b input = fmap (\(_, img, metadata) -> (img, metadata)) <$> decodeImage (options l b) input
 
 sandboxFailure :: Failure -> Bool
@@ -561,8 +561,8 @@ jpegOfSize (w, h) jpeg = go 2
       | otherwise = go (i + 2 + 256 * fromIntegral (B.index jpeg (i + 2)) + fromIntegral (B.index jpeg (i + 3)))
     be16 v = B.pack [fromIntegral (v `shiftR` 8), fromIntegral v]
 
-bytesInput :: ByteString -> Input
-bytesInput bytes = Input {inputSize = fromIntegral $ B.length bytes, inputRead = readBytes}
+bytesInput :: ByteString -> InputReader
+bytesInput bytes = InputReader {inputSize = fromIntegral $ B.length bytes, inputRead = readBytes}
   where
     readBytes offset destination size
       | toInteger offset + toInteger size > toInteger (B.length bytes) = pure False

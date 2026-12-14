@@ -9,14 +9,14 @@
 module Simplex.Chat.MediaSandbox
   ( ImageFormat(..)
   , ImageHeader(..)
-  , Limits(..)
+  , CallLimits(..)
   , defaultLimits
   , initialMemoryBytes
   , Failure(..)
   , DecodeOptions(..)
   , Metadata(..)
   , bmpFileHeader
-  , Input(..)
+  , InputReader(..)
   , Source(..)
   , handleInput
   , readImageHeader
@@ -93,21 +93,21 @@ data ImageHeader = ImageHeader
   }
   deriving (Eq, Show)
 
-data Limits = Limits
+data CallLimits = CallLimits
   { memoryLimitMB :: Int
   , timeoutMs :: Int
   , nsPerPixel :: Int
   }
   deriving (Eq, Show)
 
-defaultLimits :: Limits
-defaultLimits = Limits {memoryLimitMB = 256, timeoutMs = 10000, nsPerPixel = 0}
+defaultLimits :: CallLimits
+defaultLimits = CallLimits {memoryLimitMB = 256, timeoutMs = 10000, nsPerPixel = 0}
 
 data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String
   deriving (Eq, Show)
 
 data DecodeOptions = DecodeOptions
-  { limits :: Limits
+  { limits :: CallLimits
   , maxPixels :: Int
   , box :: (Int, Int)
   }
@@ -118,27 +118,27 @@ data Metadata = Metadata
   }
   deriving (Eq, Show)
 
-data Input = Input
+data InputReader = InputReader
   { inputSize :: Word64
   , inputRead :: Word64 -> Ptr Word8 -> Int -> IO Bool
   }
 
-data Source = Bytes ByteString | Reader Input
+data Source = Bytes ByteString | Reader InputReader
 
-handleInput :: Handle -> IO Input
+handleInput :: Handle -> IO InputReader
 handleInput h = do
   size <- hFileSize h
-  pure Input {inputSize = fromInteger size, inputRead = \offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n}
+  pure InputReader {inputSize = fromInteger size, inputRead = \offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n}
 
 withSource :: Source -> ((Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt) -> IO a) -> IO a
 withSource source action = case source of
   Bytes bytes -> BU.unsafeUseAsCStringLen bytes \(buf, len) -> action $ sandboxOpen (castPtr buf) (fromIntegral len)
   Reader _ | not rtsSupportsBoundThreads -> action \_ _ _ -> pure (#{const SANDBOX_INVALID_ARGUMENT})
-  Reader input@Input {inputSize} -> bracket (newStablePtr input) freeStablePtr \context -> action $ sandboxOpenReader sandboxReadInput (castStablePtrToPtr context) inputSize
+  Reader input@InputReader {inputSize} -> bracket (newStablePtr input) freeStablePtr \context -> action $ sandboxOpenReader sandboxReadInput (castStablePtrToPtr context) inputSize
 
 readInput :: ReadInput
 readInput context offset destination size = do
-  Input {inputRead} <- deRefStablePtr $ castPtrToStablePtr context
+  InputReader {inputRead} <- deRefStablePtr $ castPtrToStablePtr context
   either (const 1) (\ok -> if ok then 0 else 1) <$> try @SomeException (inputRead offset destination $ fromIntegral size)
 
 
@@ -161,13 +161,13 @@ data Frames = Frames
   , framesTimeoutMs :: Int
   }
 
-readImageHeader :: Limits -> ByteString -> IO (Either Failure ImageHeader)
+readImageHeader :: CallLimits -> ByteString -> IO (Either Failure ImageHeader)
 readImageHeader limits = headerSource limits . Bytes
 
-readImageHeaderFrom :: Limits -> Input -> IO (Either Failure ImageHeader)
+readImageHeaderFrom :: CallLimits -> InputReader -> IO (Either Failure ImageHeader)
 readImageHeaderFrom limits = headerSource limits . Reader
 
-headerSource :: Limits -> Source -> IO (Either Failure ImageHeader)
+headerSource :: CallLimits -> Source -> IO (Either Failure ImageHeader)
 headerSource limits source =
   withSource source \open -> withLimits #{const CALL_DISPLAY} limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
@@ -178,7 +178,7 @@ headerSource limits source =
 decodeImage :: DecodeOptions -> ByteString -> IO (Either Failure (ImageHeader, DynamicImage, Metadata))
 decodeImage options = decodeSource options . Bytes
 
-decodeImageFrom :: DecodeOptions -> Input -> IO (Either Failure (ImageHeader, DynamicImage, Metadata))
+decodeImageFrom :: DecodeOptions -> InputReader -> IO (Either Failure (ImageHeader, DynamicImage, Metadata))
 decodeImageFrom options = decodeSource options . Reader
 
 decodeSource :: DecodeOptions -> Source -> IO (Either Failure (ImageHeader, DynamicImage, Metadata))
@@ -196,8 +196,8 @@ decodeSource DecodeOptions {limits, maxPixels, box} source =
             checkStatus session decodeStatus
             ExceptT $ readImage imageHeader image
 
-checkedHeader :: Limits -> Int -> Ptr Sandbox -> CInt -> Ptr () -> ExceptT Failure IO (ImageHeader, Int)
-checkedHeader Limits {timeoutMs, nsPerPixel} maxPixels session status header = do
+checkedHeader :: CallLimits -> Int -> Ptr Sandbox -> CInt -> Ptr () -> ExceptT Failure IO (ImageHeader, Int)
+checkedHeader CallLimits {timeoutMs, nsPerPixel} maxPixels session status header = do
   checkStatus session status
   imageHeader@ImageHeader {width, height} <- ExceptT $ readHeader header
   let pixels = toInteger width * toInteger height
@@ -212,7 +212,7 @@ boxSides (boxWidth, boxHeight)
 openFrames :: DecodeOptions -> (ImageHeader -> Playback) -> ByteString -> IO (Either Failure Frames)
 openFrames options playback = openFramesSource options playback . Bytes
 
-openFramesFrom :: DecodeOptions -> (ImageHeader -> Playback) -> Input -> IO (Either Failure Frames)
+openFramesFrom :: DecodeOptions -> (ImageHeader -> Playback) -> InputReader -> IO (Either Failure Frames)
 openFramesFrom options playback = openFramesSource options playback . Reader
 
 openFramesSource :: DecodeOptions -> (ImageHeader -> Playback) -> Source -> IO (Either Failure Frames)
@@ -281,7 +281,7 @@ data PrepareBox = HalvedWithin Int | FittedWithin Int
   deriving (Eq, Show)
 
 data PrepareOptions = PrepareOptions
-  { prepareLimits :: Limits
+  { prepareLimits :: CallLimits
   , prepareMaxPixels :: Int
   , prepareBox :: PrepareBox
   , prepareSquare :: Bool
@@ -297,7 +297,7 @@ data Prepared = Prepared
 prepareImage :: PrepareOptions -> ByteString -> IO (Either Failure (ImageHeader, [Either String Prepared]))
 prepareImage options = prepareSource options . Bytes
 
-prepareImageFrom :: PrepareOptions -> Input -> IO (Either Failure (ImageHeader, [Either String Prepared]))
+prepareImageFrom :: PrepareOptions -> InputReader -> IO (Either Failure (ImageHeader, [Either String Prepared]))
 prepareImageFrom options = prepareSource options . Reader
 
 prepareSource :: PrepareOptions -> Source -> IO (Either Failure (ImageHeader, [Either String Prepared]))
@@ -439,8 +439,8 @@ statusMessage session status
       #{const SANDBOX_INPUT} -> "input read error"
       _ -> "out of memory"
 
-withLimits :: Word32 -> Limits -> (Ptr () -> IO a) -> IO a
-withLimits call Limits {memoryLimitMB, timeoutMs} action =
+withLimits :: Word32 -> CallLimits -> (Ptr () -> IO a) -> IO a
+withLimits call CallLimits {memoryLimitMB, timeoutMs} action =
   allocaBytes #{size sandbox_limits} \limits -> do
     #{poke sandbox_limits, memory_limit} limits (fromIntegral memoryLimitMB * 1048576 :: Word64)
     deadlineAfter timeoutMs >>= #{poke sandbox_limits, deadline_ns} limits
@@ -452,50 +452,50 @@ deadlineAfter timeoutMs
   | timeoutMs > 0 = (+ fromIntegral timeoutMs * 1000000) <$> sandboxNowNs
   | otherwise = pure 0
 
-testCall :: Limits -> (Ptr () -> CString -> IO CInt) -> IO (Either Failure ())
+testCall :: CallLimits -> (Ptr () -> CString -> IO CInt) -> IO (Either Failure ())
 testCall limits call = withLimits #{const CALL_DISPLAY} limits \l -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
   status <- call l message
   if status == 0 then pure (Right ()) else Left . statusFailure status <$> peekCAString message
 
-loadSandboxByte :: Limits -> Word32 -> IO (Either Failure Word32)
+loadSandboxByte :: CallLimits -> Word32 -> IO (Either Failure Word32)
 loadSandboxByte limits address = with 0 \value -> do
   r <- testCall limits \l message -> sandboxLoad l address value message
   traverse (const $ peek value) r
 
-loadSandboxReplaced :: Limits -> Word32 -> IO (Either Failure ())
+loadSandboxReplaced :: CallLimits -> Word32 -> IO (Either Failure ())
 loadSandboxReplaced limits replaced = testCall limits \l message -> sandboxLoadReplaced l replaced message
 
-spinSandbox :: Limits -> IO (Either Failure ())
+spinSandbox :: CallLimits -> IO (Either Failure ())
 spinSandbox limits = testCall limits sandboxSpin
 
-treeSandbox :: Limits -> Word32 -> IO (Either Failure Word32)
+treeSandbox :: CallLimits -> Word32 -> IO (Either Failure Word32)
 treeSandbox limits depth = with 0 \value -> do
   r <- testCall limits \l message -> sandboxTree l depth value message
   traverse (const $ peek value) r
 
-growSandbox :: Limits -> Word32 -> IO (Either Failure Word32)
+growSandbox :: CallLimits -> Word32 -> IO (Either Failure Word32)
 growSandbox limits iterations = with 0 \pages -> do
   r <- testCall limits \l message -> sandboxGrow l iterations pages message
   traverse (const $ peek pages) r
 
-trapAfterFailures :: Limits -> ByteString -> IO (Either Failure ())
+trapAfterFailures :: CallLimits -> ByteString -> IO (Either Failure ())
 trapAfterFailures limits bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits \l message -> sandboxTrapAfterFailures l (castPtr buf) (fromIntegral len) message
 
-readSandboxHeader :: Limits -> Word32 -> ByteString -> IO (Either Failure ImageHeader)
+readSandboxHeader :: CallLimits -> Word32 -> ByteString -> IO (Either Failure ImageHeader)
 readSandboxHeader limits address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) -> allocaBytes #{size sandbox_header} \header -> do
   r <- testCall limits \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
   either (pure . Left) (const $ readHeader header) r
 
-readSandboxOutput :: Limits -> Word32 -> Word32 -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
+readSandboxOutput :: CallLimits -> Word32 -> Word32 -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
 readSandboxOutput limits size format (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits \l message -> sandboxReadOutput l size format width height address (castPtr buf) (fromIntegral len) message
 
-readSandboxStart :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
+readSandboxStart :: CallLimits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
 readSandboxStart limits (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits \l message -> sandboxReadStart l width height address (castPtr buf) (fromIntegral len) message
 
-readSandboxFrame :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
+readSandboxFrame :: CallLimits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
 readSandboxFrame limits (width, height) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits \l message -> sandboxReadFrame l width height address (castPtr buf) (fromIntegral len) message
 
