@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 886 428" width="886" height="428" role="img" aria-label="U1. A call on Android or iPhone: as today">
+<rect width="886" height="428" fill="#faf9f6"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#62666d"/></marker></defs>
+<text x="16.0" y="24.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1c1d20" text-anchor="start">U1. A call on Android or iPhone: as today</text>
+<rect x="16.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c16_44"><rect x="17" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c16_44)">
+<text x="28.0" y="56.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
+<text x="24.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1a73e8" text-anchor="start">‹</text>
+<text x="91.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Alice</text>
+<circle cx="150.0" cy="70.0" r="6.0" fill="#1a73e8" stroke="none" stroke-width="1"/>
+<rect x="146.3" y="67.7" width="5.0" height="4.7" rx="0.7999999999999999" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M151.7 69.3 l2.3 -1.7 v4.7 l-2.3 -1.7z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<circle cx="132.0" cy="70.0" r="6.0" fill="#1a73e8" stroke="none" stroke-width="1"/>
+<path d="M129.3 67.3 q1.0 -0.7 1.7 0.3 l0.4 1.2 q0.0 0.7 -0.7 1.0 q0.7 1.7 2.3 2.3 q0.3 -0.7 1.0 -0.7 l1.2 0.4 q1.0 0.7 0.3 1.7 q-4.0 1.3 -6.3 -6.3z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<line x1="16.0" y1="82.0" x2="166.0" y2="82.0" stroke="#d6d3ca" stroke-width="1"/>
+<rect x="24.0" y="88.0" width="69.2" height="16.0" rx="6" fill="#f2f1ec" stroke="none" stroke-width="1"/>
+<text x="30.0" y="99.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">Can you call?</text>
+<rect x="97.6" y="108.0" width="60.4" height="16.0" rx="6" fill="#dbe8fb" stroke="none" stroke-width="1"/>
+<text x="103.6" y="119.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">Calling now</text>
+</g>
+<rect x="16.0" y="341.0" width="53.2" height="12.0" rx="3" fill="#ecebe5" stroke="none" stroke-width="1"/>
+<text x="42.6" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#6b6f76" text-anchor="middle">as today</text>
+<text x="74.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Chat: call buttons</text>
+<line x1="184.0" y1="164.0" x2="244.0" y2="164.0" stroke="#62666d" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="214.0" y="158.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">call</text>
+<rect x="250.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c250_44"><rect x="251" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c250_44)">
+<text x="262.0" y="56.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
+<text x="325.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Chats</text>
+<line x1="250.0" y1="82.0" x2="400.0" y2="82.0" stroke="#d6d3ca" stroke-width="1"/>
+<circle cx="267.0" cy="98.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="267.0" y="101.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">A</text>
+<text x="280.0" y="97.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Alice</text>
+<text x="280.0" y="106.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">Can you call?</text>
+<circle cx="267.0" cy="121.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="267.0" y="124.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">B</text>
+<text x="280.0" y="120.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Bob</text>
+<text x="280.0" y="129.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">See you</text>
+<circle cx="267.0" cy="144.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="267.0" y="147.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">T</text>
+<text x="280.0" y="143.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Team</text>
+<text x="280.0" y="152.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">Deploy done</text>
+<rect x="255.0" y="48.0" width="140.0" height="59.0" rx="8" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="263.0" y="59.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">SIMPLEX</text>
+<text x="263.0" y="70.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Alice</text>
+<text x="263.0" y="81.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Video call</text>
+<text x="263.0" y="99.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="600" fill="#1a73e8" text-anchor="start">REJECT</text>
+<text x="323.0" y="99.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="600" fill="#1a73e8" text-anchor="start">ACCEPT</text>
+</g>
+<rect x="250.0" y="341.0" width="53.2" height="12.0" rx="3" fill="#ecebe5" stroke="none" stroke-width="1"/>
+<text x="276.6" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#6b6f76" text-anchor="middle">as today</text>
+<text x="308.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Contact: incoming</text>
+<text x="308.2" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">call</text>
+<line x1="418.0" y1="164.0" x2="478.0" y2="164.0" stroke="#62666d" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="448.0" y="158.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Accept</text>
+<rect x="484.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c484_44"><rect x="485" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c484_44)">
+<rect x="484.0" y="44.0" width="150.0" height="292.0" rx="0" fill="#1f2226" stroke="none" stroke-width="1"/>
+<circle cx="559.0" cy="174.6" r="18.0" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<path d="M523.0 225.0 Q559.0 189.0 595.0 225.0z" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<rect x="586.0" y="66.0" width="42.0" height="70.1" rx="3" fill="#5b616b" stroke="#80868f" stroke-width="1"/>
+<text x="494.0" y="76.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
+<circle cx="503.8" cy="310.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="501.7" y="305.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M500.0 310.0 Q500.0 314.2 503.8 314.2 Q507.6 314.2 507.6 310.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="531.4" cy="310.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<path d="M526.7 308.1 h2.8 l3.3 -2.8 v9.4 l-3.3 -2.8 h-2.8z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M534.2 307.2 Q537.1 310.0 534.2 312.8" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="559.0" cy="310.0" r="8.5" fill="#e5483f" stroke="none" stroke-width="1"/>
+<path d="M553.3 311.4 Q559.0 305.3 564.7 311.4" fill="none" stroke="#ffffff" stroke-width="2.4555555555555557" stroke-linecap="round"/>
+<circle cx="586.6" cy="310.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<path d="M582.4 310.0 A4.2 4.2 0 1 1 586.6 314.2" fill="none" stroke="#ffffff" stroke-width="1.2277777777777779"/>
+<path d="M580.5 308.6 l1.9 2.4 l1.9 -2.4" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="614.2" cy="310.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="609.0" y="306.7" width="7.1" height="6.6" rx="1.1333333333333333" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M616.6 309.1 l3.3 -2.4 v6.6 l-3.3 -2.4z" fill="#ffffff" stroke="none" stroke-width="1"/>
+</g>
+<rect x="484.0" y="341.0" width="53.2" height="12.0" rx="3" fill="#ecebe5" stroke="none" stroke-width="1"/>
+<text x="510.6" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#6b6f76" text-anchor="middle">as today</text>
+<text x="542.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Call screen</text>
+<text x="484.0" y="367.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Android: the video is drawn by the</text>
+<text x="484.0" y="377.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">app, and frames are encrypted on</text>
+<text x="484.0" y="387.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">every phone</text>
+<line x1="652.0" y1="164.0" x2="712.0" y2="164.0" stroke="#62666d" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="682.0" y="158.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">‹ back</text>
+<rect x="718.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c718_44"><rect x="719" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c718_44)">
+<text x="730.0" y="56.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
+<rect x="718.0" y="59.0" width="150.0" height="15.0" rx="0" fill="#2fd058" stroke="none" stroke-width="1"/>
+<text x="726.0" y="69.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#ffffff" text-anchor="start">Alice</text>
+<text x="860.0" y="69.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#ffffff" text-anchor="end">01:23</text>
+<text x="793.0" y="88.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Chats</text>
+<line x1="718.0" y1="96.0" x2="868.0" y2="96.0" stroke="#d6d3ca" stroke-width="1"/>
+<circle cx="735.0" cy="112.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="735.0" y="115.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">A</text>
+<text x="748.0" y="111.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Alice</text>
+<text x="748.0" y="120.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">Calling now</text>
+<circle cx="735.0" cy="135.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="735.0" y="138.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">B</text>
+<text x="748.0" y="134.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Bob</text>
+<text x="748.0" y="143.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">See you</text>
+<circle cx="735.0" cy="158.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="735.0" y="161.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">T</text>
+<text x="748.0" y="157.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Team</text>
+<text x="748.0" y="166.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">Deploy done</text>
+<rect x="800.0" y="232.0" width="60.0" height="84.0" rx="0" fill="#1f2226" stroke="none" stroke-width="1"/>
+<circle cx="830.0" cy="268.5" r="7.2" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<path d="M815.6 288.6 Q830.0 274.2 844.4 288.6z" fill="#4a4f57" stroke="none" stroke-width="1"/>
+</g>
+<rect x="718.0" y="341.0" width="53.2" height="12.0" rx="3" fill="#ecebe5" stroke="none" stroke-width="1"/>
+<text x="744.6" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#6b6f76" text-anchor="middle">as today</text>
+<text x="776.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Chats with the call</text>
+<text x="776.2" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">bar</text>
+<text x="718.0" y="378.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">A tap on the bar returns to the</text>
+<text x="718.0" y="388.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">call; video continues in</text>
+<text x="718.0" y="398.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">picture-in-picture</text>
+</svg>
