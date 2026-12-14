@@ -16789,7 +16789,10 @@ testChannelLongPostIncompleteHistory ps =
       sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") 1 " rest")
       relay <## " rest"
       bob <## " rest [>>]"
-      lastItemRest cath `shouldReturn` [("start", False, Nothing)]
+      alice #> "#team hello"
+      relay <# "#team> hello"
+      [bob, cath] *<# "#team> hello [>>]"
+      cath #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start")])
 
 testChannelUnsignedHistory :: HasCallStack => TestParams -> IO ()
 testChannelUnsignedHistory ps =

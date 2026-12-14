@@ -13,11 +13,12 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (agentSendBody, itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
+import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
 import Control.Monad (forM_, replicateM_, void, (>=>))
+import Control.Monad.Except (runExceptT)
 import Data.Aeson (ToJSON)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -40,13 +41,16 @@ import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
 import Simplex.Chat.Types (AgentConnId (..), ContactId, SharedMsgId (..), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
+import Simplex.Messaging.Agent (sendMessages, vrValue)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (NetworkTimeout (..))
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Crypto.Ratchet (pattern PQEncOn)
 import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Protocol (MsgFlags (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
 import Simplex.Messaging.Util (safeDecodeUtf8)
@@ -1266,7 +1270,10 @@ testLongMessageContinued ps = do
     withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "bob" bobProfile $ \bob -> do
       connectUsers alice bob
       [Only (AgentConnId bobConnId)] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT agent_conn_id FROM connections"
-      let sendBody sharedId evt = agentSendBody alice bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
+      let ChatController {smpAgent} = chatController alice
+          sendBody sharedId evt =
+            runExceptT (sendMessages smpAgent [(bobConnId, PQEncOn, MsgFlags False, vrValue $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt)])
+              >>= either (fail . show) (const $ pure ())
       sendBody "\1\2\3\4" $ XMsgNew (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
       bob <# "alice> start"
       bob ##> "+1 alice start"
