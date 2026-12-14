@@ -276,6 +276,7 @@ jobs:
             hash: 'sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab'
             kotlin: false
             tests: "/Media sandbox/\n/Image resize/"
+            aeabi_check: true
     steps: &linux-steps
       - name: Checkout Code
         if: matrix.should_run == true || matrix.kotlin == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks
@@ -695,6 +696,18 @@ jobs:
           PR_BODY: ${{ !matrix.tests && github.event.pull_request.draft == true && github.event.pull_request.body || '' }}
           ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
         run: scripts/ci/run-tests.sh timeout ${{ env.test_timeout || '35m' }} ./simplex-chat-test
+
+      - name: Install the armv7 cross compiler and qemu-user
+        if: matrix.should_run == true && matrix.aeabi_check
+        shell: bash
+        run: docker exec -u root builder apt-get install -y gcc-arm-linux-gnueabihf qemu-user
+
+      - name: Compare the conversions of aeabi.c with GCC's on armv7
+        if: matrix.should_run == true && matrix.aeabi_check
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          arm-linux-gnueabihf-gcc -O2 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard -static cbits/media-sandbox/tools/aeabi-check.c -o /tmp/aeabi-check
+          qemu-arm /tmp/aeabi-check
 
       - name: Run store tests
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && matrix.postgres == true && needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.store-service == 'true' }}
