@@ -35,7 +35,7 @@ import Simplex.Messaging.Agent.Store.DB (Binary (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto (keccak256)
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (textEncode)
+import Simplex.Messaging.Encoding.String (strDecode, textEncode)
 import Simplex.Messaging.Encoding (Encoding (..))
 import Simplex.Messaging.Eth.Address (Address, addressFromPrivateKey)
 import Simplex.Messaging.SimplexName (SimplexTLD (..))
@@ -45,7 +45,7 @@ import StoreService.Config (ListenerConfig (..))
 import StoreService.Metrics
 import StoreService.Names.Abi (AbiValue (..), abiArray, abiBytes, abiTuple, addressWord, selector, uint256)
 import StoreService.Names.Census (RegisteredNames (..))
-import StoreService.Names.Chain (TxHash (..))
+import StoreService.Names.Chain (ChainClient (..), ChainConfig (..), TxHash (..))
 import StoreService.Names.Contracts (newContracts, termsOf, termsText)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Store
@@ -59,7 +59,7 @@ storeMetricsTests = describe "StoreService: metrics" $ do
   g <- runIO C.newRandom
   it "counts open invoices by provider with those the sweep would expire, badge purchases by status, subscriptions by state and open badge codes, with the providers' last list and webhook, and 0 for a provider, status or state without rows" testServiceCounts
   it "counts name orders by phase, the oldest change among the orders the service moves on, pending transactions by nonce, open name invoices and pending record edits" testNamesCounts
-  it "reads the registrar's funds, the latest block and which terms texts are held, and keeps each part while a read fails" $ testChainRead g
+  it "reads the registrar's funds, the ETH price on mainnet only, the latest block and which terms texts are held, and keeps each part while a read fails" $ testChainRead g
   it "answers GET /metrics with the service metrics alone without names, and with the names metrics while the node holds the chain read" $ testScrape g
   it "counts live names and owned subnames by level and records, with their label lengths, and keeps the last read while one fails" $ testRegisteredNames g
   it "runs on when its port is taken, and reports the failure once" testPortTaken
@@ -332,6 +332,21 @@ testChainRead g = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   setFault node "eth_getBalance" HttpFailure
   readChain ct v
   chainSamples <$> readTVarIO v `shouldReturn` init fetched <> ["simplex_store_names_chain_read_ok 0"]
+  setFault node "eth_getBalance" $ Answers $ J.String "0x15af1d78b58c40000"
+  let feed = either error id $ strDecode "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
+      priceAndBalance = filter (\l -> any (`T.isPrefixOf` l) ["simplex_store_names_eth_", "simplex_store_names_registrar_", "simplex_store_names_chain_read_ok"]) . chainSamples
+  answerCall node feed (selector "latestRoundData()") $ Returns $ B.concat $ map uint256 [7, 145391916833, 1797247391, 1797247391, 7 :: Integer]
+  c <- fakeChainClient g node
+  mainnet <- newContracts st TLDSimplex minPriceCentsPerYear c {ccConfig = (ccConfig c) {cChainId = 1}}
+  onMainnet <- newTVarIO noChainRead
+  readChain mainnet onMainnet
+  priceAndBalance <$> readTVarIO onMainnet
+    `shouldReturn` ["simplex_store_names_registrar_balance_wei 25000000000000000000", "simplex_store_names_eth_price_cents 145391", "simplex_store_names_chain_read_ok 1"]
+  answerCall node feed (selector "latestRoundData()") $ Reverts ""
+  setFault node "eth_getBalance" $ Answers $ J.String "0xde0b6b3a7640000"
+  readChain mainnet onMainnet
+  priceAndBalance <$> readTVarIO onMainnet
+    `shouldReturn` ["simplex_store_names_registrar_balance_wei 1000000000000000000", "simplex_store_names_eth_price_cents 145391", "simplex_store_names_chain_read_ok 0"]
 
 testScrape :: TVar ChaChaDRG -> IO ()
 testScrape g = withServiceStore $ \st -> withFakeEthNode $ \node -> do
@@ -379,7 +394,7 @@ typedSamples text = [l | l <- ls, not (T.null l || "#" `T.isPrefixOf` l), descri
     described name = any (("# TYPE " <> name <> " ") `T.isPrefixOf`) ls && any (("# HELP " <> name <> " ") `T.isPrefixOf`) ls
 
 chainSamples :: ChainRead -> [Text]
-chainSamples = filter (\l -> any (`T.isPrefixOf` l) ["simplex_store_names_registrar_", "simplex_store_names_sponsor_", "simplex_store_names_chain_", "simplex_store_names_terms_"]) . typedSamples . (\cr -> namesText fakeMaxFeePerGas noCounts cr noPasses)
+chainSamples = filter (\l -> any (`T.isPrefixOf` l) ["simplex_store_names_registrar_", "simplex_store_names_sponsor_", "simplex_store_names_eth_", "simplex_store_names_chain_", "simplex_store_names_terms_"]) . typedSamples . (\cr -> namesText fakeMaxFeePerGas noCounts cr noPasses)
   where
     noPasses = PassTimes {ptMonthPass = t0, ptCreditPass = t0, ptEndedPass = t0}
     noCounts = NamesCounts {ncPhases = [], ncQueueOldestChange = Nothing, ncPendingTransactions = 0, ncOldestPending = Nothing, ncOpenInvoices = 0, ncPendingEdits = 0, ncOldestEdit = Nothing, ncOldestUnregisteredSelected = Nothing}

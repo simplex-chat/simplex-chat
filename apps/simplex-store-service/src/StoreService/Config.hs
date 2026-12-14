@@ -27,6 +27,7 @@ module StoreService.Config
     defaultLogLevel,
     defaultInvoicesAtOnce,
     localChainId,
+    mainnetChainId,
     maxNameYears,
     isLoopbackHost,
     boundedDecimal,
@@ -325,6 +326,9 @@ localChainId = 31337
 
 sepoliaChainId :: Word64
 sepoliaChainId = 11155111
+
+mainnetChainId :: Word64
+mainnetChainId = 1
 
 -- | 5 gwei.
 defaultMaxFeePerGas :: Word64

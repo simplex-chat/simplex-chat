@@ -988,8 +988,9 @@ metrics_port = 9300
 
 Each scrape counts invoices, badges and, with `[names]`, name orders, transactions, balances and
 record edits in the database. With `[names]`, the registrar key's ETH balance, its sponsor
-allowance, the node's latest block and the terms links are read from the node at start and then
-every minute, and a scrape answers the last read, so a slow or failing node never delays a scrape.
+allowance, on mainnet the ETH price, the node's latest block and the terms links are read from the
+node at start and then every minute, and a scrape answers the last read, so a slow or failing node
+never delays a scrape.
 A part that fails keeps its last value, sets `simplex_store_names_chain_read_ok` to 0 and logs a
 warning. When the metrics port cannot be listened on, the failure is logged as an error and, with
 `[group]`, posted in the managed group, and the rest of the service runs on without metrics.
@@ -1013,6 +1014,7 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 | `simplex_store_names_record_edits_oldest_pending_timestamp_seconds` | when the oldest of them was made; absent when none is pending |
 | `simplex_store_names_registrar_balance_wei` | the registrar key's ETH balance, as last read |
 | `simplex_store_names_sponsor_allowance_cents` | its allowance left on the sponsor, in cents, rounded down, as last read |
+| `simplex_store_names_eth_price_cents` | the ETH price in cents, rounded down, of Chainlink's ETH / USD feed `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`, as last read; absent unless `[chain] chain_id` is 1, mainnet |
 | `simplex_store_names_chain_head_block` | the node's latest block number, as last read |
 | `simplex_store_names_chain_head_timestamp_seconds` | that block's time |
 | `simplex_store_names_chain_base_fee_wei` | that block's base fee per gas |
