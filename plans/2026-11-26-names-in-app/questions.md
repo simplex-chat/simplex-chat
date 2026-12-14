@@ -356,6 +356,8 @@ flowchart TD
   Q59 -- "a: phase 1, then phase 2" --> R["#8433 and #8439 regrouped"]
   Q60["Q60: a way to set a name by hand"]
   Q61["Q61: the lookup names another owner"]
+  Q62["Q62: the recovery key at the first move"]
+  Q63["Q63: a name that opens another address"]
 ```
 
 ### Q59. Does the built work land as D70's phases?
@@ -367,6 +369,7 @@ flowchart TD
   - b. As built: #8433 and #8439, each a story across both phases; section 8 records them, and D70 changes.
   - c. Q33's option a: one pull request per row of section 8, cut from the code.
 - Recommendation: a: it is D70 as decided, and the regrouping changes no code.
+- brenzi chose on 2026-12-14: one pull request with the full implementation of the plan, into app-names, so that it is reviewed once (#8439, with #8433's and #8456's work). This changes D70 and waits for the owner's answer.
 
 ### Q60. Does Welcome keep a way to set a name by hand?
 
@@ -385,4 +388,22 @@ flowchart TD
 - Options, with what people see:
   - a. The order reads Not registered, with 1·7's text for a refused order: contact support with the order reference and the name address.
   - b. The order reads Registering until the person removes it.
+- Recommendation: a.
+
+### Q62. Where does a device without a recovery key create it for a move?
+
+- Open: D51: the 24 words are made and shown at the first Register on the device. A move (flow 4, images/1-05-flow-site.png) also takes a new account of the device's wallet (R16), and flow 4 draws no key screen.
+- Decisions around it: D51, D66, R12, R16.
+- Options, with what people see:
+  - a. At the first Move into this app on the device: 1·4 Set up your recovery key and 1·4a Your key is created, as at the first Register, then 3·2; 3·3 offers Save your key until the words were shown once. brenzi chose this on 2026-12-05.
+  - b. The move is refused on a device without a key, with a text sending the person to register a name first.
+- Recommendation: a.
+
+### Q63. What does 3·1 do when the name's record opens another address?
+
+- Open: flow 4's 3·1 shows what the name opens. After a move the app sets the name on the person's address only when the name opens that address (R13, D60), and the name's links are edited on the site (R16, D72). Flow 4 draws no state for a name that opens another address.
+- Decisions around it: R13, R16, D60, D72.
+- Options, with what people see:
+  - a. 3·1 shows Opens: Another address in red, the note "Set your address on the name at simplex.domains first", the text button Edit links on simplex.domains, and Move into this app off. brenzi chose this on 2026-12-05.
+  - b. The move goes ahead; the name stays off the address until its links are edited on the site.
 - Recommendation: a.
