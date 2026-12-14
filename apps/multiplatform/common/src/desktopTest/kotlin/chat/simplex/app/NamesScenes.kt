@@ -1,6 +1,18 @@
 package chat.simplex.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.input.TextFieldValue
@@ -36,7 +48,9 @@ private fun recordedTaken(): CR.NameOrderChanged =
 @Composable
 fun RecordedNameCode() = SimpleXTheme {
   val (code, check) = recordedCode()
-  NameCodeLayout(remember { mutableStateOf(TextFieldValue(code)) }, check, null, onUse = {})
+  SheetOver(360.dp, sheet = { NameCodeLayout(remember { mutableStateOf(TextFieldValue(code)) }, check, null, onUse = {}) }) {
+    NamesWelcomeView(onRegister = {}, onCode = {}, onOwnName = {})
+  }
 }
 
 @Composable
@@ -54,7 +68,26 @@ fun RecordedNameOrder() = SimpleXTheme {
 
 @Composable
 fun RecordedNameConditions() = SimpleXTheme {
-  NameConditionsView(recordedDraft().nameOrder.terms, openLink = {}, accept = {})
+  val draft = recordedDraft()
+  SheetOver(420.dp, sheet = { NameConditionsView(draft.nameOrder.terms, openLink = {}, accept = {}) }) {
+    NameOrderLayout(draft.user.localDisplayName, draft.nameOrder, remember { mutableStateOf(false) }, submitting = false, setOpens = {}, showConditions = {}, register = {})
+  }
+}
+
+@Composable
+fun RecordedKeyCreated() = SimpleXTheme {
+  SheetOver(380.dp, sheet = { KeyCreatedLayout(remember { mutableStateOf(null) }, showWords = {}, copyWords = {}, onContinue = {}) }) {
+    SetUpKeyLayout(createKey = {})
+  }
+}
+
+@Composable
+private fun SheetOver(sheetHeight: Dp, sheet: @Composable () -> Unit, content: @Composable () -> Unit) {
+  Box(Modifier.fillMaxSize()) {
+    content()
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12F)))
+    Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) { NamesSheetContent(sheetHeight, sheet) }
+  }
 }
 
 @Composable
@@ -142,6 +175,26 @@ fun RecordedPaidWaiting() = RecordedBrowserOrder("/_name browser ")
 
 @Composable
 fun RecordedPaidOrdering() = RecordedRegistration("order-browser-placed")
+
+@Composable
+fun RecordedPaidTaken() = RecordedRegistration("order-taken-paid")
+
+@Composable
+fun RecordedPaymentKept() = SimpleXTheme {
+  val taken = recordedOrders("order-taken-paid").nameOrders.single()
+  val search = (recordedResult(recordedCommands("search-available").values.single()) as CR.NameSearchR).nameSearch.copy(simplexDomain = "alicebakers.simplex")
+  NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, null, null, search, null, ordering = false, onRegister = {}, onRemoveCode = null, kept = taken.kind as NameOrderKind.Paid)
+}
+
+@Composable
+fun RecordedKeptOrder() = SimpleXTheme {
+  val taken = recordedOrders("order-taken-paid")
+  val terms = (recordedResult(recordedCommands("order-select-paid").getValue("/_name terms 1 alicebakers.simplex")) as CR.NameTermsR).termsOfName
+  NameOrderLayout(taken.user.localDisplayName, taken.nameOrders.single().copy(simplexDomain = "alicebakers.simplex", terms = terms), remember { mutableStateOf(false) }, submitting = false, setOpens = {}, showConditions = {}, register = {}, keptPayment = true)
+}
+
+@Composable
+fun RecordedNameCancelled() = RecordedRegistration("order-cancelled")
 
 @Composable
 fun RecoveryKeyMasked() = SimpleXTheme {

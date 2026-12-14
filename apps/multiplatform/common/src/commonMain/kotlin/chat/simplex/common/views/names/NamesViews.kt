@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
@@ -70,7 +71,7 @@ fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit) {
       scrimColor = Color.Black.copy(alpha = 0.12F),
       modifier = Modifier.imePadding(),
       sheetContent = {
-        Box(Modifier.fillMaxWidth().height(360.dp)) {
+        NamesSheetContent(360.dp) {
           NameCodeView(rhId, user) { code, check ->
             scope.launch { codeSheet.hide() }
             showNameSearch(rhId, user, code, check, depth)
@@ -730,7 +731,7 @@ private fun NameSearchResult(search: NameSearch, codeYears: Int?, kept: NameOrde
     }
     val available = search.availability
     if (available is NameAvailability.Available) {
-      Column(horizontalAlignment = Alignment.End) {
+      Column(Modifier.padding(start = 8.dp).widthIn(max = 120.dp), horizontalAlignment = Alignment.End) {
         when {
           kept != null && available.price <= kept.price -> Text(stringResource(MR.strings.names_covered_by_payment), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary, textAlign = TextAlign.End)
           codeYears == null -> Text(usdText(available.price), fontWeight = FontWeight.Bold)
@@ -760,54 +761,90 @@ fun RecoveryKeyView(rhId: Long?, created: Boolean, onContinue: () -> Unit) {
       }
     }
   }
-  fun exportWords() {
+  val clipboard = LocalClipboardManager.current
+  fun exportWords(use: (List<String>) -> Unit) {
     withBGApi {
       when (val r = chatModel.controller.apiExportWalletMnemonic(rhId)) {
         is NameResult.Ok -> withContext(Dispatchers.Main) {
-          words.value = r.value.split(" ").filter { it.isNotEmpty() }
+          use(r.value.split(" ").filter { it.isNotEmpty() })
           NamesModel.wordsShown.value = true
         }
         is NameResult.Failed -> showNameErrorAlert(r.err)
       }
     }
   }
-  fun showWords() {
+  fun withWords(use: (List<String>) -> Unit) {
     if (created) {
       authenticate(generalGetString(MR.strings.names_save_your_key), "", oneTime = true) { laResult ->
-        if (laResult == LAResult.Success || laResult is LAResult.Unavailable) exportWords()
+        if (laResult == LAResult.Success || laResult is LAResult.Unavailable) exportWords(use)
       }
     } else {
-      exportWords()
+      exportWords(use)
     }
   }
-  RecoveryKeyLayout(keyCreated.value, words, ::createKey, ::showWords, onContinue)
+  RecoveryKeyLayout(
+    keyCreated.value,
+    overSetUp = !created,
+    words,
+    ::createKey,
+    showWords = { withWords { words.value = it } },
+    copyWords = {
+      withWords {
+        clipboard.setText(AnnotatedString(it.joinToString(" ")))
+        showToast(generalGetString(MR.strings.copied))
+      }
+    },
+    onContinue
+  )
 }
 
 @Composable
-private fun RecoveryKeyLayout(keyCreated: Boolean, words: MutableState<List<String>?>, createKey: () -> Unit, showWords: () -> Unit, onContinue: () -> Unit) {
-  if (!keyCreated) {
-    NamesStep(
-      title = stringResource(MR.strings.names_set_up_key),
-      primary = MR.strings.names_create_new_key to createKey
+private fun RecoveryKeyLayout(keyCreated: Boolean, overSetUp: Boolean, words: MutableState<List<String>?>, createKey: () -> Unit, showWords: () -> Unit, copyWords: () -> Unit, onContinue: () -> Unit) {
+  when {
+    !keyCreated -> SetUpKeyLayout(createKey)
+    overSetUp -> ModalBottomSheetLayout(
+      scrimColor = Color.Black.copy(alpha = 0.12F),
+      sheetContent = {
+        NamesSheetContent(if (words.value != null) 640.dp else 380.dp) { KeyCreatedLayout(words, showWords, copyWords, onContinue) }
+      },
+      sheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Expanded, confirmValueChange = { it != ModalBottomSheetValue.Hidden }),
+      sheetShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
     ) {
-      NamesText(stringResource(MR.strings.names_set_up_key_body))
-      Spacer(Modifier.weight(1f))
-      Icon(painterResource(MR.images.ic_vpn_key_filled), null, Modifier.size(120.dp), tint = MaterialTheme.colors.primary)
+      Box(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) { SetUpKeyLayout(createKey = {}) }
     }
-  } else {
-    val shown = words.value
-    NamesStep(
-      title = stringResource(MR.strings.names_key_created),
-      primary = MR.strings.continue_to_next_step to onContinue
-    ) {
-      NamesText(stringResource(if (shown != null) MR.strings.names_key_words_body else MR.strings.names_key_created_body))
-      if (shown != null) {
-        RecoveryWords(shown)
-        TextButton({ words.value = null }) { Text(stringResource(MR.strings.hide_verb), color = MaterialTheme.colors.primary) }
-      } else {
-        Text("•••••• •••••• ••••••", Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.appColors.sentMessage).padding(14.dp), fontFamily = FontFamily.Monospace)
-        TextButton(showWords) { Text(stringResource(MR.strings.show_verb), color = MaterialTheme.colors.primary) }
+    else -> KeyCreatedLayout(words, showWords, copyWords, onContinue)
+  }
+}
+
+@Composable
+internal fun SetUpKeyLayout(createKey: () -> Unit) {
+  NamesStep(
+    title = stringResource(MR.strings.names_set_up_key),
+    primary = MR.strings.names_create_new_key to createKey
+  ) {
+    NamesText(stringResource(MR.strings.names_set_up_key_body))
+    Spacer(Modifier.weight(1f))
+    Icon(painterResource(MR.images.ic_vpn_key_filled), null, Modifier.size(120.dp), tint = MaterialTheme.colors.primary)
+  }
+}
+
+@Composable
+internal fun KeyCreatedLayout(words: MutableState<List<String>?>, showWords: () -> Unit, copyWords: () -> Unit, onContinue: () -> Unit) {
+  val shown = words.value
+  NamesStep(
+    title = stringResource(MR.strings.names_key_created),
+    primary = MR.strings.continue_to_next_step to onContinue
+  ) {
+    NamesText(stringResource(if (shown != null) MR.strings.names_key_words_body else MR.strings.names_key_created_body))
+    if (shown != null) {
+      RecoveryWords(shown)
+      TextButton({ words.value = null }) { Text(stringResource(MR.strings.hide_verb), color = MaterialTheme.colors.primary) }
+    } else {
+      Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.appColors.sentMessage).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("•••••• •••••• ••••••", Modifier.weight(1f), fontFamily = FontFamily.Monospace)
+        Icon(painterResource(MR.images.ic_content_copy), stringResource(MR.strings.copy_verb), Modifier.size(20.dp).clickable(onClick = copyWords), tint = MaterialTheme.colors.primary)
       }
+      TextButton(showWords) { Text(stringResource(MR.strings.show_verb), color = MaterialTheme.colors.primary) }
     }
   }
 }
@@ -883,15 +920,39 @@ fun NameOrderView(
       }
     }
   }
+  val conditions = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden)
+  val scope = rememberCoroutineScope()
   fun showConditions() {
-    ModalManager.start.showModalCloseable { close ->
-      NameConditionsView(order.value.terms, openLink = { uriHandler.openExternalLink(order.value.terms.link) }) {
-        accepted.value = true
-        close()
-      }
-    }
+    scope.launch { conditions.show() }
   }
-  NameOrderLayout(user.displayName, order.value, accepted, submitting.value, ::setOpens, ::showConditions, ::register, remove, keptPayment)
+  fun acceptConditions() {
+    accepted.value = true
+    scope.launch { conditions.hide() }
+  }
+  NameConditionsSheet(order.value.terms, conditions, openLink = { uriHandler.openExternalLink(order.value.terms.link) }, accept = ::acceptConditions) {
+    NameOrderLayout(user.displayName, order.value, accepted, submitting.value, ::setOpens, ::showConditions, ::register, remove, keptPayment)
+  }
+}
+
+@Composable
+internal fun NamesSheetContent(height: Dp, content: @Composable () -> Unit) {
+  CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+    Box(Modifier.fillMaxWidth().height(height)) { content() }
+  }
+}
+
+@Composable
+internal fun NameConditionsSheet(terms: NameTermsText, state: ModalBottomSheetState, openLink: () -> Unit, accept: () -> Unit, content: @Composable () -> Unit) {
+  ModalBottomSheetLayout(
+    scrimColor = Color.Black.copy(alpha = 0.12F),
+    sheetContent = {
+      NamesSheetContent(420.dp) { NameConditionsView(terms, openLink, accept) }
+    },
+    sheetState = state,
+    sheetShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+  ) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) { content() }
+  }
 }
 
 @Composable
@@ -961,7 +1022,7 @@ internal fun NameOrderLayout(
 @Composable
 fun NameConditionsView(terms: NameTermsText, openLink: () -> Unit, accept: () -> Unit) {
   ColumnWithScrollBar(
-    Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = 20.dp),
+    Modifier.padding(horizontal = DEFAULT_PADDING).padding(top = 20.dp, bottom = 20.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     maxIntrinsicSize = true
@@ -998,20 +1059,26 @@ fun NameRegistrationView(rhId: Long?, user: User, nameOrderId: Long, close: () -
     ModalManager.start.showModalCloseable { closeKey -> RecoveryKeyView(rhId, created = true, onContinue = closeKey) }
   }
   val uriHandler = LocalUriHandler.current
+  val conditions = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden)
+  val scope = rememberCoroutineScope()
+  val askedTerms = remember { mutableStateOf(order.terms) }
   fun acceptTerms(terms: NameTermsText) {
-    ModalManager.start.showModalCloseable { closeConditions ->
-      NameConditionsView(terms, openLink = { uriHandler.openExternalLink(terms.link) }) {
-        closeConditions()
-        withBGApi {
-          when (val r = chatModel.controller.apiSignNameOrder(rhId, user.userId, order.nameOrderId, terms.termsHash)) {
-            is NameResult.Ok -> withContext(Dispatchers.Main) { NamesModel.update(rhId, user.userId, r.value) }
-            is NameResult.Failed -> showNameErrorAlert(r.err)
-          }
-        }
+    askedTerms.value = terms
+    scope.launch { conditions.show() }
+  }
+  fun signTerms() {
+    val terms = askedTerms.value
+    scope.launch { conditions.hide() }
+    withBGApi {
+      when (val r = chatModel.controller.apiSignNameOrder(rhId, user.userId, order.nameOrderId, terms.termsHash)) {
+        is NameResult.Ok -> withContext(Dispatchers.Main) { NamesModel.update(rhId, user.userId, r.value) }
+        is NameResult.Failed -> showNameErrorAlert(r.err)
       }
     }
   }
-  NameRegistrationLayout(user.displayName, order, now.value, NamesModel.wordsShown.value, close, ::saveKey, searchAnother = { showOrderNameSearch(rhId, user, order) }, acceptTerms = ::acceptTerms, developerTools = chatModel.controller.appPrefs.developerTools.get())
+  NameConditionsSheet(askedTerms.value, conditions, openLink = { uriHandler.openExternalLink(askedTerms.value.link) }, accept = ::signTerms) {
+    NameRegistrationLayout(user.displayName, order, now.value, NamesModel.wordsShown.value, close, ::saveKey, searchAnother = { showOrderNameSearch(rhId, user, order) }, acceptTerms = ::acceptTerms, developerTools = chatModel.controller.appPrefs.developerTools.get())
+  }
 }
 
 @Composable
@@ -1309,7 +1376,7 @@ fun PreviewNameSearch() {
 @Preview
 @Composable
 fun PreviewRecoveryKey() {
-  SimpleXTheme { RecoveryKeyLayout(keyCreated = true, remember { mutableStateOf(null) }, createKey = {}, showWords = {}, onContinue = {}) }
+  SimpleXTheme { RecoveryKeyLayout(keyCreated = true, overSetUp = false, words = remember { mutableStateOf(null) }, createKey = {}, showWords = {}, copyWords = {}, onContinue = {}) }
 }
 
 @Preview

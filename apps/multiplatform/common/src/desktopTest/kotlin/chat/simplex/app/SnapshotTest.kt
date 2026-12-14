@@ -230,6 +230,11 @@ private val nameOrderScenes = listOf(
   SnapshotScene("NameOrders.PaidOrder") { RecordedPaidOrder() },
   SnapshotScene("NameOrders.PaidWaiting") { RecordedPaidWaiting() },
   SnapshotScene("NameOrders.PaidOrdering") { RecordedPaidOrdering() },
+  SnapshotScene("NameOrders.PaidTaken") { RecordedPaidTaken() },
+  SnapshotScene("NameOrders.PaymentKept") { RecordedPaymentKept() },
+  SnapshotScene("NameOrders.KeptOrder") { RecordedKeptOrder() },
+  SnapshotScene("NameOrders.Cancelled") { RecordedNameCancelled() },
+  SnapshotScene("NameOrders.KeyCreated") { RecordedKeyCreated() },
 )
 
 private val previewsCallingCore = listOf(
