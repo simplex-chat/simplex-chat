@@ -27,6 +27,10 @@ on:
         description: build at -O2 and run picture-bench on Linux x86-64, Linux aarch64 and macOS aarch64
         type: boolean
         default: false
+      bench_patches:
+        description: "the module variants of picture-bench, one SANDBOX_PATCHES value per line; empty: all patches"
+        type: string
+        default: ""
 
 env:
   opt: ${{ (github.event_name == 'push' || inputs.bench) && 'O2' || 'O0' }}
@@ -684,9 +688,14 @@ jobs:
       - name: Run picture benchmark
         if: matrix.should_run == true && inputs.bench && !matrix.postgres
         shell: bash
+        env:
+          VARIANTS: ${{ inputs.bench_patches }}
         run: |
-          docker exec builder cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md
-          cat picture-bench.md >> "$GITHUB_STEP_SUMMARY"
+          while read -r patches; do
+            docker exec -e SANDBOX_PATCHES="$patches" builder cbits/media-sandbox/tools/prepare.sh < /dev/null
+            docker exec builder cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
+            { echo "#### Patches: \`$patches\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
+          done <<< "${VARIANTS:-*}"
 
       - name: Mount RAM disk for tests
         if: matrix.should_run == true && (matrix.arch == 'x86_64' || matrix.tests)
@@ -1391,9 +1400,14 @@ jobs:
       - name: Run picture benchmark
         if: matrix.should_run == true && inputs.bench
         shell: bash
+        env:
+          VARIANTS: ${{ inputs.bench_patches }}
         run: |
-          cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md
-          cat picture-bench.md >> "$GITHUB_STEP_SUMMARY"
+          while read -r patches; do
+            SANDBOX_PATCHES="$patches" cbits/media-sandbox/tools/prepare.sh < /dev/null
+            cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
+            { echo "#### Patches: \`$patches\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
+          done <<< "${VARIANTS:-*}"
 
       - name: Mount RAM disk for tests
         if: matrix.should_run == true && matrix.arch == 'aarch64'

@@ -36,6 +36,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
 | `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, and in build-macos on macos-latest aarch64, without the macos-15-intel build and the macOS tests |
+| `bench_patches` | empty | with `bench`: the module variants that picture-bench runs one after another, one `SANDBOX_PATCHES` value per line (`\n` in JSON); empty: all patches |
 
 When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
 
@@ -60,9 +61,15 @@ a 5120 × 2880 PNG screenshot and a 2000 × 2000 PNG with alpha, and three of te
 Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's alternating,
 and each in a child process for its peak RSS, with the apps' RTS options `-A64m -H64m -xn`:
 VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, and `ru_maxrss` on macOS.
-The table is written to the job summary.
+The table is written to the job summary, after the line "Patches:" with the variant's `SANDBOX_PATCHES`.
 
-Local, after `cbits/media-sandbox/tools/prepare.sh`: `cabal bench picture-bench`, which writes picture-bench.md.
+The module's patches are cbits/media-sandbox/patches/<library>/*.patch for mozjpeg, stb and hs-jpeg-turbo.
+generate.sh copies a patched library into its work directory and applies the patches there with `patch -p1 -F0`.
+`SANDBOX_PATCHES` selects them: shell patterns of `<library>/<file>`, separated by spaces,
+`*` when unset, so that `none` applies none, and `mozjpeg/0001-*` the first patch of mozjpeg alone.
+
+Local, after `cbits/media-sandbox/tools/prepare.sh`: `cabal bench picture-bench`, which writes picture-bench.md;
+for a variant, `SANDBOX_PATCHES='<patterns>' cbits/media-sandbox/tools/prepare.sh` before it.
 
 ### Scopes
 
