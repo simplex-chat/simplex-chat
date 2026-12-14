@@ -27,6 +27,7 @@ concurrency:
 
 env:
   GHC_VER: 9.6.3
+  CORE_GHC_VER: 9.14.1
   CABAL_VER: 3.10.2.0
   JAVA_VER: 17
   CORE_PKG: desktop-core-linux-x86_64.tar.gz
@@ -160,7 +161,7 @@ jobs:
       - name: Setup Haskell
         uses: simplex-chat/setup-haskell-action@v2
         with:
-          ghc-version: ${{ env.GHC_VER }}
+          ghc-version: ${{ env.CORE_GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
 
       - name: Install libraries
