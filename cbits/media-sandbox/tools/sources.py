@@ -17,7 +17,9 @@ for name, source in sources.items():
 project = os.path.join(root, "..", "..", "cabal.project")
 if os.path.exists(project):
     pin = re.search(r"location: https://github\.com/simplex-chat/hs-jpeg-turbo\.git\s+tag: (\w+)", open(project).read())
-    if pin and pin.group(1) != sources["hs-jpeg-turbo"]["rev"]:
+    if not pin:
+        errors.append("cabal.project has no tag of hs-jpeg-turbo")
+    elif pin.group(1) != sources["hs-jpeg-turbo"]["rev"]:
         errors.append(f"cabal.project pins hs-jpeg-turbo at {pin.group(1)}, sources.json at {sources['hs-jpeg-turbo']['rev']}")
 if errors:
     sys.exit("\n".join(errors))
