@@ -127,7 +127,7 @@ fun BadgesHowLongView(level: BadgeLevel, modalManager: ModalManager, unwindToDep
       ContinueButton(level, selectedPeriod, modalManager, unwindToDepth) { chosenPeriod = it }
       BadgeStoreFooter {
         BadgeBillingFooter(selectedPeriod)
-        if (outsidePaymentLinksAllowed()) BadgeInvestorOffer(level)
+        BadgeInvestorOffer(level)
       }
     }
   }

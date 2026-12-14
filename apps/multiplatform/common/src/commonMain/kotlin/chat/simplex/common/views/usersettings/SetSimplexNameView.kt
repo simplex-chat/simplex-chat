@@ -175,17 +175,15 @@ fun SetSimplexDomainView(
           }
         }
       }
-      if (outsidePaymentLinksAllowed()) {
-        SectionTextFooter(buildAnnotatedString {
-          append(generalGetString(MR.strings.names_registered_at))
-          append(" ")
-          withLink(LinkAnnotation.Url(SIMPLEX_DOMAINS_URL) { uriHandler.openUriCatching(SIMPLEX_DOMAINS_URL) }) {
-            withStyle(SpanStyle(color = MaterialTheme.colors.primary)) {
-              append("simplex.domains")
-            }
+      SectionTextFooter(buildAnnotatedString {
+        append(generalGetString(MR.strings.names_registered_at))
+        append(" ")
+        withLink(LinkAnnotation.Url(SIMPLEX_DOMAINS_URL) { uriHandler.openUriCatching(SIMPLEX_DOMAINS_URL) }) {
+          withStyle(SpanStyle(color = MaterialTheme.colors.primary)) {
+            append("simplex.domains")
           }
-        })
-      }
+        }
+      })
       SectionBottomSpacer()
     }
   }

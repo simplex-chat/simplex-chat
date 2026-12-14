@@ -236,7 +236,7 @@ fun showBadgeInfoAlert(name: String, badge: LocalBadge, uriHandler: UriHandler) 
         title = generalGetString(MR.strings.badge_unknown_key_title),
         text = generalGetString(MR.strings.badge_unknown_key_desc)
       )
-    badge.badge.badgeType is BadgeType.Investor -> if (outsidePaymentLinksAllowed()) {
+    badge.badge.badgeType is BadgeType.Investor ->
       AlertManager.shared.showAlertDialog(
         title = title,
         text = String.format(generalGetString(MR.strings.badge_invested), name),
@@ -244,9 +244,6 @@ fun showBadgeInfoAlert(name: String, badge: LocalBadge, uriHandler: UriHandler) 
         dismissText = generalGetString(MR.strings.learn_more),
         onDismiss = { uriHandler.openUriCatching("https://simplex.chat/crowdfunding") }
       )
-    } else {
-      AlertManager.shared.showAlertMsg(title = title, text = String.format(generalGetString(MR.strings.badge_invested), name))
-    }
     else -> {
       // Supporter, Legend and unknown types use the supporter wording
       val supports =

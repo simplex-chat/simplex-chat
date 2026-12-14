@@ -60,7 +60,7 @@ fun badgePageUrl(linkReturns: Boolean): String =
 // An unknown country does not count, as this decides whether the store sees a link out of the app.
 @Composable
 fun badgeBrowserAllowed(): Boolean {
-  if (!outsidePaymentLinksAllowed()) return false
+  if (platform.androidIsPlayStoreBuild) return false
   if (androidPlayStoreCountry.value == null) {
     LaunchedEffect(Unit) { platform.androidLoadPlayStoreCountry() }
   }
