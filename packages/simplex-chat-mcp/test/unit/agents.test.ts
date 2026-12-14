@@ -7,12 +7,21 @@ const journal = (lines: object[]): string[] => lines.map(line => JSON.stringify(
 const at1352 = Date.UTC(2026, 11, 7, 13, 52)
 
 describe("agents", () => {
-  it("shows a working agent's steps, tokens, start time in UTC and its last step, the same at a later time", () => {
+  it("shows a working agent's steps and tokens unless 0, start time in UTC and its last step, the same at a later time", () => {
     const agents = new Agents()
     const agent = agents.start("a1", start, at1352)
+    agent.tokens = 0
+    const posted = cardText(agent, at1352)
+    agent.tokens = 5_000
+    const answering = cardText(agent, at1352)
     agents.step("a1", {id: "s1", text: "📖 Read SuspendChat.swift"}, at1352 + 1_000)
     agent.tokens = 38_200
-    expect([67_000, 299_000].map(ms => cardText(agent, at1352 + ms))).toEqual(["!- 🤖 Explore · find the suspend callers!\n!- 1 step · 38.2k tokens · since 13:52 UTC · last: 📖 Read SuspendChat.swift!", "!- 🤖 Explore · find the suspend callers!\n!- 1 step · 38.2k tokens · since 13:52 UTC · last: 📖 Read SuspendChat.swift!"])
+    expect([posted, answering, ...[67_000, 299_000].map(ms => cardText(agent, at1352 + ms))]).toEqual([
+      "!- 🤖 Explore · find the suspend callers!\n!- since 13:52 UTC!",
+      "!- 🤖 Explore · find the suspend callers!\n!- 5.0k tokens · since 13:52 UTC!",
+      "!- 🤖 Explore · find the suspend callers!\n!- 1 step · 38.2k tokens · since 13:52 UTC · last: 📖 Read SuspendChat.swift!",
+      "!- 🤖 Explore · find the suspend callers!\n!- 1 step · 38.2k tokens · since 13:52 UTC · last: 📖 Read SuspendChat.swift!",
+    ])
   })
 
   it("shows an agent stalled 2 minutes after its last step ended, and 10 minutes while a step runs, with the time of its last step in place of its time", () => {
@@ -58,7 +67,7 @@ describe("agents", () => {
     agents.step("t1", {id: "s1", text: "📖 Read hub.ts"}, at1352 - 30_000)
     reviewer.tokens = 74_200
     const mapper = agents.start("n1", named("code mapper"), 0)
-    expect([cardText(reviewer, at1352), cardText(mapper, 5_000)]).toEqual(["!- 🤖 @reviewer · Review the diff!\n!- 1 step · 74.2k tokens · since 13:51 UTC · last: 📖 Read hub.ts!", "!- 🤖 @'code mapper' · Map the callers!\n!- 0 steps · since 00:00 UTC!"])
+    expect([cardText(reviewer, at1352), cardText(mapper, 5_000)]).toEqual(["!- 🤖 @reviewer · Review the diff!\n!- 1 step · 74.2k tokens · since 13:51 UTC · last: 📖 Read hub.ts!", "!- 🤖 @'code mapper' · Map the callers!\n!- since 00:00 UTC!"])
     agents.stop("t1", "Two issues in hub.ts:\nthe card edit drops its priority.", at1352)
     agents.stop("n1", "\nMapped 6 callers.\nDetails follow.", 160_000)
     expect([cardText(reviewer, at1352 + 900_000), cardText(mapper, 200_000)]).toEqual(["!- 🤖 @reviewer · Review the diff!\n!- idle since 13:52 UTC · 1 step · 74.2k tokens!", "!- 🤖 @'code mapper' · Map the callers · ✅ 2:40 · 0 steps!\n!- Mapped 6 callers.!"])

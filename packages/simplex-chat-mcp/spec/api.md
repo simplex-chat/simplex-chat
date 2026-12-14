@@ -1145,6 +1145,7 @@ Posts:
   - steps are the agent's tool uses;
   - X is the input, cache and output tokens of its latest request in its transcript, read every 2 s,
     and at the end the figures of the lead's result or task notification;
+  - while working, `N steps` is left out when N is 0, and `X tokens` when X is 0 or not yet read;
   - M:SS, at the end, is the time since its start or its resumption;
   - stalled is an agent with no event for over 2 min with no open step, or for over 10 min with one;
   - HH:MM is a time in UTC:

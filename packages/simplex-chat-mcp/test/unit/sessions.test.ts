@@ -4266,7 +4266,7 @@ describe("Main group", () => {
     const session = await openSession(hub, id1, stored(1, "one"))
     const agent = {role: "subagent" as const, type: "Explore", description: "find callers", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}
     await session.turn({id: id1, agent: {id: "a1", agent, start: true}})
-    expect(chat.sent.at(-1)).toMatchObject({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text: expect.stringMatching(/^!- 🤖 Explore · find callers!\n!- 0 steps · since \d\d:\d\d UTC!$/)}, priority: -1}]})
+    expect(chat.sent.at(-1)).toMatchObject({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text: expect.stringMatching(/^!- 🤖 Explore · find callers!\n!- since \d\d:\d\d UTC!$/)}, priority: -1}]})
     await session.turn({id: id1, agent: {id: "a1", agent, stop: "Found 6 callers.\nThey are in hub.ts."}})
     await session.turn({id: id1, prompt: "<task-notification>…</task-notification>", typed: false, note: "!- ✅ Agent finished!", task: {toolUse: "toolu_1", status: "completed", tokens: 61_500, steps: 22, ms: 160_000}})
     await until(() => chat.updates.length === 2)
@@ -4451,7 +4451,7 @@ describe("named agents", () => {
     const session = await openSession(hub, id1, stored(1, "one"))
     await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
     await session.turn({id: id1, at: 1_000, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}, step: {id: "s1", text: "📖 Read hub.ts"}}})
-    expect(chat.sent.filter(({live}) => live)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- 0 steps · since 00:00 UTC!", "!- 🤖 Explore · find callers!\n!- 0 steps · since 00:00 UTC!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
+    expect(chat.sent.filter(({live}) => live)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- since 00:00 UTC!", "!- 🤖 Explore · find callers!\n!- since 00:00 UTC!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
   })
 
   it("posts a new progress message for a finished named agent resumed by a newer event, as for a subagent, and for a teammate's turn end after its message was closed at 23 hours, and none for a turn end after a shutdown", async () => {

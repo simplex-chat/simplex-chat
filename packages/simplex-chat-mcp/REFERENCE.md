@@ -752,11 +752,13 @@ With the channel, a message from a member of a session's group, other than `User
 
   ```
   🤖 Explore · find the suspend callers
-  14 steps · 38.2k tokens · since 10:12 UTC · last: 📖 Read SuspendChat.swift
+  since 10:12 UTC
   ```
   Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps.
   The message is edited only when its state changes, and shows the counts of that edit.
-  While the agent works, the message shows the time of its start and its last step at that edit.
+  While the agent works, the message shows the time of its start and its last step at that edit,
+  and its steps and tokens unless they are 0,
+  such as `14 steps · 38.2k tokens · since 10:12 UTC · last: 📖 Read SuspendChat.swift`.
   A subagent with no step for 2 minutes, or 10 minutes while a step runs,
   shows `⚠️ no step since 10:13 UTC · last: 💻 cabal build` in place of its start time.
   When it ends, the message is completed with its time, steps and tokens and the first line of its result,

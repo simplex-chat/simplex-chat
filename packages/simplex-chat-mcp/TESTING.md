@@ -742,7 +742,7 @@ In a session started as in step 2 above:
       `/sessions` replies with the list of sessions, the stopped one in its last line, `⚪ Not running: `.
     - Ask Claude for a background Explore agent and a foreground agent.
       Each gets a live message in small print in the session group, `🤖 TYPE · DESCRIPTION`,
-      with its steps, tokens, start time and last step as of its last edit.
+      with `since HH:MM UTC`, its start time; after an edit, also its steps, tokens and last step as of that edit.
       The board message shows `🤖 2 agents working`.
       After Claude's turn ends while the background agent works, the board message's first line shows 🤖 agents working, and the summary 🤖.
       Pause one agent on a long `sleep` without a timeout.

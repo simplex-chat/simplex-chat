@@ -328,7 +328,8 @@ function agentText(agent: Agent, now: number): string {
   const stalled = stalledFor(agent, now)
   const open = [...agent.open.values()].at(-1)
   const activity = stalled !== undefined ? [`⚠️ no step since ${utcTime(agent.lastEventAt)}`, last(agent)] : [`since ${utcTime(agent.startedAt)}`, open !== undefined ? `last: ${open}` : last(agent)]
-  const line = [stepsText(agent.steps), tokensText(agent.tokens), ...activity].filter(part => part !== undefined).join(" · ")
+  const working = stalled === undefined
+  const line = [working && agent.steps === 0 ? undefined : stepsText(agent.steps), working && agent.tokens === 0 ? undefined : tokensText(agent.tokens), ...activity].filter(part => part !== undefined).join(" · ")
   return `${small(title)}\n${small(line)}`
 }
 
