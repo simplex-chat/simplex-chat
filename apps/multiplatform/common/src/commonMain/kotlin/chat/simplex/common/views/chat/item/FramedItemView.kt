@@ -4,20 +4,14 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.*
@@ -35,7 +29,6 @@ import chat.simplex.res.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 @Composable
 fun FramedItemView(
@@ -62,8 +55,6 @@ fun FramedItemView(
   val chatTTL = chatInfo.timedMessagesTTL
   val layout = LocalChatLayout.current
   val fold = remember(ci, linkMode) { itemFold(ci, linkMode) }
-  val itemCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
-  val metaBounds = remember { mutableStateOf<Rect?>(null) }
   val cardTop = terminalCardTop(ci).toDp()
   val mediaModifier = if (layout == ChatLayoutMode.Terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = cardTop, end = CHAT_ITEM_TEXT_PADDING).messageCard().clipChatItem(ci, revealed = true) else Modifier
   val quoteColor = if (sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
@@ -266,7 +257,6 @@ fun FramedItemView(
     else -> !captionlessMedia
   }
   Box(Modifier
-    .then(if (fold != null) Modifier.onGloballyPositioned { itemCoordinates.value = it } else Modifier)
     .then(
       when {
         layout != ChatLayoutMode.Terminal -> Modifier.clipChatItem(ci, tailVisible, revealed = true)
@@ -297,10 +287,7 @@ fun FramedItemView(
             }
           }
         } else {
-          CIMetaView(
-            ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp,
-            expandIconPlaced = if (fold != null) { { c -> itemCoordinates.value?.let { metaBounds.value = it.localBoundingBoxOf(c) } } } else null
-          )
+          CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
         }
       },
       overlayMeta = if (captionlessMedia) { { Box(Modifier.padding(end = CHAT_ITEM_TEXT_PADDING)) { CIMetaView(ci, chatTTL, Color.White, showViaProxy = showViaProxy, showTimestamp = showTimestamp, lineHeightColor = messageTextColor()) } } } else null,
@@ -514,24 +501,6 @@ fun FramedItemView(
         }
       }
     }
-    if (fold != null) ExpandArea(metaBounds.value, onLongClick = { showMenu.value = true }) { showFullMessage(chatsCtx, chat, ci) }
-  }
-}
-
-@Composable
-private fun BoxScope.ExpandArea(meta: Rect?, onLongClick: () -> Unit, onClick: () -> Unit) {
-  if (meta == null) return
-  val label = stringResource(MR.strings.full_screen_view)
-  val end = if (LocalLayoutDirection.current == LayoutDirection.Rtl) meta.left else meta.right
-  Box(Modifier.matchParentSize().clipToBounds(), contentAlignment = AbsoluteAlignment.TopLeft) {
-    Box(
-      Modifier
-        .absoluteOffset { IntOffset((end - 36.dp.toPx()).roundToInt(), meta.top.roundToInt()) }
-        .size(72.dp, 48.dp)
-        .combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick)
-        .onRightClick(onLongClick)
-        .semantics { contentDescription = label }
-    )
   }
 }
 
@@ -583,8 +552,7 @@ fun CIMarkdownText(
       selection = selection,
       blockLayout = true,
       cardColor = if (ci.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote,
-      onReadMore = ctx.readMore,
-      expandIcon = fold != null
+      onReadMore = ctx.readMore
     )
   }
 }

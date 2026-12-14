@@ -152,9 +152,8 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
     In a chat shorter than the window, the row may move up.
   - A folded live message draws its typing dots at the end of its last shown line.
     See `MarkdownText` `liveMeta` and `readMoreTypingIndex`.
-  - A long message, folded or extended, has the expand icon after the time in its meta.
-    See `CIMetaView` `expandIconPlaced`.
-    Its tap area, `ExpandArea`, spans from the top of the meta to the message's bottom.
+  - The message menu of a long message, folded or extended, has "Full screen".
+    See `FullScreenItemAction` in `ChatItemView`.
     It opens the whole text in `ModalManager.center` (`showFullMessage`, `fullMessage`).
   - Item info folds each version alike.
   - A drag selection copies a folded message as drawn.

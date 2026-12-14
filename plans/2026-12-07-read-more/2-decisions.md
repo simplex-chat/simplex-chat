@@ -161,7 +161,8 @@ Some were made for the plan of long messages:
 - Date: 2026-12-07
 - Place: the SimpleX group of the Claude Code session, items 40725 and 40748.
 - Shapes: R6
-- Note: the control is the expand icon to the right of the time (D7, D9, D16).
+- Note: the control was the expand icon to the right of the time (D7, D9, D16).
+  Since D21 and D22 it is the item "Full screen" in the message menu.
   On desktop the view is shown over the chat (D8).
 - Note: Copy is also in the message menu, as now:
   - Kotlin `views/chat/item/ChatItemView.kt:452-455`;
@@ -178,6 +179,7 @@ Some were made for the plan of long messages:
 - Place: the decision page of this plan, Q5, option B, with the note on the diagonal icon.
 - Shapes: R1, R2, R3, R6
 - Note: the icon is to the right of the time since D9.
+- Note: D22 drops the icon, and D21 puts the full-screen view in the message menu.
 
 ### D9 (Q11). The expand icon in the meta, to the right of the time
 - Decision: the expand icon, which opens the full-screen view, is in the meta of the message.
@@ -188,6 +190,7 @@ Some were made for the plan of long messages:
 - Note: it replaces two earlier places:
   - the top right corner, decided on 2026-12-12 for the plan of long messages (its D52);
   - the two places in that corner that Q11 offered.
+- Note: D22 drops the icon.
 
 ### D16. The same expand icon in both apps
 - Decision: both apps draw the same expand icon, as the icon of the Android app.
@@ -195,7 +198,7 @@ Some were made for the plan of long messages:
 - Date: 2026-12-13
 - Place: the decision page of this plan, a note on Q10.
 - Shapes: R1
-- Note: D20 replaces it for iOS.
+- Note: D20 replaces it for iOS, and D22 drops the icon.
 
 ### D20. The iOS expand icon is the system symbol mirrored
 - Decision: iOS draws the SF Symbol `arrow.up.left.and.arrow.down.right` mirrored horizontally.
@@ -205,6 +208,23 @@ Some were made for the plan of long messages:
 - Place: comments on pull request #8553.
 - Shapes: R1
 - Note: it replaces D16 for iOS: the custom symbol no longer has the path of Material's icon.
+- Note: D22 drops the icon on the same day, and the custom symbol is removed.
+
+### D21. "Full screen" in the message menu
+- Decision: the message menu of a folded message has the item "Full screen", which opens the full-screen view.
+  The menu opens with a long press on phones and a right click on desktop.
+- Date: 2026-12-14
+- Place: a comment on pull request #8553, option A.
+- Shapes: R6
+- Note: a message extended in place keeps the item, as the fold rule applies to it (part 3, section 6.3).
+
+### D22. The expand icon dropped
+- Decision: neither app draws an expand icon.
+  The meta of a folded or extended message is drawn as the meta of any other message.
+- Date: 2026-12-14
+- Place: a comment on pull request #8553, with D21.
+- Shapes: R1, R3, R6, R7
+- Note: it replaces D9, D16, D20 and the icon of D7.
 
 ### D8 (Q6). The full-screen view over the chat on desktop
 - Decision: on desktop, the full-screen view is shown over the chat, as a Markdown file is.

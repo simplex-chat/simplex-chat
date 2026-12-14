@@ -197,9 +197,8 @@ Read more: a long message text is folded.
   The top of its cell stays in place (`updateItemsKeepingTop`).
 - A folded live message draws its typing dots at the end of its last shown line.
   See `typingDotsAt` and `readMoreTypingIndex`.
-- A long message, folded or extended, has the expand icon `open.in.full` after the time in its meta.
-  See `CIMetaView` `expandIcon`. A tap on it opens `FullMessageView` with the whole text.
-  `open.in.full` is the SF Symbols export of `arrow.up.left.and.arrow.down.right`, mirrored horizontally.
+- The message menu of a long message, folded or extended, has "Full screen" (`fullScreenButton`).
+  It opens `FullMessageView` with the whole text in a sheet.
 - `ChatItemInfoView` folds each version alike.
 
 ### [EmojiItemView](../../Shared/Views/Chat/ChatItem/EmojiItemView.swift#L14)

@@ -417,8 +417,7 @@ fun MarkdownText (
   softWrap: Boolean = true,
   cardColor: Color? = null,
   parentDirection: LayoutDirection? = null,
-  onReadMore: (() -> Unit)? = null,
-  expandIcon: Boolean = false
+  onReadMore: (() -> Unit)? = null
 ) {
   val text = if (stripLink != null) stripTextLink(text.toString(), stripLink) else text
   val formattedText = if (stripLink != null) stripFormattedTextLink(formattedText, stripLink) else formattedText
@@ -426,7 +425,7 @@ fun MarkdownText (
     if (isRtl(text.subSequence(0, kotlin.math.min(50, text.length)))) LayoutDirection.Rtl else LayoutDirection.Ltr
   }
   val metaCopy = if (meta != null) {
-    metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, breakBefore = range?.isEmpty() != true, expandIcon = expandIcon)
+    metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, breakBefore = range?.isEmpty() != true)
   } else null
   if (blockLayout && formattedText != null && markdownBlocks != null && range == null && (prefix == null || blockTextRanges(markdownBlocks).isNotEmpty())) {
     val direction = LocalLayoutDirection.current
@@ -434,7 +433,7 @@ fun MarkdownText (
     val trailingEmptyLines = if (layout == ChatLayoutMode.Terminal) 0 else trailingEmptyLines(text, formattedText, markdownBlocks)
     val typingAt = readMoreTypingIndex(formattedText, markdownBlocks)
     val ruleMinWidth = if (layout == ChatLayoutMode.Terminal && meta != null && markdownBlocks.isNotEmpty() && markdownBlocks.all { it is MarkdownBlock.Rule }) {
-      val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, expandIcon = expandIcon)
+      val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
       with(LocalDensity.current) { rememberTextMeasurer().measure(copy, style).size.width.toDp() }
     } else 0.dp
     CompositionLocalProvider(LocalLayoutDirection provides textLayoutDirection) {
@@ -449,15 +448,14 @@ fun MarkdownText (
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
             selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction,
-            onReadMore = onReadMore, expandIcon = expandIcon
+            onReadMore = onReadMore
           )
         },
         metaLine = if (layout == ChatLayoutMode.Terminal && meta?.isLive != true && trailingEmptyLines == 0) null else {
           {
             MarkdownText(
               text, formattedText, markdownBlocks, meta = meta, chatTTL = chatTTL, encrypted = encrypted, signedFileVerified = signedFileVerified, toggleSecrets = toggleSecrets, style = style,
-              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (layout == ChatLayoutMode.Terminal) direction else null,
-              expandIcon = expandIcon
+              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (layout == ChatLayoutMode.Terminal) direction else null
             )
           }
         },

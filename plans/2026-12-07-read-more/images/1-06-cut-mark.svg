@@ -19,9 +19,8 @@
 <text x="110.39" y="369.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">after the message is stored, and by</text>
 <text x="110.39" y="391.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">then the delivery task is already…</text>
 <text x="110.39" y="413.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
-<path transform="translate(384.00 414.60) scale(0.012500)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
-<text x="380.00" y="413.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-<text x="322.50" y="413.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">✓✓</text>
+<text x="394.50" y="413.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="337.00" y="413.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">✓✓</text>
 <rect x="531.67" y="60" width="310.33" height="361.5" rx="13.5" fill="#E9F7FF"/>
 <text x="543.67" y="82.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">I looked at the failing test again this</text>
 <text x="543.67" y="104.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">morning. The relay was restarted</text>
@@ -39,8 +38,7 @@
 <text x="543.67" y="368.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">message is stored, and by then the</text>
 <text x="543.67" y="390.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">delivery task is already…</text>
 <text x="543.67" y="412.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
-<path transform="translate(819.00 412.00) scale(0.011458)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
-<text x="815.67" y="412.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-<text x="760.94" y="412.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">✓✓</text>
-<text x="20.00" y="466.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A sent message of one line of 923 characters. The fold counts it as 29 lines of 32 characters and cuts it at the last space before character 512,</text><text x="20.00" y="484.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">so the cut falls inside the line and "…" ends the shown text (D5); at this bubble width the shown text is drawn in 15 lines.</text><text x="20.00" y="502.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">The delivery checkmarks, the time and the expand icon, in this order. Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
+<text x="828.62" y="412.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="773.89" y="412.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">✓✓</text>
+<text x="20.00" y="466.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A sent message of one line of 923 characters. The fold counts it as 29 lines of 32 characters and cuts it at the last space before character 512,</text><text x="20.00" y="484.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">so the cut falls inside the line and "…" ends the shown text (D5); at this bubble width the shown text is drawn in 15 lines.</text><text x="20.00" y="502.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">The delivery checkmarks and the time, in this order. Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
 </svg>

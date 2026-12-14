@@ -1772,6 +1772,7 @@ struct ChatView: View {
         @State private var archivingReports: Set<Int64>? = nil
         @State private var showArchivingReports = false
         @State private var showChatItemInfoSheet: Bool = false
+        @State private var showFullMessageSheet: Bool = false
         @State private var chatItemInfo: ChatItemInfo?
         @State private var chatItemInfoItem: ChatItem?
         @State private var msgWidth: CGFloat = 0
@@ -2417,6 +2418,10 @@ struct ChatView: View {
                 }) {
                     ChatItemInfoView(ci: chatItemInfoItem ?? ci, userMemberId: chat.chatInfo.groupInfo?.membership.memberId, chatItemInfo: $chatItemInfo)
                 }
+                .appSheet(isPresented: $showFullMessageSheet) {
+                    FullMessageView(chat: chat, im: im, chatItem: ci, close: { showFullMessageSheet = false })
+                        .environment(\.chatLayout, chatLayout)
+                }
         }
 
         private func showMemberImage(_ member: GroupMember, _ prevItem: ChatItem?) -> Bool {
@@ -2478,6 +2483,9 @@ struct ChatView: View {
                 if ci.chatDir != .groupSnd, gInfo.membership.memberRole >= .moderator {
                     archiveReportButton(ci)
                 }
+                if itemFold(ci) != nil {
+                    fullScreenButton
+                }
                 deleteButton(ci, label: "Delete report")
             } else if let mc = ci.content.msgContent, !ci.isReport, ci.meta.itemDeleted == nil || revealed {
                 if chat.chatInfo.featureEnabled(.reactions) && ci.allowAddReaction,
@@ -2493,6 +2501,9 @@ struct ChatView: View {
                 if copyAndShareAllowed {
                     shareButton(ci)
                     copyButton(ci)
+                }
+                if itemFold(ci) != nil {
+                    fullScreenButton
                 }
                 if let fileSource = fileSource, fileExists {
                     if case .image = ci.content.msgContent, let image = getLoadedImage(ci.file) {
@@ -2591,6 +2602,17 @@ struct ChatView: View {
                 Label(
                     NSLocalizedString("Forward", comment: "chat item action"),
                     systemImage: "arrowshape.turn.up.forward"
+                )
+            }
+        }
+
+        var fullScreenButton: Button<some View> {
+            Button {
+                showFullMessageSheet = true
+            } label: {
+                Label(
+                    NSLocalizedString("Full screen", comment: "chat item action"),
+                    systemImage: "doc.text"
                 )
             }
         }

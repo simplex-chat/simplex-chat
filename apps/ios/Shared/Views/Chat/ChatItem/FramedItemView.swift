@@ -59,8 +59,7 @@ struct FramedItemView: View {
                         chatItem: chatItem,
                         metaColor: theme.colors.secondary,
                         invertedMaterial: useWhiteMetaColor && chatLayout != .terminal,
-                        statusSpacer: !voiceSpeedShown,
-                        expandIcon: fold != nil
+                        statusSpacer: !voiceSpeedShown
                     )
                 }
             }
@@ -160,42 +159,17 @@ struct FramedItemView: View {
             .onPreferenceChange(DetermineWidth.Key.self) { msgWidth = $0 }
             .padding(.bottom, chatLayout == .terminal && metaPlacement.gapBelowBlock ? terminalCardBottomGap(chatItem) : 0)
 
-        Group {
-            if let (title, text) = chatItem.meta.itemStatus.statusInfo ?? chatItem.meta.msgVerified?.sigMissingInfo {
-                v.simultaneousGesture(TapGesture().onEnded {
-                    AlertManager.shared.showAlert(
-                        Alert(
-                            title: Text(title),
-                            message: Text(text)
-                        )
+        if let (title, text) = chatItem.meta.itemStatus.statusInfo ?? chatItem.meta.msgVerified?.sigMissingInfo {
+            v.simultaneousGesture(TapGesture().onEnded {
+                AlertManager.shared.showAlert(
+                    Alert(
+                        title: Text(title),
+                        message: Text(text)
                     )
-                })
-            } else {
-                v
-            }
-        }
-        .overlayPreferenceValue(ExpandIconBounds.self) { a in
-            if let a, fold != nil {
-                GeometryReader { g in
-                    let target = expandTarget(g[a], in: g.size)
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .frame(width: target.width, height: target.height)
-                        .position(x: target.midX, y: target.midY)
-                        .accessibilityLabel("Full screen")
-                        .accessibilityAddTraits(.isButton)
-                        .onTapGesture { showFullMessage() }
-                }
-            }
-        }
-    }
-
-    private func showFullMessage() {
-        weak var sheet: UIViewController?
-        sheet = showAppSheet {
-            FullMessageView(chat: chat, im: im, chatItem: chatItem, close: { sheet?.dismiss(animated: true) })
-                .environmentObject(theme)
-                .environment(\.chatLayout, chatLayout)
+                )
+            })
+        } else {
+            v
         }
     }
 
@@ -484,8 +458,7 @@ struct FramedItemView: View {
             encrypted: ci.encryptedFile,
             signedFileVerified: ci.file?.loaded,
             ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0,
-            openModal: drawn == nil ? nil : { if case .modal(Format.modalMessage, _) = $0 { readMore?() } },
-            expandIcon: fold != nil
+            openModal: drawn == nil ? nil : { if case .modal(Format.modalMessage, _) = $0 { readMore?() } }
         )
         .environment(\.containerBackground, UIColor(chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)))
         .multilineTextAlignment(rtl ? .trailing : .leading)
@@ -618,10 +591,6 @@ func itemShownText(_ ci: ChatItem) -> ShownText {
 
 func itemFold(_ ci: ChatItem) -> ShownText? {
     foldedText(itemShownText(ci), foldLimits(ci.meta)) { segmentDisplayText($0, mentions: ci.mentions, messageSigned: ci.messageSigned) }
-}
-
-func expandTarget(_ icon: CGRect, in size: CGSize) -> CGRect {
-    CGRect(x: icon.minX - 24, y: icon.minY, width: icon.width + 48, height: size.height - icon.minY).intersection(CGRect(origin: .zero, size: size))
 }
 
 struct FramedItemView_Previews: PreviewProvider {

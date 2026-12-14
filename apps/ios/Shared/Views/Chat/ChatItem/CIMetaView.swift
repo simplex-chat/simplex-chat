@@ -24,7 +24,6 @@ struct CIMetaView: View {
     var invertedMaterial = false
     var timestampReplaced = false
     var statusSpacer = true
-    var expandIcon = false
 
     @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
     @AppStorage(DEFAULT_PRIVACY_SHOW_SIGNATURE) private var showSignature = true
@@ -52,8 +51,7 @@ struct CIMetaView: View {
                     layout: chatLayout,
                     signedFileVerified: chatItem.file?.loaded,
                     showSignature: showSignature,
-                    showFileEncryption: showFileEncryption,
-                    expandIcon: expandIcon
+                    showFileEncryption: showFileEncryption
                 ).invertedForegroundStyle(enabled: invertedMaterial)
                 if invertedMaterial {
                     ciMetaText(
@@ -70,15 +68,8 @@ struct CIMetaView: View {
                         layout: chatLayout,
                         signedFileVerified: chatItem.file?.loaded,
                         showSignature: showSignature,
-                        showFileEncryption: showFileEncryption,
-                        expandIcon: expandIcon
+                        showFileEncryption: showFileEncryption
                     )
-                }
-            }
-            .overlay(alignment: .trailing) {
-                if expandIcon {
-                    Text(Image("open.in.full")).font(.caption).foregroundColor(.clear)
-                        .anchorPreference(key: ExpandIconBounds.self, value: .bounds) { $0 }
                 }
             }
         }
@@ -86,14 +77,6 @@ struct CIMetaView: View {
 
     private var statusShown: Bool {
         showStatus && (chatLayout != .terminal || terminalShowsStatus(chatItem.meta.itemStatus, showTimestamp: showTimestamp))
-    }
-}
-
-struct ExpandIconBounds: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? = nil
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = value ?? nextValue()
     }
 }
 
@@ -144,8 +127,7 @@ func ciMetaText(
     signedFileVerified: Bool? = nil,
     showSignature: Bool = true,
     showFileEncryption: Bool = true,
-    unbreakable: Bool = false,
-    expandIcon: Bool = false
+    unbreakable: Bool = false
 ) -> Text {
     var r = Text("")
     var space: Text? = nil
@@ -209,11 +191,6 @@ func ciMetaText(
     if showTimesamp {
         appendSpace()
         r = r + colored(unbreakable ? Text(verbatim: formatTimestampMeta(meta.itemTs).replacingOccurrences(of: " ", with: "\u{00A0}")) : meta.timestampText, resolved)
-        space = separator
-    }
-    if expandIcon {
-        appendSpace()
-        r = r + colored(Text(Image("open.in.full")), colorMode.resolve(Color(uiLinkColor)))
     }
     return r.font(.caption)
 }

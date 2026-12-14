@@ -19,8 +19,7 @@
 <text x="67.00" y="376.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 15 - relay reports its version</text>
 <text x="67.00" y="398.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 16 - relay rejects old clients</text>
 <text x="67.00" y="420.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
-<path transform="translate(398.00 421.60) scale(0.012500)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
-<text x="394.00" y="420.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="408.50" y="420.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
 <text x="503.00" y="68.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 1 - relay forwards edits</text>
 <text x="503.00" y="91.38" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 2 - relay keeps the order</text>
 <text x="503.00" y="114.75" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 3 - relay signs its batches</text>
@@ -38,7 +37,6 @@
 <text x="503.00" y="395.25" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 15 - relay reports its version</text>
 <text x="503.00" y="418.62" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 16 - relay rejects old clients</text>
 <text x="503.00" y="442.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
-<path transform="translate(830.00 442.00) scale(0.011458)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
-<text x="826.67" y="442.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
-<text x="20.00" y="484.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A 600-line answer of Claude in a Claude Code session, folded to its first 16 lines, as in the classic layout (R2, D12);</text><text x="20.00" y="502.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">"Read more", the time and the expand icon to the right of the time, at the end of the line (D9).</text><text x="20.00" y="520.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Terminal layout, light theme: text at 47 dp (Android) and 51 pt (iOS) from the left, as in the apps.</text>
+<text x="839.62" y="442.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="20.00" y="484.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A 600-line answer of Claude in a Claude Code session, folded to its first 16 lines, as in the classic layout (R2, D12);</text><text x="20.00" y="502.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">"Read more" and the time, at the end of the line (D22).</text><text x="20.00" y="520.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Terminal layout, light theme: text at 47 dp (Android) and 51 pt (iOS) from the left, as in the apps.</text>
 </svg>

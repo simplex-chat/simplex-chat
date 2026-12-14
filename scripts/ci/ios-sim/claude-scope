@@ -5,6 +5,6 @@
 backend: no
 model: claude-haiku-5-5
 layouts: reachable
-cases-reachable: RM1, RM2, RM3, RM4, RM5
+cases-reachable: RM1, RM2, RM3, RM4, RM5, RM6
 max-turns: 150
 max-budget-usd: 2

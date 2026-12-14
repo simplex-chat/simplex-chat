@@ -35,8 +35,7 @@
 <text x="46" y="691" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Snapshots: 0 total</text>
 <text x="46" y="713" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 48.213 s</text>
 <text x="46" y="735" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Ran all test suites.</text>
-<path transform="translate(318.93 736.60) scale(0.012500)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
-<text x="314.93" y="735" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="329.43" y="735" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
 <rect x="32" y="748" width="302.74" height="34" rx="13.5" fill="#F5F5F6"/>
 <text x="46" y="771" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Same in the second run.</text>
 <text x="320.74" y="771" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:43 AM</text>
@@ -75,10 +74,9 @@
 <text x="474" y="687.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Snapshots: 0 total</text>
 <text x="474" y="709.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 48.213 s</text>
 <text x="474" y="731.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Ran all test suites.</text>
-<path transform="translate(746.51 731.50) scale(0.011458)" d="M120-120v-320h80v184l504-504H520v-80h320v320h-80v-184L256-200h184v80H120Z" fill="#0088FF"/>
-<text x="743.18" y="731.5" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="756.13" y="731.5" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
 <rect x="462" y="743" width="287.64" height="31.5" rx="13.5" fill="#F5F5F6"/>
 <text x="474" y="765" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Same in the second run.</text>
 <text x="737.64" y="765" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:43 AM</text>
-<text x="20" y="824" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">After a tap on "Read more": the whole of a received log of over 24 lines, in place in the chat between the messages before and after it (D4, D14);</text><text x="20" y="842" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">the expand icon to the right of the time opens the full-screen view (D9); the message is folded again when the chat is opened again (D7).</text><text x="20" y="860" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro. Consecutive bubbles 2 px apart, as in the apps.</text>
+<text x="20" y="824" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">After a tap on "Read more": the whole of a received log of over 24 lines, in place in the chat between the messages before and after it (D4, D14);</text><text x="20" y="842" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">"Full screen" in the message menu opens the full-screen view (D21); the message is folded again when the chat is opened again (D7).</text><text x="20" y="860" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro. Consecutive bubbles 2 px apart, as in the apps.</text>
 </svg>
