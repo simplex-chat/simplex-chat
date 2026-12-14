@@ -3709,7 +3709,7 @@ public struct GroupMemberIds: Decodable, Hashable {
     var groupId: Int64
 }
 
-public enum GroupMemberRole: Identifiable, Comparable, Hashable {
+public enum GroupMemberRole: RawRepresentable, Identifiable, Comparable, Codable, Hashable {
     case relay
     case observer
     case author
@@ -3756,9 +3756,7 @@ public enum GroupMemberRole: Identifiable, Comparable, Hashable {
     public static func < (lhs: Self, rhs: Self) -> Bool {
         return lhs.comparisonValue < rhs.comparisonValue
     }
-}
 
-extension GroupMemberRole: RawRepresentable {
     public init(rawValue: String) {
         switch rawValue {
         case "relay": self = .relay
@@ -3784,9 +3782,7 @@ extension GroupMemberRole: RawRepresentable {
         case let .unknown(s): s
         }
     }
-}
 
-extension GroupMemberRole: Codable {
     public init(from decoder: Decoder) throws {
         self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
     }
