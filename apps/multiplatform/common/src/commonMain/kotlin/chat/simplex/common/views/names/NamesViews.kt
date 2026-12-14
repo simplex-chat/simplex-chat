@@ -73,9 +73,9 @@ fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit) {
       modifier = Modifier.imePadding(),
       sheetContent = {
         NamesSheetContent(360.dp) {
-          NameCodeView(rhId, user) { code, check ->
+          NameCodeView(rhId, user) { code, checked ->
             scope.launch { codeSheet.hide() }
-            showNameSearch(rhId, user, code, check, depth)
+            showCheckedCode(rhId, user, code, checked, depth)
           }
         }
       },
@@ -93,6 +93,8 @@ fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit) {
 
 fun namesPageUrl(browserOrder: String, linkReturns: Boolean): String =
   "https://simplex.domains/#/pay?app=${if (linkReturns) "true" else "desktop"}&order=$browserOrder"
+
+fun namesEditUrl(registrationId: String): String = "https://simplex.domains/#/edit/$registrationId"
 
 fun openNameOrderLink(user: User) {
   withBGApi {
@@ -162,6 +164,35 @@ suspend fun loadNameOrders(rhId: Long?, user: User) {
   }
 }
 
+fun openNameCodeLink(user: User, code: String) {
+  withBGApi {
+    when (val r = chatModel.controller.apiCheckNameCode(user.remoteHostId, user.userId, code)) {
+      is NameResult.Ok -> withContext(Dispatchers.Main) {
+        val checked = r.value
+        if (checked is CheckedNameCode.Prepaid && checked.check.state != NameCodeState.Unused) {
+          AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.names_error_title), text = chatModel.controller.nameCodeStateText(checked.check.state))
+        } else {
+          showCheckedCode(user.remoteHostId, user, code, checked, ModalManager.start.openModalCount())
+        }
+      }
+      is NameResult.Failed -> showNameErrorAlert(r.err)
+    }
+  }
+}
+
+private fun showCheckedCode(rhId: Long?, user: User, code: String, checked: CheckedNameCode, depth: Int) {
+  when (checked) {
+    is CheckedNameCode.Prepaid -> showNameSearch(rhId, user, code, checked.check, depth)
+    is CheckedNameCode.Owner -> showBringInName(rhId, user, code, checked.check, depth)
+  }
+}
+
+private fun showBringInName(rhId: Long?, user: User, code: String, check: NameMoveCheck, depth: Int) {
+  ModalManager.start.showModalCloseable { _ ->
+    BringInNameView(rhId, user, code, check, onMoved = { moved -> showPlacedOrder(rhId, user, moved, depth) })
+  }
+}
+
 private fun showNameSearch(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, depth: Int) {
   val ordering = mutableStateOf(false)
   ModalManager.start.showModalCloseable { close ->
@@ -174,25 +205,29 @@ private fun startOrder(rhId: Long?, user: User, code: String?, name: String, dep
   ordering.value = true
   withBGApi {
     try {
-      when (val wallet = chatModel.controller.apiGetWallet(rhId, user.userId)) {
-        is NameResult.Ok ->
-          if (wallet.value == null) {
-            withContext(Dispatchers.Main) {
-              ModalManager.start.showModalCloseable { close ->
-                RecoveryKeyView(rhId, created = false, onContinue = {
-                  close()
-                  withBGApi { draftOrder(rhId, user, code, name, depth) }
-                })
-              }
-            }
-          } else {
-            draftOrder(rhId, user, code, name, depth)
-          }
-        is NameResult.Failed -> showNameErrorAlert(wallet.err)
-      }
+      withRecoveryKey(rhId, user) { draftOrder(rhId, user, code, name, depth) }
     } finally {
       withContext(Dispatchers.Main) { ordering.value = false }
     }
+  }
+}
+
+private suspend fun withRecoveryKey(rhId: Long?, user: User, next: suspend () -> Unit) {
+  when (val wallet = chatModel.controller.apiGetWallet(rhId, user.userId)) {
+    is NameResult.Ok ->
+      if (wallet.value == null) {
+        withContext(Dispatchers.Main) {
+          ModalManager.start.showModalCloseable { close ->
+            RecoveryKeyView(rhId, created = false, onContinue = {
+              close()
+              withBGApi { next() }
+            })
+          }
+        }
+      } else {
+        next()
+      }
+    is NameResult.Failed -> showNameErrorAlert(wallet.err)
   }
 }
 
@@ -340,6 +375,7 @@ fun NameOrderRow(profileName: String, order: NameOrder, click: () -> Unit) {
 @Composable
 private fun nameStateText(profileName: String, order: NameOrder): String {
   if (order.stage is NameOrderStage.Refused) return stringResource(MR.strings.names_refused_title)
+  if (order.stage is NameOrderStage.Moving) return stringResource(MR.strings.names_row_moving)
   return when (val r = order.registration) {
     is RegistrationStage.Registered -> {
       val until = localDate(r.expiresAt)
@@ -561,9 +597,9 @@ private fun NameBadgePicture() {
 }
 
 @Composable
-fun NameCodeView(rhId: Long?, user: User, onUse: (String, NameCodeCheck) -> Unit) {
+fun NameCodeView(rhId: Long?, user: User, onUse: (String, CheckedNameCode) -> Unit) {
   val code = remember { mutableStateOf(TextFieldValue("")) }
-  val check = remember { mutableStateOf<NameCodeCheck?>(null) }
+  val check = remember { mutableStateOf<CheckedNameCode?>(null) }
   val checkError = remember { mutableStateOf<String?>(null) }
   LaunchedEffect(code.value.text) {
     check.value = null
@@ -581,17 +617,18 @@ fun NameCodeView(rhId: Long?, user: User, onUse: (String, NameCodeCheck) -> Unit
 }
 
 @Composable
-internal fun NameCodeLayout(code: MutableState<TextFieldValue>, check: NameCodeCheck?, checkError: String?, onUse: (NameCodeCheck) -> Unit) {
-  val usable = check?.takeIf { it.state == NameCodeState.Unused }
+internal fun NameCodeLayout(code: MutableState<TextFieldValue>, check: CheckedNameCode?, checkError: String?, onUse: (CheckedNameCode) -> Unit) {
+  val usable = check?.takeIf { it !is CheckedNameCode.Prepaid || it.check.state == NameCodeState.Unused }
   NamesStep(
     title = stringResource(MR.strings.names_enter_your_code),
-    primary = MR.strings.names_use_this_code to { usable?.let(onUse) },
+    primary = (if (check is CheckedNameCode.Owner) MR.strings.continue_to_next_step else MR.strings.names_use_this_code) to { usable?.let(onUse) },
     primaryEnabled = usable != null
   ) {
     NameCodeField(code)
     when {
-      usable != null -> NamesText(String.format(stringResource(MR.strings.names_code_covers), usable.minLength, usable.years), color = SimplexGreen)
-      check != null -> NamesText(chatModel.controller.nameCodeStateText(check.state), color = MaterialTheme.colors.error)
+      check is CheckedNameCode.Owner -> NamesText(String.format(stringResource(MR.strings.names_name_code_of), check.check.simplexDomain), color = SimplexGreen)
+      check is CheckedNameCode.Prepaid && usable != null -> NamesText(String.format(stringResource(MR.strings.names_code_covers), check.check.minLength, check.check.years), color = SimplexGreen)
+      check is CheckedNameCode.Prepaid -> NamesText(chatModel.controller.nameCodeStateText(check.check.state), color = MaterialTheme.colors.error)
       checkError != null -> NamesText(checkError, color = MaterialTheme.colors.error)
     }
   }
@@ -987,6 +1024,7 @@ internal fun NameOrderLayout(
       when (kind) {
         is NameOrderKind.Code -> NameRow(stringResource(MR.strings.names_order_code), kind.codeShown)
         is NameOrderKind.Paid -> NameRow(stringResource(MR.strings.names_order_total), if (keptPayment) stringResource(MR.strings.names_covered_by_payment) else usdText(kind.price))
+        is NameOrderKind.Moved -> NameRow(stringResource(MR.strings.names_order_name_code), kind.codeShown)
       }
     }
     if (kind is NameOrderKind.Code) {
@@ -996,16 +1034,7 @@ internal fun NameOrderLayout(
       NameNote(String.format(stringResource(MR.strings.names_waiting_payment), order.simplexDomain), MaterialTheme.colors.primary)
     }
     Spacer(Modifier.weight(1f))
-    Row(Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING), verticalAlignment = Alignment.CenterVertically) {
-      Checkbox(accepted.value || waiting, { accepted.value = it }, enabled = !waiting, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colors.primary))
-      Text(stringResource(MR.strings.names_i_accept) + " ", style = MaterialTheme.typography.body2)
-      Text(
-        stringResource(if (order.terms.community) MR.strings.names_community_conditions else MR.strings.names_conditions),
-        Modifier.clickable(onClick = showConditions),
-        style = MaterialTheme.typography.body2,
-        color = MaterialTheme.colors.primary
-      )
-    }
+    ConditionsCheckbox(order.terms, accepted, waiting, showConditions)
     NamesPrimaryButton(
       when {
         keptPayment -> MR.strings.names_register_with_payment
@@ -1017,6 +1046,87 @@ internal fun NameOrderLayout(
     )
     if (waiting && remove != null) TextButtonBelowOnboardingButton(stringResource(MR.strings.names_remove_order), remove)
     else TextButtonBelowOnboardingButton("", null)
+  }
+}
+
+@Composable
+private fun ConditionsCheckbox(terms: NameTermsText, accepted: MutableState<Boolean>, locked: Boolean, showConditions: () -> Unit) {
+  Row(Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING), verticalAlignment = Alignment.CenterVertically) {
+    Checkbox(accepted.value || locked, { accepted.value = it }, enabled = !locked, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colors.primary))
+    Text(stringResource(MR.strings.names_i_accept) + " ", style = MaterialTheme.typography.body2)
+    Text(
+      stringResource(if (terms.community) MR.strings.names_community_conditions else MR.strings.names_conditions),
+      Modifier.clickable(onClick = showConditions),
+      style = MaterialTheme.typography.body2,
+      color = MaterialTheme.colors.primary
+    )
+  }
+}
+
+@Composable
+fun BringInNameView(rhId: Long?, user: User, code: String, check: NameMoveCheck, onMoved: (NameOrder) -> Unit) {
+  val accepted = remember { mutableStateOf(false) }
+  val moving = remember { mutableStateOf(false) }
+  val uriHandler = LocalUriHandler.current
+  fun move() {
+    if (moving.value) return
+    moving.value = true
+    withBGApi {
+      try {
+        withRecoveryKey(rhId, user) {
+          when (val r = chatModel.controller.apiMoveName(rhId, user.userId, code, check.terms.termsHash)) {
+            is NameResult.Ok -> withContext(Dispatchers.Main) { onMoved(r.value) }
+            is NameResult.Failed -> showNameErrorAlert(r.err)
+          }
+        }
+      } finally {
+        withContext(Dispatchers.Main) { moving.value = false }
+      }
+    }
+  }
+  val conditions = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden)
+  val scope = rememberCoroutineScope()
+  fun acceptConditions() {
+    accepted.value = true
+    scope.launch { conditions.hide() }
+  }
+  NameConditionsSheet(check.terms, conditions, openLink = { uriHandler.openExternalLink(check.terms.link) }, accept = ::acceptConditions) {
+    BringInNameLayout(
+      user.displayName, check, accepted, moving.value,
+      showConditions = { scope.launch { conditions.show() } },
+      move = ::move,
+      editLinks = { uriHandler.openUriCatching(namesEditUrl(check.registrationId)) }
+    )
+  }
+}
+
+@Composable
+internal fun BringInNameLayout(profileName: String, check: NameMoveCheck, accepted: MutableState<Boolean>, moving: Boolean, showConditions: () -> Unit, move: () -> Unit, editLinks: () -> Unit) {
+  val opensAnother = check.opens is NameCodeOpens.AnotherAddress
+  ColumnWithScrollBar(
+    Modifier.padding(bottom = 20.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    maxIntrinsicSize = true
+  ) {
+    NamesTitle(stringResource(MR.strings.names_bring_in_a_name))
+    SectionView {
+      NameRow(stringResource(MR.strings.names_order_name_code), check.codeShown)
+      NameRow(stringResource(MR.strings.names_order_name), check.simplexDomain)
+      NameRow(stringResource(MR.strings.names_order_until), localDate(check.termEnds))
+      when (check.opens) {
+        is NameCodeOpens.Address -> NameRow(stringResource(MR.strings.names_order_opens), String.format(stringResource(MR.strings.names_opens_address), profileName))
+        is NameCodeOpens.AnotherAddress -> NameRow(stringResource(MR.strings.names_order_opens), stringResource(MR.strings.names_another_address), valueColor = MaterialTheme.colors.error)
+        is NameCodeOpens.Empty -> NameRow(stringResource(MR.strings.names_order_opens), stringResource(MR.strings.names_opens_nothing))
+      }
+    }
+    Text(stringResource(MR.strings.names_move_body), Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF), color = MaterialTheme.colors.secondary)
+    if (opensAnother) {
+      NameNote(stringResource(MR.strings.names_set_address_on_site), MaterialTheme.colors.error)
+    }
+    Spacer(Modifier.weight(1f))
+    ConditionsCheckbox(check.terms, accepted, locked = false, showConditions)
+    NamesPrimaryButton(MR.strings.names_move_into_app, enabled = accepted.value && !opensAnother && !moving, onClick = move)
+    TextButtonBelowOnboardingButton(if (opensAnother) stringResource(MR.strings.names_edit_links_on_site) else "", if (opensAnother) editLinks else null)
   }
 }
 
@@ -1107,12 +1217,23 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
           NameNote(stringResource(MR.strings.names_refused_contact_support), MaterialTheme.colors.error)
         }
       }
+      stage is NameOrderStage.Moving -> {
+        NamesTitle(String.format(stringResource(MR.strings.names_moving_title), name))
+        NamesText(stringResource(MR.strings.names_registering_body), Modifier.padding(horizontal = DEFAULT_PADDING))
+        MoveSteps(stage.progress)
+        NameNote(stringResource(MR.strings.names_moving_note), MaterialTheme.colors.primary)
+      }
+      registration is RegistrationStage.Registered && kind is NameOrderKind.Moved -> {
+        NamesTitle(stringResource(MR.strings.names_moved_title))
+        NamesText(String.format(stringResource(MR.strings.names_moved_body), name), Modifier.padding(horizontal = DEFAULT_PADDING))
+        MoveSteps(null)
+        RegisteredNote(profileName, order.opens, wordsShown)
+      }
       registration is RegistrationStage.Registered -> {
         NamesTitle(String.format(stringResource(MR.strings.names_yours_title), name))
         NamesText(String.format(stringResource(MR.strings.names_registered_until), localDate(registration.expiresAt)), Modifier.padding(horizontal = DEFAULT_PADDING))
         RegistrationSteps(registration)
-        val shown = if (order.opens == NameOpens.Address) String.format(stringResource(MR.strings.names_shown_on_address), profileName) else stringResource(MR.strings.names_opens_nothing_yet)
-        NameNote(if (wordsShown) shown else shown + " " + stringResource(MR.strings.names_key_not_saved_note), SimplexGreen)
+        RegisteredNote(profileName, order.opens, wordsShown)
       }
       registration is RegistrationStage.Taken && kind is NameOrderKind.Paid -> {
         NamesTitle(String.format(stringResource(MR.strings.names_taken_paid_title), name))
@@ -1163,10 +1284,12 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
           val paid = registration is RegistrationStage.Waiting || registration is RegistrationStage.SignAgain || registration is RegistrationStage.Registering || registration is RegistrationStage.Registered || registration is RegistrationStage.Taken
           NameRow(stringResource(if (paid) MR.strings.names_order_paid else MR.strings.names_order_price), String.format(stringResource(MR.strings.names_price_paid_on_site), usdText(kind.price)))
         }
+        is NameOrderKind.Moved -> {}
       }
-      when (registration) {
-        is RegistrationStage.Taken -> NameRow(stringResource(if (kind is NameOrderKind.Paid) MR.strings.names_order_kept_for else MR.strings.names_order_covers), String.format(stringResource(MR.strings.names_covers_one_name), kind.orderYears))
-        is RegistrationStage.Registered -> {}
+      when {
+        kind is NameOrderKind.Moved -> NameRow(stringResource(MR.strings.names_order_until), localDate(order.termEnds))
+        registration is RegistrationStage.Taken -> NameRow(stringResource(if (kind is NameOrderKind.Paid) MR.strings.names_order_kept_for else MR.strings.names_order_covers), String.format(stringResource(MR.strings.names_covers_one_name), kind.orderYears))
+        registration is RegistrationStage.Registered -> {}
         else -> NameRow(stringResource(MR.strings.names_order_until), String.format(stringResource(MR.strings.names_until_years), localDate(order.termEnds), kind.orderYears))
       }
       if (reference != null) {
@@ -1224,6 +1347,28 @@ private fun RegistrationSteps(registration: RegistrationStage?) {
     is RegistrationStage.NotRegistered -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_step_not_registered to StepState.Failed)
     is RegistrationStage.Cancelled -> listOf(MR.strings.names_step_ordered to StepState.Done, MR.strings.names_step_waiting to StepState.Done, MR.strings.names_cancelled to StepState.Failed)
   }
+  StepsRow(steps)
+}
+
+@Composable
+private fun MoveSteps(progress: NameMoveProgress?) {
+  StepsRow(
+    when (progress) {
+      is NameMoveProgress.Released, is NameMoveProgress.Moving -> listOf(MR.strings.names_step_released to StepState.Done, MR.strings.names_step_moving to StepState.Running, MR.strings.names_step_shown to StepState.Pending)
+      is NameMoveProgress.Moved -> listOf(MR.strings.names_step_released to StepState.Done, MR.strings.names_step_moved to StepState.Done, MR.strings.names_step_shown to StepState.Running)
+      null -> listOf(MR.strings.names_step_released to StepState.Done, MR.strings.names_step_moved to StepState.Done, MR.strings.names_step_shown to StepState.Done)
+    }
+  )
+}
+
+@Composable
+private fun RegisteredNote(profileName: String, opens: NameOpens, wordsShown: Boolean) {
+  val shown = if (opens == NameOpens.Address) String.format(stringResource(MR.strings.names_shown_on_address), profileName) else stringResource(MR.strings.names_opens_nothing_yet)
+  NameNote(if (wordsShown) shown else shown + " " + stringResource(MR.strings.names_key_not_saved_note), SimplexGreen)
+}
+
+@Composable
+private fun StepsRow(steps: List<Pair<StringResource, StepState>>) {
   Row(Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING)) {
     steps.forEachIndexed { i, (label, state) ->
       Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
@@ -1273,11 +1418,11 @@ private fun NameNote(text: AnnotatedString, color: Color, onClick: (() -> Unit)?
 }
 
 @Composable
-private fun NameRow(title: String, value: String, action: Pair<androidx.compose.ui.graphics.painter.Painter, () -> Unit>? = null, link: Pair<String, () -> Unit>? = null) {
+private fun NameRow(title: String, value: String, action: Pair<androidx.compose.ui.graphics.painter.Painter, () -> Unit>? = null, link: Pair<String, () -> Unit>? = null, valueColor: Color = Color.Unspecified) {
   SectionItemViewSpaceBetween {
     Text(title, color = MaterialTheme.colors.secondary)
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Text(value)
+      Text(value, color = valueColor)
       if (action != null) {
         Icon(action.first, null, Modifier.padding(start = 6.dp).size(18.dp).clickable(onClick = action.second), tint = MaterialTheme.colors.primary)
       }
@@ -1365,7 +1510,7 @@ fun PreviewNamesWelcome() {
 @Composable
 fun PreviewNameCode() {
   SimpleXTheme {
-    NameCodeLayout(remember { mutableStateOf(TextFieldValue("SN8-4K2P7-9QW3E-MX6TR-8HJ52")) }, NameCodeCheck(codeShown = "SN8-4K2P7…8HJ52", minLength = 8, years = 5, state = NameCodeState.Unused), null, onUse = {})
+    NameCodeLayout(remember { mutableStateOf(TextFieldValue("SN8-4K2P7-9QW3E-MX6TR-8HJ52")) }, CheckedNameCode.Prepaid(NameCodeCheck(codeShown = "SN8-4K2P7…8HJ52", minLength = 8, years = 5, state = NameCodeState.Unused)), null, onUse = {})
   }
 }
 

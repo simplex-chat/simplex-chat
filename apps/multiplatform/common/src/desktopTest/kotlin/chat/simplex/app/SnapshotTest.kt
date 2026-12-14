@@ -235,6 +235,12 @@ private val nameOrderScenes = listOf(
   SnapshotScene("NameOrders.KeptOrder") { RecordedKeptOrder() },
   SnapshotScene("NameOrders.Cancelled") { RecordedNameCancelled() },
   SnapshotScene("NameOrders.KeyCreated") { RecordedKeyCreated() },
+  SnapshotScene("NameOrders.MoveCode") { RecordedMoveCode() },
+  SnapshotScene("NameOrders.BringIn") { RecordedBringInName() },
+  SnapshotScene("NameOrders.BringInAnother") { RecordedBringInAnotherAddress() },
+  SnapshotScene("NameOrders.Moving") { RecordedNameMoving() },
+  SnapshotScene("NameOrders.MovedLookup") { RecordedNameMovedLookup() },
+  SnapshotScene("NameOrders.Moved") { RecordedNameMoved() },
 )
 
 private val previewsCallingCore = listOf(

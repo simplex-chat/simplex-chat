@@ -182,6 +182,30 @@ for it, and the name is not held. **Pay in browser** opens the page again for
 the same order, and **Remove order** removes it; a paid order completes without
 the app and cannot be removed.
 
+## Bringing in a name bought on simplex.domains
+
+A name bought on simplex.domains comes with a name code, `SN-…`. In the Android
+and desktop apps, the code moves the name into the app, at no charge: the name
+is then controlled by your recovery key, and the code can no longer be used for
+it.
+
+1. On simplex.domains, tap **Open in SimpleX**. Or open your SimpleX address,
+   tap **Get SimpleX name (BETA)**, then **I have a code**, paste the name code
+   and tap **Continue**.
+2. **Bring in a name** shows the name, until when it is registered and what it
+   opens. Accept the conditions and tap **Move into this app**.
+3. The first time, the app creates the key that holds your names on this
+   device, as with a code.
+4. The name is released by its code, moved to the app, then shown on your
+   address. You can close the screen; the app finishes when it is open.
+
+When the name opens another address, **Opens** says **Another address** and
+**Move into this app** is off: tap **Edit links on simplex.domains** and set
+your address on the name first.
+
+In the terminal app, `/name code <code>` shows the name of a name code with the
+conditions' hash, and `/_name move <user ID> <code> <hash>` moves it.
+
 ## Your names and the recovery key
 
 **Settings** > **SimpleX names** lists the names of the current profile, each

@@ -9,7 +9,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import chat.simplex.common.model.*
 import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.rememberAppBarHandler
+import chat.simplex.common.views.names.BringInNameLayout
+import chat.simplex.common.views.names.BringInNameView
 import chat.simplex.common.views.names.NameOrderView
+import chat.simplex.common.views.names.namesEditUrl
 import chat.simplex.common.views.names.NameRegistrationLayout
 import chat.simplex.common.views.names.NameRegistrationView
 import chat.simplex.common.views.names.SimplexNameView
@@ -35,7 +38,105 @@ class NamesTest : RecordedApiTest() {
   @Test
   fun codeCheck() = recorded("names/code-prepaid") {
     val r = runBlocking { ChatController.apiCheckNameCode(null, 1, "NAME_CODE") }
-    assertEquals(NameCodeCheck(codeShown = "SN8-CODE…SHOWN", minLength = 8, years = 2, state = NameCodeState.Unused), assertIs<NameResult.Ok<NameCodeCheck>>(r).value)
+    val checked = assertIs<CheckedNameCode.Prepaid>(assertIs<NameResult.Ok<CheckedNameCode>>(r).value)
+    assertEquals(NameCodeCheck(codeShown = "SN8-CODE…SHOWN", minLength = 8, years = 2, state = NameCodeState.Unused), checked.check)
+  }
+
+  @Test
+  fun moveCheck() = recorded("names/move-check") {
+    val r = runBlocking { ChatController.apiCheckNameCode(null, 1, "NAME_KEY") }
+    val check = assertIs<CheckedNameCode.Owner>(assertIs<NameResult.Ok<CheckedNameCode>>(r).value).check
+    assertEquals(
+      NameMoveCheck(
+        codeShown = "SN-NAME…KEY",
+        simplexDomain = "alicebakery.simplex",
+        termEnds = Instant.parse("2030-01-01T00:00:00Z"),
+        opens = NameCodeOpens.Address,
+        registrationId = "site-registration",
+        terms = NameTermsText(community = false, link = "TERMS_LINK", termsHash = "TERMS_HASH", text = "SimpleX general terms v1")
+      ),
+      check
+    )
+    assertEquals("https://simplex.domains/#/edit/site-registration", namesEditUrl(check.registrationId))
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        BringInNameView(null, User.sampleData, "NAME_KEY", check, onMoved = {})
+      }
+    }
+    onNodeWithText("Bring in a name").assertExists()
+    onNodeWithText("SN-NAME…KEY").assertExists()
+    onNodeWithText("alice's address").assertExists()
+    onNodeWithText("Move into this app").assertIsNotEnabled()
+    onNodeWithText("Edit links on simplex.domains").assertDoesNotExist()
+  }
+
+  @Test
+  fun moveRefusedForAnotherAddress() = recorded("names/move-check") {
+    val r = runBlocking { ChatController.apiCheckNameCode(null, 1, "NAME_KEY") }
+    val check = assertIs<CheckedNameCode.Owner>(assertIs<NameResult.Ok<CheckedNameCode>>(r).value).check.copy(opens = NameCodeOpens.AnotherAddress)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        BringInNameLayout("alice", check, remember { mutableStateOf(true) }, moving = false, showConditions = {}, move = {}, editLinks = {})
+      }
+    }
+    onNodeWithText("Another address").assertExists()
+    onNodeWithText("Set your address on the name at simplex.domains first.").assertExists()
+    onNodeWithText("Move into this app").assertIsNotEnabled()
+    onNodeWithText("Edit links on simplex.domains").assertExists()
+  }
+
+  @Test
+  fun moveName() = recorded("names/move-released") {
+    val order = assertIs<NameResult.Ok<NameOrder>>(runBlocking { ChatController.apiMoveName(null, 1, "NAME_KEY", "TERMS_HASH") }).value
+    assertEquals("alicebakery.simplex", order.simplexDomain)
+    assertEquals(NameOrderKind.Moved(codeShown = "SN-NAME…KEY"), order.kind)
+    assertEquals(NameOrderStage.Moving(NameMoveProgress.Released), order.stage)
+    assertTrue(order.active)
+  }
+
+  @Test
+  fun movingOrder() = recorded("names/move-moving") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOrderStage.Moving(NameMoveProgress.Moving), order.stage)
+    assertSame(order, NamesModel.current)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
+      }
+    }
+    onNodeWithText("Moving alicebakery.simplex").assertExists()
+    onNodeWithText("The name is moved from its name code to this app on this device, at no charge.").assertExists()
+    onNodeWithText("Released").assertExists()
+    onNodeWithText("Shown").assertExists()
+  }
+
+  @Test
+  fun movedOrderWaitsForLookup() = recorded("names/move-moved") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOrderStage.Moving(NameMoveProgress.Moved), order.stage)
+    assertTrue(order.active)
+  }
+
+  @Test
+  fun movedOrder() = recorded("names/move-registered") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOrderStage.Placed("site-registration", RegistrationStage.Registered(Instant.parse("2099-01-01T12:00:00Z"), NameShownOn.This)), order.stage)
+    assertFalse(order.active)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
+      }
+    }
+    onNodeWithText("The name is in your app").assertExists()
+    onNodeWithText("alicebakery.simplex is yours, controlled by your recovery key. Its name code can no longer be used for it.").assertExists()
+    onNodeWithText("Moved").assertExists()
+    onNodeWithText("Save your key").assertExists()
   }
 
   @Test

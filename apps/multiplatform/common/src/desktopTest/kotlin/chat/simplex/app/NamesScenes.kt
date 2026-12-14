@@ -48,10 +48,45 @@ private fun recordedTaken(): CR.NameOrderChanged =
 @Composable
 fun RecordedNameCode() = SimpleXTheme {
   val (code, check) = recordedCode()
-  SheetOver(360.dp, sheet = { NameCodeLayout(remember { mutableStateOf(TextFieldValue(code)) }, check, null, onUse = {}) }) {
+  SheetOver(360.dp, sheet = { NameCodeLayout(remember { mutableStateOf(TextFieldValue(code)) }, CheckedNameCode.Prepaid(check), null, onUse = {}) }) {
     NamesWelcomeView(onRegister = {}, onCode = {}, onOwnName = {})
   }
 }
+
+private fun recordedMoveCheck(): Pair<String, CR.NameMoveCheckR> {
+  val (cmd, response) = recordedCommands("move-check").entries.single()
+  return cmd.removePrefix("/_name code 1 ") to recordedResult(response) as CR.NameMoveCheckR
+}
+
+@Composable
+fun RecordedMoveCode() = SimpleXTheme {
+  val (code, r) = recordedMoveCheck()
+  SheetOver(360.dp, sheet = { NameCodeLayout(remember { mutableStateOf(TextFieldValue(code)) }, CheckedNameCode.Owner(r.nameMoveCheck), null, onUse = {}) }) {
+    NamesWelcomeView(onRegister = {}, onCode = {}, onOwnName = {})
+  }
+}
+
+@Composable
+private fun RecordedBringIn(opens: NameCodeOpens?) = SimpleXTheme {
+  val (_, r) = recordedMoveCheck()
+  val check = if (opens != null) r.nameMoveCheck.copy(opens = opens) else r.nameMoveCheck
+  BringInNameLayout(r.user.localDisplayName, check, remember { mutableStateOf(opens == null) }, moving = false, showConditions = {}, move = {}, editLinks = {})
+}
+
+@Composable
+fun RecordedBringInName() = RecordedBringIn(null)
+
+@Composable
+fun RecordedBringInAnotherAddress() = RecordedBringIn(NameCodeOpens.AnotherAddress)
+
+@Composable
+fun RecordedNameMoving() = RecordedRegistration("move-moving")
+
+@Composable
+fun RecordedNameMovedLookup() = RecordedRegistration("move-moved")
+
+@Composable
+fun RecordedNameMoved() = RecordedRegistration("move-registered")
 
 @Composable
 fun RecordedNameSearch() = SimpleXTheme {

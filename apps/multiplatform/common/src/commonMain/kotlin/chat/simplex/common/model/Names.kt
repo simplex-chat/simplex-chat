@@ -67,6 +67,35 @@ data class NameCodeCheck(val codeShown: String, val minLength: Int, val years: I
 data class NameTermsText(val community: Boolean, val link: String, val termsHash: String, val text: String)
 
 @Serializable
+sealed class NameCodeOpens {
+  @Serializable @SerialName("address") object Address: NameCodeOpens()
+  @Serializable @SerialName("anotherAddress") object AnotherAddress: NameCodeOpens()
+  @Serializable @SerialName("nothing") object Empty: NameCodeOpens()
+}
+
+@Serializable
+data class NameMoveCheck(
+  val codeShown: String,
+  val simplexDomain: String,
+  val termEnds: Instant,
+  val opens: NameCodeOpens,
+  val registrationId: String,
+  val terms: NameTermsText
+)
+
+sealed class CheckedNameCode {
+  class Prepaid(val check: NameCodeCheck): CheckedNameCode()
+  class Owner(val check: NameMoveCheck): CheckedNameCode()
+}
+
+@Serializable
+sealed class NameMoveProgress {
+  @Serializable @SerialName("released") object Released: NameMoveProgress()
+  @Serializable @SerialName("moving") object Moving: NameMoveProgress()
+  @Serializable @SerialName("moved") object Moved: NameMoveProgress()
+}
+
+@Serializable
 sealed class NameAvailability {
   @Serializable @SerialName("available") data class Available(val price: Long, val years: Int): NameAvailability()
   @Serializable @SerialName("registered") object Registered: NameAvailability()
@@ -81,10 +110,12 @@ data class NameSearch(val simplexDomain: String, val availability: NameAvailabil
 sealed class NameOrderKind {
   @Serializable @SerialName("code") data class Code(val codeShown: String, val minLength: Int, val years: Int): NameOrderKind()
   @Serializable @SerialName("paid") data class Paid(val price: Long, val years: Int): NameOrderKind()
+  @Serializable @SerialName("moved") data class Moved(val codeShown: String): NameOrderKind()
 
   val orderYears: Int get() = when (this) {
     is Code -> years
     is Paid -> years
+    is Moved -> 0
   }
 }
 
@@ -120,6 +151,7 @@ sealed class NameOrderStage {
   @Serializable @SerialName("draft") object Draft: NameOrderStage()
   @Serializable @SerialName("browser") data class Browser(val linkExpiresAt: Instant): NameOrderStage()
   @Serializable @SerialName("sending") object Sending: NameOrderStage()
+  @Serializable @SerialName("moving") data class Moving(val progress: NameMoveProgress): NameOrderStage()
   @Serializable @SerialName("placed") data class Placed(val registrationId: String, val registration: RegistrationStage): NameOrderStage()
   @Serializable @SerialName("refused") data class Refused(val reference: String? = null, val refusal: String): NameOrderStage()
 }
@@ -144,7 +176,7 @@ data class NameOrder(
 ) {
   val registration: RegistrationStage? get() = (stage as? NameOrderStage.Placed)?.registration
 
-  val active: Boolean get() = stage is NameOrderStage.Sending || stage is NameOrderStage.Browser || when (registration) {
+  val active: Boolean get() = stage is NameOrderStage.Sending || stage is NameOrderStage.Browser || stage is NameOrderStage.Moving || when (registration) {
     is RegistrationStage.Ordering, is RegistrationStage.Waiting, is RegistrationStage.Registering, is RegistrationStage.SignAgain -> true
     else -> false
   }
@@ -168,6 +200,8 @@ sealed class NameOrderError {
     is OrderNotPaidInBrowser -> "orderNotPaidInBrowser"
     is OrderPaid -> "orderPaid"
     is SignatureNotAsked -> "signatureNotAsked"
+    is NameCodeHoldsNoName -> "nameCodeHoldsNoName"
+    is NameOpensAnotherAddress -> "nameOpensAnotherAddress"
     is ServiceRefused -> "serviceRefused $refusal"
     is InvalidResponse -> "invalidResponse"
   }
@@ -187,6 +221,8 @@ sealed class NameOrderError {
   @Serializable @SerialName("orderNotPaidInBrowser") object OrderNotPaidInBrowser: NameOrderError()
   @Serializable @SerialName("orderPaid") object OrderPaid: NameOrderError()
   @Serializable @SerialName("signatureNotAsked") object SignatureNotAsked: NameOrderError()
+  @Serializable @SerialName("nameCodeHoldsNoName") object NameCodeHoldsNoName: NameOrderError()
+  @Serializable @SerialName("nameOpensAnotherAddress") object NameOpensAnotherAddress: NameOrderError()
   @Serializable @SerialName("serviceRefused") class ServiceRefused(val refusal: String, val retryAfter: Int? = null): NameOrderError()
   @Serializable @SerialName("invalidResponse") class InvalidResponse(val message: String): NameOrderError()
 }
