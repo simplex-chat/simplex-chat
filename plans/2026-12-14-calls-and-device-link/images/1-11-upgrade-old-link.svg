@@ -137,23 +137,29 @@
 <text x="620.0" y="458.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#62666d" text-anchor="end">Local network only</text>
 <line x1="488.0" y1="464.0" x2="622.0" y2="464.0" stroke="#d6d3ca" stroke-width="1"/>
 <rect x="480.0" y="387.0" width="150.0" height="292.0" rx="0" fill="#000000" stroke="none" stroke-width="1" fill-opacity="0.28"/>
-<rect x="490.0" y="438.0" width="130.0" height="190.0" rx="8" fill="#ffffff" stroke="none" stroke-width="1"/>
-<text x="555.0" y="454.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Upgrade link to Home</text>
-<text x="555.0" y="466.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">PC?</text>
-<text x="555.0" y="478.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Today Home PC can connect</text>
-<text x="555.0" y="488.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">to this phone only on the</text>
-<text x="555.0" y="498.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">same local network. After</text>
-<text x="555.0" y="508.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">the upgrade, it can ask</text>
-<text x="555.0" y="518.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">to connect from any</text>
-<text x="555.0" y="528.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">network, directly or</text>
-<text x="555.0" y="538.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">through a SimpleX relay.</text>
-<text x="555.0" y="548.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">You will be asked each</text>
-<text x="555.0" y="558.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">time, unless you turn on</text>
-<text x="555.0" y="568.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Connect without asking.</text>
-<rect x="500.0" y="580.0" width="110.0" height="18.0" rx="9" fill="#1a73e8" stroke="#1a73e8" stroke-width="1"/>
-<text x="555.0" y="592.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#ffffff" text-anchor="middle">Upgrade</text>
-<rect x="500.0" y="602.0" width="110.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
-<text x="555.0" y="614.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1a73e8" text-anchor="middle">Cancel</text>
+<rect x="490.0" y="408.0" width="130.0" height="250.0" rx="8" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="555.0" y="424.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Upgrade link to Home</text>
+<text x="555.0" y="436.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">PC?</text>
+<text x="555.0" y="448.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Today Home PC can connect</text>
+<text x="555.0" y="458.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">to this phone only when</text>
+<text x="555.0" y="468.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">both are on the same</text>
+<text x="555.0" y="478.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">local network. After the</text>
+<text x="555.0" y="488.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">upgrade, Home PC can ask</text>
+<text x="555.0" y="498.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">to connect from any</text>
+<text x="555.0" y="508.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">network, directly or</text>
+<text x="555.0" y="518.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">through a SimpleX relay.</text>
+<text x="555.0" y="528.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Anyone who uses Home PC</text>
+<text x="555.0" y="538.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">could then reach your</text>
+<text x="555.0" y="548.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">chats from anywhere. You</text>
+<text x="555.0" y="558.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">will be asked each time,</text>
+<text x="555.0" y="568.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">unless you turn on</text>
+<text x="555.0" y="578.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Connect without asking.</text>
+<text x="555.0" y="588.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">The old link will be</text>
+<text x="555.0" y="598.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">removed.</text>
+<rect x="500.0" y="610.0" width="110.0" height="18.0" rx="9" fill="#1a73e8" stroke="#1a73e8" stroke-width="1"/>
+<text x="555.0" y="622.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#ffffff" text-anchor="middle">Upgrade</text>
+<rect x="500.0" y="632.0" width="110.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="555.0" y="644.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1a73e8" text-anchor="middle">Cancel</text>
 </g>
 <rect x="480.0" y="684.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
 <text x="493.1" y="693.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>

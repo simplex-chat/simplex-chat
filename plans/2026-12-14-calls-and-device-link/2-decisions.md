@@ -16,8 +16,7 @@ The user's decisions on calls, the device link and the way this work is made, fr
 - Shapes: this plan and the order of work
 
 ### D2 (Q3). A desktop call opens as on the phones
-- Decision: on desktop, a call opens in the app as it does in the Android and iOS apps, with a way to leave it back to
-  the chats.
+- Decision: on desktop, a call opens in the app as on the phones, with a way to leave it back to the chats.
 - Date and place: 13 Dec 2026, the library plan's page, a comment on Q3, 23:46 UTC.
 - Earlier id: none; it answers library Q3.
 - Shapes: R6

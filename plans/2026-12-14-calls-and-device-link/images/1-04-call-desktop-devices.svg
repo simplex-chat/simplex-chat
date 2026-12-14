@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 878 632" width="878" height="632" role="img" aria-label="U3. Devices and screen sharing on desktop">
-<rect width="878" height="632" fill="#faf9f6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 878 947" width="878" height="947" role="img" aria-label="U3. Devices and screen sharing on desktop">
+<rect width="878" height="947" fill="#faf9f6"/>
 <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#62666d"/></marker></defs>
 <text x="16.0" y="24.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1c1d20" text-anchor="start">U3. Devices and screen sharing on desktop</text>
 <rect x="16.0" y="44.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
@@ -95,7 +95,7 @@
 </g>
 <rect x="480.0" y="287.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
 <text x="493.1" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
-<text x="511.2" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Screens and windows to share</text>
+<text x="511.2" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Windows, macOS, Linux with X11: the app's picker</text>
 <rect x="16.0" y="333.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
 <rect x="16.0" y="333.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
 <rect x="16.0" y="342.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
@@ -110,8 +110,6 @@
 <path d="M152.5 515.7 Q206.0 462.2 259.5 515.7z" fill="#4a4f57" stroke="none" stroke-width="1"/>
 <rect x="283.6" y="370.0" width="106.4" height="53.5" rx="3" fill="#5b616b" stroke="#80868f" stroke-width="1"/>
 <text x="26.0" y="364.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
-<rect x="136.0" y="354.0" width="140.0" height="15.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.9"/>
-<text x="206.0" y="364.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="600" fill="#1c1d20" text-anchor="middle">You share your screen · Stop</text>
 <circle cx="130.0" cy="551.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
 <rect x="127.9" y="546.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
 <path d="M126.2 551.0 Q126.2 555.2 130.0 555.2 Q133.8 555.2 133.8 551.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
@@ -126,9 +124,142 @@
 <circle cx="282.0" cy="551.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
 <rect x="276.8" y="547.7" width="7.1" height="6.6" rx="1.1333333333333333" fill="#ffffff" stroke="none" stroke-width="1"/>
 <path d="M284.4 550.1 l3.3 -2.4 v6.6 l-3.3 -2.4z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="16.0" y="348.0" width="380.0" height="223.0" rx="0" fill="#000000" stroke="none" stroke-width="1" fill-opacity="0.28"/>
+<rect x="91.0" y="393.5" width="230.0" height="132.0" rx="8" fill="#f3f3f5" stroke="#b9b6ad" stroke-width="1"/>
+<text x="206.0" y="406.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="6.5" font-weight="600" fill="#62666d" text-anchor="middle">SYSTEM DIALOG</text>
+<text x="206.0" y="421.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Share your screen</text>
+<text x="206.0" y="433.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">SimpleX asks to share your screen. Choose a</text>
+<text x="206.0" y="443.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">screen or a window.</text>
+<rect x="101.0" y="455.5" width="210.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="206.0" y="467.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1a73e8" text-anchor="middle">Monitor 1</text>
+<rect x="101.0" y="477.5" width="210.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="206.0" y="489.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1a73e8" text-anchor="middle">Window: Editor</text>
+<rect x="101.0" y="499.5" width="210.0" height="18.0" rx="9" fill="#1a73e8" stroke="#1a73e8" stroke-width="1"/>
+<text x="206.0" y="511.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#ffffff" text-anchor="middle">Share</text>
 </g>
 <rect x="16.0" y="576.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
 <text x="29.1" y="585.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
-<text x="47.2" y="585.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Sharing, with Stop</text>
-<text x="16.0" y="602.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Master: the browser's device choice and screen picker</text>
+<text x="47.2" y="585.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Linux with Wayland: the system's dialog</text>
+<text x="16.0" y="602.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">The system lists the screens and windows; the app cannot list them under Wayland</text>
+<rect x="410.0" y="333.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<rect x="410.0" y="333.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<rect x="410.0" y="342.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<circle cx="419.0" cy="340.5" r="3.0" fill="#ec6a5e" stroke="none" stroke-width="1"/>
+<circle cx="429.0" cy="340.5" r="3.0" fill="#f4bf4f" stroke="none" stroke-width="1"/>
+<circle cx="439.0" cy="340.5" r="3.0" fill="#61c554" stroke="none" stroke-width="1"/>
+<text x="600.0" y="343.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="middle">SimpleX</text>
+<clipPath id="d410_333"><rect x="410" y="348" width="380" height="222" rx="5"/></clipPath>
+<g clip-path="url(#d410_333)">
+<rect x="410.0" y="348.0" width="380.0" height="223.0" rx="0" fill="#1f2226" stroke="none" stroke-width="1"/>
+<circle cx="600.0" cy="440.8" r="26.8" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<path d="M546.5 515.7 Q600.0 462.2 653.5 515.7z" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<rect x="677.6" y="370.0" width="106.4" height="53.5" rx="3" fill="#5b616b" stroke="#80868f" stroke-width="1"/>
+<text x="420.0" y="364.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
+<rect x="530.0" y="354.0" width="140.0" height="15.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.9"/>
+<text x="600.0" y="364.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="600" fill="#1c1d20" text-anchor="middle">You share your screen · Stop</text>
+<circle cx="524.0" cy="551.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="521.9" y="546.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M520.2 551.0 Q520.2 555.2 524.0 555.2 Q527.8 555.2 527.8 551.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="562.0" cy="551.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<path d="M557.3 549.1 h2.8 l3.3 -2.8 v9.4 l-3.3 -2.8 h-2.8z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M564.8 548.2 Q567.7 551.0 564.8 553.8" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="600.0" cy="551.0" r="8.5" fill="#e5483f" stroke="none" stroke-width="1"/>
+<path d="M594.3 552.4 Q600.0 546.3 605.7 552.4" fill="none" stroke="#ffffff" stroke-width="2.4555555555555557" stroke-linecap="round"/>
+<circle cx="638.0" cy="551.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="632.8" y="547.2" width="10.4" height="7.1" rx="1" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<path d="M638.0 552.4 v-3.8 M636.1 550.5 l1.9 -1.9 l1.9 1.9" fill="none" stroke="#ffffff" stroke-width="1.038888888888889"/>
+<circle cx="676.0" cy="551.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="670.8" y="547.7" width="7.1" height="6.6" rx="1.1333333333333333" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M678.4 550.1 l3.3 -2.4 v6.6 l-3.3 -2.4z" fill="#ffffff" stroke="none" stroke-width="1"/>
+</g>
+<rect x="410.0" y="576.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="423.1" y="585.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="441.2" y="585.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Sharing, with Stop</text>
+<text x="410.0" y="602.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Master: the browser's device choice and screen picker</text>
+<rect x="16.0" y="638.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<rect x="16.0" y="638.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<rect x="16.0" y="647.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<circle cx="25.0" cy="645.5" r="3.0" fill="#ec6a5e" stroke="none" stroke-width="1"/>
+<circle cx="35.0" cy="645.5" r="3.0" fill="#f4bf4f" stroke="none" stroke-width="1"/>
+<circle cx="45.0" cy="645.5" r="3.0" fill="#61c554" stroke="none" stroke-width="1"/>
+<text x="206.0" y="648.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="middle">SimpleX</text>
+<clipPath id="d16_638"><rect x="16" y="653" width="380" height="222" rx="5"/></clipPath>
+<g clip-path="url(#d16_638)">
+<rect x="16.0" y="653.0" width="380.0" height="223.0" rx="0" fill="#1f2226" stroke="none" stroke-width="1"/>
+<circle cx="206.0" cy="745.8" r="26.8" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<path d="M152.5 820.7 Q206.0 767.2 259.5 820.7z" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<rect x="283.6" y="675.0" width="106.4" height="53.5" rx="3" fill="#5b616b" stroke="#80868f" stroke-width="1"/>
+<text x="26.0" y="669.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
+<circle cx="130.0" cy="856.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="127.9" y="851.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M126.2 856.0 Q126.2 860.2 130.0 860.2 Q133.8 860.2 133.8 856.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="168.0" cy="856.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<path d="M163.3 854.1 h2.8 l3.3 -2.8 v9.4 l-3.3 -2.8 h-2.8z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M170.8 853.2 Q173.7 856.0 170.8 858.8" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="206.0" cy="856.0" r="8.5" fill="#e5483f" stroke="none" stroke-width="1"/>
+<path d="M200.3 857.4 Q206.0 851.3 211.7 857.4" fill="none" stroke="#ffffff" stroke-width="2.4555555555555557" stroke-linecap="round"/>
+<circle cx="244.0" cy="856.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="238.8" y="852.2" width="10.4" height="7.1" rx="1" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<path d="M244.0 857.4 v-3.8 M242.1 855.5 l1.9 -1.9 l1.9 1.9" fill="none" stroke="#ffffff" stroke-width="1.038888888888889"/>
+<circle cx="282.0" cy="856.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="276.8" y="852.7" width="7.1" height="6.6" rx="1.1333333333333333" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M284.4 855.1 l3.3 -2.4 v6.6 l-3.3 -2.4z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="16.0" y="653.0" width="380.0" height="223.0" rx="0" fill="#000000" stroke="none" stroke-width="1" fill-opacity="0.28"/>
+<rect x="91.0" y="714.5" width="230.0" height="100.0" rx="8" fill="#f3f3f5" stroke="#b9b6ad" stroke-width="1"/>
+<text x="206.0" y="727.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="6.5" font-weight="600" fill="#62666d" text-anchor="middle">MACOS</text>
+<text x="206.0" y="742.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">“SimpleX” would like to access the camera.</text>
+<text x="206.0" y="754.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">SimpleX needs the camera for video calls.</text>
+<rect x="101.0" y="766.5" width="210.0" height="18.0" rx="9" fill="#1a73e8" stroke="#1a73e8" stroke-width="1"/>
+<text x="206.0" y="778.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#ffffff" text-anchor="middle">OK</text>
+<rect x="101.0" y="788.5" width="210.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="206.0" y="800.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1a73e8" text-anchor="middle">Don't Allow</text>
+</g>
+<rect x="16.0" y="881.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="29.1" y="890.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="47.2" y="890.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">macOS, the first video call: the system asks for the camera</text>
+<text x="16.0" y="907.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">The microphone is asked the same way, unless allowed for voice messages; the wording is the</text>
+<text x="16.0" y="917.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">system's</text>
+<rect x="410.0" y="638.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<rect x="410.0" y="638.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<rect x="410.0" y="647.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<circle cx="419.0" cy="645.5" r="3.0" fill="#ec6a5e" stroke="none" stroke-width="1"/>
+<circle cx="429.0" cy="645.5" r="3.0" fill="#f4bf4f" stroke="none" stroke-width="1"/>
+<circle cx="439.0" cy="645.5" r="3.0" fill="#61c554" stroke="none" stroke-width="1"/>
+<text x="600.0" y="648.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="middle">SimpleX</text>
+<clipPath id="d410_638"><rect x="410" y="653" width="380" height="222" rx="5"/></clipPath>
+<g clip-path="url(#d410_638)">
+<rect x="410.0" y="653.0" width="380.0" height="223.0" rx="0" fill="#1f2226" stroke="none" stroke-width="1"/>
+<circle cx="600.0" cy="745.8" r="26.8" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<path d="M546.5 820.7 Q600.0 767.2 653.5 820.7z" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<rect x="677.6" y="675.0" width="106.4" height="53.5" rx="3" fill="#5b616b" stroke="#80868f" stroke-width="1"/>
+<text x="420.0" y="669.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
+<circle cx="524.0" cy="856.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="521.9" y="851.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M520.2 856.0 Q520.2 860.2 524.0 860.2 Q527.8 860.2 527.8 856.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="562.0" cy="856.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<path d="M557.3 854.1 h2.8 l3.3 -2.8 v9.4 l-3.3 -2.8 h-2.8z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M564.8 853.2 Q567.7 856.0 564.8 858.8" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="600.0" cy="856.0" r="8.5" fill="#e5483f" stroke="none" stroke-width="1"/>
+<path d="M594.3 857.4 Q600.0 851.3 605.7 857.4" fill="none" stroke="#ffffff" stroke-width="2.4555555555555557" stroke-linecap="round"/>
+<circle cx="638.0" cy="856.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="632.8" y="852.2" width="10.4" height="7.1" rx="1" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<path d="M638.0 857.4 v-3.8 M636.1 855.5 l1.9 -1.9 l1.9 1.9" fill="none" stroke="#ffffff" stroke-width="1.038888888888889"/>
+<circle cx="676.0" cy="856.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="670.8" y="852.7" width="7.1" height="6.6" rx="1.1333333333333333" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M678.4 855.1 l3.3 -2.4 v6.6 l-3.3 -2.4z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="410.0" y="653.0" width="380.0" height="223.0" rx="0" fill="#000000" stroke="none" stroke-width="1" fill-opacity="0.28"/>
+<rect x="485.0" y="709.5" width="230.0" height="110.0" rx="8" fill="#f3f3f5" stroke="#b9b6ad" stroke-width="1"/>
+<text x="600.0" y="722.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="6.5" font-weight="600" fill="#62666d" text-anchor="middle">MACOS</text>
+<text x="600.0" y="737.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Screen recording</text>
+<text x="600.0" y="749.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Allow SimpleX to record this computer's screen in</text>
+<text x="600.0" y="759.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">System Settings, then share again.</text>
+<rect x="495.0" y="771.5" width="210.0" height="18.0" rx="9" fill="#1a73e8" stroke="#1a73e8" stroke-width="1"/>
+<text x="600.0" y="783.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#ffffff" text-anchor="middle">Open System Settings</text>
+<rect x="495.0" y="793.5" width="210.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="600.0" y="805.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1a73e8" text-anchor="middle">Deny</text>
+</g>
+<rect x="410.0" y="881.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="423.1" y="890.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="441.2" y="890.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">macOS, the first share: the system asks to record the screen</text>
+<text x="410.0" y="907.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Master: the system asks this of the browser</text>
 </svg>

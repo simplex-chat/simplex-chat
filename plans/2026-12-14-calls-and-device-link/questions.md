@@ -7,6 +7,8 @@ their sources, are in the last section. Decided questions are in [2-decisions.md
 
 ```mermaid
 flowchart TD
+  Q19["Q19. The phone's notifications during a session"]
+  Q20["Q20. A desktop call when its session is lost"]
   Q13["Q13. A session that the phone starts"]
   Q14["Q14. A desktop's code opened outside Link a desktop"]
   Q15["Q15. A tap on the notification of a request"]
@@ -18,6 +20,43 @@ flowchart TD
   Q12["Q12. Calls when the app uses a SOCKS proxy"]
   Q7["Q7. Desktop audio"]
 ```
+
+## Q19. The phone's notifications during a session
+
+- Premise: during a session, the phone's core sends its events to the desktop, so the desktop shows the notifications
+  of the phone's profiles, as today (R10). Today the phone stays on its session screen, as leaving it ends the session;
+  with this plan the session continues while the phone is locked (R17), and the phone then shows no notification of
+  its messages and calls: Android shows none, and the iPhone shows "Encrypted message or another app event" for each
+  message. Using the chats on both devices at once is further work (D42). The options are drawn in
+  images/q-19-phone-notifications.svg.
+- Options:
+  - (a) Only the desktop notifies.
+    No notification twice at the desk; away from the desk, messages and calls reach the user only on the desktop until
+    the session ends. Costs: the iPhone's notifications of these messages are hidden during a session.
+  - (b) recommended. The phone notifies too; opening a notification or answering a call on the phone ends the session.
+    Nothing is missed away from the desk; at the desk, notifications come on both devices; the chats stay on one device
+    at a time (D42). Costs: during a session the core also passes notifications to the phone's app, and a call that
+    rings on both stops on one when the other answers.
+  - (c) The phone rings for calls only.
+    Calls are not missed away from the desk; messages show only on the desktop. Costs: as (b), for calls.
+- Recommendation: (b), as a session now continues with the phone in a pocket, and a missed call costs users more than a
+  second notification.
+
+## Q20. A desktop call when its session is lost
+
+- Premise: a call to the phone's profile taken on the desktop sends its messages through the phone's core, while its
+  audio and video go between the desktop and the contact (R10). While the session reconnects (R16), the call keeps its
+  audio and video but cannot restart its own connection; when the session ends, the desktop switches to its own
+  profiles, and today nothing ends the call. The recommended answer is drawn in images/1-17-call-session-lost.svg.
+- Options:
+  - (a) recommended. The call goes on while its own connection holds and ends with the session; Disconnect during a
+    call asks first.
+    A short loss of the session does not drop the call; the call never outlives its session, so the phone's record of
+    it stays right. Costs: if the call's own connection breaks while the session reconnects, the call waits for the
+    session.
+  - (b) The call ends as soon as the session is lost.
+    Calls drop at every network change of the session.
+- Recommendation: (a), as it keeps calls through short losses and ends them with the session.
 
 ## Q13. A session that the phone starts
 
@@ -40,7 +79,8 @@ flowchart TD
   from the phone's desktop screen. The options are drawn in images/q-14-device-link-elsewhere.svg.
 - Options:
   - (a) recommended. An alert that points to Use from desktop, without linking.
-    Desktops are linked only where the user expects it, by a scan in Use from desktop.
+    Desktops are linked only where the user expects it, by a scan in Use from desktop. Costs: a code that reaches the
+    phone as a link cannot be used; the user scans it from the desktop's screen.
   - (b) An alert "Link a desktop?" that links.
     A code opened anywhere links after one confirmation.
 - Recommendation: (a), as linking gives a desktop all the phone's chats, and the scan in Use from desktop serves the
@@ -53,7 +93,8 @@ flowchart TD
   connect", with Decline (R13). The phone's lock screen and SimpleX Lock apply before the app opens.
 - Options:
   - (a) recommended. The tap connects.
-    One tap, as the notification says: "Tap to use SimpleX Chat from this desktop."
+    One tap, as the notification says: "Tap to use SimpleX Chat from this desktop." Costs: the session starts without a
+    second look at the app.
   - (b) The tap opens the app's sheet with Connect and Not now.
     Two taps for every session started from the desktop.
 - Recommendation: (a), as the notification already names the desktop and asks.
@@ -92,7 +133,8 @@ flowchart TD
   when.
 - Options:
   - (a) recommended. In the second stable release after this one.
-    Users have two releases to upgrade each link with one scan.
+    Users have two releases to upgrade each link with one scan. Costs: the old code and its tests are kept for two
+    releases.
   - (b) In the next stable release.
     One release to upgrade.
   - (c) No release named yet; the notice says "in a future version".
@@ -121,6 +163,8 @@ flowchart TD
 - Recommendation: (b), a change of D11: with VP8 alone, iPhone calls keep master's software video, so their battery
   use does not go down (D14); D39's runs compare resolution and frame rate on slow networks with master's, and a loss
   comes to you as a trade-off (D38).
+- Earlier: on the library plan's page you asked which phones support H.264, and whether Android does too; the premise
+  and the facts answer it.
 
 ## Q10. The TLS library of WebRTC
 
@@ -139,13 +183,16 @@ flowchart TD
     of a security protocol to review.
 - Recommendation: (a), as (b) may delay connections by OpenSSL's handshake timers and (c) needs a new DTLS; the first
   pull request measures the sizes.
+- Earlier: on the library plan's page you asked whether WebRTC can use our own TLS stack, and whether BoringSSL can use
+  the app's SOCKS proxy. Option (c) answers the first. A call's traffic goes through WebRTC's own sockets, whatever the
+  TLS library, so the proxy is question Q12.
 
 ## Q12. Calls when the app uses a SOCKS proxy
 
 - Premise: users can set a SOCKS proxy, such as Tor, for the app's connections. Calls do not use it today: by default a
   call goes only through the TURN relay, so the contact sees the relay's address and the relay sees the user's IP
-  address; with the relay setting off, the contact can see it too. WebRTC has no SOCKS support of its own; a socket
-  factory of ours can send a call to the relay over TCP through the proxy, as the device link does (D29).
+  address; with the relay setting off, the contact can see it too. WebRTC has no SOCKS support of its own; the app can
+  send a call to the relay over TCP through the proxy, as the device link does (D29).
 - Options:
   - (a) As today: calls do not use the proxy.
     Calls as fast as today; the relay sees the user's IP address even when the app's other connections use the proxy.
@@ -161,7 +208,8 @@ flowchart TD
   both options, except on Windows under (a). On 25 Oct you noted that Signal keeps its audio module apart from WebRTC.
   Signal Desktop moved from WebRTC's modules to cubeb, Mozilla's audio library, in 2024 and 2025; Firefox uses cubeb;
   Chrome and Telegram Desktop use their own; the desktop branch `sh/desktop-native-calls` uses Signal's cubeb module,
-  built on Google's WebRTC.
+  built on Google's WebRTC. On 13 Dec you chose (a), writing that the page gave you no information to choose; the
+  options now state what users get on each system.
 - Options:
   - (a) WebRTC's own audio modules, through webrtc-java.
     No dependency beyond WebRTC. On Windows the microphone goes through Windows' echo canceller at mono 16 kHz; on
@@ -170,9 +218,10 @@ flowchart TD
   - (b) recommended. Signal's cubeb module from RingRTC, as Signal Desktop uses it since 2025.
     Microphones and speakers chosen on every system; the call follows the system default and falls back to it when a
     device is unplugged; echo cancellation at 48 kHz everywhere. Costs: Rust in the desktop build, 1.1 to 2.6 MB more,
-    and no call audio on Linux without a PulseAudio-compatible sound server (PipeWire provides one).
+    a patch to load libpulse only when a call starts, and no call audio on Linux without a PulseAudio-compatible sound
+    server (PipeWire provides one).
 - Recommendation: (b), as it keeps what the browser gives desktop users today, device choice and following the default,
-  as Signal Desktop does; its forks become pinned submodules with patch files (D34), and it loads libpulse at runtime.
+  as Signal Desktop does.
 
 ## Facts behind the questions
 
@@ -181,6 +230,8 @@ Google's WebRTC M156; "device-link plan" is plans/2026-11-21-device-link.md on `
 
 | Question | Facts and sources; how the options work |
 |---|---|
+| Q19 | During a session the phone's core sends its events to the desktop (Controller.hs:1832-1837; `allowRemoteEvent` holds back only session events, :1121-1131). Android's notifications of messages and calls come from those events (SimpleXAPI.kt:3170; CallManager.kt:11-17), so the phone shows none during a session. The iOS background change (D25) keeps the chat active in the background during a session (SimpleXApp.swift on `ep/ios-desktop-background`); with the chat active, the notification extension shows each push as it arrives (NotificationService.swift:366), and the push reads "Encrypted message or another app event" (simplexmq at `475c496eae`, Notifications/Server/Push/APNS.hs:301); CallKit's call screen is shown only when the extension processes messages (NotificationService.swift:652-705). The extension may hide notifications (the filtering entitlement, SimpleX NSE.entitlements:13). The desktop shows a system notification of a call when its window is not focused (NtfManager.desktop.kt:24-53). |
+| Q20 | A desktop call of the phone's profile sends its offer, answer, candidates and status through the phone's core (CallView.desktop.kt:40-59, 78); its audio and video go between the desktop and the contact. When a session stops, the desktop switches to its own profiles (SimpleXAPI.kt:3621-3624), and nothing ends the call. A call restarts ICE every 10 s through its messages and ends when it does not reconnect in 30 s (call.ts:312-314, 517-618). |
 | Q13 | Today a session needs the desktop's action: it shows a QR code, or announces itself on the local network after Connect, and the phone connects to it (device-link plan, section 1). The device-link plan's flow of a session that the phone starts: the desktop accepts while its app runs, switches to the phone and shows "Connected to <phone>" (its 2.3). "Connect without asking" is a setting of the phone, per desktop, off by default (D27). |
 | Q14 | Today the phone reads a desktop's address only in its desktop screen: by a scan, or, with developer tools on, by "Paste desktop address" (ConnectDesktopView.swift:159-161, 333-339); chats and the new-chat scanner do not recognise a desktop's address (Markdown.hs and the NewChatView files contain no `xrcp`). The `/d` path is recognised without reading the link's data (D19), so the app can tell a desktop's code from a contact's invitation wherever it is opened. |
 | Q15 | The notification: title "<desktop> wants to connect", body "Tap to use SimpleX Chat from this desktop.", action "Decline"; on Android in the channel "Desktop connection requests"; a request older than 2 minutes shows neither a notification nor a sheet, and a tap after that asks "Request expired … Connect now?" (device-link plan, 2.2). |
@@ -206,3 +257,4 @@ Google's WebRTC M156; "device-link plan" is plans/2026-11-21-device-link.md on `
 | Q7, devices | (a): device ids are empty on Linux and macOS (audio_device_pulse_linux.cc:716-718; audio_device_mac.cc:771-772), and webrtc-java then uses the default device for any request (JNI_AudioDeviceModuleBase.cpp:50-68); macOS gets numeric ids from webrtc-java's patch (patch_for_mac_deviceId.patch:15-18), while Apple documents only the device UID as persistent (AudioHardwareBase.h:623-629); Windows ids are filled (audio_device_core_win.cc:1532-1549). A switch is refused while audio is set up (audio_device_pulse_linux.cc:677-679; audio_device_mac.cc:732-734; audio_device_core_win.cc:1386-1388); on macOS the module stops when the device in use dies (:1868-1914), and on Windows the render thread ends on an error (:2838-2842). (b): real ids on all systems (cubeb_wasapi.cpp:3393-3394; cubeb-coreaudio-rs mod.rs:1934-1939; cubeb-pulse-rs context.rs:407-420); a stream with no chosen device follows the system default (cubeb_wasapi.cpp:2912-2927; cubeb-coreaudio-rs mod.rs:4700-4766), and the fork falls back to the default when the chosen device is missing (simplex-chat/ringrtc, audio_device_module.rs:398-400, 1348). |
 | Q7, Linux | Neither option talks to PipeWire natively; both reach it through pipewire-pulse. (a) loads libpulse at runtime (audio_device_pulse_linux.cc:1560-1566); WebRTC's default on Linux is PulseAudio without a fallback, so an ALSA-only system needs the engine to create the ALSA module (audio_device_impl.cc:218-226). (b) needs the PulseAudio API: cubeb's ALSA backend offers only "default" and no device events (cubeb_alsa.c:1474-1498, 1537), and RingRTC's module then fails to start (Signal-Desktop #7937: "Anything that presents the pulse API should work, e.g. pipewire-pulse"); the fork links libpulse.so.0 at load. Bluetooth: neither sets `media.role`; PipeWire's WirePlumber switches a headset to its microphone profile for any capture stream (autoswitch-bluetooth-profile.lua:14-18), PulseAudio only for `media.role=phone` (module-bluetooth-policy.c:38-39). |
 | Q7, cost | (b): Rust 1.97.1 (the fork's rust-toolchain.toml:2), cmake and libpulse-dev; the native library is larger by 2.57 MB on Linux x64, 2.55 MB on macOS arm64 and 1.08 MB on Windows x64 (webrtc-java 0.19.0 against the fork's 0.19.0-simplex.3, measured); RingRTC and its bridge are AGPL-3.0-only, as SimpleX Chat is AGPL-3.0, and cubeb is ISC; today four forks with commits and files copied from RingRTC, which become pinned submodules with patch files (D34). The fork of `sh/desktop-native-calls` builds Google WebRTC branch-heads/7977 (simplex-chat/webrtc-java, webrtc-jni/pom.xml:15 at `0a002215`), and only RingRTC's audio module files are compiled, with one file of Signal's WebRTC fork (cubeb-adm/CMakeLists.txt:10-11); the module implements WebRTC 8078's `AudioDeviceModule` interface (api/audio/audio_device.h:70-161). (a): webrtc-java's four audio patches and a new Linux id patch. Issues Signal had after the switch: silent 5.1 speakers (#7379, fixed), keyboard noise on Windows (#7335, open), hiss (#7719, fixed). |
+| Q7, libpulse | (b) as the fork builds it: its Linux library lists `libpulse.so.0` as a dependency (DT_NEEDED, measured), as cubeb's PulseAudio bindings link libpulse unless built with dlopen (cubeb-pulse-rs, pulse-ffi/src/ffi_funcs.rs:12-17); Firefox builds them with `pulse-dlopen` (toolkit/library/rust/shared/Cargo.toml:28); Signal's Linux package depends on libpulse0 (Signal-Desktop package.json:559). In one WebRTC library for calls and the device link, a load-time dependency would stop both on a system without libpulse; loaded when a call starts, only call audio is missing there. |

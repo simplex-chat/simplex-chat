@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1066 392" width="1066" height="392" role="img" aria-label="U8. A call while the desktop uses the phone's chats">
-<rect width="1066" height="392" fill="#faf9f6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 648 782" width="648" height="782" role="img" aria-label="U8. A call to the phone's profile during a session">
+<rect width="648" height="782" fill="#faf9f6"/>
 <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#62666d"/></marker></defs>
-<text x="16.0" y="24.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1c1d20" text-anchor="start">U8. A call while the desktop uses the phone's chats</text>
+<text x="16.0" y="24.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1c1d20" text-anchor="start">U8. A call to the phone's profile during a session</text>
 <rect x="16.0" y="44.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
 <rect x="16.0" y="44.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
 <rect x="16.0" y="53.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
@@ -53,63 +53,81 @@
 </g>
 <rect x="16.0" y="287.0" width="53.2" height="12.0" rx="3" fill="#ecebe5" stroke="none" stroke-width="1"/>
 <text x="42.6" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#6b6f76" text-anchor="middle">as today</text>
-<text x="74.2" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">The call to the phone's profile rings on the desktop</text>
-<line x1="414.0" y1="164.0" x2="474.0" y2="164.0" stroke="#62666d" stroke-width="1.3" marker-end="url(#ar)"/>
-<text x="444.0" y="158.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Accept</text>
-<rect x="480.0" y="44.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
-<rect x="480.0" y="44.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
-<rect x="480.0" y="53.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
-<circle cx="489.0" cy="51.5" r="3.0" fill="#ec6a5e" stroke="none" stroke-width="1"/>
-<circle cx="499.0" cy="51.5" r="3.0" fill="#f4bf4f" stroke="none" stroke-width="1"/>
-<circle cx="509.0" cy="51.5" r="3.0" fill="#61c554" stroke="none" stroke-width="1"/>
-<text x="670.0" y="54.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="middle">SimpleX</text>
-<clipPath id="d480_44"><rect x="480" y="59" width="380" height="222" rx="5"/></clipPath>
-<g clip-path="url(#d480_44)">
-<rect x="480.0" y="59.0" width="380.0" height="223.0" rx="0" fill="#1f2226" stroke="none" stroke-width="1"/>
-<circle cx="670.0" cy="151.8" r="26.8" fill="#4a4f57" stroke="none" stroke-width="1"/>
-<path d="M616.5 226.7 Q670.0 173.2 723.5 226.7z" fill="#4a4f57" stroke="none" stroke-width="1"/>
-<rect x="747.6" y="81.0" width="106.4" height="53.5" rx="3" fill="#5b616b" stroke="#80868f" stroke-width="1"/>
-<text x="490.0" y="75.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
-<circle cx="594.0" cy="262.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
-<rect x="591.9" y="257.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
-<path d="M590.2 262.0 Q590.2 266.2 594.0 266.2 Q597.8 266.2 597.8 262.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
-<circle cx="632.0" cy="262.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
-<path d="M627.3 260.1 h2.8 l3.3 -2.8 v9.4 l-3.3 -2.8 h-2.8z" fill="#ffffff" stroke="none" stroke-width="1"/>
-<path d="M634.8 259.2 Q637.7 262.0 634.8 264.8" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
-<circle cx="670.0" cy="262.0" r="8.5" fill="#e5483f" stroke="none" stroke-width="1"/>
-<path d="M664.3 263.4 Q670.0 257.3 675.7 263.4" fill="none" stroke="#ffffff" stroke-width="2.4555555555555557" stroke-linecap="round"/>
-<circle cx="708.0" cy="262.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
-<rect x="702.8" y="258.2" width="10.4" height="7.1" rx="1" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
-<path d="M708.0 263.4 v-3.8 M706.1 261.5 l1.9 -1.9 l1.9 1.9" fill="none" stroke="#ffffff" stroke-width="1.038888888888889"/>
-<circle cx="746.0" cy="262.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
-<rect x="740.8" y="258.7" width="7.1" height="6.6" rx="1.1333333333333333" fill="#ffffff" stroke="none" stroke-width="1"/>
-<path d="M748.4 261.1 l3.3 -2.4 v6.6 l-3.3 -2.4z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="74.2" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">It rings on the desktop</text>
+<rect x="410.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c410_44"><rect x="411" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c410_44)">
+<rect x="410.0" y="44.0" width="150.0" height="292.0" rx="0" fill="#30343b" stroke="none" stroke-width="1"/>
+<text x="485.0" y="92.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#ffffff" text-anchor="middle">9:41</text>
+<text x="485.0" y="106.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#d8dadd" text-anchor="middle">Monday 14 December</text>
+<rect x="415.0" y="114.0" width="140.0" height="45.0" rx="8" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="423.0" y="125.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">SIMPLEX</text>
+<text x="423.0" y="136.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Connected to Work laptop</text>
+<text x="423.0" y="147.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Local network · 12:04</text>
+<rect x="415.0" y="180.0" width="140.0" height="79.0" rx="8" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="423.0" y="191.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">SIMPLEX</text>
+<text x="423.0" y="202.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Alice</text>
+<text x="423.0" y="213.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Video call. Answer on Work</text>
+<text x="423.0" y="223.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">laptop, or here to end the</text>
+<text x="423.0" y="233.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">session.</text>
+<text x="423.0" y="251.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="600" fill="#1a73e8" text-anchor="start">ANSWER HERE</text>
 </g>
-<rect x="480.0" y="287.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
-<text x="493.1" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
-<text x="511.2" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">The call in the desktop's window</text>
-<rect x="898.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
-<clipPath id="c898_44"><rect x="899" y="45" width="148" height="290" rx="15"/></clipPath>
-<g clip-path="url(#c898_44)">
-<text x="910.0" y="56.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
-<text x="973.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Connected to desktop</text>
-<line x1="898.0" y1="82.0" x2="1048.0" y2="82.0" stroke="#d6d3ca" stroke-width="1"/>
-<circle cx="973.0" cy="108.0" r="16.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
-<text x="973.0" y="114.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="16.8" font-weight="600" fill="#2a3b5a" text-anchor="middle">W</text>
-<text x="973.0" y="137.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#1c1d20" text-anchor="middle">Work laptop</text>
-<text x="973.0" y="151.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">v7.x</text>
-<rect x="904.0" y="160.8" width="138.0" height="19.0" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
-<text x="908.0" y="173.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#1c1d20" text-anchor="start">Connection</text>
-<text x="1038.0" y="173.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#62666d" text-anchor="end">Local network</text>
-<line x1="906.0" y1="179.8" x2="1040.0" y2="179.8" stroke="#d6d3ca" stroke-width="1"/>
-<rect x="906.0" y="184.8" width="134.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
-<text x="973.0" y="197.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#e5483f" text-anchor="middle">Disconnect</text>
-<text x="906.0" y="214.2" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">SimpleX Chat keeps running in the</text>
-<text x="906.0" y="224.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">background while the desktop is</text>
-<text x="906.0" y="233.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">connected. Disconnect to stop.</text>
+<rect x="410.0" y="341.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="423.1" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="441.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">The phone, if it also</text>
+<text x="441.2" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">rings: question Q19</text>
+<text x="410.0" y="378.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Master: nothing on Android; the</text>
+<text x="410.0" y="388.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">iPhone suspends the session in the</text>
+<text x="410.0" y="398.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">background</text>
+<line x1="578.0" y1="164.0" x2="638.0" y2="164.0" stroke="#62666d" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="608.0" y="148.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Accept on the</text>
+<text x="608.0" y="158.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">desktop</text>
+<rect x="16.0" y="434.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<rect x="16.0" y="434.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<rect x="16.0" y="443.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<circle cx="25.0" cy="441.5" r="3.0" fill="#ec6a5e" stroke="none" stroke-width="1"/>
+<circle cx="35.0" cy="441.5" r="3.0" fill="#f4bf4f" stroke="none" stroke-width="1"/>
+<circle cx="45.0" cy="441.5" r="3.0" fill="#61c554" stroke="none" stroke-width="1"/>
+<text x="206.0" y="444.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="middle">SimpleX</text>
+<clipPath id="d16_434"><rect x="16" y="449" width="380" height="222" rx="5"/></clipPath>
+<g clip-path="url(#d16_434)">
+<rect x="16.0" y="449.0" width="380.0" height="223.0" rx="0" fill="#1f2226" stroke="none" stroke-width="1"/>
+<circle cx="206.0" cy="541.8" r="26.8" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<path d="M152.5 616.7 Q206.0 563.2 259.5 616.7z" fill="#4a4f57" stroke="none" stroke-width="1"/>
+<rect x="283.6" y="471.0" width="106.4" height="53.5" rx="3" fill="#5b616b" stroke="#80868f" stroke-width="1"/>
+<text x="26.0" y="465.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="start">‹ Alice</text>
+<circle cx="130.0" cy="652.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="127.9" y="647.3" width="4.2" height="6.6" rx="2.077777777777778" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M126.2 652.0 Q126.2 656.2 130.0 656.2 Q133.8 656.2 133.8 652.0" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="168.0" cy="652.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<path d="M163.3 650.1 h2.8 l3.3 -2.8 v9.4 l-3.3 -2.8 h-2.8z" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M170.8 649.2 Q173.7 652.0 170.8 654.8" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<circle cx="206.0" cy="652.0" r="8.5" fill="#e5483f" stroke="none" stroke-width="1"/>
+<path d="M200.3 653.4 Q206.0 647.3 211.7 653.4" fill="none" stroke="#ffffff" stroke-width="2.4555555555555557" stroke-linecap="round"/>
+<circle cx="244.0" cy="652.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="238.8" y="648.2" width="10.4" height="7.1" rx="1" fill="none" stroke="#ffffff" stroke-width="1.1333333333333333"/>
+<path d="M244.0 653.4 v-3.8 M242.1 651.5 l1.9 -1.9 l1.9 1.9" fill="none" stroke="#ffffff" stroke-width="1.038888888888889"/>
+<circle cx="282.0" cy="652.0" r="8.5" fill="#3a3d42" stroke="none" stroke-width="1"/>
+<rect x="276.8" y="648.7" width="7.1" height="6.6" rx="1.1333333333333333" fill="#ffffff" stroke="none" stroke-width="1"/>
+<path d="M284.4 651.1 l3.3 -2.4 v6.6 l-3.3 -2.4z" fill="#ffffff" stroke="none" stroke-width="1"/>
 </g>
-<rect x="898.0" y="341.0" width="47.8" height="12.0" rx="3" fill="#f9e2df" stroke="none" stroke-width="1"/>
-<text x="921.9" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#b93a32" text-anchor="middle">changed</text>
-<text x="950.8" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">The phone shows the</text>
-<text x="950.8" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">session</text>
+<rect x="16.0" y="677.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="29.1" y="686.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="47.2" y="686.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Taken on the desktop: its video and audio between the desktop and Alice</text>
+<text x="16.0" y="703.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Its call messages pass through the phone's core, which holds the call</text>
+<rect x="410.0" y="434.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c410_434"><rect x="411" y="435" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c410_434)">
+<rect x="410.0" y="434.0" width="150.0" height="292.0" rx="0" fill="#30343b" stroke="none" stroke-width="1"/>
+<text x="485.0" y="482.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#ffffff" text-anchor="middle">9:41</text>
+<text x="485.0" y="496.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#d8dadd" text-anchor="middle">Monday 14 December</text>
+<rect x="415.0" y="504.0" width="140.0" height="45.0" rx="8" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="423.0" y="515.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">SIMPLEX</text>
+<text x="423.0" y="526.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Connected to Work laptop</text>
+<text x="423.0" y="537.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Local network · in a call</text>
+</g>
+<rect x="410.0" y="731.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="423.1" y="740.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="441.2" y="740.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">The phone stops ringing;</text>
+<text x="441.2" y="751.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">the session goes on</text>
 </svg>
