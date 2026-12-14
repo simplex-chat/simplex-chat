@@ -3,6 +3,9 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+if command -v cygpath > /dev/null; then
+  root=$(cygpath -m "$root")
+fi
 module=$root/module
 gen=$root/generated
 work=$gen/work
