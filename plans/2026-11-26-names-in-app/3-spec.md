@@ -57,7 +57,7 @@ data StoreServiceResponse
   = ...
   | STPNameOrdered {registrationId :: RegistrationId} -- codeOrder, storeOrder: the HTTP answer {"registrationId"} (Web/Names/Orders.hs:236-237)
   | STPNameRegistration {registration :: RegistrationView} -- readRegistration, selectName, retry
-  | STPNameOrders {registrations :: [FoundOrder]} -- find
+  | STPNameOrders {orders :: [FoundOrder]} -- find
   | STPNameRevealed -- reveal: the HTTP answer {} (Web/Names/Registration.hs:105)
   | STPNameRefused {refusal :: NameRefusal} -- Q54
   | STPNameCode {minLength :: Int, years :: Int, state :: CodeState} -- the HTTP answer of the code check (Web/Names/Codes.hs:44-46)
@@ -158,8 +158,8 @@ data NameOpens
 
 -- a code is no payment (D7, P3): an order is registered with a code, or paid
 data NameOrderKind
-  = NOKCode {codeShown :: Text, years :: Int} -- R2: no price; the code as 2·3 and 2·4 show it, its middle replaced by "…"; the code itself stays in the core
-  | NOKPaid {price :: NamePrice} -- NamePrice: Controller.hs:1211
+  = NOKCode {codeShown :: Text, minLength :: Int, years :: Int} -- R2: no price; the code as 2·3 and 2·4 show it, its middle replaced by "…"; the code itself stays in the core; minLength for 2·2 after a take
+  | NOKPaid {price :: USDCents, years :: Int} -- the search's price for the term's years
 
 data NameOrderStage
   = NOSDraft -- the account made at Register (images/3-03, D16); nothing sent
@@ -190,7 +190,7 @@ data NameShownOn
 data NameSearch = NameSearch {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, availability :: NameAvailability}
 
 data NameAvailability
-  = NAAvailable {price :: NamePrice, terms :: Maybe NameTermsText} -- the lookup's NRAvailable (simplexmq Names/Record.hs:96-101, NamePricing, NameTerms)
+  = NAAvailable {price :: USDCents, years :: Int, terms :: Maybe NameTermsText} -- the lookup's NRAvailable (simplexmq Names/Record.hs:96-101, NamePricing, NameTerms)
   | NARegistered {expiresAt :: Maybe UTCTime}
   | NAReserved
   | NATooShort {minLength :: Int}
@@ -212,6 +212,10 @@ data NameOrderError -- as BadgeRedeemError (Controller.hs:1549-1559)
   | NOECodeNotUsable {state :: CodeState} -- the code check answered a state other than unused
   | NOECodeNotCovering {minLength :: Int} -- the name is shorter than the code allows
   | NOEOrderNotDraft -- the order was sent already
+  | NOEOrderNotTaken -- another name selected for an order whose name was not taken
+  | NOENameNotShown -- Remove name on a name the address does not show
+  | NOEOrderNotPaidInBrowser -- Pay in browser on an order with a code
+  | NOEOrderPaid -- Remove order on an order the page paid (Q43 a)
   | NOETermsNotCurrent -- the accepted terms are not the ones the service reads now (P4)
   | NOEDeploymentNotPinned -- the service's deployment is not one this build pins: the app shows an update request (Q47)
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int} -- NameRefusal's tag, bounded as boundedServiceText bounds an unknown code (Commands.hs:5803-5807)
@@ -524,6 +528,7 @@ Badge and wallet commands are listed in `undocumentedCommands` and `undocumented
 | `APICreateNameOrder {userId, newNameOrder}` | `/_name order <userId> json <NewNameOrder>` | `CRNameOrder {user, nameOrder}` | PR6 | `APICreateBadgeInvoice` (Commands.hs:3723-3731) |
 | `APIRegisterNameWithCode {userId, nameOrderId, termsHash}` | `/_name register <userId> <nameOrderId> <termsHash>` | `CRNameOrder` | PR6 | `redeemBadgeCode` (Commands.hs:5535-5563) |
 | `APIGetNameOrders {userId}` | `/_name orders <userId>` | `CRNameOrders {user, nameOrders, wordsShown}` | PR6 | `APIGetBadgeState` (Commands.hs:3732-3735) |
+| `APIGetNameTerms {userId, simplexName}` | `/_name terms <userId> <name>` | `CRNameTerms {user, termsOfName}` | PR8 | the terms 2·3 shows for another name of a taken order, before `APISelectOrderName` |
 | `APISelectOrderName {userId, nameOrderId, simplexDomain, opens, termsHash}` | `/_name select <userId> <nameOrderId> json <…>` | `CRNameOrder` | PR8 | T24 |
 | `APISignNameOrder {userId, nameOrderId, termsHash}` | `/_name sign <userId> <nameOrderId> <termsHash>` | `CRNameOrder` | PR8 | Q40 |
 | `APIRemoveOrderName {userId, nameOrderId}` | `/_name remove <userId> <nameOrderId>` | `CRNameOrder` | PR8 | Q48; `APISetUserDomain` with no domain |
@@ -789,6 +794,7 @@ Built so far, as pull requests into app-names, each a story across the streams; 
 | Pull request | Rows of this table |
 |---|---|
 | #8433, U2 with a code | PR1; PR2 for the commands of PR5 it serves; PR3 without the price and the terms; PR4; PR5 for the code check, the names configuration, the signing read, the terms, the code order, the read, the reveal and the retry; PR6; PR7; PR11 for Android and desktop |
+| #8439, stacked on #8433: U5 with a code, flow 5, U4's app side | PR3's price; PR5 for the selection, the find and the cancel; PR8 without `APISignNameOrder`; PR13, Android and desktop, without the sign-again screen; PR15; PR17, Android and desktop |
 
 | PR | Title | Stream | Phase | Into | After | Continues |
 |---|---|---|---|---|---|---|
