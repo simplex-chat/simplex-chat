@@ -433,9 +433,9 @@ sequenceDiagram
   end
 ```
 
-Answered on the phone, on the app's call screen, from Android's call notification or on the iPhone's system call screen
-(CallKit, ios:Shared/Views/Call/CallController.swift:66), the answer ends the session without a confirmation (R24). A
-notification opened on the phone ends it the same way.
+Answered on the phone, on the app's call screen, from a call notification or on the iPhone's system call screen
+(CallKit, ios:Shared/Views/Call/CallController.swift:66), the answer ends the session at once (R24). A notification of
+the phone's profiles opened on the phone ends it at once too.
 
 ### 3.3 The session ends during a desktop call
 
@@ -848,6 +848,7 @@ timestamps of archive entries differed between two iOS builds of one commit.
 |---|---|
 | kt:commonMain/…/views/call/WebRTC.kt:89-144 | the types of 1.4 |
 | kt:commonMain/…/views/call/CallManager.kt:61-67; kt:commonMain/…/model/SimpleXAPI.kt:3785-3797 | the peer's capabilities and the proxy passed to `start` and `offer` |
+| kt:commonMain/…/views/call/CallManager.kt:27-43; kt:commonMain/…/platform/NtfManager.kt:70, 99 | during a session on the phone, accepting a call, from the app or from its notification, and opening a notification end the session at once (R24) |
 | kt:commonMain/…/views/call/engine/ (new) | the Kotlin engine: commands in, responses out to the handlers that call.js answered (kt:androidMain/…/CallView.android.kt:113-283; kt:desktopMain/…/CallView.desktop.kt:33-151); reconnection as in 2.1 |
 | kt:androidMain/…/views/call/ (new) | `RtcPlatform` over WebRTC's Android SDK, its factory made by our JNI with the SOCKS socket factory (4.7): the hardware decoders with `PlatformSoftwareVideoDecoderFactory` as fallback, both outside the app's process (D7); encoders limited to VP8 and H.264; the C++ cryptor attached with `setFrameEncryptor` and `setFrameDecryptor` |
 | kt:desktopMain/…/views/call/ (new) | `RtcPlatform` over webrtc-java: VP8 only; a Kotlin VP8 decoder factory, set with webrtc-java's `setVideoDecoderFactory` (wj:webrtc/src/main/java/dev/onvoid/webrtc/PeerConnectionFactory.java:544; wj:webrtc-jni/src/main/cpp/src/media/video/codec/VideoDecoderFactoryWrapper.cpp:47-80), whose decoder passes each encoded frame to the call's helper process and returns the decoded frame (D7, T1); cubeb audio (D43); the device menu; the screen picker; the call view of 2.3 |
@@ -871,7 +872,8 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | ios:Shared/Views/Call/WebRTCClient.swift:14-17, 1276-1288 | encoder and decoder factories of VP8 and VideoToolbox H.264 |
 | ios:Shared/Views/Call/WebRTCClient.swift:188, 202 | `h264: true` |
 | ios:Shared/Views/Call/WebRTCClient.swift:96-166, 525-670 | codec preferences of 4.1; the framework's C++ cryptor in place of the Swift delegates, so that the formats have one implementation; the factory with the SOCKS socket factory (4.7) |
-| ios:Shared/Views/Call/CallController.swift | during a session, a local `CEvtCallInvitation` reported to CallKit; `CEvtCallHandledOnDesktop` ends that report (D52); an answer on the system's call screen ends the session without a confirmation (3.2) |
+| ios:Shared/Views/Call/CallController.swift | during a session, a local `CEvtCallInvitation` reported to CallKit; `CEvtCallHandledOnDesktop` ends that report (D52); an answer on the system's call screen ends the session at once (3.2) |
+| ios:Shared/Model/NtfManager.swift:54-85 | during a session, a notification opened or a call accepted from it ends the session at once (R24) |
 | ios:SimpleX NSE/NotificationService.swift:366 | during a session, the pushes passed on as received are hidden (the filtering entitlement, ios:SimpleX NSE/SimpleX NSE.entitlements:13), as the app shows the notifications from its events |
 | ios:SimpleX NSE/NotificationService.swift:503-515, 1048-1110 | a desktop's request with the app suspended or closed: the extension's entities include the device `NtfConn`, without a chat user; `CEvtDeviceSessionRequest` becomes the request's notification (R13), with the device, `callId` and `expiresAt` in its user info; its tap opens the app, which loads the WebRTC library and sends `APIAcceptDeviceSession` with them (2.2) |
 | ios:Shared/Views/RemoteAccess/ | the screens of part 1, with the background change of `ep/ios-desktop-background` |
@@ -898,7 +900,7 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | R6, R7 | desktop snapshots of the call view, the tile and the window of its own; a scripted case in desktop-linux; the device menu and the picker |
 | R8 | `/SimpleX chat client/direct tests/webrtc calls api/` (tests/ChatTests/Direct.hs:123-127, 1567-1720) read the one-line output |
 | R9 | the decoder implementation that the call's statistics report: a MediaCodec decoder on Android; the Kotlin decoder of the helper process on desktop, with frames counted by the helper |
-| R10, R24 | `/Device link/`: a call during a session; the events in both queues; `CEvtCallHandledOnDesktop` after the desktop's offer and after its rejection; app tests: the phone's app does not receive files automatically during a session; iOS: an answer through CallKit ends the session (R24) |
+| R10, R24 | `/Device link/`: a call during a session; the events in both queues; `CEvtCallHandledOnDesktop` after the desktop's offer and after its rejection; app tests: the phone's app does not receive files automatically during a session; an answer in the app, from a call notification and, on iOS, through CallKit, and an opened notification, each end the session at once, with no dialog (R24) |
 | R11-R20, R22 | `/Device link/` (tests/DeviceLinkTests.hs, new) over an in-process loopback: pairing with the code verified, plan, `/d` rewritten to `/i` and back, sessions from each side with each setting (D46), decline, expiry, reconnect, path events, unlink from each side with the other offline, receiving `x.direct.del` when it connects, and the hidden agent user deleted after the last link's connection, a second desktop, its request during a call on the connected desktop (`callWith`), both devices pressing Connect at once, a request during a call on the phone (Q22), the path label on a VPN, the upgrade of a local-network link made by `startRemote` (tests/RemoteTests.hs:624-641), the last chat profile deleted on the phone; iOS SimpleX Unit Tests: a recorded `x.rtc.inv` through the notification extension's flow gives the request's notification, and its tap sends `APIAcceptDeviceSession` with its `callId` |
 | R21 | with a SOCKS proxy: host candidates of private addresses only, TURN through the proxy, and no DNS query or UDP packet to a public address, in the library's loopback test |
 | R23 | the review of each pull request |

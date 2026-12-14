@@ -1,8 +1,8 @@
 # Calls and the device link
 
 Part 1 of the plan, for people: what users see and do, then the design at the level of its parts. Decisions:
-[2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md), none now. The UX was accepted with
-the answers of 14 Dec (D1); the specification, part 3, follows.
+[2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md), one open: Q22. The UX was accepted
+with the answers of 14 Dec (D1); the specification, part 3, follows.
 
 The screens drawn here show the change approximately: the apps stay as close to their current design as possible, as
 all of them will be redesigned (D54).
@@ -185,7 +185,7 @@ What each story does on master, in code:
 | R21 (U9–U17) | With a SOCKS proxy on, the local path is allowed, and the relay is reached through the proxy over TCP (D29), as for calls (D45). |
 | R22 (U9–U16) | A link stays when chat profiles are deleted, and a desktop without a profile can link (D28). |
 | R23 | The design is the simplest that meets these rules, built for the end state, without moved code; third-party code as submodules with patch files (D34, D36, D37, D40). |
-| R24 (U18) | During a session, both devices show the notifications of the phone's profiles; opening one on the phone, or answering a call there, ends the session without a confirmation, on the lock screen too; a call that rings on both stops on one when the other answers (D52). |
+| R24 (U18) | During a session, both devices show the notifications of the phone's profiles; opening a notification of the phone's profiles on the phone, or answering a call there, ends the session at once, in the app and on the lock screen alike; a call that rings on both stops on one when the other answers (D52). |
 | R25 (U19) | A desktop call during a session goes on while its own connection holds and ends when its session ends; the phone's core then ends the call with the contact. Disconnect during the call asks first on the desktop and on the phone's session screen; the Disconnect of the phone's Live Activity or notification ends both without asking (D53). |
 
 ## 6. System design
