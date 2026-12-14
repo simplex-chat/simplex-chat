@@ -114,11 +114,11 @@ in **Your names**. The app will show the new links within a few minutes.
 
 | Message | What it means | What to do |
 |---|---|---|
-| **This name is no longer available** or **mystore.simplex is no longer available** | Somebody registered the name before your order. | Tap **Search another name** or **Choose another name**. If you have already paid, you can tap **Get a refund** and contact support with the reference shown. |
+| **This name is no longer available** | Somebody registered the name before your order. | Search for another name. If you have already paid, you can tap **Get a refund** and contact support with the reference shown. |
 | **Invoice closed**: "No payment was received." | The invoice expired or was cancelled before you paid. | Tap **Get a new invoice** or **Order again**. |
 | **Invoice closed**: "The payment was received after the invoice closed." | Your payment, or part of it, was received after the invoice had been closed. | Once the payment is in your balance, you can tap **Get a new invoice**. If you want a refund, tap **Get a refund** on the page or **Refund** under **Balance** in **Your names**, and contact support with the reference shown. If you see "To have it credited, please contact support", please do so. |
 | **The name key is not in this browser** | The order was made in another browser. | Tap **Enter your name key**, paste the key you saved and tap **Add to Your names**. |
-| **Paid, not registered** or **Not registered** | The name was not registered. | If you see **Continue**, tap it before the date shown. Otherwise, please contact support with the reference shown. |
+| **Paid, not registered** | The name was not registered. | If you see **Continue**, tap it before the date shown. Otherwise, please contact support with the reference shown. |
 | **Unconfirmed name** | The name has not been added in the app yet. | Add it as described in [Step 5](#step-5-add-the-name-in-the-app). |
 | **Error saving name** | The links of the name do not include the link of this address or channel. | Add the link on simplex.domains with **Edit links**, and try to save the name again a few minutes later. |
 | **No valid link** | The name has no link of the kind you typed: a contact address for `@mystore.simplex` or a channel link for `#mychannel`. | Add that link on simplex.domains with **Edit links**. |
