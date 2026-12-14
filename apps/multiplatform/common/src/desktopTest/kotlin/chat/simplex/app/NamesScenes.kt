@@ -99,12 +99,6 @@ fun RecordedNameSelected() = SimpleXTheme {
 }
 
 @Composable
-fun RecordedNamesWelcomeEnded() = SimpleXTheme {
-  val taken = recordedTaken()
-  NamesWelcomeView(profileName = taken.user.displayName, ended = taken.nameOrder, onEnded = {}, onRegister = {}, onCode = {}, onOwnName = {})
-}
-
-@Composable
 fun RecordedSimplexNames() = SimpleXTheme {
   val registered = recordedOrders("order-registered")
   val orders = listOf("order-registered", "order-removed", "order-replaced").map { recordedOrders(it).nameOrders.single() } + recordedTaken().nameOrder

@@ -3478,6 +3478,7 @@
   <string name="v7_1_4_security_audit_descr">Please ask your contacts to upgrade.</string>
   <string name="v7_1_4_security_audit_link">The report is published here.</string>
   <string name="names_welcome_body">One name for your public channel and contact address.</string>
+  <string name="names_badge_name">name</string>
   <string name="names_i_have_a_code">I have a code</string>
   <string name="names_i_own_a_name">I already have a name</string>
   <string name="names_enter_your_code">Enter your code</string>

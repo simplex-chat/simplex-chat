@@ -53,6 +53,7 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -63,14 +64,28 @@ fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit) {
   val depth = ModalManager.start.openModalCount()
   ModalManager.start.showModalCloseable { close ->
     val paidInBrowser = !badgeStoreAvailable || badgeBrowserAllowed()
-    NamesWelcomeView(
-      profileName = user.displayName,
-      ended = NamesModel.ended,
-      onEnded = { showNameOrder(rhId, user, it) },
-      onRegister = if (paidInBrowser) {{ showNameSearch(rhId, user, null, null, depth) }} else null,
-      onCode = { showNameCode(rhId, user, depth) },
-      onOwnName = { close(); setNameByHand() }
-    )
+    val codeSheet = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden)
+    val scope = rememberCoroutineScope()
+    ModalBottomSheetLayout(
+      scrimColor = Color.Black.copy(alpha = 0.12F),
+      modifier = Modifier.imePadding(),
+      sheetContent = {
+        Box(Modifier.fillMaxWidth().height(360.dp)) {
+          NameCodeView(rhId, user) { code, check ->
+            scope.launch { codeSheet.hide() }
+            showNameSearch(rhId, user, code, check, depth)
+          }
+        }
+      },
+      sheetState = codeSheet,
+      sheetShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    ) {
+      NamesWelcomeView(
+        onRegister = if (paidInBrowser) {{ showNameSearch(rhId, user, null, null, depth) }} else null,
+        onCode = { scope.launch { codeSheet.show() } },
+        onOwnName = { close(); setNameByHand() }
+      )
+    }
   }
 }
 
@@ -142,15 +157,6 @@ suspend fun loadNameOrders(rhId: Long?, user: User) {
   when (val r = chatModel.controller.apiGetNameOrders(rhId, user.userId)) {
     is NameResult.Ok -> withContext(Dispatchers.Main) { NamesModel.set(rhId, user.userId, r.value.first, r.value.second) }
     is NameResult.Failed -> Log.e(TAG, "apiGetNameOrders: ${r.err?.string}")
-  }
-}
-
-private fun showNameCode(rhId: Long?, user: User, depth: Int) {
-  ModalManager.start.showModalCloseable { close ->
-    NameCodeView(rhId, user) { code, check ->
-      close()
-      showNameSearch(rhId, user, code, check, depth)
-    }
   }
 }
 
@@ -521,7 +527,7 @@ private fun MaskedWords() {
 }
 
 @Composable
-fun NamesWelcomeView(profileName: String, ended: NameOrder?, onEnded: (NameOrder) -> Unit, onRegister: (() -> Unit)?, onCode: () -> Unit, onOwnName: () -> Unit) {
+fun NamesWelcomeView(onRegister: (() -> Unit)?, onCode: () -> Unit, onOwnName: () -> Unit) {
   val ownName = stringResource(MR.strings.names_i_own_a_name) to onOwnName
   NamesStep(
     title = stringResource(MR.strings.your_simplex_name),
@@ -529,13 +535,24 @@ fun NamesWelcomeView(profileName: String, ended: NameOrder?, onEnded: (NameOrder
     textButtons = if (onRegister != null) listOf(stringResource(MR.strings.names_i_have_a_code) to onCode, ownName) else listOf(ownName)
   ) {
     NamesText(stringResource(MR.strings.names_welcome_body))
-    if (ended != null) {
-      Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.appColors.sentMessage)) {
-        NameOrderRow(profileName, ended) { onEnded(ended) }
-      }
-    }
     Spacer(Modifier.weight(1f))
-    Icon(painterResource(MR.images.ic_at), null, Modifier.size(120.dp), tint = MaterialTheme.colors.primary)
+    NameBadgePicture()
+  }
+}
+
+@Composable
+private fun NameBadgePicture() {
+  Box(Modifier.size(width = 140.dp, height = 120.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(width = 56.dp, height = 110.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colors.primary))
+    Box(
+      Modifier
+        .clip(RoundedCornerShape(50))
+        .background(MaterialTheme.colors.background)
+        .border(3.dp, MaterialTheme.colors.primary, RoundedCornerShape(50))
+        .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+      Text("@ " + stringResource(MR.strings.names_badge_name), color = MaterialTheme.colors.primary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+    }
   }
 }
 
@@ -903,8 +920,6 @@ internal fun NameOrderLayout(
     }
     if (waiting) {
       NameNote(String.format(stringResource(MR.strings.names_waiting_payment), order.simplexDomain), MaterialTheme.colors.primary)
-    } else if (order.opens == NameOpens.Address) {
-      Text(stringResource(MR.strings.profile_update_will_be_sent_to_contacts), Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING), style = MaterialTheme.typography.caption, color = MaterialTheme.colors.secondary)
     }
     Spacer(Modifier.weight(1f))
     Row(Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING), verticalAlignment = Alignment.CenterVertically) {
@@ -980,11 +995,11 @@ fun NameRegistrationView(rhId: Long?, user: User, nameOrderId: Long, close: () -
       }
     }
   }
-  NameRegistrationLayout(user.displayName, order, now.value, NamesModel.wordsShown.value, close, ::saveKey, searchAnother = if (order.kind is NameOrderKind.Code) {{ showOrderNameSearch(rhId, user, order) }} else null, acceptTerms = ::acceptTerms)
+  NameRegistrationLayout(user.displayName, order, now.value, NamesModel.wordsShown.value, close, ::saveKey, searchAnother = if (order.kind is NameOrderKind.Code) {{ showOrderNameSearch(rhId, user, order) }} else null, acceptTerms = ::acceptTerms, developerTools = chatModel.controller.appPrefs.developerTools.get())
 }
 
 @Composable
-internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: kotlinx.datetime.Instant, wordsShown: Boolean, close: () -> Unit, saveKey: () -> Unit, searchAnother: (() -> Unit)?, acceptTerms: (NameTermsText) -> Unit = {}) {
+internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: kotlinx.datetime.Instant, wordsShown: Boolean, close: () -> Unit, saveKey: () -> Unit, searchAnother: (() -> Unit)?, acceptTerms: (NameTermsText) -> Unit = {}, developerTools: Boolean = false) {
   val name = order.simplexDomain
   val stage = order.stage
   val registration = order.registration.let { if (it is RegistrationStage.Waiting && now >= it.registerAfter) RegistrationStage.Registering else it }
@@ -1054,17 +1069,18 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
         else -> NameRow(stringResource(MR.strings.names_order_until), String.format(stringResource(MR.strings.names_until_years), localDate(order.termEnds), kind.orderYears))
       }
       if (reference != null) {
-        NameRow(stringResource(MR.strings.names_order_reference), reference)
         val address = order.account.address
         val supportDetails = String.format(stringResource(MR.strings.names_support_details), reference, address)
-        NameRow(
-          stringResource(MR.strings.names_order_name_address),
-          address.take(6) + "…" + address.takeLast(4),
-          action = painterResource(MR.images.ic_content_copy) to {
-            clipboard.setText(AnnotatedString(supportDetails))
-            showToast(generalGetString(MR.strings.copied))
-          }
-        )
+        val copySupportDetails = painterResource(MR.images.ic_content_copy) to {
+          clipboard.setText(AnnotatedString(supportDetails))
+          showToast(generalGetString(MR.strings.copied))
+        }
+        if (developerTools) {
+          NameRow(stringResource(MR.strings.names_order_reference), reference)
+          NameRow(stringResource(MR.strings.names_order_name_address), address.take(6) + "…" + address.takeLast(4), action = copySupportDetails)
+        } else {
+          NameRow(stringResource(MR.strings.names_order_reference), reference, action = copySupportDetails)
+        }
       }
     }
     if (reference != null) {
@@ -1236,7 +1252,7 @@ private fun previewOrder(stage: NameOrderStage) = NameOrder(
 @Preview
 @Composable
 fun PreviewNamesWelcome() {
-  SimpleXTheme { NamesWelcomeView(profileName = "Alice", ended = null, onEnded = {}, onRegister = {}, onCode = {}, onOwnName = {}) }
+  SimpleXTheme { NamesWelcomeView(onRegister = {}, onCode = {}, onOwnName = {}) }
 }
 
 @Preview
