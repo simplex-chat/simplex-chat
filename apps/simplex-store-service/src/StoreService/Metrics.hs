@@ -189,6 +189,7 @@ namesText maxFeePerGas NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTran
       gauge "simplex_store_names_record_edits_oldest_pending_timestamp_seconds" "When the oldest pending record edit was made" (timestamp <$> ncOldestEdit),
       gauge "simplex_store_names_registrar_balance_wei" "The registrar key's ETH balance, as last read" (value . rfBalanceWei <$> crFunds),
       gauge "simplex_store_names_sponsor_allowance_cents" "The registrar key's allowance left on the sponsor, as last read" (value . rfAllowanceCents <$> crFunds),
+      gauge "simplex_store_names_eth_price_cents" "The ETH price in cents of Chainlink's ETH / USD feed on mainnet, as last read" (value <$> (rfEthPriceCents =<< crFunds)),
       gauge "simplex_store_names_chain_head_block" "The node's latest block number, as last read" (value . blockNumber <$> crHead),
       gauge "simplex_store_names_chain_head_timestamp_seconds" "The node's latest block time, as last read" (value . roundedSeconds . blockTimestamp <$> crHead),
       gauge "simplex_store_names_chain_base_fee_wei" "The node's latest block base fee per gas, as last read" (value . blockBaseFee <$> crHead),

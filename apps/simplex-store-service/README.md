@@ -1013,6 +1013,7 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 | `simplex_store_names_record_edits_oldest_pending_timestamp_seconds` | when the oldest of them was made; absent when none is pending |
 | `simplex_store_names_registrar_balance_wei` | the registrar key's ETH balance, as last read |
 | `simplex_store_names_sponsor_allowance_cents` | its allowance left on the sponsor, in cents, rounded down, as last read |
+| `simplex_store_names_eth_price_cents` | the ETH price in cents, rounded down, of Chainlink's ETH / USD feed `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`, read with the funds; absent unless `[chain] chain_id` is 1, mainnet |
 | `simplex_store_names_chain_head_block` | the node's latest block number, as last read |
 | `simplex_store_names_chain_head_timestamp_seconds` | that block's time |
 | `simplex_store_names_chain_base_fee_wei` | that block's base fee per gas |
