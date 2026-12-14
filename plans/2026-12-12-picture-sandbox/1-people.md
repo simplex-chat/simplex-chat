@@ -163,7 +163,7 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | A user shown a Display P3 photo | colour-managed by the platform | colour-managed by the platform, from the core's profile |
 | A user shown a photo with another colour profile, such as Adobe RGB | colour-managed by the platform | converted in the sandbox to sRGB, or to Display P3 when its gamut is wider; kept in a picture sent from it |
 | A user shown or sending a JPEG that libjpeg-turbo warns of, such as a Galaxy photo | shown by the platform; sent from the platform's decode | shown and sent from the sandbox's decode past the warnings, as browsers decode it |
-| A user shown a cut-off JPEG or PNG | the platform's behaviour | what was received: grey blocks of a JPEG without data, the rows of a PNG before its end; a JPEG cut off before its first scan is refused |
+| A user shown a cut-off JPEG or PNG | the platform's behaviour | what was received: grey blocks of a JPEG without data, a PNG cut off after its pixels; a JPEG cut off before its first scan, and a PNG cut off within its pixels, are refused (D26) |
 | A user shown or sending an Adobe CMYK JPEG, such as an Illustrator export | shown by the platform; sent nearly black | shown and sent in its colours; a CMYK JPEG of other encoders is shown inverted, as in Chrome |
 | A user shown a GIF, WebP, BMP or TIFF picture in a profile, a quote or a link preview | shown where the platform decodes the format | decoded in the sandbox on every platform |
 | A user who shares to SimpleX from another iOS app | the chats listed after the platform decoded the pictures of all of them | the chats listed at once; the picture of each chat decoded when its row is shown |
@@ -176,6 +176,7 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | A user who pastes a link whose website picture is beyond the limits of pictures from others | a link preview with the picture | the message without a link preview, until link previews move into the core (#8297) |
 | A user who pastes a link to a page with only ICO or SVG icons, or to an ICO, AVIF or HEIC picture | a link preview where the platform decodes the format | the message without a link preview, until the work on link previews |
 | A user of the terminal app who forwards a picture (`/imgf`) | its preview made from the picture | its preview made within the limits of pictures from others, or the fixed preview beyond them |
+| A user of the terminal app who sends a GIF (`/img`) | the fixed preview | a preview of its first frame |
 | A user who picks, pastes or takes with the camera a still picture to send | its file and preview resized by the core, each from its own decode | both from one sandbox call, with master's bytes |
 | A user who shares a still picture from another iOS app | decoded by ImageIO as a thumbnail within 2000 pixels | prepared in the sandbox, fitted within 2000 pixels as ImageIO's thumbnail, within the memory the extension has left less 16 MiB; beyond it, the alert of section 3 |
 | A desktop user who pastes or drops a picture that the source app offers only as a bitmap | decoded by Java | its clipboard bytes decoded in the sandbox: a Windows bitmap as BMP, a macOS one as TIFF; a floating-point TIFF of macOS converted to 8 bits, from linear light to sRGB when its profile is linear |

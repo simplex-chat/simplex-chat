@@ -11,7 +11,7 @@ The core's API over the sandbox, built in pull request 2 on the host API of `Sim
 (pull request 1: header, decode, frames and prepare, each over bytes or a reader, with the limits of each call):
 
 ```haskell
-data Input = InputBytes ByteString | InputHandle Handle | InputFd Fd
+data Input = InputBytes ByteString | InputHandle Handle -- a descriptor is read through fdToHandle
 
 data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int}
 
@@ -33,20 +33,21 @@ data Info = Info
     profile :: ColourProfile -- of the pixels after the colour conversion
   }
 
-data Failure = FUnsupported | FRefused Text
+data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String -- FTransient: not the picture's (R6)
 
-data Box = HalvedWithin Int | FittedWithin Int -- master's display size, 4320; the share extension's 2000
-
-data Output = OutputFile {maxBytes :: Int64, format :: Maybe ImageFormat} | OutputDataUri {maxChars :: Int64}
+-- the box and the outputs are PrepareBox (HalvedWithin 4320, master's display size; FittedWithin 2000, the share
+-- extension's) and PrepareOutput of Simplex.Chat.MediaSandbox
 
 open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Info, Frames))
 nextFrame :: Frames -> PixelOrder -> Ptr Word8 -> Int -> IO (Either Text Int) -- the frame's duration in ms
 close :: Frames -> IO ()
-prepare :: Limits -> Input -> Box -> Bool -> [Output] -> IO (Either Failure [Either Text ByteString]) -- Bool: square
+prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString])) -- Bool: square
 bmpFileHeader :: ByteString -> ByteString -- the 14 bytes before a DIB of the Windows clipboard
 ```
 
-`ImageFormat` and `ColourProfile` stay master's types (Image.hs:46, :48).
+This API is the module `Simplex.Chat.Picture`; `ImageFormat` and `ColourProfile` are types of
+`Simplex.Chat.MediaSandbox`; master's Image.hs is renamed, unchanged, into the test suite as master's reference. The
+command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
 
 Deadlines: reading the header 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel; `prepare`, 10 s and 50 µs per
 pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
@@ -164,7 +165,8 @@ Core exports in Mobile.hs, declared in SimpleXChat/SimpleX.h, Core.kt and libsim
 ```c
 typedef struct {
   int32_t status; // 0 opened; 1 unsupported format; 2 refused; 3 the first frame of an animation outside the bounds;
-                  // 4 a picked animation beyond the limits of pictures from others, opened as 3
+                  // 4 an animation beyond othersLimits by pixels, file size or memory estimate, opened as 3;
+                  // 5 a failure other than the picture's, not kept as refused (R6)
   int32_t width;
   int32_t height;
   int32_t frame_count;
@@ -183,10 +185,10 @@ void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 | Export | Behaviour |
 |---|---|
 | `chat_resize_image*` (Mobile.hs:167-177) | kept: one `prepare` call with one output and `pickedLimits`; same arguments and results |
-| `chat_image_open` | `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `crypto_args`, with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4 |
+| `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `crypto_args` is the JSON of `CryptoFileArgs`; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `crypto_args`, with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4 |
 | `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows |
 | `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
-| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL, with `pickedLimits`, or with `othersLimits` when `picked` is 0, as for the website picture of a link preview; with `share` 1, `FittedWithin 2000` and the memory `memory_mb` less 16 MiB, else `HalvedWithin 4320`; JSON `{"image": base64, "preview": dataUri}` or `{"status": 1-4, "error": text, "tooLarge": bool}` |
+| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL, with `pickedLimits`, or with `othersLimits` when `picked` is 0, as for the website picture of a link preview; with `share` 1, `FittedWithin 2000` and the memory `memory_mb` less 16 MiB, else `HalvedWithin 4320`; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64) and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`; `transient` with `failure` |
 | `chat_image_bmp_header` | writes the 14-byte file header of a BMP whose remaining `len` bytes are `dib` |
 
 Why the new exports are necessary: master's exports return one encoded output per call and no pixels;
@@ -222,6 +224,7 @@ Submodules:
 | Library | Commit | Use |
 |---|---|---|
 | mozjpeg | `08265790`, master's (hs-jpeg-turbo `d0a4d954`) | JPEG decode and master's encoder |
+| hs-jpeg-turbo | `d0a4d954`, master's | master's encode.c and mozjpeg's configuration headers, compiled into the module unchanged |
 | libspng, miniz | `fb768002`, `77d0dce8`, master's | PNG decode and master's encoder |
 | stb | `1ee679ca`, master's (JuicyPixels-stbir `e0090e14`) | master's resize |
 | libwebp | `68dd1c30`, Chrome 158 and 159, fork in simplex-chat (D29); upstream's repository until the fork exists | WebP stills and animations |
@@ -237,7 +240,7 @@ Readers, by the signature of the bytes:
 | Format | Reads | Decode size | Behaviour |
 |---|---|---|---|
 | JPEG | in parts, 64 KiB at a time | the smallest DCT scale, 1/8 to 1/2, that covers the box in the EXIF orientation; full size otherwise | past libjpeg-turbo's warnings; missing blocks grey; refused before the first scan; at most 500 scans; Adobe CMYK inverted, other CMYK as Chrome (D26) |
-| PNG | in parts | fitted to the box | the rows before a cut-off end (D26) |
+| PNG | in parts | fitted to the box | a PNG cut off after its pixels is shown; one cut off within them is refused (D26) |
 | WebP | whole | covering the box in either orientation | EXIF orientation as Android's decoder; animations by libwebp's animation decoder |
 | GIF, BMP | whole | fitted to the box | |
 | TIFF | in parts: header, directory, a strip or tile at a time | fitted to the box in its orientation | codecs none, LZW, PackBits, Deflate, CCITT RLE, Group 3 and 4, NeXT, SGILog, JPEG and old-style JPEG; floating-point samples to 8 bits, linear light to sRGB; LZMA, ZSTD and 24- or 64-bit floats refused; camera RAW and BigTIFF unsupported |
@@ -255,7 +258,8 @@ Host:
 |---|---|
 | Instance | one per call or animation; the input read through a callback while the instance opens, decodes, prepares or starts frames |
 | Memory | 64-bit: 4 GiB and 2 MiB of address space reserved, pages committed as the call grows, guard pages; 32-bit: the module's initial size, grown within the limit, bounds checks |
-| Threads | calls run on host threads with 8 MiB stacks; wasm2c's call depth limit, 128 |
+| Threads | calls run on at most 4 host threads with 8 MiB stacks, a call waiting for a free one, its deadline starting when a thread takes it; wasm2c's call depth limit, 128; the fault handlers are checked at each call |
+| Size | decode and start take the box, and the module computes the decode size by the readers' table |
 | Deadline | one watchdog thread; at the deadline it interrupts the host thread, again every 50 ms until the call ends: `SIGUSR1` on Apple platforms, `SIGRTMAX - 4` on Linux and Android, whose handler ends the call; on Windows, `SuspendThread`, then the trap flag by `SetThreadContext`, caught by a vectored exception handler; a call is refused when another handler replaced the host's handler of the signal |
 | Outputs | pixels, frames and encoded bytes copied out of the instance and checked against their sizes |
 
@@ -310,7 +314,8 @@ Host:
 
 - The module is generated before the core is compiled, in each build of each environment (D19), by
   `cbits/media-sandbox/tools/prepare.sh`: `flake.nix` (iOS, Android, macOS and Linux libraries) through
-  `scripts/nix/media-sandbox.nix`; the Dockerfiles of the CLI, the relay and the store service; the desktop and iOS
+  `scripts/nix/media-sandbox.nix`; the Dockerfiles of the CLI, the relay, the store service, support-bot-light, the
+  support bot and the calculator bot; the desktop and iOS
   build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules.
   wasi-sdk and wabt are pinned in each.
 - `docs/dependencies/README.md` and `docs/dependencies/licences/apps/<library>`: the notices of each library compiled
