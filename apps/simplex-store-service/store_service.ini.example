@@ -203,8 +203,8 @@ idle_seconds = 60
 ; transaction that needs more waits
 ;max_fee_per_gas = 5000000000
 ; the block the payer checks start reading the controller's payments from, its creation block:
-; 26456860 on mainnet
-;payments_from_block = 0
+; 26456860 on mainnet; required with [sanctions] addresses_file
+;payments_from_block = 26456860
 ; each earlier controller whose payments are checked too, as <address>:<creation block>, separated
 ; by spaces: 0x8005011c6e966656cdb9a222e9a4792600a37219:26332359 on mainnet
 ;earlier_controllers =

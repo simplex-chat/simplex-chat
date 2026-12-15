@@ -7,6 +7,7 @@ module Bots.StoreService.FakeEthNode
     FakeLog (..),
     addLog,
     setSender,
+    setFinalized,
     address,
     unhex,
     CallAnswer (..),
@@ -157,7 +158,8 @@ data FakeState = FakeState
     fsFetched :: [Text],
     fsClosed :: Bool,
     fsLogs :: [FakeLog],
-    fsSenders :: Map ByteString Address
+    fsSenders :: Map ByteString Address,
+    fsFinalized :: Maybe Word64
   }
 
 data FakeLog = FakeLog
@@ -174,6 +176,9 @@ addLog FakeEthNode {fnState} l = atomically $ modifyTVar' fnState $ \s -> s {fsL
 
 setSender :: FakeEthNode -> ByteString -> Address -> IO ()
 setSender FakeEthNode {fnState} tx from = atomically $ modifyTVar' fnState $ \s -> s {fsSenders = M.insert tx from $ fsSenders s}
+
+setFinalized :: FakeEthNode -> Word64 -> IO ()
+setFinalized FakeEthNode {fnState} n = atomically $ modifyTVar' fnState $ \s -> s {fsFinalized = Just n}
 
 fakeGas, fakeTip, fakeBaseFee, fakeMaxFeePerGas :: Num a => a
 fakeGas = 200000
@@ -268,6 +273,7 @@ defaultCall :: (ByteString, ByteString) -> Maybe CallAnswer
 defaultCall (to, calldata)
   | to == unAddress fakeBaseRegistrar && selector "disputeUntil(uint256)" `B.isPrefixOf` calldata = Just $ Returns $ uint256 (0 :: Int)
   | to == unAddress fakeController && calldata == selector "namePolicy()" = Just $ Returns $ addressWord fakeNamePolicy
+  | to == unAddress fakeController && calldata == selector "MIN_DISPUTE_DAYS()" = Just $ Returns $ uint256 (14 :: Int)
   | to == unAddress fakeNamePolicy && selector "communityNames(bytes32)" `B.isPrefixOf` calldata = Just $ Returns $ uint256 (0 :: Int)
   | to == unAddress fakeNamePolicy && calldata == selector "generalTermsLink()" = Just $ Returns $ linkAnswer $ fakeTermsLink fakeGeneralTermsText
   | to == unAddress fakeNamePolicy && calldata == selector "communityTermsLink()" = Just $ Returns $ linkAnswer $ fakeTermsLink fakeCommunityTermsText
@@ -305,7 +311,8 @@ withFakeEthNode action = do
           fsFetched = [],
           fsClosed = False,
           fsLogs = [],
-          fsSenders = M.empty
+          fsSenders = M.empty,
+          fsFinalized = Nothing
         }
   Warp.testWithApplication (pure $ fakeApp fnState) $ \fnPort ->
     action FakeEthNode {fnUrl = "http://127.0.0.1:" <> show fnPort, fnPort, fnState}
@@ -478,7 +485,7 @@ fakeApp st req respond = do
 
 answer :: TVar FakeState -> Text -> [J.Value] -> STM [JT.Pair]
 answer st method params = do
-  s@FakeState {fsCalls, fsCallsOnce, fsCallsFrom, fsSent, fsPool, fsReceipts, fsDryRuns, fsUsed, fsBlock = (number, time), fsBlockTimes, fsFees = (tip, baseFee), fsLogs, fsSenders} <- readTVar st
+  s@FakeState {fsCalls, fsCallsOnce, fsCallsFrom, fsSent, fsPool, fsReceipts, fsDryRuns, fsUsed, fsBlock = (number, time), fsBlockTimes, fsFees = (tip, baseFee), fsLogs, fsSenders, fsFinalized} <- readTVar st
   case (method, params) of
     ("eth_call", [call, J.String tag])
       | Just (to, calldata) <- JT.parseMaybe callTarget call,
@@ -504,6 +511,9 @@ answer st method params = do
     ("eth_feeHistory", _) -> pure $ result $ J.object ["reward" .= replicate 10 [quantity $ toInteger tip]]
     ("eth_chainId", _) -> pure $ result $ quantity $ toInteger fakeChainId
     ("eth_getBlockByNumber", [J.String "latest", _]) -> pure $ result $ blockJson baseFee number time
+    ("eth_getBlockByNumber", [J.String "finalized", _]) -> pure $ result $ case fsFinalized of
+      Just at | Just (_, t) <- M.lookupLE at fsBlockTimes -> blockJson baseFee at t
+      _ -> blockJson baseFee number time
     -- a block not mined or set here has the time of the last one before it
     ("eth_getBlockByNumber", [J.String n, _])
       | Just at <- fromQuantity n -> pure $ result $ case M.lookupLE at fsBlockTimes of

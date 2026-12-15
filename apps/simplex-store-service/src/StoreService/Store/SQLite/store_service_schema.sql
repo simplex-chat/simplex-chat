@@ -26,7 +26,9 @@ CREATE TABLE sx_badge_service_invoices(
   screened_at TEXT,
   sanctions_read_at TEXT,
   held_for TEXT,
-  payers_due_since TEXT
+  payers_read_at TEXT,
+  extra_received_at TEXT,
+  listed_alerted TEXT
 ) STRICT;
 CREATE TABLE sx_badge_service_payments(
   payment_id TEXT NOT NULL PRIMARY KEY,
@@ -303,11 +305,11 @@ CREATE TABLE sx_badge_service_name_terms(
   terms_text BLOB NOT NULL
 ) STRICT;
 CREATE TABLE sx_badge_service_name_sale(sale_on INTEGER NOT NULL) STRICT;
-CREATE TABLE sx_badge_service_chain_log_cursors(
+CREATE TABLE sx_badge_service_name_log_cursors(
   source BLOB NOT NULL PRIMARY KEY,
   last_block INTEGER NOT NULL
 ) STRICT;
-CREATE TABLE sx_badge_service_eth_payments(
+CREATE TABLE sx_badge_service_name_eth_payments(
   tx_hash BLOB NOT NULL,
   log_index INTEGER NOT NULL,
   controller BLOB NOT NULL,
@@ -318,14 +320,13 @@ CREATE TABLE sx_badge_service_eth_payments(
   cost TEXT NOT NULL,
   block_number INTEGER NOT NULL,
   paid_at TEXT NOT NULL,
+  dispute_until TEXT,
+  listed_alerted TEXT,
   PRIMARY KEY(tx_hash, log_index)
 ) STRICT;
-CREATE TABLE sx_badge_service_screening_reports(
-  subject TEXT NOT NULL,
-  address TEXT NOT NULL,
-  entries TEXT NOT NULL,
-  reported_at TEXT NOT NULL,
-  PRIMARY KEY(subject, address)
+CREATE TABLE sx_badge_service_name_holder_alerts(
+  label_hash BLOB NOT NULL PRIMARY KEY,
+  listed_alerted TEXT NOT NULL
 ) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id
@@ -463,6 +464,3 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON sx_bad
 CREATE INDEX sx_badge_service_idx_invoices_screening ON sx_badge_service_invoices(
   screening_since
 ) WHERE screening_since IS NOT NULL AND screened_at IS NULL;
-CREATE INDEX sx_badge_service_idx_invoices_payers_due ON sx_badge_service_invoices(
-  payers_due_since
-) WHERE payers_due_since IS NOT NULL;

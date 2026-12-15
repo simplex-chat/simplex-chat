@@ -188,7 +188,7 @@ write :: DBStore -> NameRegistrationOrder -> IO VersionWrite
 write st r = withTransaction st $ \db -> updateRegistration db r (at 1)
 
 namesTables :: [Text]
-namesTables = map ("sx_badge_service_name_" <>) ["prepaid_codes", "registrations", "invoices", "record_edits", "record_changes", "transactions", "balances", "late_credits", "terms", "sale"]
+namesTables = map ("sx_badge_service_name_" <>) ["prepaid_codes", "registrations", "invoices", "record_edits", "record_changes", "transactions", "balances", "late_credits", "terms", "sale", "log_cursors", "eth_payments", "holder_alerts"]
 
 -- | Added to the badge tables' payments by the names migrations.
 balancePaymentColumns :: [Text]
@@ -198,7 +198,7 @@ invoiceProductColumns :: [Text]
 invoiceProductColumns = ["product", "provider_ref"]
 
 invoiceScreeningColumns :: [Text]
-invoiceScreeningColumns = ["screening_since", "screened_at", "sanctions_read_at", "held_for"]
+invoiceScreeningColumns = ["screening_since", "screened_at", "sanctions_read_at", "held_for", "payers_read_at", "extra_received_at", "listed_alerted"]
 
 badgeTables :: [Text]
 badgeTables = map ("sx_badge_service_" <>) ["invoices", "payments", "badge_prices", "badge_offers", "badge_purchases", "badge_ledger", "badge_issuances", "badge_codes", "badge_code_invoices", "group"]
@@ -207,7 +207,7 @@ testNamesDownUp :: IO ()
 testNamesDownUp = withServiceStore $ \st -> do
   let names = dropWhile ((/= "20261013_names") . name) storeServiceSchemaMigrations
       badgeColumns = mapM (fmap sort . columnsOf st) badgeTables
-  map name names `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening"]
+  map name names `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening", "20261216_payer_checks"]
   seedBadgePrice st "price1"
   createInvoiceRows st sampleInvoice `shouldReturn` Right ()
   let NewInvoice {niInvoiceId = InvoiceId badgeInvoice, niProviderRef = badgeRef} = sampleInvoice

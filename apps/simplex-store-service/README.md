@@ -1424,31 +1424,41 @@ received. Each screened
 invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that cannot be
 read are retried each pass, and each invoice's reason is told to the group once while it lasts.
 
-The payers of a Bitcoin invoice that was not screened at its settlement are checked by a lane of
-their own every 5 minutes: the invoices paid or expired with a payment when the migration
-`20261216_payer_checks` ran, and an expired invoice whenever a new payment figure is written to it.
-Such an invoice has `payers_due_since` until its payers are read; the lane reads the node's
-`getblockchaininfo` and `getindexinfo`, reads each transaction by its id when the node keeps a
-transaction index, and otherwise reads the blocks once for all due invoices, back to the oldest
-one's date. A listed payer is told to the group; the invoice, its badge code and its name order are
-not changed. Each read invoice records `screened_at` and `sanctions_read_at`.
+The payers of a Bitcoin invoice outside that screening are checked by a lane of their own every 5
+minutes, while a BTCPay section sets a node: an invoice not open, with a payment, that was not
+screened at its settlement, until its payers are read and again after each new payment figure, and
+a paid invoice whose provider reads more money received than recorded (`extra_received_at`), as
+BTCPay's `InvoiceReceivedPayment` webhook tells. The lane reads the node's pruned height
+(`getblockchaininfo`), then each transaction by its id, and the blocks once for the transactions
+not found so, back to the oldest of their invoices' dates. A listed payer is told to the group, and
+again only when the listed payers or their entries change (`listed_alerted`); the invoice, its
+badge code and its name order are not changed. Each read invoice records `payers_read_at`, the time
+before the read. An invoice whose payers cannot be read is told once per reason and tried again
+after 5 minutes, then after twice the last wait, up to a day.
 
-With `[names]`, the service also checks every ether payment for a name and every holder of a name:
+With `[names]`, the service also checks every ether payment for a name and every holder of a name;
+`[chain] payments_from_block` is then required:
 
-- every 5 minutes, the controller's `NameRegistered` and `NameRenewed` logs and its name policy's
-  terms acceptance logs since the last read, from `[chain] payments_from_block`, and those of each
-  of `[chain] earlier_controllers`, in queries of at most `[chain] log_blocks` blocks, at the
-  confirmation depth. A payment with a cost above 0 is stored in `eth_payments` with its payers:
-  the transaction's sender, and a registration's owner or a renewal's holder;
+- every 5 minutes, the logs of the controller and of its name policy at each range's end block, from
+  `[chain] payments_from_block` up to the finalized block, and those of each of
+  `[chain] earlier_controllers`, in queries of at most `[chain] log_blocks` blocks. A registration
+  whose base cost and premium are above 0, and a renewal whose cost is above 0, are stored in
+  `name_eth_payments` with their payers: the transaction's sender, and a registration's owner or a
+  renewal's holder, from the terms acceptance of the same transaction and label. The store
+  service's own registrations cost 0 on chain and are not stored;
 - with each new version of the lists, and at least once a day, every stored payment again, and
-  every holder of a live name, read by `ownerOf` at the latest block.
+  every live name's holders at the latest block: the holder of its token (`ownerOf`), the owner of
+  its records in the registry (`owner(bytes32)`), and the holder of each subname that the subname
+  registrar names.
 
-A listed payer or holder is told to the group once per payment or name and listed address, and
-again only when that address's list entries change (`screening_reports`). A payment's message
-gives the name, the transaction, its date, its kind, its cost in ETH and, for a registration with a
-dispute period, the end of that period; a holder's gives the name, the date of its last transfer to
-the holder and the name's expiry. Nothing is changed on chain. A read that fails is retried at the
-next pass and told to the group once while it lasts.
+A payment with listed payers is told to the group with every listed payer, and again only when they
+or their entries change (`listed_alerted`); a name with listed holders likewise, with each holder's
+roles (`name_holder_alerts`). An address that leaves the lists and is listed again is told again. A
+payment's message gives the name, the transaction, its date, its kind, its cost in ETH and, for a
+registration on a controller with `MIN_DISPUTE_DAYS`, the last day on which it can be ended; a
+name's gives its expiry and, for a listed token holder, the date of its last transfer to that
+holder. Nothing is changed on chain. A read that fails is retried at the next pass and told to the
+group once while it lasts, with the controller and the blocks.
 
 A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
 the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk

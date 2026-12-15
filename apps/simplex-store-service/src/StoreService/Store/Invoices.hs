@@ -48,10 +48,9 @@ module StoreService.Store.Invoices
     screeningInvoices,
     invoiceScreening,
     recordScreening,
-    markPayersDue,
     payersDueInvoices,
-    recordPayerCheck,
-    claimReport,
+    recordPayersRead,
+    setExtraReceived,
   )
 where
 
@@ -75,7 +74,7 @@ import Simplex.Chat.Badges (BadgeType (..))
 import Simplex.Chat.StoreService (BadgePrice (..), BadgeOffer (..))
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..), BadgeItemStatus (..), BadgeOfferId (..), BadgePriceId (..), OfferDiscount (..))
 import Simplex.Chat.Store.Shared (insertedRowId)
-import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency, CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), PaymentStatus (..), ServicePaymentDestination (..))
+import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), PaymentStatus (..), ServicePaymentDestination (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withConnection, withTransaction)
 import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -748,38 +747,28 @@ recordScreening db (InvoiceId invId) listsAt heldFor now =
       (mkQuery "UPDATE @invoices SET screened_at = ?, sanctions_read_at = ?, held_for = ? WHERE invoice_id = ? AND screening_since IS NOT NULL AND screened_at IS NULL")
       (truncateToSecond now, listsAt, heldFor, invId)
 
-markPayersDue :: DB.Connection -> InvoiceId -> UTCTime -> IO ()
-markPayersDue db (InvoiceId invId) now =
-  DB.execute db (mkQuery "UPDATE @invoices SET payers_due_since = ? WHERE invoice_id = ? AND payers_due_since IS NULL AND screening_since IS NULL") (truncateToSecond now, invId)
-
-payersDueInvoices :: DBStore -> IO [(InvoiceId, InvoiceKind, PaymentProvider, Text, UTCTime)]
+payersDueInvoices :: DBStore -> IO [(InvoiceId, InvoiceKind, PaymentProvider, Text, UTCTime, Maybe Text)]
 payersDueInvoices st = do
-  rows <- withConnection st $ \db -> DB.query_ db qPayersDueInvoices
-  pure [(InvoiceId i, kind, p, ref, createdAt) | (i, kind, providerTxt, ref, createdAt) <- rows, Just p <- [textDecode providerTxt]]
+  rows <- withConnection st $ \db -> DB.query db qPayersDueInvoices (CCBtc, ISOpen)
+  pure [(InvoiceId i, kind, p, ref, createdAt, alerted) | (i, kind, providerTxt, ref, createdAt, alerted) <- rows, Just p <- [textDecode providerTxt]]
 
 qPayersDueInvoices :: Query
 qPayersDueInvoices =
-  mkQuery "SELECT invoice_id, product, provider, provider_ref, created_at FROM @invoices WHERE payers_due_since IS NOT NULL ORDER BY payers_due_since, invoice_id"
-
-recordPayerCheck :: DB.Connection -> InvoiceId -> Maybe UTCTime -> UTCTime -> IO ()
-recordPayerCheck db (InvoiceId invId) listsAt now =
-  DB.execute
-    db
-    (mkQuery "UPDATE @invoices SET screened_at = ?, sanctions_read_at = ?, payers_due_since = NULL WHERE invoice_id = ? AND payers_due_since IS NOT NULL")
-    (truncateToSecond now, listsAt, invId)
-
-claimReport :: DB.Connection -> Text -> Text -> Text -> UTCTime -> IO Bool
-claimReport db subject address entries now = do
-  prior <- listToMaybe . map fromOnly <$> DB.query db (mkQuery "SELECT entries FROM @screening_reports WHERE subject = ? AND address = ?") (subject, address)
-  if prior == Just entries
-    then pure False
-    else True <$ DB.execute db qClaimReport (subject, address, entries, truncateToSecond now)
-
-qClaimReport :: Query
-qClaimReport =
   mkQuery $
-    "INSERT INTO @screening_reports (subject, address, entries, reported_at) VALUES (?,?,?,?) "
-      <> "ON CONFLICT (subject, address) DO UPDATE SET entries = excluded.entries, reported_at = excluded.reported_at"
+    "SELECT i.invoice_id, i.product, i.provider, i.provider_ref, i.created_at, i.listed_alerted FROM @invoices i "
+      <> "JOIN @payments p ON p.invoice_id = i.invoice_id "
+      <> "WHERE i.payment_crypto_currency = ? AND i.status <> ? "
+      <> "AND ((i.screening_since IS NULL AND (i.payers_read_at IS NULL OR i.payers_read_at <= p.updated_at)) "
+      <> "OR (i.extra_received_at IS NOT NULL AND (i.payers_read_at IS NULL OR i.payers_read_at <= i.extra_received_at))) "
+      <> "ORDER BY i.created_at, i.invoice_id"
+
+recordPayersRead :: DB.Connection -> InvoiceId -> UTCTime -> Maybe Text -> IO ()
+recordPayersRead db (InvoiceId invId) readAt alerted =
+  DB.execute db (mkQuery "UPDATE @invoices SET payers_read_at = ?, listed_alerted = ? WHERE invoice_id = ?") (truncateToSecond readAt, alerted, invId)
+
+setExtraReceived :: DB.Connection -> InvoiceId -> UTCTime -> IO ()
+setExtraReceived db (InvoiceId invId) now =
+  DB.execute db (mkQuery "UPDATE @invoices SET extra_received_at = ? WHERE invoice_id = ?") (truncateToSecond now, invId)
 
 markCodePaid :: DB.Connection -> ByteString -> UTCTime -> IO ()
 markCodePaid db codeHash expiresAt =

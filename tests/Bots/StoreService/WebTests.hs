@@ -64,7 +64,7 @@ import StoreService.Catalog (catalogCurrency, defaultCatalog)
 import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), NamesConfig (..), PollConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultLogLevel, providerCheckoutTimeoutMicros, providerTimeoutMicros)
 import StoreService.Names.Signatures (AgreedTerms)
 import StoreService.Names.Store (BrokenInvariant (..))
-import StoreService.Orders (cancelOpenInvoice, codeLifetime, expireOverdue, settleOrder)
+import StoreService.Orders (Release (..), cancelOpenInvoice, codeLifetime, expireOverdue, settleOrder, settleOrderAs)
 import StoreService.Poller
 import StoreService.Providers
 import StoreService.Providers.BTCPay (btcpayProvider, listPageSize, maxListPages)
@@ -339,6 +339,7 @@ badgeWebTests = do
     it "reads only the invoices it is waiting on, and lists on the stray cadence, recording when the provider's list succeeded" testPassReadsWhatItAwaits
     it "asks the provider nothing when it is waiting on nothing" testIdlePassAsksNothing
     it "issues a badge code paid in bitcoin once its payers are screened, alerting once while they cannot be read, and never for a listed payer" testPayerScreeningPass
+    it "reads the payers of bitcoin invoices outside settlement screening once per payment figure and per money after paid, changing nothing, and waits longer after each failed read" testBitcoinPayerChecks
     it "lists instead of reading once too many invoices are open" testManyOpenInvoicesList
     it "sweeps nothing when no provider can account for the rows" testNoProviderAccountsForNothing
     it "holds the sweep for one row a configured provider does not own" testMixedProvidersHoldTheSweep
@@ -483,7 +484,7 @@ testMigrationOrder = do
   [(a, b) | (a, b) <- zip declared (drop 1 declared), a >= b] `shouldBe` []
   let (badges, ours) = span (`elem` badgeMigrations) (map name storeServiceSchemaMigrations)
   badges `shouldBe` badgeMigrations
-  ours `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening"]
+  ours `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening", "20261216_payer_checks"]
   length (mapMaybe toDownMigration storeServiceSchemaMigrations) `shouldBe` length storeServiceSchemaMigrations
   where
     badgeMigrations = ["20260915_badge_service_schema", "20260918_badge_group_ops", "20260925_badge_store_receipts", "20261012_badge_subscriptions"]
@@ -3115,6 +3116,88 @@ testPayerScreeningPass = bounded "payer screening" $ do
       alerted `shouldReturn` ["payments: invoice p-2 was paid from a listed address, so its badge code is not issued: bc1qlisted: ofac:7"]
       pass
       alerted `shouldReturn` []
+
+testBitcoinPayerChecks :: IO ()
+testBitcoinPayerChecks = bounded "Bitcoin payer checks" $ do
+  payers <- newIORef (Right (Just [listedHash]))
+  reads' <- newIORef []
+  let payersOf invoices = do
+        modifyIORef' reads' (<> map fst invoices)
+        r <- readIORef payers
+        pure $ map (const r) invoices
+  withStubPollerOf (\ref -> (stubProvider ref) {pPayers = Just $ \_ _ -> readIORef payers, pPayersOf = Just payersOf}) raceHold $ \ref poller0 env client ->
+    withTempDirectory "tests/tmp" "payer-checks" $ \dir -> do
+      let file = dir <> "/sanctioned-addresses.txt"
+          st = weStore env
+          screeningOf iid = (`fieldOf` "screening") <$> (jsonObject =<< webGet client (invoicePath iid))
+          readRefs = atomicModifyIORef' reads' (\rs -> ([], rs))
+          listed providerRef = "sanctions: badge invoice " <> providerRef <> " was paid from a listed address: bc1qlisted: ofac:7"
+          withUnits u = \case
+            RCrypto cr -> RCrypto cr {crUnits = Just u}
+            r -> r
+      T.writeFile file $ T.unlines ["# ofac 2026-12-06T10:00:00Z 1", "btc:" <> T.replicate 20 "11" <> "\tbc1qlisted\tofac:7"]
+      sanctions <- newSanctions (Just file)
+      alerts <- newIORef []
+      let poller = poller0 {peSanctions = sanctions, peReport = \a -> modifyIORef' alerts (a :)}
+          alerted = reverse <$> atomicModifyIORef' alerts (\as -> ([], as))
+          lane = bitcoinPayersPass poller
+      seedBadgePrice st "price1"
+      paid <- seedOpenRef st 1 "p-1" someExpiry
+      settle st paid (SigSettled (withUnits 50000 $ rcv 500 (Just "0.00050000")) settleAt) settleAt `shouldReturn` ISPaid
+      part <- seedOpenRef st 2 "p-2" someExpiry
+      settle st part (SigFunded (rcv 200 (Just "0.00020000")) PaidInPart) settleAt `shouldReturn` ISOpen
+      settle st part (SigClosed (rcv 200 (Just "0.00020000")) PaidInPart) settleAt `shouldReturn` ISExpired
+      stillOpen <- seedOpenRef st 3 "p-3" someExpiry
+      settle st stillOpen (SigFunded (rcv 100 (Just "0.00010000")) PaidInPart) settleAt `shouldReturn` ISOpen
+      t0 <- currentSecond
+      lane t0
+      readRefs `shouldReturn` ["p-1", "p-2"]
+      alerted `shouldReturn` [listed "p-1", listed "p-2"]
+      bcPaymentStatus <$> settledCode st paid `shouldReturn` CPSPaid
+      (,) <$> invoiceStatus st paid <*> invoiceStatus st part `shouldReturn` (ISPaid, ISExpired)
+      screeningOf paid `shouldReturn` Nothing
+      lane t0
+      readRefs `shouldReturn` []
+      settle st part (SigClosed (rcv 300 (Just "0.00030000")) PaidInPart) (addUTCTime 10 t0) `shouldReturn` ISExpired
+      lane (addUTCTime 20 t0)
+      readRefs `shouldReturn` ["p-2"]
+      alerted `shouldReturn` []
+      setSignals ref [("p-1", SigSettled (withUnits 60000 $ rcv 600 (Just "0.00060000")) settleAt)]
+      runOnePass poller
+      setSignals ref []
+      lane (addUTCTime 30 t0)
+      readRefs `shouldReturn` ["p-1"]
+      alerted `shouldReturn` []
+      writeIORef payers (Left (ProviderError "the node is down"))
+      settle st part (SigClosed (rcv 400 (Just "0.00040000")) PaidInPart) (addUTCTime 40 t0) `shouldReturn` ISExpired
+      lane (addUTCTime 50 t0)
+      readRefs `shouldReturn` ["p-2"]
+      alerted `shouldReturn` ["sanctions: the payers of badge invoice p-2 could not be read: the node is down"]
+      lane (addUTCTime 60 t0)
+      readRefs `shouldReturn` []
+      lane (addUTCTime 400 t0)
+      readRefs `shouldReturn` ["p-2"]
+      alerted `shouldReturn` []
+      writeIORef payers (Right (Just [listedHash]))
+      lane (addUTCTime 900 t0)
+      readRefs `shouldReturn` []
+      lane (addUTCTime 1100 t0)
+      readRefs `shouldReturn` ["p-2"]
+      alerted `shouldReturn` []
+      writeIORef payers (Right (Just [LHBtc $ BC.replicate 20 '\x22']))
+      expired <- seedOpenRef st 4 "p-4" someExpiry
+      settle st expired (SigClosed (rcv 500 (Just "0.00050000")) PaidInFull) (addUTCTime 1150 t0) `shouldReturn` ISExpired
+      lane (addUTCTime 1200 t0)
+      readRefs `shouldReturn` ["p-4"]
+      settleOrderAs Screen st (weWaiters env) Nothing expired settledSignal (addUTCTime 1300 t0) `shouldReturn` ISPaid
+      bcPaymentStatus <$> settledCode st expired `shouldReturn` CPSUnpaid
+      screenPass poller (addUTCTime 1310 t0)
+      bcPaymentStatus <$> settledCode st expired `shouldReturn` CPSPaid
+      lane (addUTCTime 1400 t0)
+      readRefs `shouldReturn` []
+      alerted `shouldReturn` []
+  where
+    listedHash = LHBtc $ BC.replicate 20 '\x11'
 
 testSettlesWithNoWebhookAtAll :: IO ()
 testSettlesWithNoWebhookAtAll = bounded "no webhook at all" $ withFakePoller $ \fake poller env client -> do

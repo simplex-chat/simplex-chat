@@ -5,9 +5,7 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 
 module StoreService.Providers.BitcoinNode
-  ( NodeState (..),
-    scriptHash,
-    nodeState,
+  ( scriptHash,
     payerHashes,
     payerHashesOf,
   )
@@ -26,7 +24,7 @@ import qualified Data.ByteString as B
 import Data.Containers.ListUtils (nubOrd)
 import Data.Int (Int64)
 import qualified Data.Map.Strict as M
-import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isNothing, mapMaybe)
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -53,39 +51,32 @@ scriptHash s
     hash160 :: ByteString -> ByteString
     hash160 = BA.convert . (hashWith RIPEMD160 :: ByteString -> Digest RIPEMD160) . BA.convert . (hashWith SHA256 :: ByteString -> Digest SHA256)
 
-data NodeState = NodeState {nsPrunedBelow :: Maybe Int64, nsTxIndex :: Bool}
-
-nodeState :: Manager -> Int -> NodeConfig -> IO (Either ProviderError NodeState)
-nodeState manager micros node = runExceptT $ do
-  prunedBelow <- nodeCall manager micros node "getblockchaininfo" [] >>= parsedAnswer "getblockchaininfo" chainInfo
-  txIndex <- nodeCall manager micros node "getindexinfo" [] >>= parsedAnswer "getindexinfo" indexInfo
-  pure NodeState {nsPrunedBelow = prunedBelow, nsTxIndex = txIndex}
+payerHashesOf :: Manager -> Int -> NodeConfig -> [(UTCTime, [Text])] -> IO [Either ProviderError (Maybe [ListedHash])]
+payerHashesOf manager micros node invoices =
+  runExceptT (nodeCall manager micros node "getblockchaininfo" [] >>= parsedAnswer "getblockchaininfo" prunedHeight) >>= \case
+    Left e -> pure $ map (const $ Left e) invoices
+    Right prunedBelow -> do
+      known <- M.fromList <$> mapM (\txid -> (,) txid <$> transactionById manager micros node txid) (nubOrd $ concatMap snd invoices)
+      let unknown = M.keysSet $ M.filter isNothing known
+          since = minimum [s | (s, txids) <- invoices, any (`S.member` unknown) txids]
+      (found, stopped) <- if S.null unknown then pure (M.empty, Nothing) else walkFor prunedBelow since unknown
+      mapM (runExceptT . fmap (fmap concat . sequence) . mapM (hashesOf known found stopped) . nubOrd . snd) invoices
   where
-    chainInfo = J.withObject "chain" $ \o ->
+    prunedHeight :: J.Value -> JT.Parser (Maybe Int64)
+    prunedHeight = J.withObject "chain" $ \o ->
       o .: "pruned" >>= \case
         True -> o .:? "pruneheight"
         False -> pure Nothing
-    indexInfo = J.withObject "indexes" $ \o -> o .:? "txindex" >>= maybe (pure False) (J.withObject "txindex" (.: "synced"))
-
-payerHashesOf :: Manager -> Int -> NodeConfig -> [(UTCTime, [Text])] -> IO [Either ProviderError (Maybe [ListedHash])]
-payerHashesOf manager micros node invoices =
-  nodeState manager micros node >>= \case
-    Left e -> pure $ map (const $ Left e) invoices
-    Right NodeState {nsTxIndex = True} -> mapM byIds invoices
-    Right NodeState {nsPrunedBelow} -> do
-      (found, stopped) <- walkFor nsPrunedBelow (minimum $ map fst invoices) (nubOrd $ concatMap snd invoices)
-      mapM (inBlocks found stopped) invoices
-  where
-    byIds (since, txids) = payerHashes manager micros node since txids
-    inBlocks found stopped invoice@(_, txids) = case mapM (`M.lookup` found) txids of
-      Just blocks -> runExceptT $ Just . concat <$> mapM (uncurry $ blockHashes manager micros node) (zip txids blocks)
-      Nothing -> maybe (byIds invoice) (pure . Left) stopped
-    walkFor prunedBelow since txids =
+    hashesOf known found stopped txid = case M.lookup txid known of
+      Just (Just tx) -> knownHashes manager micros node txid tx
+      _ -> case M.lookup txid found of
+        Just block -> Just <$> blockHashes manager micros node txid block
+        Nothing -> throwError $ fromMaybe (ProviderError $ "bitcoin node: transaction " <> txid <> " is in no block since its invoice was created") stopped
+    walkFor prunedBelow since wanted =
       runExceptT (nodeCall manager micros node "getbestblockhash" [] >>= parsedAnswer "getbestblockhash" J.parseJSON) >>= \case
         Left e -> pure (M.empty, Just e)
         Right tip -> walk blocksPastBound tip M.empty
       where
-        wanted = S.fromList txids
         earliest = floor (utcTimeToPOSIXSeconds since) - blockTimeSlack
         walk left hash found
           | M.size found == S.size wanted || left <= 0 = pure (found, Nothing)
@@ -123,6 +114,24 @@ hexScript h = case BAE.convertFromBase BAE.Base16 (encodeUtf8 h) of
   Right (b :: ByteString) -> pure b
   Left _ -> throwError $ ProviderError "bitcoin node getrawtransaction: a script that is not hex"
 
+transactionById :: Manager -> Int -> NodeConfig -> Text -> IO (Maybe (Maybe Text, [(Text, Int)]))
+transactionById manager micros node txid =
+  rpc manager micros node "getrawtransaction" [J.String txid, J.Number 1] >>= \case
+    Right tx | Right known <- JT.parseEither knownTx tx -> pure $ Just known
+    _ -> pure Nothing
+  where
+    knownTx :: J.Value -> JT.Parser (Maybe Text, [(Text, Int)])
+    knownTx = J.withObject "transaction" $ \o -> (,) <$> o .:? "blockhash" <*> (o .: "vin" >>= mapM (J.withObject "input" $ \i -> (,) <$> i .: "txid" <*> i .: "vout"))
+
+knownHashes :: Manager -> Int -> NodeConfig -> Text -> (Maybe Text, [(Text, Int)]) -> ExceptT ProviderError IO (Maybe [ListedHash])
+knownHashes manager micros node txid (block_, inputs) =
+  maybe (sequence <$> mapM spentScript inputs >>= mapM (fmap (mapMaybe scriptHash) . mapM hexScript)) (fmap Just . blockHashes manager micros node txid) block_
+  where
+    spentScript (spent, n) =
+      nodeCall manager micros node "gettxout" [J.String spent, J.Number (fromIntegral n), J.Bool False] >>= \case
+        J.Null -> pure Nothing
+        out -> Just <$> parsedAnswer "gettxout" (J.withObject "output" $ \o -> o .: "scriptPubKey" >>= J.withObject "scriptPubKey" (.: "hex")) out
+
 payerHashes :: Manager -> Int -> NodeConfig -> UTCTime -> [Text] -> IO (Either ProviderError (Maybe [ListedHash]))
 payerHashes manager micros node since txids = runExceptT $ fmap concat . sequence <$> mapM inputHashes (nubOrd txids)
   where
@@ -130,15 +139,10 @@ payerHashes manager micros node since txids = runExceptT $ fmap concat . sequenc
     call = nodeCall manager micros node
     parsed :: Text -> (J.Value -> JT.Parser a) -> J.Value -> ExceptT ProviderError IO a
     parsed = parsedAnswer
-    inputHashes txid = do
-      known <- liftIO $ rpc manager micros node "getrawtransaction" [J.String txid, J.Number 1]
-      case known of
-        Right tx | Right (block_, inputs) <- JT.parseEither knownTx tx -> maybe (sequence <$> mapM spentScript inputs >>= mapM (fmap (mapMaybe scriptHash) . mapM hexScript)) (fmap Just . blockHashes manager micros node txid) block_
-        _ -> call "getbestblockhash" [] >>= parsed "getbestblockhash" J.parseJSON >>= blockOf txid blocksPastBound >>= fmap Just . blockHashes manager micros node txid
-    spentScript (spent, n) =
-      call "gettxout" [J.String spent, J.Number (fromIntegral n), J.Bool False] >>= \case
-        J.Null -> pure Nothing
-        out -> Just <$> parsed "gettxout" (J.withObject "output" $ \o -> o .: "scriptPubKey" >>= J.withObject "scriptPubKey" (.: "hex")) out
+    inputHashes txid =
+      liftIO (transactionById manager micros node txid) >>= \case
+        Just tx -> knownHashes manager micros node txid tx
+        Nothing -> call "getbestblockhash" [] >>= parsed "getbestblockhash" J.parseJSON >>= blockOf txid blocksPastBound >>= fmap Just . blockHashes manager micros node txid
     blockOf txid left hash = do
       (txs, time, previous) <- call "getblock" [J.String hash, J.Number 1] >>= parsed "getblock" blockTxs
       if
@@ -146,8 +150,6 @@ payerHashes manager micros node since txids = runExceptT $ fmap concat . sequenc
         | left <= 0 -> throwError $ ProviderError $ "bitcoin node: transaction " <> txid <> " is in no block since its invoice was created"
         | otherwise -> maybe (throwError $ ProviderError $ "bitcoin node: transaction " <> txid <> " is in no block") (blockOf txid (if time < earliest then left - 1 else blocksPastBound)) previous
     earliest = floor (utcTimeToPOSIXSeconds since) - blockTimeSlack
-    knownTx :: J.Value -> JT.Parser (Maybe Text, [(Text, Int)])
-    knownTx = J.withObject "transaction" $ \o -> (,) <$> o .:? "blockhash" <*> (o .: "vin" >>= mapM (J.withObject "input" $ \i -> (,) <$> i .: "txid" <*> i .: "vout"))
     blockTxs :: J.Value -> JT.Parser ([Text], Int64, Maybe Text)
     blockTxs = J.withObject "block" $ \o -> (,,) <$> o .: "tx" <*> o .: "time" <*> o .:? "previousblockhash"
 

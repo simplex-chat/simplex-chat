@@ -24,6 +24,7 @@ module StoreService.Names.Chain
     transactionSender,
     ethCallAt,
     latestBlock,
+    finalizedBlock,
     nodeChainId,
     blockAt,
     confirmedNumber,
@@ -159,7 +160,7 @@ data Log = Log
   }
   deriving (Eq, Show)
 
-data BlockTag = Latest | Pending | AtBlock Word64
+data BlockTag = Latest | Pending | Finalized | AtBlock Word64
 
 rpcTimeout :: Int
 rpcTimeout = 10000000
@@ -198,6 +199,10 @@ nodeChainId c = rpc c "eth_chainId" [] quantity
 latestBlock :: ChainClient -> IO (Either ChainError Block)
 latestBlock c = blockByNumber c Latest
 {-# INLINE latestBlock #-}
+
+finalizedBlock :: ChainClient -> IO (Either ChainError Block)
+finalizedBlock c = blockByNumber c Finalized
+{-# INLINE finalizedBlock #-}
 
 -- | A block the node does not have is a failed read.
 blockAt :: ChainClient -> Word64 -> IO (Either ChainError Block)
@@ -255,6 +260,7 @@ blockTagParam :: BlockTag -> J.Value
 blockTagParam = \case
   Latest -> "latest"
   Pending -> "pending"
+  Finalized -> "finalized"
   AtBlock number -> J.String $ "0x" <> T.pack (showHex number "")
 
 -- | The dry run of a registrar transaction; an estimate above the configured cap is refused.

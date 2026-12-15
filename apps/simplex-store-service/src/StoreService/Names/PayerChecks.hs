@@ -20,21 +20,24 @@ import Control.Applicative ((<|>))
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM (TVar, atomically, newTVarIO, readTVar, readTVarIO, writeTVar)
 import Control.Logger.Simple (logError)
-import Control.Monad (forM, forM_, forever, when)
-import Control.Monad.Except (ExceptT (..), catchError, runExceptT, throwError)
+import Control.Monad (forM, forM_, forever, unless, when)
+import Control.Monad.Except (ExceptT (..), runExceptT, throwError, withExceptT)
 import Control.Monad.IO.Class (liftIO)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.Either (isRight)
-import Data.Foldable (foldrM)
+import Data.Containers.ListUtils (nubOrd)
+import Data.Either (isRight, lefts)
+import Data.List (sortOn)
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe)
+import Data.Ord (Down (..))
 import Data.Set (Set)
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Text.Encoding (decodeLatin1, encodeUtf8)
-import Data.Time.Clock (NominalDiffTime, UTCTime, diffUTCTime, getCurrentTime)
+import Data.Text.Encoding (decodeLatin1)
+import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Data.Word (Word64)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
@@ -44,13 +47,13 @@ import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD)
 import Simplex.Messaging.SystemTime (roundedToUTCTime)
 import Simplex.Messaging.Util (catchOwn', tshow)
-import StoreService.Names.Abi (AbiError, decodeAddress, stringAt, uintAt)
+import StoreService.Names.Abi (AbiError, decodeAddress, decodeUint256, stringAt, uintAt)
 import StoreService.Names.Census (Holding (..), holdings)
-import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, Hex32 (..), Log (..), TxHash (..), blockAt, confirmedNumber, getLogs, latestBlock, transactionSender)
-import StoreService.Names.Contracts (Contracts (..), disputeUntil, namePolicy)
-import StoreService.Names.Store (EthPayment (..), EthPaymentKind (..), ethPayments, logCursor, storeEthPayments)
-import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), Screening (..), screenHashes)
-import StoreService.Store.Invoices (claimReport)
+import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError (..), Hex32 (..), Log (..), TxHash (..), blockAt, finalizedBlock, getLogs, transactionSender)
+import StoreService.Names.Contracts (Contracts (..), callAt, isZeroAddress)
+import StoreService.Names.Store (EthPayment (..), EthPaymentKind (..), ethPayments, holderAlerts, logCursor, setHolderAlerts, setPaymentAlerted, storeEthPayments)
+import StoreService.Names.View (addressText)
+import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), Screening (..), listedText, screenHashes)
 
 data PayerChecks = PayerChecks
   { pcContracts :: Contracts,
@@ -80,146 +83,172 @@ fullCheckInterval :: NominalDiffTime
 fullCheckInterval = 86400
 
 payerChecksPass :: PayerChecks -> IO ()
-payerChecksPass pc@PayerChecks {pcSanctions = Sanctions {sFileTime}, pcCheckedAt, pcAlerted, pcReport} = do
-  read' <- runExceptT $ readPayments pc
+payerChecksPass pc@PayerChecks {pcSanctions = Sanctions {sFileTime}, pcCheckedAt, pcAlerted} = do
   now <- getCurrentTime
+  unread <- readPayments pc now
   version <- readTVarIO sFileTime
   due <- maybe True (\(at, seen) -> seen /= version || diffUTCTime now at >= fullCheckInterval) <$> readTVarIO pcCheckedAt
-  full <- if due then runExceptT (checkAll pc) else pure (Right ())
+  full <- if due then runExceptT (checkAll pc now) else pure (Right ())
   when (due && isRight full) $ atomically $ writeTVar pcCheckedAt (Just (now, version))
-  let failures = [msg | Left msg <- [read', full]]
+  let failures = unread <> lefts [full]
   new <- atomically $ do
     seen <- readTVar pcAlerted
     writeTVar pcAlerted $ S.fromList failures
     pure $ filter (`S.notMember` seen) failures
-  forM_ new $ \msg -> logError msg >> pcReport msg
+  mapM_ (tell pc) new
 
-readPayments :: PayerChecks -> ExceptT Text IO ()
-readPayments pc@PayerChecks {pcContracts = ct} = do
-  Block {blockNumber} <- chain "the latest block" $ latestBlock c
-  policy <- chain "the name policy" $ namePolicy ct
-  let to = confirmedNumber c blockNumber
-      sources = (cController, [cController, policy], cPaymentsFrom) : [(a, [a], from) | (a, from) <- cEarlierControllers]
-  forM_ sources $ \(source, contracts, from) -> readSource pc source contracts from to
+readPayments :: PayerChecks -> UTCTime -> IO [Text]
+readPayments pc@PayerChecks {pcContracts = ct} now =
+  finalizedBlock c >>= \case
+    Left e -> pure ["names: the payer checks could not read the finalized block: " <> tshow e]
+    Right Block {blockNumber} -> lefts <$> mapM (\(controller, from) -> runExceptT $ readSource pc now controller from blockNumber) sources
   where
     c@ChainClient {ccConfig = ChainConfig {cController, cPaymentsFrom, cEarlierControllers}} = ctChain ct
+    sources = (cController, cPaymentsFrom) : cEarlierControllers
 
-readSource :: PayerChecks -> Address -> [Address] -> Word64 -> Word64 -> ExceptT Text IO ()
-readSource pc@PayerChecks {pcStore, pcContracts = ct} source contracts from to = do
-  cursor <- liftIO $ withTransaction pcStore (`logCursor` source)
-  forM_ (blockRanges cLogBlocks (maybe from (+ 1) cursor) to) $ \(a, b) -> do
-    logs <- chain "the payment logs" $ logsIn c contracts [Just paymentTopics] a b
-    payments <- paymentsOf c source logs
-    liftIO $ withTransaction pcStore $ \db -> storeEthPayments db source b payments
-    liftIO $ mapM_ (screenPayment pc) payments
+readSource :: PayerChecks -> UTCTime -> Address -> Word64 -> Word64 -> ExceptT Text IO ()
+readSource pc@PayerChecks {pcStore, pcContracts = ct} now controller from to = do
+  cursor <- liftIO $ withTransaction pcStore (`logCursor` controller)
+  let ranges = blockRanges cLogBlocks (maybe from (+ 1) cursor) to
+  unless (null ranges) $ do
+    days <- withExceptT (failure Nothing) $ chainRead $ disputeDays ct controller
+    forM_ ranges $ \(a, b) -> do
+      payments <- withExceptT (failure $ Just (a, b)) $ do
+        policy <- chainRead $ callAt ct (AtBlock b) controller ("namePolicy()", "") decodeAddress
+        logs <- chainRead $ getLogs c (controller : [policy | not (isZeroAddress policy)]) [Just paymentTopics] a b
+        paymentsOf c controller days logs
+      liftIO $ withTransaction pcStore $ \db -> storeEthPayments db controller b payments
+      liftIO $ mapM_ (\p -> checkPayment pc now (p, Nothing)) payments
   where
     c@ChainClient {ccConfig = ChainConfig {cLogBlocks}} = ctChain ct
+    failure range e = "names: the payer checks could not read the payments to controller " <> addressText controller <> maybe "" (\(a, b) -> " in blocks " <> tshow a <> "-" <> tshow b) range <> ": " <> e
+
+disputeDays :: Contracts -> Address -> IO (Either ChainError (Maybe Integer))
+disputeDays ct controller =
+  callAt ct Latest controller ("MIN_DISPUTE_DAYS()", "") decodeUint256 >>= \case
+    Left (ChainReverted _) -> pure $ Right Nothing
+    r -> pure $ Just <$> r
 
 blockRanges :: Word64 -> Word64 -> Word64 -> [(Word64, Word64)]
 blockRanges size start to
   | start > to = []
   | otherwise = [(a, min to (a + size - 1)) | a <- [start, start + size .. to]]
 
-logsIn :: ChainClient -> [Address] -> [Maybe [Hex32]] -> Word64 -> Word64 -> IO (Either ChainError [Log])
-logsIn c contracts topics from to = runExceptT $ go from to
+paymentsOf :: ChainClient -> Address -> Maybe Integer -> [Log] -> ExceptT Text IO [EthPayment]
+paymentsOf c controller days logs = do
+  paid <- either throwError (pure . catMaybes) $ mapM decoded [l | l@Log {logAddress, logTopics = t : _} <- logs, logAddress == controller, t `elem` [registeredTopic, renewedTopic]]
+  let blocks = nubOrd [logBlock l | (l, _) <- paid]
+  times <- M.fromList . zip blocks <$> mapM (fmap (\Block {blockTimestamp} -> roundedToUTCTime blockTimestamp) . chainRead . blockAt c) blocks
+  forM paid $ \(l@Log {logTx, logIndex, logBlock}, (kind, label, cost, owner)) -> do
+    sender <- chainRead (transactionSender c logTx) >>= maybe (throwError $ "the node does not know transaction " <> txText logTx) pure
+    paidAt <- maybe (throwError $ "no time read for block " <> tshow logBlock) pure $ M.lookup logBlock times
+    pure
+      EthPayment
+        { epKind = kind,
+          epController = controller,
+          epLabel = label,
+          epRecorded = fromMaybe sender $ owner <|> holderOf l label,
+          epSender = sender,
+          epCost = cost,
+          epTx = logTx,
+          epLogIndex = logIndex,
+          epBlock = logBlock,
+          epPaidAt = paidAt,
+          epDisputeUntil = case kind of
+            EPRegistration -> (\d -> addUTCTime (fromInteger d * 86400) paidAt) <$> days
+            EPRenewal -> Nothing
+        }
   where
-    go a b =
-      ExceptT (getLogs c contracts topics a b) `catchError` \e ->
-        if b > a
-          then let m = a + (b - a) `div` 2 in (<>) <$> go a m <*> go (m + 1) b
-          else throwError e
-
-paymentsOf :: ChainClient -> Address -> [Log] -> ExceptT Text IO [EthPayment]
-paymentsOf c controller logs =
-  fmap concat $ forM [l | l@Log {logAddress, logTopics = t : _} <- logs, logAddress == controller, t `elem` [registeredTopic, renewedTopic]] $ \l ->
-    either (throwError . malformed l) pure (decoded l) >>= \case
-      Nothing -> pure []
-      Just (kind, label, cost, owner) -> do
-        sender <- chain "a payment's sender" (transactionSender c (logTx l)) >>= maybe (throwError $ "names: the node does not know transaction " <> txText (logTx l)) pure
-        Block {blockTimestamp} <- chain "a payment's block" $ blockAt c (logBlock l)
-        let recorded = fromMaybe sender $ owner <|> M.lookup (txBytes (logTx l)) holders
-        pure [EthPayment {epKind = kind, epController = controller, epLabel = label, epRecorded = recorded, epSender = sender, epCost = cost, epTx = logTx l, epLogIndex = logIndex l, epBlock = logBlock l, epPaidAt = roundedToUTCTime blockTimestamp}]
-  where
-    holders = M.fromList [(txBytes logTx, holder) | Log {logTopics = t : h : _, logTx} <- logs, t `elem` acceptanceTopics, Right holder <- [decodeAddress (unHex32 h)]]
-    decoded :: Log -> Either AbiError (Maybe (EthPaymentKind, Text, Integer, Maybe Address))
-    decoded Log {logTopics, logData} = case logTopics of
+    acceptances = M.fromListWith (<>) [((txBytes logTx, label), [(logIndex, holder)]) | Log {logTopics = t : h : _, logData, logTx, logIndex} <- logs, t `elem` acceptanceTopics, Right holder <- [decodeAddress (unHex32 h)], Right label <- [stringAt 0 logData]]
+    holderOf Log {logTx, logIndex} label = fmap snd $ listToMaybe $ sortOn (Down . fst) [a | a@(i, _) <- M.findWithDefault [] (txBytes logTx, label) acceptances, i < logIndex]
+    decoded :: Log -> Either Text (Maybe (Log, (EthPaymentKind, Text, Integer, Maybe Address)))
+    decoded l@Log {logTopics, logData, logTx} = first (malformed logTx) $ case logTopics of
       t : _ : o : _ | t == registeredTopic -> do
         label <- stringAt 0 logData
         cost <- (+) <$> uintAt 32 logData <*> uintAt 64 logData
         owner <- decodeAddress (unHex32 o)
-        pure $ if cost > 0 then Just (EPRegistration, label, cost, Just owner) else Nothing
+        pure $ if cost > 0 then Just (l, (EPRegistration, label, cost, Just owner)) else Nothing
       t : _ | t == renewedTopic -> do
         label <- stringAt 0 logData
         cost <- uintAt 32 logData
-        pure $ if cost > 0 then Just (EPRenewal, label, cost, Nothing) else Nothing
+        pure $ if cost > 0 then Just (l, (EPRenewal, label, cost, Nothing)) else Nothing
       _ -> pure Nothing
-    malformed Log {logTx} e = "names: a payment log of transaction " <> txText logTx <> " is malformed: " <> tshow e
+    malformed :: TxHash -> AbiError -> Text
+    malformed tx e = "a payment log of transaction " <> txText tx <> " is malformed: " <> tshow e
 
-screenPayment :: PayerChecks -> EthPayment -> IO ()
-screenPayment pc@PayerChecks {pcTLD, pcContracts = ct} EthPayment {epKind, epController, epLabel, epRecorded, epSender, epCost, epTx, epLogIndex, epPaidAt} =
-  listedOf pc [epRecorded, epSender] >>= mapM_ (\la -> claimed pc ("eth-payment:" <> txText epTx <> ":" <> tshow epLogIndex) la $ message la)
-  where
-    ChainClient {ccConfig = ChainConfig {cController}} = ctChain ct
-    message ListedAddress {laAddress, laEntries} = do
-      ends <- if epKind == EPRegistration && epController == cController then disputeText else pure ""
-      pure $
+checkPayment :: PayerChecks -> UTCTime -> (EthPayment, Maybe Text) -> IO ()
+checkPayment pc@PayerChecks {pcStore, pcTLD} now (EthPayment {epKind, epLabel, epRecorded, epSender, epCost, epTx, epLogIndex, epPaidAt, epDisputeUntil}, alerted) = do
+  listed <- listedOf pc [epRecorded, epSender]
+  when (listed /= alerted) $ do
+    withTransaction pcStore $ \db -> setPaymentAlerted db epTx epLogIndex listed
+    forM_ listed $ \text ->
+      tell pc $
         "sanctions: " <> nameText pcTLD epLabel <> " was paid from a listed address in transaction " <> txText epTx <> " on " <> timeText epPaidAt
-          <> ", a " <> kindText <> " of " <> ethText epCost <> " ETH" <> ends <> ": " <> laAddress <> ": " <> laEntries
+          <> ", a " <> kindText <> " of " <> ethText epCost <> " ETH" <> maybe "" ends epDisputeUntil <> ": " <> text
+  where
     kindText = case epKind of
       EPRegistration -> "registration"
       EPRenewal -> "renewal"
-    disputeText =
-      disputeUntil ct Latest (LabelHash $ keccak256 $ encodeUtf8 epLabel) >>= \case
-        Right (Just ends) -> pure $ "; it can be ended until " <> timeText (roundedToUTCTime ends)
-        _ -> pure ""
+    ends day
+      | day > now = "; it can be ended until " <> timeText day
+      | otherwise = "; it could be ended until " <> timeText day
 
-checkAll :: PayerChecks -> ExceptT Text IO ()
-checkAll pc@PayerChecks {pcStore, pcContracts = ct} = do
+checkAll :: PayerChecks -> UTCTime -> ExceptT Text IO ()
+checkAll pc@PayerChecks {pcStore} now = do
   payments <- liftIO $ withTransaction pcStore ethPayments
-  liftIO $ mapM_ (screenPayment pc) payments
-  held <- chain "the names' holders" $ holdings ct
-  liftIO $ mapM_ (screenHolding pc) held
+  liftIO $ mapM_ (checkPayment pc now) payments
+  checkHolders pc
 
-screenHolding :: PayerChecks -> Holding -> IO ()
-screenHolding pc@PayerChecks {pcTLD} h@Holding {hLabel, hLabelHash = LabelHash lh, hHolder, hExpires} =
-  listedOf pc [hHolder] >>= mapM_ (\la -> claimed pc ("holding:" <> hexText lh) la $ message la)
+checkHolders :: PayerChecks -> ExceptT Text IO ()
+checkHolders pc@PayerChecks {pcStore, pcContracts = ct, pcTLD} = do
+  (block, held) <- withExceptT (("names: the payer checks could not read the names' holders: " <>) . tshow) $ ExceptT $ holdings ct
+  alerted <- liftIO $ M.fromList <$> withTransaction pcStore holderAlerts
+  listed <- liftIO $ catMaybes <$> mapM listedHolders held
+  messages <- liftIO $ forM [(h, holders) | (h@Holding {hLabelHash}, holders) <- listed, M.lookup hLabelHash alerted /= Just (holdersText h holders Nothing)] $ \(h, holders) -> do
+    since <- if any ((== hTokenHolder h) . fst) holders then holderSince pc block h else pure Nothing
+    pure $ "sanctions: " <> nameText pcTLD (hLabel h) <> ", registered until " <> timeText (roundedToUTCTime $ hExpires h) <> ", is held by a listed address: " <> holdersText h holders since
+  liftIO $ withTransaction pcStore $ \db -> setHolderAlerts db [(hLabelHash h, holdersText h holders Nothing) | (h, holders) <- listed]
+  liftIO $ mapM_ (tell pc) messages
   where
-    message ListedAddress {laAddress, laEntries} = do
-      since <- holderSince pc h
-      pure $
-        "sanctions: " <> nameText pcTLD hLabel <> " is held by a listed address" <> maybe "" ((" since " <>) . timeText) since
-          <> ", until " <> timeText (roundedToUTCTime hExpires) <> ": " <> laAddress <> ": " <> laEntries
+    listedHolders h@Holding {hTokenHolder, hRecordsOwner, hSubnames} = do
+      let addresses = foldr (\a seen -> if a `elem` seen then seen else a : seen) [] $ hTokenHolder : hRecordsOwner : map snd hSubnames
+      holders <- catMaybes <$> mapM (\a -> fmap ((,) a) <$> listedEntries a) addresses
+      pure $ if null holders then Nothing else Just (h, holders)
+    listedEntries a =
+      screenHashes (Just $ pcSanctions pc) [LHEvm $ unAddress a] >>= \case
+        (_, Listed listed) -> pure $ Just listed
+        (_, Screened _) -> pure Nothing
+    holdersText Holding {hTokenHolder, hRecordsOwner, hSubnames} holders since =
+      T.intercalate "; " $ nubOrd [laAddress <> " (" <> T.intercalate ", " (roles a) <> "): " <> laEntries | (a, listed) <- holders, ListedAddress {laAddress, laEntries} <- listed]
+      where
+        roles a =
+          ["the name" <> maybe "" ((" since " <>) . timeText) since | a == hTokenHolder]
+            <> ["its records" | a == hRecordsOwner]
+            <> ["its subnames " <> T.intercalate ", " subnames | let subnames = [nameText pcTLD sub | (sub, holder) <- hSubnames, holder == a], not (null subnames)]
 
-holderSince :: PayerChecks -> Holding -> IO (Maybe UTCTime)
-holderSince PayerChecks {pcContracts = ct} Holding {hLabelHash = LabelHash lh, hHolder} =
-  latestBlock c >>= \case
-    Left _ -> pure Nothing
-    Right Block {blockNumber} -> foldrM newest Nothing $ blockRanges cLogBlocks cPaymentsFrom blockNumber
+holderSince :: PayerChecks -> Word64 -> Holding -> IO (Maybe UTCTime)
+holderSince PayerChecks {pcContracts = ct} block Holding {hLabelHash = LabelHash lh, hTokenHolder} = newest $ reverse $ blockRanges cLogBlocks cPaymentsFrom block
   where
     c@ChainClient {ccConfig = ChainConfig {cBaseRegistrar, cLogBlocks, cPaymentsFrom}} = ctChain ct
-    newest (a, b) = \case
-      Nothing ->
-        logsIn c [cBaseRegistrar] [Just [transferTopic], Nothing, Just [addressTopic hHolder], Just [Hex32 lh]] a b >>= \case
-          Right logs@(_ : _) -> either (const Nothing) (\Block {blockTimestamp} -> Just $ roundedToUTCTime blockTimestamp) <$> blockAt c (maximum $ map logBlock logs)
-          _ -> pure Nothing
-      found -> pure found
+    newest = \case
+      [] -> pure Nothing
+      (a, b) : older ->
+        getLogs c [cBaseRegistrar] [Just [transferTopic], Nothing, Just [addressTopic hTokenHolder], Just [Hex32 lh]] a b >>= \case
+          Right [] -> newest older
+          Right logs -> either (const Nothing) (\Block {blockTimestamp} -> Just $ roundedToUTCTime blockTimestamp) <$> blockAt c (maximum $ map logBlock logs)
+          Left _ -> pure Nothing
 
-listedOf :: PayerChecks -> [Address] -> IO [ListedAddress]
+listedOf :: PayerChecks -> [Address] -> IO (Maybe Text)
 listedOf PayerChecks {pcSanctions} addresses =
-  screenHashes (Just pcSanctions) (foldr distinct [] [LHEvm $ unAddress a | a <- addresses]) >>= \case
-    (_, Listed listed) -> pure listed
-    (_, Screened _) -> pure []
-  where
-    distinct h hs = if h `elem` hs then hs else h : hs
+  screenHashes (Just pcSanctions) (nubOrd [LHEvm $ unAddress a | a <- addresses]) >>= \case
+    (_, Listed listed) -> pure $ Just $ listedText listed
+    (_, Screened _) -> pure Nothing
 
-claimed :: PayerChecks -> Text -> ListedAddress -> IO Text -> IO ()
-claimed PayerChecks {pcStore, pcReport} subject ListedAddress {laAddress, laEntries} message = do
-  now <- getCurrentTime
-  new <- withTransaction pcStore $ \db -> claimReport db subject laAddress laEntries now
-  when new $ message >>= \msg -> logError msg >> pcReport msg
+tell :: PayerChecks -> Text -> IO ()
+tell PayerChecks {pcReport} msg = logError msg >> pcReport msg
 
-chain :: Text -> IO (Either ChainError a) -> ExceptT Text IO a
-chain what call = ExceptT $ either (Left . (("names: the payer checks could not read " <> what <> ": ") <>) . tshow) Right <$> call
+chainRead :: IO (Either ChainError a) -> ExceptT Text IO a
+chainRead = withExceptT tshow . ExceptT
 
 nameText :: SimplexTLD -> Text -> Text
 nameText tld label = label <> decodeLatin1 (strEncode tld)
@@ -232,9 +261,6 @@ txText = decodeLatin1 . strEncode
 
 txBytes :: TxHash -> ByteString
 txBytes (TxHash (Hex32 h)) = h
-
-hexText :: ByteString -> Text
-hexText = decodeLatin1 . strEncode . Hex32
 
 ethText :: Integer -> Text
 ethText wei = tshow whole <> fraction

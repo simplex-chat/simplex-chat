@@ -65,7 +65,7 @@ import StoreService.Names.View (addressText)
 import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runUnregisteredAlerts, runWorkers)
 import StoreService.Options
 import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk, peReport, peSanctions), newPollerEnv, newReadHints, runBitcoinPayerChecks, runPoller, runScreening)
-import StoreService.Providers (Provider (pProvider))
+import StoreService.Providers (Provider (pPayersOf, pProvider))
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Providers.Stripe (stripeProvider)
 import StoreService.Sanctions (Sanctions, newSanctions, runSanctionsReads)
@@ -344,7 +344,7 @@ storeService opts serviceCfg baseCfg env = do
         let msg = "sanctions: " <> section <> " sets no node_rpc_url, so the payers of its Bitcoin invoices are not screened"
         logWarn msg
         report msg
-      let payerLanes = map runPayerChecks payerChecks <> [runBitcoinPayerChecks pollerEnv | isJust sanctions]
+      let payerLanes = map runPayerChecks payerChecks <> [runBitcoinPayerChecks pollerEnv | isJust sanctions, any (isJust . pPayersOf) (badgeProviders <> nameProviders)]
       pure $ [runWebListeners webEnv, runPoller pollerEnv, runScreening pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane <> payerLanes
 
 startNames :: ChatController -> Turns -> Phases -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> Maybe Sanctions -> NamesConfig -> IO NamesEnv

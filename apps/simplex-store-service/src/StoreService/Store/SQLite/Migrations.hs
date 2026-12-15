@@ -641,12 +641,12 @@ m20261216_payer_checks =
   withPrefix
     servicePrefix
     [sql|
-CREATE TABLE @chain_log_cursors(
+CREATE TABLE @name_log_cursors(
   source BLOB NOT NULL PRIMARY KEY,
   last_block INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE @eth_payments(
+CREATE TABLE @name_eth_payments(
   tx_hash BLOB NOT NULL,
   log_index INTEGER NOT NULL,
   controller BLOB NOT NULL,
@@ -657,22 +657,19 @@ CREATE TABLE @eth_payments(
   cost TEXT NOT NULL,
   block_number INTEGER NOT NULL,
   paid_at TEXT NOT NULL,
+  dispute_until TEXT,
+  listed_alerted TEXT,
   PRIMARY KEY (tx_hash, log_index)
 ) STRICT;
 
-CREATE TABLE @screening_reports(
-  subject TEXT NOT NULL,
-  address TEXT NOT NULL,
-  entries TEXT NOT NULL,
-  reported_at TEXT NOT NULL,
-  PRIMARY KEY (subject, address)
+CREATE TABLE @name_holder_alerts(
+  label_hash BLOB NOT NULL PRIMARY KEY,
+  listed_alerted TEXT NOT NULL
 ) STRICT;
 
-ALTER TABLE @invoices ADD COLUMN payers_due_since TEXT;
-CREATE INDEX @idx_invoices_payers_due ON @invoices(payers_due_since) WHERE payers_due_since IS NOT NULL;
-UPDATE @invoices SET payers_due_since = datetime('now')
-WHERE payment_crypto_currency = 'btc' AND screening_since IS NULL AND status IN ('paid', 'expired')
-  AND invoice_id IN (SELECT invoice_id FROM @payments);
+ALTER TABLE @invoices ADD COLUMN payers_read_at TEXT;
+ALTER TABLE @invoices ADD COLUMN extra_received_at TEXT;
+ALTER TABLE @invoices ADD COLUMN listed_alerted TEXT;
 |]
 
 down_m20261216_payer_checks :: Query
@@ -680,11 +677,12 @@ down_m20261216_payer_checks =
   withPrefix
     servicePrefix
     [sql|
-DROP INDEX @idx_invoices_payers_due;
-ALTER TABLE @invoices DROP COLUMN payers_due_since;
-DROP TABLE @screening_reports;
-DROP TABLE @eth_payments;
-DROP TABLE @chain_log_cursors;
+ALTER TABLE @invoices DROP COLUMN listed_alerted;
+ALTER TABLE @invoices DROP COLUMN extra_received_at;
+ALTER TABLE @invoices DROP COLUMN payers_read_at;
+DROP TABLE @name_holder_alerts;
+DROP TABLE @name_eth_payments;
+DROP TABLE @name_log_cursors;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

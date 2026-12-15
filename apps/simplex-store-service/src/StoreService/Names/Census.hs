@@ -16,6 +16,7 @@ import Control.Concurrent.Async (mapConcurrently)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.ByteString (ByteString)
 import qualified Data.List.NonEmpty as L
+import qualified Data.Map.Strict as M
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word64)
@@ -46,7 +47,14 @@ data NameEntry = NameEntry {enLevel :: Int, enLength :: Int, enRecords :: Record
 data RegisteredNames = RegisteredNames {rgBlock :: Word64, rgNames :: [NameEntry]}
   deriving (Eq, Show)
 
-data Holding = Holding {hLabel :: Text, hLabelHash :: LabelHash, hHolder :: Address, hExpires :: SystemSeconds}
+data Holding = Holding
+  { hLabel :: Text,
+    hLabelHash :: LabelHash,
+    hExpires :: SystemSeconds,
+    hTokenHolder :: Address,
+    hRecordsOwner :: Address,
+    hSubnames :: [(Text, Address)]
+  }
   deriving (Eq, Show)
 
 data ReadsAt = ReadsAt
@@ -69,6 +77,25 @@ childrenPage = 100
 -- the subname registrar names an owner. A name whose resolver is not the configured one is counted without its records.
 registeredNames :: Contracts -> IO (Either ChainError RegisteredNames)
 registeredNames ct = runExceptT $ do
+  (block, env, live) <- liveAtLatest ct
+  RegisteredNames block <$> levels env 2 [node | (_, _, node) <- live]
+
+holdings :: Contracts -> IO (Either ChainError (Word64, [Holding]))
+holdings ct = runExceptT $ do
+  (block, env@ReadsAt {raRegistry}, live) <- liveAtLatest ct
+  tokenHolders <- readAll [readAt env (registrarOf ct) "ownerOf(uint256)" (uint256 i) decodeAddress | (i, _, _) <- live]
+  recordsOwners <- readAll [readAt env raRegistry "owner(bytes32)" node decodeAddress | (_, _, (node, _)) <- live]
+  subnames <- subnameHolders env [(node, (i, label)) | (i, _, (node, label)) <- live]
+  let held = M.fromListWith (flip (<>)) [(i, [s]) | (i, s) <- subnames]
+  pure
+    ( block,
+      [ Holding {hLabel = label, hLabelHash = LabelHash $ uint256 i, hExpires = RoundedSystemTime $ fromInteger expiry, hTokenHolder, hRecordsOwner, hSubnames = M.findWithDefault [] i held}
+        | ((i, expiry, (_, label)), hTokenHolder, hRecordsOwner) <- zip3 live tokenHolders recordsOwners
+      ]
+    )
+
+liveAtLatest :: Contracts -> ExceptT ChainError IO (Word64, ReadsAt, [(Integer, Integer, Node)])
+liveAtLatest ct = do
   Block {blockNumber, blockTimestamp} <- ExceptT $ latestBlock c
   let at = AtBlock blockNumber
   registry <- ExceptT $ callAt ct at cBaseRegistrar ("ens()", "") decodeAddress
@@ -76,17 +103,18 @@ registeredNames ct = runExceptT $ do
   base <- ExceptT $ callAt ct at cBaseRegistrar ("baseNode()", "") decodeBytes32
   live <- liveNames ct at blockTimestamp
   let env = ReadsAt {raContracts = ct, raAt = at, raRegistry = registry, raSubnames = subnames, raResolver = cResolver}
-  RegisteredNames blockNumber <$> levels env 2 [(childNode base (LabelHash $ uint256 i), label) | (i, _, label) <- live]
+  pure (blockNumber, env, [(i, expiry, (childNode base (LabelHash $ uint256 i), label)) | (i, expiry, label) <- live])
   where
     c@ChainClient {ccConfig = ChainConfig {cBaseRegistrar, cResolver}} = ctChain ct
 
-holdings :: Contracts -> IO (Either ChainError [Holding])
-holdings ct = runExceptT $ do
-  Block {blockNumber, blockTimestamp} <- ExceptT $ latestBlock $ ctChain ct
-  let at = AtBlock blockNumber
-  live <- liveNames ct at blockTimestamp
-  holders <- readAll [callAt ct at (registrarOf ct) ("ownerOf(uint256)", uint256 i) decodeAddress | (i, _, _) <- live]
-  pure [Holding {hLabel = label, hLabelHash = LabelHash $ uint256 i, hHolder = holder, hExpires = RoundedSystemTime $ fromInteger expiry} | ((i, expiry, label), holder) <- zip live holders]
+subnameHolders :: ReadsAt -> [(ByteString, (Integer, Text))] -> ExceptT ChainError IO [(Integer, (Text, Address))]
+subnameHolders env parents
+  | null parents = pure []
+  | otherwise = do
+      children <- childrenOf env [(node, name) | (node, (_, name)) <- parents]
+      let named = M.fromList parents
+          found = [((child, (i, label <> "." <> name)), holder) | (parent, (child, label), holder) <- children, Just (i, name) <- [M.lookup parent named]]
+      ([(i, (name, holder)) | ((_, (i, name)), holder) <- found] <>) <$> subnameHolders env (map fst found)
 
 liveNames :: Contracts -> BlockTag -> SystemSeconds -> ExceptT ChainError IO [(Integer, Integer, Text)]
 liveNames ct at time = do
@@ -109,7 +137,7 @@ levels env level nodes
   | null nodes = pure []
   | otherwise = do
       records <- recordsOf env nodes
-      children <- childrenOf env nodes
+      children <- map (\(_, child, _) -> child) <$> childrenOf env nodes
       (zipWith (\(_, label) r -> NameEntry level (T.length label) r) nodes records <>) <$> levels env (level + 1) children
 
 recordsOf :: ReadsAt -> [Node] -> ExceptT ChainError IO [RecordsSet]
@@ -130,14 +158,14 @@ recordsOfTexts contact channel = case (T.null contact, T.null channel) of
   (False, False) -> RBoth
 
 -- | A subname the subname registrar no longer names an owner of, as of a lapsed name or a previous owner, is left out.
-childrenOf :: ReadsAt -> [Node] -> ExceptT ChainError IO [Node]
+childrenOf :: ReadsAt -> [Node] -> ExceptT ChainError IO [(ByteString, Node, Address)]
 childrenOf env@ReadsAt {raSubnames} parents = do
   counts <- readAll [readAt env raSubnames "childrenLength(bytes32)" node decodeUint256 | (node, _) <- parents]
   let pages = [(node, start) | ((node, _), count) <- zip parents counts, start <- [0, childrenPage .. count - 1]]
   listed <- readAll [readAt env raSubnames "getChildren(bytes32,uint256,uint256)" (node <> uint256 start <> uint256 childrenPage) decodeLabels | (node, start) <- pages]
-  let found = [(childNode node (LabelHash labelHash), label) | ((node, _), children) <- zip pages listed, (labelHash, label) <- children]
-  owners <- readAll [readAt env raSubnames "ownerOf(uint256)" node decodeAddress | (node, _) <- found]
-  pure [child | (child, owner) <- zip found owners, not (isZeroAddress owner)]
+  let found = [(node, (childNode node (LabelHash labelHash), label)) | ((node, _), children) <- zip pages listed, (labelHash, label) <- children]
+  owners <- readAll [readAt env raSubnames "ownerOf(uint256)" child decodeAddress | (_, (child, _)) <- found]
+  pure [(parent, child, owner) | ((parent, child), owner) <- zip found owners, not (isZeroAddress owner)]
 
 readAt :: ReadsAt -> Address -> ByteString -> ByteString -> (ByteString -> Either AbiError a) -> IO (Either ChainError a)
 readAt ReadsAt {raContracts, raAt} to signature args = callAt raContracts raAt to (signature, args)

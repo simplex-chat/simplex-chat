@@ -151,6 +151,9 @@ module StoreService.Names.Store
     logCursor,
     storeEthPayments,
     ethPayments,
+    setPaymentAlerted,
+    holderAlerts,
+    setHolderAlerts,
   )
 where
 
@@ -169,7 +172,6 @@ import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
-import Text.Read (readMaybe)
 import Simplex.Chat.Badges.Code (NameLength, nameLength, nameLengthInt)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.PaymentService.Types (CryptoCurrency, CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider, ServicePaymentMethod)
@@ -195,6 +197,7 @@ import StoreService.Names.Signatures (AgreedTerms, OrderFields (..))
 import StoreService.Providers (Rate, Reversal (..), Uncreditable (..), Units)
 import StoreService.Store (RevokeResult (..))
 import StoreService.Store.Invoices (NewNameInvoice (..), StoreDecodeError (..), executeChanging, insertNameInvoice, lockInvoice, mkQuery, newInvoiceId, note, prefixQuery, unfundedQuery)
+import Text.Read (readMaybe)
 
 #if defined(dbPostgres)
 import qualified Data.ByteString as B
@@ -2070,14 +2073,15 @@ data EthPayment = EthPayment
     epTx :: TxHash,
     epLogIndex :: Word64,
     epBlock :: Word64,
-    epPaidAt :: UTCTime
+    epPaidAt :: UTCTime,
+    epDisputeUntil :: Maybe UTCTime
   }
   deriving (Eq, Show)
 
 logCursor :: DB.Connection -> Address -> IO (Maybe Word64)
 logCursor db source =
   maybeFirstRow (\(Only lastBlock) -> fromIntegral (lastBlock :: Int64)) $
-    DB.query db (mkQuery "SELECT last_block FROM @chain_log_cursors WHERE source = ?") (Only source)
+    DB.query db (mkQuery "SELECT last_block FROM @name_log_cursors WHERE source = ?") (Only source)
 
 storeEthPayments :: DB.Connection -> Address -> Word64 -> [EthPayment] -> IO ()
 storeEthPayments db source lastBlock payments = do
@@ -2086,32 +2090,44 @@ storeEthPayments db source lastBlock payments = do
     db
     ( prefixQuery
         [sql|
-      INSERT INTO @chain_log_cursors (source, last_block) VALUES (?,?)
+      INSERT INTO @name_log_cursors (source, last_block) VALUES (?,?)
       ON CONFLICT (source) DO UPDATE SET last_block = excluded.last_block
     |]
     )
     (source, fromIntegral lastBlock :: Int64)
   where
-    ethPaymentRow EthPayment {epKind, epController, epLabel, epRecorded, epSender, epCost, epTx, epLogIndex, epBlock, epPaidAt} =
-      (epTx, fromIntegral epLogIndex :: Int64, epController, epKind, epLabel) :. (epRecorded, epSender, tshow epCost, fromIntegral epBlock :: Int64, epPaidAt)
+    ethPaymentRow EthPayment {epKind, epController, epLabel, epRecorded, epSender, epCost, epTx, epLogIndex, epBlock, epPaidAt, epDisputeUntil} =
+      (epTx, fromIntegral epLogIndex :: Int64, epController, epKind, epLabel) :. (epRecorded, epSender, tshow epCost, fromIntegral epBlock :: Int64, epPaidAt) :. Only epDisputeUntil
 
 qInsertEthPayment :: Query
 qInsertEthPayment =
   prefixQuery
     [sql|
-      INSERT INTO @eth_payments (tx_hash, log_index, controller, kind, label, recorded, sender, cost, block_number, paid_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)
+      INSERT INTO @name_eth_payments (tx_hash, log_index, controller, kind, label, recorded, sender, cost, block_number, paid_at, dispute_until)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT (tx_hash, log_index) DO NOTHING
     |]
 
-ethPayments :: DB.Connection -> IO [EthPayment]
+ethPayments :: DB.Connection -> IO [(EthPayment, Maybe Text)]
 ethPayments db =
   mapM ethPayment
-    =<< DB.query_ db (mkQuery "SELECT kind, controller, label, recorded, sender, cost, tx_hash, log_index, block_number, paid_at FROM @eth_payments ORDER BY block_number, log_index")
+    =<< DB.query_ db (mkQuery "SELECT kind, controller, label, recorded, sender, cost, tx_hash, log_index, block_number, paid_at, dispute_until, listed_alerted FROM @name_eth_payments ORDER BY block_number, log_index")
   where
-    ethPayment ((kind, controller, label, recorded, sender) :. (cost, tx, logIndex, block, paidAt)) = case readMaybe (T.unpack cost) of
-      Just wei -> pure EthPayment {epKind = kind, epController = controller, epLabel = label, epRecorded = recorded, epSender = sender, epCost = wei, epTx = tx, epLogIndex = fromIntegral (logIndex :: Int64), epBlock = fromIntegral (block :: Int64), epPaidAt = paidAt}
+    ethPayment ((kind, controller, label, recorded, sender) :. (cost, tx, logIndex, block, paidAt) :. (disputeUntil, alerted)) = case readMaybe (T.unpack cost) of
+      Just wei -> pure (EthPayment {epKind = kind, epController = controller, epLabel = label, epRecorded = recorded, epSender = sender, epCost = wei, epTx = tx, epLogIndex = fromIntegral (logIndex :: Int64), epBlock = fromIntegral (block :: Int64), epPaidAt = paidAt, epDisputeUntil = disputeUntil}, alerted)
       Nothing -> E.throwIO $ BrokenInvariant $ "eth payment " <> tshow (tx :: TxHash) <> " has a cost that is not a number"
+
+setPaymentAlerted :: DB.Connection -> TxHash -> Word64 -> Maybe Text -> IO ()
+setPaymentAlerted db tx logIndex alerted =
+  DB.execute db (mkQuery "UPDATE @name_eth_payments SET listed_alerted = ? WHERE tx_hash = ? AND log_index = ?") (alerted, tx, fromIntegral logIndex :: Int64)
+
+holderAlerts :: DB.Connection -> IO [(LabelHash, Text)]
+holderAlerts db = DB.query_ db (mkQuery "SELECT label_hash, listed_alerted FROM @name_holder_alerts")
+
+setHolderAlerts :: DB.Connection -> [(LabelHash, Text)] -> IO ()
+setHolderAlerts db alerts = do
+  DB.execute_ db (mkQuery "DELETE FROM @name_holder_alerts")
+  mapM_ (DB.execute db (mkQuery "INSERT INTO @name_holder_alerts (label_hash, listed_alerted) VALUES (?,?)")) alerts
 
 namesCounts :: DB.Connection -> IO NamesCounts
 namesCounts db = do

@@ -409,7 +409,7 @@ testNameCheck ps@TestParams {tmpPath} = do
           "evm:5aaeb6053f3e94c9b9a09f33669435e7ef1beaed\t" <> listedWallet <> "\tofac:1 seco:2",
           "evm:3333333333333333333333333333333333333333\tT3333333333333333333333333333333333\tofac:3"
         ]
-  service (namesSection <> ["unavailable_file = " <> T.pack list, "dapp_origins = https://app.simplex.domains https://snrc-simplex-staging.pages.dev"] <> sepoliaChain <> ["[sanctions]", "addresses_file = " <> T.pack sanctions]) $ \cc sendWith -> do
+  service (namesSection <> ["unavailable_file = " <> T.pack list, "dapp_origins = https://app.simplex.domains https://snrc-simplex-staging.pages.dev"] <> sepoliaChain <> ["payments_from_block = 1", "[sanctions]", "addresses_file = " <> T.pack sanctions]) $ \cc sendWith -> do
     let send' = sendWith []
         post = send' "POST" "/api/name/check"
         check client label = answerOf <$> post client (labelBody label)

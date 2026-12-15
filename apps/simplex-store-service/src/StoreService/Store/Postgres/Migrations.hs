@@ -640,12 +640,12 @@ m20261216_payer_checks =
   withPrefix
     servicePrefix
     [r|
-CREATE TABLE @chain_log_cursors(
+CREATE TABLE @name_log_cursors(
   source BYTEA NOT NULL PRIMARY KEY,
   last_block BIGINT NOT NULL
 );
 
-CREATE TABLE @eth_payments(
+CREATE TABLE @name_eth_payments(
   tx_hash BYTEA NOT NULL,
   log_index BIGINT NOT NULL,
   controller BYTEA NOT NULL,
@@ -656,22 +656,19 @@ CREATE TABLE @eth_payments(
   cost TEXT NOT NULL,
   block_number BIGINT NOT NULL,
   paid_at TIMESTAMPTZ NOT NULL,
+  dispute_until TIMESTAMPTZ,
+  listed_alerted TEXT,
   PRIMARY KEY (tx_hash, log_index)
 );
 
-CREATE TABLE @screening_reports(
-  subject TEXT NOT NULL,
-  address TEXT NOT NULL,
-  entries TEXT NOT NULL,
-  reported_at TIMESTAMPTZ NOT NULL,
-  PRIMARY KEY (subject, address)
+CREATE TABLE @name_holder_alerts(
+  label_hash BYTEA NOT NULL PRIMARY KEY,
+  listed_alerted TEXT NOT NULL
 );
 
-ALTER TABLE @invoices ADD COLUMN payers_due_since TIMESTAMPTZ;
-CREATE INDEX @idx_invoices_payers_due ON @invoices(payers_due_since) WHERE payers_due_since IS NOT NULL;
-UPDATE @invoices SET payers_due_since = now()
-WHERE payment_crypto_currency = 'btc' AND screening_since IS NULL AND status IN ('paid', 'expired')
-  AND invoice_id IN (SELECT invoice_id FROM @payments);
+ALTER TABLE @invoices ADD COLUMN payers_read_at TIMESTAMPTZ;
+ALTER TABLE @invoices ADD COLUMN extra_received_at TIMESTAMPTZ;
+ALTER TABLE @invoices ADD COLUMN listed_alerted TEXT;
 |]
 
 down_m20261216_payer_checks :: Text
@@ -679,11 +676,12 @@ down_m20261216_payer_checks =
   withPrefix
     servicePrefix
     [r|
-DROP INDEX @idx_invoices_payers_due;
-ALTER TABLE @invoices DROP COLUMN payers_due_since;
-DROP TABLE @screening_reports;
-DROP TABLE @eth_payments;
-DROP TABLE @chain_log_cursors;
+ALTER TABLE @invoices DROP COLUMN listed_alerted;
+ALTER TABLE @invoices DROP COLUMN extra_received_at;
+ALTER TABLE @invoices DROP COLUMN payers_read_at;
+DROP TABLE @name_holder_alerts;
+DROP TABLE @name_eth_payments;
+DROP TABLE @name_log_cursors;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

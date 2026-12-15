@@ -781,7 +781,10 @@ parseConfig now ini = do
       cConfirmations <- num "chain" "confirmations" 1 maxBound 3
       cGasLimitCap <- num "chain" "gas_limit_cap" 1 maxBound 8000000
       cMaxFeePerGas <- num "chain" "max_fee_per_gas" 1 maxBound defaultMaxFeePerGas
-      cPaymentsFrom <- num "chain" "payments_from_block" 0 maxBound 0
+      cPaymentsFrom <-
+        if isJust (present "sanctions" "addresses_file")
+          then required "chain" "payments_from_block" >>= boundedSetting "chain.payments_from_block" 0 maxBound
+          else num "chain" "payments_from_block" 0 maxBound 0
       cEarlierControllers <- earlierControllers
       cLogBlocks <- num "chain" "log_blocks" 1 maxBound defaultLogBlocks
       pure ChainConfig {cRpcUrl, cChainId, cController, cSponsor, cBaseRegistrar, cResolver, cServiceKey, cConfirmations, cGasLimitCap, cMaxFeePerGas, cPaymentsFrom, cEarlierControllers, cLogBlocks}

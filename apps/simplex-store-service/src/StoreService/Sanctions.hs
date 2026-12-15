@@ -11,6 +11,7 @@ module StoreService.Sanctions
     Screening (..),
     parseSanctions,
     newSanctions,
+    listedText,
     screenOwner,
     screenHashes,
     sanctionsPass,
@@ -26,6 +27,7 @@ import Control.Monad (forM_, forever)
 import qualified Data.ByteArray.Encoding as BAE
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
+import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.Maybe (mapMaybe)
@@ -92,6 +94,9 @@ newSanctions = mapM $ \sFile -> do
   s <- (\sList sFileTime sAlerted -> Sanctions {sFile, sList, sFileTime, sAlerted}) <$> newTVarIO (SanctionsList [] M.empty) <*> newTVarIO Nothing <*> newTVarIO S.empty
   readChanged s >>= mapM_ logWarn
   pure s
+
+listedText :: [ListedAddress] -> Text
+listedText listed = T.intercalate "; " $ nubOrd [laAddress <> ": " <> laEntries | ListedAddress {laAddress, laEntries} <- listed]
 
 screenOwner :: Maybe Sanctions -> Address -> IO Screening
 screenOwner sanctions owner = snd <$> screenHashes sanctions [LHEvm $ unAddress owner]

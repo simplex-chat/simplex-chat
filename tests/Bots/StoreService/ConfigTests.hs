@@ -869,6 +869,10 @@ testNamesWrittenOut = do
   (cPaymentsFrom, cEarlierControllers, cLogBlocks) `shouldBe` (26456860, [(address "0x8005011c6e966656cdb9a222e9a4792600a37219", 26332359)], 500)
   namesRefusal ns (chainSection <> ["earlier_controllers = 0x8005011c6e966656cdb9a222e9a4792600a37219"]) `shouldReturn` "chain.earlier_controllers must be <address>:<block> entries separated by spaces"
   namesRefusal ns (chainSection <> ["log_blocks = 0"]) `shouldReturn` "chain.log_blocks must be a whole number of at least 1"
+  let sanctionsSection = ["[sanctions]", "addresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt"]
+  namesRefusal ns (chainSection <> sanctionsSection) `shouldReturn` "chain.payments_from_block is required"
+  NamesConfig {nChain = ChainConfig {cPaymentsFrom = screenedFrom}} <- parsedNames ns (chainSection <> ["payments_from_block = 26456860"] <> sanctionsSection)
+  screenedFrom `shouldBe` 26456860
 
 testNamesListenerKeys :: IO ()
 testNamesListenerKeys = do
