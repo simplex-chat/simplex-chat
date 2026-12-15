@@ -24,7 +24,7 @@ on:
         type: string
         default: master
       bench:
-        description: build at -O2 and run picture-bench on Linux x86-64, Linux aarch64 and macOS aarch64
+        description: build at -O2 and run picture-bench on Linux x86-64 and Linux aarch64, and with bench_macos on macOS aarch64
         type: boolean
         default: false
       bench_patches:
@@ -39,6 +39,10 @@ on:
         description: "with bench or bench_arm: C options of simplex-chat, such as -O3, for one more picture-bench run with all patches"
         type: string
         default: ""
+      bench_macos:
+        description: "with bench: also build-macos on macos-latest aarch64, which uses paid minutes"
+        type: boolean
+        default: false
 
 env:
   opt: ${{ (github.event_name == 'push' || inputs.bench) && 'O2' || 'O0' }}
@@ -707,11 +711,18 @@ jobs:
             { echo "#### Patches: \`$patches\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           done <<< "${VARIANTS:-*}"
           if [ -n "$BENCH_CC" ]; then
+            sizes() {
+              echo "Sizes $1:"
+              find dist-newstyle \( -path '*/cbits/media-sandbox/module.o' -o -name 'libHSsimplex-chat-*.a' \) -exec ls -l {} +
+              find dist-newstyle -path '*/cbits/media-sandbox/module.o' -exec size {} +
+            }
+            sizes "before the C options"
             printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
             docker exec builder cbits/media-sandbox/tools/prepare.sh < /dev/null
             touch cbits/media-sandbox/module.c
             docker exec builder cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log || { tail -n 60 bench-cc.log; exit 1; }
             grep -m1 -E -- "-optc-O.*cbits/media-sandbox/module\.c|cbits/media-sandbox/module\.c.*-optc-O" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O" || { echo "::error::no compile of module.c with the C options"; tail -n 60 bench-cc.log; exit 1; }
+            sizes "with $BENCH_CC"
             docker exec builder cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
             { echo "#### Patches: \`*\`, C options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -1206,7 +1217,7 @@ jobs:
   build-macos:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: (needs.maybe-release.outputs.reduced != 'true' || inputs.bench) && needs.maybe-release.outputs.haskell == 'true'
+    if: (needs.maybe-release.outputs.reduced != 'true' || (inputs.bench && inputs.bench_macos)) && needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1457,11 +1468,18 @@ jobs:
             { echo "#### Patches: \`$patches\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           done <<< "${VARIANTS:-*}"
           if [ -n "$BENCH_CC" ]; then
+            sizes() {
+              echo "Sizes $1:"
+              find dist-newstyle \( -path '*/cbits/media-sandbox/module.o' -o -name 'libHSsimplex-chat-*.a' \) -exec ls -l {} +
+              find dist-newstyle -path '*/cbits/media-sandbox/module.o' -exec size {} +
+            }
+            sizes "before the C options"
             printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
             cbits/media-sandbox/tools/prepare.sh < /dev/null
             touch cbits/media-sandbox/module.c
             cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log || { tail -n 60 bench-cc.log; exit 1; }
             grep -m1 -E -- "-optc-O.*cbits/media-sandbox/module\.c|cbits/media-sandbox/module\.c.*-optc-O" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O" || { echo "::error::no compile of module.c with the C options"; tail -n 60 bench-cc.log; exit 1; }
+            sizes "with $BENCH_CC"
             cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
             { echo "#### Patches: \`*\`, C options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
           fi

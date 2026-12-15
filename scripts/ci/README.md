@@ -35,10 +35,11 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 |---|---|---|
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
-| `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, and in build-macos on macos-latest aarch64, without the macos-15-intel build, the macOS tests and the iOS simulator |
+| `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, without the iOS simulator |
+| `bench_macos` | `false` | with `bench`: also picture-bench in build-macos on macos-latest aarch64, which uses paid minutes, without the macos-15-intel build and the macOS tests |
 | `bench_patches` | empty | with `bench`: the module variants that picture-bench runs one after another, one `SANDBOX_PATCHES` value per line (`\n` in JSON); empty: all patches |
 | `bench_arm` | empty | a JSON array of `bench_patches` values: the job picture-bench-arm builds at -O2 and runs picture-bench on one ubuntu-24.04-arm runner per value; maybe-release skips the check of changes, so the dispatch runs no other build or test job |
-| `bench_cc` | empty | with `bench` or `bench_arm`: C options, such as `-O3`, for one more run with all patches after the variants; each becomes an `-optc` option in simplex-chat's `ghc-options` in cabal.project.local, after the package's own `cc-options`; module.c is touched, as Cabal recompiles a C source only when it is newer than its object, and the job prints the `-optc-O` options of its compile |
+| `bench_cc` | empty | with `bench` or `bench_arm`: C options, such as `-O3`, for one more run with all patches after the variants; each becomes an `-optc` option in simplex-chat's `ghc-options` in cabal.project.local, after the package's own `cc-options`; module.c is touched, as Cabal recompiles a C source only when it is newer than its object, and the job prints the `-optc-O` options of its compile, and the sizes of module.o and of the library's archive before and after |
 
 When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
 
