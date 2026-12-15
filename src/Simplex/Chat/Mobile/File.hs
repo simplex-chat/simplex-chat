@@ -21,7 +21,6 @@ module Simplex.Chat.Mobile.File
     cChatImageOpen,
     cChatImageNextFrame,
     cChatImageClose,
-    cChatImageBmpHeader,
     PreparedPicture (..),
     WriteFileResult (..),
     ReadFileResult (..),
@@ -88,7 +87,8 @@ data PrepareImageOptions = PrepareImageOptions
     square :: Bool,
     picture :: Maybe PictureOptions,
     previewMaxSize :: Int,
-    shareMemoryMB :: Maybe Int
+    shareMemoryMB :: Maybe Int,
+    dib :: Maybe Bool
   }
 
 data PictureOptions = PictureOptions
@@ -244,7 +244,7 @@ cChatPrepareImage cPath fd cOptions = do
   newCStringFromLazyBS $ J.encode $ preparedPicture r
   where
     withInput = if cPath == nullPtr then readFd fd else readFilePath cPath
-    prepareWith input PrepareImageOptions {picked, square, picture, previewMaxSize, shareMemoryMB} = prepare limits input box square outputs
+    prepareWith input PrepareImageOptions {picked, square, picture, previewMaxSize, shareMemoryMB, dib} = prepare limits (if dib == Just True then InputDIB input else input) box square outputs
       where
         limits
           | not picked = othersLimits
@@ -313,9 +313,6 @@ cChatImageClose image = do
   let frames = castPtrToStablePtr image
   closeFrames =<< deRefStablePtr frames
   freeStablePtr frames
-
-cChatImageBmpHeader :: Ptr Word8 -> CInt -> Ptr Word8 -> IO ()
-cChatImageBmpHeader dib len header = putByteString header . bmpFileHeader =<< getByteString dib len
 
 runCatchExceptT :: ExceptT String IO a -> IO (Either String a)
 runCatchExceptT action = runExceptT action `catchAll` (pure . Left . show)

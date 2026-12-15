@@ -84,7 +84,7 @@ mediaSandboxTests = do
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
     it "should fail without a refusal when a read fails" testReaderFailures
   describe "bitmap file header" $
-    it "should write the file header of a DIB with a core, info or V5 header, with and without a colour table" testBmpFileHeader
+    it "should read a DIB with a core, info or V5 header, with and without a colour table, as its BMP file" testDib
 
 aloneTests :: [(String, IO ())]
 aloneTests =
@@ -561,25 +561,39 @@ testReaderFailures = do
     void <$> framesOf defaultLimits wholeBox failing `shouldReturn` Left (FTransient "input read error")
     void <$> framesOf defaultLimits wholeBox throwing `shouldReturn` Left (FTransient "input read error")
 
-testBmpFileHeader :: IO ()
-testBmpFileHeader = forM_ dibs \(name, dib, offset) ->
-  (name, bmpFileHeader dib) `shouldBe` (name, "BM" <> le 4 (14 + B.length dib) <> le 4 0 <> le 4 offset)
+testDib :: IO ()
+testDib = do
+  forM_ bitmaps \(name, bmp) -> do
+    fromFile <- framesOf defaultLimits wholeBox (InputBytes bmp)
+    (name, isRight fromFile) `shouldBe` (name, True)
+    (name,) <$> framesOf defaultLimits wholeBox (InputDIB $ InputBytes $ B.drop 14 bmp) `shouldReturn` (name, fromFile)
+  forM_ dibs \(name, dib, offset) -> do
+    fromFile <- framesOf defaultLimits wholeBox (InputBytes $ "BM" <> le 4 (14 + B.length dib) <> le 4 0 <> le 4 offset <> dib)
+    (name,) <$> framesOf defaultLimits wholeBox (InputDIB $ InputBytes dib) `shouldReturn` (name, fromFile)
   where
+    bitmaps =
+      [ ("RGB" :: String, BL.toStrict $ encodeBitmap $ photo (64, 32)),
+        ("RGBA", BL.toStrict $ encodeBitmap $ gradient (37, 23)),
+        ("grey", BL.toStrict $ encodeBitmap (generateImage (\x y -> fromIntegral $ x * 5 + y * 3) 37 23 :: Image Pixel8))
+      ]
     dibs =
       [ ("core, 24 bits" :: String, core 24 <> pixels, 14 + 12),
-        ("core, 8 bits", core 8 <> B.replicate (256 * 3) 0 <> pixels, 14 + 12 + 256 * 3),
+        ("core, 8 bits", core 8 <> palette 256 3 <> pixels, 14 + 12 + 256 * 3),
         ("info, 24 bits", info 40 24 0 0 <> pixels, 14 + 40),
-        ("info, 8 bits", info 40 8 0 0 <> B.replicate 1024 0 <> pixels, 14 + 40 + 1024),
-        ("info, 8 bits, 16 colours", info 40 8 0 16 <> B.replicate 64 0 <> pixels, 14 + 40 + 64),
-        ("info, 32 bits, bit fields", info 40 32 3 0 <> B.replicate 12 0 <> pixels, 14 + 40 + 12),
-        ("info, 32 bits, alpha bit fields", info 40 32 6 0 <> B.replicate 16 0 <> pixels, 14 + 40 + 16),
+        ("info, 8 bits", info 40 8 0 0 <> palette 256 4 <> pixels, 14 + 40 + 1024),
+        ("info, 8 bits, 16 colours", info 40 8 0 16 <> palette 16 4 <> pixels, 14 + 40 + 64),
+        ("info, 32 bits, bit fields", info 40 32 3 0 <> masks 3 <> pixels, 14 + 40 + 12),
+        ("info, 32 bits, alpha bit fields", info 40 32 6 0 <> masks 4 <> pixels, 14 + 40 + 16),
         ("V5, 32 bits, bit fields", info 124 32 3 0 <> pixels, 14 + 124),
-        ("V5, 8 bits", info 124 8 0 0 <> B.replicate 1024 0 <> pixels, 14 + 124 + 1024),
-        ("V5, 4 bits, 3 colours", info 124 4 0 3 <> B.replicate 12 0 <> pixels, 14 + 124 + 12)
+        ("V5, 8 bits", info 124 8 0 0 <> palette 256 4 <> pixels, 14 + 124 + 1024),
+        ("V5, 4 bits, 3 colours", info 124 4 0 3 <> palette 3 4 <> pixels, 14 + 124 + 12)
       ]
-    pixels = B.replicate 16 7
+    pixels = B.pack [1 .. 16]
+    palette n size = B.pack [fromIntegral (i * 7 + c * 50) | i <- [0 .. n - 1], c <- [0 .. size - 1 :: Int]]
+    masks n = foldMap (le 4) $ take n [0xFF0000, 0xFF00, 0xFF, 0xFF000000]
     core bits = le 4 12 <> le 2 2 <> le 2 2 <> le 2 1 <> le 2 bits
-    info size bits compression colours = B.take size $ le 4 size <> le 4 2 <> le 4 2 <> le 2 1 <> le 2 bits <> le 4 compression <> le 4 0 <> le 4 0 <> le 4 0 <> le 4 colours <> le 4 0 <> B.replicate 84 0
+    info size bits compression colours =
+      B.take size $ le 4 size <> le 4 2 <> le 4 2 <> le 2 1 <> le 2 bits <> le 4 compression <> le 4 0 <> le 4 0 <> le 4 0 <> le 4 colours <> le 4 0 <> masks 4 <> B.replicate 68 0
 
 maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)

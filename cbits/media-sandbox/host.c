@@ -1259,7 +1259,8 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   sandbox *session;
 
   *result = NULL;
-  if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns || limits->call > CALL_PREPARE)
+  if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns || limits->call > CALL_PREPARE ||
+      limits->input > INPUT_DIB)
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
     return SANDBOX_MEMORY_LIMIT;
@@ -1269,6 +1270,7 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   session->env.deadline_ns = limits->deadline_ns;
   session->memory_mb = (uint32_t)(limits->memory_limit >> 20);
   session->call = limits->call;
+  session->input = limits->input;
   session->size = (uint32_t)size;
   session->reader = reader;
   session->context = context;
@@ -1282,7 +1284,7 @@ void host_probe(sandbox *session, void *argument)
 {
   Probe *call = argument;
 
-  call->header = w2c_image_probe(&session->instance, session->size);
+  call->header = w2c_image_probe(&session->instance, session->size, session->input);
 }
 
 int host_read_header(sandbox *session, uint32_t address, sandbox_header *header)

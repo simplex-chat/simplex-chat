@@ -15,6 +15,7 @@ data Input
   = InputBytes ByteString
   | InputHandle Handle -- a descriptor is read through fdToHandle
   | InputReader Word64 (Word64 -> Ptr Word8 -> Int -> IO Bool) -- the size, and a read of n bytes at an offset
+  | InputDIB Input -- a DIB of the Windows clipboard; the module writes the 14 bytes of its BMP file header
 
 data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int, timeoutMs :: Int}
 
@@ -40,7 +41,6 @@ framesProfile :: Frames -> ColourProfile -- of the pixels after the colour conve
 nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int) -- the frame's duration in ms
 closeFrames :: Frames -> IO ()
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString])) -- Bool: square
-bmpFileHeader :: ByteString -> ByteString -- the 14 bytes before a DIB of the Windows clipboard
 ```
 
 `open` and `prepare` share one sequence, `withSession`: the input, the call's limits, the header and its pixel check.
@@ -50,8 +50,9 @@ The command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `others
 The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c.
 
 Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel;
-`prepare`, 10 s and 50 µs per pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
-most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB, 2 to 1,000 frames.
+`prepare`, 10 s and 50 µs per pixel; the pixels are those of the header, at most `maxPixels`.
+Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most
+32 MiB, 2 to 1,000 frames.
 
 ## 2. State machines
 
@@ -149,12 +150,13 @@ sequenceDiagram
   participant A as Desktop app
   participant J as JDK clipboard
   participant C as Core
+  participant M as Module
   A->>J: bytes of PNG, JPEG, GIF, WebP, BMP or TIFF, else of CF_DIB
   J-->>A: bytes
-  A->>C: chat_image_bmp_header(DIB), for CF_DIB
-  C-->>A: 14 bytes
   A->>A: temporary file
-  A->>C: chat_prepare_image of the file, as a picked file
+  A->>C: chat_prepare_image of the file, as a picked file, with "dib" for CF_DIB
+  C->>M: the file, as a DIB
+  M->>M: the BMP file header from the DIB's header, then the BMP reader
 ```
 
 The CLI and bots: `loadImageData` (Commands.hs:208) and `SendImage` (Commands.hs:3640) call `prepare` with
@@ -182,7 +184,6 @@ void *chat_image_open(const char *source, const char *key, const char *nonce, in
 int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
 void chat_image_close(void *image);
 char *chat_prepare_image(const char *path, int fd, const char *options);
-void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 ```
 
 | Export | Behaviour |
@@ -191,8 +192,7 @@ void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 | `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `key` and `nonce` as `chat_read_file` takes them (both NULL for a file that is not encrypted, status 2 when only one is NULL), with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4; for 0 and 3 the app shows one frame, for 4 it plays the frames |
 | `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows; a still's instance is freed after its frame, and a later call returns -1 |
 | `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
-| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL; `options` is the JSON of `PrepareImageOptions` below; with `picked` true, `pickedLimits`, with false `othersLimits`, as for the website picture of a link preview; with `shareMemoryMB`, the share extension's call: `FittedWithin 2000` and the memory `shareMemoryMB` less 16 MiB, else `HalvedWithin 4320`; with `square` true, cropped to the centre square, as for a profile picture; without `picture`, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted without the option `picture`, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`, also for options that do not parse; `transient` with `failure` |
-| `chat_image_bmp_header` | writes the 14-byte file header of a BMP whose remaining `len` bytes are `dib` |
+| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL; `options` is the JSON of `PrepareImageOptions` below; with `picked` true, `pickedLimits`, with false `othersLimits`, as for the website picture of a link preview; with `shareMemoryMB`, the share extension's call: `FittedWithin 2000` and the memory `shareMemoryMB` less 16 MiB, else `HalvedWithin 4320`; with `square` true, cropped to the centre square, as for a profile picture; with `dib` true, the file is a DIB of the Windows clipboard, a BMP without its file header, which the module writes; without `picture`, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted without the option `picture`, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`, also for options that do not parse; `transient` with `failure` |
 
 The options of `chat_prepare_image`, in Mobile/File.hs, by `defaultJSON`:
 
@@ -202,7 +202,8 @@ data PrepareImageOptions = PrepareImageOptions
     square :: Bool,
     picture :: Maybe PictureOptions, -- omitted: the preview only
     previewMaxSize :: Int,
-    shareMemoryMB :: Maybe Int -- the share extension's memory left
+    shareMemoryMB :: Maybe Int, -- the share extension's memory left
+    dib :: Maybe Bool -- true: a DIB of the Windows clipboard
   }
 
 data PictureOptions = PictureOptions

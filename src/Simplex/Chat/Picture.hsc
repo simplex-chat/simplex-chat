@@ -34,7 +34,6 @@ module Simplex.Chat.Picture
     closeFrames,
     prepare,
     prepareOne,
-    bmpFileHeader,
     maxDisplaySide,
     maxDecodeMemoryMB,
     CallKind (..),
@@ -73,7 +72,7 @@ import UnliftIO (hFileSize, tryIO)
 
 #include "sandbox.h"
 
-data Input = InputBytes ByteString | InputHandle Handle | InputReader Word64 ReadAt
+data Input = InputBytes ByteString | InputHandle Handle | InputReader Word64 ReadAt | InputDIB Input
 
 type ReadAt = Word64 -> Ptr Word8 -> Int -> IO Bool
 
@@ -289,9 +288,11 @@ withSession call limits@Limits {maxPixels, timeoutMs} input action =
 type Opener = Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
 withInput :: Limits -> Input -> (Int64 -> Opener -> IO (Either Failure a)) -> IO (Either Failure a)
-withInput Limits {maxFileBytes} input action = case input of
+withInput limits@Limits {maxFileBytes} input action = case input of
   InputBytes bytes -> fromBytes bytes
   InputReader size readAt -> fromReader size readAt
+  InputDIB dib -> withInput limits dib \fileBytes openSandbox ->
+    action fileBytes \l session header -> #{poke sandbox_limits, input} l (#{const INPUT_DIB} :: Word32) >> openSandbox l session header
   InputHandle h ->
     tryIO (hFileSize h) >>= \case
       Right size -> fromReader (fromInteger size) \offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n
@@ -322,6 +323,7 @@ withCallLimits call Limits {memoryMB, timeoutMs} action =
     #{poke sandbox_limits, call} limits $ case call of
       CallDisplay -> #{const CALL_DISPLAY} :: Word32
       CallPrepare -> #{const CALL_PREPARE}
+    #{poke sandbox_limits, input} limits (#{const INPUT_FILE} :: Word32)
     action limits
 
 deadlineAfter :: Int -> IO Word64
@@ -361,28 +363,6 @@ statusFailure status message = case status of
 
 statusMessage :: Ptr Sandbox -> CInt -> IO String
 statusMessage session status = peekCAString =<< if session /= nullPtr then sandboxMessage session else sandboxStatusMessage status
-
-bmpFileHeader :: ByteString -> ByteString
-bmpFileHeader dib = "BM" <> le32 (14 + toInteger (B.length dib)) <> le32 0 <> le32 (14 + infoSize + masks + entries * entrySize)
-  where
-    infoSize = unsigned 0 4
-    core = infoSize == 12
-    bitCount = if core then field 10 2 else field 14 2
-    compression = field 16 4
-    colours = field 32 4
-    masks
-      | infoSize == 40 && compression == 3 = 12
-      | infoSize == 40 && compression == 6 = 16
-      | otherwise = 0
-    entries
-      | colours == 0 && bitCount `elem` [1, 2, 4, 8] = 2 ^ bitCount
-      | otherwise = colours
-    entrySize = if core then 3 else 4
-    field offset size
-      | toInteger (offset + size) <= infoSize = unsigned offset size
-      | otherwise = 0
-    unsigned offset size = B.foldr' (\b n -> n * 256 + toInteger b) 0 $ B.take size $ B.drop offset dib
-    le32 n = B.pack [fromInteger (min 0xFFFFFFFF n `div` 256 ^ i) | i <- [0 .. 3 :: Int]]
 
 largeCallLock :: MVar ()
 largeCallLock = unsafePerformIO $ newMVar ()

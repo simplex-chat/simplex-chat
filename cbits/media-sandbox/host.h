@@ -41,6 +41,7 @@ struct sandbox {
   uint32_t size;
   uint32_t memory_mb;
   uint32_t call;
+  uint32_t input;
   sandbox_header header;
   uint32_t frame_width;
   uint32_t frame_height;
