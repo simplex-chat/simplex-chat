@@ -160,8 +160,7 @@ Some were made for the plan of long messages:
   - a message of 24 to about 28 drawn lines is drawn whole;
   - headings and bubbles narrower than the widest make the estimate lower, so such a message folds later;
   - long code lines and links make it higher: a message drawn in under 16 lines can get the fade and "Read more";
-  - "Full screen" is in the menu of any message over 24 drawn lines, folded or not;
-  - in the terminal layout, when the hidden part ends with a code block or a table, the time goes below "Read more".
+  - "Full screen" is in the menu of any message over 24 drawn lines, folded or not.
 - Note: it replaces the whole message on iOS 15 of D23.
 
 ## Extending and the full-screen view
