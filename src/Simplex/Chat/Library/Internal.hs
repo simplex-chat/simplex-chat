@@ -288,15 +288,16 @@ rcvQuotedItem db user chatDirection RcvMessage {chatMsgEvent} = case chatMsgEven
     where
       resolveQuote :: (SharedMsgId -> ExceptT StoreError IO (CChatItem c)) -> Maybe (CIQuote c) -> IO (Maybe (CIQuote c))
       resolveQuote getItem sentQuote_ = case sharedMsgId_ of
-        Just sharedMsgId -> (<|> sentQuote_) . (itemQuote =<<) . eitherToMaybe <$> runExceptT (getItem sharedMsgId)
+        Just sharedMsgId -> either (const sentQuote_) itemQuote <$> runExceptT (getItem sharedMsgId)
         Nothing -> pure sentQuote_
       getGroupQuotedItem gInfo = maybe (getGroupChatItemBySharedMsgId db user gInfo Nothing) (getGroupMemberCIBySharedMsgId db user gInfo) memberId
       itemQuote :: CChatItem c -> Maybe (CIQuote c)
-      itemQuote (CChatItem _ ci@ChatItem {meta = CIMeta {itemId}, content, mentions, file}) = do
+      itemQuote (CChatItem _ ci@ChatItem {meta = CIMeta {itemId, itemTs, itemDeleted = Nothing}, content, mentions, file}) = do
         qmc' <- (\itemMC -> quoteContent mc itemMC file) <$> ciMsgContent content
         let ParsedMarkdown formattedText markdownBlocks = parsedMsgContent qmc'
             (qmc'', ft', _) = updatedMentionNames qmc' formattedText mentions
-        pure CIQuote {chatDir = quoteDirection ci, itemId = Just itemId, sharedMsgId = sharedMsgId_, sentAt, content = qmc'', formattedText = ft', markdownBlocks}
+        pure CIQuote {chatDir = quoteDirection ci, itemId = Just itemId, sharedMsgId = sharedMsgId_, sentAt = itemTs, content = qmc'', formattedText = ft', markdownBlocks}
+      itemQuote _ = Nothing
       quoteDirection :: ChatTypeQuotable q => ChatItem q d -> CIQDirection q
       quoteDirection ChatItem {chatDir, meta = CIMeta {showGroupAsSender}} = case chatDir of
         CIDirectSnd -> CIQDirectSnd

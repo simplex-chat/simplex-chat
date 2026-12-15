@@ -116,6 +116,7 @@ chatGroupTests = do
     it "group message quoted replies" testGroupMessageQuotedReply
     it "group message quote shows the quoted message as received" testGroupQuoteReceivedContent
     it "group message quote of message not received is removed when its content is prohibited" testGroupQuoteProhibitedContent
+    it "group message quote of removed message is not shown" testGroupQuoteRemovedMessage
     it "group message quote of user message is a mention unless its content is prohibited" testGroupQuoteUserMessage
     it "group message update" testGroupMessageUpdate
     it "group message edit history" testGroupMessageEditHistory
@@ -1485,8 +1486,11 @@ testGroupQuoteReceivedContent =
       cath <## "      reply"
       cath <# "#team bob> > quoted text"
       cath <## "      reply"
-      cath <# "#team bob> > quoted text"
+      cath <# "#team bob> > bob quoted text"
       cath <## "      reply"
+      [(quotedSentAt, helloTs)] <- withCCTransaction cath $ \db ->
+        DB.query db "SELECT r.quoted_sent_at, q.item_ts FROM chat_items r JOIN chat_items q ON q.shared_msg_id = r.quoted_shared_msg_id WHERE r.shared_msg_id = ?" (Only $ SharedMsgId "reply_1") :: IO [(UTCTime, UTCTime)]
+      quotedSentAt `shouldBe` helloTs
 
 testGroupQuoteProhibitedContent :: HasCallStack => TestParams -> IO ()
 testGroupQuoteProhibitedContent =
@@ -1535,6 +1539,42 @@ testGroupQuoteProhibitedContent =
       alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Just (1, "hello"))])
   where
     link = "https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw"
+
+testGroupQuoteRemovedMessage :: HasCallStack => TestParams -> IO ()
+testGroupQuoteRemovedMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+      alice ##> "/set delete #team on"
+      alice <## "updated group preferences:"
+      alice <## "Full deletion: on"
+      concurrentlyN_
+        [ do
+            bob <## "alice updated group #team: (signed)"
+            bob <## "updated group preferences:"
+            bob <## "Full deletion: on",
+          do
+            cath <## "alice updated group #team: (signed)"
+            cath <## "updated group preferences:"
+            cath <## "Full deletion: on"
+        ]
+      threadDelay 1000000
+      cath #> "#team hi"
+      concurrently_
+        (alice <# "#team cath> hi")
+        (bob <# "#team cath> hi")
+      hiMsgId <- itemSharedMsgId alice
+      cathMemId <- memberIdByName alice "cath"
+      alice ##> "\\\\ #team @cath hi"
+      alice <## "message deleted by you"
+      concurrently_
+        (bob <# "#team cath> [deleted by alice] hi")
+        (cath <# "#team cath> [deleted by alice] hi")
+      connId <- relayConnIdToMember bob "alice"
+      sentAt <- getCurrentTime
+      agentSendBody bob connId $ quotedMsgBody (SharedMsgId "reply") MsgRef {msgId = Just hiMsgId, sentAt, sent = False, memberId = Just cathMemId} (MCText "hi") (MCText "reply")
+      alice <# "#team bob> reply"
+      alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Nothing)])
 
 testGroupQuoteUserMessage :: HasCallStack => TestParams -> IO ()
 testGroupQuoteUserMessage =
