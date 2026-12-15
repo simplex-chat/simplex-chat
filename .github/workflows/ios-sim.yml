@@ -11,6 +11,13 @@ on:
         description: Start the test backend
         type: boolean
         default: false
+      runner:
+        description: The macOS runner; on macos-15-intel the core and the app are built for the x86_64 simulator
+        type: choice
+        options:
+          - macos-26
+          - macos-15-intel
+        default: macos-26
   workflow_call:
     inputs:
       previews:
@@ -35,11 +42,12 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: 1
   # newer images add Command Line Tools whose macOS SDK the default Xcode's linker cannot read
   DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  SIM_ARCH: ${{ inputs.runner == 'macos-15-intel' && 'x86_64' || 'arm64' }}
 
 jobs:
   app:
     name: app in the iOS simulator
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
     outputs:
       run-claude: ${{ steps.jobs.outputs.claude }}
@@ -85,8 +93,9 @@ jobs:
       - name: Artifact names
         id: names
         run: |
-          echo "core=ios-sim-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
-          echo "backend=ios-sim-backend-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+          suffix=${{ env.SIM_ARCH == 'x86_64' && '-x86_64' || '' }}
+          echo "core=ios-sim-core$suffix-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "backend=ios-sim-backend$suffix-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core
@@ -116,6 +125,10 @@ jobs:
           xcrun --show-sdk-path
           ls /Library/Developer/CommandLineTools/SDKs || true
           xcrun simctl list runtimes
+
+      - name: Use Xcode 26 on Intel
+        if: env.SIM_ARCH == 'x86_64'
+        run: scripts/ci/ios-sim/use-xcode26.sh
 
       - name: Use the macOS 26 SDK
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
@@ -198,7 +211,7 @@ jobs:
             -onlyUsePackageVersionsFromResolvedFile \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            ARCHS=arm64 \
+            ARCHS=$SIM_ARCH \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM= \
@@ -254,7 +267,7 @@ jobs:
     name: Claude tests the iOS app
     needs: app
     if: ${{ !cancelled() && needs.app.outputs.run-claude == 'true' && needs.app.result == 'success' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 330
     environment:
       name: app-sim-claude
@@ -277,6 +290,10 @@ jobs:
           sw_vers
           xcodebuild -version
           xcrun simctl list runtimes
+
+      - name: Use Xcode 26 on Intel
+        if: env.SIM_ARCH == 'x86_64'
+        run: scripts/ci/ios-sim/use-xcode26.sh
 
       - name: Use the macOS 26 SDK
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
