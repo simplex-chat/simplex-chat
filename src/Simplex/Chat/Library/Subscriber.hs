@@ -1093,14 +1093,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             deliveryTaskContext_ <- case event of
               XMsgNew mc ->
                 checkSendAsGroup asGroup $
-                  memberCanSend gInfo' (Just m'') scope $ newGroupContentMessage gInfo' (Just m'') mc msg brokerTs False
+                  memberCanSend gInfo' (Just m'') (Just content) scope $ newGroupContentMessage gInfo' (Just m'') mc msg brokerTs False
                 where
-                  MsgContainer {scope, asGroup} = mc
+                  MsgContainer {content, scope, asGroup} = mc
               -- file description is always allowed, to allow sending files to support scope
               XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> groupMessageFileDescription gInfo' (Just m'') sharedMsgId fileDescr fileExpires fileBadge msg
               XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
                 checkSendAsGroup asGroup_ $
-                  memberCanSend gInfo' (Just m'') msgScope $
+                  memberCanSend gInfo' (Just m'') (Just mContent) msgScope $
                     groupMessageUpdate gInfo' (Just m'') sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_
               XMsgDel sharedMsgId memberId_ scope_ onlyHistory ->
                 groupMessageDelete gInfo' (Just m'') sharedMsgId memberId_ scope_ onlyHistory msg brokerTs
@@ -1134,7 +1134,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               XGrpRosterRequest reqVer -> Nothing <$ xGrpRosterRequest (GIK gInfo' gks) m'' reqVer
               XGrpInv gInv -> Nothing <$ xGrpInv gInfo' m'' conn' gInv msg brokerTs
               -- TODO [knocking] why don't we forward these messages?
-              XGrpDirectInv connReq mContent_ msgScope -> memberCanSend gInfo' (Just m'') msgScope $ Nothing <$ xGrpDirectInv gInfo' m'' conn' connReq mContent_ msg brokerTs
+              XGrpDirectInv connReq mContent_ msgScope -> memberCanSend gInfo' (Just m'') mContent_ msgScope $ Nothing <$ xGrpDirectInv gInfo' m'' conn' connReq mContent_ msg brokerTs
               XGrpMsgForward fwd msg' -> Nothing <$ xGrpMsgForward (GIK gInfo' gks) Nothing m'' fwd (ParsedMsg Nothing Nothing msg') brokerTs
               XInfoProbe probe -> Nothing <$ xInfoProbe (COMGroupMember m'') probe
               XInfoProbeCheck probeHash -> Nothing <$ xInfoProbeCheck (COMGroupMember m'') probeHash
@@ -1780,9 +1780,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         && memberRole' membership < GRModerator
         && memberRole' m < GRModerator
 
-    memberCanSend :: GroupInfo -> Maybe GroupMember -> Maybe MsgScope -> CM (Maybe DeliveryTaskContext) -> CM (Maybe DeliveryTaskContext)
-    memberCanSend _ Nothing _ a = a -- channel message - was previously checked and allowed by relay
-    memberCanSend GroupInfo {membership} (Just m@GroupMember {memberRole}) msgScope a = case msgScope of
+    memberCanSend :: GroupInfo -> Maybe GroupMember -> Maybe MsgContent -> Maybe MsgScope -> CM (Maybe DeliveryTaskContext) -> CM (Maybe DeliveryTaskContext)
+    memberCanSend _ Nothing _ _ a = a -- channel message - was previously checked and allowed by relay
+    memberCanSend GroupInfo {membership} (Just m@GroupMember {memberRole}) mc_ msgScope a = case scope of
       Just (MSMember mId)
         | (sameMemberId mId m || memberRole >= GRModerator) && userInSupportChat mId -> a
         | otherwise -> messageError "member is not allowed to send to this support chat" $> Nothing
@@ -1790,6 +1790,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         | memberRole > GRObserver || memberPending m -> a
         | otherwise -> messageError "member is not allowed to send messages" $> Nothing
       where
+        scope = if maybe False isReport mc_ then Just (MSMember $ memberId' m) else msgScope
         userInSupportChat mId = sameMemberId mId membership || memberRole' membership >= GRModerator || isRelay membership
 
     processConnMERR :: ConnectionEntity -> Connection -> AgentErrorType -> CM ()
@@ -4168,13 +4169,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
           forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
             XMsgNew mc ->
-              void $ memberCanSend gInfo author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
+              void $ memberCanSend gInfo author_ (Just content) scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
               where
-                MsgContainer {scope} = mc
+                MsgContainer {content, scope} = mc
             -- file description is always allowed, to allow sending files to support scope
             XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
             XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
-              void $ memberCanSend gInfo author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
+              void $ memberCanSend gInfo author_ (Just mContent) msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
             XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
             XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor XMsgReact_ $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
             XFileCancel sharedMsgId -> void $ xFileCancelGroup gInfo author_ sharedMsgId

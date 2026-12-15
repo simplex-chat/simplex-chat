@@ -45,7 +45,7 @@ import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), 
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpDirectInv, XGrpInv, XGrpLinkAcpt, XGrpLinkInv, XGrpLinkReject, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpMemRole, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgScope (MSMember), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpDirectInv, XGrpInv, XGrpLinkAcpt, XGrpLinkInv, XGrpLinkReject, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpMemRole, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgScope (MSMember), ReportReason (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers, getMemberInvitation)
 import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
@@ -245,6 +245,7 @@ chatGroupTests = do
     it "announce members in channels only by relays" testChannelMemberAnnouncedBySubscriberRejected
     it "accept support chat edits only in own or moderated support chats" testSupportScopeEditNonParticipantRejected
     it "accept forwarded support chat messages only in own or moderated support chats" testSupportScopeForwardNonParticipantRejected
+    it "accept reports only in moderated support chats" testSupportScopeReportNonModeratorRejected
     it "record unknown member roles for app tests" testUnknownMemberRolesFixture
     it "reject repeated invitation via group to joined group" testGroupInvitationViaGroupRepeatJoinedRejected
     it "accept business chat in reply to prepared contact request via address" testBusinessAddressPreparedContactAccepted
@@ -2239,6 +2240,16 @@ testSupportScopeForwardNonParticipantRejected =
       cath <## "error: member is not allowed to send to this support chat"
       forwardFromBob "scoped_edit" $ XMsgUpdate (SharedMsgId "scoped_msg") (MCText "hello!") M.empty Nothing Nothing (Just $ MSMember bobMemId) Nothing MPNormal Nothing
       cath <## "error: member is not allowed to send to this support chat"
+
+testSupportScopeReportNonModeratorRejected :: HasCallStack => TestParams -> IO ()
+testSupportScopeReportNonModeratorRejected =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
+      connId <- relayConnIdToMember bob "cath"
+      agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId "report") (XMsgNew $ mcSimple $ MCReport "spam" RRSpam)
+      cath <## "error: member is not allowed to send to this support chat"
+      withCCTransaction cath (\db -> DB.query_ db "SELECT count(1) FROM group_members WHERE support_chat_ts IS NOT NULL" :: IO [[Int]]) `shouldReturn` [[0]]
 
 testUnknownMemberRolesFixture :: HasCallStack => TestParams -> IO ()
 testUnknownMemberRolesFixture =
