@@ -67,7 +67,9 @@ import UnliftIO (hFileSize, tryIO)
 
 #include "sandbox.h"
 
-data Input = InputBytes ByteString | InputHandle Handle | InputReader Word64 (Word64 -> Ptr Word8 -> Int -> IO Bool)
+data Input = InputBytes ByteString | InputHandle Handle | InputReader Word64 ReadAt
+
+type ReadAt = Word64 -> Ptr Word8 -> Int -> IO Bool
 
 data Limits = Limits
   { maxPixels :: Int,
@@ -288,17 +290,19 @@ withInput Limits {maxFileBytes} input action = case input of
   where
     fromBytes bytes = within (fromIntegral $ B.length bytes) \fileBytes ->
       BU.unsafeUseAsCStringLen bytes \(buf, len) -> action fileBytes $ sandboxOpen (castPtr buf) (fromIntegral len)
-    fromReader size readAt = within (fromIntegral size) \fileBytes ->
-      if rtsSupportsBoundThreads
-        then bracket (newStablePtr readAt) freeStablePtr \context -> action fileBytes $ sandboxOpenReader sandboxReadInput (castStablePtrToPtr context) size
-        else action fileBytes \_ _ _ -> pure (#{const SANDBOX_INVALID_ARGUMENT})
+    fromReader size readAt = within (fromIntegral size) \fileBytes -> withReader size readAt $ action fileBytes
     within fileBytes run
       | fileBytes > maxFileBytes = pure $ Left FTooLarge
       | otherwise = run fileBytes
 
+withReader :: Word64 -> ReadAt -> (Opener -> IO a) -> IO a
+withReader size readAt action
+  | rtsSupportsBoundThreads = bracket (newStablePtr readAt) freeStablePtr \context -> action $ sandboxOpenReader sandboxReadInput (castStablePtrToPtr context) size
+  | otherwise = action \_ _ _ -> pure (#{const SANDBOX_INVALID_ARGUMENT})
+
 readInput :: ReadInput
 readInput context offset destination size = do
-  readAt <- deRefStablePtr $ castPtrToStablePtr context
+  readAt <- deRefStablePtr (castPtrToStablePtr context) :: IO ReadAt
   either (const 1) (\ok -> if ok then 0 else 1) <$> try @SomeException (readAt offset destination $ fromIntegral size)
 
 withCallLimits :: CallKind -> Limits -> (Ptr () -> IO a) -> IO a
