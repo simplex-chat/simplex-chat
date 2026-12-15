@@ -37,18 +37,21 @@ final class SnapshotTests: XCTestCase {
             for scene in previewScenes() where scene.allSizes || size == "large" {
                 let themeName = dark ? "dark" : "light"
                 let file = "\(scene.name)-\(themeName)-\(size).png"
-                let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
-                try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
-                index.append([
-                    "scene": scene.name,
-                    "theme": themeName,
-                    "size": size,
-                    "file": file,
-                    "width": Int((image.size.width * image.scale).rounded()),
-                    "height": Int((image.size.height * image.scale).rounded()),
-                    "scale": image.scale,
-                    "contentSizeCategory": UIApplication.shared.preferredContentSizeCategory.rawValue
-                ])
+                let entry: [String: Any] = try autoreleasepool {
+                    let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
+                    try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
+                    return [
+                        "scene": scene.name,
+                        "theme": themeName,
+                        "size": size,
+                        "file": file,
+                        "width": Int((image.size.width * image.scale).rounded()),
+                        "height": Int((image.size.height * image.scale).rounded()),
+                        "scale": image.scale,
+                        "contentSizeCategory": UIApplication.shared.preferredContentSizeCategory.rawValue
+                    ]
+                }
+                index.append(entry)
             }
         }
         let data = try JSONSerialization.data(withJSONObject: index, options: [.prettyPrinted, .sortedKeys])
