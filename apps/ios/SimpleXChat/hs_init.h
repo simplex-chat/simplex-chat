@@ -15,6 +15,8 @@ void haskell_init_nse(void);
 
 void haskell_init_se(void);
 
+void nse_memory_mark(const char *name);
+
 void nse_memory_note(char *buf, int size);
 
 #endif /* hs_init_h */

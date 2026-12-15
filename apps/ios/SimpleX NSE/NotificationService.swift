@@ -313,6 +313,7 @@ class NotificationService: UNNotificationServiceExtension {
     // Spec: spec/services/notifications.md#didReceive
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         logger.debug("DEBUGGING: NotificationService.didReceive")
+        nse_memory_mark("ntf")
         let receivedNtf = if let ntf_ = request.content.mutableCopy() as? UNMutableNotificationContent { ntf_ } else { UNMutableNotificationContent() }
         setServiceBestAttemptNtf(receivedNtf)
         self.contentHandler = contentHandler
@@ -431,6 +432,7 @@ class NotificationService: UNNotificationServiceExtension {
             // that are referenced in the encrypted notification metadata.
             if case .ok = dbStatus,
                let ntfConns = apiGetNtfConns(nonce: nrData.nonce, encNtfInfo: nrData.encNtfInfo) {
+                nse_memory_mark("conns")
                 logger.debug("NotificationService: receiveNtfMessages: apiGetNtfConns ntfConns count = \(ntfConns.count)")
                 // uncomment localDisplayName in ConnectionEntity
                 // logger.debug("NotificationService: receiveNtfMessages: apiGetNtfConns ntfConns \(String(describing: ntfConns.map { $0.connEntity.localDisplayName }))")
@@ -484,6 +486,7 @@ class NotificationService: UNNotificationServiceExtension {
                 // It triggers event delivery to receiveMessages loop (see above).
                 if !msgReqs.isEmpty,
                    let rcvMsgs = apiGetConnNtfMessages(connMsgReqs: msgReqs.map { $0.connMsgReq }) {
+                    nse_memory_mark("msgs")
                     for i in 0 ..< min(msgReqs.count, rcvMsgs.count) { // a sanity check, API always returns the same size
                         if rcvMsgs[i].noMsg {
                             // mark entity as ready if there are no message on the server (or on error)
@@ -690,10 +693,14 @@ class NotificationService: UNNotificationServiceExtension {
 
     private func deliverNotification(_ deliver: @escaping (UNNotificationContent) -> Void, _ callInv: RcvCallInvitation?) {
         let handler: (UNNotificationContent) -> Void = { content in
-            var note = [CChar](repeating: 0, count: 512)
+            var note = [CChar](repeating: 0, count: 1024)
             nse_memory_note(&note, Int32(note.count))
+            let lines = String(cString: note).components(separatedBy: "\n")
+            logger.notice("NSE memory: \(lines.joined(separator: " | "), privacy: .public)")
             let noted = (content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
-            noted.body = String(cString: note)
+            noted.title = lines[0]
+            noted.subtitle = lines.count > 1 ? lines[1] : ""
+            noted.body = lines.dropFirst(2).joined(separator: "\n")
             deliver(noted)
         }
         if let serviceNtf = serviceBestAttemptNtf {
@@ -893,6 +900,7 @@ func doStartChat() -> DBMigrationResult? {
     logger.debug("NotificationService: doStartChat")
     haskell_init_nse()
     let (_, dbStatus) = chatMigrateInit(confirmMigrations: defaultMigrationConfirmation(), backgroundMode: true)
+    nse_memory_mark("db")
     logger.debug("NotificationService: doStartChat \(String(describing: dbStatus))")
     if dbStatus != .ok {
         resetChatCtrl()
@@ -913,6 +921,7 @@ func doStartChat() -> DBMigrationResult? {
             if NSEChatState.shared.value == .starting {
                 updateNetCfg()
                 let justStarted = try apiStartChat()
+                nse_memory_mark("chat")
                 NSEChatState.shared.set(.active)
                 if justStarted {
                     chatLastStartGroupDefault.set(Date.now)
@@ -940,6 +949,7 @@ func activateChat() -> DBMigrationResult? {
     let state = NSEChatState.shared.value
     NSEChatState.shared.set(.active)
     if apiActivateChat() {
+        nse_memory_mark("chat")
         logger.debug("NotificationService: activateChat: after apiActivateChat")
         return .ok
     } else {

@@ -9,4 +9,4 @@ _OBJC_METACLASS_$_*
 _chat_*
 _haskell_init*
 _hs_init*
-_nse_memory_note
+_nse_memory_*
