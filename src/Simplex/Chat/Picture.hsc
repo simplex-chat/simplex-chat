@@ -34,6 +34,7 @@ module Simplex.Chat.Picture
     prepare,
     prepareOne,
     bmpFileHeader,
+    maxDisplaySide,
     maxDecodeMemoryMB,
     CallKind (..),
     Session,

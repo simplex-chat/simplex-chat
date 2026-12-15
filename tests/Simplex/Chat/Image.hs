@@ -1,5 +1,4 @@
 {-# LANGUAGE BangPatterns #-}
-{-# LANGUAGE CPP #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
@@ -42,11 +41,9 @@ import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import GHC.Float (double2Float, float2Double, int2Double, int2Float)
 import GHC.Float.RealFracMethods (floorDoubleInt)
+import Simplex.Chat.Picture (ColourProfile (..), maxDecodeMemoryMB, maxDisplaySide)
 
 data ImageFormat = IFJpeg | IFPng
-
-data ColourProfile = CPNone | CPDisplayP3
-  deriving (Eq, Show)
 
 imageFormat :: DynamicImage -> ImageFormat
 imageFormat = \case
@@ -309,18 +306,8 @@ encodeSmallerPng profile img = minimumBy (comparing B.length) <$> mapM encode [F
 maxImageSide :: Int
 maxImageSide = 16384
 
-maxDisplaySide :: Int
-maxDisplaySide = 4320
-
 maxJpegPixels :: Int
 maxJpegPixels = 2 ^ (28 :: Int)
-
-maxDecodeMemoryMB :: Int
-#if defined(mobileBuild)
-maxDecodeMemoryMB = 512
-#else
-maxDecodeMemoryMB = 1024
-#endif
 
 hasSideAbove :: Int -> Image a -> Bool
 hasSideAbove side img = imageWidth img > side || imageHeight img > side

@@ -43,7 +43,8 @@ bmpFileHeader :: ByteString -> ByteString -- the 14 bytes before a DIB of the Wi
 ```
 
 `open` and `prepare` share one sequence, `withSession`: the input, the call's limits, the header and its pixel check.
-Master's Image.hs is renamed, unchanged, into the test suite as master's reference.
+Master's Image.hs is renamed into the test suite as master's reference; it imports `ColourProfile`, `maxDisplaySide` and
+`maxDecodeMemoryMB` from `Simplex.Chat.Picture`, which defines them with master's values.
 The command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
 The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c.
 
@@ -298,7 +299,7 @@ Host:
 
 | File | Change |
 |---|---|
-| `src/Simplex/Chat/Image.hs` | renamed, unchanged, to `tests/Simplex/Chat/Image.hs`, master's reference in the test suite; its callers use `Simplex.Chat.Picture`, which defines `maxDecodeMemoryMB` (:318) and `ColourProfile` (:48) as master |
+| `src/Simplex/Chat/Image.hs` | renamed to `tests/Simplex/Chat/Image.hs`, master's reference in the test suite; its callers use `Simplex.Chat.Picture`, which defines `ColourProfile` (:48), `maxDisplaySide` (:312) and `maxDecodeMemoryMB` (:318) as master, and the reference imports these three from it in place of its own definitions |
 | `src/Simplex/Chat/Mobile/File.hs` | `cResizeImage` (:204) calls `prepare`; `readFilePath`, `readFd` (:171-178) give an `Input`; `hGetImage` (:179) goes; the new exports |
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
