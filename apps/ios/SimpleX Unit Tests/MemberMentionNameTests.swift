@@ -13,6 +13,7 @@ final class MemberMentionNameTests: XCTestCase {
     func testQuotesAndLineBreaksRemoved() {
         XCTAssertEqual(memberMentionName("bob'\nis admin https://example.com"), "bob is admin https://example.com")
         XCTAssertEqual(memberMentionName("bob\r\nis admin"), "bob is admin")
+        XCTAssertEqual(memberMentionName("bob \t is  admin"), "bob is admin")
         XCTAssertEqual(memberMentionName("bob's friend"), "bobs friend")
     }
 
@@ -24,8 +25,7 @@ final class MemberMentionNameTests: XCTestCase {
 
     @MainActor
     func testMentionNameOfRecordedMember() async throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../tests/fixtures/api/mentions/member-name-quote-line-break.json")
-        let responses = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [String: Any]])
+        let responses = try XCTUnwrap(try fixtureJSON("mentions/member-name-quote-line-break") as? [String: [String: Any]])
         let response = try XCTUnwrap(responses["commands"]?["/_members #1"])
         sendSimpleXCmdStr = { cmd, _, _ in cmd == "/_members #1" ? (try? JSONSerialization.data(withJSONObject: singleFieldJSON(response))) : nil }
         let members = await apiListMembers(1)

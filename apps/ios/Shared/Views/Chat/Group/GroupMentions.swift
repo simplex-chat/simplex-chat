@@ -16,6 +16,7 @@ let MAX_VISIBLE_MEMBER_ROWS: CGFloat = 4.8
 
 func memberMentionName(_ displayName: String) -> String {
     String(displayName.filter { $0 != QUOTE }.map { $0.isWhitespace ? " " : $0 })
+        .replacingOccurrences(of: " {2,}", with: " ", options: .regularExpression)
 }
 
 struct GroupMentionsView: View {

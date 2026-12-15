@@ -31,7 +31,7 @@ val punctuation = setOf(
 )
 
 fun memberMentionName(displayName: String): String =
-  displayName.filter { it != '\'' }.map { if (it.isWhitespace()) ' ' else it }.joinToString("")
+  displayName.filter { it != '\'' }.map { if (it.isWhitespace()) ' ' else it }.joinToString("").replace(Regex(" {2,}"), " ")
 
 private val PICKER_ROW_SIZE = MEMBER_ROW_AVATAR_SIZE + (MEMBER_ROW_VERTICAL_PADDING * 2f)
 private val MAX_PICKER_HEIGHT = (PICKER_ROW_SIZE * 4) + (MEMBER_ROW_AVATAR_SIZE + MEMBER_ROW_VERTICAL_PADDING - 4.dp)

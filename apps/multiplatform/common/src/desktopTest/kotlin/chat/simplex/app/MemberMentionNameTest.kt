@@ -20,7 +20,6 @@ import chat.simplex.common.views.chat.group.memberMentionName
 import chat.simplex.common.views.helpers.parseToMarkdown
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
-import java.io.File
 import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
@@ -44,7 +43,8 @@ class MemberMentionNameTest {
   @Test
   fun testQuotesAndLineBreaksRemoved() {
     assertEquals("bob is admin https://example.com", memberMentionName("bob'\nis admin https://example.com"))
-    assertEquals("bob  is admin", memberMentionName("bob\r\nis admin"))
+    assertEquals("bob is admin", memberMentionName("bob\r\nis admin"))
+    assertEquals("bob is admin", memberMentionName("bob \t is  admin"))
     assertEquals("bobs friend", memberMentionName("bob's friend"))
   }
 
@@ -57,7 +57,7 @@ class MemberMentionNameTest {
 
   @Test
   fun testMentionOfRecordedMemberInserted() = runComposeUiTest {
-    val responses = Json.parseToJsonElement(File("../../../tests/fixtures/api/mentions/member-name-quote-line-break.json").readText()).jsonObject
+    val responses = Json.parseToJsonElement(fixtureText("mentions/member-name-quote-line-break")).jsonObject
     val commands = responses.getValue("commands").jsonObject
     val markdown = responses.getValue("markdown").jsonObject
     chatSendCmdRetry = { _, cmd, _ -> commands[cmd]?.toString() ?: unrecordedRequest(cmd) }
