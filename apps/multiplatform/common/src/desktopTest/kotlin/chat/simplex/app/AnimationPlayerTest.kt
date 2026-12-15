@@ -5,10 +5,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.platform.MAX_PLAYING_ANIMATIONS
 import chat.simplex.common.platform.rememberAnimatedImage
+import chat.simplex.common.simplexWindowState
 import java.io.File
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
@@ -17,6 +22,11 @@ import kotlin.test.assertSame
 @OptIn(ExperimentalTestApi::class)
 class AnimationPlayerTest {
   private val gif = CryptoFile(File("../../../tests/fixtures/gif/animated.gif").absolutePath, null)
+
+  @BeforeTest
+  fun showWindow() {
+    simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
+  }
 
   @Test
   fun aSixthAnimationShowsItsFirstFrameUntilAPlayingOneLeaves() = runComposeUiTest {
