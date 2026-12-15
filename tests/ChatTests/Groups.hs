@@ -239,7 +239,8 @@ chatGroupTests = do
     it "join via group link ID automatically only once" testGroupLinkIdAutoJoinOnce
     it "accept only pending members" testGroupLinkAcceptNotPendingRejected
     it "accept support chat messages only in own or moderated support chats" testSupportScopeNonParticipantRejected
-    it "accept forwards as group only from owners in groups without relays" testGroupFwdAsGroupFromAdminRejected
+    it "accept forwards as group only from owners and the host in groups without relays" testGroupFwdAsGroupFromAdminRejected
+    it "show owner's posts as group in history from admin host" testGroupHistoryAsGroupFromAdminHost
     it "restrict members only by moderators" testRestrictUnknownMemberByMemberRejected
     it "announce members in channels only by relays" testChannelMemberAnnouncedBySubscriberRejected
     it "accept support chat edits only in own or moderated support chats" testSupportScopeEditNonParticipantRejected
@@ -2151,6 +2152,30 @@ testGroupFwdAsGroupFromAdminRejected =
       let container = (mcSimple (MCText t)) {asGroup = Just True}
           chatMsg = ChatMessage chatInitialVRange (Just $ SharedMsgId msgId) (XMsgNew container)
       agentSendBody cc connId $ encodeBinaryBatch [encodeFwdElement (GrpMsgForward FwdChannel ts) (VMUnsigned chatMsg)]
+
+testGroupHistoryAsGroupFromAdminHost :: HasCallStack => TestParams -> IO ()
+testGroupHistoryAsGroupFromAdminHost =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+      threadDelay 1000000
+      alice ##> "/_send #1(as_group=on) text hello"
+      alice <# "#team hello"
+      bob <# "#team> hello"
+      connectUsers bob cath
+      addMember "team" bob cath GRMember
+      cath ##> "/j team"
+      concurrentlyN_
+        [ bob <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team> hello [>>]",
+                   "#team: member alice (Alice) is connected"
+                 ],
+          do
+            alice <## "#team: bob added cath (Catherine) to the group (connecting...)"
+            alice <## "#team: new member cath is connected"
+        ]
 
 testRestrictUnknownMemberByMemberRejected :: HasCallStack => TestParams -> IO ()
 testRestrictUnknownMemberByMemberRejected =

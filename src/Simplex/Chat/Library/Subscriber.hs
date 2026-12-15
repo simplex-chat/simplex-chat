@@ -4152,7 +4152,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     (`processForwardedMsg` Just author)
             Nothing -> pure ()
         FwdChannel
-          | useRelays' gInfo || memberRole' m == GROwner -> processForwardedMsg (VMUnsigned chatMsg) Nothing
+          | useRelays' gInfo || memberRole' m == GROwner || memberCategory m == GCHostMember -> processForwardedMsg (VMUnsigned chatMsg) Nothing
           | otherwise -> messageError "x.grp.msg.forward: member is not allowed to forward as group"
       where
         -- Forwards are only expected from the member that introduced us to the author: our host, or
