@@ -42,21 +42,9 @@ the ways to get a badge on your platform.
 
 ## Get a badge
 
-iOS:
-
-- **Choose your badge**: the badge page in your browser.
-- **Redeem badge code**: a badge from a code.
-
-Android from Google Play:
-
-- **Choose your badge**: a purchase in the app with Google Play.
-- **Restore purchases**: "Moves a paid badge to this profile."
-- **Redeem badge code**: a badge from a code.
-
-Android from F-Droid or GitHub, and desktop:
-
-- **Buy in browser**: the badge page in your browser.
-- **Redeem badge code**: a badge from a code.
+| iOS | Android from Google Play | Android from F-Droid or GitHub, and desktop |
+|---|---|---|
+| **Choose your badge**: the badge page in your browser. **Redeem badge code**: a badge from a code. | **Choose your badge**: a purchase in the app with Google Play. **Restore purchases**: "Moves a paid badge to this profile." **Redeem badge code**: a badge from a code. In the United States, **Buy in browser** is offered as well, and **Redeem badge code** is on the **Choose your badge** screen. | **Buy in browser**: the badge page in your browser. **Redeem badge code**: a badge from a code. |
 
 ### Buy on the badge page
 
