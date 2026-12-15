@@ -245,7 +245,7 @@ Readers, by the signature of the bytes:
 | PNG | in parts | fitted to the box | a PNG cut off after its pixels is shown; one cut off within them is refused (D26) |
 | WebP | whole | covering the box in either orientation | EXIF orientation as Android's decoder; animations by libwebp's animation decoder |
 | GIF, BMP | whole | fitted to the box | |
-| TIFF | in parts: header, directory, a strip or tile at a time | fitted to the box in its orientation | codecs none, LZW, PackBits, Deflate, CCITT RLE, Group 3 and 4, NeXT, SGILog, JPEG and old-style JPEG; floating-point samples to 8 bits, linear light to sRGB; LZMA, ZSTD and 24- or 64-bit floats refused; camera RAW and BigTIFF unsupported |
+| TIFF | in parts: header, directory, a strip or tile at a time | fitted to the box in its orientation | codecs none, LZW, PackBits, Deflate, CCITT RLE, Group 3 and 4, NeXT, SGILog, JPEG and old-style JPEG; floating-point samples to 8 bits by skcms, from the picture's profile or, without a usable one, from sRGB; LZMA, ZSTD and 24- or 64-bit floats refused; camera RAW and BigTIFF unsupported |
 | Any | | | ICC profiles other than sRGB and Display P3 converted to sRGB or Display P3 (D27); a PNG profile over 8,000,000 bytes, or one that does not fit in the memory beside the pixels, ignored; a frame after the first that fails written as the last frame decoded |
 
 `prepare` with `HalvedWithin` decodes the picture as Image.hs decodes it (Image.hs:69-104), halved until both sides are

@@ -90,6 +90,10 @@ void colour_apply(uint8_t *pixels, size_t count);
 
 void colour_convert(Image *image, size_t count);
 
+int colour_prepare_floats(Image *image, const uint8_t *icc, size_t icc_size, int half, int alpha, int premultiplied);
+
+void colour_apply_floats(const void *floats, uint8_t *rgba, size_t count);
+
 const uint8_t *colour_display_p3(size_t *size);
 
 static inline uint8_t premultiplied(uint32_t value, uint32_t alpha)

@@ -9,6 +9,7 @@
 static struct {
   skcms_ICCProfile source;
   skcms_ICCProfile target;
+  const skcms_ICCProfile *destination;
   skcms_PixelFormat format;
   skcms_AlphaFormat alpha;
   size_t bytes;
@@ -86,17 +87,29 @@ const uint8_t *colour_display_p3(size_t *size)
   return display_p3_profile;
 }
 
+static uint8_t *parsed_source(const uint8_t *icc, size_t icc_size)
+{
+  uint8_t *source = calloc(icc_size + 2, 1);
+
+  if (!source)
+    return NULL;
+  memcpy(source, icc, icc_size);
+  if (skcms_Parse(source, icc_size + 2, &colour.source))
+    return source;
+  free(source);
+  return NULL;
+}
+
 int colour_prepare(Image *image, uint32_t layout)
 {
   uint8_t pixel[4] = {0}, *source;
   const uint8_t *target;
   size_t size;
 
-  if (!image->icc || !pixel_format(layout) || !(source = calloc(image->icc_size + 2, 1)))
+  if (!image->icc || !pixel_format(layout) || !(source = parsed_source(image->icc, image->icc_size)))
     return 0;
-  memcpy(source, image->icc, image->icc_size);
-  if (!skcms_Parse(source, image->icc_size + 2, &colour.source) || !(target = target_profile(layout, &size)) ||
-      !skcms_Parse(target, size, &colour.target) || skcms_ApproximatelyEqualProfiles(&colour.source, &colour.target) ||
+  if (!(target = target_profile(layout, &size)) || !skcms_Parse(target, size, &colour.target) ||
+      skcms_ApproximatelyEqualProfiles(&colour.source, &colour.target) ||
       !skcms_Transform(pixel, colour.format, colour.alpha, &colour.source, pixel, colour.format, colour.alpha, &colour.target, 1)) {
     free(source);
     return 0;
@@ -121,4 +134,44 @@ void colour_convert(Image *image, size_t count)
 {
   if (colour_prepare(image, image->layout))
     colour_apply(image->pixels, count);
+}
+
+static const uint8_t *float_target(size_t *size)
+{
+  static const float pixel[4] = {0};
+  uint8_t rgba[4];
+  const uint8_t *target = target_profile(LAYOUT_RGBA8, size);
+
+  if (!target || !skcms_Parse(target, *size, &colour.target))
+    return NULL;
+  colour.destination = skcms_ApproximatelyEqualProfiles(&colour.source, &colour.target) ? &colour.source : &colour.target;
+  return skcms_Transform(pixel, colour.format, colour.alpha, &colour.source, rgba, skcms_PixelFormat_RGBA_8888, skcms_AlphaFormat_Unpremul,
+                         colour.destination, 1)
+             ? target
+             : NULL;
+}
+
+int colour_prepare_floats(Image *image, const uint8_t *icc, size_t icc_size, int half, int alpha, int premultiplied)
+{
+  uint8_t *source = icc ? parsed_source(icc, icc_size) : NULL;
+  const uint8_t *target = NULL;
+  size_t size;
+
+  colour.format = half    ? (alpha ? skcms_PixelFormat_RGBA_hhhh : skcms_PixelFormat_RGB_hhh)
+                  : alpha ? skcms_PixelFormat_RGBA_ffff
+                          : skcms_PixelFormat_RGB_fff;
+  colour.alpha = !alpha ? skcms_AlphaFormat_Opaque : premultiplied ? skcms_AlphaFormat_PremulAsEncoded : skcms_AlphaFormat_Unpremul;
+  if (source && !(target = float_target(&size)))
+    free(source);
+  if (!target && (!skcms_Parse(srgb_profile, sizeof(srgb_profile), &colour.source) || !(target = float_target(&size))))
+    return 0;
+  image->icc = target;
+  image->icc_size = size;
+  return 1;
+}
+
+void colour_apply_floats(const void *floats, uint8_t *rgba, size_t count)
+{
+  skcms_Transform(floats, colour.format, colour.alpha, &colour.source, rgba, skcms_PixelFormat_RGBA_8888, skcms_AlphaFormat_Unpremul, colour.destination,
+                  count);
 }
