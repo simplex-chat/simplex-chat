@@ -5,6 +5,12 @@ private let nameTLD = ".simplex"
 
 private let ownedByOther = "owned_by_other"
 
+let namesTestBuild = false
+
+var namesPaidInBrowser: Bool {
+    namesTestBuild || !BadgeStore.shared.servedByAppStore || badgeBrowserAllowed
+}
+
 func namesPageUrl(_ browserOrder: String) -> String {
     "https://simplex.domains/#/pay?app=true&order=\(browserOrder)"
 }
@@ -308,9 +314,8 @@ struct NamesFlowView: View {
     }
 
     private func welcome() -> some View {
-        let paidInBrowser = !BadgeStore.shared.servedByAppStore || badgeBrowserAllowed
-        return NamesWelcomeLayout(
-            onRegister: paidInBrowser ? { flow.push(.search(code: nil, check: nil)) } : nil,
+        NamesWelcomeLayout(
+            onRegister: namesPaidInBrowser ? { flow.push(.search(code: nil, check: nil)) } : nil,
             onCode: showCodeSheet,
             onOwnName: { flow.push(.setByHand) }
         )

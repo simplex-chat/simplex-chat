@@ -64,10 +64,12 @@ private const val nameTLD = ".simplex"
 
 private const val ownedByOther = "owned_by_other"
 
+const val namesTestBuild = false
+
 fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit, opens: NameOpens = NameOpens.Address) {
   val depth = ModalManager.start.openModalCount()
   ModalManager.start.showModalCloseable { close ->
-    val paidInBrowser = !badgeStoreAvailable || badgeBrowserAllowed()
+    val paidInBrowser = namesTestBuild || !badgeStoreAvailable || badgeBrowserAllowed()
     val codeSheet = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden)
     val scope = rememberCoroutineScope()
     ModalBottomSheetLayout(
@@ -214,7 +216,7 @@ private fun showBringInName(rhId: Long?, user: User, code: String, check: NameMo
 }
 
 fun showNameSearchFor(user: User, label: String, setNameByHand: () -> Unit) {
-  if (!badgeStoreAvailable || androidPlayStoreCountry.value == "US") {
+  if (namesTestBuild || !badgeStoreAvailable || androidPlayStoreCountry.value == "US") {
     showNameSearch(user.remoteHostId, user, null, null, ModalManager.start.openModalCount(), NameOpens.Address, label)
   } else {
     showNamesWelcome(user.remoteHostId, user, setNameByHand)
