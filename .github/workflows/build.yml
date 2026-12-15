@@ -1557,6 +1557,12 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Build iOS core with tagged JSON with Nix
+        if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
+        timeout-minutes: 120
+        shell: bash
+        run: /nix/var/nix/profiles/default/bin/nix build -L --no-link '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
+
 # =========================
 #      App workflows
 # =========================

@@ -114,6 +114,7 @@
         find ${iosCpu (pkgs.gmp6.override { withStatic = true; })}/lib -name "*.a" -exec cp {} $out/_pkg \;
         # There is no static libc
         ${pkgs.tree}/bin/tree $out/_pkg
+        ${pkgs.lib.optionalString (system == "aarch64-darwin") (checkCpu "" "--private-header --mcpu=apple-a7" "$out/_pkg/*.a")}
         for pkg in $out/_pkg/*.a; do
           chmod +w $pkg
           ${mac2ios.packages.${system}.mac2ios}/bin/mac2ios $pkg
@@ -121,7 +122,6 @@
           chmod -w $pkg
         done
 
-        ${pkgs.lib.optionalString (system == "aarch64-darwin") (checkCpu "" "--private-header --mcpu=apple-a7" "$out/_pkg/*.a")}
         sha256sum $out/_pkg/*.a
 
         (cd $out/_pkg; ${pkgs.zip}/bin/zip -r -9 $out/${bundleName}.zip *)
