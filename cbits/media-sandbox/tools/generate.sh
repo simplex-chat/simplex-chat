@@ -51,7 +51,7 @@ compile() {
 }
 
 sources() {
-  path $(cat "$module/$1")
+  path $(tr -d '\r' < "$module/$1")
 }
 
 python3 -I "$root/tools/sources.py" "$root"
