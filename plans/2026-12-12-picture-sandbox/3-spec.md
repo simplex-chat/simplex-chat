@@ -393,7 +393,7 @@ Host:
 | R11 | `/Mobile API Tests/`: both limit sets, the pixel limit of pictures from others in every format, picked animations beyond othersLimits opened as status 3 |
 | R12 | `/Mobile API Tests/` and app tests: HEIC, a DNG and a NEF return status 1 and are converted by the platform |
 | R13 | `/Image resize/` and the sandbox tests: JPEGs past warnings and cut off, PNGs cut off, Adobe CMYK, colours of other profiles, TIFF codecs |
-| App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: Google Photos and the system photo picker, the 32-bit core; ios-sim: picked pictures and an animation |
+| App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: pictures picked in Google Photos, which answers the app's `ACTION_PICK`, the 32-bit core; ios-sim: picked pictures and an animation |
 
 Before a release: a bitmap copied on Windows from another app, such as Paint, is pasted and sent.
 
