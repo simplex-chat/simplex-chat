@@ -8683,11 +8683,11 @@ Query: SELECT file_id FROM files WHERE user_id = ? AND redirect_file_id = ?
 Plan:
 SEARCH files USING INDEX idx_files_redirect_file_id (redirect_file_id=?)
 
-Query: SELECT file_id, file_path FROM files WHERE roster_transfer_id = ?
+Query: SELECT file_path FROM files WHERE roster_transfer_id = ? AND file_path IS NOT NULL
 Plan:
 SEARCH files USING INDEX idx_files_roster_transfer_id (roster_transfer_id=?)
 
-Query: SELECT file_id, file_path FROM files WHERE user_id = ? AND group_id = ? AND file_type = ?
+Query: SELECT file_path FROM files WHERE user_id = ? AND group_id = ? AND file_type = ? AND file_path IS NOT NULL
 Plan:
 SEARCH files USING INDEX idx_files_group_id (group_id=?)
 

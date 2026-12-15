@@ -2158,8 +2158,8 @@ cancelSndFileTransfer user@User {userId} ft@SndFileTransfer {fileId, connId, fil
 -- The roster file has no chat item, so chat-item file enumeration misses it; clean it up by group.
 cleanupGroupRosterFile :: User -> GroupInfo -> CM ()
 cleanupGroupRosterFile User {userId} GroupInfo {groupId} = do
-  infos <- withStore' $ \db -> getGroupRosterFileInfo db userId groupId
-  forM_ infos $ \(_, filePath_) -> forM_ filePath_ removeFsFile
+  filePaths <- withStore' $ \db -> getGroupRosterFileInfo db userId groupId
+  mapM_ removeFsFile filePaths
   withStore' $ \db -> do
     deleteGroupRosterFile db userId groupId
     deleteGroupRosterTransfers db groupId
@@ -2172,14 +2172,12 @@ cleanupRosterTransfer gInfo fromMemberId =
 
 cleanupRosterTransferById :: Int64 -> CM ()
 cleanupRosterTransferById transferId = do
-  file_ <- withStore' $ \db -> getRosterTransferFile db transferId
-  forM_ file_ $ \(_, filePath_) -> forM_ filePath_ removeFsFile
+  filePath_ <- withStore' $ \db -> getRosterTransferFile db transferId
+  mapM_ removeFsFile filePath_
   withStore' $ \db -> do
     deleteRosterTransferFile db transferId
     deleteRosterTransfer db transferId
 
--- MUST remove the partial file before deleting chunks, else re-driven bytes append
--- after the stale prefix and corrupt the blob.
 resetRosterPartialChunks :: RcvFileTransfer -> CM ()
 resetRosterPartialChunks ft@RcvFileTransfer {fileStatus} = do
   forM_ (rcvFilePath fileStatus) removeFsFile
