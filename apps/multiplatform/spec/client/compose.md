@@ -168,9 +168,11 @@ sealed class ComposePreview {
 
 Used within `MediaPreview` to track the source type:
 
-- `SimpleImage(uri: URI)` -- still image
+- `SimpleImage(uri: URI)` -- still image in a format the core does not decode, converted by the platform
+- `PreparedImage(uri: URI)` -- still image prepared by the core, in a temporary file
 - `AnimatedImage(uri: URI)` -- GIF or animated WebP
 - `Video(uri: URI, duration: Int)` -- video with duration in seconds
+- `File(uri: URI)` -- animation beyond the limits of pictures from others, sent as a file attachment
 
 ---
 
@@ -315,7 +317,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 **`processPickedMedia`** (line ~300):
 1. For each URI, determines type (image, animated image, video).
-2. Images: the preview of a non-animated image is made by core from the file (`resizeImageFileToStrSize`); otherwise, or when core returns no preview, from the bitmap; creates `SimpleImage` or `AnimatedImage` upload content.
+2. Images: one `chat_prepare_image` call makes the sent picture and its preview (`PreparedImage`, the picture in a temporary file); an animation gets the preview of its first frame (`AnimatedImage`, or `File` beyond the limits of pictures from others); a format the core does not decode, such as HEIC, is decoded by the platform for the preview and resized at send (`SimpleImage`).
 3. Videos: Extracts thumbnail and duration, creates `Video` upload content.
 4. Generates base64 preview thumbnails (max 14KB).
 5. Sets `ComposePreview.MediaPreview` with thumbnails and content list.

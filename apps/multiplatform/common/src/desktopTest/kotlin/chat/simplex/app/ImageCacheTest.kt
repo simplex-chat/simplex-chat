@@ -1,5 +1,7 @@
 package chat.simplex.app
 
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toAwtImage
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.CryptoFile
@@ -61,7 +63,7 @@ object ImageCacheCheck {
   @JvmStatic
   fun main(args: Array<String>) {
     try {
-      checkCache(File(args[0]).canonicalFile, args[1])
+      FakePictures().use { checkCache(File(args[0]).canonicalFile, args[1]) }
     } catch (e: Throwable) {
       e.printStackTrace()
       exitProcess(1)
@@ -79,11 +81,11 @@ object ImageCacheCheck {
     val first = png(Color.RED)
     val second = png(Color.BLUE)
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
-    fun loaded() = runBlocking { getLoadedImage(file) }?.second
+    fun loaded() = runBlocking { getLoadedImage(file, ImageBitmap(2, 2)) }?.first?.toAwtImage()?.getRGB(0, 0)
     image.writeBytes(first)
-    check(loaded().contentEquals(first)) { "the first image is loaded" }
+    check(loaded() == Color.RED.rgb) { "the first image is loaded" }
     image.writeBytes(second)
-    check(loaded().contentEquals(first)) { "the first image is cached" }
+    check(loaded() == Color.RED.rgb) { "the first image is cached" }
     when (step) {
       "clear" -> clearImageCaches()
       "delete" -> {
@@ -91,7 +93,7 @@ object ImageCacheCheck {
         image.writeBytes(second)
       }
     }
-    check(loaded().contentEquals(second)) { "the cache is emptied" }
+    check(loaded() == Color.BLUE.rgb) { "the cache is emptied" }
   }
 
   private fun png(color: Color): ByteArray {

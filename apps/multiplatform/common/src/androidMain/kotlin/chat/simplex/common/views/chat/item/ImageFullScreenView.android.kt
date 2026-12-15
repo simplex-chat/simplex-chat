@@ -1,6 +1,5 @@
 package chat.simplex.common.views.chat.item
 
-import android.os.Build
 import android.view.View
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.*
@@ -8,33 +7,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.isVisible
+import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.platform.VideoPlayer
-import chat.simplex.common.platform.androidAppContext
-import chat.simplex.common.views.helpers.boundedImageSize
+import chat.simplex.common.platform.rememberAnimatedImage
 import chat.simplex.res.*
-import coil.ImageLoader
-import coil.compose.rememberAsyncImagePainter
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
-import coil.request.ImageRequest
 import com.google.android.exoplayer2.ui.AspectRatioFrameLayout
 import com.google.android.exoplayer2.ui.StyledPlayerView
 import dev.icerock.moko.resources.compose.stringResource
 
 @Composable
-actual fun FullScreenImageView(modifier: Modifier, data: ByteArray, imageBitmap: ImageBitmap) {
-  val size = remember(data) { boundedImageSize(data) }
-  // I'm using a new private instance of imageLoader here because if I use one instance in multiple places
-  // after end of composition here a GIF from the first instance will be paused automatically which isn't what I want
+actual fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap) {
   Image(
-    rememberAsyncImagePainter(
-      ImageRequest.Builder(LocalContext.current).data(data = data).size(size).build(),
-      placeholder = BitmapPainter(imageBitmap), // show original image while it's still loading by coil
-      imageLoader = imageLoader
-    ),
+    BitmapPainter(if (animated) rememberAnimatedImage(file, imageBitmap) else imageBitmap),
     contentDescription = stringResource(MR.strings.image_descr),
     contentScale = ContentScale.Fit,
     modifier = modifier,
@@ -64,14 +50,3 @@ actual fun FullScreenVideoView(player: VideoPlayer, modifier: Modifier, close: (
     modifier
   )
 }
-
-private val imageLoader = ImageLoader.Builder(androidAppContext)
-  .networkObserverEnabled(false)
-  .components {
-    if (Build.VERSION.SDK_INT >= 28) {
-      add(ImageDecoderDecoder.Factory())
-    } else {
-      add(GifDecoder.Factory())
-    }
-  }
-  .build()

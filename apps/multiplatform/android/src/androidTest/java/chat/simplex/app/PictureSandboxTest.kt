@@ -2,6 +2,8 @@ package chat.simplex.app
 
 import android.graphics.Bitmap
 import android.util.Base64
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import chat.simplex.common.platform.chatImageClose
@@ -17,7 +19,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -31,10 +32,10 @@ class PictureSandboxTest {
     val jpeg = file("still.jpg", compressed(Bitmap.CompressFormat.JPEG, 64, 32))
     val (info, image) = open(jpeg.path, picked = 1)
     assertArrayEquals(intArrayOf(0, 64, 32, 1, 1, 0, 0), info)
-    val pixels = ByteBuffer.allocateDirect(64 * 32 * 4)
-    assertEquals(0, chatImageNextFrame(image, pixels, 64 * 4, 0))
-    assertEquals(255, pixels.get(3).toInt() and 0xFF)
-    assertEquals(-1, chatImageNextFrame(image, pixels, 64 * 4, 0))
+    val frame = ImageBitmap(64, 32)
+    assertEquals(0, chatImageNextFrame(image, frame))
+    assertEquals(255, android.graphics.Color.alpha(frame.asAndroidBitmap().getPixel(0, 0)))
+    assertEquals(-1, chatImageNextFrame(image, frame))
     chatImageClose(image)
     val png = compressed(Bitmap.CompressFormat.PNG, 16, 8)
     val (uriInfo, uriImage) = open("data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP), picked = 0)
@@ -46,8 +47,8 @@ class PictureSandboxTest {
   fun animations() {
     val (info, gif) = open(asset("animated.gif").path, picked = 0)
     assertArrayEquals(intArrayOf(4, 160, 128, 2, 0, 1, 0), info)
-    val pixels = ByteBuffer.allocateDirect(160 * 128 * 4)
-    assertEquals(listOf(500, 500, 500), (1..3).map { chatImageNextFrame(gif, pixels, 160 * 4, 1) })
+    val frame = ImageBitmap(160, 128)
+    assertEquals(listOf(500, 500, 500), (1..3).map { chatImageNextFrame(gif, frame) })
     chatImageClose(gif)
     val beyondOthers = asset("animated-4320x4321.gif").path
     val (pickedInfo, picked) = open(beyondOthers, picked = 1, box = 100)
@@ -90,12 +91,10 @@ class PictureSandboxTest {
       pool.submit<Int> {
         if (i % 2 == 0) {
           val (info, image) = open(jpeg.path, picked = 0, box = 320)
-          val pixels = ByteBuffer.allocateDirect(info[1] * info[2] * 4)
-          chatImageNextFrame(image, pixels, info[1] * 4, 0).also { chatImageClose(image) }
+          chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
         } else {
           val (_, image) = open(gif, picked = 0)
-          val pixels = ByteBuffer.allocateDirect(160 * 128 * 4)
-          chatImageNextFrame(image, pixels, 160 * 4, 0).also { chatImageClose(image) }
+          chatImageNextFrame(image, ImageBitmap(160, 128)).also { chatImageClose(image) }
         }
       }
     }

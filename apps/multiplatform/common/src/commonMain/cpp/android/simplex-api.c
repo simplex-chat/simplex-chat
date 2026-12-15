@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <string.h>
 #include <stdint.h>
+#include <android/bitmap.h>
 //#include <stdlib.h>
 //#include <android/log.h>
 
@@ -331,8 +332,16 @@ Java_chat_simplex_common_platform_CoreKt_chatImageOpen(JNIEnv *env, jclass clazz
 }
 
 JNIEXPORT jint JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatImageNextFrame(JNIEnv *env, jclass clazz, jlong image, jobject pixels, jint rowBytes, jint bgra) {
-    return chat_image_next_frame((void *) (intptr_t) image, (uint8_t *) (*env)->GetDirectBufferAddress(env, pixels), rowBytes, bgra);
+Java_chat_simplex_common_platform_CoreKt_chatImageNextFrameBitmap(JNIEnv *env, jclass clazz, jlong image, jobject bitmap) {
+    AndroidBitmapInfo info;
+    void *pixels;
+    if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS
+        || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
+        || AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS)
+        return -1;
+    int duration = chat_image_next_frame((void *) (intptr_t) image, pixels, (int) info.stride, 0);
+    AndroidBitmap_unlockPixels(env, bitmap);
+    return duration;
 }
 
 JNIEXPORT void JNICALL

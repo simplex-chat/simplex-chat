@@ -169,12 +169,12 @@ fun CIImageView(
     }
   }
 
-  suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, ByteArray, String>? {
-    val res = getLoadedImage(file)
+  suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
+    val res = getLoadedImage(file, previewBitmap)
     if (res != null) {
-      val (imageBitmap: ImageBitmap, data: ByteArray) = res
+      val (imageBitmap: ImageBitmap, animated: Boolean) = res
       val filePath = getLoadedFilePath(file)!!
-      return Triple(imageBitmap, data, filePath)
+      return Triple(imageBitmap, animated, filePath)
     }
     return null
   }
@@ -207,7 +207,7 @@ fun CIImageView(
       .desktopModifyBlurredState(blurred, showMenu),
     contentAlignment = Alignment.TopEnd
   ) {
-    val res: MutableState<Triple<ImageBitmap, ByteArray, String>?> = remember { mutableStateOf(null) }
+    val res: MutableState<Triple<ImageBitmap, Boolean, String>?> = remember { mutableStateOf(null) }
     // Hidden media is not worth reading, decoding at full size and caching.
     val revealed = !blurHidesMedia(!smallView, blurred)
     if (revealed) {
@@ -229,8 +229,8 @@ fun CIImageView(
     }
     val loaded = if (revealed) res.value else null
     if (loaded != null && file != null) {
-      val (imageBitmap, data, _) = loaded
-      SimpleAndAnimatedImageView(data, imageBitmap, file, imageProvider, smallView, blurred, @Composable { painter, onClick -> ImageView(painter, image, onClick) })
+      val (imageBitmap, animated, filePath) = loaded
+      SimpleAndAnimatedImageView(CryptoFile(filePath, file.fileSource?.cryptoArgs).takeIf { animated }, imageBitmap, file, imageProvider, smallView, blurred, @Composable { painter, onClick -> ImageView(painter, image, onClick) })
     } else {
       imageView(previewBitmap, onClick = {
         if (file != null) {
@@ -321,7 +321,7 @@ private fun showDownloadButton(status: CIFileStatus?): Boolean =
 
 @Composable
 expect fun SimpleAndAnimatedImageView(
-  data: ByteArray,
+  animation: CryptoFile?,
   imageBitmap: ImageBitmap,
   file: CIFile?,
   imageProvider: () -> ImageGalleryProvider,

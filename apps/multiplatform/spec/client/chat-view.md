@@ -283,15 +283,14 @@ Both layouts: `MarkdownText` draws message text in [`messageTextColor()`](../../
 
 ### Animated Images
 
-`SimpleAndAnimatedImageView` is `expect`/`actual`. Android delegates to coil, which drives the animation
-itself. Desktop decodes frames with Skia's `Codec` in `platform/AnimatedImage.desktop.kt`, where
-`rememberAnimatedImage(data, still, hidden)` returns the frame to draw and falls back to the still image when
-the data is not an animation, exceeds the decode bounds, or fails before showing a frame. Decoding runs off the UI thread
-on two threads of the shared pool, and pauses while the window is minimized or hidden, while the image is behind the
-privacy blur, and while a full screen modal covers the chat. An animation whose frames cost too much to
-decode stops on the frame it reached rather than falling back to the still. The chat list preview (`smallView`) stays a
-still image. Only GIF reaches this path: desktop decodes stills with ImageIO, which has no WebP reader, so a
-received `.webp` renders only as the sender's preview and never opens full screen.
+`SimpleAndAnimatedImageView` is `expect`/`actual`. `getLoadedImage` decodes the first frame in the core's picture
+sandbox and says whether the core plays the picture (status 4 of `chat_image_open`). On both platforms
+`rememberAnimatedImage(file, still, hidden)` in `platform/AnimatedImage.kt` plays it from the core's frames and shows the
+still until it plays. At most five animations play at once; the others show their first frame until a playing one
+leaves the screen, in the order they wait. Decoding runs off the UI thread on two threads of the shared pool, and an
+animation stops and gives its place to a waiting one while the app is in the background or its window is minimized or
+hidden, while the image is behind the privacy blur, and while a full screen modal covers the chat. An animation whose
+frames cost too much to decode stops on the frame it reached. The chat list preview (`smallView`) stays a still image.
 
 ---
 

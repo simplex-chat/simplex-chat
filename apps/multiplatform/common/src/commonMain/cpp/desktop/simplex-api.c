@@ -338,8 +338,8 @@ Java_chat_simplex_common_platform_CoreKt_chatImageOpen(JNIEnv *env, jclass clazz
 }
 
 JNIEXPORT jint JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatImageNextFrame(JNIEnv *env, jclass clazz, jlong image, jobject pixels, jint rowBytes, jint bgra) {
-    return chat_image_next_frame((void *) (intptr_t) image, (uint8_t *) (*env)->GetDirectBufferAddress(env, pixels), rowBytes, bgra);
+Java_chat_simplex_common_platform_CoreKt_chatImageNextFramePixels(JNIEnv *env, jclass clazz, jlong image, jlong pixels, jint rowBytes, jint bgra) {
+    return chat_image_next_frame((void *) (intptr_t) image, (uint8_t *) (intptr_t) pixels, rowBytes, bgra);
 }
 
 JNIEXPORT void JNICALL

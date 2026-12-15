@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.WindowState
+import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.ImageFullScreenView
@@ -31,6 +32,7 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import java.io.File
 import javax.imageio.ImageIO
 import kotlin.math.pow
 import kotlin.test.Test
@@ -57,10 +59,13 @@ class ImageFullScreenZoomTest {
   }
 
   private fun gallery(image: ByteArray, data: () -> ByteArray = { image }) = object : ImageGalleryProvider {
-    private val bitmap = Image.makeFromEncoded(image).toComposeImageBitmap()
+    private val files = mutableMapOf<ByteArray, CryptoFile>()
     override val initialIndex = 0
     override val totalMediaSize = mutableStateOf(1)
-    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(data(), bitmap) else null
+    override fun getMedia(index: Int) = if (index == 0) data().let { ProviderMedia.Image(file(it), false, Image.makeFromEncoded(it).toComposeImageBitmap()) } else null
+    private fun file(bytes: ByteArray) = files.getOrPut(bytes) {
+      CryptoFile(File.createTempFile("gallery", ".png").apply { writeBytes(bytes); deleteOnExit() }.absolutePath, null)
+    }
     override fun currentPageChanged(index: Int) {}
     override fun scrollToStart() {}
     override fun onDismiss(index: Int) {}
@@ -109,10 +114,12 @@ class ImageFullScreenZoomTest {
   ) {
     var closed = false
     simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
-    runBlocking(Dispatchers.Swing) {
-      ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
-        wrapper { ImageFullScreenView({ provider }) { closed = true } }
-      }.use { scene -> scene.test { closed } }
+    FakePictures().use {
+      runBlocking(Dispatchers.Swing) {
+        ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
+          wrapper { ImageFullScreenView({ provider }) { closed = true } }
+        }.use { scene -> scene.test { closed } }
+      }
     }
   }
 

@@ -1,13 +1,21 @@
 package chat.simplex.common.views.helpers
 
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.ImageBitmap
+import chat.simplex.common.platform.*
 import java.net.URI
 
 @Composable
 expect fun GetImageBottomSheet(
   imageBitmap: MutableState<URI?>,
-  onImageChange: (ImageBitmap) -> Unit,
+  onImageChange: (String) -> Unit,
   hideBottomSheet: () -> Unit
 )
 
+fun profileImageFromUri(uri: URI): String? =
+  when (val picture = prepareImageFile(uri, PrepareImageOptions(picked = true, square = true, previewMaxSize = 12500))) {
+    is PreparedPicture.Prepared -> picture.preview
+    is PreparedPicture.Animation -> picture.preview
+    is PreparedPicture.AnimationBeyondOthers -> picture.preview
+    PreparedPicture.Unsupported -> getBitmapFromUri(uri)?.let { resizeImageToStrSize(cropToSquare(it), maxDataSize = 12500) }
+    else -> null.also { showImageDecodingException() }
+  }

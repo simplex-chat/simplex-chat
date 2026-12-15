@@ -1,22 +1,34 @@
 package chat.simplex.app
 
-import chat.simplex.common.platform.chatImageClose
-import chat.simplex.common.platform.chatImageNextFrame
-import chat.simplex.common.platform.chatImageOpen
-import chat.simplex.common.platform.chatPrepareImage
-import chat.simplex.common.platform.initHS
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.unit.IntSize
+import chat.simplex.common.platform.*
+import chat.simplex.common.views.chat.ComposePreview
+import chat.simplex.common.views.chat.ComposeState
+import chat.simplex.common.views.chat.processPickedMedia
+import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
+import chat.simplex.common.views.helpers.UploadContent
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assume.assumeTrue
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
+import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.imageio.ImageIO
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class PictureSandboxTest {
   @BeforeTest
@@ -36,9 +48,9 @@ class PictureSandboxTest {
   fun still() {
     val (info, image) = open(TEST_JPG, picked = 1)
     assertContentEquals(intArrayOf(0, 1280, 720, 1, 1, 0, 0), info)
-    val pixels = ByteBuffer.allocateDirect(1280 * 720 * 4)
-    assertEquals(0, chatImageNextFrame(image, pixels, 1280 * 4, 0))
-    assertEquals(-1, chatImageNextFrame(image, pixels, 1280 * 4, 0))
+    val frame = ImageBitmap(1280, 720)
+    assertEquals(0, chatImageNextFrame(image, frame))
+    assertEquals(-1, chatImageNextFrame(image, frame))
     chatImageClose(image)
   }
 
@@ -46,8 +58,8 @@ class PictureSandboxTest {
   fun animation() {
     val (info, image) = open("$GIFS/animated.gif", picked = 0)
     assertContentEquals(intArrayOf(4, 160, 128, 2, 0, 1, 0), info)
-    val pixels = ByteBuffer.allocateDirect(160 * 128 * 4)
-    assertEquals(listOf(500, 500, 500), (1..3).map { chatImageNextFrame(image, pixels, 160 * 4, 1) })
+    val frame = ImageBitmap(160, 128)
+    assertEquals(listOf(500, 500, 500), (1..3).map { chatImageNextFrame(image, frame) })
     chatImageClose(image)
     assertEquals(2, open("$GIFS/animated-4320x4321.gif", picked = 0, box = 100).first[0])
   }
@@ -74,13 +86,71 @@ class PictureSandboxTest {
     val results = (1..32).map { i ->
       pool.submit<Int> {
         val (info, image) = open(if (i % 2 == 0) TEST_JPG else "$GIFS/animated.gif", picked = 0, box = 320)
-        val pixels = ByteBuffer.allocateDirect(info[1] * info[2] * 4)
-        chatImageNextFrame(image, pixels, info[1] * 4, 0).also { chatImageClose(image) }
+        chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
       }
     }
     assertEquals((1..32).map { if (it % 2 == 0) 0 else 500 }, results.map { it.get(60, TimeUnit.SECONDS) })
     pool.shutdown()
   }
+
+  @Test
+  fun receivedPicturesAreDrawnFromTheCore() {
+    val (bitmap, animated) = (decodePicture(dataUri(TEST_JPG), null, picked = false, pictureBox) as PictureResult.Opened).value
+    assertEquals(1280 to 720, bitmap.width to bitmap.height)
+    assertEquals(false, animated)
+    assertEquals(1280, base64ToBitmap(dataUri(TEST_JPG)).width)
+    assertEquals(true, (decodePicture("$GIFS/animated.gif", null, picked = false, pictureBox) as PictureResult.Opened).value.second)
+    assertEquals(1f, bitmap.toPixelMap()[640, 360].alpha)
+    val red = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 8, 8); dispose() } }
+    val png = ByteArrayOutputStream().also { ImageIO.write(red, "png", it) }.toByteArray()
+    assertEquals(Color.Red, base64ToBitmap("data:image/png;base64," + Base64.getEncoder().encodeToString(png)).toPixelMap()[4, 4])
+  }
+
+  @Test
+  fun chatPicturesAreDecodedAtTheSizesOfMastersCover1000AndFullScreenAtFullSize() = withTempDir { dir ->
+    fun jpeg(width: Int, height: Int) = File(dir.toFile(), "${width}x$height.jpg").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpg", this) }.path
+    fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, box)).first.let { it.width to it.height }
+    val landscape = ImageBitmap(4, 3)
+    val portrait = ImageBitmap(3, 4)
+    assertEquals(2000 to 1500, size(jpeg(4000, 3000), coverBox(1000, landscape)))
+    assertEquals(1500 to 2000, size(jpeg(3000, 4000), coverBox(1000, portrait)))
+    assertEquals(1179 to 2556, size(jpeg(1179, 2556), coverBox(1000, portrait)))
+    assertEquals(1080 to 1080, size(jpeg(4320, 4320), coverBox(1000, landscape)))
+    assertEquals(4000 to 3000, size(jpeg(4000, 3000), sourceBox))
+  }
+
+  @Test
+  fun refusedPicturesShowThePlaceholder() {
+    assertEquals(64, base64ToBitmap(dataUri("$GIFS/animated-4320x4321.gif")).width)
+    assertEquals(64, base64ToBitmap("data:image/png;base64,AAAA").width)
+  }
+
+  @Test
+  fun pickedPicturesAreSentAsTheCorePreparesThem() = withTempDir { dir ->
+    val jpeg = File(dir.toFile(), "picked.jpg").apply { writeBytes(File(TEST_JPG).readBytes()) }
+    val (images, content) = pickMedia(jpeg)
+    assertTrue(images.single().startsWith("data:image/jpg;base64,"))
+    assertTrue((content.single() as UploadContent.PreparedImage).uri.toFile().length() in 1..MAX_IMAGE_SIZE)
+    val gif = File(dir.toFile(), "picked.gif").apply { writeBytes(File("$GIFS/animated.gif").readBytes()) }
+    assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(gif.toURI())), pickMedia(gif).second)
+  }
+
+  @Test
+  fun aPickedPictureInAFormatTheCoreDoesNotDecodeIsConvertedByThePlatform() = withTempDir { dir ->
+    val wbmp = File(dir.toFile(), "picked.png").apply { ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_BYTE_BINARY), "wbmp", this) }
+    val (images, content) = pickMedia(wbmp)
+    assertTrue(images.single().startsWith("data:image/"))
+    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(wbmp.toURI())), content)
+  }
+
+  private fun pickMedia(picked: File): Pair<List<String>, List<UploadContent>> {
+    val state = mutableStateOf(ComposeState(useLinkPreviews = false))
+    runBlocking { state.processPickedMedia(listOf(picked.toURI()), null) }
+    val media = state.value.preview as ComposePreview.MediaPreview
+    return media.images to media.content
+  }
+
+  private fun dataUri(path: String): String = "data:image/jpg;base64," + Base64.getEncoder().encodeToString(File(path).readBytes())
 
   private fun open(source: String, picked: Int, box: Int = 4320): Pair<IntArray, Long> {
     val info = IntArray(7)

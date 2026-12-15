@@ -286,7 +286,12 @@ sealed class WallpaperType {
       } else {
         try {
           // In case of unintentional image deletion don't crash the app
-          File(getWallpaperFilePath(filename)).inputStream().use { loadImageBitmap(it) }
+          val file = File(getWallpaperFilePath(filename))
+          when (val picture = decodePicture(file.absolutePath, null, picked = true, pictureBox)) {
+            is PictureResult.Opened -> picture.value.first
+            PictureResult.Unsupported -> getBitmapFromUri(file.toURI(), withAlertOnException = false)
+            else -> null
+          }
         } catch (e: Exception) {
           Log.e(TAG, "Error while loading wallpaper file: ${e.stackTraceToString()}")
           null

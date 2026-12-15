@@ -3,10 +3,6 @@ package chat.simplex.common.platform
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.drawable.AnimatedImageDrawable
-import android.os.Build
-import android.util.Base64
 import android.util.LruCache
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.*
@@ -17,15 +13,11 @@ import boofcv.android.ConvertBitmap
 import boofcv.struct.image.GrayU8
 import chat.simplex.common.R
 import chat.simplex.common.helpers.toUri
-import chat.simplex.common.views.helpers.decodeSampledBitmapFromByteArray
 import chat.simplex.common.views.helpers.errorBitmap
 import chat.simplex.common.views.helpers.getFileName
 import java.io.ByteArrayOutputStream
-import java.io.InputStream
 import java.net.URI
 import kotlin.math.min
-
-private const val MAX_IMAGE_DIMENSION = 4320
 
 private val base64BitmapCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
@@ -36,32 +28,15 @@ private val base64BitmapCache by lazy {
 
 actual fun base64ToBitmap(base64ImageString: String): ImageBitmap {
   base64BitmapCache[base64ImageString]?.let { return it }
-  val imageString = base64ImageString
-    .removePrefix("data:image/png;base64,")
-    .removePrefix("data:image/jpg;base64,")
   return try {
-    val imageBytes = Base64.decode(imageString, Base64.NO_WRAP)
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, options)
-    if (options.outWidth <= 0 || options.outHeight <= 0 || options.outWidth > MAX_IMAGE_DIMENSION || options.outHeight > MAX_IMAGE_DIMENSION || options.outHeight > options.outWidth * 256) {
-      return errorBitmap.asImageBitmap()
-    }
-    BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size).asImageBitmap().also {
+    decodeReceivedPicture(base64ImageString, base64ImageString, null, pictureBox)?.first?.also {
       if (it.asAndroidBitmap().allocationByteCount <= base64BitmapCache.maxSize() / 8) base64BitmapCache.put(base64ImageString, it)
-    }
+    } ?: errorBitmap.asImageBitmap()
   } catch (e: Exception) {
     Log.e(TAG, "base64ToBitmap error: $e")
     errorBitmap.asImageBitmap()
   }
 }
-
-actual fun decodeBase64Image(base64: String, width: Int): ImageBitmap? =
-  try {
-    decodeSampledBitmapFromByteArray(Base64.decode(base64, Base64.DEFAULT), width, width, MAX_IMAGE_DIMENSION).asImageBitmap()
-  } catch (e: Exception) {
-    Log.e(TAG, "decodeBase64Image error: $e")
-    null
-  }
 
 // Inspired by https://github.com/MakeItEasyDev/Jetpack-Compose-Capture-Image-Or-Choose-from-Gallery
 actual fun cropToSquare(image: ImageBitmap): ImageBitmap {
@@ -112,21 +87,16 @@ actual fun ImageBitmap.scale(width: Int, height: Int): ImageBitmap = asAndroidBi
 actual fun isImage(uri: URI): Boolean =
   MimeTypeMap.getSingleton().getMimeTypeFromExtension(getFileName(uri)?.split(".")?.last())?.contains("image/") == true
 
-actual fun isAnimImage(uri: URI, drawable: Any?): Boolean {
-  val isAnimNewApi = Build.VERSION.SDK_INT >= 28 && drawable is AnimatedImageDrawable
-  val isAnimOldApi = Build.VERSION.SDK_INT < 28 &&
-      (getFileName(uri)?.endsWith(".gif") == true || getFileName(uri)?.endsWith(".webp") == true)
-  return isAnimNewApi || isAnimOldApi
-}
-
-actual fun loadImageBitmap(inputStream: InputStream): ImageBitmap =
-  BitmapFactory.decodeStream(inputStream).asImageBitmap()
+internal actual fun writeFrame(image: Long, frame: ImageBitmap): Int = chatImageNextFrameBitmap(image, frame.asAndroidBitmap())
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String =
   imageFileDescriptor(uri)?.let { chatResizeImageFdUri(it, maxSize) } ?: ""
 
 actual fun resizeImageFileData(uri: URI, maxSize: Int): String =
   imageFileDescriptor(uri)?.let { chatResizeImageFd(it, maxSize, -1) } ?: ""
+
+actual fun prepareImageFile(uri: URI, options: PrepareImageOptions): PreparedPicture =
+  imageFileDescriptor(uri)?.let { prepareImage(null, it, options) } ?: PreparedPicture.Transient("unable to open the file")
 
 private fun imageFileDescriptor(uri: URI): Int? =
   try {

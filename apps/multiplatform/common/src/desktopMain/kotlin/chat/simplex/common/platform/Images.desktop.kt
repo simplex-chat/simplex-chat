@@ -5,9 +5,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import boofcv.io.image.ConvertBufferedImage
 import boofcv.struct.image.GrayU8
-import chat.simplex.common.views.helpers.decodeBoundedBufferedImage
 import chat.simplex.res.*
-import org.jetbrains.skia.Image
+import org.jetbrains.skia.ColorType
 import java.awt.RenderingHints
 import java.awt.geom.AffineTransform
 import java.awt.image.AffineTransformOp
@@ -16,7 +15,6 @@ import java.io.*
 import java.net.URI
 import java.util.*
 import javax.imageio.*
-import javax.imageio.stream.ImageInputStream
 import javax.imageio.stream.MemoryCacheImageOutputStream
 
 private fun errorBitmap(): ImageBitmap =
@@ -26,48 +24,17 @@ private val base64BitmapCache = Collections.synchronizedMap(object : LinkedHashM
   override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>): Boolean = size > 200
 })
 
-private const val MAX_IMAGE_DIMENSION = 4320
-
-private val receivedImageFormats = setOf("png", "jpeg", "gif")
-
-internal fun receivedImageReader(stream: ImageInputStream): ImageReader =
-  ImageIO.getImageReaders(stream).asSequence().firstOrNull { it.formatName.lowercase() in receivedImageFormats }
-    ?: throw IOException("Unsupported image format")
-
 actual fun base64ToBitmap(base64ImageString: String): ImageBitmap {
   base64BitmapCache[base64ImageString]?.let { return it }
-  val imageString = base64ImageString
-    .removePrefix("data:image/png;base64,")
-    .removePrefix("data:image/jpg;base64,")
   return try {
-    val bytes = Base64.getMimeDecoder().decode(imageString)
-    val stream = ImageIO.createImageInputStream(ByteArrayInputStream(bytes))
-    val reader = receivedImageReader(stream)
-    reader.setInput(stream)
-    val width = reader.getWidth(0)
-    val height = reader.getHeight(0)
-    if (width <= 0 || height <= 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || height > width * 256) {
-      reader.dispose()
-      return errorBitmap()
-    }
-    val image = reader.read(0)
-    reader.dispose()
-    image.toComposeImageBitmap().also {
+    decodeReceivedPicture(base64ImageString, base64ImageString, null, pictureBox)?.first?.also {
       base64BitmapCache[base64ImageString] = it
-    }
+    } ?: errorBitmap()
   } catch (e: Throwable) {
     Log.e(TAG, "base64ToBitmap error: $e")
     errorBitmap()
   }
 }
-
-actual fun decodeBase64Image(base64: String, width: Int): ImageBitmap? =
-  try {
-    decodeBoundedBufferedImage(Base64.getMimeDecoder().decode(base64), width).toComposeImageBitmap()
-  } catch (e: Throwable) {
-    Log.e(TAG, "decodeBase64Image error: $e")
-    null
-  }
 
 actual fun cropToSquare(image: ImageBitmap): ImageBitmap {
   var xOffset = 0
@@ -172,17 +139,22 @@ actual fun isImage(uri: URI): Boolean {
       path.endsWith(".jpeg")
 }
 
-actual fun isAnimImage(uri: URI, drawable: Any?): Boolean {
-  val path = uri.toFile().path.lowercase()
-  return path.endsWith(".gif") || path.endsWith(".webp")
+internal actual fun writeFrame(image: Long, frame: ImageBitmap): Int {
+  val bitmap = frame.asSkiaBitmap()
+  val pixels = bitmap.peekPixels() ?: return -1
+  return try {
+    chatImageNextFramePixels(image, pixels.addr, pixels.rowBytes, if (bitmap.imageInfo.colorType == ColorType.BGRA_8888) 1 else 0)
+  } finally {
+    pixels.close()
+    bitmap.notifyPixelsChanged()
+  }
 }
-
-actual fun loadImageBitmap(inputStream: InputStream): ImageBitmap =
-  Image.makeFromEncoded(inputStream.readBytes()).toComposeImageBitmap()
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String = chatResizeImageFileUri(uri.toFile().absolutePath, maxSize)
 
 actual fun resizeImageFileData(uri: URI, maxSize: Int): String = chatResizeImageFile(uri.toFile().absolutePath, maxSize, -1)
+
+actual fun prepareImageFile(uri: URI, options: PrepareImageOptions): PreparedPicture = prepareImage(uri.toFile().absolutePath, -1, options)
 
 // https://stackoverflow.com/a/68926993
 fun BufferedImage.rotate(angle: Double): BufferedImage {
