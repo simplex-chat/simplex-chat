@@ -1511,7 +1511,7 @@ Plan:
 SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH f USING INDEX idx_files_chat_item_id (chat_item_id=?) LEFT-JOIN
 
-Query:
+Query: 
           SELECT
             -- ChatItem
             i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
@@ -3878,7 +3878,7 @@ Query:
             FROM chat_items i
             WHERE i.group_id = r.group_id AND i.shared_msg_id = r.shared_msg_id AND i.group_member_id IS NULL
           ))
-
+      
 Plan:
 SEARCH r USING INDEX idx_chat_item_reactions_group_member_id (group_member_id=?)
 CORRELATED SCALAR SUBQUERY 1
@@ -9236,6 +9236,14 @@ SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
 Query: UPDATE chat_items SET item_ts = ?, item_status = ?, item_viewed = 0 WHERE chat_item_id = ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE chat_items SET quoted_member_id = (SELECT member_id FROM group_members WHERE member_category = 'user') WHERE chat_item_id = (SELECT MAX(chat_item_id) FROM chat_items)
+Plan:
+SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
+SCALAR SUBQUERY 2
+SEARCH chat_items
+SCALAR SUBQUERY 1
+SCAN group_members
 
 Query: UPDATE chat_items SET timed_delete_at = ? WHERE user_id = ? AND contact_id = ? AND chat_item_id = ?
 Plan:
