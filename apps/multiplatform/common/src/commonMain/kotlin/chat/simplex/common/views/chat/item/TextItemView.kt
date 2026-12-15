@@ -226,6 +226,22 @@ class FoldLimits(val maxLines: Int, val shownLines: Int)
 fun foldLimits(meta: CIMeta): FoldLimits =
   if (meta.silent) FoldLimits(maxLines = 8, shownLines = 4) else FoldLimits(maxLines = 24, shownLines = 16)
 
+fun mayFold(text: String, formattedText: List<FormattedText>?, limits: FoldLimits, fontSizeDp: Float): Boolean {
+  if (!formattedText.isNullOrEmpty()) return true
+  val charsPerLine = (FOLD_MIN_TEXT_WIDTH / (1.2f * fontSizeDp)).toInt().coerceAtLeast(1)
+  var weight = 0
+  var breaks = 0
+  for (c in text) {
+    weight += if (c.code in 0x20..0x7E) 1 else 4
+    if (c.code in LINE_BREAKS) breaks++
+  }
+  return 2 * weight + (breaks + 5) * charsPerLine > limits.maxLines * charsPerLine
+}
+
+private const val FOLD_MIN_TEXT_WIDTH = 120f
+
+private val LINE_BREAKS = setOf(0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0x2028, 0x2029)
+
 @Composable
 fun ReadMoreFold(
   limits: FoldLimits,

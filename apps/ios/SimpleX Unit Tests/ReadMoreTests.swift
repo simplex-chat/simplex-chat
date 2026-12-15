@@ -20,6 +20,29 @@ final class ReadMoreTests: XCTestCase {
         XCTAssertEqual(height(30), 17 * lineHeight, accuracy: lineHeight / 2)
     }
 
+    func testFoldIsSkippedOnlyUnderTheLineBound() {
+        let normal = FoldLimits(maxLines: 24, shownLines: 16)
+        let silent = FoldLimits(maxLines: 8, shownLines: 4)
+        let a = { (count: Int) in String(repeating: "a", count: count) }
+        XCTAssertEqual(UIFont.preferredFont(forTextStyle: .body).pointSize, 17)
+        XCTAssertEqual(
+            [
+                mayFold(a(47), nil, normal), mayFold(a(48), nil, normal),
+                mayFold(String(repeating: "ж", count: 11), nil, normal), mayFold(String(repeating: "ж", count: 12), nil, normal),
+                mayFold(String(repeating: "a\n", count: 6), nil, normal), mayFold(String(repeating: "a\n", count: 7), nil, normal),
+                mayFold(a(7), nil, silent), mayFold(a(8), nil, silent),
+                mayFold("a", [FormattedText(text: "a", format: .bold(singleStar: false))], normal)
+            ],
+            [false, true, false, true, false, true, false, true, true]
+        )
+    }
+
+    func testAsciiGlyphsAreAtMostTheGateWidth() {
+        let font = UIFont.preferredFont(forTextStyle: .body)
+        let widest = (0x20...0x7E).map { NSAttributedString(string: String(UnicodeScalar(UInt8($0))), attributes: [.font: font]).size().width }.max() ?? 0
+        XCTAssertLessThanOrEqual(widest, 1.2 * font.pointSize)
+    }
+
     func testIOS15FoldsOnlyClearlyOverTheLimit() {
         let limits = FoldLimits(maxLines: 24, shownLines: 16)
         let paragraph = String(repeating: "word ", count: 600)

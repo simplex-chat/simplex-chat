@@ -439,45 +439,53 @@ struct FramedItemView: View {
         let ft = text == "" ? [] : ci.formattedText
         let background = chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)
         let font = UIFont.preferredFont(forTextStyle: .body)
-        let v = ReadMoreFold(
-            limits: foldLimits(ci.meta),
-            lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,
-            background: background,
-            folds: readMore != nil,
-            plainText: text,
-            maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24
-        ) {
-            MsgContentView(
-                chat: chat,
-                text: text,
-                formattedText: ft,
-                markdownBlocks: text == "" ? nil : ci.markdownBlocks,
-                textStyle: .body,
-                meta: ci.meta,
-                mentions: ci.mentions,
-                userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
-                messageSigned: ci.messageSigned,
-                rightToLeft: rtl,
-                prefix: txtPrefix,
-                stripLink: stripLink,
-                blockLayout: true,
-                cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote,
-                encrypted: ci.encryptedFile,
-                signedFileVerified: ci.file?.loaded,
-                ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0
-            )
-        } readMoreLine: {
-            let readMoreText = NSLocalizedString("Read more", comment: "profile description teaser")
-            MsgContentView(
-                chat: chat,
-                text: readMoreText,
-                formattedText: [FormattedText(text: readMoreText, format: .modal(modalName: Format.modalMessage, text: ""))],
-                textStyle: .body,
-                meta: ci.meta,
-                encrypted: ci.encryptedFile,
-                signedFileVerified: ci.file?.loaded,
-                openModal: { _ in readMore?() }
-            )
+        let limits = foldLimits(ci.meta)
+        let message = MsgContentView(
+            chat: chat,
+            text: text,
+            formattedText: ft,
+            markdownBlocks: text == "" ? nil : ci.markdownBlocks,
+            textStyle: .body,
+            meta: ci.meta,
+            mentions: ci.mentions,
+            userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
+            messageSigned: ci.messageSigned,
+            rightToLeft: rtl,
+            prefix: txtPrefix,
+            stripLink: stripLink,
+            blockLayout: true,
+            cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote,
+            encrypted: ci.encryptedFile,
+            signedFileVerified: ci.file?.loaded,
+            ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0
+        )
+        let v = Group {
+            if mayFold((txtPrefix?.string ?? "") + text, ft, limits) {
+                ReadMoreFold(
+                    limits: limits,
+                    lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,
+                    background: background,
+                    folds: readMore != nil,
+                    plainText: text,
+                    maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24
+                ) {
+                    message
+                } readMoreLine: {
+                    let readMoreText = NSLocalizedString("Read more", comment: "profile description teaser")
+                    MsgContentView(
+                        chat: chat,
+                        text: readMoreText,
+                        formattedText: [FormattedText(text: readMoreText, format: .modal(modalName: Format.modalMessage, text: ""))],
+                        textStyle: .body,
+                        meta: ci.meta,
+                        encrypted: ci.encryptedFile,
+                        signedFileVerified: ci.file?.loaded,
+                        openModal: { _ in readMore?() }
+                    )
+                }
+            } else {
+                message
+            }
         }
         .environment(\.containerBackground, UIColor(background))
         .multilineTextAlignment(rtl ? .trailing : .leading)

@@ -90,19 +90,25 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
           .onRightClick { showMenu.value = true }
       ) {
         Box(Modifier.padding(vertical = 6.dp, horizontal = 12.dp)) {
-          ReadMoreFold(foldLimits(ci.meta), 22.sp, readMore, longText = null, readMoreLine = {
-            val readMoreText = stringResource(MR.strings.whats_new_read_more)
-            MarkdownText(
-              readMoreText, listOf(FormattedText(readMoreText, Format.Modal(Format.Modal.Message, ""))), toggleSecrets = false,
-              linkMode = SimplexLinkMode.DESCRIPTION, onLinkLongClick = { showMenu.value = true }, onReadMore = readMore
-            )
-          }) {
+          val limits = foldLimits(ci.meta)
+          val bubble = @Composable {
             TextBubble(text, ciVersion.formattedText, ciVersion.markdownBlocks, sender = null, showMenu = showMenu, mentions = ci.mentions,
               userMemberId = when {
                 chatInfo is ChatInfo.Group -> chatInfo.groupInfo.membership.memberId
                 else -> null
               }
             )
+          }
+          if (mayFold(text, ciVersion.formattedText, limits, with(LocalDensity.current) { MaterialTheme.typography.body1.fontSize.toDp().value })) {
+            ReadMoreFold(limits, 22.sp, readMore, longText = null, readMoreLine = {
+              val readMoreText = stringResource(MR.strings.whats_new_read_more)
+              MarkdownText(
+                readMoreText, listOf(FormattedText(readMoreText, Format.Modal(Format.Modal.Message, ""))), toggleSecrets = false,
+                linkMode = SimplexLinkMode.DESCRIPTION, onLinkLongClick = { showMenu.value = true }, onReadMore = readMore
+              )
+            }, content = bubble)
+          } else {
+            bubble()
           }
         }
       }

@@ -569,6 +569,22 @@ func foldLimits(_ meta: CIMeta) -> FoldLimits {
     meta.silent ? FoldLimits(maxLines: 8, shownLines: 4) : FoldLimits(maxLines: 24, shownLines: 16)
 }
 
+func mayFold(_ text: String, _ formattedText: [FormattedText]?, _ limits: FoldLimits) -> Bool {
+    if formattedText?.isEmpty == false { return true }
+    let charsPerLine = max(1, Int(foldMinTextWidth / (1.2 * UIFont.preferredFont(forTextStyle: .body).pointSize)))
+    var weight = 0
+    var breaks = 0
+    for unit in text.utf16 {
+        weight += (0x20...0x7E).contains(unit) ? 1 : 4
+        if foldLineBreaks.contains(unit) { breaks += 1 }
+    }
+    return 2 * weight + (breaks + 5) * charsPerLine > limits.maxLines * charsPerLine
+}
+
+private let foldMinTextWidth: CGFloat = 120
+
+private let foldLineBreaks: Set<UInt16> = [0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0x2028, 0x2029]
+
 struct LongText: PreferenceKey {
     static var defaultValue = false
 

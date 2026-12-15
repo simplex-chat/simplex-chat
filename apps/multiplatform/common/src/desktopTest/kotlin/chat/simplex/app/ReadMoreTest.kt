@@ -39,6 +39,7 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.model.*
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -67,6 +68,38 @@ class ReadMoreTest {
   @Test
   fun limitsByPriority() {
     assertEquals(listOf(24 to 16, 24 to 16, 8 to 4, 8 to 4, 24 to 16), recordedItems().map { foldLimits(it.meta).let { l -> l.maxLines to l.shownLines } })
+  }
+
+  @Test
+  fun foldIsSkippedOnlyUnderTheLineBound() {
+    val normal = FoldLimits(maxLines = 24, shownLines = 16)
+    val silent = FoldLimits(maxLines = 8, shownLines = 4)
+    val formatted = listOf(FormattedText("a", Format.Bold()))
+    assertEquals(
+      listOf(false, true, false, true, false, true, false, true, true),
+      listOf(
+        mayFold("a".repeat(57), null, normal, 16f), mayFold("a".repeat(58), null, normal, 16f),
+        mayFold("ж".repeat(14), null, normal, 16f), mayFold("ж".repeat(15), null, normal, 16f),
+        mayFold("a\n".repeat(7), null, normal, 16f), mayFold("a\n".repeat(8), null, normal, 16f),
+        mayFold("a".repeat(9), null, silent, 16f), mayFold("a".repeat(10), null, silent, 16f),
+        mayFold("a", formatted, normal, 16f)
+      )
+    )
+  }
+
+  @Test
+  fun asciiGlyphsAreAtMostTheGateWidth() = runComposeUiTest {
+    var widest = 0f
+    setContent {
+      SimpleXTheme {
+        val measurer = rememberTextMeasurer()
+        val style = MaterialTheme.typography.body1
+        val em = with(LocalDensity.current) { style.fontSize.toPx() }
+        widest = (0x20..0x7E).maxOf { measurer.measure(it.toChar().toString(), style).size.width / em }
+      }
+    }
+    waitForIdle()
+    assertTrue(widest in 0.1f..1.2f, "the widest printable ASCII glyph is $widest em")
   }
 
   @Test

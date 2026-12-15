@@ -527,16 +527,11 @@ fun CIMarkdownText(
         else bubbleTextBoxPadding()
       )
   ) {
-    ReadMoreFold(foldLimits(ci.meta), style.lineHeight, ctx.readMore, ctx.longText, readMoreLine = {
-      val readMore = stringResource(MR.strings.whats_new_read_more)
+    val limits = foldLimits(ci.meta)
+    val formattedText = if (text.isEmpty()) emptyList() else ci.formattedText
+    val messageText = @Composable {
       MarkdownText(
-        readMore, listOf(FormattedText(readMore, Format.Modal(Format.Modal.Message, ""))), toggleSecrets = false,
-        meta = ci.meta, chatTTL = chatTTL, encrypted = ci.encryptedFile, signedFileVerified = ci.file?.loaded, linkMode = linkMode, style = style,
-        onLinkLongClick = onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, onReadMore = ctx.readMore
-      )
-    }) {
-      MarkdownText(
-        text, if (text.isEmpty()) emptyList() else ci.formattedText, if (text.isEmpty()) null else ci.markdownBlocks, toggleSecrets = true,
+        text, formattedText, if (text.isEmpty()) null else ci.markdownBlocks, toggleSecrets = true,
         sendCommandMsg = if (chatInfo.useCommands && chat.chatInfo.sndReady) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
         meta = ci.meta, chatTTL = chatTTL, encrypted = ci.encryptedFile, signedFileVerified = ci.file?.loaded, linkMode = linkMode,
         style = style,
@@ -551,6 +546,18 @@ fun CIMarkdownText(
         blockLayout = true,
         cardColor = if (ci.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
       )
+    }
+    if (mayFold((prefix?.text ?: "") + text, formattedText, limits, with(LocalDensity.current) { style.fontSize.toDp().value })) {
+      ReadMoreFold(limits, style.lineHeight, ctx.readMore, ctx.longText, readMoreLine = {
+        val readMore = stringResource(MR.strings.whats_new_read_more)
+        MarkdownText(
+          readMore, listOf(FormattedText(readMore, Format.Modal(Format.Modal.Message, ""))), toggleSecrets = false,
+          meta = ci.meta, chatTTL = chatTTL, encrypted = ci.encryptedFile, signedFileVerified = ci.file?.loaded, linkMode = linkMode, style = style,
+          onLinkLongClick = onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, onReadMore = ctx.readMore
+        )
+      }, content = messageText)
+    } else {
+      messageText()
     }
   }
 }

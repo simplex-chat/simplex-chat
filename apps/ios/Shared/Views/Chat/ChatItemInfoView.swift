@@ -279,21 +279,29 @@ struct ChatItemInfoView: View {
         let backgroundColor = chatItemFrameColor(ci, theme)
         let readMore = NSLocalizedString("Read more", comment: "profile description teaser")
         let font = UIFont.preferredFont(forTextStyle: .body)
+        let limits = foldLimits(ci.meta)
+        let bubble = textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
         return VStack(alignment: .leading, spacing: 4) {
-            ReadMoreFold(
-                limits: foldLimits(ci.meta),
-                lineHeight: font.lineHeight + font.leading,
-                background: backgroundColor,
-                folds: !extendedVersions.contains(itemVersion.chatItemVersionId),
-                plainText: itemVersion.msgContent.text,
-                maxTextWidth: maxWidth - 24
-            ) {
-                textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
-            } readMoreLine: {
-                textBubble(
-                    readMore, [FormattedText(text: readMore, format: .modal(modalName: Format.modalMessage, text: ""))], nil, nil, backgroundColor: backgroundColor,
-                    openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }
-                )
+            Group {
+                if mayFold(itemVersion.msgContent.text, itemVersion.formattedText, limits) {
+                    ReadMoreFold(
+                        limits: limits,
+                        lineHeight: font.lineHeight + font.leading,
+                        background: backgroundColor,
+                        folds: !extendedVersions.contains(itemVersion.chatItemVersionId),
+                        plainText: itemVersion.msgContent.text,
+                        maxTextWidth: maxWidth - 24
+                    ) {
+                        bubble
+                    } readMoreLine: {
+                        textBubble(
+                            readMore, [FormattedText(text: readMore, format: .modal(modalName: Format.modalMessage, text: ""))], nil, nil, backgroundColor: backgroundColor,
+                            openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }
+                        )
+                    }
+                } else {
+                    bubble
+                }
             }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)

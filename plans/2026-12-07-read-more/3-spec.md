@@ -22,6 +22,9 @@ class FoldLimits(val maxLines: Int, val shownLines: Int)
 // over 24 lines to 16, a silent message over 8 to 4
 fun foldLimits(meta: CIMeta): FoldLimits
 
+// false: a plain text that cannot reach limits.maxLines lines, drawn without ReadMoreFold (6.1)
+fun mayFold(text: String, formattedText: List<FormattedText>?, limits: FoldLimits, fontSizeDp: Float): Boolean
+
 // content laid out whole; taller than limits.maxLines lines of lineHeight, with readMore:
 // the height of its first limits.shownLines lines, the last one faded, and readMoreLine below them
 // readMore null: content drawn whole
@@ -118,6 +121,8 @@ struct FoldLimits {
     var shownLines: Int
 }
 func foldLimits(_ meta: CIMeta) -> FoldLimits
+// as Kotlin mayFold, at the body font's size
+func mayFold(_ text: String, _ formattedText: [FormattedText]?, _ limits: FoldLimits) -> Bool
 // whether a text is taller than its fold limit, for the message menu
 struct LongText: PreferenceKey { static var defaultValue: Bool }
 // as Kotlin ReadMoreFold from iOS 16; on iOS 15 folded by foldsByEstimate; folds false: content drawn whole
@@ -261,10 +266,34 @@ fold(text, readMoreLine):
     the last baseline: the last baseline of readMoreLine
 ```
 
+A text that cannot reach the limit skips the fold and is drawn as on master, without `ReadMoreFold`:
+
+```
+mayFold(text, formattedText, limits):
+  any formatted segment -> true
+  cpl    = floor(120 / (1.2 * body font size))     // dp in Kotlin, pt in iOS
+  weight = sum over UTF-16 units: 1 for 0x20..0x7E, else 4
+  breaks = units of LF, VT, FF, CR, NEL, LS, PS
+  true when 2 * weight + (breaks + 5) * cpl > maxLines * cpl
+```
+
+- Callers: `CIMarkdownText` with the report's reason before the text, and each version in item info.
+- Why a skipped text is never folded:
+  - the text column is at least 120 dp or pt wide in the chat and in item info;
+  - a plain text is drawn in the regular body font; a printable ASCII glyph is at most 1.2 em (tested),
+    and any other UTF-16 unit is counted as 4.8 em;
+  - a line breaks only when its next glyph or word does not fit,
+    so two consecutive lines of a paragraph weigh over `cpl`;
+  - so a paragraph of weight w has at most 2w / cpl + 1 lines, and the text at most 2 weight / cpl + breaks + 1;
+  - the reserve of the time adds at most 2 lines, and taller lines of fallback fonts (iOS) at most 2 more;
+  - so the text has at most `maxLines` lines, under the fold's `maxLines + 0.5`.
+- Recorded messages of `tests/fixtures/api`: 34 of 53 skip in Kotlin, 32 in iOS;
+  a single line skips up to 57 ASCII characters in Kotlin at 16 sp, and up to 47 in iOS at 17 pt.
+
 - `line`:
   - Kotlin: the `lineHeight` of the style of `CIMarkdownText`, `body1` with `chatTextStyle`; 22 sp in item info;
   - iOS: `lineHeight + leading` of the body font, the distance of two lines of a text,
-    as `emptyLinesHeight` counts it (`MsgContentView.swift:1251-1255`);
+    as `emptyLinesHeight` counts it (`MsgContentView.swift:1269-1273`);
     in the terminal layout `terminalLineHeight` of it (`Shared/Views/Chat/ChatItem/TerminalItemView.swift:73-75`).
 - The Read more line is a message text of one segment, `FormattedText("Read more", modal("message", ""))`.
   - It has the item's meta, so it ends with the reserve of the time,
@@ -690,7 +719,10 @@ R1, R2, R7, D23 on the core's items:
 - Kotlin, `ReadMoreTest`:
   - `foldLimits` of the recorded items:
     - 24 and 16 for the normal and the high-priority message;
-    - 8 and 4 for the silent ones.
+    - 8 and 4 for the silent ones;
+  - `mayFold` at 16 dp, each case at its boundary: 57 and 58 ASCII characters, 14 and 15 Cyrillic ones,
+    7 and 8 lines, 9 and 10 silent characters, and any formatted text;
+  - the widest printable ASCII glyph of `body1` is at most 1.2 em.
 - Kotlin, `runComposeUiTest`: `FramedItemView` with `ItemContext(readMore = {})`, in both layouts:
   - of the recorded items, the 30-line messages show 16 lines, the 12-line silent one 4,
     and the 8-line silent one is drawn whole;
@@ -703,6 +735,9 @@ R1, R2, R7, D23 on the core's items:
   - no ink in the link colour right of the time of a folded message (D22).
 - iOS, `ReadMoreTests`:
   - `foldLimits` of the recorded items;
+  - `mayFold` at 17 pt, at its boundaries: 47 and 48 ASCII characters, 11 and 12 Cyrillic ones,
+    6 and 7 lines, 7 and 8 silent characters, and any formatted text;
+    the widest printable ASCII glyph of the body font is at most 1.2 em;
   - `ReadMoreFold` of 24 lines keeps their height, of 30 lines has the height of 16 lines and "Read more",
     in `UIHostingController.sizeThatFits`, so before any frame is drawn;
   - the preference `LongText` is true for 30 lines, folded or not, and false for 10;
