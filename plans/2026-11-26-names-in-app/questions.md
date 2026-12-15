@@ -195,6 +195,7 @@ flowchart TD
   - b. As a, with no record edits in this version: what a name opens stays as set at purchase until a later version.
   - c. Remove name clears the name's records on chain, a record edit: the name then opens nothing for everyone, and 5·2 shows Opens nothing.
 - Recommendation: a. Part 3 follows it: `APIRemoveOrderName` in PR8, the screens in PR13 and PR14, `NameShownOn`.
+- Answered in part on 2026-12-16 by EP: no Edit links in the app, which works with chats, contact addresses and channels, not with links; a name opens only chats of the app. Open: whether this version lets a person move a name to another of their chats.
 
 ### Q49. What do the screens show while the service registers only with codes, or in a downtime?
 
