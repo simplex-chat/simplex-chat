@@ -4,6 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef _WIN32
+#define SANDBOX_HIDDEN
+#else
+#define SANDBOX_HIDDEN __attribute__((visibility("hidden")))
+#endif
+
 #define SANDBOX_TRAP (-1)
 #define SANDBOX_INVALID_OUTPUT (-2)
 #define SANDBOX_OUT_OF_MEMORY (-3)
@@ -75,25 +81,26 @@ typedef struct sandbox sandbox;
 
 typedef int (*sandbox_reader)(void *context, uint64_t offset, uint8_t *bytes, uint32_t size);
 
-uint64_t sandbox_now_ns(void);
+SANDBOX_HIDDEN uint64_t sandbox_now_ns(void);
 
-int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
+SANDBOX_HIDDEN int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
 
-int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
+SANDBOX_HIDDEN int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session,
+                                       sandbox_header *header);
 
-int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames);
+SANDBOX_HIDDEN int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames);
 
-int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
+SANDBOX_HIDDEN int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
 
-int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint32_t count, const sandbox_prepare_request *requests, uint64_t deadline_ns,
-                    sandbox_prepared *prepared);
+SANDBOX_HIDDEN int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint32_t count, const sandbox_prepare_request *requests,
+                                   uint64_t deadline_ns, sandbox_prepared *prepared);
 
-void sandbox_close(sandbox *session);
+SANDBOX_HIDDEN void sandbox_close(sandbox *session);
 
-const char *sandbox_message(const sandbox *session);
+SANDBOX_HIDDEN const char *sandbox_message(const sandbox *session);
 
-const char *sandbox_status_message(int status);
+SANDBOX_HIDDEN const char *sandbox_status_message(int status);
 
-uint64_t sandbox_initial_memory(void);
+SANDBOX_HIDDEN uint64_t sandbox_initial_memory(void);
 
 #endif

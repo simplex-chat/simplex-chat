@@ -7,6 +7,4 @@
 #define wasm_rt_call_stack_depth (instance->w2c_env_instance->depth)
 #define wasm_rt_grow_memory sandbox_grow_memory
 
-uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta);
-
 #include "image-wasm.c"

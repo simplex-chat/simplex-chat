@@ -59,28 +59,29 @@ typedef struct {
   uint32_t header;
 } Probe;
 
-void host_leave_module(sandbox *session);
+SANDBOX_HIDDEN void host_leave_module(sandbox *session);
 
-void host_enter_module(sandbox *session);
+SANDBOX_HIDDEN void host_enter_module(sandbox *session);
 
-int host_in_memory(const sandbox *session, uint64_t address, uint64_t length);
+SANDBOX_HIDDEN int host_in_memory(const sandbox *session, uint64_t address, uint64_t length);
 
-int host_run_watchdog(void);
+SANDBOX_HIDDEN int host_run_watchdog(void);
 
-int host_handle_faults(void);
+SANDBOX_HIDDEN int host_handle_faults(void);
 
-int host_guarded(sandbox *session, Call call, void *argument);
+SANDBOX_HIDDEN int host_guarded(sandbox *session, Call call, void *argument);
 
-int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument, sandbox **result);
+SANDBOX_HIDDEN int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument,
+                              sandbox **result);
 
-void host_probe(sandbox *session, void *argument);
+SANDBOX_HIDDEN void host_probe(sandbox *session, void *argument);
 
-int host_read_header(sandbox *session, uint32_t address, sandbox_header *header);
+SANDBOX_HIDDEN int host_read_header(sandbox *session, uint32_t address, sandbox_header *header);
 
-int host_read_memory(void *context, uint64_t offset, uint8_t *bytes, uint32_t size);
+SANDBOX_HIDDEN int host_read_memory(void *context, uint64_t offset, uint8_t *bytes, uint32_t size);
 
-int host_read_start(sandbox *session, uint32_t address, sandbox_frames *frames);
+SANDBOX_HIDDEN int host_read_start(sandbox *session, uint32_t address, sandbox_frames *frames);
 
-int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
+SANDBOX_HIDDEN int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
 
 #endif
