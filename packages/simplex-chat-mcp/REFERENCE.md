@@ -585,13 +585,13 @@ After the first owner joins, Claude posts the board of sessions in the Main grou
 
 ```
 🟢 3 · simplex-chat: working
-*WebRTC device link architecture survey*
-alice@example.com · claude-opus-4-7 · effort high · goal set
+WebRTC device link architecture survey
 I mapped how to move desktop–mobile linking onto WebRTC through the Haskell core. Next I need your answers to the four decisions on the page.
+alice@example.com · week: 35% 2.3d · claude-opus-4-7 · effort high · goal set
 ```
 ```
 🟠 4 · mcp-board: waiting for you, 2 approvals
-bob@example.com · claude-sonnet-4-5 · effort medium
+bob@example.com · week: 61% 4.0d · claude-sonnet-4-5 · effort medium
 ```
 ```
 ⚪ 2 · webrtc: stopped
@@ -599,32 +599,28 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
 ```
 ```
 3 sessions 🟠 🟢 ⚪
-alice@example.com
-week: 35% 2.3d
-bob@example.com
-week: 61% 4.0d
 ```
 
 - A session's message shows:
   - its state;
-  - Claude Code's title of the conversation when it differs from the session's name;
-  - the Claude account;
-  - the model;
-  - the effort level;
-  - the state of the group's goal, or whether the goal of Claude Code's own `/goal` is set, met or failed;
-  - while agents or workflows work, a line such as
+  - Claude Code's title of the conversation in bold, when it differs from the session's name;
+  - Claude Code's latest recap;
+  - while agents or workflows work, a line in small print such as
     `🤖 reviewer · tester · 2 agents working · 1 stalled since 10:15 UTC · ⚙️ review-changes Verify 3/8`,
     with the names of the working named agents and teammates, see [Named agents](#named-agents),
     and the time of the last step of the agent stalled longest;
-  - Claude Code's latest recap.
+  - in small print, as its last line:
+    - the Claude account;
+    - the account's weekly usage, as in the [last line of an answer](#model-effort-and-usage),
+      from the newest report of the account's sessions;
+    - the model;
+    - the effort level;
+    - the state of the group's goal, or whether the goal of Claude Code's own `/goal` is set, met or failed.
 
   The account is the email of the login in Claude Code's global config,
   `CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`.
   The goal, the recap and the title come from the session's transcript.
 - The summary has the state of each session on the board, by number. Claude edits it after the sessions' messages and moves it to the end with them, so it stays the last message of the board; an invitation or a reply posted later follows it until the next change.
-- The summary ends with the weekly usage of each account in small print, from the newest report of its sessions,
-  as in the [last line of an answer](#model-effort-and-usage).
-  The account's email is shown above its line when the sessions use two or more accounts.
 - A session is running while its Claude Code runs, or while cards wait for a decision in its group. Green is the state to keep:
   - `🟢 N · NAME: working`: Claude Code works on a turn, or the reminder of a goal follows an answer.
   - `🟠 N · NAME: goal blocked` or `goal paused`, with `, K approvals` while cards wait: the session's goal waits for your message, see [Goals](#goals).
