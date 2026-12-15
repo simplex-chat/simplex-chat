@@ -10,11 +10,10 @@ import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBadgeType, testBadgeKeys)
 import ChatTests.Utils
-import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
 import Control.Logger.Simple
-import Control.Monad (forever, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
@@ -26,7 +25,7 @@ import Network.HTTP.Types.URI (urlEncode)
 import Data.Time.Clock (addUTCTime, getCurrentTime, nominalDay)
 import GHC.IO.Handle.Internals (withHandle_)
 import Simplex.Chat.Badges (BadgeProof, BadgeStatus (..), BadgeType (..), FileSizeLimits (..), ProofPresHeader (..), badgeProof, defaultFileSizeLimits)
-import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (rcvFiles, smpAgent), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
+import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (rcvFiles, smpAgent), ChatEvent (CEvtChatItemUpdated, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, roundedFDCount)
@@ -1550,49 +1549,35 @@ testXFTPRcvError ps = do
 
 testXFTPRedeliveredDescriptionAccepted :: HasCallStack => TestParams -> IO ()
 testXFTPRedeliveredDescriptionAccepted ps = do
-  armed <- newEmptyMVar
-  invitationShown <- newEmptyMVar
-  accepted <- newEmptyMVar
-  descrReady <- newEmptyMVar
-  let hook _ evt = do
-        case evt of
-          Right CEvtNewChatItems {} -> do
-            isArmed <- not <$> isEmptyMVar armed
-            when isArmed $ do
-              void $ tryPutMVar invitationShown ()
-              readMVar accepted
-          Right CEvtRcvFileDescrReady {} -> do
-            first <- tryPutMVar descrReady ()
-            when first $ forever $ threadDelay 1000000
-          _ -> pure ()
-        pure evt
+  (received, cfg) <- blockFirstEventCfg descrReady
   withXFTPServer ps $
     withNewTestChat ps "alice" aliceProfile $ \alice ->
-      withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "bob" bobProfile $ \bob -> do
+      withNewTestChatCfgOpts ps cfg opts "bob" bobProfile $ \bob -> do
         connectUsers alice bob
-        putMVar armed ()
+        let bobFiles = tmpFile bob "bob_files"
+        bob ##> ("/_files_folder " <> bobFiles)
+        bob <## "ok"
         alice #> "/f @bob ./tests/fixtures/test.pdf"
         alice <## "use /fc 1 to cancel sending"
-        timeout 10000000 (readMVar invitationShown) `shouldReturn` Just ()
-        bob ##> ("/fr 1 " <> tmpDir ps)
-        bob <## ("saving file 1 from alice to " <> tmpFile ps "test.pdf")
-        putMVar accepted ()
         bob <# "alice> sends file test.pdf (266.0 KiB / 272376 bytes)"
         bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+        bob <## "saving file 1 from alice to test.pdf"
         alice <## "completed uploading file 1 (test.pdf) for bob"
-        timeout 10000000 (readMVar descrReady) `shouldReturn` Just ()
+        received
         bob ##> "/_stop"
         bob <## "chat stopped"
         bob ##> "/_start"
         bob
           <### [ "chat started",
                  "subscribed 1 connections on server localhost",
-                 "started receiving file 1 (test.pdf) from alice"
+                 "completed receiving file 1 (test.pdf) from alice"
                ]
-        bob <## "completed receiving file 1 (test.pdf) from alice"
         src <- B.readFile "./tests/fixtures/test.pdf"
-        dest <- B.readFile (tmpFile ps "test.pdf")
-        dest `shouldBe` src
+        B.readFile (bobFiles </> "test.pdf") `shouldReturn` src
+  where
+    opts = (testOpts :: ChatOpts) {autoAcceptFileSize = 300000}
+    descrReady CEvtRcvFileDescrReady {} = True
+    descrReady _ = False
 
 testXFTPCancelRcvRepeat :: HasCallStack => TestParams -> IO ()
 testXFTPCancelRcvRepeat =
