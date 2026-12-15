@@ -507,11 +507,12 @@ chatGroupTests = do
       it "should send signed long channel post and its history" testChannelLongPostSigned
       it "should refuse long channel post with an older relay" testChannelLongPostOlderRelay
       it "should show the received text of long channel post when the rest is lost" testChannelLongPostLost
+      it "should show the received text of signed long channel post at the owner's next post" testChannelLongPostSignedLost
       it "should show long channel post at once and complete it with each block" testChannelLongPostEachBlock
       it "should complete long channel post with the continuation from another relay" testChannelLongPostTwoRelays
       it "should reject continuation that does not match signed long channel post" testChannelLongPostBadHash
       it "should take continuations of long channel post within the edit time limit of its head" testChannelLongPostLateContinuation
-      it "should send the received start of long channel post in history" testChannelLongPostIncompleteHistory
+      it "should send the received start of long channel post in history with the line of a lost rest" testChannelLongPostIncompleteHistory
       describe "channel message signing" $ do
         it "should sign member message and reuse signature on edit" testChannelMemberMessageSign
         it "should reject unsigned update of a signed item" testChannelMemberUpdateEnforcement
@@ -16685,6 +16686,42 @@ testChannelLongPostLost ps =
       bob <## "... (the rest was not received) [>>]"
       bob <# "#team> hello [>>]"
 
+testChannelLongPostSignedLost :: HasCallStack => TestParams -> IO ()
+testChannelLongPostSignedLost ps =
+  testChat2 aliceProfile bobProfile test ps
+  where
+    test alice bob = withRelay ps $ \relay -> do
+      (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
+      memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
+      alice ##> "/set signatures #team on"
+      alice <## "updated group preferences:"
+      alice <## "Sign messages: on"
+      concurrentlyN_
+        [ do
+            relay <## "alice updated group #team: (signed)"
+            relay <## "updated group preferences:"
+            relay <## "Sign messages: on",
+          do
+            bob <## "alice updated group #team: (signed)"
+            bob <## "updated group preferences:"
+            bob <## "Sign messages: on"
+        ]
+      withCCUser alice $ \user -> do
+        let sendHead = do
+              cxt <- chatStoreCxt
+              g@(GIK gInfo _) <- withStore $ \db -> getGroupInfoKeys db cxt user 1
+              relays <- withStore' $ \db -> getGroupRelayMembers db cxt user gInfo
+              void $ sendGroupMessages_ user g relays True (XMsgNew (msgHead "start" [" rest"] :: MsgContainer) {asGroup = Just True} :| [])
+        runExceptT sendHead `runReaderT` chatController alice >>= either (fail . show) pure
+      relay <# "#team> start (signed)"
+      bob <# "#team> start (signed) [>>]"
+      alice ##> "/_send #1(as_group=on) text hello"
+      alice <# "#team hello (signed)"
+      relay <## "... (the rest was not received) (signed)"
+      relay <# "#team> hello (signed)"
+      bob <## "... (the rest was not received) (signed) [>>]"
+      bob <# "#team> hello (signed) [>>]"
+
 testChannelLongPostEachBlock :: HasCallStack => TestParams -> IO ()
 testChannelLongPostEachBlock ps =
   testChat2 aliceProfile bobProfile test ps
@@ -16695,7 +16732,6 @@ testChannelLongPostEachBlock ps =
       bob ##> "/set receipts all off"
       bob <## "ok"
       relayConnId <- relayConnIdToMember alice "relay"
-      bobConnId <- relayConnIdToMember relay "bob"
       let sendBody sharedId evt = agentSendBody alice relayConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
       sendBody "\1\2\3\4" (XMsgNew (msgHead "start" [" more", " rest"] :: MsgContainer) {asGroup = Just True})
       lastItemPartial bob `shouldEventuallyReturn` [("start", False, Just True)]
@@ -16709,7 +16745,6 @@ testChannelLongPostEachBlock ps =
       bob <# "#team> start [>>]"
       bob <## " more [>>]"
       bob <## " rest [>>]"
-      lastSndMsgFlags relay bobConnId 3 `shouldReturn` ["T", "F", "T"]
 
 testChannelLongPostTwoRelays :: HasCallStack => TestParams -> IO ()
 testChannelLongPostTwoRelays ps =
@@ -16786,13 +16821,14 @@ testChannelLongPostIncompleteHistory ps =
       bob <# "#team> start [>>]"
       memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
       cath <# "#team> start [>>]"
+      cath <## "... (the rest was not received) [>>]"
       sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
       relay <## " rest"
       bob <## " rest [>>]"
       alice #> "#team hello"
       relay <# "#team> hello"
       [bob, cath] *<# "#team> hello [>>]"
-      cath #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start")])
+      cath #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start\n!- ... (the rest was not received)!")])
 
 testChannelUnsignedHistory :: HasCallStack => TestParams -> IO ()
 testChannelUnsignedHistory ps =

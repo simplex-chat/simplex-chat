@@ -13,7 +13,7 @@ Paths are as in part 1; this part describes the code as built on `ep/long-messag
 ```haskell
 -- a continuation, as the head lists it (D22)
 data MsgPart = MsgPart
-  { partLength :: Int, -- the continuation's text, in characters
+  { partLength :: Int, -- the continuation's text, in Unicode code points
     partHash :: B64UrlByteString -- SHA-256 of the continuation's text in UTF-8
   }
 
@@ -38,6 +38,12 @@ msgPart :: Text -> MsgPart
 eventText ::
   ChatMsgEvent e -> Maybe (Text, Maybe (NonEmpty MsgPart), Text -> Maybe (NonEmpty MsgPart) -> ChatMsgEvent e)
 eventMoreParts :: ChatMsgEvent e -> Maybe (NonEmpty MsgPart)
+-- the texts after the start that match the parts, in order, up to the first that does not match
+partsAfter :: Text -> NonEmpty MsgPart -> Text -> [Text]
+-- an update differs from the item: its start and the item's texts that match its parts against the item's content
+updateChanged :: Maybe (NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
+-- the content with the line of D9
+withLostRest :: MsgContent -> Maybe MsgContent
 -- the head without olderAppsLine
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
 -- the event as it is when it fits one block, or when it needs more than maxMoreParts continuations;
@@ -70,7 +76,8 @@ setItemParts :: DB.Connection -> Maybe (NonEmpty MsgPart) -> ChatItem c d -> IO 
 getItemParts :: DB.Connection -> ChatItemId -> IO (Maybe (NonEmpty MsgPart))
 -- the partial item of a contact
 getDirectPartialItem :: DB.Connection -> User -> Contact -> ExceptT StoreError IO (Maybe (CChatItem 'CTDirect))
--- the partial item of a member; without one, of a channel post forwarded by this relay
+-- the partial item of a member, or of a channel post the member signed;
+-- without a member, of a channel post forwarded by this relay
 getGroupPartialItem ::
   DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId ->
   ExceptT StoreError IO (Maybe (CChatItem 'CTGroup))
@@ -96,9 +103,12 @@ instance Semigroup GroupSndResult
 
 -- Library/Subscriber.hs, local in processAgentMessageConn
 continueDirectMessage :: Contact -> MsgMeta -> SharedMsgId -> Text -> CM ()
+-- the Bool: the notification that the sender requested for the block
 continueGroupMessage ::
-  GroupInfo -> Maybe GroupMember -> RcvMessage -> UTCTime -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext)
--- before any other message of an author: that author's partial item gets the line of D9 and is complete
+  GroupInfo -> Maybe GroupMember -> RcvMessage -> UTCTime -> Bool -> SharedMsgId -> Text ->
+  CM (Maybe DeliveryTaskContext)
+-- before x.msg.new, x.msg.update or x.msg.del of an author:
+-- that author's partial item gets the line of D9 and is complete
 releaseDirectPartialItem :: Contact -> CM ()
 releaseGroupPartialItem :: GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId -> CM ()
 ```
@@ -145,6 +155,10 @@ state: partial {p : ps}
     its text appended in place; mentions, has_link and the last version updated
     next: partial {ps}, or complete when ps is empty
     a relay forwards it; the last one with the notification of D17
+  event: x.msg.cont as above, the joined text against the group's rule on SimpleX links
+    dropped with a warning, as such an edit
+  event: x.msg.cont as above, of an item without text, such as a rejected or moderated head
+    dropped with a log, not forwarded
   event: x.msg.cont whose text matches another entry of ps
     dropped with a log
   event: x.msg.cont that matches no entry
@@ -152,8 +166,8 @@ state: partial {p : ps}
     otherwise dropped with a log
   event: x.msg.cont after the time limit
     dropped with an error
-  event: another message of the author
-    the line of D9 appended
+  event: x.msg.new, x.msg.update or x.msg.del of the author
+    the line of D9 appended; a failure is reported, and the message is still processed
     next: complete
     then the message is processed
 ```
@@ -161,12 +175,17 @@ state: partial {p : ps}
 The author is:
 - a contact;
 - a group member;
-- for a channel post without an author, the relay that forwarded it.
+- for a signed channel post, also its signer;
+- for an unsigned channel post, the relay that forwarded it.
 
 A post sent as the group and received straight from its owner has no author on its item.
-On a relay, its parts are applied when they arrive; the owner's next message does not release it.
+On a relay, its parts are applied when they arrive.
+The owner's next post releases it only when it is signed.
 
 An edit while the item is partial: the edit is another message of the author, so the item is released first.
+
+An update whose start and the item's texts that match its parts make the item's content is unchanged (`updateChanged`).
+It is not marked "edited" and adds no version; its parts are still set, as for a change of priority.
 
 ### 2.2. The sender
 
@@ -260,7 +279,7 @@ sequenceDiagram
   participant R as Library/Subscriber.hs
   N->>R: x.msg.new with moreParts [p1]
   R->>R: the item with the start of the text, itemPartial
-  N->>R: another message of the author
+  N->>R: x.msg.new, x.msg.update or x.msg.del of the author
   R->>R: the author's partial item: the line of D9 appended, complete
   R->>R: then the other message, as now
 ```
@@ -273,7 +292,10 @@ flowchart LR
   S -- yes --> H["the stored head, as the author signed it"]
   H --> P["the item's text after the head's start, cut by the head's lengths, while each piece matches"]
   S -- no --> U["the current content as a new event"]
-  U --> L["splitLongMsg: a new head and its continuations"]
+  U --> R{"Its rest expected?"}
+  R -- yes --> D["the text with the line of D9"]
+  R -- no --> L["splitLongMsg: a new head and its continuations"]
+  D --> L
 ```
 
 The continuations in history have no envelope msgId, as file descriptions there.
@@ -372,15 +394,23 @@ Design choices of the build:
 6. The mentions of a continuation are resolved with the mentions of the item's latest message, its head.
 7. Each continuation also updates the item's last version, so an edited item's history has the whole text.
 8. On a relay, a post sent as the group and received from its owner has no author on its item.
-   The owner's next message does not release it; its continuations are applied whenever they arrive.
-   Subscribers release their copy at the relay's next post.
+   A signed one keeps its signer for history, so the signer's next post releases it, on the relay and at subscribers.
+   The owner's next message does not release an unsigned one; its continuations are applied whenever they arrive.
+   Subscribers release an unsigned copy at the relay's next post.
    Releasing it at any owner's next post could drop a valid rest when two owners post at once.
+   History sends an unsigned post whose rest is expected with the line of D9.
 9. The store reads a partial item by contact, or by member, or by the forwarding relay (section 1.3).
    `CDChannelRcv` has no relay, so a chat direction cannot select it.
 10. `sendContactMsgConts` and `sendGroupMsgConts` take no signing: `x.msg.cont` is never signed.
 11. History sends each batch in its own agent call, as on master.
 12. A group send of several items, one of them long, sends one item at a time.
     The results are joined by `Semigroup GroupSndResult`, so the item statuses are created as on master.
+13. Only `x.msg.new`, `x.msg.update` and `x.msg.del` release, the events of `signableContent`.
+    A profile update is sent outside the contact's lock, so it can arrive between a head and its continuations.
+14. A relay requests a notification for the last continuation only when its sender requested one.
+    The relay's item does not show whether the head was an edit "as new" or one that raised the priority.
+    The relay also requires the last block of a message that is neither live nor silent.
+15. A continuation of an item without text, such as a rejected or moderated head, is dropped and not forwarded.
 
 `Protocol.hs` (section 1.1 and section 4):
 - the types and tags;
@@ -413,9 +443,10 @@ Design choices of the build:
   - `processForwardedMsg`.
 - In each of them:
   - `x.msg.cont` goes to `continueDirectMessage` or `continueGroupMessage`;
-  - any other message first releases its author's partial item;
+  - `x.msg.new`, `x.msg.update` and `x.msg.del` first release the author's partial item, with errors reported;
   - `x.msg.new` and `x.msg.update` are processed with `headStart`.
-- `messageUpdate`, `groupMessageUpdate`: `setItemParts` from the update.
+- `continueGroupMessage`: the group's rule on SimpleX links, as `groupMessageUpdate`.
+- `messageUpdate`, `groupMessageUpdate`: `setItemParts` from the update; `updateChanged`.
 
 `View.hs`:
 - `CEvtChatItemUpdated` of an item with `itemPartial`: the added text only.
@@ -495,11 +526,14 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "should show the received text of long channel post when the rest is lost" (R6, R9):
   - the member shows the text received and the line of D9;
   - the relay shows the start only (2.1).
+- "should show the received text of signed long channel post at the owner's next post" (R9):
+  - a signed post without its continuation, then the owner's next signed post;
+  - the relay and the member show the text received and the line of D9.
 - "should show long channel post at once and complete it with each block" (R2, R3, R6, D20):
   - after the head, the member has the item with the start and `itemPartial`;
   - its text grows with the next block;
   - the last block completes it without "edited" and without `itemPartial`;
-  - the relay forwards each block as it arrives, the first and the last with a notification.
+  - the relay forwards each block as it arrives.
 - "should complete long channel post with the continuation from another relay" (R9):
   - a post without an author from one relay is not released by another relay's message;
   - that relay's continuation completes it.
@@ -509,9 +543,9 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - a post whose blocks have broker times 5 days before it is received completes;
   - a continuation 4 days after its head is dropped;
   - the relay's next post adds the line of D9.
-- "should send the received start of long channel post in history" (R6):
-  - a member who joins while the rest is expected gets the start;
-  - the member keeps the start when the rest arrives.
+- "should send the received start of long channel post in history with the line of a lost rest" (R6, R9):
+  - a member who joins while the rest is expected gets the start with the line of D9;
+  - the member keeps it when the rest arrives.
 
 Bots (U4, D20):
 - plugin `sessions.test.ts`: "passes a long message once, with its whole text";

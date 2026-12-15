@@ -140,7 +140,7 @@
       "properties": {
         "partLength": {
           "type": "integer",
-          "metadata": {"comment": "the length of the continuation's text, in characters"}
+          "metadata": {"comment": "the length of the continuation's text, in Unicode code points"}
         },
         "partHash": {
           "ref": "base64url",

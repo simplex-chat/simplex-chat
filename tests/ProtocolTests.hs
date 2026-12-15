@@ -60,16 +60,14 @@ longMsgTests = describe "Long messages" $ do
   where
     splitsInBlocks n mc = do
       let (headEvt, conts) = splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
-          itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12"
+          itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
           fits evt = case encodeChatMessage (maxEncodedMsgLength - 69) (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
             ECMEncoded _ -> True
             ECMLarge -> False
       length conts + 1 `shouldBe` n
       eventMoreParts headEvt `shouldBe` L.nonEmpty (map msgPart conts)
       all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
-      case headStart headEvt of
-        XMsgNew MsgContainer {content = c} -> msgContentText c <> T.concat conts `shouldBe` msgContentText mc
-        _ -> expectationFailure "x.msg.new expected"
+      (\(headText, _, _) -> headText <> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $

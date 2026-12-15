@@ -2957,7 +2957,7 @@ getGroupPartialItem db user@User {userId} g@GroupInfo {groupId} authorId_ forwar
   liftIO partialItemId >>= mapM (getGroupCIWithReactions db user g)
   where
     partialItemId = maybeFirstRow fromOnly $ case authorId_ of
-      Just authorId -> DB.query db (partialItemQuery <> " AND group_member_id = ?") (userId, groupId, authorId)
+      Just authorId -> DB.query db (partialItemQuery <> " AND (group_member_id = ? OR item_signed_by_group_member_id = ?)") (userId, groupId, authorId, authorId)
       Nothing -> DB.query db (partialItemQuery <> " AND group_member_id IS NULL AND forwarded_by_group_member_id IS NOT DISTINCT FROM ?") (userId, groupId, forwardedById_)
     partialItemQuery = "SELECT chat_item_id FROM chat_items WHERE user_id = ? AND group_id = ? AND parts_expected IS NOT NULL"
 

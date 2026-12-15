@@ -186,7 +186,7 @@ Optional `priority` property: -1 is silent (no notification), 0 or absent is nor
 
 Optional `moreParts` property: the text continues in `x.msg.cont` messages, one for each entry.
 Each entry contains:
-- `partLength`: the length of the continuation's text, in characters;
+- `partLength`: the length of the continuation's text, in Unicode code points;
 - `partHash`: the SHA-256 hash of the continuation's text in UTF-8.
 
 The text then ends with the line `!- ... (long message, upgrade the app)!` for clients without continuations.
@@ -211,7 +211,7 @@ Clients send continuations right after the message they continue, in order.
 Receiving clients show the message at once, without its last line for clients without continuations.
 They append the text of each continuation that matches the next entry of `moreParts`,
 within the edit time limit of the message.
-When another message of the sender is received first, they show the text received.
+When another `x.msg.new`, `x.msg.update` or `x.msg.del` of the sender is received first, they show the text received.
 
 ### x.msg.del - request to delete previously sent message
 

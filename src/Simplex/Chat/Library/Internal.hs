@@ -1538,10 +1538,11 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
           if isNothing fInvDescr_ && not (msgContentHasText mc)
             then pure []
             else do
-              let CIMeta {itemTs, itemSharedMsgId, itemTimed, showGroupAsSender, priority} = meta
+              let CIMeta {itemTs, itemSharedMsgId, itemTimed, showGroupAsSender, priority, itemPartial} = meta
                   quotedItemId_ = quoteItemId =<< quotedItem
                   fInv_ = (\(fInv, _, _, _) -> fInv) <$> fInvDescr_
                   (mc', _, mentions') = updatedMentionNames mc formattedText mentions
+                  historyMC = if itemPartial == Just True then fromMaybe mc' (withLostRest mc') else mc'
                   mentions'' = M.map (\CIMention {memberId} -> MsgMention {memberId}) mentions'
                   -- for channel messages default chat version range to membership range
                   senderVRange = maybe (memberChatVRange' membership) memberChatVRange' member_
@@ -1556,7 +1557,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                       pure (VMSigned MSSVerified sm chatMsg, receivedConts chatMsgEvent)
                 _ -> do
                   -- TODO [knocking] send history to other scopes too?
-                  (chatMsgEvent, _) <- withStore $ \db -> prepareGroupMsg db user gInfo Nothing showGroupAsSender mc' mentions'' quotedItemId_ Nothing fInv_ itemTimed False (allowedPriority False priority)
+                  (chatMsgEvent, _) <- withStore $ \db -> prepareGroupMsg db user gInfo Nothing showGroupAsSender historyMC mentions'' quotedItemId_ Nothing fInv_ itemTimed False (allowedPriority False priority)
                   let (headEvt, conts) = splitLongMsg senderVRange chatMsgEvent
                   pure (VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent = headEvt}, conts)
               fileDescrEvents <- case (fInvDescr_, itemSharedMsgId) of
@@ -1570,13 +1571,8 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
               pure $ map ((,) fwd) (contentVM : contVMs <> fileDescrVMs)
           where
             receivedConts headEvt = case (eventText $ headStart headEvt, splittableText mc) of
-              (Just (start, Just parts, _), Just t) | Just rest <- T.stripPrefix start t -> matchingConts (L.toList parts) rest
+              (Just (start, Just parts, _), Just t) -> partsAfter start parts t
               _ -> []
-            matchingConts (part@MsgPart {partLength} : parts) rest
-              | msgPart cont == part = cont : matchingConts parts rest'
-              where
-                (cont, rest') = T.splitAt partLength rest
-            matchingConts _ _ = []
 
 memberShortenedName :: GroupMember -> ContactName
 memberShortenedName GroupMember {memberProfile = LocalProfile {displayName}} = fwdMemberName displayName

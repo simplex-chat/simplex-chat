@@ -1099,6 +1099,23 @@ eventText = \case
 eventMoreParts :: ChatMsgEvent e -> Maybe (L.NonEmpty MsgPart)
 eventMoreParts ev = eventText ev >>= \(_, parts, _) -> parts
 
+partsAfter :: Text -> L.NonEmpty MsgPart -> Text -> [Text]
+partsAfter start parts t = maybe [] (matching $ L.toList parts) $ T.stripPrefix start t
+  where
+    matching (part@MsgPart {partLength} : ps) rest
+      | msgPart cont == part = cont : matching ps rest'
+      where
+        (cont, rest') = T.splitAt partLength rest
+    matching _ _ = []
+
+updateChanged :: Maybe (L.NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
+updateChanged parts mc oldMC = case (parts, splittableText mc, splittableText oldMC) of
+  (Just ps, Just start, Just t) -> (mc {text = start <> T.concat (partsAfter start ps t)} :: MsgContent) /= oldMC
+  _ -> mc /= oldMC
+
+withLostRest :: MsgContent -> Maybe MsgContent
+withLostRest mc = (\t -> mc {text = t <> "\n!- ... (the rest was not received)!"} :: MsgContent) <$> splittableText mc
+
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
 headStart ev = fromMaybe ev $ do
   (t, parts@(Just _), setText) <- eventText ev
@@ -1119,7 +1136,7 @@ splitLongMsg vr evt = fromMaybe (evt, []) $ do
     contRoom = maxBlockLength - eventSize (XMsgCont placeholderMsgId "")
     maxParts = placeholderPart L.:| replicate (maxMoreParts - 1) placeholderPart
     placeholderPart = MsgPart {partLength = maxEncodedMsgLength, partHash = B64UrlByteString $ B.replicate 32 '0'}
-    placeholderMsgId = SharedMsgId $ B.replicate 12 '0'
+    placeholderMsgId = SharedMsgId $ B.replicate 16 '0'
     eventSize e = case chatToAppMessage ChatMessage {chatVRange = vr, msgId = Just placeholderMsgId, chatMsgEvent = e} of
       AMJson m -> fromIntegral $ LB.length $ J.encode m
     takeSize n s = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map charSize $ T.unpack s) s

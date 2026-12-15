@@ -144,7 +144,7 @@ stateDiagram-v2
   [*] --> Shown: a message of one block
   Partial --> Partial: the next continuation, matching the head, added in place
   Partial --> Shown: the last continuation, added in place, the mark removed
-  Partial --> Lost: another message of the same author in the same chat
+  Partial --> Lost: a new message, an edit or a deletion of the same author in the same chat
   Lost --> Shown: "... (the rest was not received)" added, the mark removed
 ```
 
@@ -202,6 +202,7 @@ Source: D2, D3 and D7.
 - While the rest is expected, the item carries the mark `itemPartial` in the API.
   So bots and Claude act on the whole text.
 - An edit's start replaces the item's text at once, and its continuations complete it in place.
+- An update with the same whole text, such as a change of priority, is not marked "edited" and adds no version.
 - It accepts up to 4 blocks, as sent.
 - A head that announces more is shown as its head, as older apps show it.
 - Source: D7, D14, D20, D22 and D24; the edit time limit: Q14.
@@ -221,6 +222,7 @@ Source: D2, D3 and D7.
 
 - Relays and admins forward each block of a new message or an edit as it arrives.
 - They forward only the continuations that match the head.
+- They check the text with each continuation by the group's rule on SimpleX links, as an edit's text.
 - History sends a long item as its head and continuations.
 - A long post to a channel with a relay of an older version is refused as a message that is too large.
 - Source: D5, D20, D22 and D24.
@@ -243,16 +245,22 @@ Source: D2, D3 and D7.
 
 - A continuation is added only to the item it names, of its author, as the next part that the head lists.
   Otherwise it is dropped.
-- When another message of the author in the same chat arrives first:
+- When a new message, an edit or a deletion of the author in the same chat arrives first:
   - the text received is shown;
   - then "... (the rest was not received)" in small font.
-- With several relays, a channel post is completed by its rest from any relay.
+- A signed channel post ends so at its owner's next post, at subscribers and at the relay.
+- With several relays, an unsigned channel post is completed by its rest from any relay.
   It shows that line only when two things happen:
   - the relay that delivered its start then delivers the channel's next post;
   - no relay delivered the rest.
-- The relay itself keeps a post sent as the group open for its rest:
+- An unsigned channel post carries no owner for subscribers.
+  In a channel with two owners, the other owner's post can reach the relay between a post's start and its rest.
+  Then subscribers show that line, and drop the rest that the relay delivers next.
+  The relay's own item is complete.
+- The relay itself keeps an unsigned post sent as the group open for its rest:
   - the owner's next message does not end it;
-  - its rest is added whenever it arrives, within the edit time limit.
+  - its rest is added whenever it arrives, within the edit time limit;
+  - while its rest is expected, history sends it with that line.
 - When nothing more comes, the start stays as it is.
 - Source: D3, D9 and D20.
 
@@ -282,6 +290,7 @@ Threat model:
   - Trusted with: delivery of their own copies.
   - A channel post without an author waits for its rest from any relay.
     Only the next post of the relay that delivered its start releases it.
+  - A signed channel post is released by its owner's next post.
 - Any sender.
   - Trusted with: nothing beyond their own messages.
   - An item keeps at most 3 parts still expected, in its own row.
