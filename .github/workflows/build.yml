@@ -1920,7 +1920,7 @@ jobs:
         env:
           TESTS: "/Media sandbox/\n/Image resize/"
         run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo):$PWD/dist-newstyle/openssl-3.0.15
           mkdir -p tests/tmp
           scripts/ci/run-tests.sh "$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)"
 
