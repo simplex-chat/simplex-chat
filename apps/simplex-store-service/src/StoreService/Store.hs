@@ -688,7 +688,7 @@ data Sale = Sale
   }
   deriving (Eq, Show)
 
-sales ::DB.Connection -> IO [Sale]
+sales :: DB.Connection -> IO [Sale]
 sales db = do
   payments <-
     DB.query
