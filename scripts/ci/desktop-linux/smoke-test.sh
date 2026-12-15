@@ -2,7 +2,8 @@
 
 # Starts the desktop app on a virtual display and runs the scripted UI cases with the ui helper: onboarding to the
 # chat list, a local group, then the chat list with the toolbar at the bottom (the default) and at the top, then
-# tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog and sent in the group.
+# tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog, test.jpg pasted as a file and
+# gif/animated.gif picked, sent in the group, where the animation plays.
 # Usage: scripts/ci/desktop-linux/smoke-test.sh <app dir> <output dir> [start|onboarding|layouts|setup|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list.
 # "setup" creates the group, makes the test SMP server (backend.sh) the one that resolves SimpleX names, and stops;
@@ -38,6 +39,7 @@ compose_y=730
 paperclip_x=415
 message_x=700
 compose_area=976x200+390+500
+chat_area=976x560+390+120
 mkdir -p "$UI_OUT"
 : > "$checks"
 if [ -n "${GITHUB_ENV:-}" ]; then
@@ -391,12 +393,54 @@ send_image() {
   check "$ext: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
 }
 
+screen_area() {
+  DISPLAY=${UI_DISPLAY:-:99} import -window root -crop "$chat_area" +repage "$UI_OUT/$1.png"
+}
+
+# animated.gif shows each of its two frames for 500 ms
+animation_plays() {
+  local i changed
+  for i in 1 2 3 4; do
+    screen_area "animation-$i"
+    sleep 0.3
+  done
+  for i in 1 2 3; do
+    changed=$(compare -metric AE -fuzz 10% "$UI_OUT/animation-$i.png" "$UI_OUT/animation-$((i + 1)).png" null: 2>&1 || true)
+    changed=${changed%% *}
+    echo "pixels changed in the chat between grabs $i and $((i + 1)): $changed"
+    [ "${changed%%.*}" -gt 500 ] && return 0
+  done
+  return 1
+}
+
+# a file path in the clipboard is pasted as the file
+paste_image() {
+  local file=$UI_OUT/pasted.jpg sent
+  cp "$fixtures/test.jpg" "$file"
+  sent=$(sent_files jpg)
+  "$ui" shot before-paste
+  printf '%s' "$file" | DISPLAY=${UI_DISPLAY:-:99} xclip -selection clipboard
+  "$ui" click "$message_x" "$compose_y"
+  "$ui" key ctrl+v
+  sleep 3
+  "$ui" shot preview-paste
+  check "pasted jpg: the compose area shows the pasted image" compose_changed before-paste preview-paste
+  "$ui" click "$message_x" "$compose_y"
+  "$ui" key Return
+  check "pasted jpg: the image is sent as a .jpg file" sent_file jpg "$sent"
+  "$ui" shot sent-paste
+}
+
 send_images() {
   local x y
   read -r x y < <(left_pane_position "$local_chat") || fail "no \"$local_chat\" in the chat list"
   "$ui" click "$x" "$y"
   send_image test.jpg jpg
   send_image logo-large-rgba.png png
+  paste_image
+  send_image gif/animated.gif gif
+  sleep 2
+  check "gif: the sent animation plays in the chat" animation_plays
 }
 
 # private routing to unknown servers only: the preset servers that would proxy name lookups can't reach the test SMP
