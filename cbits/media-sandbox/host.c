@@ -352,34 +352,34 @@ static int copy_guest_message(sandbox *session, uint32_t address)
   return copy_guest_text(session, address, session->message);
 }
 
-static int failure(sandbox *session, int status)
+const char *sandbox_status_message(int status)
 {
   switch (status) {
   case SANDBOX_DEADLINE:
-    set_message(session, "deadline exceeded");
-    break;
+    return "deadline exceeded";
   case SANDBOX_MEMORY_LIMIT:
-    set_message(session, "image is too large");
-    break;
+    return "image is too large";
   case SANDBOX_OUT_OF_MEMORY:
-    set_message(session, "out of memory");
-    break;
+    return "out of memory";
   case SANDBOX_INVALID_ARGUMENT:
-    set_message(session, "invalid argument");
-    break;
+    return "invalid argument";
   case SANDBOX_INVALID_OUTPUT:
-    set_message(session, "invalid sandbox output");
-    break;
+    return "invalid sandbox output";
   case SANDBOX_INPUT:
-    set_message(session, "input read error");
-    break;
+    return "input read error";
   case SANDBOX_SIGNAL_HANDLER:
-    set_message(session, "signal handler replaced");
-    break;
-  case SANDBOX_TRAP:
-    snprintf(session->message, SANDBOX_MESSAGE_SIZE, "sandbox trap %u", session->trap);
-    break;
+    return "signal handler replaced";
+  default:
+    return "sandbox failure";
   }
+}
+
+static int failure(sandbox *session, int status)
+{
+  if (status == SANDBOX_TRAP)
+    snprintf(session->message, SANDBOX_MESSAGE_SIZE, "sandbox trap %u", session->trap);
+  else
+    set_message(session, sandbox_status_message(status));
   return status;
 }
 

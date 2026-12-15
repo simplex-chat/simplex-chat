@@ -354,12 +354,7 @@ statusFailure status message = case status of
   _ -> FRefused message
 
 statusMessage :: Ptr Sandbox -> CInt -> IO String
-statusMessage session status
-  | session /= nullPtr = sandboxMessage session >>= peekCAString
-  | otherwise = pure $ case status of
-      #{const SANDBOX_INVALID_ARGUMENT} -> "invalid argument"
-      #{const SANDBOX_INPUT} -> "input read error"
-      _ -> "out of memory"
+statusMessage session status = peekCAString =<< if session /= nullPtr then sandboxMessage session else sandboxStatusMessage status
 
 bmpFileHeader :: ByteString -> ByteString
 bmpFileHeader dib = "BM" <> le32 (14 + toInteger (B.length dib)) <> le32 0 <> le32 (14 + infoSize + masks + entries * entrySize)
@@ -425,3 +420,5 @@ foreign import ccall safe "sandbox_next" sandboxNext :: Ptr Sandbox -> Word64 ->
 foreign import ccall "&sandbox_close" sandboxCloseFinalizer :: FinalizerPtr Sandbox
 
 foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> IO CString
+
+foreign import ccall unsafe "sandbox_status_message" sandboxStatusMessage :: CInt -> IO CString

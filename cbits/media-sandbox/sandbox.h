@@ -92,6 +92,8 @@ void sandbox_close(sandbox *session);
 
 const char *sandbox_message(const sandbox *session);
 
+const char *sandbox_status_message(int status);
+
 uint64_t sandbox_initial_memory(void);
 
 #endif
