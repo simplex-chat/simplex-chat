@@ -4134,11 +4134,11 @@ testGroupPrefsFilesLinkPreview = testChat3 aliceProfile bobProfile cathProfile $
     bob ##> ("/_send #1 json [{\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> "}]")
     bob <# "#team https://simplex.chat"
     [alice, cath] *<# "#team bob> https://simplex.chat"
-    forM_ [alice, cath] $ \cc -> lastItemIsLink cc `shouldReturn` False
+    forM_ [alice, bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` False
     alice ##> ("/_send #1 json [{\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> "}]")
     alice <# "#team https://simplex.chat"
     [bob, cath] *<# "#team alice> https://simplex.chat"
-    forM_ [bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` True
+    forM_ [alice, bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` True
 
 testGroupPrefsFilesLinkPreviewBlocked :: HasCallStack => TestParams -> IO ()
 testGroupPrefsFilesLinkPreviewBlocked = testChat3 aliceProfile bobProfile cathProfile $
@@ -4202,14 +4202,14 @@ testGroupPrefsFilesLinkPreviewUpdate = testChat3 aliceProfile bobProfile cathPro
     bob ##> ("/_update item #1 " <> bobItemId <> " json {\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> ", \"mentions\": {}}")
     bob <# "#team [edited] https://simplex.chat"
     [alice, cath] *<# "#team bob> [edited] https://simplex.chat"
-    forM_ [alice, cath] $ \cc -> lastItemIsLink cc `shouldReturn` False
+    forM_ [alice, bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` False
     alice #> "#team hi"
     [bob, cath] *<# "#team alice> hi"
     aliceItemId <- lastItemId alice
     alice ##> ("/_update item #1 " <> aliceItemId <> " json {\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> ", \"mentions\": {}}")
     alice <# "#team [edited] https://simplex.chat"
     [bob, cath] *<# "#team alice> [edited] https://simplex.chat"
-    forM_ [bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` True
+    forM_ [alice, bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` True
 
 testGroupPrefsFilesLinkPreviewUpdateNew :: HasCallStack => TestParams -> IO ()
 testGroupPrefsFilesLinkPreviewUpdateNew = testChat3 aliceProfile bobProfile cathProfile $
@@ -4243,7 +4243,7 @@ testGroupPrefsFilesLinkPreviewSupport = testChat3 aliceProfile bobProfile cathPr
     bob ##> ("/_send #1(_support) json [{\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> "}]")
     bob <# "#team (support) https://simplex.chat"
     alice <# "#team (support: bob) bob> https://simplex.chat"
-    lastItemIsLink alice `shouldReturn` True
+    forM_ [alice, bob] $ \cc -> lastItemIsLink cc `shouldReturn` True
 
 createGroupFilesForOwners :: HasCallStack => TestCC -> TestCC -> TestCC -> IO ()
 createGroupFilesForOwners alice bob cath = do
