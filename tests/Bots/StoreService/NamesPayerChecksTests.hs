@@ -7,16 +7,31 @@ import Bots.StoreService.FakeEthNode
 import Bots.StoreService.NamesContractsTests (minPriceCentsPerYear)
 import Bots.StoreService.WebTests (withServiceStore)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
+import Control.Monad (forM_)
 import Crypto.Random (ChaChaDRG)
+import Data.Aeson ((.=))
+import qualified Data.Aeson as J
+import Data.Aeson.Types (parseMaybe)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Char8 as BC
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import qualified Data.Map.Strict as M
+import Data.Maybe (isJust)
 import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Time.Clock (addUTCTime, getCurrentTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Word (Word64)
+import Network.HTTP.Client (defaultManagerSettings, newManager)
+import Network.HTTP.Types (hContentType, status200, status500)
+import Network.Wai (Application, responseLBS, strictRequestBody)
+import qualified Network.Wai.Handler.Warp as Warp
+import Simplex.Messaging.Util (tshow)
+import StoreService.Config (NodeConfig (..), providerTimeoutMicros)
+import StoreService.Providers.BitcoinNode (payerHashesOf)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Crypto (keccak256)
 import qualified Simplex.Messaging.Crypto as C
@@ -41,6 +56,50 @@ namesPayerChecksTests = describe "StoreService names: payer checks" $ do
   it "reads an earlier controller from its own block, apart from the current one" $ testEarlierController g
   it "writes an amount of wei as ETH" testEthText
   it "splits the blocks into ranges of the configured size" testBlockRanges
+  it "reads the payers of many invoices by one walk of the blocks, by id with a transaction index, and names the pruned blocks" testPayersOfMany
+
+testPayersOfMany :: IO ()
+testPayersOfMany = do
+  manager <- newManager defaultManagerSettings
+  forM_ [(False, Nothing), (True, Nothing), (False, Just 3)] $ \(txIndex, prunedBelow) -> do
+    reads' <- newIORef []
+    Warp.testWithApplication (pure $ fakeNode reads' txIndex prunedBelow) $ \port -> do
+      let node = NodeConfig {ncUrl = "http://127.0.0.1:" <> tshow port, ncUser = "store", ncPassword = "secret"}
+          since = posixSecondsToUTCTime 1796499000
+      read' <- payerHashesOf manager providerTimeoutMicros node [(since, ["tx-a"]), (since, ["tx-b"]), (since, ["tx-a", "tx-b"])]
+      blocks <- readIORef reads'
+      case (txIndex, prunedBelow) of
+        (False, Nothing) -> do
+          read' `shouldBe` [Right (Just [hashA]), Right (Just [hashB]), Right (Just [hashA, hashB])]
+          length blocks `shouldBe` length (S.fromList blocks)
+        (True, _) -> do
+          read' `shouldBe` [Right (Just [hashA]), Right (Just [hashB]), Right (Just [hashA, hashB])]
+          blocks `shouldBe` []
+        (False, Just _) -> map (either (const Nothing) Just) read' `shouldBe` [Nothing, Just (Just [hashB]), Nothing]
+  where
+    hashA = LHBtc $ BC.replicate 20 '\x11'
+    hashB = LHBtc $ BC.replicate 20 '\x22'
+    fakeNode :: IORef [Text] -> Bool -> Maybe Int -> Application
+    fakeNode reads' txIndex prunedBelow req respond = do
+      body <- strictRequestBody req
+      let ok result = respond $ responseLBS status200 [(hContentType, "application/json")] $ J.encode $ J.object ["result" .= result, "error" .= J.Null, "id" .= ("store" :: Text)]
+          unknown = respond $ responseLBS status500 [(hContentType, "application/json")] $ J.encode $ J.object ["result" .= J.Null, "error" .= J.object ["code" .= (-5 :: Int), "message" .= ("No such transaction" :: Text)], "id" .= ("store" :: Text)]
+          spends scriptHex = ok $ J.object ["vin" .= [J.object ["prevout" .= J.object ["scriptPubKey" .= J.object ["hex" .= (scriptHex :: Text)]]]]]
+      case J.decode body >>= parseMaybe (J.withObject "call" $ \o -> (,) <$> o J..: "method" <*> o J..: "params") :: Maybe (Text, [J.Value]) of
+        Just ("getblockchaininfo", []) -> ok $ J.object $ ["pruned" .= isJust prunedBelow] <> maybe [] (\h -> ["pruneheight" .= h]) prunedBelow
+        Just ("getindexinfo", []) -> ok $ J.object ["txindex" .= J.object ["synced" .= True] | txIndex]
+        Just ("getbestblockhash", []) -> ok ("b5" :: Text)
+        Just ("getblock", [J.String h, _]) | Just b <- lookup h chainBlocks -> modifyIORef' reads' (h :) >> ok b
+        Just ("getrawtransaction", [J.String tx, J.Number 1]) | txIndex, Just b <- lookup tx inBlocks -> ok $ J.object ["blockhash" .= b, "vin" .= ([] :: [J.Value])]
+        Just ("getrawtransaction", [J.String "tx-a", J.Number 2, J.String "b2"]) -> spends ("76a914" <> T.replicate 20 "11" <> "88ac")
+        Just ("getrawtransaction", [J.String "tx-b", J.Number 2, J.String "b4"]) -> spends ("0014" <> T.replicate 20 "22")
+        _ -> unknown
+    inBlocks = [("tx-a", "b2" :: Text), ("tx-b", "b4")]
+    chainBlocks = [("b" <> tshow n, block n) | n <- [1 .. 5 :: Int]]
+    block n =
+      J.object $
+        ["time" .= (1796499000 - 4000 + 1000 * n), "height" .= n, "tx" .= [tx | (tx, b) <- inBlocks, b == "b" <> tshow n]]
+          <> ["previousblockhash" .= ("b" <> tshow (n - 1)) | n > 1]
 
 payer, owner, holder, other :: Address
 payer = address "0x1111111111111111111111111111111111111111"
