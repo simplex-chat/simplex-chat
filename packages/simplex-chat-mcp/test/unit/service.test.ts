@@ -64,7 +64,7 @@ function deps(root: string) {
       configs.push(config)
     },
     resetOwners: async () => ({link: "https://simplex.chat/g#new"}),
-    session: async (_id, {number, name}) => {
+    session: async (_id, {number, name, project}) => {
       opening.resolve()
       await gates.open
       const known = agents.find(agent => agent.number === number)
@@ -73,6 +73,7 @@ function deps(root: string) {
         number,
         displayName: `${number} · ${name}`,
         open: false,
+        project,
         modes: [],
         calls: [],
         turns: [],
@@ -256,6 +257,14 @@ describe("service", () => {
     await post("/session", {id: id1, project: "/p/app", config: defaultConfig, globalConfig: "/h/.claude.json", configDir: "/h/.claude-work"})
     await post("/title", {id: id1, project: "/p/app", transcript: "/c/projects/p/1.jsonl", config: defaultConfig})
     expect(agents[0]).toMatchObject({globalConfig: "/h/.claude.json", configDir: "/h/.claude-work", transcript: "/c/projects/p/1.jsonl"})
+  })
+
+  it("passes the project folder of a registration to the session, in place of the stored one", async () => {
+    storeSession(id1, 1, "app")
+    const {d, agents} = deps(root)
+    service = await Service.start(d, readDefaultConfig)
+    await post("/session", {id: id1, project: "/p/cc", config: defaultConfig})
+    expect(agents[0].project).toBe("/p/cc")
   })
 
   it("has the session resend its goal at a title with newContext, and not at one without it", async () => {

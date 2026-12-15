@@ -126,8 +126,8 @@ Anyone with the channel link can join the channel.
 With **Share via chat**, you choose a chat, and the app adds a channel card to
 your message there. Recipients tap the card to open the channel.
 
-To let people find the channel by a name, the owner taps **Get SimpleX name
-(BETA)** in the chat info, below the channel link. See [Registering a SimpleX
+To let people find the channel by a name, the owner taps **Get SimpleX name**
+in the chat info, below the channel link. See [Registering a SimpleX
 name](./register-simplex-name.md).
 
 To show a preview of the channel on a website, see [Channel

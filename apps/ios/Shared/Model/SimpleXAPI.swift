@@ -1137,7 +1137,7 @@ private func apiConnectResponseAlert<R>(_ r: APIResult<R>, noticeTarget: LinkNot
             case .unknownDomain:
                 showAlert(
                     NSLocalizedString("Unconfirmed name", comment: ""),
-                    message: String.localizedStringWithFormat(NSLocalizedString("The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.", comment: ""), domain.fullDomainName)
+                    message: String.localizedStringWithFormat(NSLocalizedString("The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile.", comment: ""), domain.fullDomainName)
                 )
             case let .nameWarning(warning):
                 showNameWarningAlert(domain: domain, warning: warning, own: false, openExistingChat: nil, cleanup: nil)
@@ -2487,6 +2487,7 @@ func startChat(refreshInvitations: Bool = true, onboarding: Bool = false) throws
         deleteDatabaseBackups()
         shouldDeleteDatabaseBackupsDefault.set(false)
     }
+    deleteOldDatabaseBackups()
 }
 
 func startChatWithTemporaryDatabase(ctrl: chat_ctrl) throws -> User? {
@@ -2611,7 +2612,7 @@ private func getUserChatDataAsync(keepingChatId: String?) async throws {
 
 // Spec: spec/architecture.md#ChatReceiver
 class ChatReceiver {
-    private var receiveLoop: Task<Void, Never>?
+    private(set) var receiveLoop: Task<Void, Never>?
     private var receiveMessages = true
     private var _lastMsgTime = Date.now
 

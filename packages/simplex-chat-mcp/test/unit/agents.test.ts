@@ -7,21 +7,30 @@ const journal = (lines: object[]): string[] => lines.map(line => JSON.stringify(
 const at1352 = Date.UTC(2026, 11, 7, 13, 52)
 
 describe("agents", () => {
-  it("shows a working agent's steps, tokens, time in 5 s steps and its open step", () => {
+  it("shows a working agent's steps and tokens unless 0, start time in UTC and its last step, the same at a later time", () => {
     const agents = new Agents()
-    const agent = agents.start("a1", start, 0)
-    agents.step("a1", {id: "s1", text: "📖 Read SuspendChat.swift"}, 1_000)
+    const agent = agents.start("a1", start, at1352)
+    agent.tokens = 0
+    const posted = cardText(agent, at1352)
+    agent.tokens = 5_000
+    const answering = cardText(agent, at1352)
+    agents.step("a1", {id: "s1", text: "📖 Read SuspendChat.swift"}, at1352 + 1_000)
     agent.tokens = 38_200
-    expect(cardText(agent, 67_000)).toBe("!- 🤖 Explore · find the suspend callers!\n!- 1 step · 38.2k tokens · 1:05 · now: 📖 Read SuspendChat.swift!")
+    expect([posted, answering, ...[67_000, 299_000].map(ms => cardText(agent, at1352 + ms))]).toEqual([
+      "!- 🤖 Explore · find the suspend callers!\n!- since 13:52 UTC!",
+      "!- 🤖 Explore · find the suspend callers!\n!- 5.0k tokens · since 13:52 UTC!",
+      "!- 🤖 Explore · find the suspend callers!\n!- 1 step · 38.2k tokens · since 13:52 UTC · last: 📖 Read SuspendChat.swift!",
+      "!- 🤖 Explore · find the suspend callers!\n!- 1 step · 38.2k tokens · since 13:52 UTC · last: 📖 Read SuspendChat.swift!",
+    ])
   })
 
-  it("shows an agent stalled 2 minutes after its last step ended, and 10 minutes while a step runs", () => {
+  it("shows an agent stalled 2 minutes after its last step ended, and 10 minutes while a step runs, with the time of its last step in place of its time", () => {
     const agents = new Agents()
     const agent = agents.start("a1", start, 0)
     agents.step("a1", {id: "s1", text: "💻 cabal build"}, 0)
     const running = cardText(agent, 590_000)
     agents.step("a1", {id: "s1", text: "💻 cabal build", end: true}, 600_000)
-    expect([running, cardText(agent, 730_000)]).toEqual(["!- 🤖 Explore · find the suspend callers!\n!- 1 step · 9:50 · now: 💻 cabal build!", "!- 🤖 Explore · find the suspend callers!\n!- 1 step · 12:10 · ⚠️ no step for 2:10 · last: 💻 cabal build!"])
+    expect([running, cardText(agent, 730_000)]).toEqual(["!- 🤖 Explore · find the suspend callers!\n!- 1 step · since 00:00 UTC · last: 💻 cabal build!", "!- 🤖 Explore · find the suspend callers!\n!- 1 step · ⚠️ no step since 00:10 UTC · last: 💻 cabal build!"])
   })
 
   it("shows an ended agent with its status, time, steps and tokens of its task, and its report with ǃ for each !", () => {
@@ -33,21 +42,23 @@ describe("agents", () => {
     expect(cardText(agent, 200_000)).toBe("!- 🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens!\n!- Found 6 callersǃ!")
   })
 
-  it("shows a workflow's phases in order of their first agent, done ones marked, its working agents, tokens and time", () => {
+  it("shows a working workflow's start time in UTC, and an ended one's time, phases in order of their first agent and tokens", () => {
     const agents = new Agents()
     const workflow = agents.workflow({toolUse: "toolu_2", run: "wf_1", name: "review-changes", folder: "/t/wf_1"}, 0)
     applyJournal(workflow, journal([{type: "launched"}, {type: "started", key: "k1", agentId: "b1", phase: "Review"}, {type: "result", key: "k1", agentId: "b1"}, {type: "started", key: "k2", agentId: "b2", phase: "Verify"}, {type: "started", key: "k3", agentId: "b3", phase: "Verify"}]))
     workflow.tokens.set("b1", 400_000).set("b2", 12_000)
-    expect(cardText(workflow, 390_000)).toBe("!- ⚙️ review-changes · Review 1/1 ✅ · Verify 0/2 · 2 working · 412k tokens · 6:30!")
+    const working = cardText(workflow, 390_000)
+    agents.task({toolUse: "toolu_2", status: "completed"}, 390_000)
+    expect([working, cardText(workflow, 390_000)]).toEqual(["!- ⚙️ review-changes · since 00:00 UTC!", "!- ⚙️ review-changes · ✅ 6:30 · Review 1/1 · Verify 0/2 · 412k tokens!"])
   })
 
-  it("counts working agents, the agents of workflows and stalled agents, with the longest stall and each workflow's phase", () => {
+  it("counts working agents, the agents of workflows and stalled agents, with the start of the longest stall, unchanged while it lasts, and each workflow's phase", () => {
     const agents = new Agents()
     agents.start("a1", start, 0)
     agents.start("a2", start, 125_000)
     const workflow = agents.workflow({toolUse: "toolu_2", run: "wf_1", name: "review", folder: "/t/wf_1"}, 0)
     applyJournal(workflow, journal([{type: "started", key: "k1", agentId: "b1", phase: "Verify"}]))
-    expect(agentsLine(agents.all(), 130_000)).toBe("🤖 3 agents working · 1 stalled 2:10 · ⚙️ review Verify 0/1")
+    expect([130_000, 240_000].map(now => agentsLine(agents.all(), now))).toEqual(["🤖 3 agents working · 1 stalled since 00:00 UTC · ⚙️ review Verify 0/1", "🤖 3 agents working · 1 stalled since 00:00 UTC · ⚙️ review Verify 0/1"])
   })
 
   it("shows a named agent and a teammate with @NAME, an idle teammate with the time it went idle in UTC, its steps and tokens, without a clock or a stall, and an ended one with ✅ and the first line of its last text", () => {
@@ -56,7 +67,7 @@ describe("agents", () => {
     agents.step("t1", {id: "s1", text: "📖 Read hub.ts"}, at1352 - 30_000)
     reviewer.tokens = 74_200
     const mapper = agents.start("n1", named("code mapper"), 0)
-    expect([cardText(reviewer, at1352), cardText(mapper, 5_000)]).toEqual(["!- 🤖 @reviewer · Review the diff!\n!- 1 step · 74.2k tokens · 1:00 · now: 📖 Read hub.ts!", "!- 🤖 @'code mapper' · Map the callers!\n!- 0 steps · 0:05!"])
+    expect([cardText(reviewer, at1352), cardText(mapper, 5_000)]).toEqual(["!- 🤖 @reviewer · Review the diff!\n!- 1 step · 74.2k tokens · since 13:51 UTC · last: 📖 Read hub.ts!", "!- 🤖 @'code mapper' · Map the callers!\n!- since 00:00 UTC!"])
     agents.stop("t1", "Two issues in hub.ts:\nthe card edit drops its priority.", at1352)
     agents.stop("n1", "\nMapped 6 callers.\nDetails follow.", 160_000)
     expect([cardText(reviewer, at1352 + 900_000), cardText(mapper, 200_000)]).toEqual(["!- 🤖 @reviewer · Review the diff!\n!- idle since 13:52 UTC · 1 step · 74.2k tokens!", "!- 🤖 @'code mapper' · Map the callers · ✅ 2:40 · 0 steps!\n!- Mapped 6 callers.!"])
@@ -110,6 +121,97 @@ describe("agents", () => {
     expect([agents.shutdown("t1", 5_000), agents.shutdown("a1", 5_000)]).toEqual([undefined, undefined])
   })
 
+  it("holds a named agent's messages to Claude until their turn ends, releases the newest at an end without a final text, drops them at an end with one, which is the turn's post, and holds nothing of a subagent", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 0)
+    agents.start("a1", start, 0)
+    agents.hold("t1", "Draft.", 2_000)
+    agents.hold("t1", "Two issues.", 3_000)
+    agents.hold("t1", "Older.", 2_500)
+    agents.hold("a1", "Found it.", 2_000)
+    const held = agents.release()
+    const blank = agents.endTurn("t1", "", 4_000)
+    agents.endTurn("a1", "", 4_000)
+    const ended = agents.release()
+    agents.hold("t1", "Fixed both.", 5_000)
+    const final = agents.endTurn("t1", " Fixed both issues.\n", 6_000)
+    expect([held, blank, ended, final, agents.release()]).toEqual([[], false, [{id: "t1", text: "Two issues."}], true, []])
+  })
+
+  it("releases a message that arrives after the end of its turn when it is newer than the turn's post, keeps the next turn's message that arrives before the end, and keeps the newest end", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 0)
+    agents.endTurn("t1", "", 3_000)
+    agents.hold("t1", "Report.", 2_000)
+    const late = agents.release()
+    agents.hold("t1", "Older report.", 1_500)
+    const older = agents.release()
+    agents.hold("t1", "Newer report.", 2_500)
+    const newer = agents.release()
+    agents.endTurn("t1", "Done.", 5_000)
+    agents.hold("t1", "Second report.", 4_000)
+    const answered = agents.release()
+    agents.hold("t1", "Draft.", 5_500)
+    agents.hold("t1", "Next.", 8_000)
+    agents.endTurn("t1", "", 7_000)
+    const next = agents.release()
+    agents.endTurn("t1", "Done again.", 6_000)
+    agents.hold("t1", "Third report.", 6_500)
+    const newest = agents.release()
+    expect([late, older, newer, answered, next, newest].map(posts => posts.map(({text}) => text))).toEqual([["Report."], [], ["Newer report."], [], ["Draft."], ["Third report."]])
+  })
+
+  it("closes only an open turn at an end without the agent's own stop: one that started after the agent's newest end", () => {
+    const agents = new Agents()
+    agents.start("n1", named("mapper"), 1_000)
+    agents.endTurn("n1", "Mapped.", 3_000)
+    agents.closeTurn("n1", 4_000)
+    agents.hold("n1", "Late.", 2_000)
+    const stopped = agents.release()
+    agents.start("n2", named("tester"), 1_000)
+    agents.hold("n2", "Tests pass.", 2_000)
+    agents.closeTurn("n2", 4_000)
+    const failed = agents.release()
+    agents.start("t1", teammate("reviewer"), 1_000)
+    agents.endTurn("t1", "", 3_000)
+    agents.stop("t1", "", 3_000)
+    agents.start("t1", teammate("reviewer"), 5_000)
+    agents.closeTurns(6_000)
+    agents.hold("t1", "Late report.", 5_500)
+    expect([stopped, failed, agents.release()]).toEqual([[], [{id: "n2", text: "Tests pass."}], [{id: "t1", text: "Late report."}]])
+  })
+
+  it("releases a message once, keeps no message older than the newest end, and releases nothing of an earlier turn at a later end without text", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 1_000)
+    agents.hold("t1", "Turn one.", 2_000)
+    agents.endTurn("t1", "", 3_000)
+    const one = agents.release()
+    agents.endTurn("t1", "", 6_000)
+    expect([one, agents.release(), agents["turns"].get("t1")?.held]).toEqual([[{id: "t1", text: "Turn one."}], [], []])
+  })
+
+  it("releases a message of the next turn that arrives before the end at the next end", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 1_000)
+    agents.hold("t1", "Next.", 8_000)
+    agents.endTurn("t1", "", 7_000)
+    const first = agents.release()
+    agents.endTurn("t1", "", 9_000)
+    expect([first, agents.release()]).toEqual([[], [{id: "t1", text: "Next."}]])
+  })
+
+  it("keeps the agent's newest post across an end without text, so a message of an earlier turn that arrives after that end is dropped", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 1_000)
+    agents.endTurn("t1", "Two issues.", 3_000)
+    agents.endTurn("t1", "", 6_000)
+    agents.hold("t1", "Report.", 2_000)
+    const earlier = agents.release()
+    agents.hold("t1", "Second turn's report.", 4_000)
+    expect([earlier, agents.release()]).toEqual([[], [{id: "t1", text: "Second turn's report."}]])
+  })
+
   it("names the working named agents and teammates, then counts the working subagents and the agents of workflows, and names or counts no idle teammate, also not as stalled", () => {
     const agents = new Agents()
     agents.start("t1", teammate("topics-plan"), 0)
@@ -118,9 +220,9 @@ describe("agents", () => {
     agents.stop("t2", "Done.", 1_000)
     agents.start("a1", start, 125_000)
     agents.start("a2", start, 125_000)
-    expect(agentsLine(agents.all(), 130_000)).toBe("🤖 topics-plan · a2a-plan · 2 agents working · 1 stalled 2:10")
+    expect(agentsLine(agents.all(), 130_000)).toBe("🤖 topics-plan · a2a-plan · 2 agents working · 1 stalled since 00:00 UTC")
     for (const id of ["n1", "a1", "a2"]) agents.stop(id, "Done.", 140_000)
-    expect([agentsLine(agents.all(), 150_000), agents.working().length]).toEqual(["🤖 topics-plan · 1 stalled 2:30", 1])
+    expect([agentsLine(agents.all(), 150_000), agents.working().length]).toEqual(["🤖 topics-plan · 1 stalled since 00:00 UTC", 1])
   })
 
   it("finds a named agent or a teammate by its name in any letter case and by its ID, the newest of a name, also after it ended, and no subagent", () => {
