@@ -129,8 +129,8 @@ chatDirectTests = do
     it "receive messages after activation during the suspension wait" testActivateDuringSuspension
 #if !defined(dbPostgres)
     it "handle message once when its commit is retried" testRetriedCommit
-    it "receive file accepted while its description is handled" testReceiveFileDuringDescriptionHandling
 #endif
+    it "receive file accepted while its description is handled" testReceiveFileDuringDescriptionHandling
 #endif
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
