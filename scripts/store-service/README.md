@@ -1,11 +1,10 @@
 # Store service deployment
 
 - `compose.yml`: the service, built from `Dockerfile`, with `./config` mounted read-only, and the
-  webapps service, which copies both built sites into `./webapps/badges` and `./webapps/names` for
-  Caddy with rsync and exits.
+  webapps service, which copies the built badges site into `./webapps/badges` for Caddy with rsync
+  and exits.
 - `compose.dev.yml`: adds a local chain and database to `compose.yml`, for development.
-- `Dockerfile`, `Dockerfile.dockerignore`: the image, built from the repository root. Its names site
-  says on every screen that the page has moved to simplex.domains (`VITE_MOVED_TO`).
+- `Dockerfile`, `Dockerfile.dockerignore`: the image, built from the repository root.
 - `store_service.ini.example`: the template of `config/store_service.ini`.
 - `dev/chain.sh`: the dev chain, which also writes the dev `config/store_service.ini`.
 - `dev/contract-run.sh`: runs the names webapp's end-to-end cases against the service.
