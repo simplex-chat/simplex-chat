@@ -479,13 +479,15 @@ export class Session {
   }
 
   // spec: spec/api.md#session-board
-  boardSession(): BoardSession {
+  boardSession(sessions: Session[]): BoardSession {
     const state = this.state()
     const [emoji, text] = state ?? stoppedState
-    const {title, recap} = this.claude
-    const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `*${title}*`
-    const lines = [`${emoji} ${this.displayName}: ${text}`, titled, this.details(this.goalParts().board) || undefined, agentsLine(this.agents.all(), Date.now()), recap]
-    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), attention: attentionEmoji.includes(emoji), text: lines.filter(line => line !== undefined).join("\n"), account: this.claude.account, limits: this.limits}
+    const {account, title, recap} = this.claude
+    const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `**${title}**`
+    const {week} = sessions.reduce((newest, session) => (account !== undefined && session.claude.account === account && session.limits.at > newest.at ? session.limits : newest), this.limits)
+    const smallLines = [agentsLine(this.agents.all(), Date.now()), this.details(this.goalParts().board, weekParts(week, Date.now() / 1_000)) || undefined]
+    const lines = [`${emoji} ${this.displayName}: ${text}`, titled, recap, ...smallLines.filter(line => line !== undefined).map(small)]
+    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), attention: attentionEmoji.includes(emoji), text: lines.filter(line => line !== undefined).join("\n")}
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
@@ -543,15 +545,15 @@ export class Session {
   }
 
   // spec: spec/api.md#session-group-profile
-  private details(goal: string | undefined): string {
+  private details(goal: string | undefined, week: string[]): string {
     const {model, effort} = this.description
     const {account} = this.claude
-    return [account, model, effort === undefined ? undefined : `effort ${effort}`, goal].filter(part => part !== undefined).join(" · ")
+    return [account, ...week, model, effort === undefined ? undefined : `effort ${effort}`, goal].filter(part => part !== undefined).join(" · ")
   }
 
   // spec: spec/api.md#session-group-profile
   private describe(): Promise<void> {
-    const shortDescr = this.details(this.goalParts().profile)
+    const shortDescr = this.details(this.goalParts().profile, [])
     const {recap} = this.claude
     const shown = JSON.stringify([shortDescr, recap])
     if (shown === this.profileShown) return Promise.resolve()
@@ -2015,7 +2017,10 @@ export class Hub implements SessionGroups {
   // spec: spec/architecture.md#hub-hub-showsessions
   showSessions(): Promise<void> {
     this.listing ??= Promise.all([...this.sessions.values()].map(session => session.readRecord()))
-      .then(() => this.main.showBoard([...this.sessions.values()].sort((a, b) => a.number - b.number).map(session => session.boardSession())))
+      .then(() => {
+        const sessions = [...this.sessions.values()].sort((a, b) => a.number - b.number)
+        return this.main.showBoard(sessions.map(session => session.boardSession(sessions)))
+      })
       .catch(error => logError("board of sessions", error))
       .finally(() => (this.listing = undefined))
     return this.listing

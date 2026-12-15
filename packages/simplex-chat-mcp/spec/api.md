@@ -796,15 +796,15 @@ Posts:
   A session is running while it has a line in the list of sessions below.
 - The message of a session has these lines, the unknown ones left out:
   - the state: the session's line of the list of sessions below, or `⚪ N · NAME: stopped`;
-  - the title: `*TITLE*`, Claude Code's title of the conversation, when it differs from NAME; without the bold marks when it has `*`;
+  - the title in bold: `**TITLE**`, Claude Code's title of the conversation, when it differs from NAME;
+    without the bold marks when it has `*`;
+  - the recap: the description of the session group;
+  - in small print, the agents line while subagents or workflows work ([4.3](#agent-messages));
   - the details: the short description of the session group ([4.3](#43-session-groups)), with the group's goal as `goal active`, `goal completed` or `goal failed`, and without it while the first line shows a blocked or paused goal; a stopped session shows `goal blocked` or `goal paused` here;
-  - the agents line while subagents or workflows work ([4.3](#agent-messages));
-  - the recap: the description of the session group.
+    in small print, with `week: N% D.Dd` after the account, as in the [end line](#end-line),
+    from the newest report among the sessions of the account, or the session's own without a known account,
+    while that week has not reset.
 - The summary is `N sessions` and the state emoji of each session with a message, by number, separated by spaces, as `4 sessions 🟠 🟢 ⛔️ ⚪`; `1 session` for one; `No sessions.` without a message.
-  Then, in small print, each account of these sessions gets `week: N% D.Dd` of the newest report of its sessions,
-  as in the [end line](#end-line), while that week has not reset.
-  A line with the account comes before it when these sessions have two or more known accounts.
-  A session without a known account adds none ([`usageLines`](../src/main-group.ts)).
 - Every 2 s, and once at the service's stop before the wait for the cancelled cards,
   the hub renders the board by session number.
   A message is edited only when its text differs from its text last posted or edited;

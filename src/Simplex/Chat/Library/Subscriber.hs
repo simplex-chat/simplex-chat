@@ -381,17 +381,15 @@ agentFileError = \case
       e -> srvErr . SrvErrOther $ tshow e
 
 processAgentMsgRcvFile :: ACorrId -> RcvFileId -> AEvent 'AERcvFile -> CM ()
-processAgentMsgRcvFile _corrId aFileId msg = do
-  (cRef_, fileId) <-
-    withStore (`getXFTPRcvFileDBIds` AgentRcvFileId aFileId) `catchAllErrors` \case
-      e@(ChatErrorStore SERcvFileNotFoundXFTP {}) -> lift (withAgent' (`xftpDeleteRcvFile` aFileId)) >> throwError e
-      e -> throwError e
-  withChatFileLock "processAgentMsgRcvFile" cRef_ fileId $
-    withStore' (`getUserByARcvFileId` AgentRcvFileId aFileId) >>= \case
-      Just user -> process user fileId `catchAllErrors` eToView
-      _ -> do
-        lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
-        throwChatError $ CENoRcvFileUser $ AgentRcvFileId aFileId
+processAgentMsgRcvFile _corrId aFileId msg =
+  withStore' (\db -> runExceptT $ getXFTPRcvFileDBIds db $ AgentRcvFileId aFileId) >>= \case
+    Left SERcvFileNotFoundXFTP {} -> lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
+    Left e -> throwError $ ChatErrorStore e
+    Right (cRef_, fileId) ->
+      withChatFileLock "processAgentMsgRcvFile" cRef_ fileId $
+        withStore' (`getUserByARcvFileId` AgentRcvFileId aFileId) >>= \case
+          Just user -> process user fileId `catchAllErrors` eToView
+          _ -> lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
   where
     process :: User -> FileTransferId -> CM ()
     process user fileId = do
