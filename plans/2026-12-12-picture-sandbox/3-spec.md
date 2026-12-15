@@ -286,6 +286,14 @@ otherwise. mozjpeg/0003, 0005, 0011 and 0017 were measured in these steps and re
 | stb/0003 | 0001, 0002 | -13.9% faster | -7.2% faster | -17.8% faster | -0.2% mixed | -0.4% mixed | -0.4% mixed | -1.5% faster |
 | stb/0004 | 0001 to 0003 | 0.0% mixed | +0.4% slower | -0.7% faster | -0.4% faster | -0.1% mixed | 0.0% mixed | -0.2% mixed |
 | stb/0001 to 0004 | none | +1.6% slower | -1.2% faster | +4.1% slower | -2.2% faster | +0.3% mixed | -10.8% faster | -0.5% mixed |
+| mozjpeg/0004, the current series | all other patches | -0.3% faster | -0.3% mixed | -0.1% mixed | +0.3% slower | -0.9% faster | +2.5% slower | -0.6% faster |
+| mozjpeg/0010, the current series | all other patches | -1.0% faster | -1.6% faster | -0.8% faster | 0.0% mixed | -2.9% faster | +0.4% mixed | -3.0% mixed |
+
+The rows of the current series are of run 49646578606, each on its own runner, 0004 on part 0 and 0010 on part 1.
+The alpha and logo PNGs are sent as PNG, which mozjpeg does not encode, so their changes are the runner's noise.
+The branch's send against master's differed between these two runners: with all patches, 0.88 for the baseline JPEG
+and 0.84 for the screenshot PNG on part 0, and 1.01 and 1.07 on part 1, or 1.03 and 1.09 without 0010.
+The phone benchmarks of parts 4 and 5 decide D11 for these sends.
 
 The stb patches are kept as one unit until the phone benchmarks of part 4, which decide whether they stay.
 
