@@ -155,6 +155,8 @@ CREATE TABLE sx_badge_service_subscription_charges(
   amount INTEGER,
   currency TEXT,
   created_at TEXT NOT NULL,
+  revoked INTEGER NOT NULL DEFAULT 0,
+  offer INTEGER NOT NULL DEFAULT 0,
   UNIQUE(payment_id, provider_charge_ref)
 ) STRICT;
 CREATE TABLE sx_badge_service_name_prepaid_codes(

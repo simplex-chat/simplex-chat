@@ -467,7 +467,9 @@ CREATE TABLE test_store_service_schema.sx_badge_service_subscription_charges (
     period_end timestamp with time zone NOT NULL,
     amount bigint,
     currency text,
-    created_at timestamp with time zone NOT NULL
+    created_at timestamp with time zone NOT NULL,
+    revoked smallint DEFAULT 0 NOT NULL,
+    offer smallint DEFAULT 0 NOT NULL
 );
 
 

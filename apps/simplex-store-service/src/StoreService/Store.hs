@@ -563,18 +563,18 @@ getSubscriptionCharge db paymentId chargeRef =
       |]
       (paymentId, chargeRef)
 
--- | A charge the store reports again is recorded once, by its own reference.
+-- | A charge the store reports again is recorded once, by its own reference, and marked revoked once the store reports it revoked.
 insertSubscriptionCharge :: DB.Connection -> Text -> Text -> StoreCharge -> UTCTime -> IO ()
-insertSubscriptionCharge db paymentId chargeId StoreCharge {chargeRef, planId, periodStart, periodEnd, chargePaid = paid} now =
+insertSubscriptionCharge db paymentId chargeId StoreCharge {chargeRef, planId, periodStart, periodEnd, chargePaid = paid, revoked, offer} now =
   DB.execute
     db
     [sql|
       INSERT INTO sx_badge_service_subscription_charges
-        (charge_id, payment_id, provider_charge_ref, plan_id, period_start, period_end, amount, currency, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?)
-      ON CONFLICT (payment_id, provider_charge_ref) DO NOTHING
+        (charge_id, payment_id, provider_charge_ref, plan_id, period_start, period_end, amount, currency, revoked, offer, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT (payment_id, provider_charge_ref) DO UPDATE SET revoked = excluded.revoked WHERE excluded.revoked = 1
     |]
-    ((chargeId, paymentId, chargeRef, planId, periodStart, periodEnd) :. ((\(CurrencyAmount a) -> a) . fst <$> paid, snd <$> paid, now))
+    ((chargeId, paymentId, chargeRef, planId, periodStart, periodEnd) :. ((\(CurrencyAmount a) -> a) . fst <$> paid, snd <$> paid, BI revoked, BI offer, now))
 
 -- | Revoked and AlreadyRevoked carry the code id, so the caller can retire the code's group tracker,
 -- or repair one an earlier revoke left live.
@@ -707,7 +707,7 @@ sales db = do
         SELECT c.period_start, ?, p.provider, c.amount, LOWER(c.currency)
         FROM sx_badge_service_subscription_charges c
         JOIN sx_badge_service_payments p ON p.payment_id = c.payment_id
-        WHERE c.created_at > p.created_at
+        WHERE c.created_at > p.created_at AND c.revoked = 0 AND (c.offer = 0 OR c.amount IS NULL OR c.amount > 0)
       |]
       (Only IKBadge)
   pure $ map (sale SKNew) payments <> map (sale SKRenewal) renewals
