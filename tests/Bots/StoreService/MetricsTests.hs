@@ -21,7 +21,8 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Data.Time.Clock (UTCTime, getCurrentTime)
+import Data.Time.Calendar (fromGregorian)
+import Data.Time.Clock (UTCTime (..), addUTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Data.Word (Word64, Word8)
 import Network.HTTP.Client (Response, responseBody, responseHeaders)
@@ -29,7 +30,7 @@ import Network.HTTP.Types (hContentType, status404)
 import Network.Wai (responseLBS)
 import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges.Types (BadgePurchaseStatus (..), SubscriptionState (..))
-import Simplex.Chat.PaymentService.Types (PaymentProvider (..))
+import Simplex.Chat.PaymentService.Types (PaymentProvider (..), PaymentStatus (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import Simplex.Messaging.Agent.Store.DB (Binary (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -49,8 +50,8 @@ import StoreService.Names.Chain (ChainClient (..), ChainConfig (..), TxHash (..)
 import StoreService.Names.Contracts (newContracts, termsOf, termsText)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Store
-import StoreService.Store (badgeCounts)
-import StoreService.Store.Invoices (InvoiceKind (..), openInvoiceCounts)
+import StoreService.Store (badgeCounts, sales)
+import StoreService.Store.Invoices (InvoiceKind (..), openInvoiceCounts, paymentStatusText)
 import System.Timeout (timeout)
 import Test.Hspec
 
@@ -58,6 +59,7 @@ storeMetricsTests :: Spec
 storeMetricsTests = describe "StoreService: metrics" $ do
   g <- runIO C.newRandom
   it "counts open invoices by provider with those the sweep would expire, badge purchases by status, subscriptions by state and open badge codes, with the providers' last list and webhook, and 0 for a provider, status or state without rows" testServiceCounts
+  it "counts settled payments and later subscription charges as sales by UTC day for 30 days and by month since the first, with their amounts by currency, and 0 for a period without" testSales
   it "counts name orders by phase, the oldest change among the orders the service moves on, pending transactions by nonce, open name invoices and pending record edits" testNamesCounts
   it "reads the registrar's funds, with its credits on the sponsor or, while their read reverts, its allowance, the ETH price on mainnet only, the latest block and which terms texts are held, and keeps each part while a read fails" $ testChainRead g
   it "answers GET /metrics with the service metrics alone without names, and with the names metrics while the node holds the chain read" $ testScrape g
@@ -237,6 +239,80 @@ testServiceCounts = withServiceStore $ \st -> do
         (4, "paid", (2, 2), Nothing, Nothing),
         (5, "paid", (1, 0), Just (at 5), Nothing),
         (6, "paid", (1, 0), Nothing, Just (at 5))
+      ]
+
+testSales :: IO ()
+testSales = withServiceStore $ \st -> do
+  withTransaction st $ \db -> do
+    insertProviderInvoice db "crypto" "n-paid" (at 60) "paid"
+    insertProviderInvoice db "stripe" "b-paid" (at 60) "paid"
+    DB.execute_ db "UPDATE sx_badge_service_invoices SET product = 'badge' WHERE invoice_id = 'b-paid'"
+    insertProviderInvoice db "crypto" "n-open" (at 60) "open"
+    forM_ payments $ \(paymentId, invoiceId, provider, amount, currency, status, createdAt, updatedAt) ->
+      DB.execute
+        db
+        "INSERT INTO sx_badge_service_payments (payment_id, invoice_id, provider, amount, currency, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)"
+        ((paymentId, invoiceId, provider, amount, currency, status) :. (createdAt, updatedAt))
+    forM_ charges $ \(chargeId, paymentId, periodStart, amount, currency, createdAt) ->
+      DB.execute
+        db
+        "INSERT INTO sx_badge_service_subscription_charges (charge_id, payment_id, provider_charge_ref, plan_id, period_start, period_end, amount, currency, created_at) VALUES (?,?,?,?,?,?,?,?,?)"
+        ((chargeId, paymentId, "ref-" <> chargeId, "monthly" :: Text, periodStart, addUTCTime (30 * 86400) periodStart) :. (amount, currency, createdAt))
+  sold <- withTransaction st sales
+  let samples = typedSamples $ salesText (dayAt 2026 11 21 12) sold
+      family metric = filter ((metric <> "{") `T.isPrefixOf`) samples
+      nonZero = filter (not . (" 0" `T.isSuffixOf`))
+      daily = family "simplex_store_sales_daily"
+      dailyAmounts = family "simplex_store_sales_daily_amount"
+  (length daily, length dailyAmounts) `shouldBe` (4 * 30, 3 * 30)
+  daily `shouldContain` ["simplex_store_sales_daily{day=\"2026-10-23\",product=\"badge\",provider=\"apple\",kind=\"new\"} 0"]
+  filter ("day=\"2026-10-22\"" `T.isInfixOf`) samples `shouldBe` []
+  nonZero daily
+    `shouldBe` [ "simplex_store_sales_daily{day=\"2026-10-25\",product=\"badge\",provider=\"apple\",kind=\"new\"} 1",
+                 "simplex_store_sales_daily{day=\"2026-11-20\",product=\"badge\",provider=\"apple\",kind=\"renewal\"} 1",
+                 "simplex_store_sales_daily{day=\"2026-11-01\",product=\"badge\",provider=\"google\",kind=\"new\"} 1",
+                 "simplex_store_sales_daily{day=\"2026-11-20\",product=\"name\",provider=\"crypto\",kind=\"new\"} 1"
+               ]
+  nonZero dailyAmounts
+    `shouldBe` [ "simplex_store_sales_daily_amount{day=\"2026-10-25\",product=\"badge\",provider=\"apple\",kind=\"new\",currency=\"eur\"} 499",
+                 "simplex_store_sales_daily_amount{day=\"2026-11-20\",product=\"badge\",provider=\"apple\",kind=\"renewal\",currency=\"eur\"} 499",
+                 "simplex_store_sales_daily_amount{day=\"2026-11-20\",product=\"name\",provider=\"crypto\",kind=\"new\",currency=\"usd\"} 20000"
+               ]
+  family "simplex_store_sales_monthly"
+    `shouldBe` monthly "simplex_store_sales_monthly" [(apple "new", [0, 1, 0]), (apple "renewal", [0, 0, 1]), (badge "google" "new", [0, 0, 1]), (badge "stripe" "new", [1, 0, 0]), (name "crypto", [0, 0, 1])]
+  family "simplex_store_sales_monthly_amount"
+    `shouldBe` monthly
+      "simplex_store_sales_monthly_amount"
+      [(apple "new" <> eur, [0, 499, 0]), (apple "renewal" <> eur, [0, 0, 499]), (badge "stripe" "new" <> usd, [500, 0, 0]), (name "crypto" <> usd, [0, 0, 20000])]
+  typedSamples (salesText (dayAt 2026 11 21 12) []) `shouldBe` []
+  where
+    dayAt :: Integer -> Int -> Int -> Integer -> UTCTime
+    dayAt y m d h = UTCTime (fromGregorian y m d) (fromInteger $ h * 3600)
+    settled = paymentStatusText PSSettled
+    payments :: [(Text, Maybe Text, Text, Maybe Int, Maybe Text, Text, UTCTime, UTCTime)]
+    payments =
+      [ ("n-paid", Just "n-paid", "crypto", Just 20000, Just "usd", settled, dayAt 2026 11 19 10, dayAt 2026 11 20 10),
+        ("b-paid", Just "b-paid", "stripe", Just 500, Just "USD", settled, dayAt 2026 9 30 23, dayAt 2026 9 30 23),
+        ("n-open", Just "n-open", "crypto", Just 100, Just "usd", paymentStatusText PSPending, dayAt 2026 11 20 10, dayAt 2026 11 20 10),
+        ("a1", Nothing, "apple", Just 499, Just "EUR", settled, dayAt 2026 10 25 8, dayAt 2026 11 21 9),
+        ("g1", Nothing, "google", Nothing, Nothing, settled, dayAt 2026 11 1 8, dayAt 2026 11 1 8)
+      ]
+    charges :: [(Text, Text, UTCTime, Maybe Int, Maybe Text, UTCTime)]
+    charges =
+      [ ("a1-first", "a1", dayAt 2026 10 25 7, Just 499, Just "EUR", dayAt 2026 10 25 8),
+        ("a1-renewal", "a1", dayAt 2026 11 20 7, Just 499, Just "EUR", dayAt 2026 11 21 9),
+        ("g1-first", "g1", dayAt 2026 11 1 7, Nothing, Nothing, dayAt 2026 11 1 8)
+      ]
+    badge provider kind = [("product", "badge"), ("provider", provider), ("kind", kind)]
+    apple = badge "apple"
+    name provider = [("product", "name"), ("provider", provider), ("kind", "new")]
+    eur = [("currency", "eur")]
+    usd = [("currency", "usd")]
+    monthly :: Text -> [([(Text, Text)], [Int])] -> [Text]
+    monthly metric rows =
+      [ metric <> "{" <> T.intercalate "," [k <> "=\"" <> v <> "\"" | (k, v) <- ("month", month) : ls] <> "} " <> tshow n
+        | (ls, ns) <- rows,
+          (month, n) <- zip ["2026-09", "2026-10", "2026-11"] ns
       ]
 
 testNamesCounts :: IO ()

@@ -52,10 +52,13 @@ module StoreService.Store
     revokeCode,
     BadgeCounts (..),
     badgeCounts,
+    SaleKind (..),
+    Sale (..),
+    sales,
   )
 where
 
-import StoreService.Store.Invoices (executeChanging, paymentStatusText)
+import StoreService.Store.Invoices (InvoiceKind (..), executeChanging, paymentStatusText)
 import StoreService.StoreReceipts (StoreCharge (..), SubscriptionRef (..))
 import qualified Data.Aeson as J
 import Data.ByteString.Char8 (ByteString)
@@ -672,3 +675,42 @@ badgeCounts db now = do
         |]
         (textEncode CPSPaid, textEncode CPSFree, now)
   pure BadgeCounts {bcPurchases, bcSubscriptions, bcOpenCodes}
+
+data SaleKind = SKNew | SKRenewal
+  deriving (Eq, Ord, Show)
+
+data Sale = Sale
+  { saleAt :: UTCTime,
+    saleProduct :: InvoiceKind,
+    saleProvider :: PaymentProvider,
+    saleKind :: SaleKind,
+    saleAmount :: Maybe (Int64, Text)
+  }
+  deriving (Eq, Show)
+
+sales ::DB.Connection -> IO [Sale]
+sales db = do
+  payments <-
+    DB.query
+      db
+      [sql|
+        SELECT CASE WHEN p.invoice_id IS NULL THEN p.created_at ELSE p.updated_at END, COALESCE(i.product, ?), p.provider, p.amount, LOWER(p.currency)
+        FROM sx_badge_service_payments p
+        LEFT JOIN sx_badge_service_invoices i ON i.invoice_id = p.invoice_id
+        WHERE p.status = ?
+      |]
+      (IKBadge, paymentStatusText PSSettled)
+  renewals <-
+    DB.query
+      db
+      [sql|
+        SELECT c.period_start, ?, p.provider, c.amount, LOWER(c.currency)
+        FROM sx_badge_service_subscription_charges c
+        JOIN sx_badge_service_payments p ON p.payment_id = c.payment_id
+        WHERE c.created_at > p.created_at
+      |]
+      (Only IKBadge)
+  pure $ map (sale SKNew) payments <> map (sale SKRenewal) renewals
+  where
+    sale kind (at, product_, provider_, amount_, currency_) =
+      Sale {saleAt = at, saleProduct = product_, saleProvider = provider_, saleKind = kind, saleAmount = (,) <$> amount_ <*> currency_}

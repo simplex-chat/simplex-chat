@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TupleSections #-}
@@ -14,6 +15,7 @@ module StoreService.Metrics
     runChainReads,
     readRegisteredNames,
     serviceText,
+    salesText,
     namesText,
     registeredNamesText,
     metricsApp,
@@ -30,11 +32,13 @@ import Data.Either (isRight)
 import Data.List (nub, sort)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
+import qualified Data.Set as S
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
-import Data.Time.Clock (UTCTime, addUTCTime, getCurrentTime)
+import Data.Time.Calendar (Day, addDays, addGregorianMonthsClip, fromGregorian, showGregorian, toGregorian)
+import Data.Time.Clock (UTCTime (..), addUTCTime, getCurrentTime)
 import Data.Time.Clock.System (systemSeconds, utcToSystemTime)
 import Data.Word (Word64)
 import Network.HTTP.Types (hContentType, status200)
@@ -54,7 +58,7 @@ import StoreService.Names.Chain (Block (..), ChainClient (..), ChainConfig (..),
 import StoreService.Names.Contracts (Contracts (..), RegistrarFunds (..), SponsorFunds (..), ethPriceCents, registrarFunds, termsHeld)
 import StoreService.Names.Store (FailReason, NamePhase (..), NamesCounts (..), namesCounts)
 import StoreService.Poller (expiryGrace)
-import StoreService.Store (BadgeCounts (..), badgeCounts)
+import StoreService.Store (BadgeCounts (..), Sale (..), SaleKind (..), badgeCounts, sales)
 import StoreService.Store.Invoices (InvoiceKind, openInvoiceCounts)
 import StoreService.Web.Http (notFound, only)
 import StoreService.Web.Server (webSettings)
@@ -178,6 +182,47 @@ purchaseStatuses = map textEncode [PSAcquiring, PSIssued, PSSuperseded, PSFailed
 subscriptionStates :: [Text]
 subscriptionStates = map textEncode [SSRenewing, SSCancelled, SSBillingRetry, SSEnded]
 
+salesDays :: Integer
+salesDays = 30
+
+salesText :: UTCTime -> [Sale] -> Text
+salesText now sold =
+  T.concat
+    [ gauge "simplex_store_sales_daily" "Sales by UTC day for the last 30 days, by product, provider and kind" dailyCounts,
+      gauge "simplex_store_sales_daily_amount" "Sales amounts in the currency's minor units by UTC day for the last 30 days, by product, provider, kind and currency" dailyAmounts,
+      gauge "simplex_store_sales_monthly" "Sales by UTC calendar month since the first sale, by product, provider and kind" monthlyCounts,
+      gauge "simplex_store_sales_monthly_amount" "Sales amounts in the currency's minor units by UTC calendar month since the first sale, by product, provider, kind and currency" monthlyAmounts
+    ]
+  where
+    today = utctDay now
+    days = [addDays (1 - salesDays) today .. today]
+    months = case map (utctDay . saleAt) sold of
+      [] -> []
+      ds -> takeWhile (<= monthStart today) $ iterate (addGregorianMonthsClip 1) (monthStart $ minimum ds)
+    (dailyCounts, dailyAmounts) = byPeriod "day" (map dayText days) (dayText . utctDay . saleAt)
+    (monthlyCounts, monthlyAmounts) = byPeriod "month" (map monthText months) (monthText . utctDay . saleAt)
+    byPeriod label periods periodOf = (filled counts, filled amounts)
+      where
+        shown = S.fromList periods
+        dated = [(p, s) | s <- sold, let p = periodOf s, p `S.member` shown]
+        counts = M.fromListWith (+) [((saleLabels s, p), 1 :: Int) | (p, s) <- dated]
+        amounts = M.fromListWith (+) [((saleLabels s <> [("currency", c)], p), a) | (p, s@Sale {saleAmount = Just (a, c)}) <- dated]
+        filled :: (Num n, Show n) => Map ([(Text, Text)], Text) n -> [(Text, Text)]
+        filled m = [withLabels ((label, p) : ls) (value $ M.findWithDefault 0 (ls, p) m) | ls <- S.toList $ S.map fst $ M.keysSet m, p <- periods]
+    saleLabels Sale {saleProduct, saleProvider, saleKind} = [("product", textEncode saleProduct), ("provider", textEncode saleProvider), ("kind", kindLabel saleKind)]
+    kindLabel = \case
+      SKNew -> "new"
+      SKRenewal -> "renewal"
+
+monthStart :: Day -> Day
+monthStart d = let (y, m, _) = toGregorian d in fromGregorian y m 1
+
+dayText :: Day -> Text
+dayText = T.pack . showGregorian
+
+monthText :: Day -> Text
+monthText = T.take 7 . dayText
+
 namesText :: Word64 -> NamesCounts -> ChainRead -> PassTimes -> Text
 namesText maxFeePerGas NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit, ncOldestUnregisteredSelected} ChainRead {crFunds, crEthPrice, crHead, crTerms, crReadAt, crOk} PassTimes {ptMonthPass, ptCreditPass, ptEndedPass} =
   T.concat
@@ -268,13 +313,13 @@ metricsApp :: MetricsEnv -> TVar ChainRead -> TVar RegisteredNamesRead -> Applic
 metricsApp MetricsEnv {meStore, meProviders, meListedOk, meWebhookAt, meNames, meMonthPassAt, meCreditPassAt, meEndedPassAt} v registered req respond = case pathInfo req of
   ["metrics"] -> only "GET" req respond $ do
     now <- getCurrentTime
-    (invoices, badges, names) <- withTransaction meStore $ \db ->
-      (,,) <$> openInvoiceCounts db (addUTCTime (negate expiryGrace) now) <*> badgeCounts db now <*> mapM (\ct -> (feeCapOf ct,) <$> namesCounts db) meNames
+    (invoices, badges, sold, names) <- withTransaction meStore $ \db ->
+      (,,,) <$> openInvoiceCounts db (addUTCTime (negate expiryGrace) now) <*> badgeCounts db now <*> sales db <*> mapM (\ct -> (feeCapOf ct,) <$> namesCounts db) meNames
     times <- ProviderTimes <$> readTVarIO meListedOk <*> readTVarIO meWebhookAt
     passes <- PassTimes <$> readTVarIO meMonthPassAt <*> readTVarIO meCreditPassAt <*> readTVarIO meEndedPassAt
     chain <- readTVarIO v
     counted <- readTVarIO registered
-    let text = serviceText meProviders invoices badges times <> foldMap (\(cap, n) -> namesText cap n chain passes <> registeredNamesText counted) names
+    let text = serviceText meProviders invoices badges times <> salesText now sold <> foldMap (\(cap, n) -> namesText cap n chain passes <> registeredNamesText counted) names
     respond $ responseLBS status200 [(hContentType, "text/plain; version=0.0.4; charset=utf-8")] $ LB.fromStrict $ encodeUtf8 text
   _ -> respond notFound
 
