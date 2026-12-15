@@ -1032,27 +1032,6 @@ CREATE TABLE link_notices(
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 ) STRICT;
-CREATE TABLE kept_msg_heads(
-  message_id INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
-  connection_id INTEGER REFERENCES connections ON DELETE CASCADE,
-  group_id INTEGER REFERENCES groups ON DELETE CASCADE,
-  author_group_member_id INTEGER REFERENCES group_members ON DELETE CASCADE,
-  msg_signed TEXT
-) STRICT;
-CREATE TABLE kept_msg_continuations(
-  message_id INTEGER NOT NULL REFERENCES kept_msg_heads ON DELETE CASCADE,
-  cont_part INTEGER NOT NULL,
-  cont_message_id INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
-  PRIMARY KEY(message_id, cont_part)
-) STRICT;
-CREATE TABLE chat_item_continuations(
-  chat_item_id INTEGER NOT NULL REFERENCES chat_items ON DELETE CASCADE,
-  cont_part INTEGER NOT NULL,
-  msg_body BLOB NOT NULL,
-  msg_chat_binding TEXT NOT NULL,
-  msg_signatures BLOB NOT NULL,
-  PRIMARY KEY(chat_item_id, cont_part)
-) STRICT;
 CREATE INDEX contact_profiles_index ON contact_profiles(
   display_name,
   full_name
@@ -1634,17 +1613,6 @@ CREATE INDEX idx_chat_items_groups_item_viewed ON chat_items(
   group_id,
   item_viewed,
   item_ts
-);
-CREATE INDEX idx_kept_msg_heads_connection_id ON kept_msg_heads(connection_id);
-CREATE INDEX idx_kept_msg_heads_group_id ON kept_msg_heads(
-  group_id,
-  author_group_member_id
-);
-CREATE INDEX idx_kept_msg_heads_author_group_member_id ON kept_msg_heads(
-  author_group_member_id
-);
-CREATE INDEX idx_kept_msg_continuations_cont_message_id ON kept_msg_continuations(
-  cont_message_id
 );
 CREATE TRIGGER on_group_members_insert_update_summary
 AFTER INSERT ON group_members

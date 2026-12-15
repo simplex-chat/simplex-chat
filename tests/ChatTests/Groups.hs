@@ -34,21 +34,21 @@ import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian, getCurrentTime)
 import Data.Int (Int64)
 import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import Simplex.Chat.Badges (FileSizeLimits (..))
-import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatError, ChatErrorStore), ChatErrorType (CELargeMsgRelays, olderRelays), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
+import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, getShortLinkConnReq, memberInfo, sendDirectMemberMessage, sendGroupMessage', sendGroupMessages_, uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemEdited, itemId, itemText, priority, restExpected, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), SndMessage (SndMessage), highPriority, isUserMention, jsonChatInfo, toChatType)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemEdited, itemId, itemPartial, itemText, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), SndMessage (SndMessage), highPriority, isUserMention, jsonChatInfo, toChatType)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgCont, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgContinues (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, olderAppsLine, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgCont, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, msgPart, olderAppsLine, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
-import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfoKeys, ttlEndTime)
+import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId, SELargeMsg), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
 import Simplex.Chat.Terminal.Output (ChatTerminal (sendNotification), chatEventNotification)
 import Simplex.Chat.Types
@@ -102,8 +102,8 @@ chatGroupTests = do
     it "send large message" testGroupLargeMessage
     it "send long message" testGroupLongMessage
     it "show the received text of a long message when the rest is lost" testGroupLongMessageLost
-    it "drop continuations that do not continue the kept long message" testGroupLongMessageDropped
-    it "apply an edit of a long message whose rest is not received" testGroupLongMessageEdited
+    it "drop continuations that do not match the next part of the long message" testGroupLongMessageDropped
+    it "show an edit of a long message at once and complete it in place" testGroupLongMessageEdited
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
     it "create group with incognito membership" testNewGroupIncognito
     it "create and join group with 4 members" testGroup2
@@ -509,7 +509,7 @@ chatGroupTests = do
       it "should show the received text of long channel post when the rest is lost" testChannelLongPostLost
       it "should show long channel post at once and complete it with each block" testChannelLongPostEachBlock
       it "should complete long channel post with the continuation from another relay" testChannelLongPostTwoRelays
-      it "should reject unsigned continuation of signed long channel post" testChannelLongPostUnsignedContinuation
+      it "should reject continuation that does not match signed long channel post" testChannelLongPostBadHash
       it "should take continuations of long channel post within the edit time limit of its head" testChannelLongPostLateContinuation
       it "should send the received start of long channel post in history" testChannelLongPostIncompleteHistory
       describe "channel message signing" $ do
@@ -754,8 +754,7 @@ testGroupLongMessageLost =
     \alice bob -> do
       createGroup2 "team" alice bob
       bobConnId <- relayConnIdToMember alice "bob"
-      let continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
-      agentSendBody alice bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "\1\2\3\4") (XMsgNew continued)
+      agentSendBody alice bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "\1\2\3\4") (XMsgNew $ msgHead "start" [" rest"])
       alice #> "#team hello"
       bob <# "#team alice> start"
       bob <## "... (the rest was not received)"
@@ -769,18 +768,19 @@ testGroupLongMessageDropped =
       createGroup2 "team" alice bob
       bobConnId <- relayConnIdToMember alice "bob"
       let sendBody sharedId evt = agentSendBody alice bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
-          continued n t = XMsgNew $ (mcSimple (MCText $ t <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = n, olderAppsLength = T.length olderAppsLine}}
-      sendBody "\1\1\1\1" $ XMsgCont (SharedMsgId "\9\9\9\9") 1 "without head"
-      sendBody "\2\2\2\2" $ continued 2 "start"
-      sendBody "\3\3\3\3" $ XMsgCont (SharedMsgId "\2\2\2\2") 2 " third"
-      sendBody "\4\4\4\4" $ XMsgCont (SharedMsgId "\9\9\9\9") 1 " of another head"
-      sendBody "\5\5\5\5" $ XMsgCont (SharedMsgId "\2\2\2\2") 1 " second"
-      sendBody "\6\6\6\6" $ continued 4 "announced"
+      sendBody "\1\1\1\1" $ XMsgCont (SharedMsgId "\9\9\9\9") "without head"
+      sendBody "\2\2\2\2" $ XMsgNew $ msgHead "start" [" second", " third"]
+      sendBody "\3\3\3\3" $ XMsgCont (SharedMsgId "\2\2\2\2") " third"
+      sendBody "\4\4\4\4" $ XMsgCont (SharedMsgId "\9\9\9\9") " of another head"
+      sendBody "\5\5\5\5" $ XMsgCont (SharedMsgId "\2\2\2\2") " other text"
+      sendBody "\6\6\6\6" $ XMsgCont (SharedMsgId "\2\2\2\2") " second"
+      sendBody "\7\7\7\7" $ XMsgNew $ msgHead "announced" [" 1", " 2", " 3", " 4"]
       bob <# "#team alice> start"
       bob <## " second"
       bob <## "... (the rest was not received)"
       bob <# "#team alice> announced"
       bob <## "... (long message, upgrade the app)"
+      bob #$> ("/_get chat #1 count=100 search=bad signature", chat, [])
 
 testGroupLongMessageEdited :: HasCallStack => TestParams -> IO ()
 testGroupLongMessageEdited =
@@ -789,13 +789,15 @@ testGroupLongMessageEdited =
       createGroup2 "team" alice bob
       bobConnId <- relayConnIdToMember alice "bob"
       let sendBody sharedId evt = agentSendBody alice bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
-          oneContinuation = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}
-      sendBody "\1\2\3\4" $ XMsgNew (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = oneContinuation}
+          MsgContainer {content = newHead, moreParts} = msgHead "new" [" text"]
+      sendBody "\1\2\3\4" $ XMsgNew $ msgHead "start" [" rest"]
       bob <# "#team alice> start"
-      sendBody "\1\2\3\5" $ XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText $ "new" <> olderAppsLine) M.empty Nothing Nothing Nothing Nothing MPNormal Nothing oneContinuation
+      sendBody "\1\2\3\5" $ XMsgUpdate (SharedMsgId "\1\2\3\4") newHead M.empty Nothing Nothing Nothing Nothing MPNormal Nothing moreParts
       bob <## "... (the rest was not received)"
-      sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\5") 1 " text"
-      bob <# "#team alice> [edited] new text"
+      bob <# "#team alice> [edited] new"
+      sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") " text"
+      bob <## " text"
+      bob #$> ("/_get chat #1 count=1", chat, [(0, "new text")])
 
 testGroupChainAddressSigned :: HasCallStack => TestParams -> IO ()
 testGroupChainAddressSigned ps =
@@ -16132,12 +16134,15 @@ lastSndMsgFlags cc connId n = do
       (connId, Binary ("M" :: ByteString), n)
   pure $ reverse $ map fromOnly rows
 
-lastItemRest :: TestCC -> IO [(T.Text, Bool, Maybe Bool)]
-lastItemRest TestCC {chatController = cc} = do
+lastItemPartial :: TestCC -> IO [(T.Text, Bool, Maybe Bool)]
+lastItemPartial TestCC {chatController = cc} = do
   r <- sendChatCmdStr cc "/_get chat #1 count=1"
   case r of
-    Right (CRApiChat _ (AChat _ Chat {chatItems}) _) -> pure [(itemText, itemEdited, restExpected) | CChatItem _ ChatItem {meta = CIMeta {itemText, itemEdited, restExpected}} <- chatItems]
+    Right (CRApiChat _ (AChat _ Chat {chatItems}) _) -> pure [(itemText, itemEdited, itemPartial) | CChatItem _ ChatItem {meta = CIMeta {itemText, itemEdited, itemPartial}} <- chatItems]
     _ -> fail $ show r
+
+msgHead :: T.Text -> [T.Text] -> MsgContainer
+msgHead start conts = (mcSimple (MCText $ start <> olderAppsLine) :: MsgContainer) {moreParts = nonEmpty $ map msgPart conts}
 
 itemPriority :: TestCC -> String -> IO MsgPriority
 itemPriority TestCC {chatController = cc} getChatCmd = do
@@ -16658,9 +16663,7 @@ testChannelLongPostOlderRelay ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfgOpts ps testCfg {chatVRange = prevRange $ chatVRange testCfg} relayTestOpts "bob" bobProfile $ \bob -> do
       _ <- prepareChannel1Relay "team" alice bob
-      Left (ChatError CELargeMsgRelays {olderRelays}) <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
-      foldMap (\GroupMember {localDisplayName} -> [localDisplayName]) olderRelays `shouldBe` ["bob"]
-      apiFixture "long-messages/older-relay" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["#team " <> multilineText 'a' 16]}
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
 
 testChannelLongPostLost :: HasCallStack => TestParams -> IO ()
 testChannelLongPostLost ps =
@@ -16670,12 +16673,10 @@ testChannelLongPostLost ps =
       (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
       memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
       relayConnId <- relayConnIdToMember alice "relay"
-      let continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {asGroup = Just True, continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
-      agentSendBody alice relayConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "\1\2\3\4") (XMsgNew continued)
+      agentSendBody alice relayConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "\1\2\3\4") (XMsgNew (msgHead "start" [" rest"] :: MsgContainer) {asGroup = Just True})
       alice ##> "/_send #1(as_group=on) text hello"
       alice <# "#team hello"
       relay <# "#team> start"
-      relay <## "... (the rest was not received)"
       relay <# "#team> hello"
       bob <# "#team> start [>>]"
       bob <## "... (the rest was not received) [>>]"
@@ -16693,13 +16694,12 @@ testChannelLongPostEachBlock ps =
       relayConnId <- relayConnIdToMember alice "relay"
       bobConnId <- relayConnIdToMember relay "bob"
       let sendBody sharedId evt = agentSendBody alice relayConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
-          continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {asGroup = Just True, continues = Just MsgContinues {continuations = 2, olderAppsLength = T.length olderAppsLine}}
-      sendBody "\1\2\3\4" (XMsgNew continued)
-      lastItemRest bob `shouldEventuallyReturn` [("start", False, Just True)]
-      sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") 1 " more")
-      lastItemRest bob `shouldEventuallyReturn` [("start more", False, Just True)]
-      sendBody "\1\2\3\6" (XMsgCont (SharedMsgId "\1\2\3\4") 2 " rest")
-      lastItemRest bob `shouldEventuallyReturn` [("start more rest", False, Nothing)]
+      sendBody "\1\2\3\4" (XMsgNew (msgHead "start" [" more", " rest"] :: MsgContainer) {asGroup = Just True})
+      lastItemPartial bob `shouldEventuallyReturn` [("start", False, Just True)]
+      sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " more")
+      lastItemPartial bob `shouldEventuallyReturn` [("start more", False, Just True)]
+      sendBody "\1\2\3\6" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
+      lastItemPartial bob `shouldEventuallyReturn` [("start more rest", False, Nothing)]
       relay <# "#team> start"
       relay <## " more"
       relay <## " rest"
@@ -16720,16 +16720,15 @@ testChannelLongPostTwoRelays ps =
           cathConnId <- relayConnIdToMember cath "dan"
           ts <- getCurrentTime
           let forward relay connId sharedId evt = agentSendBody relay connId $ encodeBinaryBatch [encodeFwdElement (GrpMsgForward FwdChannel ts) (VMUnsigned $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt)]
-              continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
-          forward bob bobConnId "\1\2\3\4" (XMsgNew continued)
+          forward bob bobConnId "\1\2\3\4" (XMsgNew $ msgHead "start" [" rest"])
           dan <# "#team> start [>>]"
           forward cath cathConnId "\1\2\3\5" (XMsgNew $ mcSimple $ MCText "hello")
           dan <# "#team> hello [>>]"
-          forward cath cathConnId "\1\2\3\6" (XMsgCont (SharedMsgId "\1\2\3\4") 1 " rest")
+          forward cath cathConnId "\1\2\3\6" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
           dan <## " rest [>>]"
 
-testChannelLongPostUnsignedContinuation :: HasCallStack => TestParams -> IO ()
-testChannelLongPostUnsignedContinuation ps =
+testChannelLongPostBadHash :: HasCallStack => TestParams -> IO ()
+testChannelLongPostBadHash ps =
   withNewTestChat ps "alice" aliceProfile $ \alice -> withRelay ps $ \relay -> do
     _ <- prepareChannel1Relay "team" alice relay
     withCCUser alice $ \user -> do
@@ -16737,14 +16736,14 @@ testChannelLongPostUnsignedContinuation ps =
             cxt <- chatStoreCxt
             g@(GIK gInfo _) <- withStore $ \db -> getGroupInfoKeys db cxt user 1
             relays <- withStore' $ \db -> getGroupRelayMembers db cxt user gInfo
-            let continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
-            (sent, _) <- sendGroupMessages_ user g relays True (XMsgNew continued :| [])
+            (sent, _) <- sendGroupMessages_ user g relays True (XMsgNew (msgHead "start" [" rest"]) :| [])
             case sent of
-              Right (SndMessage _ headMsgId _ _ _) :| [] -> void $ sendGroupMessages_ user g relays False (XMsgCont headMsgId 1 " rest" :| [])
+              Right (SndMessage _ headMsgId _ _) :| [] -> void $ sendGroupMessages_ user g relays False (XMsgCont headMsgId " forged" :| [])
               _ -> fail "signed head not sent"
       runExceptT sendHeadAndContinuation `runReaderT` chatController alice >>= either (fail . show) pure
     relay <# "#team alice> start (signed)"
     (relay ##> "/_get chat #1 count=100 search=bad signature" >> chat <$> getTermLine relay) `shouldEventuallyReturn` [(0, "message rejected: bad signature")]
+    relay #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start (signed)")])
 
 testChannelLongPostLateContinuation :: HasCallStack => TestParams -> IO ()
 testChannelLongPostLateContinuation ps =
@@ -16756,16 +16755,15 @@ testChannelLongPostLateContinuation ps =
       bobConnId <- relayConnIdToMember relay "bob"
       ts <- getCurrentTime
       let forward sentTs sharedId evt = agentSendBody relay bobConnId $ encodeBinaryBatch [encodeFwdElement (GrpMsgForward FwdChannel sentTs) (VMUnsigned $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt)]
-          continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
           oldTs = addUTCTime (-5 * 86400) ts
           lateTs = addUTCTime (4 * 86400) oldTs
-      forward oldTs "\1\2\3\1" (XMsgNew continued)
+      forward oldTs "\1\2\3\1" (XMsgNew $ msgHead "start" [" rest"])
       bob <# "#team> start [>>]"
-      forward oldTs "\1\2\3\2" (XMsgCont (SharedMsgId "\1\2\3\1") 1 " rest")
+      forward oldTs "\1\2\3\2" (XMsgCont (SharedMsgId "\1\2\3\1") " rest")
       bob <## " rest [>>]"
-      forward oldTs "\1\2\3\4" (XMsgNew continued)
+      forward oldTs "\1\2\3\4" (XMsgNew $ msgHead "start" [" rest"])
       bob <# "#team> start [>>]"
-      forward lateTs "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") 1 " rest")
+      forward lateTs "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
       bob <## "error: x.msg.cont: continuation too late"
       forward lateTs "\1\2\3\6" (XMsgNew $ mcSimple $ MCText "hello")
       bob <## "... (the rest was not received) [>>]"
@@ -16780,13 +16778,12 @@ testChannelLongPostIncompleteHistory ps =
       memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
       relayConnId <- relayConnIdToMember alice "relay"
       let sendBody sharedId evt = agentSendBody alice relayConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
-          continued = (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {asGroup = Just True, continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
-      sendBody "\1\2\3\4" (XMsgNew continued)
+      sendBody "\1\2\3\4" (XMsgNew (msgHead "start" [" rest"] :: MsgContainer) {asGroup = Just True})
       relay <# "#team> start"
       bob <# "#team> start [>>]"
       memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
       cath <# "#team> start [>>]"
-      sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") 1 " rest")
+      sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
       relay <## " rest"
       bob <## " rest [>>]"
       alice #> "#team hello"

@@ -659,8 +659,6 @@
   <string name="send_video_and_text_as_file">Over 16,000 characters. Send the video, and the text as a file?</string>
   <string name="send_file_and_text_as_file">Over 16,000 characters. Send the file, and the text as a file?</string>
   <string name="send_as_file">Send as file</string>
-  <string name="long_message_not_sent">Long message not sent</string>
-  <string name="relay_of_channel_uses_older_version"><![CDATA[Relay <b>%s</b> of this channel uses an older version.]]></string>
   <string name="report_compose_reason_header_spam">Report spam: only group moderators will see it.</string>
   <string name="report_compose_reason_header_profile">Report member profile: only group moderators will see it.</string>
   <string name="report_compose_reason_header_community">Report violation: only group moderators will see it.</string>

@@ -22,8 +22,8 @@ function commandKeywords(commands: T.ChatBotCommand[]): Set<string> {
   return out
 }
 
-function restExpected({meta}: T.ChatItem): boolean {
-  return (meta as T.CIMeta & {restExpected?: boolean}).restExpected === true
+function itemPartial({meta}: T.ChatItem): boolean {
+  return (meta as T.CIMeta & {itemPartial?: boolean}).itemPartial === true
 }
 
 // True for any non-terminal status — invited but not yet accepted, through
@@ -389,7 +389,7 @@ export class SupportBot {
       const bc = chatInfo.groupInfo.businessChat
       if (!bc) continue
       if (chatItem.chatDir.groupMember.memberId !== bc.customerId) continue
-      if (restExpected(chatItem)) {
+      if (itemPartial(chatItem)) {
         this.grokHeldItems.add(chatItem.meta.itemId)
         continue
       }
@@ -404,7 +404,7 @@ export class SupportBot {
   async onGrokChatItemUpdated(evt: CEvt.ChatItemUpdated): Promise<void> {
     if (evt.user.userId !== this.grokUserId) return
     const ci = evt.chatItem
-    if (restExpected(ci.chatItem) || !this.grokHeldItems.delete(ci.chatItem.meta.itemId)) return
+    if (itemPartial(ci.chatItem) || !this.grokHeldItems.delete(ci.chatItem.meta.itemId)) return
     await this.processGrokChatItem(ci)
   }
 

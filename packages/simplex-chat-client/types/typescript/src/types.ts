@@ -1065,7 +1065,6 @@ export interface CIMentionMember {
   localAlias?: string
   memberRole: GroupMemberRole
 }
-// `restExpected`: the rest of a long message is expected. Its text grows in `chatItemUpdated` events, and the last one has no `restExpected`.
 
 export interface CIMeta {
   itemId: number // int64
@@ -1079,7 +1078,6 @@ export interface CIMeta {
   itemEdited: boolean
   itemTimed?: CITimed
   itemLive?: boolean
-  restExpected?: boolean
   userMention: boolean
   priority?: number // int
   hasLink: boolean
@@ -1374,7 +1372,6 @@ export type ChatErrorType =
   | ChatErrorType.InvalidForward
   | ChatErrorType.InvalidChatItemUpdate
   | ChatErrorType.InvalidChatItemDelete
-  | ChatErrorType.LargeMsgRelays
   | ChatErrorType.HasCurrentCall
   | ChatErrorType.NoCurrentCall
   | ChatErrorType.CallContact
@@ -1456,7 +1453,6 @@ export namespace ChatErrorType {
     | "invalidForward"
     | "invalidChatItemUpdate"
     | "invalidChatItemDelete"
-    | "largeMsgRelays"
     | "hasCurrentCall"
     | "noCurrentCall"
     | "callContact"
@@ -1779,11 +1775,6 @@ export namespace ChatErrorType {
 
   export interface InvalidChatItemDelete extends Interface {
     type: "invalidChatItemDelete"
-  }
-
-  export interface LargeMsgRelays extends Interface {
-    type: "largeMsgRelays"
-    olderRelays: GroupMember[] // non-empty
   }
 
   export interface HasCurrentCall extends Interface {

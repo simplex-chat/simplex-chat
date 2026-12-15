@@ -454,7 +454,7 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
     | testView && showReceipts ->
         ttyUser u [sShow (length chatItems) <> " message statuses updated"]
     | otherwise -> []
-  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item ChatItem {meta = CIMeta {restExpected, itemText = prevText}}) -> ttyUser u $ unmuted u chat item $ case restExpected of
+  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item ChatItem {meta = CIMeta {itemPartial, itemText = prevText}}) -> ttyUser u $ unmuted u chat item $ case itemPartial of
     Just True -> viewItemContinued item prevText
     _ -> viewItemUpdate chat item liveItems ts tz
   CEvtChatItemNotChanged u ci -> ttyUser u $ viewItemNotChanged ci
@@ -613,6 +613,11 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
       | chatDirNtf u chat chatDir mention = s
       | testView = map (<> " <muted>") s
       | otherwise = []
+    viewItemContinued :: ChatItem c d -> Text -> [StyledString]
+    viewItemContinued ChatItem {meta = CIMeta {itemText, msgVerified, forwardedByMember}} prevText =
+      forwardedMark forwardedByMember <$> appendLast (msgVerifiedStr msgVerified) (msgPlain addedText)
+      where
+        addedText = maybe itemText (\t -> fromMaybe t $ T.stripPrefix "\n" t) $ T.stripPrefix prevText itemText
 
 userNtf :: User -> Bool
 userNtf User {showNtfs, activeUser} = showNtfs || activeUser
@@ -915,12 +920,6 @@ viewItemUpdate chat ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, itemEd
 hideLive :: CIMeta c d -> [StyledString] -> [StyledString]
 hideLive CIMeta {itemLive = Just True} _ = []
 hideLive _ s = s
-
-viewItemContinued :: ChatItem c d -> Text -> [StyledString]
-viewItemContinued ChatItem {meta = CIMeta {itemText, msgVerified, forwardedByMember}} prevText =
-  forwardedMark forwardedByMember <$> appendLast (msgVerifiedStr msgVerified) (msgPlain addedText)
-  where
-    addedText = maybe itemText (\t -> fromMaybe t $ T.stripPrefix "\n" t) $ T.stripPrefix prevText itemText
 
 forwardedMark :: Maybe GroupMemberId -> StyledString -> StyledString
 forwardedMark forwardedByMember s = case forwardedByMember of
@@ -2934,7 +2933,6 @@ viewChatError isCmd logLevel testView = \case
     CEInvalidForward -> ["cannot forward message(s)"]
     CEInvalidChatItemUpdate -> ["cannot update this item"]
     CEInvalidChatItemDelete -> ["cannot delete this item"]
-    CELargeMsgRelays (r :| rs) -> ["long message not sent: relay " <> plain (T.intercalate ", " $ map viewMemberName (r : rs)) <> " of this channel uses an older version"]
     CEHasCurrentCall -> ["call already in progress"]
     CENoCurrentCall -> ["no call in progress"]
     CECallContact _ -> []

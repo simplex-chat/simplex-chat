@@ -214,7 +214,7 @@ chatTypesDocsData =
     (STI "UserContactRequestRef" [RecordTypeInfo "UserContactRequestRef" [FieldInfo "contactRequestId" (ti TInt64), FieldInfo "rejectionSupported" (ti TBool)]], STRecord, "", [], "", ""),
     (sti @(ChatItem 'CTDirect 'MDSnd), STRecord, "", [], "", ""),
     (sti @(CIFile 'MDSnd), STRecord, "", [], "", ""),
-    (sti @(CIMeta 'CTDirect 'MDSnd), STRecord, "", [], "", "`restExpected`: the rest of a long message is expected. Its text grows in `chatItemUpdated` events, and the last one has no `restExpected`."),
+    (sti @(CIMeta 'CTDirect 'MDSnd), STRecord, "", [], "", "`itemPartial`: more parts of the text are expected. Its text grows in `chatItemUpdated` events, and the last one has no `itemPartial`."),
     (sti @(CIReaction 'CTDirect 'MDSnd), STRecord, "", [], "", ""),
     (sti @(ContactUserPref SimplePreference), STUnion, "CUP", [], "", ""),
     (sti @(ContactUserPreference SimplePreference), STRecord, "", [], "", ""),

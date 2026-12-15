@@ -726,7 +726,7 @@ describe("Grok Conversation", () => {
     addCustomerMessageToHistory(text, GROK_LOCAL_GROUP_ID)
     const evt = grokViewCustomerMessage("How do I create")
     const start = evt.chatItems[0].chatItem
-    start.meta.restExpected = true
+    start.meta.itemPartial = true
     await bot.onGrokNewChatItems(evt)
     await bot.onGrokChatItemUpdated(updatedEvent(GROK_LOCAL_GROUP_ID, {...start, meta: {...start.meta, itemText: "How do I create a group"}}, GROK_USER_ID))
     expect(grokApi.calls.length).toBe(0)

@@ -13,7 +13,7 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
+import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, msgHead, rcvItemPrioritiesCfg)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
@@ -36,7 +36,7 @@ import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError 
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta, reactions), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContainer (continues), MsgContent (MCText), MsgContinues (..), MsgPriority (..), chatMsgToBody, mcSimple, olderAppsLine, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgPriority (..), chatMsgToBody, supportedChatVRange)
 import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
@@ -1274,11 +1274,11 @@ testLongMessageContinued ps = do
           sendBody sharedId evt =
             runExceptT (sendMessages smpAgent [(bobConnId, PQEncOn, MsgFlags False, vrValue $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt)])
               >>= either (fail . show) (const $ pure ())
-      sendBody "\1\2\3\4" $ XMsgNew (mcSimple (MCText $ "start" <> olderAppsLine) :: MsgContainer) {continues = Just MsgContinues {continuations = 1, olderAppsLength = T.length olderAppsLine}}
+      sendBody "\1\2\3\4" $ XMsgNew $ msgHead "start" [" https://simplex.chat"]
       bob <# "alice> start"
       bob ##> "+1 alice start"
       bob <## "added 👍"
-      sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") 1 " https://simplex.chat"
+      sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " https://simplex.chat"
       bob <## " https://simplex.chat"
       readTVarIO updates `shouldReturn` [("start https://simplex.chat", 1)]
       bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "start https://simplex.chat")])

@@ -806,7 +806,6 @@ public enum ChatErrorType: Decodable, Hashable {
     case invalidForward
     case invalidChatItemUpdate
     case invalidChatItemDelete
-    case largeMsgRelays(olderRelays: [GroupMember])
     case hasCurrentCall
     case noCurrentCall
     case callContact(contactId: Int64)

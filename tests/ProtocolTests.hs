@@ -17,8 +17,7 @@ import Data.Maybe (fromMaybe)
 import qualified Data.Text as T
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
-import Simplex.Chat.Library.Internal (blockFlags, decodeLinkUserData, encodeShortLinkData)
-import Simplex.Chat.Messages (SndMessage (..))
+import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
@@ -30,7 +29,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Ratchet
 import Simplex.Messaging.Encoding (smpEncode)
 import Simplex.Messaging.Encoding.String (strDecode)
-import Simplex.Messaging.Protocol (EntityId (..), MsgFlags (..), supportedSMPClientVRange)
+import Simplex.Messaging.Protocol (EntityId (..), supportedSMPClientVRange)
 import Simplex.Messaging.ServiceScheme
 import Simplex.Messaging.Version
 import Test.Hspec
@@ -47,36 +46,30 @@ protocolTests = do
 
 longMsgTests :: Spec
 longMsgTests = describe "Long messages" $ do
-  it "joins 16,000 characters sent in 2 blocks" $
-    joinedFromBlocks 2 $ MCText $ T.replicate 16000 "a"
-  it "joins 12,000 Chinese characters beside an image sent in 4 blocks" $
-    joinedFromBlocks 4 $ MCImage (T.replicate 12000 "中") $ ImageData $ "data:image/jpg;base64,/9j/" <> T.replicate 13974 "A"
-  it "sends 15,000 emoji in 4 blocks, and refuses 16,000" $ do
-    joinedFromBlocks 4 $ MCText $ T.replicate 15000 "😀"
-    splitLongMsg supportedChatVRange (msgNew $ T.replicate 16000 "😀") `shouldBe` Nothing
-  it "closes a code block open at the cut before the line for older apps" $
-    case splitLongMsg supportedChatVRange (msgNew $ "```\n" <> T.replicate 7000 "a\n") of
-      Just (XMsgNew MsgContainer {content = MCText t}, _ : _) -> t `shouldSatisfy` T.isSuffixOf "\n```\n!- ... (long message, upgrade the app)!"
-      _ -> expectationFailure "a head and continuations expected"
-  it "closes a code block open in the received text before the line of the lost rest" $
-    case lostContinuationMsg <$> fmap fst (splitLongMsg supportedChatVRange (msgNew $ "```\n" <> T.replicate 7000 "a\n")) <*> pure [] of
-      Just (XMsgNew MsgContainer {content = MCText t}) -> t `shouldSatisfy` T.isSuffixOf "\n```\n!- ... (the rest was not received)!"
-      _ -> expectationFailure "a head expected"
-  it "requests a notification with the first and the last block of a long message" $ do
-    let sndMsg i = SndMessage {msgId = i, sharedMsgId = SharedMsgId "1", msgBody = "", signedMsg_ = Nothing, signedConts = []}
-        msgs = Right (sndMsg 1, [sndMsg 2, sndMsg 3]) L.:| [Right (sndMsg 4, [])]
-        notifies msgIds = let MsgFlags n = blockFlags (MsgFlags True) msgs msgIds in n
-    map notifies [[1], [2], [3], [4], [2, 3]] `shouldBe` [True, False, True, True, True]
-    case splitLongMsg supportedChatVRange (msgNew $ T.replicate 16000 "a") of
-      Just (headEvt, _ : _) -> eventHasNotification headEvt `shouldBe` True
-      _ -> expectationFailure "a head and continuations expected"
+  it "splits 16,000 characters in 2 blocks" $
+    splitsInBlocks 2 $ MCText $ T.replicate 16000 "a"
+  it "splits 12,000 Chinese characters beside an image in 4 blocks" $
+    splitsInBlocks 4 $ MCImage (T.replicate 12000 "中") $ ImageData $ "data:image/jpg;base64,/9j/" <> T.replicate 13974 "A"
+  it "splits 15,000 emoji in 4 blocks, and leaves 16,000 as they are" $ do
+    splitsInBlocks 4 $ MCText $ T.replicate 15000 "😀"
+    let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
+    splitLongMsg supportedChatVRange evt `shouldBe` (evt, [])
+  it "leaves a message of one block as it is" $ do
+    let evt = XMsgNew $ mcSimple $ MCText "hello"
+    splitLongMsg supportedChatVRange evt `shouldBe` (evt, [])
   where
-    msgNew = XMsgNew . mcSimple . MCText
-    joinedFromBlocks n mc = case splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc) of
-      Just (headEvt, conts) -> do
-        joinLongMsg headEvt conts `shouldBe` XMsgNew (mcSimple mc)
-        length conts + 1 `shouldBe` n
-      Nothing -> expectationFailure "a head and continuations expected"
+    splitsInBlocks n mc = do
+      let (headEvt, conts) = splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
+          itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12"
+          fits evt = case encodeChatMessage (maxEncodedMsgLength - 69) (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
+            ECMEncoded _ -> True
+            ECMLarge -> False
+      length conts + 1 `shouldBe` n
+      eventMoreParts headEvt `shouldBe` L.nonEmpty (map msgPart conts)
+      all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+      case headStart headEvt of
+        XMsgNew MsgContainer {content} -> msgContentText content <> T.concat conts `shouldBe` msgContentText mc
+        _ -> expectationFailure "x.msg.new expected"
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $
@@ -283,9 +276,9 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
   it "x.msg.new simple text - silent message" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":-1}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {priority = MPSilent})
-  it "x.msg.new simple text - continued" $
-    "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"continues\":{\"continuations\":1,\"olderAppsLength\":40}}}"
-      #==# XMsgNew ((mcSimple (MCText "hello")) {continues = Just MsgContinues {continuations = 1, olderAppsLength = 40}})
+  it "x.msg.new simple text - with more parts" $
+    "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"moreParts\":[{\"partLength\":4,\"partHash\":\"AQID\"}]}}"
+      #==# XMsgNew ((mcSimple (MCText "hello")) {moreParts = Just [MsgPart {partLength = 4, partHash = B64UrlByteString "\1\2\3"}]})
   it "x.msg.new simple text - high priority message" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":1}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {priority = MPHigh})
@@ -383,12 +376,12 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
   it "x.msg.update - silent as new" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":-1,\"asNew\":true}}"
       #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPSilent (Just True) Nothing
-  it "x.msg.update - continued" $
-    "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"continues\":{\"continuations\":2,\"olderAppsLength\":40}}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing (Just MsgContinues {continuations = 2, olderAppsLength = 40})
+  it "x.msg.update - with more parts" $
+    "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"moreParts\":[{\"partLength\":4,\"partHash\":\"AQID\"}]}}"
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing (Just [MsgPart {partLength = 4, partHash = B64UrlByteString "\1\2\3"}])
   it "x.msg.cont" $
-    "{\"v\":\"9\",\"event\":\"x.msg.cont\",\"params\":{\"msgId\":\"AQIDBA==\",\"part\":1,\"text\":\"rest\"}}"
-      #==# XMsgCont (SharedMsgId "\1\2\3\4") 1 "rest"
+    "{\"v\":\"9\",\"event\":\"x.msg.cont\",\"params\":{\"msgId\":\"AQIDBA==\",\"text\":\"rest\"}}"
+      #==# XMsgCont (SharedMsgId "\1\2\3\4") "rest"
   it "x.msg.update priority is encoded as -1, absent or 1" $ do
     let msgUpdate p = "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"}" <> p <> "}}"
         reencoded (p, p') = case parseChatMessages (msgUpdate $ ",\"priority\":" <> p) of

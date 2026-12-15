@@ -1066,8 +1066,6 @@ GroupLink:
 
 ## CIMeta
 
-`restExpected`: the rest of a long message is expected. Its text grows in `chatItemUpdated` events, and the last one has no `restExpected`.
-
 **Record type**:
 - itemId: int64
 - itemTs: UTCTime
@@ -1080,7 +1078,6 @@ GroupLink:
 - itemEdited: bool
 - itemTimed: [CITimed](#citimed)?
 - itemLive: bool?
-- restExpected: bool?
 - userMention: bool
 - priority: int?
 - hasLink: bool
@@ -1521,10 +1518,6 @@ InvalidChatItemUpdate:
 
 InvalidChatItemDelete:
 - type: "invalidChatItemDelete"
-
-LargeMsgRelays:
-- type: "largeMsgRelays"
-- olderRelays: [[GroupMember](#groupmember)]
 
 HasCurrentCall:
 - type: "hasCurrentCall"

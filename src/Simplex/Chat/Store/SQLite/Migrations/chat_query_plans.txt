@@ -30,7 +30,6 @@ Query:
                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -99,7 +98,6 @@ Query:
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
               
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -359,7 +357,6 @@ Query:
               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -398,7 +395,6 @@ Query:
               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -437,7 +433,6 @@ Query:
               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -688,7 +683,6 @@ Query:
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
           
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -726,7 +720,6 @@ Query:
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
           
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -765,7 +758,6 @@ Query:
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
           
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -804,7 +796,6 @@ Query:
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
           
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -1406,7 +1397,6 @@ Query:
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -1446,7 +1436,6 @@ Query:
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -1526,109 +1515,6 @@ Query:
           VALUES (?,?,?,?)
         
 Plan:
-
-Query: 
-          SELECT
-            -- ChatItem
-            i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
-            i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
-            i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
-            i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, EXISTS (SELECT 1 FROM kept_msg_heads kh WHERE kh.message_id = i.created_by_msg_id), i.user_mention, i.item_priority, i.has_link, i.msg_signed,
-            -- CIFile
-            f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status
-          FROM chat_items i
-          LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
-          WHERE i.user_id = ? AND i.note_folder_id = ? AND i.chat_item_id = ?
-        
-Plan:
-SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH f USING INDEX idx_files_chat_item_id (chat_item_id=?) LEFT-JOIN
-CORRELATED SCALAR SUBQUERY 1
-SEARCH kh USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
-          SELECT
-            -- ChatItem
-            i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
-            i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
-            i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
-            i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, EXISTS (SELECT 1 FROM kept_msg_heads kh WHERE kh.message_id = i.created_by_msg_id), i.user_mention, i.item_priority, i.has_link, i.msg_signed,
-            -- CIFile
-            f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
-            -- CIMeta forwardedByMember, showGroupAsSender
-            i.forwarded_by_group_member_id, i.show_group_as_sender,
-            -- GroupMember
-            m.group_member_id, m.group_id, m.index_in_group, m.member_id, m.peer_chat_min_version, m.peer_chat_max_version, m.member_role, m.member_category,
-            m.member_status, m.show_messages, m.member_restriction, m.invited_by, m.invited_by_group_member_id, m.local_display_name, m.contact_id, m.contact_profile_id, p.contact_profile_id,
-            p.display_name, p.full_name, p.short_descr, p.description, p.image, p.contact_link, p.chat_peer_type, p.local_alias, p.preferences, p.preferences_json,
-            p.badge_proof, p.badge_pres_header, p.badge_expiry, p.badge_type, p.badge_verified, p.badge_extra, p.badge_master_key, p.badge_signature, p.badge_key_idx, p.contact_domain, p.contact_domain_proof, p.contact_domain_verified,
-            m.created_at, m.updated_at,
-            m.support_chat_ts, m.support_chat_items_unread, m.support_chat_items_member_attention, m.support_chat_items_mentions, m.support_chat_last_msg_from_member_ts, m.member_pub_key, m.relay_link, m.member_security_code, m.member_security_code_verified_at,
-            -- quoted ChatItem
-            ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent,
-            -- quoted GroupMember
-            rm.group_member_id, rm.group_id, rm.index_in_group, rm.member_id, rm.peer_chat_min_version, rm.peer_chat_max_version, rm.member_role, rm.member_category,
-            rm.member_status, rm.show_messages, rm.member_restriction, rm.invited_by, rm.invited_by_group_member_id, rm.local_display_name, rm.contact_id, rm.contact_profile_id, rp.contact_profile_id,
-            rp.display_name, rp.full_name, rp.short_descr, rp.description, rp.image, rp.contact_link, rp.chat_peer_type, rp.local_alias, rp.preferences, rp.preferences_json,
-            rp.badge_proof, rp.badge_pres_header, rp.badge_expiry, rp.badge_type, rp.badge_verified, rp.badge_extra, rp.badge_master_key, rp.badge_signature, rp.badge_key_idx, rp.contact_domain, rp.contact_domain_proof, rp.contact_domain_verified,
-            rm.created_at, rm.updated_at,
-            rm.support_chat_ts, rm.support_chat_items_unread, rm.support_chat_items_member_attention, rm.support_chat_items_mentions, rm.support_chat_last_msg_from_member_ts, rm.member_pub_key, rm.relay_link, rm.member_security_code, rm.member_security_code_verified_at,
-            -- deleted by GroupMember
-            dbm.group_member_id, dbm.group_id, dbm.index_in_group, dbm.member_id, dbm.peer_chat_min_version, dbm.peer_chat_max_version, dbm.member_role, dbm.member_category,
-            dbm.member_status, dbm.show_messages, dbm.member_restriction, dbm.invited_by, dbm.invited_by_group_member_id, dbm.local_display_name, dbm.contact_id, dbm.contact_profile_id, dbp.contact_profile_id,
-            dbp.display_name, dbp.full_name, dbp.short_descr, dbp.description, dbp.image, dbp.contact_link, dbp.chat_peer_type, dbp.local_alias, dbp.preferences, dbp.preferences_json,
-            dbp.badge_proof, dbp.badge_pres_header, dbp.badge_expiry, dbp.badge_type, dbp.badge_verified, dbp.badge_extra, dbp.badge_master_key, dbp.badge_signature, dbp.badge_key_idx, dbp.contact_domain, dbp.contact_domain_proof, dbp.contact_domain_verified,
-            dbm.created_at, dbm.updated_at,
-            dbm.support_chat_ts, dbm.support_chat_items_unread, dbm.support_chat_items_member_attention, dbm.support_chat_items_mentions, dbm.support_chat_last_msg_from_member_ts, dbm.member_pub_key, dbm.relay_link, dbm.member_security_code, dbm.member_security_code_verified_at
-          FROM chat_items i
-          LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
-          LEFT JOIN group_members m ON m.group_member_id = i.group_member_id
-          LEFT JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
-          LEFT JOIN chat_items ri ON ri.shared_msg_id = i.quoted_shared_msg_id AND ri.group_id = i.group_id
-          LEFT JOIN group_members rm ON rm.group_member_id = ri.group_member_id
-          LEFT JOIN contact_profiles rp ON rp.contact_profile_id = COALESCE(rm.member_profile_id, rm.contact_profile_id)
-          LEFT JOIN group_members dbm ON dbm.group_member_id = i.item_deleted_by_group_member_id
-          LEFT JOIN contact_profiles dbp ON dbp.contact_profile_id = COALESCE(dbm.member_profile_id, dbm.contact_profile_id)
-          WHERE i.user_id = ? AND i.group_id = ? AND i.chat_item_id = ?
-        
-Plan:
-SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH f USING INDEX idx_files_chat_item_id (chat_item_id=?) LEFT-JOIN
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-SEARCH p USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-SEARCH ri USING INDEX idx_chat_items_group_id_shared_msg_id (group_id=? AND shared_msg_id=?) LEFT-JOIN
-SEARCH rm USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-SEARCH rp USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-SEARCH dbm USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-SEARCH dbp USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
-CORRELATED SCALAR SUBQUERY 1
-SEARCH kh USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
-          SELECT
-            -- ChatItem
-            i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
-            i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
-            i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
-            i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, EXISTS (SELECT 1 FROM kept_msg_heads kh WHERE kh.message_id = i.created_by_msg_id), i.user_mention, i.item_priority, i.has_link, i.msg_signed,
-            -- CIFile
-            f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
-            -- DirectQuote
-            ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent
-          FROM chat_items i
-          LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
-          LEFT JOIN chat_items ri ON ri.user_id = i.user_id AND ri.contact_id = i.contact_id AND ri.shared_msg_id = i.quoted_shared_msg_id
-          WHERE i.user_id = ? AND i.contact_id = ? AND i.chat_item_id = ?
-        
-Plan:
-SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH f USING INDEX idx_files_chat_item_id (chat_item_id=?) LEFT-JOIN
-SEARCH ri USING COVERING INDEX idx_chat_items_direct_shared_msg_id (user_id=? AND contact_id=? AND shared_msg_id=?) LEFT-JOIN
-CORRELATED SCALAR SUBQUERY 1
-SEARCH kh USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
           SELECT
@@ -2206,7 +2092,6 @@ Query:
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -2245,7 +2130,6 @@ Query:
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       
 Plan:
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -4105,17 +3989,6 @@ SEARCH uc USING INDEX sqlite_autoindex_user_contact_links_1 (user_id=? AND local
 SEARCH c USING INDEX idx_connections_user_contact_link_id (user_contact_link_id=?)
 
 Query: 
-        SELECT c.cont_message_id, m.msg_body, m.msg_chat_binding, m.msg_signatures
-        FROM kept_msg_continuations c
-        JOIN messages m ON m.message_id = c.cont_message_id
-        WHERE c.message_id = ?
-        ORDER BY c.cont_part
-      
-Plan:
-SEARCH c USING INDEX sqlite_autoindex_kept_msg_continuations_1 (message_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
         SELECT chat_item_id
         FROM chat_item_messages
         WHERE message_id IN (
@@ -4571,33 +4444,6 @@ Query:
       
 Plan:
 SEARCH group_snd_item_statuses USING INDEX idx_group_snd_item_statuses_chat_item_id_group_member_id (chat_item_id=? AND group_member_id=?)
-
-Query: 
-        SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
-        FROM kept_msg_heads h
-        JOIN messages m ON m.message_id = h.message_id
-       WHERE h.connection_id = ?
-Plan:
-SEARCH h USING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
-        SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
-        FROM kept_msg_heads h
-        JOIN messages m ON m.message_id = h.message_id
-       WHERE h.group_id = ? AND h.author_group_member_id = ?
-Plan:
-SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
-        SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
-        FROM kept_msg_heads h
-        JOIN messages m ON m.message_id = h.message_id
-       WHERE h.group_id = ? AND h.author_group_member_id IS NULL
-Plan:
-SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
         SELECT i.shared_msg_id
@@ -5112,7 +4958,6 @@ Query:
     
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_group_scope_group_member_id (group_scope_group_member_id=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -5128,7 +4973,6 @@ Query:
     
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -5144,7 +4988,6 @@ Query:
     
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -5160,7 +5003,6 @@ Query:
     
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -5181,7 +5023,6 @@ Query:
     
 Plan:
 SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
@@ -5201,7 +5042,6 @@ SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
 LIST SUBQUERY 1
 SEARCH c USING COVERING INDEX idx_connections_contact_id (contact_id=?)
 SEARCH ct USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
@@ -5221,7 +5061,6 @@ SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
 LIST SUBQUERY 1
 SEARCH uc USING INDEX idx_user_contact_links_group_id (group_id=?)
 SEARCH c USING COVERING INDEX idx_connections_user_contact_link_id (user_contact_link_id=?)
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
@@ -5241,7 +5080,6 @@ SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
 LIST SUBQUERY 1
 SEARCH uc USING INDEX sqlite_autoindex_user_contact_links_1 (user_id=? AND local_display_name=?)
 SEARCH c USING COVERING INDEX idx_connections_user_contact_link_id (user_contact_link_id=?)
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
@@ -6488,8 +6326,6 @@ Plan:
 SEARCH messages USING INTEGER PRIMARY KEY (rowid=?)
 LIST SUBQUERY 1
 SEARCH chat_item_messages USING COVERING INDEX sqlite_autoindex_chat_item_messages_2 (chat_item_id=?)
-SEARCH kept_msg_continuations USING COVERING INDEX idx_kept_msg_continuations_cont_message_id (cont_message_id=?)
-SEARCH kept_msg_heads USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH delivery_tasks USING COVERING INDEX idx_delivery_tasks_message_id (message_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_message_id (message_id=?)
 SEARCH chat_item_moderations USING COVERING INDEX idx_chat_item_moderations_created_by_msg_id (created_by_msg_id=?)
@@ -7352,60 +7188,6 @@ SEARCH gr USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH cr USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
-    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
-    FROM kept_msg_heads h
-    JOIN messages m ON m.message_id = h.message_id
-   WHERE h.connection_id = ?
-Plan:
-SEARCH h USING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
-    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
-    FROM kept_msg_heads h
-    JOIN messages m ON m.message_id = h.message_id
-   WHERE h.connection_id = ? AND m.shared_msg_id = ?
-Plan:
-SEARCH h USING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
-    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
-    FROM kept_msg_heads h
-    JOIN messages m ON m.message_id = h.message_id
-   WHERE h.group_id = ? AND h.author_group_member_id = ?
-Plan:
-SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
-    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
-    FROM kept_msg_heads h
-    JOIN messages m ON m.message_id = h.message_id
-   WHERE h.group_id = ? AND h.author_group_member_id = ? AND m.shared_msg_id = ?
-Plan:
-SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
-    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
-    FROM kept_msg_heads h
-    JOIN messages m ON m.message_id = h.message_id
-   WHERE h.group_id = ? AND h.author_group_member_id IS NULL AND m.forwarded_by_group_member_id IS NOT DISTINCT FROM ?
-Plan:
-SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
-    SELECT h.message_id, h.msg_signed, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.author_group_member_id, m.forwarded_by_group_member_id
-    FROM kept_msg_heads h
-    JOIN messages m ON m.message_id = h.message_id
-   WHERE h.group_id = ? AND h.author_group_member_id IS NULL AND m.shared_msg_id = ?
-Plan:
-SEARCH h USING INDEX idx_kept_msg_heads_group_id (group_id=? AND author_group_member_id=?)
-SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: 
     SELECT m.group_member_id, m.member_id, m.member_role, p.display_name, p.local_alias
     FROM group_members m
     JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
@@ -7826,10 +7608,6 @@ Query: DELETE FROM calls WHERE user_id = ? AND contact_id = ?
 Plan:
 SEARCH calls USING INDEX idx_calls_contact_id (contact_id=?)
 
-Query: DELETE FROM chat_item_continuations WHERE chat_item_id = ?
-Plan:
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
-
 Query: DELETE FROM chat_item_mentions WHERE chat_item_id = ?
 Plan:
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
@@ -7865,7 +7643,6 @@ SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_
 Query: DELETE FROM chat_items WHERE user_id = ? AND contact_id = ?
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_item_viewed (user_id=? AND contact_id=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7878,7 +7655,6 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND contact_id = ? AND created_at <= ? AND item_content_tag != 'chatBanner'
 Plan:
 SEARCH chat_items USING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=? AND created_at<?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7891,7 +7667,6 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND contact_id = ? AND item_content_tag != 'chatBanner'
 Plan:
 SEARCH chat_items USING INDEX idx_chat_items_contacts_item_viewed (user_id=? AND contact_id=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7904,7 +7679,6 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND group_id = ?
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_item_viewed (user_id=? AND group_id=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7917,7 +7691,6 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7930,7 +7703,6 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND group_id = ? AND group_member_id = ?
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_group_shared_msg_id (user_id=? AND group_id=? AND group_member_id=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7943,7 +7715,6 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND group_id = ? AND item_content_tag != 'chatBanner'
 Plan:
 SEARCH chat_items USING INDEX idx_chat_items_groups_item_viewed (user_id=? AND group_id=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7956,7 +7727,6 @@ SEARCH groups USING COVERING INDEX idx_groups_chat_item_id (chat_item_id=?)
 Query: DELETE FROM chat_items WHERE user_id = ? AND note_folder_id = ?
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_note_folder_has_link_created_at (user_id=? AND note_folder_id=?)
-SEARCH chat_item_continuations USING COVERING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
 SEARCH chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
 SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id (chat_item_id=?)
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -7980,7 +7750,6 @@ Plan:
 SEARCH connections USING INDEX idx_connections_contact_id (contact_id=?)
 SCALAR SUBQUERY 1
 SCAN contacts USING COVERING INDEX sqlite_autoindex_contacts_1
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
@@ -7990,7 +7759,6 @@ SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_member_con
 Query: DELETE FROM connections WHERE user_id = ? AND connection_id = ?
 Plan:
 SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
@@ -8000,7 +7768,6 @@ SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_member_con
 Query: DELETE FROM connections WHERE user_id = ? AND group_member_id = ?
 Plan:
 SEARCH connections USING INDEX idx_connections_group_member_id (group_member_id=?)
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_connection_id (connection_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
@@ -8091,7 +7858,6 @@ SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 Query: DELETE FROM group_members WHERE member_id = ?
 Plan:
 SCAN group_members
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -8125,7 +7891,6 @@ SEARCH contacts USING COVERING INDEX idx_contacts_contact_group_member_id (conta
 Query: DELETE FROM group_members WHERE user_id = ? AND group_id = ?
 Plan:
 SEARCH group_members USING COVERING INDEX idx_group_members_group_id (user_id=? AND group_id=?)
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -8159,7 +7924,6 @@ SEARCH contacts USING COVERING INDEX idx_contacts_contact_group_member_id (conta
 Query: DELETE FROM group_members WHERE user_id = ? AND group_member_id = ?
 Plan:
 SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_author_group_member_id (author_group_member_id=?)
 SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
@@ -8193,7 +7957,6 @@ SEARCH contacts USING COVERING INDEX idx_contacts_contact_group_member_id (conta
 Query: DELETE FROM groups WHERE user_id = ? AND group_id = ?
 Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH kept_msg_heads USING COVERING INDEX idx_kept_msg_heads_group_id (group_id=?)
 SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_group_id_from_member_id (group_id=?)
 SEARCH group_relays USING COVERING INDEX idx_group_relays_group_id (group_id=?)
 SEARCH delivery_jobs USING COVERING INDEX idx_delivery_jobs_group_id (group_id=?)
@@ -8211,11 +7974,6 @@ SEARCH files USING COVERING INDEX idx_files_group_id (group_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_group_id_index_in_group (group_id=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_group_id (grp_direct_inv_from_group_id=?)
 
-Query: DELETE FROM kept_msg_heads WHERE message_id = ?
-Plan:
-SEARCH kept_msg_heads USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH kept_msg_continuations USING COVERING INDEX sqlite_autoindex_kept_msg_continuations_1 (message_id=?)
-
 Query: DELETE FROM link_notices WHERE expires_at <= ?
 Plan:
 SCAN link_notices
@@ -8223,8 +7981,6 @@ SCAN link_notices
 Query: DELETE FROM messages WHERE connection_id = ?
 Plan:
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
-SEARCH kept_msg_continuations USING COVERING INDEX idx_kept_msg_continuations_cont_message_id (cont_message_id=?)
-SEARCH kept_msg_heads USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH delivery_tasks USING COVERING INDEX idx_delivery_tasks_message_id (message_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_message_id (message_id=?)
 SEARCH chat_item_moderations USING COVERING INDEX idx_chat_item_moderations_created_by_msg_id (created_by_msg_id=?)
@@ -8236,8 +7992,6 @@ SEARCH pending_group_messages USING COVERING INDEX idx_pending_group_messages_me
 Query: DELETE FROM messages WHERE connection_id = ? AND created_at <= ?
 Plan:
 SEARCH messages USING INDEX idx_messages_connection_id (connection_id=?)
-SEARCH kept_msg_continuations USING COVERING INDEX idx_kept_msg_continuations_cont_message_id (cont_message_id=?)
-SEARCH kept_msg_heads USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH delivery_tasks USING COVERING INDEX idx_delivery_tasks_message_id (message_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_message_id (message_id=?)
 SEARCH chat_item_moderations USING COVERING INDEX idx_chat_item_moderations_created_by_msg_id (created_by_msg_id=?)
@@ -8249,8 +8003,6 @@ SEARCH pending_group_messages USING COVERING INDEX idx_pending_group_messages_me
 Query: DELETE FROM messages WHERE created_at <= ?
 Plan:
 SEARCH messages USING COVERING INDEX idx_messages_created_at (created_at<?)
-SEARCH kept_msg_continuations USING COVERING INDEX idx_kept_msg_continuations_cont_message_id (cont_message_id=?)
-SEARCH kept_msg_heads USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH delivery_tasks USING COVERING INDEX idx_delivery_tasks_message_id (message_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_message_id (message_id=?)
 SEARCH chat_item_moderations USING COVERING INDEX idx_chat_item_moderations_created_by_msg_id (created_by_msg_id=?)
@@ -8262,8 +8014,6 @@ SEARCH pending_group_messages USING COVERING INDEX idx_pending_group_messages_me
 Query: DELETE FROM messages WHERE group_id = ?
 Plan:
 SEARCH messages USING COVERING INDEX idx_messages_group_id (group_id=?)
-SEARCH kept_msg_continuations USING COVERING INDEX idx_kept_msg_continuations_cont_message_id (cont_message_id=?)
-SEARCH kept_msg_heads USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH delivery_tasks USING COVERING INDEX idx_delivery_tasks_message_id (message_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_message_id (message_id=?)
 SEARCH chat_item_moderations USING COVERING INDEX idx_chat_item_moderations_created_by_msg_id (created_by_msg_id=?)
@@ -8275,8 +8025,6 @@ SEARCH pending_group_messages USING COVERING INDEX idx_pending_group_messages_me
 Query: DELETE FROM messages WHERE message_id = ?
 Plan:
 SEARCH messages USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH kept_msg_continuations USING COVERING INDEX idx_kept_msg_continuations_cont_message_id (cont_message_id=?)
-SEARCH kept_msg_heads USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH delivery_tasks USING COVERING INDEX idx_delivery_tasks_message_id (message_id=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_message_id (message_id=?)
 SEARCH chat_item_moderations USING COVERING INDEX idx_chat_item_moderations_created_by_msg_id (created_by_msg_id=?)
@@ -8389,9 +8137,6 @@ Plan:
 SCAN badge_ledger
 SEARCH badge_issuances USING COVERING INDEX idx_badge_issuances_entry (entry_id=?)
 
-Query: INSERT INTO chat_item_continuations (chat_item_id, cont_part, msg_body, msg_chat_binding, msg_signatures) VALUES (?,?,?,?,?)
-Plan:
-
 Query: INSERT INTO chat_item_mentions (chat_item_id, group_id, member_id, display_name) VALUES (?, ?, ?, ?)
 Plan:
 
@@ -8456,12 +8201,6 @@ Query: INSERT INTO group_profiles (display_name, full_name, short_descr, image, 
 Plan:
 
 Query: INSERT INTO group_snd_item_statuses (chat_item_id, group_member_id, group_snd_item_status) VALUES (?,?,?)
-Plan:
-
-Query: INSERT INTO kept_msg_continuations (message_id, cont_part, cont_message_id) VALUES (?,?,?)
-Plan:
-
-Query: INSERT INTO kept_msg_heads (message_id, connection_id, group_id, author_group_member_id, msg_signed) VALUES (?,?,?,?,?)
 Plan:
 
 Query: INSERT INTO note_folders (user_id) VALUES (?)
@@ -9166,10 +8905,6 @@ Query: SELECT msg_body FROM messages WHERE msg_sent = 1 AND chat_msg_event = ? O
 Plan:
 SCAN messages
 
-Query: SELECT msg_body, msg_chat_binding, msg_signatures FROM chat_item_continuations WHERE chat_item_id = ? ORDER BY cont_part
-Plan:
-SEARCH chat_item_continuations USING INDEX sqlite_autoindex_chat_item_continuations_1 (chat_item_id=?)
-
 Query: SELECT next_wake_at FROM badge_purchases
 Plan:
 SCAN badge_purchases
@@ -9450,10 +9185,6 @@ Plan:
 SEARCH badge_store_receipts USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: UPDATE chat_items SET created_at = ? WHERE chat_item_id = ?
-Plan:
-SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
-
-Query: UPDATE chat_items SET has_link = ? WHERE chat_item_id = ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
 
