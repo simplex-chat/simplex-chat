@@ -356,6 +356,32 @@ CREATE INDEX idx_chat_items_groups_parts_expected
 
 ## 6. Changes by module
 
+Design choices of the build:
+1. `x.msg.cont` names the item: an edit's own envelope msgId is not on the item, so the lookup by item needs it.
+2. `x.msg.cont` has no part number: the next part is the first entry still expected.
+   A continuation that matches a later entry arrived out of order and is dropped with a log.
+3. The JSON keys of `MsgPart` are derived from its fields, `partLength` and `partHash`.
+   `len` and `hash` as field names would clash under `-Werror=name-shadowing` (`Types.hs` has `hash`).
+4. `splitLongMsg` is total: an event that fits one block, or needs over 4, is returned as it is.
+   The existing path then refuses an event over one block with `SELargeMsg`, as on master.
+5. "Bad signature" is recorded only for a continuation that:
+   - comes from its author, not forwarded;
+   - continues a verified signed item;
+   - matches no part still expected.
+   History from two relays repeats continuations without envelope ids; groups without signatures have none to check.
+6. The mentions of a continuation are resolved with the mentions of the item's latest message, its head.
+7. Each continuation also updates the item's last version, so an edited item's history has the whole text.
+8. On a relay, a post sent as the group and received from its owner has no author on its item.
+   The owner's next message does not release it; its continuations are applied whenever they arrive.
+   Subscribers release their copy at the relay's next post.
+   Releasing it at any owner's next post could drop a valid rest when two owners post at once.
+9. The store reads a partial item by contact, or by member, or by the forwarding relay (section 1.3).
+   `CDChannelRcv` has no relay, so a chat direction cannot select it.
+10. `sendContactMsgConts` and `sendGroupMsgConts` take no signing: `x.msg.cont` is never signed.
+11. History sends each batch in its own agent call, as on master.
+12. A group send of several items, one of them long, sends one item at a time.
+    The results are joined by `Semigroup GroupSndResult`, so the item statuses are created as on master.
+
 `Protocol.hs` (section 1.1 and section 4):
 - the types and tags;
 - parse and encode;

@@ -250,6 +250,9 @@ Source: D2, D3 and D7.
   It shows that line only when two things happen:
   - the relay that delivered its start then delivers the channel's next post;
   - no relay delivered the rest.
+- The relay itself keeps a post sent as the group open for its rest:
+  - the owner's next message does not end it;
+  - its rest is added whenever it arrives, within the edit time limit.
 - When nothing more comes, the start stays as it is.
 - Source: D3, D9 and D20.
 
