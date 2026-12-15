@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -54,6 +55,12 @@ import StoreService.Store (badgeCounts, sales)
 import StoreService.Store.Invoices (InvoiceKind (..), openInvoiceCounts, paymentStatusText)
 import System.Timeout (timeout)
 import Test.Hspec
+
+#if defined(dbPostgres)
+import Database.PostgreSQL.Simple ((:.) (..))
+#else
+import Database.SQLite.Simple ((:.) (..))
+#endif
 
 storeMetricsTests :: Spec
 storeMetricsTests = describe "StoreService: metrics" $ do
