@@ -13,7 +13,7 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (agentSendBody, contactAgentConnId, itemPriority, itemSharedMsgId, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
+import ChatTests.Groups (agentSendBody, itemPriority, itemSharedMsgId, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
@@ -35,10 +35,10 @@ import Simplex.Chat.Call
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgNew), MsgContent (MCText), MsgPriority (..), MsgRef (..), QuotedMsg (..), chatMsgToBody, mcQuote, supportedChatVRange)
+import Simplex.Chat.Protocol (MsgContent (MCText), MsgPriority (..), MsgRef (..), supportedChatVRange)
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, SharedMsgId (..), VersionRangeChat, authErrDisableCount, chatInitialVRange, sameVerificationCode, verificationCode, pattern VersionChat)
+import Simplex.Chat.Types (ContactId, SharedMsgId (..), VersionRangeChat, aConnId, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -742,11 +742,10 @@ testDirectQuoteReceivedContent =
       helloMsgId <- itemSharedMsgId bob
       bob #> "@alice hi"
       alice <# "bob> hi"
-      connId <- contactAgentConnId bob "alice"
+      connId <- aConnId <$> getCtConn bob 2
       sentAt <- getCurrentTime
       let sendReply replyId quotedId quotedSent =
-            agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId replyId) $ XMsgNew $
-              mcQuote QuotedMsg {msgRef = MsgRef {msgId = quotedId, sentAt, sent = quotedSent, memberId = Nothing}, content = MCText "quoted text"} (MCText "reply")
+            agentSendBody bob connId $ quotedMsgBody (SharedMsgId replyId) MsgRef {msgId = quotedId, sentAt, sent = quotedSent, memberId = Nothing} (MCText "quoted text") (MCText "reply")
       sendReply "reply_1" (Just helloMsgId) False
       alice <# "bob> > hello"
       alice <## "      reply"

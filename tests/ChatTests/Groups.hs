@@ -1470,7 +1470,7 @@ testGroupQuoteReceivedContent =
       connId <- relayConnIdToMember bob "cath"
       sentAt <- getCurrentTime
       let sendReply msgId quotedMsgId memberId =
-            agentSendBody bob connId $ quotedMsgBody (SharedMsgId msgId) quotedMsgId (Just memberId) sentAt (MCText "quoted text") (MCText "reply")
+            agentSendBody bob connId $ quotedMsgBody (SharedMsgId msgId) MsgRef {msgId = Just quotedMsgId, sentAt, sent = False, memberId = Just memberId} (MCText "quoted text") (MCText "reply")
       sendReply "reply_1" helloMsgId aliceMemId
       cath <# "#team bob> > alice hello"
       cath <## "      reply"
@@ -1522,7 +1522,7 @@ testGroupQuoteProhibitedContent =
       connId <- relayConnIdToMember bob "alice"
       sentAt <- getCurrentTime
       let sendReply msgId quotedMsgId memberId quotedContent =
-            agentSendBody bob connId $ quotedMsgBody (SharedMsgId msgId) quotedMsgId (Just memberId) sentAt quotedContent (MCText "reply")
+            agentSendBody bob connId $ quotedMsgBody (SharedMsgId msgId) MsgRef {msgId = Just quotedMsgId, sentAt, sent = False, memberId = Just memberId} quotedContent (MCText "reply")
       sendReply "reply_1" (SharedMsgId "unknown") bobMemId (MCText $ T.pack link)
       alice <# "#team bob> reply"
       alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Nothing)])
@@ -1556,7 +1556,7 @@ testGroupQuoteUserMessage =
       connId <- relayConnIdToMember bob "alice"
       sentAt <- getCurrentTime
       let sendReply replyId quotedId quotedMember quotedContent =
-            agentSendBody bob connId $ quotedMsgBody (SharedMsgId replyId) quotedId quotedMember sentAt quotedContent (MCText "reply")
+            agentSendBody bob connId $ quotedMsgBody (SharedMsgId replyId) MsgRef {msgId = Just quotedId, sentAt, sent = False, memberId = quotedMember} quotedContent (MCText "reply")
       sendReply "reply_1" helloMsgId Nothing (MCText "quoted text")
       alice <# "#team bob!> > alice hello"
       alice <## "      reply"
@@ -16374,18 +16374,6 @@ relayConnIdToMember cc name = do
   case rows of
     (Only connId : _) -> pure connId
     _ -> fail $ "no relay connection to member " <> T.unpack name
-
-contactAgentConnId :: TestCC -> T.Text -> IO ByteString
-contactAgentConnId cc name = do
-  rows <- withCCTransaction cc $ \db ->
-    DB.query
-      db
-      "SELECT c.agent_conn_id FROM connections c JOIN contacts ct ON ct.contact_id = c.contact_id WHERE ct.local_display_name = ?"
-      (Only name) ::
-      IO [Only ByteString]
-  case rows of
-    (Only connId : _) -> pure connId
-    _ -> fail $ "no connection to contact " <> T.unpack name
 
 agentSendBody :: TestCC -> ByteString -> ByteString -> IO ()
 agentSendBody cc connId body = do

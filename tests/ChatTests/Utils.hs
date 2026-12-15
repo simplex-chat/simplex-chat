@@ -1124,9 +1124,9 @@ setItemAge cc ciId age = do
   ts <- addUTCTime (negate age) <$> getCurrentTime
   withCCTransaction cc $ \db -> DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE chat_item_id = ?" (ts, ts, read ciId :: Int64)
 
-quotedMsgBody :: SharedMsgId -> SharedMsgId -> Maybe MemberId -> UTCTime -> MsgContent -> MsgContent -> ByteString
-quotedMsgBody msgId quotedMsgId memberId sentAt quotedContent content =
-  chatMsgToBody $ ChatMessage chatInitialVRange (Just msgId) $ XMsgNew $ mcQuote QuotedMsg {msgRef = MsgRef {msgId = Just quotedMsgId, sentAt, sent = False, memberId}, content = quotedContent} content
+quotedMsgBody :: SharedMsgId -> MsgRef -> MsgContent -> MsgContent -> ByteString
+quotedMsgBody msgId msgRef quotedContent content =
+  chatMsgToBody $ ChatMessage chatInitialVRange (Just msgId) $ XMsgNew $ mcQuote QuotedMsg {msgRef, content = quotedContent} content
 
 reactionMsgBody :: SharedMsgId -> Maybe MemberId -> ByteString
 reactionMsgBody msgId memberId = chatMsgToBody $ ChatMessage chatInitialVRange Nothing $ XMsgReact msgId memberId Nothing (MREmoji $ MREmojiChar '👍') True
