@@ -357,6 +357,7 @@ flowchart TD
   Q61["Q61: the lookup names another owner"]
   Q62["Q62: the recovery key at the first move"]
   Q63["Q63: a name that opens another address"]
+  Q64["Q64: a site name that opens a channel"]
 ```
 
 ### Q60. Does Welcome keep a way to set a name by hand?
@@ -377,6 +378,7 @@ flowchart TD
   - a. The order reads Not registered, with 1·7's text for a refused order: contact support with the order reference and the name address.
   - b. The order reads Registering until the person removes it.
 - Recommendation: a.
+- Built as a, when the lookup's expiry equals the registered expiry the service reports; another expiry, a record of an earlier holder in a lagging lookup, keeps the order Registering. A record with the account as owner and a resolver outside the pinned deployments also keeps it Registering.
 
 ### Q62. Where does a device without a recovery key create it for a move?
 
@@ -395,3 +397,12 @@ flowchart TD
   - a. 3·1 shows Opens: Another address in red, the note "Set your address on the name at simplex.domains first", the text button Edit links on simplex.domains, and Move into this app off. brenzi chose this on 2026-12-05.
   - b. The move goes ahead; the name stays off the address until its links are edited on the site.
 - Recommendation: a.
+
+### Q64. What does a move do with a site name whose record opens a channel?
+
+- Open: flow 4 draws a name that opens the address; Q63 decides a name that opens another address. A name bought on simplex.domains may open a channel. The move reads only the record's contact links (`codeNameOpens`), so such a name is moved as one that opens nothing, and the app sets it on no channel; the channel's info then offers Get SimpleX name, with I already have a name to set it by hand.
+- Decisions around it: D44, D60, D72; Q63; R13.
+- Options, with what people see:
+  - a. As built: the name moves and opens nothing in the app; its channel's claim is set by hand.
+  - b. 3·1 shows Opens: #channel when the record opens a channel the person owns, and the move sets the name on that channel, as for the address; another channel keeps Move into this app off, as Q63 a.
+- Recommendation: a, until channel names bought on the site are wanted in the app.
