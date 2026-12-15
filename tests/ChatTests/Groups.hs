@@ -16886,12 +16886,12 @@ testChannelLongPostBadHash ps =
             relays <- withStore' $ \db -> getGroupRelayMembers db cxt user gInfo
             (sent, _) <- sendGroupMessages_ user g relays True (XMsgNew (msgHead "start" [" rest"]) :| [])
             case sent of
-              Right (SndMessage _ headMsgId _ _) :| [] -> void $ sendGroupMessages_ user g relays False (XMsgCont headMsgId " forged" :| [])
+              Right (SndMessage _ headMsgId _ _) :| [] -> forM_ [" forged", " rest"] $ \t -> sendGroupMessages_ user g relays False (XMsgCont headMsgId t :| [])
               _ -> fail "signed head not sent"
       runExceptT sendHeadAndContinuation `runReaderT` chatController alice >>= either (fail . show) pure
     relay <# "#team alice> start (signed)"
-    (relay ##> "/_get chat #1 count=100 search=bad signature" >> chat <$> getTermLine relay) `shouldEventuallyReturn` [(0, "message rejected: bad signature")]
-    relay #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start (signed)")])
+    relay <## " rest (signed)"
+    relay #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start rest (signed)")])
 
 testChannelLongPostLateContinuation :: HasCallStack => TestParams -> IO ()
 testChannelLongPostLateContinuation ps =

@@ -232,7 +232,6 @@ Source: D2, D3 and D7.
 - In a chat whose messages are signed, the head is signed; it lists the length and hash of each continuation.
 - So the signature of the head covers the whole text.
 - A continuation that does not match is dropped.
-  A relay records it as a bad signature when it comes from the author.
 - An item whose continuations were lost shows as signed, with the line of D9.
 - Source: D18 and D22.
 

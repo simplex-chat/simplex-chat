@@ -104,11 +104,10 @@ sendGroupMsgConts :: GroupInfo -> [GroupMember] -> Bool -> SharedMsgId -> [Text]
 instance Semigroup GroupSndResult
 
 -- Library/Subscriber.hs, local in processAgentMessageConn
-continueDirectMessage :: Contact -> MsgMeta -> SharedMsgId -> Text -> CM ()
+continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM ()
 -- the Bool: the notification that the sender requested for the block
 continueGroupMessage ::
-  GroupInfo -> Maybe GroupMember -> RcvMessage -> UTCTime -> Bool -> SharedMsgId -> Text ->
-  CM (Maybe DeliveryTaskContext)
+  GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext)
 -- before an event of releasesPartialItem from an author, or the author's removal (2.1):
 -- that author's partial item gets the line of D9 and is complete
 releaseDirectPartialItem :: Contact -> CM ()
@@ -162,11 +161,8 @@ state: partial {p : ps}
     dropped with a warning, as such an edit
   event: x.msg.cont as above, of an item without text, such as a rejected or moderated head
     dropped with a log, not forwarded
-  event: x.msg.cont whose text matches another entry of ps
+  event: x.msg.cont whose text does not match p
     dropped with a log
-  event: x.msg.cont that matches no entry
-    a member or a relay receiving it from the author, on a verified signed item: "bad signature"
-    otherwise dropped with a log
   event: x.msg.new, x.msg.update, x.msg.del, x.grp.leave or x.direct.del of the author;
          the author's removal: x.grp.mem.del from another member, or the user's own command
     the line of D9 appended; a failure is reported, and the message is still processed
@@ -385,11 +381,7 @@ Design choices of the build:
    `len` and `hash` as field names would clash under `-Werror=name-shadowing` (`Types.hs` has `hash`).
 4. `splitLongMsg` is total: an event that fits one block, or needs over 4, is returned as it is.
    The existing path then refuses an event over one block with `SELargeMsg`, as on master.
-5. "Bad signature" is recorded only for a continuation that:
-   - comes from its author, not forwarded;
-   - continues a verified signed item;
-   - matches no part still expected.
-   History from two relays repeats continuations without envelope ids; groups without signatures have none to check.
+5. A continuation that does not match is dropped with a log, as any other; no "bad signature" item is created.
 6. The mentions of a continuation are resolved with the mentions of the item's latest message, its head.
 7. Each continuation also updates the item's last version, so an edited item's history has the whole text.
 8. On a relay, a post sent as the group and received from its owner has no author on its item.
@@ -410,7 +402,7 @@ Design choices of the build:
     A profile update is sent outside the contact's lock, so it can arrive between a head and its continuations.
 14. A relay requests a notification for the last continuation only when its sender requested one.
     The relay's item does not show whether the head was an edit "as new" or one that raised the priority.
-    The relay also requires the last block of a message that is neither live nor silent.
+    The relay also requires the last block (D17).
 15. A continuation of an item without text, such as a rejected or moderated head, is dropped and not forwarded.
 
 `Protocol.hs` (section 1.1 and section 4):
@@ -554,7 +546,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - a post without an author from one relay is not released by another relay's message;
   - that relay's continuation completes it.
 - "should reject continuation that does not match signed long channel post" (R7, D22):
-  - the relay records a bad signature, and keeps the start.
+  - the relay drops it, and the matching continuation completes the item.
 - "should complete long channel post with a continuation after the edit time limit" (R3, 2.3, D25):
   - a continuation 4 days after its head completes the item.
 - "should send the received start of long channel post in history with the line of a lost rest" (R6, R9):

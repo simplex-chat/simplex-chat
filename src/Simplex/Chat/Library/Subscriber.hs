@@ -1094,7 +1094,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   | otherwise = a
             -- ! see isForwardedGroupMsg: processing functions should return DeliveryJobScope for same events
             deliveryTaskContext_ <- case event of
-              XMsgCont sharedMsgId contText -> continueGroupMessage gInfo' (Just m'') msg brokerTs notification sharedMsgId contText
+              XMsgCont sharedMsgId contText -> continueGroupMessage gInfo' (Just m'') msg notification sharedMsgId contText
               _ -> do
                 when (releasesPartialItem $ toCMEventTag event) $ releaseGroupPartialItem user gInfo' (Just $ groupMemberId' m'') Nothing `catchAllErrors` eToView
                 case headStart event of
@@ -2199,8 +2199,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     updateLastChatItemVersion db (chatItemId' ci) mc'
                     (ciR,) <$> (updateDirectChatItem' db user contactId ciR (CIRcvMsgContent mc') False (itemLive == Just True) Nothing Nothing >>= updateCIHasLink db (msgContentHasLink mc' ft_) >>= setItemParts db (L.nonEmpty parts))
                   toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
-            (_, Nothing) -> logInfo "x.msg.cont: no parts expected"
-            _ -> messageError "x.msg.cont: no message to continue"
+            _ -> logInfo "x.msg.cont: no parts expected"
 
     releaseDirectPartialItem :: Contact -> CM ()
     releaseDirectPartialItem ct@Contact {contactId} =
@@ -2527,8 +2526,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               CDGroupRcv _ s m -> (s, Just m, False)
               CDChannelRcv _ s -> (s, Nothing, True)
 
-    continueGroupMessage :: GroupInfo -> Maybe GroupMember -> RcvMessage -> UTCTime -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext)
-    continueGroupMessage gInfo@GroupInfo {groupId} m_ msg@RcvMessage {forwardedByMember} brokerTs notify sharedMsgId contText
+    continueGroupMessage :: GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext)
+    continueGroupMessage gInfo@GroupInfo {groupId} m_ msg notify sharedMsgId contText
       | maybe False (blockedForUser gInfo) m_ = blockedMemberMessage gInfo Nothing msg
       | otherwise = continueItem `catchCINotFound` \_ -> Nothing <$ logInfo "x.msg.cont: no message to continue"
       where
@@ -2540,14 +2539,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             let itemId = cChatItemId cci
             (cci,,) <$> getGroupChatScopeInfoForItem db cxt user gInfo itemId <*> liftIO (getItemParts db itemId)
           case (cci, parts_) of
-            (CChatItem SMDRcv ci@ChatItem {chatDir, meta = CIMeta {itemLive, priority, msgVerified}, content}, Just (part :| parts))
+            (CChatItem SMDRcv ci@ChatItem {chatDir, meta = CIMeta {itemLive}, content}, Just (part :| parts))
               | not (validSender m_ chatDir) -> messageError "x.msg.cont: member attempted to continue a message of another member" $> Nothing
-              | msgPart contText /= part -> do
-                  let forged = isNothing forwardedByMember && msgVerified == Just (MVSigned MSSVerified) && msgPart contText `notElem` parts
-                  case m_ of
-                    Just m | forged -> createInternalChatItem user (CDGroupRcv gInfo scopeInfo m) (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs)
-                    _ -> logInfo "x.msg.cont: continuation does not match the message"
-                  pure Nothing
+              | msgPart contText /= part -> Nothing <$ logInfo "x.msg.cont: continuation does not match the message"
               | otherwise -> case continuedContent content of
                   Nothing -> Nothing <$ logInfo "x.msg.cont: no text to continue"
                   Just (mc', ft_)
@@ -2561,9 +2555,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                           ci' <- updateGroupChatItem db user groupId ci (CIRcvMsgContent mc') False (itemLive == Just True) Nothing >>= updateCIHasLink db (msgContentHasLink mc' ft_)
                           updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo >>= setItemParts db (L.nonEmpty parts)
                         toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci' ci)
-                        pure $ Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && null parts && itemLive /= Just True && priority /= MPSilent}
-            (_, Nothing) -> Nothing <$ logInfo "x.msg.cont: no parts expected"
-            _ -> messageError "x.msg.cont: no message to continue" $> Nothing
+                        pure $ Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && null parts}
+            _ -> Nothing <$ logInfo "x.msg.cont: no parts expected"
         continuedContent :: CIContent 'MDRcv -> Maybe (MsgContent, Maybe MarkdownList)
         continuedContent = \case
           CIRcvMsgContent mc | Just t <- splittableText mc ->
@@ -4242,7 +4235,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         processForwardedMsg verifiedMsg author_ = do
           rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
           forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
-            XMsgCont sharedMsgId contText -> void $ continueGroupMessage gInfo author_ rcvMsg msgTs False sharedMsgId contText
+            XMsgCont sharedMsgId contText -> void $ continueGroupMessage gInfo author_ rcvMsg False sharedMsgId contText
             _ -> do
               when (releasesPartialItem $ toCMEventTag event) $ releaseGroupPartialItem user gInfo (groupMemberId' <$> author_) (Just $ groupMemberId' m) `catchAllErrors` eToView
               case headStart event of
