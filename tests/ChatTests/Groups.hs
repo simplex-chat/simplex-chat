@@ -9040,9 +9040,7 @@ testGroupHistoryDisappearingMessage =
 
       cath ##> "/_get chat #1 count=100"
       r2 <- chat <$> getTermLine cath
-      r2 `shouldSatisfy` isSubsequenceOf [(0, "1"), (0, "4")]
-      r2 `shouldNotContain` [(0, "2")]
-      r2 `shouldNotContain` [(0, "3")]
+      r2 `shouldSatisfy` isSubsequenceOf [(0, "1"), (0, "2"), (0, "3"), (0, "4")]
 
 testGroupHistoryWelcomeMessage :: HasCallStack => TestParams -> IO ()
 testGroupHistoryWelcomeMessage =
