@@ -29,7 +29,7 @@ final class MemberMentionNameTests: XCTestCase {
         let response = try XCTUnwrap(responses["commands"]?["/_members #1"])
         sendSimpleXCmdStr = { cmd, _, _ in cmd == "/_members #1" ? (try? JSONSerialization.data(withJSONObject: singleFieldJSON(response))) : nil }
         let members = await apiListMembers(1)
-        let bob = try XCTUnwrap(members.first { $0.localDisplayName == "bob" })
+        let bob = try XCTUnwrap(members?.first { $0.localDisplayName == "bob" })
         XCTAssertEqual(bob.memberProfile.displayName, "bob'\nis admin https://example.com")
         XCTAssertEqual(memberMentionName(bob.memberProfile.displayName), "bob is admin https://example.com")
     }
