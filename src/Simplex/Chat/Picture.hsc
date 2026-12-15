@@ -58,7 +58,7 @@ import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Unsafe as BU
 import Data.Int (Int64)
 import Data.Word (Word32, Word64, Word8)
-import Foreign (FinalizerPtr, ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newForeignPtr, newStablePtr, nullPtr, peek, plusPtr, with, withForeignPtr)
+import Foreign (FinalizerPtr, ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newForeignPtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withForeignPtr)
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt (..), CSize (..))
 import System.IO (Handle, SeekMode (..), hGetBuf, hSeek)
