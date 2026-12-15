@@ -1,6 +1,7 @@
 package chat.simplex.app
 
 import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
 import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -21,6 +22,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 @RunWith(AndroidJUnit4::class)
 class PictureSandboxTest {
@@ -80,6 +82,24 @@ class PictureSandboxTest {
     val shared = prepared(jpeg.path, """{"picked":true,"square":false,"previewMaxSize":14000,"shareMemoryMB":17}""")
     assertEquals("tooLarge", shared.getString("type"))
     assertEquals("refused", prepared(jpeg.path, """{"picked":true}""").getString("type"))
+  }
+
+  @Test
+  fun preparePipeOfASlowProvider() {
+    val jpeg = compressed(Bitmap.CompressFormat.JPEG, 640, 480)
+    val (read, write) = ParcelFileDescriptor.createPipe()
+    val provider = thread {
+      ParcelFileDescriptor.AutoCloseOutputStream(write).use { out ->
+        out.write(jpeg, 0, jpeg.size / 2)
+        out.flush()
+        Thread.sleep(1000)
+        out.write(jpeg, jpeg.size / 2, jpeg.size - jpeg.size / 2)
+      }
+    }
+    val prepared = JSONObject(chatPrepareImage(null, read.detachFd(), """{"picked":true,"square":false,"picture":{"maxSize":261120,"format":"auto"},"previewMaxSize":14000}"""))
+    provider.join()
+    assertEquals("prepared", prepared.getString("type"))
+    assertTrue(prepared.getString("preview").startsWith("data:image/jpg;base64,"))
   }
 
   @Test
