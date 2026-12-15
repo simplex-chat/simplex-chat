@@ -106,10 +106,10 @@ aloneVariable :: String
 aloneVariable = "SANDBOX_TEST_ALONE"
 
 jpegDir :: FilePath
-jpegDir = "cbits/media-sandbox/mozjpeg/testimages"
+jpegDir = "cbits/media-sandbox/hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/testimages"
 
 pngDir :: FilePath
-pngDir = "cbits/media-sandbox/libspng/tests/images"
+pngDir = "cbits/media-sandbox/hs-jpeg-turbo/JuicyPixels-spng/cbits/libspng/tests/images"
 
 tiffDir :: FilePath
 tiffDir = "cbits/media-sandbox/libtiff/test/images"

@@ -1,101 +1,58 @@
-mozjpeg/jaricom.c
-mozjpeg/jcapimin.c
-mozjpeg/jcapistd.c
-mozjpeg/jccoefct.c
-mozjpeg/jccolor.c
-mozjpeg/jcdctmgr.c
-mozjpeg/jcdiffct.c
-mozjpeg/jcext.c
-mozjpeg/jchuff.c
-mozjpeg/jcicc.c
-mozjpeg/jcinit.c
-mozjpeg/jclhuff.c
-mozjpeg/jclossls.c
-mozjpeg/jcmainct.c
-mozjpeg/jcmarker.c
-mozjpeg/jcmaster.c
-mozjpeg/jcomapi.c
-mozjpeg/jcparam.c
-mozjpeg/jcphuff.c
-mozjpeg/jcprepct.c
-mozjpeg/jcsample.c
-mozjpeg/jctrans.c
-mozjpeg/jdapimin.c
-mozjpeg/jdapistd.c
-mozjpeg/jdarith.c
-mozjpeg/jdatadst.c
-mozjpeg/jdatasrc.c
-mozjpeg/jdcoefct.c
-mozjpeg/jdcolor.c
-mozjpeg/jddctmgr.c
-mozjpeg/jddiffct.c
-mozjpeg/jdhuff.c
-mozjpeg/jdicc.c
-mozjpeg/jdinput.c
-mozjpeg/jdlhuff.c
-mozjpeg/jdlossls.c
-mozjpeg/jdmainct.c
-mozjpeg/jdmarker.c
-mozjpeg/jdmaster.c
-mozjpeg/jdmerge.c
-mozjpeg/jdphuff.c
-mozjpeg/jdpostct.c
-mozjpeg/jdsample.c
-mozjpeg/jdtrans.c
-mozjpeg/jerror.c
-mozjpeg/jfdctflt.c
-mozjpeg/jfdctfst.c
-mozjpeg/jfdctint.c
-mozjpeg/jidctflt.c
-mozjpeg/jidctfst.c
-mozjpeg/jidctint.c
-mozjpeg/jidctred.c
-mozjpeg/jmemmgr.c
-mozjpeg/jmemnobs.c
-mozjpeg/jpeg_nbits.c
-mozjpeg/jquant1.c
-mozjpeg/jquant2.c
-mozjpeg/jutils.c
-mozjpeg/jcapistd.c 12
-mozjpeg/jcapistd.c 16
-mozjpeg/jccoefct.c 12
-mozjpeg/jccolor.c 12
-mozjpeg/jccolor.c 16
-mozjpeg/jcdctmgr.c 12
-mozjpeg/jcdiffct.c 12
-mozjpeg/jcdiffct.c 16
-mozjpeg/jclossls.c 12
-mozjpeg/jclossls.c 16
-mozjpeg/jcmainct.c 12
-mozjpeg/jcmainct.c 16
-mozjpeg/jcprepct.c 12
-mozjpeg/jcprepct.c 16
-mozjpeg/jcsample.c 12
-mozjpeg/jcsample.c 16
-mozjpeg/jdapistd.c 12
-mozjpeg/jdapistd.c 16
-mozjpeg/jdcoefct.c 12
-mozjpeg/jdcolor.c 12
-mozjpeg/jdcolor.c 16
-mozjpeg/jddctmgr.c 12
-mozjpeg/jddiffct.c 12
-mozjpeg/jddiffct.c 16
-mozjpeg/jdlossls.c 12
-mozjpeg/jdlossls.c 16
-mozjpeg/jdmainct.c 12
-mozjpeg/jdmainct.c 16
-mozjpeg/jdmerge.c 12
-mozjpeg/jdpostct.c 12
-mozjpeg/jdpostct.c 16
-mozjpeg/jdsample.c 12
-mozjpeg/jdsample.c 16
-mozjpeg/jfdctfst.c 12
-mozjpeg/jfdctint.c 12
-mozjpeg/jidctflt.c 12
-mozjpeg/jidctfst.c 12
-mozjpeg/jidctint.c 12
-mozjpeg/jidctred.c 12
-mozjpeg/jquant1.c 12
-mozjpeg/jquant2.c 12
-mozjpeg/jutils.c 12
-mozjpeg/jutils.c 16
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jaricom.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcapimin.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcapistd.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jccoefct.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jccolor.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcdctmgr.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcdiffct.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcext.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jchuff.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcicc.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcinit.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jclhuff.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jclossls.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcmainct.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcmarker.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcmaster.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcomapi.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcparam.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcphuff.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcprepct.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jcsample.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jctrans.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdapimin.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdapistd.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdarith.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdatadst.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdatasrc.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdcoefct.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdcolor.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jddctmgr.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jddiffct.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdhuff.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdicc.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdinput.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdlhuff.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdlossls.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdmainct.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdmarker.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdmaster.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdmerge.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdphuff.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdpostct.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdsample.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdtrans.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jerror.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jfdctflt.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jfdctfst.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jfdctint.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jidctflt.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jidctfst.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jidctint.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jidctred.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jmemmgr.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jmemnobs.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jpeg_nbits.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jquant1.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jquant2.c
+hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jutils.c

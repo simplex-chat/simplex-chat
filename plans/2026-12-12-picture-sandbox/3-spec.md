@@ -209,7 +209,7 @@ library's `c-sources` (simplexmq.cabal:348-371).
 
 | Path | Contents |
 |---|---|
-| `cbits/media-sandbox/<library>` | the submodules of the table below |
+| `cbits/media-sandbox/<library>` | the submodules of the table below, with the nested ones of hs-jpeg-turbo and wabt |
 | `cbits/media-sandbox/patches/<library>/*.patch` | patches of mozjpeg, stb and hs-jpeg-turbo with a measurable gain (D11), applied by `generate.sh` to copies of the libraries in its work directory; `SANDBOX_PATCHES` selects them for the A/B of `picture-bench`, all when unset |
 | `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), mozjpeg's jsimd functions in WebAssembly SIMD (`jsimd.c`, `*-wasm.c`, used with the patch of hs-jpeg-turbo's `jconfigint.h`), the entries `probe`, `start`, `next`, `prepare`, `error` and `oversize`, and the test entries `load`, `spin`, `tree` and `grow`, which only the host's test calls reach |
 | `cbits/media-sandbox/tools/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
@@ -225,14 +225,14 @@ Submodules:
 
 | Library | Commit | Use |
 |---|---|---|
-| mozjpeg | `08265790`, master's (hs-jpeg-turbo `d0a4d954`) | JPEG decode and master's encoder |
-| hs-jpeg-turbo | `d0a4d954`, master's | master's encode.c and mozjpeg's configuration headers, compiled into the module unchanged |
-| libspng, miniz | `fb768002`, `77d0dce8`, master's | PNG decode and master's encoder |
+| hs-jpeg-turbo | `d0a4d954`, master's | master's encode.c, mozjpeg's configuration headers with the patch of `jconfigint.h`, and the files of mozjpeg's 12- and 16-bit functions (`jpeg-turbo/cbits/wrapper/j*.c`); its submodules are the module's mozjpeg, libspng and miniz, so that their versions are master's |
+| mozjpeg | `08265790`, the submodule `jpeg-turbo/cbits/mozjpeg` of hs-jpeg-turbo | JPEG decode and master's encoder |
+| libspng, miniz | `fb768002`, `77d0dce8`, the submodules `JuicyPixels-spng/cbits/libspng` and `miniz` of hs-jpeg-turbo | PNG decode and master's encoder |
 | stb | `1ee679ca`, master's (JuicyPixels-stbir `e0090e14`) | master's resize |
 | libwebp | `68dd1c30`, Chrome 158 and 159, from the fork simplex-chat/libwebp (D29) | WebP stills and animations |
 | Wuffs | `3bbda65f`, 0.3.6, Chrome 158's | GIF and BMP |
-| libtiff, zlib | `d01a94be` (4.7.2), `99623ef7` | TIFF |
-| skcms | `f0bbebbe`, Chrome 158's | colour conversion |
+| libtiff, zlib | `d01a94be` (4.7.2), from the copy simplex-chat/libtiff, `99623ef7` | TIFF |
+| skcms | `f0bbebbe`, Chrome 158's, from the copy simplex-chat/skcms | colour conversion |
 | Compact-ICC-Profiles | `bdd84663` | sRGB, Display P3 and grey profiles |
 | wabt | 1.0.42 | wasm2c and its runtime, with simde |
 | emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, added in pull request 3 only with a measurable gain (D11) |

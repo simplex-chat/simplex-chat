@@ -14,10 +14,10 @@ GitHub runs `build.yml` on every pull request: the jobs of its changed scopes ru
 
 The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub counts a skipped job as passed; it fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
 
-The jobs that build the core check out the submodules of cbits/media-sandbox,
-and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them:
-libtiff from gitlab.com, its project's own repository, skcms from skia.googlesource.com, and the others from GitHub.
-An outage of gitlab.com or skia.googlesource.com fails these jobs.
+The jobs that build the core check out the submodules of cbits/media-sandbox, recursively,
+and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them, all from GitHub:
+libwebp, libtiff and skcms from their copies in simplex-chat,
+and mozjpeg, libspng and miniz as the submodules of hs-jpeg-turbo.
 
 ### Dispatch
 
