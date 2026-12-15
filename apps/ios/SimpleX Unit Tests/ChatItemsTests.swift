@@ -42,6 +42,21 @@ final class ChatItemsTests: XCTestCase {
         locked { unrecorded.removeAll() }
     }
 
+    func testFilesOfDeletedItemsAreNotReceived() {
+        func imageItem(_ itemDeleted: CIDeleted?) -> ChatItem {
+            ChatItem(
+                chatDir: .directRcv,
+                meta: CIMeta.getSample(1, .now, "", .rcvRead, itemDeleted: itemDeleted),
+                content: .rcvMsgContent(msgContent: .image(text: "", image: "")),
+                file: CIFile.getSample(fileName: "image.jpg", fileSize: 1000, filePath: nil, fileStatus: .rcvInvitation)
+            )
+        }
+        XCTAssertNotNil(imageItem(nil).autoReceiveFile())
+        XCTAssertNil(imageItem(.blocked(deletedTs: nil)).autoReceiveFile())
+        XCTAssertNil(imageItem(.blockedByAdmin(deletedTs: nil)).autoReceiveFile())
+        XCTAssertNil(imageItem(.deleted(deletedTs: nil)).autoReceiveFile())
+    }
+
     func testReceivedChannelCardIsNotFromOwner() throws {
         let cards = try recordedChat("chat-links/channel-card-received", "/_get chat @2 count=1").chat.chatItems
         XCTAssertEqual(cards.map(ownerSigned), [true])
@@ -67,8 +82,7 @@ final class ChatItemsTests: XCTestCase {
     }
 
     private func recordedChat(_ fixture: String, _ command: String) throws -> (user: UserRef, chat: ChatData) {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../tests/fixtures/api/\(fixture).json")
-        let responses = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [String: Any]])
+        let responses = try XCTUnwrap(try fixtureJSON(fixture) as? [String: [String: Any]])
         let response = try XCTUnwrap(responses["commands"]?[command])
         let r: ChatResponse0 = try apiResult(decodeAPIResult(try JSONSerialization.data(withJSONObject: singleFieldJSON(response))))
         guard case let .apiChat(user, chat, _) = r else { throw r.unexpected }
@@ -118,14 +132,5 @@ final class ChatItemsTests: XCTestCase {
         lock.lock()
         defer { lock.unlock() }
         return f()
-    }
-
-    @MainActor
-    private func waitFor(_ condition: @escaping () -> Bool) async throws {
-        for _ in 0..<600 {
-            if condition() { return }
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        throw XCTestError(.timeoutWhileWaiting)
     }
 }

@@ -21,7 +21,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
-import java.io.File
 import java.util.Locale
 import kotlin.test.*
 
@@ -90,7 +89,7 @@ class ChatItemsTest {
   }
 
   private fun recordedChat(fixture: String, command: String): CR.ApiChat {
-    val responses = Json.parseToJsonElement(File("../../../tests/fixtures/api/$fixture.json").readText()).jsonObject
+    val responses = Json.parseToJsonElement(fixtureText(fixture)).jsonObject
     val response = responses.getValue("commands").jsonObject.getValue(command)
     return (json.decodeFromString<API>(response.toString()) as API.Result).res as CR.ApiChat
   }
