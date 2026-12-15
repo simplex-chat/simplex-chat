@@ -330,13 +330,33 @@ testModuleOutputChecks = do
   frame (2, 3) [0, 2, 3, pixels, 40] "" `shouldReturn` Right ()
   forM_ [((2, 3), [0, 3, 3, pixels, 40]), ((2, 3), [0, 2, 3, maxBound - 8, 40]), ((2, 3), [0, 2, 3, pixels, 16777216]), ((2, 3), [maxBound, 2, 3, pixels, 40])] \(size, fields) ->
     frame size fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
+  prepared 1 [0, 1, 0, 1, out, 16, 0, 0, 0, 0] jpeg `shouldReturn` Right (16, "")
+  prepared 1 [0, 1, 0, 2, out, 8, 0, 0, 0, 0] png `shouldReturn` Right (8, "")
+  prepared 2 [0, 2, 0, 1, out, 4, 0, 1, out, 3] jpeg `shouldReturn` Right (4, "")
+  prepared 1 [0, 1, out, 0, 0, 0, 0, 0, 0, 0] "picture too large\0" `shouldReturn` Right (0, "picture too large")
+  prepared 1 [out, 1, 0, 0, 0, 0, 0, 0, 0, 0] "no image in JPEG\0" `shouldReturn` Left (FRefused "no image in JPEG")
+  forM_
+    [ [0, 2, 0, 1, out, 4, 0, 1, out, 4],
+      [0, 1, 0, 0, out, 4, 0, 0, 0, 0],
+      [0, 1, 0, 3, out, 4, 0, 0, 0, 0],
+      [0, 1, 0, 1, out, 0, 0, 0, 0, 0],
+      [0, 1, 0, 1, out, 17, 0, 0, 0, 0],
+      [0, 1, 0, 1, maxBound - 8, 4, 0, 0, 0, 0],
+      [0, 1, 0, 2, out, 8, 0, 0, 0, 0],
+      [0, 1, maxBound, 0, 0, 0, 0, 0, 0, 0]
+    ]
+    \fields -> prepared 1 fields jpeg `shouldReturn` Left (FRefused "invalid sandbox output")
   where
     small = defaultLimits {memoryMB = 16}
     at = 65536
     pixels = at + 64
+    out = at + 40
+    jpeg = "\xFF\xD8\xFF" <> B.replicate 29 0
+    png = "\x89PNG\r\n\x1a\n"
     header fields text = readSandboxHeader small at (words32 fields <> text)
     start fields text = readSandboxStart small (2, 3) at (words32 fields <> text)
     frame size fields text = readSandboxFrame small size at (words32 fields <> text)
+    prepared count fields bytes = readSandboxPrepared small count 16 at (words32 fields <> bytes)
     words32 = foldMap (le 4 . fromIntegral)
 
 testNeverEnding :: IO ()
@@ -792,6 +812,12 @@ readSandboxFrame :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Ei
 readSandboxFrame limits (w, h) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits \l message -> sandboxReadFrame l w h address (castPtr buf) (fromIntegral len) message
 
+readSandboxPrepared :: Limits -> Word32 -> Word32 -> Word32 -> ByteString -> IO (Either Failure (Word32, String))
+readSandboxPrepared limits count maxSize address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) -> with 0 \size ->
+  allocaBytes #{const SANDBOX_MESSAGE_SIZE} \outputMessage -> do
+    r <- testCall limits \l message -> sandboxReadPrepared l count maxSize address (castPtr buf) (fromIntegral len) size outputMessage message
+    traverse (const $ (,) <$> peek size <*> peekCAString outputMessage) r
+
 foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
 
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
@@ -811,3 +837,5 @@ foreign import ccall safe "sandbox_read_header" sandboxReadHeader :: Ptr () -> W
 foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_frame" sandboxReadFrame :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_read_prepared" sandboxReadPrepared :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> Ptr Word32 -> CString -> CString -> IO CInt

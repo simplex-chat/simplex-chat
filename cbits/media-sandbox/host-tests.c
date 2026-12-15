@@ -37,9 +37,11 @@ static void grow(sandbox *session, void *argument)
 }
 
 typedef struct {
-  uint32_t address, length, format, width, height;
+  uint32_t address, length, format, width, height, count;
   const uint8_t *data;
   sandbox_header header;
+  const sandbox_prepare_request *requests;
+  sandbox_prepared *prepared;
   int status;
 } Placed;
 
@@ -170,6 +172,29 @@ int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t he
   Placed placed = {.address = address, .length = length, .format = PIXELS_BGRA, .width = width, .height = height, .data = data};
   int status = run_test(limits, 0, read_placed_frame, &placed, message);
 
+  return status ? status : placed.status;
+}
+
+static void read_placed_prepared(sandbox *session, void *argument)
+{
+  Placed *placed = argument;
+
+  place(session, placed);
+  placed->status = host_read_prepared(session, placed->address, placed->count, placed->requests, placed->prepared);
+}
+
+int sandbox_read_prepared(const sandbox_limits *limits, uint32_t count, uint32_t max_size, uint32_t address, const uint8_t *data, uint32_t length,
+                          uint32_t *size, char *output_message, char *message)
+{
+  const sandbox_prepare_request requests[SANDBOX_MAX_PREPARED] = {{PREPARE_JPEG, max_size}, {PREPARE_DATA_URI, max_size}};
+  sandbox_prepared prepared[SANDBOX_MAX_PREPARED];
+  Placed placed = {.address = address, .length = length, .count = count, .data = data, .requests = requests, .prepared = prepared};
+  int status;
+
+  memset(prepared, 0, sizeof(prepared));
+  status = run_test(limits, 0, read_placed_prepared, &placed, message);
+  *size = prepared[0].size;
+  memcpy(output_message, prepared[0].message, SANDBOX_MESSAGE_SIZE);
   return status ? status : placed.status;
 }
 
