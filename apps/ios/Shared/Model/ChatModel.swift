@@ -98,6 +98,29 @@ class ItemsModel: ObservableObject {
         chatState.splits.isEmpty || chatState.splits.first != reversedChatItems.first?.id
     }
 
+    func newestPageAfter(_ cInfo: ChatInfo, _ cItem: ChatItem) -> Bool {
+        guard let newest = reversedChatItems.first(where: { !$0.isLiveDummy }) else { return true }
+        return !chatState.splits.contains(newest.id) && cItem.isAfter(newest, cInfo.chatType)
+    }
+
+    func keepSndStatus(_ cItem: ChatItem) {
+        let kept = chatState.sndStatusesNotAdded.first(where: { $0.itemId == cItem.id })?.status
+        chatState.sndStatusesNotAdded.removeAll(where: { $0.itemId == cItem.id })
+        let status = if let kept, shouldKeepOldSndCIStatus(oldStatus: kept, newStatus: cItem.meta.itemStatus) { kept } else { cItem.meta.itemStatus }
+        chatState.sndStatusesNotAdded.append((itemId: cItem.id, status: status))
+        if chatState.sndStatusesNotAdded.count > 32 { chatState.sndStatusesNotAdded.removeFirst() }
+    }
+
+    func withKeptSndStatus(_ cItem: ChatItem) -> ChatItem {
+        guard let i = chatState.sndStatusesNotAdded.firstIndex(where: { $0.itemId == cItem.id }) else { return cItem }
+        let kept = chatState.sndStatusesNotAdded.remove(at: i).status
+        var ci = cItem
+        if shouldKeepOldSndCIStatus(oldStatus: kept, newStatus: cItem.meta.itemStatus) {
+            ci.meta.itemStatus = kept
+        }
+        return ci
+    }
+
     init(secondaryIMFilter: SecondaryItemsModelFilter? = nil) {
         self.secondaryIMFilter = secondaryIMFilter
         publisher
@@ -727,12 +750,14 @@ final class ChatModel: ObservableObject {
         } else {
             cInfo = chatInfo
         }
+        let ciIM = getCIItemsModel(cInfo, cItem)
+        let item = ciIM?.withKeptSndStatus(cItem) ?? cItem
         updateChatInfo(cInfo)
         // update chat list
         if let i = getChatIndex(cInfo.id) {
             // update preview
             if cInfo.groupChatScope() == nil || cInfo.groupInfo?.membership.memberPending ?? false {
-                chats[i].chatItems = previewItems(cInfo, chats[i].chatItems, cItem)
+                chats[i].chatItems = previewItems(cInfo, chats[i].chatItems, item)
                 if case .rcvNew = cItem.meta.itemStatus {
                     unreadCollector.changeUnreadCounter(cInfo.id, by: 1, unreadMentions: cItem.meta.userMention ? 1 : 0, unreadSilent: cItem.meta.silent ? 1 : 0, unreadHighPriority: cItem.meta.highPriority ? 1 : 0)
                 }
@@ -747,8 +772,8 @@ final class ChatModel: ObservableObject {
             }
         }
         // add to current scope
-        if let ciIM = getCIItemsModel(cInfo, cItem) {
-            _ = _upsertChatItem(ciIM, cInfo, cItem)
+        if let ciIM {
+            _ = _upsertChatItem(ciIM, cInfo, item)
         }
     }
 
@@ -793,12 +818,14 @@ final class ChatModel: ObservableObject {
     }
 
     func upsertChatItem(_ cInfo: ChatInfo, _ cItem: ChatItem) -> Bool {
+        let newToChat = chatId == cInfo.id && cInfo.groupChatScope() == nil
+            && (getChat(cInfo.id)?.chatItems.last).map { cItem.isAfter($0, cInfo.chatType) } ?? true
         // update chat list
         var itemAdded: Bool = false
         if cInfo.groupChatScope() == nil {
             if let chat = getChat(cInfo.id) {
                 if let pItem = chat.chatItems.last {
-                    if pItem.id == cItem.id || (chatId == cInfo.id && im.reversedChatItems.first(where: { $0.id == cItem.id }) == nil) {
+                    if pItem.id == cItem.id || newToChat {
                         chat.chatItems = [cItem]
                     }
                 } else {
@@ -814,7 +841,11 @@ final class ChatModel: ObservableObject {
         }
         // update current scope
         if let ciIM = getCIItemsModel(cInfo, cItem) {
-            itemAdded = _upsertChatItem(ciIM, cInfo, cItem)
+            if newToChat || getChatItemIndex(ciIM, cItem) != nil || ciIM.newestPageAfter(cInfo, cItem) {
+                itemAdded = _upsertChatItem(ciIM, cInfo, cItem)
+            } else if cItem.chatDir.sent, let oldest = ciIM.reversedChatItems.last(where: { !$0.isLiveDummy }), cItem.isAfter(oldest, cInfo.chatType) {
+                ciIM.keepSndStatus(cItem)
+            }
         }
         return itemAdded
     }

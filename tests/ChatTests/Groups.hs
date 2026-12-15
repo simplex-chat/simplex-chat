@@ -121,6 +121,7 @@ chatGroupTests = do
     it "group message delete multiple (many chat batches)" testGroupMessageDeleteMultipleManyBatches
     it "group live message" testGroupLiveMessage
     it "live message recorded for the apps" testGroupLiveRecording
+    it "updates recorded for the apps" testGroupUpdatesRecording
     it "update group profile" testUpdateGroupProfile
     it "update member role" testUpdateMemberRole
     it "check owner role change" testOwnerRoleChange
@@ -1816,6 +1817,25 @@ testGroupLiveRecording ps = do
     seawater1 = "Seawater covers about 71 percent of the surface of the Earth and holds about 97 percent of all its water. Its average salinity is about 3.5 percent, so every kilogram of seawater contains about 35 grams of dissolved salts, mostly sodium chloride, with smaller amounts of magnesium, sulfate, calcium and potassium."
     seawater2 = seawater1 <> " The salts were carried into the oceans by rivers over hundreds of millions of years, as rain slowly dissolved minerals from rocks on land, and volcanic vents on the sea floor added more. Evaporation removes fresh water and leaves the salts behind, so seawater is saltier in warm and dry regions such as the Red Sea, and less salty near the poles and the mouths of large rivers."
     seawater3 = seawater2 <> " Seawater freezes at about minus 1.9 degrees Celsius rather than at zero, and it is densest just above its freezing point, so cold and salty water sinks near the poles and drives a slow circulation that carries heat around the whole planet over about a thousand years."
+
+testGroupUpdatesRecording :: HasCallStack => TestParams -> IO ()
+testGroupUpdatesRecording ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "bob" bobProfile $ \bob ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ (recordItemEvent events evt >> recordUpdateEvent events evt)}} testOpts {markRead = False} "alice" aliceProfile $ \alice -> do
+      createGroup2 "team" alice bob
+      threadDelay 1000000
+      eventsFixture "updates/group-statuses" events $ do
+        bob #> "#team hi"
+        alice <# "#team bob> hi"
+        hiId <- lastItemId bob
+        apiFixture "updates/group-statuses-sent" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send #1 text hello"]}
+        bob <# "#team alice> hello"
+        withCCTransaction alice (\db -> DB.query_ db "SELECT item_status FROM chat_items WHERE item_text = 'hello'") `shouldEventuallyReturn` [Only ("snd_rcvd ok complete" :: String)]
+        bob #> "#team later"
+        alice <# "#team bob> later"
+        bob #$> ("/_delete item #1 " <> hiId <> " broadcast", id, "message marked deleted")
+        alice <# "#team bob> [marked deleted] hi"
 
 testUpdateGroupProfile :: HasCallStack => TestParams -> IO ()
 testUpdateGroupProfile =

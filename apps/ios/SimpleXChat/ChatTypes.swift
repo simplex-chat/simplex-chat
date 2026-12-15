@@ -4073,6 +4073,12 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         meta.itemTs != prevItem.meta.itemTs
     }
 
+    public func isAfter(_ other: ChatItem, _ chatType: ChatType) -> Bool {
+        chatType == .group
+            ? (meta.itemTs, id) > (other.meta.itemTs, other.id)
+            : (meta.createdAt, id) > (other.meta.createdAt, other.id)
+    }
+
     public var isDeletedContent: Bool {
         switch content {
         case .sndDeleted: return true
