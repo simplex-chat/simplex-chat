@@ -382,6 +382,8 @@ library
       cbits/media-sandbox/wabt/wasm2c
       cbits/media-sandbox/wabt/third_party/simde
   cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
+  if arch(x86_64)
+    cc-options: -O3
   c-sources:
       cbits/media-sandbox/aeabi.c
       cbits/media-sandbox/clock.c
