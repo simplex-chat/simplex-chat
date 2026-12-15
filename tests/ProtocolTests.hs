@@ -57,6 +57,10 @@ longMsgTests = describe "Long messages" $ do
   it "leaves a message of one block as it is" $ do
     let evt = XMsgNew $ mcSimple $ MCText "hello"
     splitLongMsg supportedChatVRange evt `shouldBe` (evt, [])
+  it "counts an update with the whole text of the item as unchanged" $
+    updateChanged (L.nonEmpty [msgPart " rest"]) (MCText "start") (MCText "start rest") `shouldBe` False
+  it "counts an update that extends the item at a part boundary as changed" $
+    updateChanged (L.nonEmpty [msgPart " more"]) (MCText "start") (MCText "start") `shouldBe` True
   where
     splitsInBlocks n mc = do
       let (headEvt, conts) = splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)

@@ -401,7 +401,7 @@ Design choices of the build:
 8. On a relay, a post sent as the group and received from its owner has no author on its item.
    A signed one keeps its signer for history, so the signer's next post releases it, on the relay and at subscribers.
    The owner's next message does not release an unsigned one; its continuations are applied whenever they arrive.
-   Subscribers release an unsigned copy at the relay's next post.
+   Subscribers release an unsigned copy at the relay's next post; it stays partial if that relay is removed first.
    Releasing it at any owner's next post could drop a valid rest when two owners post at once.
    History sends an unsigned post whose rest is expected with the line of D9.
 9. The store reads a partial item by contact, or by member, or by the forwarding relay (section 1.3).
@@ -493,6 +493,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - In each: the head lists the length and hash of each continuation;
     every block fits with room for a signature; the start and the continuations join into the text.
 - `moreParts` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse.
+- `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
 
 `Direct.hs`:
 - "send, quote and edit long message" (R1, R3, R4, R8, R10):
@@ -519,6 +520,11 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - a head without its continuation, then its author leaves.
 - "show the received text of a long message when the user removes its author" (R9, D9):
   - a head without its continuation, then the user removes its author.
+- "keep a long message open for its rest after a reaction of its author" (R9, 2.1):
+  - a reaction between the head and its continuation; the continuation completes the item.
+- "drop continuations with SimpleX links where the group prohibits them, in the main scope only" (R6, 2.1):
+  - in the main scope the continuation is dropped, and the next message adds the line of D9;
+  - in a member support scope it completes the item.
 - "drop continuations that do not match the next part of the long message" (R3, R9, D22):
   - a continuation without a head;
   - a continuation of a later part;
@@ -536,6 +542,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - 15,000 emoji in 4 blocks, with the signed head;
   - the notification with the first and the last block, from the owner and from the relay;
   - the history of a signed item: the stored head and the continuations cut from the text.
+- "should notify the last block of an as-new edit of long channel post" (R2, D17, choice 14):
+  - the relay forwards the head and the last block of the edit with a notification.
 - "should refuse long channel post with an older relay" (R6, D5): `SELargeMsg`.
 - "should show the received text of long channel post when the rest is lost" (R6, R9):
   - the member shows the text received and the line of D9;
