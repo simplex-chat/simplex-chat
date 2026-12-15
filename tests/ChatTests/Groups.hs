@@ -20,7 +20,7 @@ import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
-import Control.Monad (forM_, replicateM_, void, when)
+import Control.Monad (forM_, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import Data.Aeson ((.:), (.:?))
@@ -16663,7 +16663,10 @@ testChannelLongPostOlderRelay ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfgOpts ps testCfg {chatVRange = prevRange $ chatVRange testCfg} relayTestOpts "bob" bobProfile $ \bob -> do
       _ <- prepareChannel1Relay "team" alice bob
-      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
+      r <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
+      case r of
+        Left (ChatErrorStore SELargeMsg) -> pure ()
+        _ -> expectationFailure $ show r
 
 testChannelLongPostLost :: HasCallStack => TestParams -> IO ()
 testChannelLongPostLost ps =
