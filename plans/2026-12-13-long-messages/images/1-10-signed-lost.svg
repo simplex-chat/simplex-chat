@@ -31,6 +31,6 @@
 <rect x="446" y="64" width="402" height="196" rx="8" fill="none" stroke="#D6D9E0"/>
 <text x="20" y="288" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A channel whose messages are signed: the signed head and a continuation that matches it arrived; the last continuation was lost,</text>
 <text x="20" y="308" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">and the author's next message arrived. The seal beside the time: the text shown was verified, as for any signed message.</text>
-<text x="20" y="328" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A continuation that does not match the head is not added; a relay records it as "message rejected: bad signature".</text>
+<text x="20" y="328" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A continuation that does not match the head is dropped, and the matching one can still complete the message.</text>
 <text x="20" y="348" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro and for its seal symbol.</text>
 </svg>
