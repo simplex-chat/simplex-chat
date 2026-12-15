@@ -59,6 +59,8 @@ typedef struct {
   uint32_t header;
 } Probe;
 
+SANDBOX_HIDDEN uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta);
+
 SANDBOX_HIDDEN void host_leave_module(sandbox *session);
 
 SANDBOX_HIDDEN void host_enter_module(sandbox *session);
