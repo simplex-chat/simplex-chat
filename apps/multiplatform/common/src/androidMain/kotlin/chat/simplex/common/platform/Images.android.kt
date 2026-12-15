@@ -3,8 +3,6 @@ package chat.simplex.common.platform
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.drawable.AnimatedImageDrawable
-import android.os.Build
 import android.util.LruCache
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.*
@@ -89,13 +87,6 @@ actual fun ImageBitmap.scale(width: Int, height: Int): ImageBitmap = asAndroidBi
 actual fun isImage(uri: URI): Boolean =
   MimeTypeMap.getSingleton().getMimeTypeFromExtension(getFileName(uri)?.split(".")?.last())?.contains("image/") == true
 
-actual fun isAnimImage(uri: URI, drawable: Any?): Boolean {
-  val isAnimNewApi = Build.VERSION.SDK_INT >= 28 && drawable is AnimatedImageDrawable
-  val isAnimOldApi = Build.VERSION.SDK_INT < 28 &&
-      (getFileName(uri)?.endsWith(".gif") == true || getFileName(uri)?.endsWith(".webp") == true)
-  return isAnimNewApi || isAnimOldApi
-}
-
 internal actual fun writeFrame(image: Long, frame: ImageBitmap): Int = chatImageNextFrameBitmap(image, frame.asAndroidBitmap())
 
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String =
@@ -103,6 +94,9 @@ actual fun resizeImageFileUri(uri: URI, maxSize: Int): String =
 
 actual fun resizeImageFileData(uri: URI, maxSize: Int): String =
   imageFileDescriptor(uri)?.let { chatResizeImageFd(it, maxSize, -1) } ?: ""
+
+actual fun prepareImageFile(uri: URI, options: PrepareImageOptions): PreparedPicture =
+  imageFileDescriptor(uri)?.let { prepareImage(null, it, options) } ?: PreparedPicture.Transient("unable to open the file")
 
 private fun imageFileDescriptor(uri: URI): Int? =
   try {

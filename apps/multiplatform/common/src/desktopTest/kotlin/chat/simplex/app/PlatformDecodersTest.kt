@@ -35,9 +35,6 @@ class PlatformDecodersTest {
     "common/src/androidMain/kotlin/chat/simplex/common/views/helpers/Utils.android.kt: ImageDecoder.createSource",
     "common/src/androidMain/kotlin/chat/simplex/common/views/helpers/Utils.android.kt: ImageDecoder.decodeBitmap",
     "common/src/androidMain/kotlin/chat/simplex/common/views/helpers/Utils.android.kt: BitmapFactory.decodeFile",
-    "common/src/androidMain/kotlin/chat/simplex/common/views/helpers/Utils.android.kt: ImageDecoder.createSource",
-    "common/src/androidMain/kotlin/chat/simplex/common/views/helpers/Utils.android.kt: ImageDecoder.decodeDrawable",
-    "common/src/androidMain/kotlin/chat/simplex/common/views/helpers/Utils.android.kt: Drawable.createFromPath",
     "common/src/desktopMain/kotlin/chat/simplex/common/views/helpers/Utils.desktop.kt: ImageIO.read",
   )
 

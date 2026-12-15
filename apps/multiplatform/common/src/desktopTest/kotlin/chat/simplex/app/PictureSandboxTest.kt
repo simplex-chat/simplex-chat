@@ -1,20 +1,30 @@
 package chat.simplex.app
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import chat.simplex.common.platform.*
+import chat.simplex.common.views.chat.ComposePreview
+import chat.simplex.common.views.chat.ComposeState
+import chat.simplex.common.views.chat.processPickedMedia
+import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
+import chat.simplex.common.views.helpers.UploadContent
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assume.assumeTrue
+import java.awt.image.BufferedImage
 import java.io.File
 import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.imageio.ImageIO
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class PictureSandboxTest {
   @BeforeTest
@@ -93,6 +103,31 @@ class PictureSandboxTest {
   fun refusedPicturesShowThePlaceholder() {
     assertEquals(64, base64ToBitmap(dataUri("$GIFS/animated-4320x4321.gif")).width)
     assertEquals(64, base64ToBitmap("data:image/png;base64,AAAA").width)
+  }
+
+  @Test
+  fun pickedPicturesAreSentAsTheCorePreparesThem() = withTempDir { dir ->
+    val jpeg = File(dir.toFile(), "picked.jpg").apply { writeBytes(File(TEST_JPG).readBytes()) }
+    val (images, content) = pickMedia(jpeg)
+    assertTrue(images.single().startsWith("data:image/jpg;base64,"))
+    assertTrue((content.single() as UploadContent.PreparedImage).uri.toFile().length() in 1..MAX_IMAGE_SIZE)
+    val gif = File(dir.toFile(), "picked.gif").apply { writeBytes(File("$GIFS/animated.gif").readBytes()) }
+    assertEquals(listOf<UploadContent>(UploadContent.AnimatedImage(gif.toURI())), pickMedia(gif).second)
+  }
+
+  @Test
+  fun aPickedPictureInAFormatTheCoreDoesNotDecodeIsConvertedByThePlatform() = withTempDir { dir ->
+    val wbmp = File(dir.toFile(), "picked.png").apply { ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_BYTE_BINARY), "wbmp", this) }
+    val (images, content) = pickMedia(wbmp)
+    assertTrue(images.single().startsWith("data:image/"))
+    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(wbmp.toURI())), content)
+  }
+
+  private fun pickMedia(picked: File): Pair<List<String>, List<UploadContent>> {
+    val state = mutableStateOf(ComposeState(useLinkPreviews = false))
+    runBlocking { state.processPickedMedia(listOf(picked.toURI()), null) }
+    val media = state.value.preview as ComposePreview.MediaPreview
+    return media.images to media.content
   }
 
   private fun dataUri(path: String): String = "data:image/jpg;base64," + Base64.getEncoder().encodeToString(File(path).readBytes())

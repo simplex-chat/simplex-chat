@@ -161,8 +161,6 @@ expect fun getFileSize(uri: URI): Long?
 
 expect fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true): ImageBitmap?
 
-expect fun getDrawableFromUri(uri: URI, withAlertOnException: Boolean = true): Any?
-
 fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverrides? {
   uri.inputStream().use {
     runCatching {
@@ -182,8 +180,45 @@ fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverri
 
 fun saveImage(uri: URI): CryptoFile? {
   return try {
-    val encrypted = chatController.appPrefs.privacyEncryptLocalFiles.get()
     val (dataResized, ext) = resizeImageFromUri(uri) ?: return null
+    saveImageData(dataResized, ext)
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt saveImage error: ${e.stackTraceToString()}")
+    null
+  }
+}
+
+fun savePreparedImageInTmp(picture: String): URI? {
+  return try {
+    val data = Base64.getDecoder().decode(picture)
+    val ext = if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg"
+    tmpDir.mkdirs()
+    val destFile = File(tmpDir, generateNewFileName("IMG", ext, tmpDir))
+    destFile.writeBytes(data)
+    destFile.deleteOnExit()
+    ChatModel.filesToDelete.add(destFile)
+    destFile.toURI()
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt savePreparedImageInTmp error: ${e.stackTraceToString()}")
+    null
+  }
+}
+
+fun savePreparedImage(uri: URI): CryptoFile? {
+  val file = uri.toFile()
+  return try {
+    saveImageData(file.readBytes(), file.extension)
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt savePreparedImage error: ${e.stackTraceToString()}")
+    null
+  } finally {
+    file.delete()
+  }
+}
+
+private fun saveImageData(dataResized: ByteArray, ext: String): CryptoFile? {
+  return try {
+    val encrypted = chatController.appPrefs.privacyEncryptLocalFiles.get()
     val destFileName = generateNewFileName("IMG", ext, File(getAppFilePath("")))
     val destFile = File(getAppFilePath(destFileName))
     if (encrypted) {

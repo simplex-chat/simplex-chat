@@ -7,7 +7,6 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.*
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.media.MediaMetadataRetriever
 import android.os.*
 import android.provider.OpenableColumns
@@ -247,22 +246,6 @@ actual fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean): ImageBitma
   } else {
     BitmapFactory.decodeFile(getAppFilePath(uri))
   }?.asImageBitmap()
-}
-
-actual fun getDrawableFromUri(uri: URI, withAlertOnException: Boolean): Any? {
-  return if (Build.VERSION.SDK_INT >= 28) {
-    try {
-      val source = ImageDecoder.createSource(androidAppContext.contentResolver, uri.toUri())
-      ImageDecoder.decodeDrawable(source)
-    } catch (e: Exception) {
-      Log.e(TAG, "Error while decoding drawable: ${e.stackTraceToString()}")
-      if (withAlertOnException) showImageDecodingException()
-
-      null
-    }
-  } else {
-    Drawable.createFromPath(getAppFilePath(uri))
-  }
 }
 
 actual suspend fun saveTempImageUncompressed(image: ImageBitmap, asPng: Boolean): File? {

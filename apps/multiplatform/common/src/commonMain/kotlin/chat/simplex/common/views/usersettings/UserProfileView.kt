@@ -82,7 +82,7 @@ fun UserProfileLayout(
       sheetContent = {
         GetImageBottomSheet(
           chosenImage,
-          onImageChange = { bitmap -> profileImage.value = resizeImageToStrSize(cropToSquare(bitmap), maxDataSize = 12500) },
+          onImageChange = { profileImage.value = it },
           hideBottomSheet = {
             scope.launch { bottomSheetModalState.hide() }
           })

@@ -33,7 +33,6 @@ expect fun ImageBitmap.addLogo(size: Float): ImageBitmap
 expect fun ImageBitmap.scale(width: Int, height: Int): ImageBitmap
 
 expect fun isImage(uri: URI): Boolean
-expect fun isAnimImage(uri: URI, drawable: Any?): Boolean
 
 enum class ImageFileType(val signatures: List<List<Int?>>) {
   JPEG(listOf(listOf(0xFF, 0xD8, 0xFF))),
@@ -149,6 +148,7 @@ fun prepareImage(path: String?, fd: Int, options: PrepareImageOptions): Prepared
 
 expect fun resizeImageFileUri(uri: URI, maxSize: Int): String
 expect fun resizeImageFileData(uri: URI, maxSize: Int): String
+expect fun prepareImageFile(uri: URI, options: PrepareImageOptions): PreparedPicture
 
 fun resizeImageFileToStrSize(uri: URI, maxDataSize: Long): String? =
   resizeImageFileUri(uri, maxDataSize.toInt()).ifEmpty {

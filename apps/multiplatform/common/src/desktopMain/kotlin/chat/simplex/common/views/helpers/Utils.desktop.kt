@@ -153,9 +153,6 @@ actual fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean): ImageBitma
     null
   }
 
-// LALAL implement to support animated drawable
-actual fun getDrawableFromUri(uri: URI, withAlertOnException: Boolean): Any? = null
-
 actual suspend fun saveTempImageUncompressed(image: ImageBitmap, asPng: Boolean): File? {
   val file = simplexWindowState.saveDialog.awaitResult()
   return if (file != null) {

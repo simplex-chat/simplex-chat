@@ -139,11 +139,6 @@ actual fun isImage(uri: URI): Boolean {
       path.endsWith(".jpeg")
 }
 
-actual fun isAnimImage(uri: URI, drawable: Any?): Boolean {
-  val path = uri.toFile().path.lowercase()
-  return path.endsWith(".gif") || path.endsWith(".webp")
-}
-
 internal actual fun writeFrame(image: Long, frame: ImageBitmap): Int {
   val bitmap = frame.asSkiaBitmap()
   val pixels = bitmap.peekPixels() ?: return -1
@@ -158,6 +153,8 @@ internal actual fun writeFrame(image: Long, frame: ImageBitmap): Int {
 actual fun resizeImageFileUri(uri: URI, maxSize: Int): String = chatResizeImageFileUri(uri.toFile().absolutePath, maxSize)
 
 actual fun resizeImageFileData(uri: URI, maxSize: Int): String = chatResizeImageFile(uri.toFile().absolutePath, maxSize, -1)
+
+actual fun prepareImageFile(uri: URI, options: PrepareImageOptions): PreparedPicture = prepareImage(uri.toFile().absolutePath, -1, options)
 
 // https://stackoverflow.com/a/68926993
 fun BufferedImage.rotate(angle: Double): BufferedImage {
