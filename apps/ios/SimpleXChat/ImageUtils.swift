@@ -10,6 +10,7 @@ import Foundation
 import SwiftUI
 import AVKit
 import LinkPresentation
+import UniformTypeIdentifiers
 
 public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
     if let file = file, file.loaded {
@@ -61,8 +62,8 @@ public final class PictureFrames {
     public let frameCount: Int
     public let loopCount: Int
     public let animated: Bool
+    public let hasAlpha: Bool
     private let handle: UnsafeMutableRawPointer
-    private let hasAlpha: Bool
     private let colourSpace: CGColorSpace
 
     fileprivate init(_ handle: UnsafeMutableRawPointer, _ info: chat_image_info) {
@@ -109,19 +110,20 @@ public final class PictureFrames {
     }
 }
 
-public func openPicture(_ source: PictureSource) -> OpenedPicture {
+public func openPicture(_ source: PictureSource, picked: Bool = false) -> OpenedPicture {
     var info = chat_image_info()
     let handle: UnsafeMutableRawPointer?
+    let cPicked: Int32 = picked ? 1 : 0
     switch source {
     case let .dataUri(uri):
         var cUri = uri.cString(using: .utf8)!
-        handle = chat_image_open(&cUri, nil, nil, 0, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+        handle = chat_image_open(&cUri, nil, nil, cPicked, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
     case let .file(path, cryptoArgs):
         var cPath = path.cString(using: .utf8)!
         if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
-            handle = chat_image_open(&cPath, &cKey, &cNonce, 0, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+            handle = chat_image_open(&cPath, &cKey, &cNonce, cPicked, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
         } else {
-            handle = chat_image_open(&cPath, nil, nil, 0, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+            handle = chat_image_open(&cPath, nil, nil, cPicked, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
         }
     }
     if let handle {
@@ -219,6 +221,14 @@ private func loadPicture(_ source: PictureSource, key: String) -> LoadedPicture?
     refusedPictures.insert(key)
     refusedPicturesLock.unlock()
     return nil
+}
+
+func loadPickedImage(_ path: String) -> UIImage? {
+    switch openPicture(.file(path, nil), picked: true) {
+    case let .opened(frames): frames.nextFrame().map { UIImage(cgImage: $0.image) }
+    case .unsupported: UIImage(contentsOfFile: path)
+    case .refused, .failed: nil
+    }
 }
 
 public enum ImageFileType: CaseIterable {
@@ -444,7 +454,7 @@ public func saveWallpaperFile(url: URL) -> String? {
 public func saveWallpaperFile(image: UIImage) -> String? {
     let hasAlpha = imageHasAlpha(image)
     let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", hasAlpha ? "png" : "jpg", fullPath: true))
-    guard let dataResized = resizeImageToDataSize(image, maxDataSize: 5_000_000, hasAlpha: hasAlpha) else { return nil }
+    guard let dataResized = resizeImageToDataSize(image, maxDataSize: MAX_WALLPAPER_SIZE, hasAlpha: hasAlpha) else { return nil }
     do {
         try dataResized.write(to: destFile)
         return destFile.lastPathComponent
@@ -629,14 +639,14 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
         }
         if let metadata = metadata,
            let imageProvider = metadata.imageProvider,
-           imageProvider.canLoadObject(ofClass: UIImage.self) {
-            imageProvider.loadObject(ofClass: UIImage.self){ object, error in
+           imageProvider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            imageProvider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
                 var linkPreview: LinkPreview? = nil
                 if let error = error {
                     logger.error("Couldn't load image preview from link metadata with error: \(error.localizedDescription)")
                 } else {
-                    if let image = object as? UIImage,
-                       let resized = resizeImageToStrSizeSync(image, maxDataSize: 14000),
+                    if let data,
+                       let resized = linkPicturePreview(data),
                        let title = metadata.title,
                        let uri = metadata.originalURL {
                         linkPreview = LinkPreview(uri: uri.absoluteString, title: title, image: resized)
@@ -648,6 +658,21 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
             logger.error("Could not load link preview image")
             cb(nil)
         }
+    }
+}
+
+private func linkPicturePreview(_ data: Data) -> String? {
+    let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "link", "data", fullPath: true))
+    do {
+        try data.write(to: url)
+    } catch let err {
+        logger.error("linkPicturePreview write error: \(err.localizedDescription)")
+        return nil
+    }
+    defer { try? FileManager.default.removeItem(at: url) }
+    return switch preparePicture(url, picked: false, maxSize: nil, previewMaxSize: 14000) {
+    case let .prepared(_, preview), let .animation(preview), let .animationBeyondOthers(preview): preview
+    case .unsupported, .tooLarge, .refused, .transient: nil
     }
 }
 

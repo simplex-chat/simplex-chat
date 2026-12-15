@@ -33,6 +33,7 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
     var addMedia: (_ content: UploadContent) async -> Void
     var selectionLimit: Int
     var filter: PHPickerFilter = .any(of: [.images, .videos])
+    var pictureMaxSize = MAX_IMAGE_SIZE
     var finishedPreprocessing: () -> Void = {}
     var didFinishPicking: (_ didSelectItems: Bool) async -> Void
 
@@ -74,7 +75,7 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
             await withCheckedContinuation { cont in
                 loadFileURL(p, type: imageFileType(p)) { url in
                     if let url = url {
-                        let img = UploadContent.loadImageFileFromURL(url: url)
+                        let img = UploadContent.loadImageFileFromURL(url: url, maxSize: self.parent.pictureMaxSize)
                         cont.resume(returning: img)
                     } else {
                         cont.resume(returning: nil)

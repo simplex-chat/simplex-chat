@@ -332,7 +332,7 @@ public enum WallpaperType: Equatable {
                 res = (PresetWallpaper.from(filename) ?? PresetWallpaper.cats).res
             } else {
                 // In case of unintentional image deletion don't crash the app
-                res = UIImage(contentsOfFile: getWallpaperFilePath(filename).path)
+                res = loadPickedImage(getWallpaperFilePath(filename).path)
             }
             if let res {
                 WallpaperType.cachedImages[filename] = res

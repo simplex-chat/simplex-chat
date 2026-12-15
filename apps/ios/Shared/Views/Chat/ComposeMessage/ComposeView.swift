@@ -349,8 +349,8 @@ enum UploadContent: Equatable {
         }
     }
 
-    static func loadImageFileFromURL(url: URL) -> UploadContent? {
-        switch preparePicture(url, previewMaxSize: 14000) {
+    static func loadImageFileFromURL(url: URL, maxSize: Int64 = MAX_IMAGE_SIZE) -> UploadContent? {
+        switch preparePicture(url, maxSize: maxSize, previewMaxSize: 14000) {
         case let .prepared(picture?, preview):
             if let data = Data(base64Encoded: picture), let image = UIImage(data: data) {
                 return .preparedImage(image: image, picture: data, preview: preview)

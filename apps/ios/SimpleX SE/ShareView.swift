@@ -24,7 +24,7 @@ struct ShareView: View {
                         let isSelected = model.selected == chat
                         HStack {
                             profileImage(
-                                chatInfoId: chat.chatInfo.id,
+                                image: chat.chatInfo.image,
                                 icon: chatIcon(chat.chatInfo),
                                 size: 30
                             )
@@ -75,6 +75,12 @@ struct ShareView: View {
                     password = String()
                 }
                 Button("Cancel", role: .cancel) { model.completion() }
+            } else if let file = model.tooLargePicture {
+                Button("Send as file") { model.sendAsFile(file) }
+                Button("Cancel", role: .cancel) {
+                    removeFile(file.filePath)
+                    model.completion()
+                }
             } else {
                 Button("Ok") { model.completion() }
             }
@@ -209,8 +215,8 @@ struct ShareView: View {
         .background(Material.ultraThin)
     }
 
-    @ViewBuilder private func profileImage(chatInfoId: ChatInfo.ID, icon: Image, size: Double) -> some View {
-        if let uiImage = model.profileImages[chatInfoId] {
+    @ViewBuilder private func profileImage(image: String?, icon: Image, size: Double) -> some View {
+        if let uiImage = imageFromBase64(image) {
             clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius)
         } else {
             icon
