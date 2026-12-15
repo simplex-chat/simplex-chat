@@ -4,6 +4,9 @@ Part 1 of the plan, for people: what users see and do, then the design at the le
 [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md), one open: Q22. The UX was accepted
 with the answers of 14 Dec (D1); the specification, part 3, follows.
 
+Pending your answer to Q22: this version includes Q22's proposal, calls on the phone during a session; each place it
+changes is marked "(Q22, pending)", and the commit that made them is reverted if you choose (b).
+
 The screens drawn here show the change approximately: the apps stay as close to their current design as possible, as
 all of them will be redesigned (D54).
 
@@ -34,7 +37,7 @@ Calls:
 | U5 | A user on a lossy or slow network, or whose network changes during a call | The call connects and recovers at least as on master, with less battery use (D14); between two new phone apps, video in H.264 in hardware (D11) |
 | U6 | A user who set their own ICE servers, "always use relay", or a SOCKS proxy | Calls use the servers and the relay setting as today, and the proxy when it is on (D45) |
 | U7 | A terminal app user whom a contact calls | One line says that the contact calls; calls are made in the mobile and desktop apps (D5) |
-| U8 | A user whose desktop uses the phone's chats when a contact calls the phone's profile | The call rings on the desktop and is taken there, its audio and video between the desktop and the contact, as today; the phone rings too, and answering there ends the session (D52) |
+| U8 | A user whose desktop uses the phone's chats when a contact calls the phone's profile | The call rings on the desktop and on the phone; either device answers, the session stays, and the other stops ringing; on the desktop its audio and video run between the desktop and the contact, as today (Q22, pending) |
 
 The device link:
 
@@ -49,7 +52,7 @@ The device link:
 | U15 | A user who unlinks on either device | The link is removed on both |
 | U16 | A user with several desktops | One session at a time; another desktop's request asks to switch |
 | U17 | A user whose phone is offline, or whose app is closed with notifications off | The desktop says so, with a hint and then "No response" |
-| U18 | A user whose phone is locked or away from the desk during a session | Messages and calls reach the user on both devices; opening one on the phone ends the session (D52) |
+| U18 | A user whose phone is locked or away from the desk during a session | Messages and calls reach the user on both devices; opening a message on the phone ends the session (D52), and answering a call there keeps it (Q22, pending) |
 | U19 | A user in a call on the desktop when the session reconnects or ends | The call goes on through a short loss, and ends with the session (D53) |
 
 ## 3. Product surface
@@ -70,10 +73,10 @@ The device link:
 | Desktop "Link a mobile" | a QR code with the address and port, with port, firewall and discovery settings | a code for one use, valid 10 minutes, without network settings |
 | Desktop "Linked mobiles" | Connect: a new QR code or a search | Connect starts a session from any network; the connection's label; per phone, "Connect without confirmation", off by default (D46) |
 | Desktop, a phone's request | none | a dialog with Connect and Not now, unless "Connect without confirmation" is on for that phone (D46) |
-| Phone, a desktop's request | none | a sheet with Connect and Not now; a notification when the app is closed |
+| Phone, a desktop's request | none | a sheet with Connect and Not now; a notification when the app is closed; during a call on the phone, over the call screen, and connecting keeps the call (Q22, pending) |
 | Both devices in a session | no label of the connection | Local network, Direct or Via relay; Reconnecting; Disconnected with Connect again |
 | Phone in the background | iOS: the session stops; Android: a service only while the screen is open (ConnectDesktopView.kt:61-68) | iPhone: a Live Activity, or a notification on iOS 15 to 16.0; Android: a notification for the whole session |
-| Notifications of the phone's profiles during a session | on the desktop, as the phone's core sends its events there (Controller.hs:1832-1837); the phone stays on its session screen | on both devices; opening one on the phone, or answering a call there, ends the session (D52) |
+| Notifications of the phone's profiles during a session | on the desktop, as the phone's core sends its events there (Controller.hs:1832-1837); the phone stays on its session screen | on both devices; opening a message on the phone ends the session (D52); a call rings on both, either answers, and the session stays (Q22, pending) |
 | A desktop call when the session is lost | not handled: the call goes on with no path for its messages | it goes on while its own connection holds and ends with the session; Disconnect during it asks first on the desktop (D53) |
 | A desktop's code opened outside "Link a desktop" | not recognised | an alert that points to Use from desktop (D47) |
 | Old local-network links | the only links | a notice that they stop working in the stable release after this work, and "Upgrade link" (D51) |
@@ -101,7 +104,8 @@ Under Wayland the system's dialog chooses the screen, as WebRTC leaves the choic
 
 While the desktop uses the phone's chats, a call to the phone's profile rings on the desktop, as today: the phone's
 core sends its events to the desktop during a session (Controller.hs:1832-1837). The desktop runs the call's audio and
-video, and the phone's core sends the call's messages (CallView.desktop.kt:40-59). The phone rings too (D52).
+video, and the phone's core sends the call's messages (CallView.desktop.kt:40-59). The phone rings too (D52); either
+device answers, and the session stays (Q22, pending).
 
 ![U8: a call during a session](images/1-05-call-during-session.svg)
 
@@ -111,7 +115,8 @@ A desktop and a phone are linked once (D16, D19).
 
 ![U9: when linking does not work](images/1-15-link-errors.svg)
 
-Either device starts a session (D26); each asks, unless its setting for the other allows it (D27, D46).
+Either device starts a session (D26); each asks, unless its setting for the other allows it (D27, D46). During a call
+on the phone, the request shows over the call, and the call goes on (Q22, pending).
 
 ![U10: from the desktop](images/1-07-session-from-desktop.svg)
 
@@ -171,22 +176,22 @@ What each story does on master, in code:
 | R7 (U3) | Desktop calls keep what the browser gives: audio and video, screen sharing and the choice of devices, which follows the system's default and falls back to it when a device is unplugged (D43). Under Wayland the system's dialog chooses the screen; on macOS the system asks for the app's permission for the camera at the first video call, for the microphone unless allowed for voice messages, and for the screen at the first share. |
 | R8 (U7) | The terminal app shows one line per call event (D5). |
 | R9 (U1, U2) | A call's video is decoded outside the app's process on Android and desktop, and its packets and audio in it; iOS as today (D7). |
-| R10 (U8) | During a session, a call to the phone's profile rings on the desktop and is taken there: its audio and video run between the desktop and the contact, and its messages pass through the phone's core; calls of the desktop's own profiles ring and run on the desktop as today. The phone rings too; answering there ends the session first (D52). |
+| R10 (U8) | During a session, a call to the phone's profile rings on the desktop and is taken there: its audio and video run between the desktop and the contact, and its messages pass through the phone's core; calls of the desktop's own profiles ring and run on the desktop as today. The phone rings too; a call answered on the phone runs on the phone, with its events there, and the session stays; the device that did not answer stops ringing (Q22, pending). |
 | R11 (U9) | One scan of a code for one use, valid 10 minutes, links a desktop; the code of the connection is checked on both devices at the first link only (D16, D19). A desktop's code opened elsewhere on the phone shows an alert that points to Use from desktop (D47). |
 | R12 (U9–U12) | Linked devices connect on any networks: directly when they can, through a SimpleX relay otherwise, and over the local network when both are on it (D15, D20, D21). |
-| R13 (U10, U11) | Either device starts a session. The phone asks with one tap when the app is open, and with a notification otherwise, whose tap connects; it accepts without a tap only when the app is open and "Connect without asking" is on for that desktop, off by default (D26, D27, D48, D49). The desktop asks for a session that the phone starts, unless "Connect without confirmation" is on for that phone, off by default (D46). |
+| R13 (U10, U11) | Either device starts a session. The phone asks with one tap when the app is open, and with a notification otherwise, whose tap connects; it accepts without a tap only when the app is open and "Connect without asking" is on for that desktop, off by default (D26, D27, D48, D49). The desktop asks for a session that the phone starts, unless "Connect without confirmation" is on for that phone, off by default (D46). During a call on the phone, the request is shown over the call screen, and the session starts with the call going on (Q22, pending). |
 | R14 (U10, U17) | A request expires after 2 minutes; the desktop shows a hint after 20 seconds and "No response" when it expires. |
 | R15 (U12) | Both devices show how they are connected, Local network, Direct or Via relay, with one line on what each means. |
 | R16 (U12) | After a network change, the session reconnects without action for up to 2 minutes; then both devices say it ended, with Connect again. |
 | R17 (U13) | A session continues while the phone is locked or in the background (D25): on iOS 17 and later with a Live Activity with Disconnect; on iOS 16.1 to 16.x with a Live Activity whose tap opens the desktop screen; on iOS 15 to 16.0, or with Live Activities off, with a notification with Disconnect; on Android with a notification for the whole session, with Disconnect. |
 | R18 (U14) | No new local-network links; an old link keeps working with a notice until the stable release after this work (D51), and one scan with a confirmation on the phone upgrades it, keeping its files (D22, D23, D24). |
 | R19 (U15) | Unlinking on either device removes the link on both, also during a session. |
-| R20 (U16) | The phone has one session at a time; another desktop's request asks to switch, never without a tap; during a call on the connected desktop, the switch says that the call ends, as Disconnect asks first (D53). |
+| R20 (U16) | The phone has one session at a time; another desktop's request asks to switch, never without a tap; during a call on the connected desktop, the switch says that the call ends, as Disconnect asks first (D53); a call on the phone goes on (Q22, pending). |
 | R21 (U9–U17) | With a SOCKS proxy on, the local path is allowed, and the relay is reached through the proxy over TCP (D29), as for calls (D45). |
 | R22 (U9–U16) | A link stays when chat profiles are deleted, and a desktop without a profile can link (D28). |
 | R23 | The design is the simplest that meets these rules, built for the end state, without moved code; third-party code as submodules with patch files (D34, D36, D37, D40). |
-| R24 (U18) | During a session, both devices show the notifications of the phone's profiles; opening a notification of the phone's profiles on the phone, or answering a call there, ends the session at once, in the app and on the lock screen alike; a call that rings on both stops on one when the other answers (D52). |
-| R25 (U19) | A desktop call during a session goes on while its own connection holds and ends when its session ends; the phone's core then ends the call with the contact. Disconnect during the call asks first on the desktop and on the phone's session screen; the Disconnect of the phone's Live Activity or notification ends both without asking (D53). |
+| R24 (U18) | During a session, both devices show the notifications of the phone's profiles; opening a message notification of the phone's profiles on the phone ends the session at once, in the app and on the lock screen alike (D52); answering a call there keeps the session; a call that rings on both stops on one when the other answers (Q22, pending). |
+| R25 (U19) | A desktop call during a session goes on while its own connection holds and ends when its session ends; the phone's core then ends the call with the contact. Disconnect during the call asks first on the desktop and on the phone's session screen; the Disconnect of the phone's Live Activity or notification ends both without asking (D53). A call taken on the phone goes on when the session ends (Q22, pending). |
 
 ## 6. System design
 
@@ -252,7 +257,7 @@ stateDiagram-v2
     SessionConnected --> SessionReconnecting: path lost
     SessionReconnecting --> SessionConnected: ICE restart
     SessionReconnecting --> [*]: 2 min
-    SessionConnected --> [*]: Disconnect, unlink, another desktop, a chat or call opened on the phone (D52)
+    SessionConnected --> [*]: Disconnect, unlink, another desktop, a chat opened on the phone (D52; Q22, pending)
     Requested --> [*]: 2 min, declined
   }
 ```
@@ -271,7 +276,7 @@ During a session the desktop runs the call's media, and the phone's core sends t
 | Pairing | The desktop shows a one-time invitation with the path `/d`, whose data holds the first offer (D19); the phone joins, and the code of the connection is checked once. |
 | Built in, as recommended in the device-link plan | The code expires after 10 minutes; a request after 2 minutes, with the desktop's hint at 20 seconds; reconnection lasts up to 2 minutes. A `/d` link, on the host of the SMP server that holds it, opened in a browser shows that server's page, on servers updated for `/d` links: "Open this link in SimpleX Chat on your phone, in Use from desktop." (strip U9); pairing works without the page, as the code is scanned in the app. |
 | Sessions | `x.rtc.*` messages over the pair's connection start a session (D18); WebRTC connects directly, over the local network or through a relay (D20); the remote-control session runs over the data channel as a stream, with HTTP/2 (D21). Each device has a setting per link for sessions that the other starts: "Connect without asking" on the phone (D27), "Connect without confirmation" on the desktop (D46). |
-| During a session | The phone's core sends its events to the desktop and also passes the notifications of its messages and calls to the phone's app; opening one on the phone ends the session (D52); a desktop call ends with its session (D53). |
+| During a session | The phone's core sends its events to the desktop and also passes the notifications of its messages to the phone's app; opening one on the phone ends the session (D52); each call runs on the device that took it, with its events sent there, and an invitation goes to both (Q22, pending); a desktop call ends with its session (D53). |
 | Old links | Local-network links keep today's code and their files, with a notice, until the stable release after this work (D51); the upgrade reuses their records (D23). |
 | Network | Calls and sessions use the ICE servers and static TURN credentials (D13); with a SOCKS proxy, calls and the device link reach the relay through it over TCP (D29, D45). |
 | Background | iPhone: silent audio and a Live Activity, or a notification on iOS 15 to 16.0 (D25); Android: the foreground service for the whole session. |

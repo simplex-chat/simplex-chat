@@ -290,6 +290,8 @@ answer is named by that number.
 - Date and place: 14 Dec 2026, the plan's page, option (b) of Q19, 18:02 UTC.
 - Earlier id: none.
 - Shapes: R10, R24
+- Pending your answer to Q22: with its option (a), answering a call on the phone keeps the session, and the call runs on
+  the phone; opening a notification still ends the session.
 
 ### D29. The device link with a SOCKS proxy
 - Decision: with a SOCKS proxy on, the local path is allowed, and the relay is reached through the proxy over TCP.

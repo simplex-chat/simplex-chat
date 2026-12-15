@@ -1,8 +1,9 @@
 # Calls and the device link: specification
 
 Part 3 of the plan, for the agents who implement the work and for code reviewers. It follows part 1
-([1-people.md](1-people.md)) and the decisions ([2-decisions.md](2-decisions.md)). It follows the recommended answer
-of the open question Q22 in [questions.md](questions.md), which also holds the dependencies T1 and T2 of section 8.
+([1-people.md](1-people.md)) and the decisions ([2-decisions.md](2-decisions.md)). It includes the proposal of the
+open question Q22 in [questions.md](questions.md), calls on the phone during a session, pending ep's answer: each place
+it changes is marked "(Q22, pending)". questions.md also holds the dependencies T1 and T2 of section 8.
 
 Citations:
 
@@ -33,11 +34,26 @@ data CallCapabilities = CallCapabilities
 `h264` is `True` when the sending app's call engine sends and receives H.264 in the frame format of 4.1: the Android
 and iOS apps of this work. The desktop app sends `False` (D11).
 
-A new event is sent to the phone's app when the linked desktop answered or rejected an invitation that also rings on
-the phone (D52):
+Each call records the device that took it (Q22, pending). `Call` (chat:Call.hs:37-45) gains one field, `Nothing` for
+an invitation not yet answered and for a call read from the database (chat:Store/Profiles.hs:1118):
 
 ```haskell
-  | CEvtCallHandledOnDesktop {user :: User, contact :: Contact}
+data CallDevice = CDLocal | CDRemoteCtrl
+
+data Call = Call
+  { ...,
+    callDevice :: Maybe CallDevice
+  }
+```
+
+`ChatController` (chat:Controller.hs:307) gains `commandSource :: CommandSource` (chat:Controller.hs:745-748),
+`CSLocal` in `newChatController` (src/Simplex/Chat.hs:221), and set for each command in `execChatCommand` (3.2).
+
+A new event is sent to the device that did not take a call that rang on both, when the other device answered or
+rejected it (D52; Q22, pending):
+
+```haskell
+  | CEvtCallHandledElsewhere {user :: User, contact :: Contact}
 ```
 
 ### 1.2 Core: the device link
@@ -276,19 +292,18 @@ The phone's core, when a session ends:
 ```
 on session end (any reason) on the phone:
   for each call in currentCalls:
-    if callState is CallInvitationReceived: keep        -- the phone may still answer it
-    else: send x.call.end; delete from currentCalls; toView CEvtCallEnded to the local queue
+    if callDevice is Just CDRemoteCtrl: send x.call.end; delete from currentCalls; toView CEvtCallEnded
+    else: keep        -- an invitation the phone may still answer, or a call taken on the phone (Q22, pending)
 ```
 
 `cancelActiveRemoteCtrl` (chat:Remote.hs:677-691) gains this step. Today a session's end leaves `currentCalls` as it
 is: the map (chat:Controller.hs:327) is read only by chat:Library/Commands.hs:384, 1587, 1663, 4407 and
-chat:Library/Subscriber.hs:3157, 3235. While a session runs, the calls in `currentCalls` other than invitations are the
-desktop's, as the phone is not in a call when a session starts (2.2) and answering on the phone ends the session first
-(3.2). The desktop ends what it holds of that phone when the session ends (D53): the handler of `RemoteHostStopped`
-(kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3588-3625) ends an active call whose `remoteHostId` is
-the stopped host, with the alert of strip 1-17, and removes that host's ringing invitations (`callInvitations`,
-`activeCallInvitation`) with their notification, as the handler of `CallEnded` does for one invitation
-(kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3539-3543).
+chat:Library/Subscriber.hs:3157, 3235. The desktop's calls are those whose `callDevice` is `CDRemoteCtrl` (1.1, 3.2;
+Q22, pending). The desktop ends what it holds of that phone when the session ends (D53): the handler of
+`RemoteHostStopped` (kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3588-3625) ends an active call
+whose `remoteHostId` is the stopped host, with the alert of strip 1-17, and removes that host's ringing invitations
+(`callInvitations`, `activeCallInvitation`) with their notification, as the handler of `CallEnded` does for one
+invitation (kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3539-3543).
 
 ### 2.2 A device session
 
@@ -313,7 +328,7 @@ Per linked device, in `deviceSessions :: TMap LinkedDeviceId (SessionSeq, Device
 | DSReconnecting | 2 minutes | none, `x.rtc.end failed` | both |
 | DSRequestReceived | Not now, decline | none, `x.rtc.end declined` | both |
 | DSRequested, DSRequestReceived, DSOffered | 2 minutes | none, `x.rtc.end expired` | both |
-| DSConnected | a chat or a call opened on the phone (D52) | none, `x.rtc.end disconnected` | phone |
+| DSConnected | a chat opened on the phone (D52; Q22, pending) | none, `x.rtc.end disconnected` | phone |
 | any | Disconnect, `x.rtc.end`, unlink, another desktop | none | both |
 
 ```
@@ -328,13 +343,12 @@ on x.rtc.inv d callId sentAt meta:                       -- phone
   else DSRequestReceived DRInvitation
        event CEvtDeviceSessionRequest {device, callId, expiresAt, connectWithoutAsking, busyWith, callWith}
   busyWith: the connected desktop, if any
-  callWith: the contact of a call that runs now, on the connected desktop (R20) or on the phone (Q22)
+  callWith: the contact of a call that runs now on the connected desktop (R20)
 
 on APIAcceptDeviceSession d callId while busyWith or callWith:   -- phone, never without a tap
   the app's sheet says that the call ends, when callWith is set (R20, D53)
   connected to a: send x.rtc.end switched to a; end the session with a, which ends a's call (2.1)
-  in a call on the phone: end the call (APIEndCall) (Q22)
-  then as accept for d
+  then as accept for d          -- a call on the phone goes on (Q22, pending)
 on APIRejectDeviceSession d:
   send x.rtc.end declined to d; none
 
@@ -367,9 +381,10 @@ on timeout, x.rtc.end, Disconnect: close pc; cancel the remote control session; 
 The app accepts at once, without showing the request, when `connectWithoutAsking` is on and `busyWith` and `callWith`
 are absent: on
 the desktop always (D46), on the phone while the app is open (D26, D49). It first loads the WebRTC library (4.6). The
-phone has one session at a time, as today (chat:Remote.hs:452-461). A repeated `MSG`
-(`MsgMeta.redelivered`, mq:Messaging/Agent/Protocol.hs:843) of an `x.rtc.*` message is acknowledged and dropped when its
-`callId` belongs to a state the session has left.
+phone has one session at a time, as today (chat:Remote.hs:452-461). During a call on the phone, the request's sheet
+shows over the call screen, and the call goes on when the session starts: its `callDevice` is `CDLocal` (Q22,
+pending). A repeated `MSG` (`MsgMeta.redelivered`, mq:Messaging/Agent/Protocol.hs:843) of an `x.rtc.*` message is
+acknowledged and dropped when its `callId` belongs to a state the session has left.
 
 ### 2.3 The desktop call view
 
@@ -422,20 +437,60 @@ sequenceDiagram
   PC-->>D: CEvtCallInvitation (remote queue)
   PC-->>P: CEvtCallInvitation (local queue, D52)
   alt answered on the desktop
-    D->>PC: /_call offer (through the session)
-    PC-->>P: CEvtCallHandledOnDesktop
+    D->>PC: /_call offer (through the session): callDevice CDRemoteCtrl
+    PC-->>P: CEvtCallHandledElsewhere
     P->>P: stop ringing
     PC->>C: x.call.offer
-  else answered on the phone
-    P->>PC: disconnect the session
-    PC-->>D: session ended; the desktop stops ringing
-    P->>PC: /_call offer
+    C->>PC: x.call.answer, x.call.extra, x.call.end
+    PC-->>D: CEvtCallAnswer, CEvtCallExtraInfo, CEvtCallEnded (remote queue only)
+  else answered on the phone (Q22, pending)
+    P->>PC: /_call offer (local): callDevice CDLocal
+    PC-->>D: CEvtCallHandledElsewhere
+    D->>D: stop ringing
+    PC->>C: x.call.offer
+    C->>PC: x.call.answer, x.call.extra, x.call.end
+    PC-->>P: CEvtCallAnswer, CEvtCallExtraInfo, CEvtCallEnded (local queue only)
   end
 ```
 
 Answered on the phone, on the app's call screen, from a call notification or on the iPhone's system call screen
-(CallKit, ios:Shared/Views/Call/CallController.swift:66), the answer ends the session at once (R24). A notification of
-the phone's profiles opened on the phone ends it at once too.
+(CallKit, ios:Shared/Views/Call/CallController.swift:66), the call runs on the phone and the session stays; a call the
+phone starts runs on the phone too (Q22, pending). A notification of the phone's profiles opened on the phone ends the
+session at once (R24).
+
+The device that took a call (Q22, pending):
+
+```
+on execChatCommand src cmd:                              -- chat:Library/Commands.hs:434-451
+  run cmd with commandSource = src                       -- local, so that each command has its own
+on APISendCallInvitation, APISendCallOffer:              -- chat:Library/Commands.hs:1581-1603, 1619-1631
+  callDevice = Just (CDRemoteCtrl if commandSource is CSRemoteCtrl, else CDLocal)
+on APISendCallOffer, APIRejectCall during a session:     -- chat:Library/Commands.hs:1607-1631
+  CEvtCallHandledElsewhere to the other device's queue
+
+toCallView callDevice event:                             -- beside toView_, chat:Controller.hs:1826-1837
+  no session:         local queue, as toView_
+  Nothing:            both queues                        -- ringing on both
+  Just CDLocal:       local queue
+  Just CDRemoteCtrl:  remote queue
+```
+
+`CSLocal` comes from the phone's app (chat:Mobile.hs:398), `CSRemoteCtrl` from the desktop's commands through the
+session (chat:Library/Commands.hs:3818). Today `execLocal` drops the source before `processChatCommand`
+(chat:Library/Commands.hs:446-456), which has no source (473). It is set with the reader's `local`: a parameter of
+`processChatCommand` would change the 95 lines of chat:Library/Commands.hs that name it, and setting the device after
+a command returns would leave a moment in which the contact's reply goes to both devices.
+
+`toCallView` sends the call events that chat:Library/Subscriber.hs emits: `CEvtCallInvitation` (3164) with `Nothing`,
+`CEvtCallOffer` (3183), `CEvtCallAnswer` (3201), `CEvtCallExtraInfo` (3215, 3220) and `CEvtCallEnded` (3230) with the
+call's `callDevice`.
+
+A second call rings on both devices. Each device holds one call, as today: the Android and desktop app ends its call
+before it accepts another (kt:commonMain/…/views/call/CallManager.kt:27-43), and the iOS app, whose CallKit holds one
+call (ios:Shared/Views/Call/CallController.swift:29-30), replaces its call with the one it answers
+(ios:Shared/Views/Call/CallManager.swift:55-58). A second call answered on the other device runs beside the first. The
+core holds one call per contact, as today (chat:Controller.hs:327): a new invitation from the same contact replaces
+that contact's call on either device (chat:Library/Subscriber.hs:3157-3163).
 
 ### 3.3 The session ends during a desktop call
 
@@ -675,19 +730,20 @@ Commands, all local: `allowRemoteCommand` returns `False` for them (chat:Control
 Events: `CEvtDeviceLinked`,
 `CEvtDeviceSessionRequest {device, callId, expiresAt, connectWithoutAsking, busyWith, callWith}`,
 `CEvtDeviceSessionState {device, state, path}`, `CEvtDeviceSessionEnded {device, reason}`,
-`CEvtDeviceUnlinked {device}`, and `CEvtCallHandledOnDesktop` (1.1). `allowRemoteEvent` (chat:Controller.hs:1121-1131)
+`CEvtDeviceUnlinked {device}`, and `CEvtCallHandledElsewhere` (1.1). `allowRemoteEvent` (chat:Controller.hs:1121-1131)
 returns `False` for every device event, so that a second desktop's request reaches the phone and not the connected
 desktop.
 
 Events during a session (D52): `toView_` (chat:Controller.hs:1826-1837) sends each event to the session's queue as
 today, and also to the phone's local queue when the phone's app shows or removes a notification for it:
 `CEvtNewChatItems` (996), `CEvtChatItemUpdated` (998), `CEvtGroupChatItemsDeleted` (1001), `CEvtChatItemsDeleted`
-(1002), `CEvtReceivedContactRequest` (1011), `CEvtContactConnected` (1044), `CEvtCallInvitation` (1077),
-`CEvtCallEnded` (1081) and `CEvtCallHandledOnDesktop`
-(kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3043, 3090, 3170, 3187, 3217-3219, 3515, 3539,
-3859-3861; ios:Shared/Model/SimpleXAPI.swift:2684, 2730, 2793, 3070, 3100). The core sends
-`CEvtCallHandledOnDesktop` to the local queue when `APISendCallOffer` or `APIRejectCall`
-(chat:Library/Commands.hs:1607-1631) runs during a session, as the phone's own app ends the session before it answers.
+(1002), `CEvtReceivedContactRequest` (1011) and `CEvtContactConnected` (1044)
+(kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3043, 3090, 3170, 3187, 3217-3219, 3859-3861;
+ios:Shared/Model/SimpleXAPI.swift:2684, 2730, 2793). The call events go by the call's device through
+`toCallView` (3.2): `CEvtCallInvitation` (1077) to both queues, the others to the device that took the call, and
+`CEvtCallHandledElsewhere` to the device that did not (Q22, pending); the phone's app handles `CEvtCallInvitation`
+and `CEvtCallEnded` as today (kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3515, 3539;
+ios:Shared/Model/SimpleXAPI.swift:3070, 3100).
 The phone's app handles these copies as today, its chat model and notifications included, except that it does not
 receive files automatically while a session runs
 (kt:commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt:3160-3169; ios:Shared/Model/SimpleXAPI.swift:2787-2791),
@@ -828,14 +884,16 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | Module | Change |
 |---|---|
 | chat:Call.hs:197-200 | `h264 :: BoolDef` in `CallCapabilities`; `defaultCallType` (180-181) with `BoolDef False` |
+| chat:Call.hs:37-45; chat:Store/Profiles.hs:1118 | `CallDevice` and `callDevice` (1.1), `Nothing` for a call read from the database (Q22, pending) |
 | chat:Protocol.hs | `x.rtc.*` tags, constructors and encodings beside `x.call.*` (533-537, 1196-1200, 1259-1263, 1323-1327, 1383-1387, 1579-1583, 1653-1657); `hasNotification` (1408-1417) |
-| chat:Controller.hs | the commands and events of 4.5; `deviceSessions` beside 331-333; `toView_` (1826-1837) with the local copies of D52; `allowRemoteEvent` (1121-1131); `allowRemoteCommand` (750-789); `CPDeviceLink` (1180-1185); the device `NtfConn` (1409-1418) |
+| chat:Controller.hs | the commands and events of 4.5; `deviceSessions` beside 331-333; `toView_` (1826-1837) with the local copies of D52; `toCallView` beside it and `commandSource` in `ChatController` (307), set to `CSLocal` in src/Simplex/Chat.hs:221 (3.2; Q22, pending); `allowRemoteEvent` (1121-1131); `allowRemoteCommand` (750-789); `CPDeviceLink` (1180-1185); the device `NtfConn` (1409-1418) |
 | chat:Store/Shared.hs:71-81 | `CLDevice Int64` |
-| chat:Library/Commands.hs | device commands; `CEvtCallHandledOnDesktop` in `APISendCallOffer` and `APIRejectCall` (1607-1631); the hidden agent user in `syncConnections'`, `ShowConnectionsDiff` and `APIGetNtfConns` (263-269, 643-648, 1752-1763); `connectPlan` for `/d` (4612-4633); `DebugLocks` (3846-3855) |
+| chat:Library/Commands.hs | device commands; `commandSource` set in `execChatCommand` (434-451); `callDevice` in `APISendCallInvitation` and `APISendCallOffer` (1581-1603, 1619-1631); `CEvtCallHandledElsewhere` in `APISendCallOffer` and `APIRejectCall` (1607-1631) (3.2; Q22, pending); the hidden agent user in `syncConnections'`, `ShowConnectionsDiff` and `APIGetNtfConns` (263-269, 643-648, 1752-1763); `connectPlan` for `/d` (4612-4633); `DebugLocks` (3846-3855) |
 | chat:Library/Subscriber.hs:135-154 | the device dispatch before `getChatLockEntity` |
+| chat:Library/Subscriber.hs:3156-3230 | `callDevice = Nothing` for a received invitation; the call events through `toCallView` (3.2; Q22, pending) |
 | chat:Library/Internal.hs:1730-1773 | `shortLinkDataP` and the device link data |
 | src/Simplex/Chat.hs:298-306 | the hidden agent user in `agentServers` |
-| chat:Remote.hs | `RCTLan` for old links (151, 470-471); calls ended with the session in `cancelActiveRemoteCtrl` (677-691) |
+| chat:Remote.hs | `RCTLan` for old links (151, 470-471); the desktop's calls ended with the session in `cancelActiveRemoteCtrl` (677-691; 2.1) |
 | chat:Remote/WebRTC.hs (new) | the `sxrtc_api` table in an `IORef`, the event queue drained by one thread woken by `hs_try_putmvar`, the TLS `Backend` of 4.4, the device session state machine |
 | chat:Mobile.hs:118-180 | `chat_set_webrtc_api` and `chat_free` exported; also in libsimplex.dll.def, flake.nix:469-498 and ios:SimpleXChat/SimpleX.h |
 | chat:View.hs | one line per call event, the first line of today's output (2723, 2739, 2755); `WCallCommand` (89-94), the links and `supporedBrowsers` (2724-2735, 2740-2751, 2756-2758, 2771-2774) removed; `/call` removed (chat:Library/Commands.hs:6992) with its documentation entry (bots/src/API/Docs/Commands.hs:295) |
@@ -848,7 +906,7 @@ timestamps of archive entries differed between two iOS builds of one commit.
 |---|---|
 | kt:commonMain/…/views/call/WebRTC.kt:89-144 | the types of 1.4 |
 | kt:commonMain/…/views/call/CallManager.kt:61-67; kt:commonMain/…/model/SimpleXAPI.kt:3785-3797 | the peer's capabilities and the proxy passed to `start` and `offer` |
-| kt:commonMain/…/views/call/CallManager.kt:27-43; kt:commonMain/…/platform/NtfManager.kt:70, 99 | during a session on the phone, accepting a call, from the app or from its notification, and opening a notification end the session at once (R24) |
+| kt:commonMain/…/platform/NtfManager.kt:70 | during a session on the phone, opening a notification ends the session at once (R24); accepting a call, in the app or from its notification (kt:commonMain/…/views/call/CallManager.kt:27-43; NtfManager.kt:99), is unchanged, and the call runs on the phone during the session (Q22, pending) |
 | kt:commonMain/…/views/call/engine/ (new) | the Kotlin engine: commands in, responses out to the handlers that call.js answered (kt:androidMain/…/CallView.android.kt:113-283; kt:desktopMain/…/CallView.desktop.kt:33-151); reconnection as in 2.1 |
 | kt:androidMain/…/views/call/ (new) | `RtcPlatform` over WebRTC's Android SDK, its factory made by our JNI with the SOCKS socket factory (4.7): the hardware decoders with `PlatformSoftwareVideoDecoderFactory` as fallback, both outside the app's process (D7); encoders limited to VP8 and H.264; the C++ cryptor attached with `setFrameEncryptor` and `setFrameDecryptor` |
 | kt:desktopMain/…/views/call/ (new) | `RtcPlatform` over webrtc-java: VP8 only; a Kotlin VP8 decoder factory, set with webrtc-java's `setVideoDecoderFactory` (wj:webrtc/src/main/java/dev/onvoid/webrtc/PeerConnectionFactory.java:544; wj:webrtc-jni/src/main/cpp/src/media/video/codec/VideoDecoderFactoryWrapper.cpp:47-80), whose decoder passes each encoded frame to the call's helper process and returns the decoded frame (D7, T1); cubeb audio (D43); the device menu; the screen picker; the call view of 2.3 |
@@ -856,9 +914,9 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | kt:desktopMain/…/CallView.desktop.kt:29, 152-319 | the local server, its WebSocket and its token removed, with desktopTest CallServerAuthTest.kt and CallServerTokenTest.kt |
 | kt:desktopMain/…/chatlist/ChatListView.desktop.kt:106-164 | the floating avatar replaced by the bar of R6 |
 | kt:desktopMain/…/model/NtfManager.desktop.kt:24-54 | Accept brings the window forward with the call |
-| kt:commonMain/…/model/SimpleXAPI.kt | device types, commands and events; `CEvtCallHandledOnDesktop`; `RemoteHostStopped` ends a call of that host and removes its ringing invitations (3588-3625; 2.1); no automatic file receipt while a session runs (3160-3169; 4.5); a request with `busyWith` or `callWith` never accepted without a tap, its sheet saying that a call ends (2.2) |
-| kt:commonMain/…/views/remote/ConnectDesktopView.kt, ConnectMobileView.kt | the screens of part 1; "Connect without asking" on the phone and "Connect without confirmation" on the desktop |
-| kt:androidMain/… | the foreground service for the whole session; today it runs while the screen is open (kt:commonMain/…/views/remote/ConnectDesktopView.kt:61-68) |
+| kt:commonMain/…/model/SimpleXAPI.kt | device types, commands and events; `CEvtCallHandledElsewhere` removes the invitation, its notification and its ringing, on the phone and on the desktop, as the handler of `CallEnded` does (3539-3543; Q22, pending); `RemoteHostStopped` ends a call of that host and removes its ringing invitations (3588-3625; 2.1); no automatic file receipt while a session runs (3160-3169; 4.5); a request with `busyWith` or `callWith` never accepted without a tap, its sheet saying that a call ends (2.2) |
+| kt:commonMain/…/views/remote/ConnectDesktopView.kt, ConnectMobileView.kt | the screens of part 1; "Connect without asking" on the phone and "Connect without confirmation" on the desktop; during a call on the phone, the request's sheet over the call screen, and the session screen under the call's bar, as the app's other screens (kt:commonMain/…/App.kt:167-170, 204-207, 297-309; Q22, pending) |
+| kt:androidMain/… | the foreground service for the whole session; today it runs while the screen is open (kt:commonMain/…/views/remote/ConnectDesktopView.kt:61-68); during a call on the phone it runs beside the call's service, each with its notification (apps/multiplatform/android/src/main/AndroidManifest.xml:191-206; Q22, pending) |
 | apps/multiplatform/desktop/build.gradle.kts:90-91 | the microphone description names calls; a camera description added |
 | apps/multiplatform/common/build.gradle.kts:110, 145; apps/multiplatform/settings.gradle.kts:21; .gitmodules:1-3 | androidx.webkit and nanohttpd removed, with nanohttpd's submodule |
 | scripts/desktop, scripts/android | the WebRTC artefacts fetched and checked by hash, as VLC is (scripts/desktop/prepare-vlc-linux.sh:15-26) |
@@ -872,11 +930,12 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | ios:Shared/Views/Call/WebRTCClient.swift:14-17, 1276-1288 | encoder and decoder factories of VP8 and VideoToolbox H.264 |
 | ios:Shared/Views/Call/WebRTCClient.swift:188, 202 | `h264: true` |
 | ios:Shared/Views/Call/WebRTCClient.swift:96-166, 525-670 | codec preferences of 4.1; the framework's C++ cryptor in place of the Swift delegates, so that the formats have one implementation; the factory with the SOCKS socket factory (4.7) |
-| ios:Shared/Views/Call/CallController.swift | during a session, a local `CEvtCallInvitation` reported to CallKit; `CEvtCallHandledOnDesktop` ends that report (D52); an answer on the system's call screen ends the session at once (3.2) |
-| ios:Shared/Model/NtfManager.swift:54-85 | during a session, a notification opened or a call accepted from it ends the session at once (R24) |
+| ios:Shared/Views/Call/CallController.swift | during a session, a local `CEvtCallInvitation` reported to CallKit (D52); `CEvtCallHandledElsewhere` ends that report with the reason `answeredElsewhere`, as 345 and 354 end a report with `remoteEnded`; an answer on the system's call screen (66) takes the call on the phone, and the session stays (3.2; Q22, pending) |
+| ios:Shared/Model/NtfManager.swift:54-85 | during a session, a notification opened ends the session at once (77-84; R24); a call accepted from a notification (71-76) runs on the phone, and the session stays (Q22, pending) |
 | ios:SimpleX NSE/NotificationService.swift:366 | during a session, the pushes passed on as received are hidden (the filtering entitlement, ios:SimpleX NSE/SimpleX NSE.entitlements:13), as the app shows the notifications from its events |
 | ios:SimpleX NSE/NotificationService.swift:503-515, 1048-1110 | a desktop's request with the app suspended or closed: the extension's entities include the device `NtfConn`, without a chat user; `CEvtDeviceSessionRequest` becomes the request's notification (R13), with the device, `callId` and `expiresAt` in its user info; its tap opens the app, which loads the WebRTC library and sends `APIAcceptDeviceSession` with them (2.2) |
-| ios:Shared/Views/RemoteAccess/ | the screens of part 1, with the background change of `ep/ios-desktop-background` |
+| ios:Shared/Views/RemoteAccess/ | the screens of part 1, with the background change of `ep/ios-desktop-background`; during a call on the phone, the request's sheet over the call screen (Q22, pending) |
+| `RemoteCtrlKeepAlive.swift` of `ep/ios-desktop-background` | its Live Activity starts with the session also during a call on the phone; its silent audio stops when a call starts on the phone, whose audio keeps the app running, and starts when the call ends, also for a session that started during a call; on that branch both start only without an active call (66-72) (Q22, pending) |
 | ios:Shared/Model/SimpleXAPI.swift | device types, commands and events; no automatic file receipt while a session runs (2787-2791; 4.5) |
 
 ### 6.6 Removed and documentation
@@ -900,11 +959,11 @@ timestamps of archive entries differed between two iOS builds of one commit.
 | R6, R7 | desktop snapshots of the call view, the tile and the window of its own; a scripted case in desktop-linux; the device menu and the picker |
 | R8 | `/SimpleX chat client/direct tests/webrtc calls api/` (tests/ChatTests/Direct.hs:123-127, 1567-1720) read the one-line output |
 | R9 | the decoder implementation that the call's statistics report: a MediaCodec decoder on Android; the Kotlin decoder of the helper process on desktop, with frames counted by the helper |
-| R10, R24 | `/Device link/`: a call during a session; the events in both queues; `CEvtCallHandledOnDesktop` after the desktop's offer and after its rejection; app tests: the phone's app does not receive files automatically during a session; an answer in the app, from a call notification and, on iOS, through CallKit, and an opened notification, each end the session at once, with no dialog (R24) |
-| R11-R20, R22 | `/Device link/` (tests/DeviceLinkTests.hs, new) over an in-process loopback: pairing with the code verified, plan, `/d` rewritten to `/i` and back, sessions from each side with each setting (D46), decline, expiry, reconnect, path events, unlink from each side with the other offline, receiving `x.direct.del` when it connects, and the hidden agent user deleted after the last link's connection, a second desktop, its request during a call on the connected desktop (`callWith`), both devices pressing Connect at once, a request during a call on the phone (Q22), the path label on a VPN, the upgrade of a local-network link made by `startRemote` (tests/RemoteTests.hs:624-641), the last chat profile deleted on the phone; iOS SimpleX Unit Tests: a recorded `x.rtc.inv` through the notification extension's flow gives the request's notification, and its tap sends `APIAcceptDeviceSession` with its `callId` |
+| R10, R24 | `/Device link/`: a call during a session; the invitation in both queues; the events of a call taken on each device, incoming and outgoing, in that device's queue only; `CEvtCallHandledElsewhere` in the other device's queue after an offer and after a rejection on each device; two calls at once, one on each device (Q22, pending); app tests: the phone's app does not receive files automatically during a session; an opened notification ends the session at once, with no dialog (R24); an answer in the app, from a call notification and, on iOS, through CallKit, keeps the session; `CEvtCallHandledElsewhere` stops the ringing on the phone and on the desktop (Q22, pending) |
+| R11-R20, R22 | `/Device link/` (tests/DeviceLinkTests.hs, new) over an in-process loopback: pairing with the code verified, plan, `/d` rewritten to `/i` and back, sessions from each side with each setting (D46), decline, expiry, reconnect, path events, unlink from each side with the other offline, receiving `x.direct.del` when it connects, and the hidden agent user deleted after the last link's connection, a second desktop, its request during a call on the connected desktop (`callWith`), both devices pressing Connect at once, a request during a call on the phone accepted with the call going on (Q22, pending), the path label on a VPN, the upgrade of a local-network link made by `startRemote` (tests/RemoteTests.hs:624-641), the last chat profile deleted on the phone; iOS SimpleX Unit Tests: a recorded `x.rtc.inv` through the notification extension's flow gives the request's notification, and its tap sends `APIAcceptDeviceSession` with its `callId` |
 | R21 | with a SOCKS proxy: host candidates of private addresses only, TURN through the proxy, and no DNS query or UDP packet to a public address, in the library's loopback test |
 | R23 | the review of each pull request |
-| R25 | `/Device link/`: a session stopped during a call ends the call with `x.call.end`; an invitation not yet answered is kept; desktop app tests: the stopped host's call and ringing invitations end |
+| R25 | `/Device link/`: a session stopped during a desktop call ends that call with `x.call.end`; an invitation not yet answered and a call taken on the phone are kept (Q22, pending); desktop app tests: the stopped host's call and ringing invitations end |
 
 App fixtures: the device events recorded in `tests/fixtures/api/device/` by a recorder beside `recordItemEvent`
 (`eventsFixture` writes under `api/`, tests/ChatTests/Utils.hs:1069-1073), replayed by Kotlin and iOS tests for the
