@@ -35,6 +35,7 @@ import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.collections.ArrayList
+import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.*
 
 @Composable
@@ -199,6 +200,7 @@ fun DatabaseManagementView() {
     }
   }
   val appFilesCountAndSize = remember { mutableStateOf(directoryFileCountAndSize(appFilesDir.absolutePath)) }
+  val databaseBackup = remember { mutableStateOf(readDatabaseBackup()) }
   val importArchiveLauncher = rememberFileChooserLauncher(true) { to: URI? ->
     if (to != null) {
       importArchiveAlert {
@@ -286,6 +288,28 @@ fun DatabaseManagementView() {
           iconColor = Color.Red,
           disabled = operationsDisabled
         )
+      }
+
+      val backup = databaseBackup.value
+      if (backup != null) {
+        SectionDividerSpaced()
+        SectionView(stringResource(MR.strings.database_backup_section)) {
+          SectionItemView(
+            {
+              deleteDatabaseBackupAlert {
+                deleteDatabaseBackups()
+                databaseBackup.value = readDatabaseBackup()
+              }
+            },
+            disabled = operationsDisabled
+          ) {
+            Text(
+              stringResource(MR.strings.delete_database_backup),
+              color = if (operationsDisabled) MaterialTheme.colors.secondary else Color.Red
+            )
+          }
+        }
+        SectionTextFooter(String.format(stringResource(MR.strings.database_backup_made_on_size), localDate(backup.madeAt), formatBytes(backup.size)))
       }
 
       if (chatModel.localUserCreated.value == true) {
@@ -599,9 +623,31 @@ fun deleteChatDatabaseFilesAndState() {
   ntfManager.cancelAllNotifications()
 }
 
-fun deleteDatabaseBackups() {
-  File(dataDir, "$chatDatabaseFileName.bak").delete()
-  File(dataDir, "$agentDatabaseFileName.bak").delete()
+data class DatabaseBackup(val size: Long, val madeAt: Instant)
+
+private fun databaseBackupFiles(): List<File> = listOf(chatDatabaseFileName, agentDatabaseFileName).map { File(dataDir, "$it.bak") }
+
+fun readDatabaseBackup(): DatabaseBackup? {
+  val files = databaseBackupFiles().filter { it.exists() }
+  return if (files.isEmpty()) null else DatabaseBackup(files.sumOf { it.length() }, Instant.fromEpochMilliseconds(files.maxOf { it.lastModified() }))
+}
+
+fun deleteDatabaseBackups(madeBefore: Instant = Instant.DISTANT_FUTURE) {
+  databaseBackupFiles()
+    .filter { Instant.fromEpochMilliseconds(it.lastModified()) < madeBefore }
+    .forEach { it.delete() }
+}
+
+fun deleteOldDatabaseBackups() = deleteDatabaseBackups(madeBefore = Clock.System.now() - 7.days)
+
+private fun deleteDatabaseBackupAlert(onConfirm: () -> Unit) {
+  AlertManager.shared.showAlertDialog(
+    title = generalGetString(MR.strings.delete_database_backup_question),
+    text = generalGetString(MR.strings.delete_database_backup_desc),
+    confirmText = generalGetString(MR.strings.delete_verb),
+    onConfirm = onConfirm,
+    destructive = true
+  )
 }
 
 private suspend fun exportArchive(
@@ -895,5 +941,13 @@ fun PreviewDatabaseLayout() {
       onChatItemTTLSelected = {},
       showDatabaseManagement = {},
     )
+  }
+}
+
+@Preview
+@Composable
+fun PreviewDatabaseManagementView() {
+  SimpleXTheme {
+    DatabaseManagementView()
   }
 }
