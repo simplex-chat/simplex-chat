@@ -88,7 +88,9 @@ owner to enable them (they are enabled by default).
 
 **Please note**: Your contact must also allow disappearing messages (they are
 allowed by default). In a group, only group owner can enable disappearing
-messages.
+messages. Messages sent in a group while disappearing messages were on are kept
+without a time by a member who joins after they were turned off and receives
+these messages as history.
 
 To send one disappearing message, type it, then tap and hold the "Send" button
 (right-click on desktop), choose "Disappearing message" and the time.
