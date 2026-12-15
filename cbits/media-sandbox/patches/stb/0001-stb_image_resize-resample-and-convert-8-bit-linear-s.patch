@@ -6,6 +6,8 @@ Subject: [PATCH] stb_image_resize: resample and convert 8-bit linear samples
  with WebAssembly SIMD
 
 When compiled with WebAssembly SIMD, the decoding of 8-bit linear samples to floats, their encoding back, the horizontal downsampling of 3 and 4 channels and the vertical downsampling use 128-bit vectors.  Each sample is computed with the operations of the scalar code in the same order: products and sums in single precision, the division by 255, and the rounding of the encoder in double precision, so that the output is identical.  A vector of 3 channels stores the fourth lane, the first channel of the next pixel, unchanged, and the last output pixel of a row keeps the scalar code.
+
+Alone, this change is slower, by 2.2% to 30.7%, for 5 of the 7 sends of picture-bench on Linux aarch64.  It is kept as the prerequisite of the patches 0002 to 0004, which change its vector code.
 ---
  stb_image_resize.h | 92 ++++++++++++++++++++++++++++++++++++++++++++++
  1 file changed, 92 insertions(+)

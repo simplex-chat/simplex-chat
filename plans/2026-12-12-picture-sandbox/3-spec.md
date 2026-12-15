@@ -237,6 +237,35 @@ Submodules:
 | wabt | 1.0.42 | wasm2c and its runtime, with simde |
 | emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, added in part 3 only with a measurable gain (D11) |
 
+Patches, by their gain in picture-bench on Linux aarch64 (ubuntu-24.04-arm): the change of the median time of the
+branch's send when the patch is added to the patches of the second column, both measured in one job, 7 rounds each;
+"faster" when all 7 rounds with the patch were faster than all 7 without it, "slower" when all were slower, "mixed"
+otherwise. mozjpeg/0003, 0005, 0011 and 0017 were measured in these steps and removed, as they were slower.
+
+| Patch | Added to | Baseline JPEG | Progressive JPEG | Screenshot PNG | Alpha PNG | test.jpg | logo PNG | preview PNG |
+|---|---|---|---|---|---|---|---|---|
+| hs-jpeg-turbo/0001 | none | -1.0% faster | -1.2% faster | -0.5% faster | +0.3% slower | -1.6% faster | -1.0% faster | -2.0% faster |
+| mozjpeg/0001 | none | -0.4% faster | -0.2% faster | -0.9% faster | -0.3% faster | -1.7% faster | -3.1% faster | -1.0% faster |
+| mozjpeg/0002 | none | -0.1% mixed | -0.7% faster | -1.3% faster | +0.2% mixed | -2.3% faster | 0.0% mixed | -1.0% faster |
+| mozjpeg/0004 | 0002, 0003 | -1.4% faster | -1.0% faster | -1.7% faster | -0.3% faster | -0.7% faster | -2.1% mixed | -1.2% faster |
+| mozjpeg/0010 | 0002 to 0005 | -2.0% faster | -1.7% faster | -2.2% faster | -0.1% mixed | -2.2% faster | -0.3% faster | -2.0% faster |
+| mozjpeg/0006, the prerequisite of 0007 to 0009 and 0013 to 0016 | none | +0.7% slower | +0.7% slower | +0.1% slower | -0.1% mixed | +1.5% slower | +0.3% mixed | +1.4% slower |
+| mozjpeg/0007 | 0006 | -0.4% faster | -0.4% faster | -2.2% faster | +0.1% mixed | -3.5% faster | -0.3% mixed | -2.0% faster |
+| mozjpeg/0008 | 0006, 0007 | -3.8% faster | -5.1% faster | -1.6% faster | -0.1% mixed | -7.0% faster | 0.0% mixed | -7.7% faster |
+| mozjpeg/0009 | 0006 to 0008 | -0.2% mixed | -0.4% faster | -2.2% faster | +0.2% mixed | -4.9% faster | 0.0% mixed | -2.6% faster |
+| mozjpeg/0013 | 0006 to 0009 | -1.0% faster | -1.3% faster | -0.3% faster | +0.1% mixed | -0.5% faster | 0.0% mixed | -1.2% faster |
+| mozjpeg/0014 | 0006 to 0013 | -7.7% faster | -12.2% faster | -5.7% faster | -0.2% mixed | -16.5% faster | +0.3% mixed | -18.2% faster |
+| mozjpeg/0015 | 0006 to 0014 | -0.7% faster | -0.8% faster | -0.6% faster | 0.0% mixed | -2.9% faster | 0.0% mixed | -1.0% mixed |
+| mozjpeg/0016 | 0006 to 0015 | -1.1% faster | -2.0% faster | -0.7% faster | -0.1% mixed | -3.2% faster | -0.3% mixed | -2.9% faster |
+| mozjpeg/0006 to 0009, 0013 to 0016 | none | -13.6% faster | -20.2% faster | -12.5% faster | -0.2% mixed | -32.4% faster | 0.0% mixed | -30.6% faster |
+| stb/0001, the prerequisite of 0002 to 0004 | none | +25.1% slower | +14.9% slower | +30.7% slower | -1.9% faster | +2.2% slower | -7.3% faster | +4.3% slower |
+| stb/0002 | 0001 | -5.7% faster | -7.7% faster | -2.4% faster | +0.3% mixed | -1.3% faster | -3.4% faster | -3.0% faster |
+| stb/0003 | 0001, 0002 | -13.9% faster | -7.2% faster | -17.8% faster | -0.2% mixed | -0.4% mixed | -0.4% mixed | -1.5% faster |
+| stb/0004 | 0001 to 0003 | 0.0% mixed | +0.4% slower | -0.7% faster | -0.4% faster | -0.1% mixed | 0.0% mixed | -0.2% mixed |
+| stb/0001 to 0004 | none | +1.6% slower | -1.2% faster | +4.1% slower | -2.2% faster | +0.3% mixed | -10.8% faster | -0.5% mixed |
+
+The stb patches are kept as one unit until the phone benchmarks of part 4, which decide whether they stay.
+
 Readers, by the signature of the bytes:
 
 | Format | Reads | Decode size | Behaviour |

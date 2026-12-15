@@ -6,6 +6,8 @@ Subject: [PATCH 6/8] jccoefct.c, jcphuff.c: keep coefficients in zigzag order
  for progressive scans
 
 A progressive encode reads every coefficient block in each scan, twice with Huffman optimization, through jpeg_natural_order, and with optimize_scans in many candidate scans.  Before the first pass that only reads the full coefficient buffer, after any trellis passes, the coefficient controller now stores each buffered block in zigzag order, once, and sets cinfo->master->block_order, the position in a buffered block of each coefficient in zigzag order, from jpeg_natural_order to jpeg_identity_order.  The progressive Huffman encoder reads the blocks through block_order, so that the coefficients of a scan are consecutive in memory.  Sequential and arithmetic-coded scans keep the natural order.  The output is identical.
+
+Alone, this change is slower, by 0.1% to 1.5%, for 5 of the 7 sends of picture-bench on Linux aarch64.  It is kept as the prerequisite of the patches 0007 to 0009 and 0013 to 0016, which are written on it and read the blocks in zigzag order.
 ---
  jccoefct.c | 36 ++++++++++++++++++++++++++++++++++++
  jcmaster.c |  1 +
