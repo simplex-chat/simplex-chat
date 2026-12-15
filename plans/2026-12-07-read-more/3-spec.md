@@ -132,7 +132,7 @@ struct ReadMoreFold<Content: View, ReadMoreLine: View>: View {
     @ViewBuilder var content: () -> Content
     @ViewBuilder var readMoreLine: () -> ReadMoreLine
 }
-// iOS 15: the text in the body font at maxTextWidth is over maxLines + 4 of its lines
+// iOS 15: the text in the body font at maxTextWidth is over maxLines + 4 lines of lineHeight + leading
 func foldsByEstimate(_ text: String, width: CGFloat, _ limits: FoldLimits) -> Bool
 enum FullMessage { case text(ChatItem), markedDeleted(ChatItem), closed }
 func fullMessage(_ items: [ChatItem], _ opened: ChatItem) -> FullMessage
@@ -319,7 +319,7 @@ iOS, `Shared/Views/Chat/ChatItem/MsgContentView.swift`, after `FullMessageView`:
 - The fold is decided in `sizeThatFits`, before anything is drawn, so no frame shows the whole text first.
 - iOS 15 has no `Layout`, so the fold is decided by an estimate before layout (D24):
   - `foldsByEstimate`: `boundingRect` of `plainText` as one string in the body font, at `maxTextWidth`,
-    is over `maxLines + 4` lines of the body font;
+    is over `maxLines + 4` lines of `lineHeight + leading` of the body font, the line distance of `boundingRect`;
   - `maxTextWidth`: the bubble's `maxWidth − 24`; in the terminal layout the screen's width − 24,
     as its `maxWidth` is the media width, at most 500;
   - folded: a `VStack` of the text in `fixedSize`, `frame(maxHeight: shown)`, `clipped`, `contentShape(Rectangle())`,

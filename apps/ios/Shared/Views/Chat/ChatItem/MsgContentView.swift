@@ -631,7 +631,7 @@ func foldsByEstimate(_ text: String, width: CGFloat, _ limits: FoldLimits) -> Bo
     let font = UIFont.preferredFont(forTextStyle: .body)
     let size = CGSize(width: width, height: .greatestFiniteMagnitude)
     let height = NSAttributedString(string: text, attributes: [.font: font]).boundingRect(with: size, options: .usesLineFragmentOrigin, context: nil).height
-    return height > font.lineHeight * CGFloat(limits.maxLines + 4)
+    return height > (font.lineHeight + font.leading) * CGFloat(limits.maxLines + 4)
 }
 
 private struct FoldShape: Shape {
