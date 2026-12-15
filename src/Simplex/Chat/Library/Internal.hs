@@ -2066,11 +2066,12 @@ mkGetMessageChatScope cxt user gInfo@GroupInfo {membership} m mc msgScope_ =
       | otherwise -> case msgScope_ of
           Nothing -> pure (gInfo, m, Nothing)
           Just (MSMember mId)
-            | sameMemberId mId membership && not (supportChatAllowed gInfo membership) ->
-                pure (gInfo, m, Just $ GCSIMemberSupport Nothing)
-            | sameMemberId mId membership -> do
-                (gInfo', scopeInfo) <- mkGroupSupportChatInfo gInfo
-                pure (gInfo', m, Just scopeInfo)
+            | sameMemberId mId membership ->
+                if supportChatAllowed gInfo membership
+                  then do
+                    (gInfo', scopeInfo) <- mkGroupSupportChatInfo gInfo
+                    pure (gInfo', m, Just scopeInfo)
+                  else pure (gInfo, m, Just $ GCSIMemberSupport Nothing)
             | otherwise -> do
                 referredMember <- withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo mId
                 memberSupportScope referredMember
