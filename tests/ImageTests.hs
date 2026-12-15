@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module ImageTests where
@@ -22,7 +23,7 @@ import Data.Word (Word32)
 import MediaSandboxTests (jpegOfSize, jpegWithExif)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
-import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, othersLimits, pickedLimits, prepare, prepareOne)
+import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
@@ -47,6 +48,7 @@ imageTests = do
     it "should keep the Display P3 profile with master's bytes" testDisplayP3AsMaster
     it "should refuse pictures that master refuses" testRefusedAsMaster
     it "should keep the fixed preview beyond the limits of pictures from others" testPreviewBeyondOthers
+    it "should keep master's display side and decode memory" testMasterLimits
   describe "data URI" $ do
     it "should resize JPEG to JPEG" $ testDataUri "tests/fixtures/test.jpg" "data:image/jpg;base64,"
     it "should resize PNG with transparency to PNG" $ testDataUri "tests/fixtures/logo-large-rgba.png" "data:image/png;base64,"
@@ -585,6 +587,15 @@ testPreviewBeyondOthers = withTempDirectory "tests/tmp" "image-preview" $ \dir -
   imagePreview othersLimits f `shouldReturn` fixedImagePreview
   ImageData preview <- imagePreview pickedLimits f
   preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
+
+testMasterLimits :: IO ()
+testMasterLimits = (maxDisplaySide, maxDecodeMemoryMB) `shouldBe` (4320, masterDecodeMemoryMB)
+  where
+#if defined(mobileBuild)
+    masterDecodeMemoryMB = 512
+#else
+    masterDecodeMemoryMB = 1024
+#endif
 
 asMaster :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO ()
 asMaster name input square outputs = forM_ outputs $ \output -> do

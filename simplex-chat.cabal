@@ -759,6 +759,8 @@ executable simplex-directory-service
 test-suite simplex-chat-test
   if flag(swift)
     cpp-options: -DswiftJSON
+  if flag(swift) || os(android)
+    cpp-options: -DmobileBuild
   if flag(client_library)
       buildable: False
   type: exitcode-stdio-1.0
