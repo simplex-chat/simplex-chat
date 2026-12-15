@@ -18,6 +18,7 @@ class RecordedAPITestCase: XCTestCase {
     override func setUp() async throws {
         NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "UTC"))
         ChatModel.shared.currentUser = User.sampleData
+        await BadgeStore.shared.readEnvironment()
         try await dismissPresented()
     }
 
