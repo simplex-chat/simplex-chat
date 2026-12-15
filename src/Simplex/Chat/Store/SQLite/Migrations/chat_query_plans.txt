@@ -8612,6 +8612,10 @@ Query: SELECT count(1) FROM group_members
 Plan:
 SCAN group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id
 
+Query: SELECT count(1) FROM group_members WHERE member_role = 'member'
+Plan:
+SCAN group_members
+
 Query: SELECT count(1) FROM groups WHERE silently_removed = 1
 Plan:
 SCAN groups
@@ -9013,6 +9017,10 @@ SCAN badge_ledger
 Query: SELECT shared_msg_id FROM chat_items WHERE shared_msg_id IS NOT NULL ORDER BY chat_item_id DESC LIMIT 1
 Plan:
 SCAN chat_items
+
+Query: SELECT shared_msg_id FROM files WHERE roster_transfer_id IS NOT NULL
+Plan:
+SCAN files
 
 Query: SELECT short_descr FROM contact_profiles WHERE display_name = ? LIMIT 1
 Plan:
