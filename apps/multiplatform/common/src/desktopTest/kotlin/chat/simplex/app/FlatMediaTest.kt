@@ -46,6 +46,7 @@ class FlatMediaTest {
   private fun renderItem(rowWidth: Int, content: MsgContent, flat: Boolean, item: @Composable (@Composable () -> Unit) -> Unit): Image {
     val ci = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = content.text).copy(content = CIContent.RcvMsgContent(content))
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    val pictures = FakePictures()
     return try {
       appPrefs.privacyMediaBlurRadius.set(0)
       simplexWindowState.windowState = WindowState(size = DpSize(rowWidth.dp, 1200.dp))
@@ -62,6 +63,7 @@ class FlatMediaTest {
       }
     } finally {
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      pictures.close()
     }
   }
 

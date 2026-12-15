@@ -57,10 +57,9 @@ class ImageFullScreenZoomTest {
   }
 
   private fun gallery(image: ByteArray, data: () -> ByteArray = { image }) = object : ImageGalleryProvider {
-    private val bitmap = Image.makeFromEncoded(image).toComposeImageBitmap()
     override val initialIndex = 0
     override val totalMediaSize = mutableStateOf(1)
-    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(data(), bitmap) else null
+    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(null, Image.makeFromEncoded(data()).toComposeImageBitmap()) else null
     override fun currentPageChanged(index: Int) {}
     override fun scrollToStart() {}
     override fun onDismiss(index: Int) {}

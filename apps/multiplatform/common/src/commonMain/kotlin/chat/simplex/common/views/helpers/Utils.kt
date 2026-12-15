@@ -151,7 +151,7 @@ expect fun getAppFileUri(fileName: String): URI
 expect fun clearImageCaches()
 
 // https://developer.android.com/training/data-storage/shared/documents-files#bitmap
-expect suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>?
+expect suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, Boolean>?
 
 expect fun getFileName(uri: URI): String?
 
@@ -160,8 +160,6 @@ expect fun getAppFilePath(uri: URI): String?
 expect fun getFileSize(uri: URI): Long?
 
 expect fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true): ImageBitmap?
-
-expect fun getBitmapFromByteArray(data: ByteArray, withAlertOnException: Boolean): ImageBitmap?
 
 expect fun getDrawableFromUri(uri: URI, withAlertOnException: Boolean = true): Any?
 

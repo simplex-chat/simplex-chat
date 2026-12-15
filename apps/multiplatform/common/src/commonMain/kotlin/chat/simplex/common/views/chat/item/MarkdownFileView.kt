@@ -341,8 +341,7 @@ private class DataImageTransformer : ImageTransformer {
 
   private fun imageWithinBudget(link: String, width: Int): ImageBitmap? =
     link.takeIf { it.startsWith(DATA_IMAGE) }
-      ?.substringAfter("base64,")
-      ?.takeIf(::hasImageSignature)
+      ?.takeIf { hasImageSignature(it.substringAfter("base64,")) }
       ?.let { decodeBase64Image(it, width) }
       ?.takeIf { it.width.toLong() * it.height <= pixels }
       ?.also { pixels -= it.width.toLong() * it.height }
