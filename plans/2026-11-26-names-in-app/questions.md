@@ -358,6 +358,8 @@ flowchart TD
   Q62["Q62: the recovery key at the first move"]
   Q63["Q63: a name that opens another address"]
   Q64["Q64: a site name that opens a channel"]
+  Q65["Q65: how a CI build becomes a test build"]
+  Q65 --> PR19["PR19: a registration per app's scripted test"]
 ```
 
 ### Q60. Does Welcome keep a way to set a name by hand?
@@ -406,3 +408,12 @@ flowchart TD
   - a. As built: the name moves and opens nothing in the app; its channel's claim is set by hand.
   - b. 3·1 shows Opens: #channel when the record opens a channel the person owns, and the move sets the name on that channel, as for the address; another channel keeps Move into this app off, as Q63 a.
 - Recommendation: a, until channel names bought on the site are wanted in the app.
+
+### Q65. How does the build of an app workflow become a test build for PR19?
+
+- Open: PR19 registers a name with a code in each app's scripted test, on PR9's local chain (chain 31337). The app's core then needs `storeServiceDev`, to take the run's store service from `/_store service`, and a pinned deployment of chain 31337, as it signs only under pinned deployments (R10); `namesTestBuild` offers Register in every store. Shipped configs pin chain 1 only, and #8223 turns `storeServiceDev` on only in a commit of the test apps' branch that is never merged, so a build of a pull request has neither.
+- Decisions around it: D39, D70, R10; #8223's design.
+- Options, with what ships:
+  - a. A cabal flag, off by default, sets `storeServiceDev` and pins the deployment of PR9's backend on chain 31337; the app workflows build the core with it when the backend is asked for, under another artifact name. Shipped builds compile without the switch.
+  - b. PR19's cases run only on the test apps' branch, with its never-merged commit; a pull request's run skips them.
+- Recommendation: a, so that every run with the backend checks a registration end to end.
