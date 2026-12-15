@@ -129,7 +129,7 @@ mobileTests = do
       it "should refuse pictures from others above their pixel limit in every format via C API" testOthersPixelLimitCApi
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
-      it "should write the BMP file header of a DIB via C API" testImageBmpHeaderCApi
+      it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
 noActiveUser :: LB.ByteString
 noActiveUser =
@@ -683,13 +683,16 @@ testImageOpenAnimationsCApi ps = do
   ([3, 100, 100, 2, 0, 1, 0], beyondOthersMemory) <- imageOpen wide Nothing 1 (100, 100)
   cChatImageClose beyondOthersMemory
 
-testImageBmpHeaderCApi :: TestParams -> IO ()
-testImageBmpHeaderCApi _ =
-  forM_ bitmaps $ \bmp -> do
-    (dib, len) <- cBuffer $ B.drop 14 bmp
-    header <- allocaBytes 14 $ \p -> cChatImageBmpHeader dib len p >> B.packCStringLen (castPtr p, 14)
-    header `shouldBe` B.take 14 bmp
+testPrepareDibCApi :: TestParams -> IO ()
+testPrepareDibCApi ps =
+  forM_ (zip [1 :: Int ..] bitmaps) $ \(i, bmp) -> do
+    bmpPath <- writeTmp ps ("picture-" <> show i <> ".bmp") bmp
+    dibPath <- writeTmp ps ("picture-" <> show i <> ".dib") $ B.drop 14 bmp
+    fromBmp@PPPrepared {} <- prepareImageC (Just bmpPath) True Nothing
+    preparedC (Just dibPath) (dibOptions $ prepareOptions True False (Just 261120) 14000 Nothing) `shouldReturn` fromBmp
+    prepareImageC (Just dibPath) True Nothing `shouldReturn` PPUnsupported
   where
+    dibOptions options = init options <> ",\"dib\":true}"
     bitmaps =
       [ LB.toStrict $ encodeBitmap $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32,
         LB.toStrict $ encodeBitmap $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 128 (fromIntegral $ x + y)) 37 23,

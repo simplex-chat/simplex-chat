@@ -345,6 +345,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), and the picture sandbox tests with them in an emulator of API 30 |
 | `bench` | — | also the time and memory of pictures shown through the core against master's decoders, in the job summary | also the time and memory of pictures shown through the core against master's decoders, in the job summary |
+| `runner` | `macos-15-intel`: the run on an Intel runner, the core library and the app built for the x86_64 simulator | — | — |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 

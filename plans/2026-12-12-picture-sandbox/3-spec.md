@@ -15,6 +15,7 @@ data Input
   = InputBytes ByteString
   | InputHandle Handle -- a descriptor is read through fdToHandle
   | InputReader Word64 (Word64 -> Ptr Word8 -> Int -> IO Bool) -- the size, and a read of n bytes at an offset
+  | InputDIB Input -- a DIB of the Windows clipboard; the module writes the 14 bytes of its BMP file header
 
 data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int, timeoutMs :: Int}
 
@@ -40,7 +41,6 @@ framesProfile :: Frames -> ColourProfile -- of the pixels after the colour conve
 nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int) -- the frame's duration in ms
 closeFrames :: Frames -> IO ()
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString])) -- Bool: square
-bmpFileHeader :: ByteString -> ByteString -- the 14 bytes before a DIB of the Windows clipboard
 ```
 
 `open` and `prepare` share one sequence, `withSession`: the input, the call's limits, the header and its pixel check.
@@ -50,8 +50,9 @@ The command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `others
 The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c.
 
 Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel;
-`prepare`, 10 s and 50 µs per pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
-most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB, 2 to 1,000 frames.
+`prepare`, 10 s and 50 µs per pixel; the pixels are those of the header, at most `maxPixels`.
+Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most
+32 MiB, 2 to 1,000 frames.
 
 ## 2. State machines
 
@@ -149,12 +150,13 @@ sequenceDiagram
   participant A as Desktop app
   participant J as JDK clipboard
   participant C as Core
+  participant M as Module
   A->>J: bytes of PNG, JPEG, GIF, WebP, BMP or TIFF, else of CF_DIB
   J-->>A: bytes
-  A->>C: chat_image_bmp_header(DIB), for CF_DIB
-  C-->>A: 14 bytes
   A->>A: temporary file
-  A->>C: chat_prepare_image of the file, as a picked file
+  A->>C: chat_prepare_image of the file, as a picked file, with "dib" for CF_DIB
+  C->>M: the file, as a DIB
+  M->>M: the BMP file header from the DIB's header, then the BMP reader
 ```
 
 The CLI and bots: `loadImageData` (Commands.hs:208) and `SendImage` (Commands.hs:3640) call `prepare` with
@@ -182,7 +184,6 @@ void *chat_image_open(const char *source, const char *key, const char *nonce, in
 int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
 void chat_image_close(void *image);
 char *chat_prepare_image(const char *path, int fd, const char *options);
-void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 ```
 
 | Export | Behaviour |
@@ -191,8 +192,7 @@ void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 | `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `key` and `nonce` as `chat_read_file` takes them (both NULL for a file that is not encrypted, status 2 when only one is NULL), with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4; for 0 and 3 the app shows one frame, for 4 it plays the frames |
 | `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows; a still's instance is freed after its frame, and a later call returns -1 |
 | `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
-| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL; `options` is the JSON of `PrepareImageOptions` below; with `picked` true, `pickedLimits`, with false `othersLimits`, as for the website picture of a link preview; with `shareMemoryMB`, the share extension's call: `FittedWithin 2000` and the memory `shareMemoryMB` less 16 MiB, else `HalvedWithin 4320`; with `square` true, cropped to the centre square, as for a profile picture; without `picture`, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted without the option `picture`, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`, also for options that do not parse; `transient` with `failure` |
-| `chat_image_bmp_header` | writes the 14-byte file header of a BMP whose remaining `len` bytes are `dib` |
+| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL; `options` is the JSON of `PrepareImageOptions` below; with `picked` true, `pickedLimits`, with false `othersLimits`, as for the website picture of a link preview; with `shareMemoryMB`, the share extension's call: `FittedWithin 2000` and the memory `shareMemoryMB` less 16 MiB, else `HalvedWithin 4320`; with `square` true, cropped to the centre square, as for a profile picture; with `dib` true, the file is a DIB of the Windows clipboard, a BMP without its file header, which the module writes; without `picture`, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted without the option `picture`, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`, also for options that do not parse; `transient` with `failure` |
 
 The options of `chat_prepare_image`, in Mobile/File.hs, by `defaultJSON`:
 
@@ -202,7 +202,8 @@ data PrepareImageOptions = PrepareImageOptions
     square :: Bool,
     picture :: Maybe PictureOptions, -- omitted: the preview only
     previewMaxSize :: Int,
-    shareMemoryMB :: Maybe Int -- the share extension's memory left
+    shareMemoryMB :: Maybe Int, -- the share extension's memory left
+    dib :: Maybe Bool -- true: a DIB of the Windows clipboard
   }
 
 data PictureOptions = PictureOptions
@@ -238,7 +239,7 @@ library's `c-sources` (simplexmq.cabal:348-371).
 | `cbits/media-sandbox/tools/prepare.sh` | the step each build runs before the core is compiled: wasi-sdk of `tools/wasi-sdk.txt` downloaded and checked by its hash, wasm2c built from the wabt submodule with `patches/wabt`, then `generate.sh`, skipped when cbits/media-sandbox has no uncommitted change and its committed tree, `SANDBOX_PATCHES` and the tools are those of the last generation (`generated/inputs`), so that a library build after the CLI's in one job generates nothing |
 | `cbits/media-sandbox/tools/sources.json`, `sources.py` | the commit and the hash of each submodule, for nix, whose flake builds see no submodules; checked equal to the submodules' commits by `sources.py` in each generation where the submodules are git checkouts (CI, the desktop, iOS and reproduction scripts, the CLI and relay images); skipped where they are copied without `.git`: nix's generation and the images of the store service and the bots; `sources.py` also checks cabal.project's hs-jpeg-turbo tag against `sources.json` where cabal.project is present |
 | `cbits/media-sandbox/patches/wabt/*.patch` | wasm2c's check of the largest offset of a memory access against the 2 MiB guard |
-| `cbits/media-sandbox/host.c`, `sandbox.h`, `host.h` | the host of the table below; `sandbox.h` also defines the module's result records (`sandbox_module_*`), which the module writes and the host copies whole after checking that they lie in the module's memory; `host.h` declares the session and the host's functions that the test calls use; the `host_` and `sandbox_` functions have hidden visibility, so that the shared libraries do not export them, which desktop-linux's core job checks with `nm -D` |
+| `cbits/media-sandbox/host.c`, `sandbox.h`, `host.h` | the host of the table below; `sandbox.h` also defines the module's result records (`sandbox_module_*`), which the module writes and the host copies whole after checking that they lie in the module's memory; `host.h` declares the session and the host's functions that the test calls use; the `host_` and `sandbox_` functions have hidden visibility, so that the shared libraries do not export them; the wasm2c runtime's and the module's functions (`w2c_`, `wasm2c_`, `wasm_rt_`) and the read callback (`media_sandbox_read_input`) are made local by `hidden-symbols.map`, the version script of the Linux and Android links, and `hidden-symbols.txt`, the `-unexported_symbols_list` of the macOS link; desktop-linux's core job checks all six prefixes with `nm -D` |
 | `cbits/media-sandbox/host-tests.c` | the host's test calls, in the test suite's `c-sources` only: loads, endless loops, recursions and memory growth in the module, a replaced signal handler, and the checks of the module's records placed in its memory |
 | `cbits/media-sandbox/aeabi.c` | the conversions between 64-bit integers and floating point of the 32-bit Arm ABI (`__aeabi_l2f`, `__aeabi_ul2f`, `__aeabi_l2d`, `__aeabi_ul2d`, `__aeabi_f2lz`, `__aeabi_f2ulz`, `__aeabi_d2lz`, `__aeabi_d2ulz`), which the generated module calls on armv7a: GHC's loader in the core's armv7a build, which loads the core's objects for Template Haskell, found no `__aeabi_ul2f` and `__aeabi_f2lz`; weak and hidden, so that another definition in a link replaces them and the core's library does not export them; compared with GCC's conversions for armv7 by `tools/aeabi-check.c`, run under qemu-user in the Linux Arm job |
 | `scripts/nix/media-sandbox.nix` | the submodules fetched from `sources.json`, wasi-sdk and wasm2c, and the generation before the core in each nix build |
@@ -285,6 +286,14 @@ otherwise. mozjpeg/0003, 0005, 0011 and 0017 were measured in these steps and re
 | stb/0003 | 0001, 0002 | -13.9% faster | -7.2% faster | -17.8% faster | -0.2% mixed | -0.4% mixed | -0.4% mixed | -1.5% faster |
 | stb/0004 | 0001 to 0003 | 0.0% mixed | +0.4% slower | -0.7% faster | -0.4% faster | -0.1% mixed | 0.0% mixed | -0.2% mixed |
 | stb/0001 to 0004 | none | +1.6% slower | -1.2% faster | +4.1% slower | -2.2% faster | +0.3% mixed | -10.8% faster | -0.5% mixed |
+| mozjpeg/0004, the current series | all other patches | -0.3% faster | -0.3% mixed | -0.1% mixed | +0.3% slower | -0.9% faster | +2.5% slower | -0.6% faster |
+| mozjpeg/0010, the current series | all other patches | -1.0% faster | -1.6% faster | -0.8% faster | 0.0% mixed | -2.9% faster | +0.4% mixed | -3.0% mixed |
+
+The rows of the current series are of run 49646578606, each on its own runner, 0004 on part 0 and 0010 on part 1.
+The alpha and logo PNGs are sent as PNG, which mozjpeg does not encode, so their changes are the runner's noise.
+The branch's send against master's differed between these two runners: with all patches, 0.88 for the baseline JPEG
+and 0.84 for the screenshot PNG on part 0, and 1.01 and 1.07 on part 1, or 1.03 and 1.09 without 0010.
+The phone benchmarks of parts 4 and 5 decide D11 for these sends.
 
 The stb patches are kept as one unit until the phone benchmarks of part 4, which decide whether they stay.
 
@@ -373,6 +382,10 @@ Host:
   build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules
   through scripts/ci/submodules.sh, without the test submodules of wabt and simde.
   wasi-sdk and wabt are pinned in each.
+- The links of libsimplex.so take `cbits/media-sandbox/hidden-symbols.map` as their version script:
+  `scripts/desktop/build-lib-linux.sh` and both Android libraries of `flake.nix`;
+  `scripts/desktop/build-lib-mac.sh` takes `hidden-symbols.txt` as its `-unexported_symbols_list`.
+  Windows exports only the names of `libsimplex.dll.def`, and the iOS framework only those of `exported_symbols.txt`.
 - `docs/dependencies/README.md` and `docs/dependencies/licences/apps/<library>`: the notices of each library compiled
   into the module, of wasi-libc (musl, cloudlibc) and of wasm2c and simde.
 - `docs/guide/send-messages.md`: the share sheet's alert, animations sent as files, pictures in other formats.
@@ -385,7 +398,7 @@ Host:
 | R1 | sandbox tests: every reader on valid, truncated and altered inputs returns a picture, a refusal or "unsupported"; a module trap, a guard-page fault and a recursion past the call depth limit return a refusal; sanitizers; iOS `check-picture-decoders.py` and Kotlin `PlatformDecodersTest`: the platform decodes only at the sites of part 1, section 8 |
 | R2 | app tests: the funnels draw pixels from the core and a refusal shows the placeholder, on replaced core functions in desktopTest (`ReceivedPicturesTest`, `PickedPicturesTest`), and on the core in desktop-linux's JVM and android-emu's app process (`PictureSandboxTest`) |
 | R3 | `/Image resize/`: `prepare` equals master's pipeline byte for byte, with master's packages as the reference, on tests/fixtures pictures and on generated ones, the largest output 1280 × 720: on x86-64, and on Linux aarch64, where GCC builds master's packages with Neon, except one output, preview-issue1.png as a JPEG within 10000 bytes, measured 1 byte smaller with a pixel difference of at most 2, and asserted within 0.1% of master's size and a pixel difference of 2; on other platforms, macOS aarch64 in the full matrix included, every output is asserted within these bounds and its comparison printed, until the first full-matrix run measures it, and then the assertion is tightened; master's packages built by Apple clang and the Android NDK, as in the phones' cores, are not measured, a condition of readiness with R8; `/Mobile API Tests/` for each export and status |
-| R4 | SimpleX SE Tests: a picture over the memory left gives the alert; the chats listed before their pictures are decoded |
+| R4 | `testSharedPictureOverMemoryLeft` of PictureSandboxTests, with the share extension's ShareModel.swift compiled into SimpleX Snapshots: a picture over the memory left gives the alert and its file to send as a file, and within it the picture and its preview; the chats listed before their pictures are decoded: ShareModel publishes the chats as the core returns them, and each row of ShareView decodes its picture when it is shown |
 | R5 | sandbox tests: an endless loop ends at its deadline and an allocation over the limit is refused, on every CI platform, the core's Android and iOS compilers included |
 | R6 | app tests: a refused key is not decoded again until the foreground or the wake |
 | R7 | desktopTest and SimpleX Unit Tests: a sixth animation shows its first frame; the timing of section 2 |

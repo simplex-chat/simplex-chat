@@ -1,6 +1,7 @@
 #!/bin/bash
 
-# Builds the iOS core library package with cabal, as flake.nix builds aarch64-darwin-ios:lib:simplex-chat.
+# Builds the iOS core library package with cabal, as flake.nix builds aarch64-darwin-ios:lib:simplex-chat,
+# or x86_64-darwin-ios on an Intel runner.
 # Usage: scripts/ci/ios-sim/build-core.sh <output zip>
 # The zip has the same files as the Hydra package that scripts/ios/prepare.sh expects.
 
@@ -44,7 +45,11 @@ EOF
 cbits/media-sandbox/tools/prepare.sh
 cabal build -j lib:simplex-chat
 
-build_dir=dist-newstyle/build/aarch64-osx/ghc-$ghc_ver/simplex-chat-$version/build
+arch=$(uname -m)
+if [ "$arch" = arm64 ]; then
+  arch=aarch64
+fi
+build_dir=dist-newstyle/build/$arch-osx/ghc-$ghc_ver/simplex-chat-$version/build
 ls -la "$build_dir"/libHSsimplex-chat-*
 
 ghc_lib=$(ls "$build_dir"/libHSsimplex-chat-*-ghc"$ghc_ver".a)

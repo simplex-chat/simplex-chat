@@ -370,7 +370,7 @@
                 # template haskell cross compilation. Thus we just pass them as linker options (-optl).
                 # 32-bit ARM only: processAgentMessageConn is too large for ARM's PC-relative constant-pool
                 # range at -O2; -O1 is appended after the cabal -O2 here, so it wins (aarch64 stays -O2).
-                setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-optl-lHSrts_thr" "-optl-lffi" "-j1" "-O1"];
+                setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-optl-lHSrts_thr" "-optl-lffi" "-optl-Wl,--version-script=${./cbits/media-sandbox/hidden-symbols.map}" "-j1" "-O1"];
                 postInstall = ''
                   set -x
                   ${pkgs8107.tree}/bin/tree $out
@@ -463,6 +463,7 @@
                   # "-debug"
                   "-optl-lffi"
                   "-optl-Wl,-z,max-page-size=16384"
+                  "-optl-Wl,--version-script=${./cbits/media-sandbox/hidden-symbols.map}"
                   "-j1"
                 ]
                 # This is fairly idiotic. LLD will strip out foreign exported
@@ -505,7 +506,6 @@
                   "chat_image_open"
                   "chat_image_next_frame"
                   "chat_image_close"
-                  "chat_image_bmp_header"
                 ];
                 postInstall = ''
                   set -x

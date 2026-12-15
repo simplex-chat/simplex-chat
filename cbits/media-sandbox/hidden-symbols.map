@@ -1,0 +1,4 @@
+{
+  global: *;
+  local: w2c_*; wasm2c_*; wasm_rt_*; media_sandbox_*;
+};

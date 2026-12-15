@@ -41,12 +41,15 @@ enum { PREPARE_SQUARE = 1, PREPARE_FITTED = 2 };
 
 enum { CALL_DISPLAY = 0, CALL_PREPARE = 1 };
 
+enum { INPUT_FILE = 0, INPUT_DIB = 1 };
+
 #define SANDBOX_MAX_PREPARED 2
 
 typedef struct {
   uint64_t memory_limit;
   uint64_t deadline_ns;
   uint32_t call;
+  uint32_t input;
 } sandbox_limits;
 
 typedef struct {

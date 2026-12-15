@@ -187,8 +187,6 @@ foreign export ccall "chat_image_next_frame" cChatImageNextFrame :: Ptr () -> Pt
 
 foreign export ccall "chat_image_close" cChatImageClose :: Ptr () -> IO ()
 
-foreign export ccall "chat_image_bmp_header" cChatImageBmpHeader :: Ptr Word8 -> CInt -> Ptr Word8 -> IO ()
-
 -- | check / migrate database and initialize chat controller on success
 -- For postgres first param is schema prefix, second param is database connection string.
 cChatMigrateInit :: CString -> CString -> CString -> Ptr (StablePtr ChatController) -> IO CJSONString
