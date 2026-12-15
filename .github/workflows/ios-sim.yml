@@ -222,7 +222,7 @@ jobs:
 
       - name: Run smoke test
         env:
-          SNAPSHOT_TESTS: ${{ inputs.previews && 'SimpleX Snapshots/SnapshotTests/testPreviews,SimpleX Snapshots/VoicePlaybackTests' || '' }}
+          SNAPSHOT_TESTS: ${{ inputs.previews && 'SimpleX Snapshots/SnapshotTests/testPreviews,SimpleX Snapshots/VoicePlaybackTests,SimpleX Snapshots/PictureSandboxTests' || '' }}
         run: scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SimpleX.app" "$RUNNER_TEMP/smoke-test" images
 
       - name: Stop test backend

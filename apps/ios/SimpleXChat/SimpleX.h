@@ -9,6 +9,7 @@
 #ifndef SimpleX_h
 #define SimpleX_h
 
+#include <stdint.h>
 #include "hs_init.h"
 #include "objc.h"
 
@@ -44,6 +45,29 @@ extern char *chat_resize_image_file(char *path, int maxSize, int png);
 
 // chat_resize_image_file_uri is chat_resize_image_uri with the image read from the file at path
 extern char *chat_resize_image_file_uri(char *path, int maxSize);
+
+// status: 0 a still; 1 unsupported format; 2 refused; 3 the first frame of an animation that is not played;
+// 4 an animation to play; 5 a failure other than the picture's
+typedef struct {
+    int32_t status;
+    int32_t width;
+    int32_t height;
+    int32_t frame_count;
+    int32_t loop_count;
+    int32_t has_alpha;
+    int32_t colour_profile;
+} chat_image_info;
+
+// chat_prepare_image returns JSON of PreparedPicture for the file at path, or of fd when path is NULL, with options as JSON
+extern char *chat_prepare_image(char *path, int fd, char *options);
+
+// chat_image_open returns the handle of a picture's frames, or NULL unless info's status is 0, 3 or 4
+extern void *chat_image_open(char *source, char *key, char *nonce, int picked, int maxWidth, int maxHeight, chat_image_info *info);
+
+// chat_image_next_frame writes the next frame's pixels and returns its duration in ms, 0 for a still, or -1
+extern int chat_image_next_frame(void *image, uint8_t *pixels, int rowBytes, int bgra);
+
+extern void chat_image_close(void *image);
 
 // chat_write_file returns null-terminated string with JSON of WriteFileResult
 extern char *chat_write_file(chat_ctrl ctl, char *path, char *data, int len);

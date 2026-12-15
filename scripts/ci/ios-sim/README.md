@@ -6,7 +6,7 @@
 
 build.yml runs the workflow for a pull request that changes it or its scripts
 ([app workflows](../README.md#app-workflows)), and for one in the ios scope or with a core change,
-with the input `previews`, which limits the snapshots to `testPreviews` and `VoicePlaybackTests`
+with the input `previews`, which limits the snapshots to `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests`
 ([ios](../README.md#ios)).
 Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`:
 [CI on GitHub's runners](../README.md) says how and lists the inputs.

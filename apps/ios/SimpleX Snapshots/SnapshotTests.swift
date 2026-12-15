@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import CallKit
+import ImageIO
 import PushKit
 import WebRTC
 import LZString
@@ -2384,5 +2385,114 @@ private final class SnapshotFixtures {
             msg(.channelRcv, "## What's new\n- terminal layout\n- faster sync", -190),
             msg(.channelRcv, "Screenshot of the new layout", -180, content: .image(text: "Screenshot of the new layout", image: landscape), file: imageFile("screenshot.jpg"))
         ], terminal: terminal)
+    }
+}
+
+final class PictureSandboxTests: XCTestCase {
+    override func setUpWithError() throws {
+        try XCTSkipUnless((ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large")
+    }
+
+    func testStillAndDataUri() throws {
+        let jpeg = try file("still.jpg", XCTUnwrap(picture(CGSize(width: 64, height: 32), .red).jpegData(compressionQuality: 0.9)))
+        var info = chat_image_info()
+        let image = try XCTUnwrap(open(jpeg.path, picked: 1, &info))
+        XCTAssertEqual([info.status, info.width, info.height, info.frame_count, info.has_alpha], [0, 64, 32, 1, 0])
+        var pixels = [UInt8](repeating: 0, count: 64 * 32 * 4)
+        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 1), 0)
+        XCTAssertEqual(pixels[3], 255)
+        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 1), -1)
+        chat_image_close(image)
+        let png = try XCTUnwrap(picture(CGSize(width: 16, height: 8), .blue).pngData())
+        var uriInfo = chat_image_info()
+        let uriImage = try XCTUnwrap(open("data:image/png;base64," + png.base64EncodedString(), picked: 0, &uriInfo))
+        XCTAssertEqual([uriInfo.status, uriInfo.width, uriInfo.height], [0, 16, 8])
+        chat_image_close(uriImage)
+    }
+
+    func testAnimation() throws {
+        let gif = try file("animated.gif", animatedGif())
+        var info = chat_image_info()
+        let image = try XCTUnwrap(open(gif.path, picked: 0, &info))
+        XCTAssertEqual([info.status, info.width, info.height, info.frame_count], [4, 32, 32, 3])
+        var pixels = [UInt8](repeating: 0, count: 32 * 32 * 4)
+        XCTAssertEqual((1...4).map { _ in chat_image_next_frame(image, &pixels, 32 * 4, 1) }, [500, 500, 500, 500])
+        chat_image_close(image)
+    }
+
+    func testRefusedAndFailed() throws {
+        let broken = try file("broken.jpg", Data([0xFF, 0xD8, 0xFF, 0xD9]))
+        var info = chat_image_info()
+        XCTAssertNil(open(broken.path, picked: 1, &info))
+        XCTAssertEqual(info.status, 2)
+        XCTAssertNil(open(FileManager.default.temporaryDirectory.appendingPathComponent("missing.jpg").path, picked: 1, &info))
+        XCTAssertEqual(info.status, 5)
+    }
+
+    func testPrepare() throws {
+        let jpeg = try file("photo.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
+        let sent = prepared(jpeg.path, #"{"picked":true,"square":false,"picture":{"maxSize":261120,"format":"auto"},"previewMaxSize":14000}"#)
+        XCTAssertTrue(sent.contains(#""prepared""#) && sent.contains(#""picture""#) && sent.contains("data:image/jpg;base64,"), sent)
+        let preview = prepared(jpeg.path, #"{"picked":false,"square":true,"previewMaxSize":12500}"#)
+        XCTAssertTrue(preview.contains(#""prepared""#) && !preview.contains(#""picture""#), preview)
+        XCTAssertTrue(prepared(jpeg.path, #"{"picked":true,"square":false,"previewMaxSize":14000,"shareMemoryMB":17}"#).contains("tooLarge"))
+        XCTAssertTrue(prepared(jpeg.path, #"{"picked":true}"#).contains("refused"))
+    }
+
+    func testConcurrentCalls() throws {
+        let jpeg = try file("concurrent.jpg", XCTUnwrap(picture(CGSize(width: 1280, height: 720), .orange).jpegData(compressionQuality: 0.9)))
+        let gif = try file("concurrent.gif", animatedGif())
+        let results = UnsafeMutableBufferPointer<Int32>.allocate(capacity: 32)
+        defer { results.deallocate() }
+        DispatchQueue.concurrentPerform(iterations: 32) { i in
+            var info = chat_image_info()
+            guard let image = open(i % 2 == 0 ? jpeg.path : gif.path, picked: 0, &info, box: 320) else {
+                results[i] = -2
+                return
+            }
+            var pixels = [UInt8](repeating: 0, count: Int(info.width * info.height * 4))
+            results[i] = chat_image_next_frame(image, &pixels, info.width * 4, 0)
+            chat_image_close(image)
+        }
+        XCTAssertEqual(Array(results), (0..<32).map { $0 % 2 == 0 ? 0 : 500 })
+    }
+
+    private func open(_ source: String, picked: Int32, _ info: inout chat_image_info, box: Int32 = 4320) -> UnsafeMutableRawPointer? {
+        var cSource = source.cString(using: .utf8)!
+        return chat_image_open(&cSource, nil, nil, picked, box, box, &info)
+    }
+
+    private func prepared(_ path: String, _ options: String) -> String {
+        var cPath = path.cString(using: .utf8)!
+        var cOptions = options.cString(using: .utf8)!
+        return fromCString(chat_prepare_image(&cPath, -1, &cOptions))
+    }
+
+    private func picture(_ size: CGSize, _ color: UIColor) -> UIImage {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            color.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+
+    private func animatedGif() throws -> Data {
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, 3, nil))
+        CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFLoopCount as String: 0]] as CFDictionary)
+        for color in [UIColor.red, .green, .blue] {
+            let frame = try XCTUnwrap(picture(CGSize(width: 32, height: 32), color).cgImage)
+            CGImageDestinationAddImage(destination, frame, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFDelayTime as String: 0.5]] as CFDictionary)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    private func file(_ name: String, _ data: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try data.write(to: url)
+        return url
     }
 }
