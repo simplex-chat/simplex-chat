@@ -200,7 +200,7 @@ testServiceCounts = withServiceStore $ \st -> do
       DB.execute
         db
         "INSERT INTO sx_badge_service_payments (payment_id, provider, status, subscription_state, created_at, updated_at) VALUES (?,?,?,?,?,?)"
-        (pid :: Text,"google" :: Text, "paid" :: Text, textEncode state, t0, t0)
+        (pid :: Text, "google" :: Text, "paid" :: Text, textEncode state, t0, t0)
     forM_ codes $ \(n, paymentStatus, (redeemLimit, redeemCount), revokedAt, expiresAt) ->
       DB.execute
         db
