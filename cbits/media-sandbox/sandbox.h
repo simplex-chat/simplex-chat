@@ -77,6 +77,37 @@ typedef struct {
   char message[SANDBOX_MESSAGE_SIZE];
 } sandbox_prepared;
 
+typedef struct {
+  uint32_t message;
+  sandbox_header header;
+} sandbox_module_header;
+
+typedef struct {
+  uint32_t message;
+  sandbox_frames frames;
+} sandbox_module_start;
+
+typedef struct {
+  uint32_t message;
+  uint32_t width;
+  uint32_t height;
+  uint32_t pixels;
+  uint32_t duration;
+} sandbox_module_frame;
+
+typedef struct {
+  uint32_t message;
+  uint32_t format;
+  uint32_t bytes;
+  uint32_t size;
+} sandbox_module_output;
+
+typedef struct {
+  uint32_t message;
+  uint32_t count;
+  sandbox_module_output outputs[SANDBOX_MAX_PREPARED];
+} sandbox_module_prepared;
+
 typedef struct sandbox sandbox;
 
 typedef int (*sandbox_reader)(void *context, uint64_t offset, uint8_t *bytes, uint32_t size);
@@ -88,7 +119,8 @@ SANDBOX_HIDDEN int sandbox_open(const uint8_t *data, size_t size, const sandbox_
 SANDBOX_HIDDEN int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session,
                                        sandbox_header *header);
 
-SANDBOX_HIDDEN int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames);
+SANDBOX_HIDDEN int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns,
+                                 sandbox_frames *frames);
 
 SANDBOX_HIDDEN int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
 

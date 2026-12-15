@@ -3,54 +3,17 @@
 #include <string.h>
 #include "guest.h"
 
-typedef struct {
-  uint32_t message;
-  uint32_t format;
-  uint32_t width;
-  uint32_t height;
-  uint32_t frames;
-  uint32_t loops;
-  uint32_t orientation;
-} Header;
+static sandbox_header header;
 
-typedef struct {
-  uint32_t message;
-  uint32_t alpha;
-  uint32_t profile;
-  uint32_t width;
-  uint32_t height;
-} Start;
-
-typedef struct {
-  uint32_t message;
-  uint32_t width;
-  uint32_t height;
-  uint32_t pixels;
-  uint32_t duration;
-} Frame;
-
-typedef struct {
-  uint32_t message;
-  uint32_t format;
-  uint32_t bytes;
-  uint32_t size;
-} PreparedOutput;
-
-typedef struct {
-  uint32_t message;
-  uint32_t count;
-  PreparedOutput outputs[SANDBOX_MAX_PREPARED];
-} Prepared;
-
-static Header header;
+static sandbox_module_header probed;
 
 static DecodeMemory memory;
 
-static Prepared prepared;
+static sandbox_module_prepared prepared;
 
-static Start start;
+static sandbox_module_start start;
 
-static Frame frame;
+static sandbox_module_frame frame;
 
 static char message[256];
 
@@ -150,8 +113,9 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
       error = "unsupported image format";
     }
   }
-  header.message = ADDRESS(error);
-  return ADDRESS(&header);
+  probed.message = ADDRESS(error);
+  probed.header = header;
+  return ADDRESS(&probed);
 }
 
 static const char *decode_image(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image)
@@ -220,12 +184,12 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32
     error = frames_animate(whole, size, header.format, width, height, header.frames, header.orientation, &image);
   }
   start.message = ADDRESS(error);
-  start.alpha = playback == PLAYBACK_ANIMATION || image.layout == LAYOUT_RGBA8 || image.layout == LAYOUT_RGBA8_PREMULTIPLIED;
-  start.profile = (uint32_t)display_p3(image.icc, image.icc_size);
+  start.frames.alpha = playback == PLAYBACK_ANIMATION || image.layout == LAYOUT_RGBA8 || image.layout == LAYOUT_RGBA8_PREMULTIPLIED;
+  start.frames.profile = (uint32_t)display_p3(image.icc, image.icc_size);
   frame.width = header.orientation >= 5 ? height : width;
   frame.height = header.orientation >= 5 ? width : height;
-  start.width = frame.width;
-  start.height = frame.height;
+  start.frames.width = frame.width;
+  start.frames.height = frame.height;
   return ADDRESS(&start);
 }
 

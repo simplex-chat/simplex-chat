@@ -25,11 +25,15 @@
 #error "the sandbox stops calls at the deadline on Windows only on x86-64"
 #endif
 
-#define HEADER_SIZE 28
-#define START_SIZE 20
-#define FRAME_SIZE 20
-#define PREPARED_OUTPUT_SIZE 16
-#define PREPARED_SIZE (8 + PREPARED_OUTPUT_SIZE * SANDBOX_MAX_PREPARED)
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "the host copies the module's little-endian records as they are"
+#endif
+
+_Static_assert(sizeof(sandbox_module_header) == 28, "the module's header record");
+_Static_assert(sizeof(sandbox_module_start) == 20, "the module's start record");
+_Static_assert(sizeof(sandbox_module_frame) == 20, "the module's frame record");
+_Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED, "the module's prepared record");
+
 #define MAX_SIDE 65535
 #define MAX_LOOPS (1u << 16)
 #define MAX_DURATION_MS ((1u << 24) - 1)
@@ -321,11 +325,12 @@ int host_in_memory(const sandbox *session, uint64_t address, uint64_t length)
   return address <= session->env.memory.size && length <= session->env.memory.size - address;
 }
 
-static uint32_t read_u32(const sandbox *session, uint32_t address)
+static int read_record(const sandbox *session, uint32_t address, void *record, size_t size)
 {
-  const uint8_t *p = session->env.memory.data + address;
-
-  return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
+  if (!host_in_memory(session, address, size))
+    return 0;
+  memcpy(record, session->env.memory.data + address, size);
+  return 1;
 }
 
 static void set_message(sandbox *session, const char *message)
@@ -1282,19 +1287,13 @@ void host_probe(sandbox *session, void *argument)
 
 int host_read_header(sandbox *session, uint32_t address, sandbox_header *header)
 {
-  uint32_t message;
+  sandbox_module_header record;
 
-  if (!host_in_memory(session, address, HEADER_SIZE))
+  if (!read_record(session, address, &record, sizeof(record)))
     return failure(session, SANDBOX_INVALID_OUTPUT);
-  message = read_u32(session, address);
-  if (message != 0)
-    return read_u32(session, address + 4) == 0 ? unsupported(session, message) : decoder_failure(session, message);
-  header->format = read_u32(session, address + 4);
-  header->width = read_u32(session, address + 8);
-  header->height = read_u32(session, address + 12);
-  header->frames = read_u32(session, address + 16);
-  header->loops = read_u32(session, address + 20);
-  header->orientation = read_u32(session, address + 24);
+  if (record.message != 0)
+    return record.header.format == 0 ? unsupported(session, record.message) : decoder_failure(session, record.message);
+  *header = record.header;
   if (header->format < FORMAT_JPEG || header->format > FORMAT_TIFF || header->width < 1 || header->width > MAX_SIDE || header->height < 1 ||
       header->height > MAX_SIDE || header->frames < 1 || header->loops > MAX_LOOPS || header->orientation < 1 || header->orientation > 8)
     return failure(session, SANDBOX_INVALID_OUTPUT);
@@ -1367,31 +1366,29 @@ static int encoded_as(uint32_t format, const uint8_t *bytes, uint32_t size)
 
 static int read_prepared(sandbox *session, uint32_t address, const Prepare *call, sandbox_prepared *prepared)
 {
-  uint32_t message, i, at, format, size;
+  sandbox_module_prepared record;
+  const sandbox_module_output *output;
+  uint32_t i;
 
-  if (!host_in_memory(session, address, PREPARED_SIZE))
+  if (!read_record(session, address, &record, sizeof(record)))
     return failure(session, SANDBOX_INVALID_OUTPUT);
-  message = read_u32(session, address);
-  if (message != 0)
-    return decoder_failure(session, message);
-  if (read_u32(session, address + 4) != call->count)
+  if (record.message != 0)
+    return decoder_failure(session, record.message);
+  if (record.count != call->count)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   for (i = 0; i < call->count; i++) {
-    at = address + 8 + PREPARED_OUTPUT_SIZE * i;
-    message = read_u32(session, at);
-    format = read_u32(session, at + 4);
-    size = read_u32(session, at + 12);
-    if (message != 0) {
-      if (!copy_guest_text(session, message, prepared[i].message))
+    output = &record.outputs[i];
+    if (output->message != 0) {
+      if (!copy_guest_text(session, output->message, prepared[i].message))
         return failure(session, SANDBOX_INVALID_OUTPUT);
-    } else if ((format != FORMAT_JPEG && format != FORMAT_PNG) || size == 0 || size > call->requests[i].max_size ||
-               !guest_bytes(session, read_u32(session, at + 8), size, call->requests[i].max_size, &prepared[i].bytes) ||
-               !encoded_as(format, prepared[i].bytes, size)) {
+    } else if ((output->format != FORMAT_JPEG && output->format != FORMAT_PNG) || output->size == 0 || output->size > call->requests[i].max_size ||
+               !guest_bytes(session, output->bytes, output->size, call->requests[i].max_size, &prepared[i].bytes) ||
+               !encoded_as(output->format, prepared[i].bytes, output->size)) {
       memset(prepared, 0, sizeof(*prepared) * call->count);
       return failure(session, SANDBOX_INVALID_OUTPUT);
     } else {
-      prepared[i].format = format;
-      prepared[i].size = size;
+      prepared[i].format = output->format;
+      prepared[i].size = output->size;
     }
   }
   return 0;
@@ -1434,23 +1431,16 @@ static void start_frames(sandbox *session, void *argument)
 int host_read_start(sandbox *session, uint32_t address, sandbox_frames *frames)
 {
   const int swapped = session->header.orientation >= 5;
-  uint32_t message, alpha, profile, width, height;
+  sandbox_module_start record;
 
-  if (!host_in_memory(session, address, START_SIZE))
+  if (!read_record(session, address, &record, sizeof(record)))
     return failure(session, SANDBOX_INVALID_OUTPUT);
-  message = read_u32(session, address);
-  if (message != 0)
-    return decoder_failure(session, message);
-  alpha = read_u32(session, address + 4);
-  profile = read_u32(session, address + 8);
-  width = read_u32(session, address + 12);
-  height = read_u32(session, address + 16);
-  if (alpha > 1 || profile > 1 || !within_header(session, swapped ? height : width, swapped ? width : height))
+  if (record.message != 0)
+    return decoder_failure(session, record.message);
+  if (record.frames.alpha > 1 || record.frames.profile > 1 ||
+      !within_header(session, swapped ? record.frames.height : record.frames.width, swapped ? record.frames.width : record.frames.height))
     return failure(session, SANDBOX_INVALID_OUTPUT);
-  frames->alpha = alpha;
-  frames->profile = profile;
-  frames->width = width;
-  frames->height = height;
+  *frames = record.frames;
   return 0;
 }
 
@@ -1505,21 +1495,19 @@ int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t 
 {
   const uint32_t width = session->frame_width, height = session->frame_height;
   const size_t row = (size_t)width * 4;
-  uint32_t message, source, milliseconds, y;
+  sandbox_module_frame record;
+  uint32_t y;
 
-  if (!host_in_memory(session, address, FRAME_SIZE))
+  if (!read_record(session, address, &record, sizeof(record)))
     return failure(session, SANDBOX_INVALID_OUTPUT);
-  message = read_u32(session, address);
-  if (message != 0)
-    return decoder_failure(session, message);
-  source = read_u32(session, address + 12);
-  milliseconds = read_u32(session, address + 16);
-  if (read_u32(session, address + 4) != width || read_u32(session, address + 8) != height || !host_in_memory(session, source, (uint64_t)row * height) ||
-      milliseconds > MAX_DURATION_MS)
+  if (record.message != 0)
+    return decoder_failure(session, record.message);
+  if (record.width != width || record.height != height || !host_in_memory(session, record.pixels, (uint64_t)row * height) ||
+      record.duration > MAX_DURATION_MS)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   for (y = 0; y < height; y++)
-    copy_row(pixels + y * row_bytes, session->env.memory.data + source + y * row, width, order);
-  *duration = milliseconds;
+    copy_row(pixels + y * row_bytes, session->env.memory.data + record.pixels + y * row, width, order);
+  *duration = record.duration;
   return 0;
 }
 
