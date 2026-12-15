@@ -1913,7 +1913,6 @@ jobs:
           echo "bin_path=$path" >> $GITHUB_OUTPUT
           echo "bin_hash=$(echo SHA2-256\(${{ matrix.cli_asset_name }}\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
 
-      # the host's Windows code: the watchdog's SuspendThread and trap flag, the vectored exception handler
       - name: Run picture sandbox tests
         if: steps.windows_cli_build.outcome == 'success'
         timeout-minutes: 30

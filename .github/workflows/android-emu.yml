@@ -399,7 +399,6 @@ jobs:
           fi
           scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/smoke-test" ${cases:-}
 
-      # the core's picture sandbox in the app's process, beside ART's signal handlers, under the emulator's ARM translation
       - name: Run picture sandbox tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.smoke.outcome != 'skipped' }}
         timeout-minutes: 20
