@@ -627,8 +627,11 @@ testImageOpenCApi ps = do
   red <- writeTmp ps "red.png" $ LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 255 0 0) 2 2
   ([0, 2, 2, 1, 1, 0, 0], redImage) <- imageOpen red Nothing 0 (4320, 4320)
   nextImageFrame redImage (2, 2) 0 `shouldReturn` (0, B.concat $ replicate 4 "\255\0\0\255")
-  nextImageFrame redImage (2, 2) 1 `shouldReturn` (0, B.concat $ replicate 4 "\0\0\255\255")
+  fst <$> nextImageFrame redImage (2, 2) 0 `shouldReturn` (-1)
   cChatImageClose redImage
+  ([0, 2, 2, 1, 1, 0, 0], bgraImage) <- imageOpen red Nothing 0 (4320, 4320)
+  nextImageFrame bgraImage (2, 2) 1 `shouldReturn` (0, B.concat $ replicate 4 "\0\0\255\255")
+  cChatImageClose bgraImage
   args <- atomically . CF.randomArgs =<< C.newRandom
   let encrypted = tmpPath ps </> "encrypted.jpg"
   Right () <- runExceptT . CF.writeFile (CryptoFile encrypted $ Just args) . LB.fromStrict =<< B.readFile "./tests/fixtures/test.jpg"

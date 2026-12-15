@@ -45,7 +45,7 @@ module Simplex.Chat.Picture
 where
 
 import Control.Concurrent (rtsSupportsBoundThreads)
-import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, withMVar)
+import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (SomeException, bracket, bracketOnError, try)
 import Control.Monad (forM, forM_, when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
@@ -118,6 +118,7 @@ data Frames = Frames
     framesSize :: (Int, Int),
     framesAlpha :: Bool,
     framesProfile :: ColourProfile,
+    framesStill :: Bool,
     framesSession :: MVar (Maybe Session),
     framesTimeoutMs :: Int
   }
@@ -148,13 +149,12 @@ open limits input (boxWidth, boxHeight)
   | any (\side -> side < 1 || toInteger side > toInteger (maxBound :: Word32)) [boxWidth, boxHeight] = pure $ Left $ FRefused "invalid picture box"
   | otherwise = oneLargeAtATime limits $ withSession CallDisplay limits input \session header fileBytes stepMs -> do
       let opened = openedAs fileBytes header
-          playback = if opened == OpenedAnimation then #{const PLAYBACK_ANIMATION} else #{const PLAYBACK_STILL}
-      (opened,) <$> startFrames session header stepMs playback
+      (opened,) <$> startFrames session header stepMs (opened /= OpenedAnimation)
   where
-    startFrames session framesHeader stepMs playback = do
+    startFrames session framesHeader stepMs framesStill = do
       (alpha, profile, w, h) <- ExceptT $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> runExceptT do
         deadline <- liftIO $ deadlineAfter stepMs
-        status <- liftIO $ sandboxStart s (fromIntegral boxWidth) (fromIntegral boxHeight) playback deadline frames
+        status <- liftIO $ sandboxStart s (fromIntegral boxWidth) (fromIntegral boxHeight) (if framesStill then #{const PLAYBACK_STILL} else #{const PLAYBACK_ANIMATION}) deadline frames
         checkStatus s status
         liftIO $
           (,,,)
@@ -169,6 +169,7 @@ open limits input (boxWidth, boxHeight)
             framesSize = (fromIntegral w, fromIntegral h),
             framesAlpha = alpha /= 0,
             framesProfile = if profile == 1 then CPDisplayP3 else CPNone,
+            framesStill,
             framesSession,
             framesTimeoutMs = stepMs
           }
@@ -185,12 +186,14 @@ openedAs fileBytes ImageHeader {format, frameCount, width, height}
     canvasBuffers = if format == GIF then 1 else 2
 
 nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int)
-nextFrame Frames {framesSession, framesTimeoutMs} pixelFormat pixels rowBytes = withMVar framesSession \case
-  Nothing -> pure $ Left "image is closed"
-  Just session -> withForeignPtr session \s -> with 0 \duration -> do
-    deadline <- deadlineAfter framesTimeoutMs
-    status <- sandboxNext s deadline (pixelCode pixelFormat) pixels (fromIntegral rowBytes) duration
-    if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left <$> statusMessage s status
+nextFrame Frames {framesStill, framesSession, framesTimeoutMs} pixelFormat pixels rowBytes = modifyMVar framesSession \case
+  Nothing -> pure (Nothing, Left "image is closed")
+  Just session -> do
+    r <- withForeignPtr session \s -> with 0 \duration -> do
+      deadline <- deadlineAfter framesTimeoutMs
+      status <- sandboxNext s deadline (pixelCode pixelFormat) pixels (fromIntegral rowBytes) duration
+      if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left <$> statusMessage s status
+    if framesStill then (Nothing, r) <$ finalizeForeignPtr session else pure (Just session, r)
   where
     pixelCode = \case
       PremultipliedRGBA -> #{const PIXELS_RGBA}

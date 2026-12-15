@@ -71,7 +71,7 @@ mediaSandboxTests = do
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should decode and trap in concurrent calls" testConcurrent
   describe "frames" $ do
-    it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA" testStillFrames
+    it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA, and free it after its frame" testStillFrames
     it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
@@ -428,8 +428,11 @@ testStillFrames = do
       framesHeader frames `shouldBe` header
       framesProfile frames `shouldBe` CPNone
       rgba <- readFrame frames PremultipliedRGBA size
-      bgra <- readFrame frames PremultipliedBGRA size
+      readFrame frames PremultipliedRGBA size `shouldReturn` Left "image is closed"
       closeFrames frames
+      (_, again) <- either (fail . show) pure =<< open defaultLimits (InputBytes input) size
+      bgra <- readFrame again PremultipliedBGRA size
+      closeFrames again
       fmap snd rgba `shouldBe` Right 0
       fmap (swapRedBlue . fst) rgba `shouldBe` fmap fst bgra
 
