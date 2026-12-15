@@ -2,8 +2,8 @@
 
 # Starts the desktop app on a virtual display and runs the scripted UI cases with the ui helper: onboarding to the
 # chat list, a local group, then the chat list with the toolbar at the bottom (the default) and at the top, then
-# tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog, test.jpg pasted as a file and
-# gif/animated.gif picked, sent in the group, where the animation plays.
+# tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog, test.jpg pasted and dropped as a file
+# and gif/animated.gif picked, sent in the group, where the animation plays.
 # Usage: scripts/ci/desktop-linux/smoke-test.sh <app dir> <output dir> [start|onboarding|layouts|setup|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list.
 # "setup" creates the group, makes the test SMP server (backend.sh) the one that resolves SimpleX names, and stops;
@@ -431,6 +431,41 @@ paste_image() {
   "$ui" shot sent-paste
 }
 
+drag_file() {
+  local display=${UI_DISPLAY:-:99} window i WINDOW X Y WIDTH HEIGHT SCREEN
+  DISPLAY=$display timeout 120 java "$(dirname "$0")/DragFile.java" "$1" 40 680 > "$UI_OUT/drag-source.log" 2>&1 &
+  window=$(DISPLAY=$display timeout 60 xdotool search --sync --onlyvisible --name '^drag source$' | head -n 1)
+  [ -n "$window" ] || return 1
+  eval "$(DISPLAY=$display xdotool getwindowgeometry --shell "$window")"
+  X=$((X + WIDTH / 2))
+  Y=$((Y + HEIGHT / 2))
+  DISPLAY=$display xdotool mousemove --sync "$X" "$Y" mousedown 1
+  for i in $(seq 20); do
+    DISPLAY=$display xdotool mousemove --sync $((X + ($2 - X) * i / 20)) $((Y + ($3 - Y) * i / 20))
+    sleep 0.05
+  done
+  DISPLAY=$display xdotool mousemove --sync $(($2 + 1)) "$3"
+  sleep 1
+  DISPLAY=$display xdotool mouseup 1
+  sleep 3
+  cat "$UI_OUT/drag-source.log"
+  grep -q "drop accepted" "$UI_OUT/drag-source.log"
+}
+
+drop_image() {
+  local file=$UI_OUT/dropped.jpg sent
+  cp "$fixtures/test.jpg" "$file"
+  sent=$(sent_files jpg)
+  "$ui" shot before-drop
+  check "dropped jpg: the drag ends on the chat" drag_file "$file" 878 400
+  "$ui" shot preview-drop
+  check "dropped jpg: the compose area shows the dropped image" compose_changed before-drop preview-drop
+  "$ui" click "$message_x" "$compose_y"
+  "$ui" key Return
+  check "dropped jpg: the image is sent as a .jpg file" sent_file jpg "$sent"
+  "$ui" shot sent-drop
+}
+
 send_images() {
   local x y
   read -r x y < <(left_pane_position "$local_chat") || fail "no \"$local_chat\" in the chat list"
@@ -438,6 +473,7 @@ send_images() {
   send_image test.jpg jpg
   send_image logo-large-rgba.png png
   paste_image
+  drop_image
   send_image gif/animated.gif gif
   sleep 2
   check "gif: the sent animation plays in the chat" animation_plays
