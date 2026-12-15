@@ -347,9 +347,10 @@ In step 1, a packed build is laid out in the same way.
     so that its move is in a later second.
     Without such a move, the summary is edited as new when another message follows it,
     and 23 hours after its post or last move, also with the same text.
-    The summary ends with the weekly usage of each account in small print, from the newest report of its sessions,
-    also when an earlier session has it.
-    The account's email is shown when the sessions have two accounts, also when one of them has no report.
+    A session's message has its state, its title in bold and its recap.
+    Then come in small print its agents line and its details, with the weekly usage after the account.
+    The weekly usage is that of the newest report of the account's sessions,
+    also when an earlier session has it, and none without a report.
     A report with the same text edits nothing.
     A message or the summary whose edit the core refuses is deleted for everyone and posted again, a session's message with priority 0 at a change of its state.
     The message of a stopped session is deleted 23 hours after its post or last move,
@@ -513,6 +514,7 @@ In step 1, a packed build is laid out in the same way.
   - The Main group shows a message of the attached session and the summary after the owner joins.
     The message follows the record file that its `/session` names: working, waiting for you with the card of a permission request, idle, and stopped after it detaches.
     Each change edits the same message and the summary, and `/sessions` replies with the list of sessions.
+    The core parses the message's agents line as small print.
   - While files and media are off in a session's group, the card of a `send` of an image is text.
     After the owner's approval, the image message reaches the bot with its caption and its file, and the card is edited as text.
   - While SimpleX links are off in a session's group:
@@ -678,8 +680,8 @@ In a session started as in step 2 above:
    - The end line of each answer shows the turn's time, output tokens and tokens in context.
    - With a Claude subscription, in Claude Code 2.1.286 or later, without the status line setting:
      - use a session where Claude Code lists the plugin's tools as deferred;
-     - from the second answer, the end line has `week: N% D.Dd`, and so does the board's summary in the Main group;
-     - with a second session logged in to another account, the summary shows each account's email above its line.
+     - from the second answer, the end line has `week: N% D.Dd`, and so does the session's message on the board;
+     - with a second session logged in to another account, its message shows that account's week after its email.
    - Then start the session with the status line setting of [REFERENCE](REFERENCE.md#status-line)
      in a settings file passed by `--settings`:
      - the terminal shows the status line with the plan's usage;
