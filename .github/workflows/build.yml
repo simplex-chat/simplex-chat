@@ -709,6 +709,7 @@ jobs:
           if [ -n "$BENCH_CC" ]; then
             printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
             docker exec builder cbits/media-sandbox/tools/prepare.sh < /dev/null
+            touch cbits/media-sandbox/module.c
             docker exec builder cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log || { tail -n 60 bench-cc.log; exit 1; }
             grep -m1 -E -- "-optc-O.*cbits/media-sandbox/module\.c|cbits/media-sandbox/module\.c.*-optc-O" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O" || { echo "::error::no compile of module.c with the C options"; tail -n 60 bench-cc.log; exit 1; }
             docker exec builder cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
@@ -1458,6 +1459,7 @@ jobs:
           if [ -n "$BENCH_CC" ]; then
             printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
             cbits/media-sandbox/tools/prepare.sh < /dev/null
+            touch cbits/media-sandbox/module.c
             cabal build lib:simplex-chat --enable-tests -v2 < /dev/null > bench-cc.log || { tail -n 60 bench-cc.log; exit 1; }
             grep -m1 -E -- "-optc-O.*cbits/media-sandbox/module\.c|cbits/media-sandbox/module\.c.*-optc-O" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O" || { echo "::error::no compile of module.c with the C options"; tail -n 60 bench-cc.log; exit 1; }
             cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md < /dev/null
