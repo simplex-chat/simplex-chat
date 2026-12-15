@@ -505,8 +505,8 @@ chatGroupTests = do
       it "should cancel file sent as member" testChannelOwnerFileCancelAsMember
       it "should attribute reactions to member" testChannelReactionAttribution
       it "should ignore reaction to message not received" testChannelReactionNoItem
-      it "should not accept signed disappearing message when disappearing messages are off" testChannelSignedTimedOff
-      it "should forward disappearing messages with their time when disappearing messages are on" testChannelTimedForwarded
+      it "should accept signed disappearing message without its time when disappearing messages are off" testChannelSignedTimedOff
+      it "should forward disappearing messages with their time, shown without it where disappearing messages are off" testChannelTimedForwarded
       it "should recreate deleted item with correct sendAsGroup from update" testChannelUpdateFallbackSendAsGroup
       it "should respect sendAsGroup parameter in forward API" testForwardAPIUsesParameter
       it "should compute sendAsGroup in CLI forward" testForwardCLISendAsGroup
@@ -6718,9 +6718,20 @@ testChannelSignedTimedOff ps =
             void $ withCCTransaction bob $ \db -> DB.execute_ db "UPDATE group_profiles SET preferences = NULL, preferences_json = NULL"
             cath ##> "/_send #1 sign=on text hello"
             cath <#. "#team hello"
-            bob <## "error: x.msg.new: feature not allowed Disappearing messages"
-            (alice </)
-            (dan </)
+            bob <# "#team cath> hello (signed)"
+            concurrentlyN_
+              [ alice <# "#team cath> hello (signed) [>>]",
+                do
+                  dan <### [EndsWith "updated to cath"]
+                  dan <## "#team: bob introduced cath (Catherine) in the channel"
+                  dan <# "#team cath> hello (signed) [>>]",
+                do
+                  eve <### [EndsWith "updated to cath"]
+                  eve <## "#team: bob introduced cath (Catherine) in the channel"
+                  eve <# "#team cath> hello (signed) [>>]"
+              ]
+            withCCTransaction bob (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text = 'hello'") `shouldReturn` [Only (Nothing :: Maybe Int)]
+            withCCTransaction dan (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text = 'hello'") `shouldReturn` [Only (Just 86400 :: Maybe Int)]
 
 testChannelTimedForwarded :: HasCallStack => TestParams -> IO ()
 testChannelTimedForwarded ps =
@@ -6756,7 +6767,8 @@ testChannelTimedForwarded ps =
             cath #> "#team hi"
             bob <# "#team cath> hi"
             [alice, dan, eve] *<# "#team cath> hi [>>]"
-            withCCTransaction dan (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text IN ('hello', 'hi') ORDER BY chat_item_id") `shouldReturn` [Only (Just 86400 :: Maybe Int), Only (Just 86400)]
+            withCCTransaction eve (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text IN ('hello', 'hi') ORDER BY chat_item_id") `shouldReturn` [Only (Just 86400 :: Maybe Int), Only (Just 86400)]
+            withCCTransaction dan (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text IN ('hello', 'hi') ORDER BY chat_item_id") `shouldReturn` [Only (Nothing :: Maybe Int), Only Nothing]
 
 testGroupMsgForwardBatched :: HasCallStack => TestParams -> IO ()
 testGroupMsgForwardBatched =
