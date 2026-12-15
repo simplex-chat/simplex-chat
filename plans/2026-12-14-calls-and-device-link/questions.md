@@ -16,8 +16,8 @@ answer, so that your yes selects finished work and your no reverts that commit.
   - A call taken on the desktop still ends with its session (D53); a call taken on the phone does not.
   - Opening a chat notification on the phone still ends the session: chats on both devices at once stay further work
     (D42).
-- (b) as decided now: answering on the phone ends the session (D52); a desktop's request during a phone call asks to
-  end the call first.
+- (b) keep D52: answering on the phone ends the session; a desktop's request during a phone call asks to end the call
+  first.
 - Recommendation: (a): calls work on both devices as people expect, for a contained change in the core.
 
 How events are routed under (a):
@@ -39,15 +39,18 @@ What changes in each pull request:
 
 | PR | Change |
 |---|---|
-| 4, core | each call records the device that took it: the phone (a local command) or the desktop (a session's command); its events go to that device only, and an invitation goes to both; one event, `CEvtCallHandledElsewhere`, stops the other device's ringing, in place of `CEvtCallHandledOnDesktop`; when a session ends, only the desktop's calls end; the command's source, which the core has today and drops before a command runs, is kept for the call commands |
+| 4, core | each call records the device that took it: the phone (a local command) or the desktop (a session's command); its events go to that device only, and an invitation goes to both; one event, `CEvtCallHandledElsewhere`, stops the other device's ringing, in place of `CEvtCallHandledOnDesktop`; when a session ends, only the desktop's calls end; the command's source, which the core has today and drops before a command runs, is kept while the command runs |
 | 5, Android and desktop calls | the phone's call screen runs during a session, as at any time; the desktop and the phone stop ringing on `CEvtCallHandledElsewhere` |
-| 6, iOS calls | CallKit takes the call during a session and ends a ringing call with "answered elsewhere"; the background session's silent audio restarts when a phone call ends |
-| 7, 8, device link screens | a desktop's request is shown over a call; no text that a phone call ends; the session screen, its Android notification and the iPhone's Live Activity stay during a phone call |
+| 6, iOS calls | CallKit takes the call during a session and ends a ringing call as answered elsewhere |
+| 7, Android device link screens | a desktop's request is shown over a call, without saying that the call ends; the session screen and its foreground service with its notification stay during a call on the phone |
+| 8, iOS device link screens | as 7; the background session's silent audio stops during a call on the phone and starts again when it ends; the Live Activity stays during the call |
 
 Added effort: in the core, a field of the call, a field that keeps a command's source, the routing of five call
-events, and their tests, about 150 lines; in the apps, a few handlers each, and less than (b) needs, as the session's
-end on answering is not built. Two calls at once, one on each device, follow today's rule on each device: one call per
-device, and answering a second call on the same device ends the first.
+events, and their tests, about 150 lines. In the apps, about as much as (b): one handler of `CEvtCallHandledElsewhere`
+in place of the code that would end the session on an answer, and on the iPhone the background audio around a call.
+
+Two calls at once: each device holds one call, as today, and answering a second call on the same device replaces the
+first; a second call answered on the other device runs beside the first.
 
 ## T1 and T2. Technical dependencies, built as recommended
 
@@ -57,22 +60,25 @@ device, and answering a second call on the same device ends the first.
 ## Facts
 
 Q22:
-- Events: during a session `toView_` sends each event to the session's queue, and only the session's own events to the
-  phone's local queue (chat:Controller.hs:1121-1131, 1826-1837; `chat:` is src/Simplex/Chat/ at master `e574221e16`).
+- Events: during a session `toView_` sends each event to the session's queue, except the eight that `allowRemoteEvent`
+  excludes, such as the session's own, which go to the phone's local queue (chat:Controller.hs:1121-1131, 1826-1837;
+  `chat:` is src/Simplex/Chat/ at master `e574221e16`).
 - Command source: the core knows where a command came from: `CSLocal` for the phone's own app
   (chat:Mobile.hs:398), `CSRemoteCtrl` for the desktop's commands through the session (chat:Remote.hs:553-558;
   chat:Library/Commands.hs:3818). `execChatCommand` drops it before the command runs
   (chat:Library/Commands.hs:434-451), and `processChatCommand` has no source (chat:Library/Commands.hs:473).
 - Calls today: the core holds one call per contact (chat:Controller.hs:327), and a new invitation from the same contact
-  replaces the old one (chat:Library/Subscriber.hs:3157-3163); the apps hold one call, and accepting a second ends the
-  first (CallManager.kt:31-42; iOS CallKit with one call, CallController.swift:29-30).
+  replaces the old one (chat:Library/Subscriber.hs:3157-3163); the Android and desktop app ends its call before it
+  accepts another (CallManager.kt:27-43); the iOS app holds one call in CallKit (CallController.swift:29-30) and
+  replaces its call with the one it answers (CallManager.swift:55-58).
 - Call events: emitted in chat:Library/Subscriber.hs:3164, 3183, 3201, 3215, 3220 and 3230; calls are built at
   chat:Library/Commands.hs:1598, chat:Library/Subscriber.hs:3156 and chat:Store/Profiles.hs:1118.
 - iPhone in the background during a session: the keep-alive of `ep/ios-desktop-background` starts its silent audio
-  only without an active call (RemoteCtrlKeepAlive.swift:67 on that branch) and restarts it when an interruption ends
-  (:207-233).
+  and its Live Activity only without an active call (RemoteCtrlKeepAlive.swift:66-72 on that branch) and restarts the
+  audio when an interruption ends (:207-233).
 - Android: the session's service and the call's service are separate foreground services (AndroidManifest.xml:191-206;
-  CallService.kt:100-115).
+  CallService.kt:100-115); the call's bar shows over the app's screens and its full-screen modals
+  (App.kt:167-170, 204-207, 297-309).
 
 T1, T2:
 - T1: the video-sandbox helper reads a file through a pipe, one process per played file (video-sandbox plan,
