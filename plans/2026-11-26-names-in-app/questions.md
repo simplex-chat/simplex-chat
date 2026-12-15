@@ -418,3 +418,4 @@ flowchart TD
   - a. A cabal flag, off by default, sets `storeServiceDev` and pins the deployment of PR9's backend on chain 31337; the app workflows build the core with it when the backend is asked for, under another artifact name. Shipped builds compile without the switch.
   - b. PR19's cases run only on the test apps' branch, with its never-merged commit; a pull request's run skips them.
 - Recommendation: a, so that every run with the backend checks a registration end to end.
+- Closed on 2026-12-16 by EP: "we don't - we test via mocks". No build of an app workflow becomes a test build; PR19 is not made, and the apps' registration is tested on the core's recordings (D39).
