@@ -104,6 +104,10 @@ Build time, minutes, on GitHub's runners:
 | | master-914 | this change |
 |---|---|---|
 | Nix iOS release core, `nix build`, macos-26, 3 CPUs | 45 | 96 |
-| ios-sim, core of build-core.sh | 29.9 | 79.2 |
-| llvm-tests, nothing cached | — | 146.5: setup 8.4, build 109.7, suite 27.9 |
+| ios-sim, core of build-core.sh | 29.9 | 79.2; 95.5 in the pull request's build |
+| llvm-tests, nothing cached | — | 146.5: setup 8.4, build 109.7, suite 27.9; 148.8 in the pull request's build |
 | llvm-tests, build of the same commit cached | — | 45 in the experiment, of which the suite 32.9 |
+
+The pull request's build of cb7aa4104, with master-914 merged: llvm-tests 2,951 examples, 0 failures, 9 pending;
+ios-sim, android-emu and the jobs of the full matrix passed, except one test of build-ios,
+ModerationTests.testContactRowMoreOptions, which failed the same way on two other branches that day.
