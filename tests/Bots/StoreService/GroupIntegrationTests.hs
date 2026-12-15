@@ -442,6 +442,7 @@ namesAppRegistrationTests =
     it "registers a name for a channel with a prepaid code: signs the channel's link, and sets the name on the channel once the lookup names the account" testAppNameChannelOrder
     it "asks to accept the terms again when they changed before the order's reveal was signed" testAppNameSignAgain
     it "refuses an order the service reports registered when the lookup names another owner (Q61 a)" testAppNameOtherOwner
+    it "sends names requests to the store service set in a dev build" testAppNameDevStoreService
 
 data AppOrder = AppOrder
   { aoService :: ChatController,
@@ -615,6 +616,18 @@ testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService
     setPhase $ OClosed ICExpired
     alice <##. "name order 2 alicebakers.simplex: paid in the browser, the link expires at "
     apiFixture "names/order-browser-closed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+
+testAppNameDevStoreService :: HasCallStack => TestParams -> IO ()
+testAppNameDevStoreService ps = withSmpServerAndNames ps $ \_ -> withAppOrderService ps $ \AppOrder {aoClientCfg = clientCfg@ChatConfig {storeServiceAddress}, aoCode = code} ->
+  withNewTestChatCfg ps clientCfg {storeServiceAddress = Nothing, storeServiceDev = True} "alice" aliceProfile $ \alice -> do
+    let codeText = T.unpack $ formatNameCode code
+        serviceText = maybe (error "no store service address") (B8.unpack . strEncode) storeServiceAddress
+    alice ##> ("/_name code 1 " <> codeText)
+    alice <## "cannot order name: store service not configured"
+    alice ##> ("/_store service " <> serviceText)
+    alice <## "ok"
+    alice ##> ("/_name code 1 " <> codeText)
+    alice <## "name code unused: 2 years, names of 8 characters or more"
 
 testAppNameOtherOwner :: HasCallStack => TestParams -> IO ()
 testAppNameOtherOwner ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg} ->

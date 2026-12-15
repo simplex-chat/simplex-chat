@@ -6264,7 +6264,7 @@ nameRequestCommand NameRequestKey {binding} command = STCNameRequest {nameReques
 
 nameServiceRequest :: NetworkRequestMode -> User -> Maybe NameRequestKey -> StoreServiceCommand -> CM StoreServiceResponse
 nameServiceRequest nm user key_ request = do
-  sendTarget <- asks (storeServiceAddress . config) >>= maybe (throwNameOrderError NOEServiceNotConfigured) pure
+  sendTarget <- chatReadVar currentStoreService >>= maybe (throwNameOrderError NOEServiceNotConfigured) pure
   let purchaseKey = (\NameRequestKey {binding = RequestKeyBinding {key}} -> key) <$> key_
   respBytes <- sendServiceRequestBytes nm user sendTarget Nothing ((\NameRequestKey {privateKey} -> privateKey) <$> key_) StoreServiceRequest {version = currentStoreServiceVersion, purchaseKey, request}
   either (throwNameOrderError . NOEInvalidResponse . T.take 200 . T.filter (not . isControl) . T.pack) pure $ J.eitherDecodeStrict' respBytes
