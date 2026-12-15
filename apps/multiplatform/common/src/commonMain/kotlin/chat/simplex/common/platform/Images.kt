@@ -45,7 +45,14 @@ enum class ImageFileType(val signatures: List<List<Int?>>) {
 
 const val MAX_PICTURE_SIDE = 4320
 
+private const val MAX_SOURCE_SIDE = 16384
+
 val pictureBox = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
+
+val sourceBox = IntSize(MAX_SOURCE_SIDE, MAX_SOURCE_SIDE)
+
+fun coverBox(side: Int, shown: ImageBitmap): IntSize =
+  if (shown.width >= shown.height) IntSize(MAX_SOURCE_SIDE, side) else IntSize(side, MAX_SOURCE_SIDE)
 
 internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
 
@@ -113,13 +120,14 @@ fun clearRefusedPictures() {
   refusedPictures.clear()
 }
 
-fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArgs?): Pair<ImageBitmap, Boolean>? {
-  if (key in refusedPictures) return null
+fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArgs?, box: IntSize): Pair<ImageBitmap, Boolean>? {
+  val refusal = "$key $box"
+  if (refusal in refusedPictures) return null
   val wakes = pictureWakes.get()
-  return when (val picture = decodePicture(source, cryptoArgs, picked = false, pictureBox)) {
+  return when (val picture = decodePicture(source, cryptoArgs, picked = false, box)) {
     is PictureResult.Opened -> picture.value
     PictureResult.Failed -> null
-    else -> null.also { if (pictureWakes.get() == wakes) refusedPictures.add(key) }
+    else -> null.also { if (pictureWakes.get() == wakes) refusedPictures.add(refusal) }
   }
 }
 

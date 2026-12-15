@@ -170,7 +170,7 @@ fun CIImageView(
   }
 
   suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
-    val res = getLoadedImage(file)
+    val res = getLoadedImage(file, previewBitmap)
     if (res != null) {
       val (imageBitmap: ImageBitmap, animated: Boolean) = res
       val filePath = getLoadedFilePath(file)!!

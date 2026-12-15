@@ -1,8 +1,10 @@
 package chat.simplex.app
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.platform.*
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
@@ -15,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assume.assumeTrue
 import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
 import java.util.concurrent.Executors
@@ -24,6 +27,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class PictureSandboxTest {
@@ -97,6 +101,22 @@ class PictureSandboxTest {
     assertEquals(1280, base64ToBitmap(dataUri(TEST_JPG)).width)
     assertEquals(true, (decodePicture("$GIFS/animated.gif", null, picked = false, pictureBox) as PictureResult.Opened).value.second)
     assertEquals(1f, bitmap.toPixelMap()[640, 360].alpha)
+    val red = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 8, 8); dispose() } }
+    val png = ByteArrayOutputStream().also { ImageIO.write(red, "png", it) }.toByteArray()
+    assertEquals(Color.Red, base64ToBitmap("data:image/png;base64," + Base64.getEncoder().encodeToString(png)).toPixelMap()[4, 4])
+  }
+
+  @Test
+  fun chatPicturesAreDecodedAtTheSizesOfMastersCover1000AndFullScreenAtFullSize() = withTempDir { dir ->
+    fun jpeg(width: Int, height: Int) = File(dir.toFile(), "${width}x$height.jpg").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpg", this) }.path
+    fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, box)).first.let { it.width to it.height }
+    val landscape = ImageBitmap(4, 3)
+    val portrait = ImageBitmap(3, 4)
+    assertEquals(2000 to 1500, size(jpeg(4000, 3000), coverBox(1000, landscape)))
+    assertEquals(1500 to 2000, size(jpeg(3000, 4000), coverBox(1000, portrait)))
+    assertEquals(1179 to 2556, size(jpeg(1179, 2556), coverBox(1000, portrait)))
+    assertEquals(1080 to 1080, size(jpeg(4320, 4320), coverBox(1000, landscape)))
+    assertEquals(4000 to 3000, size(jpeg(4000, 3000), sourceBox))
   }
 
   @Test

@@ -18,9 +18,9 @@ import com.google.android.exoplayer2.ui.StyledPlayerView
 import dev.icerock.moko.resources.compose.stringResource
 
 @Composable
-actual fun FullScreenImageView(modifier: Modifier, animation: CryptoFile?, imageBitmap: ImageBitmap) {
+actual fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap) {
   Image(
-    BitmapPainter(if (animation == null) imageBitmap else rememberAnimatedImage(animation, imageBitmap)),
+    BitmapPainter(if (animated) rememberAnimatedImage(file, imageBitmap) else imageBitmap),
     contentDescription = stringResource(MR.strings.image_descr),
     contentScale = ContentScale.Fit,
     modifier = modifier,

@@ -29,7 +29,7 @@ private val base64BitmapCache by lazy {
 actual fun base64ToBitmap(base64ImageString: String): ImageBitmap {
   base64BitmapCache[base64ImageString]?.let { return it }
   return try {
-    decodeReceivedPicture(base64ImageString, base64ImageString, null)?.first?.also {
+    decodeReceivedPicture(base64ImageString, base64ImageString, null, pictureBox)?.first?.also {
       if (it.asAndroidBitmap().allocationByteCount <= base64BitmapCache.maxSize() / 8) base64BitmapCache.put(base64ImageString, it)
     } ?: errorBitmap.asImageBitmap()
   } catch (e: Exception) {
