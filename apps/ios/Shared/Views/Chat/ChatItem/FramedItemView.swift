@@ -438,6 +438,7 @@ struct FramedItemView: View {
         let text = itemText(ci)
         let rtl = isRightToLeft(text)
         let ft = text == "" ? [] : ci.formattedText
+        let background = chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)
         let message = {
             MsgContentView(
                 chat: chat,
@@ -460,50 +461,36 @@ struct FramedItemView: View {
             )
         }
         if isFoldCandidate {
-            readMoreContentView(ci, text, rtl, message())
+            let font = UIFont.preferredFont(forTextStyle: .body)
+            textFrame(ci, rtl, background, ReadMoreFold(
+                limits: foldLimits(ci.meta),
+                lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,
+                background: background,
+                folds: readMore != nil,
+                plainText: text,
+                maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24
+            ) {
+                message()
+            } readMoreLine: {
+                let readMoreText = NSLocalizedString("Read more", comment: "profile description teaser")
+                MsgContentView(
+                    chat: chat,
+                    text: readMoreText,
+                    formattedText: [FormattedText(text: readMoreText, format: .modal(modalName: Format.modalMessage, text: ""))],
+                    textStyle: .body,
+                    meta: ci.meta,
+                    encrypted: ci.encryptedFile,
+                    signedFileVerified: ci.file?.loaded,
+                    openModal: { _ in readMore?() }
+                )
+            })
         } else {
-            let v = message()
-            .environment(\.containerBackground, UIColor(chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)))
-            .multilineTextAlignment(rtl ? .trailing : .leading)
-            .padding(.vertical, chatLayout == .terminal ? 0 : 6)
-            .padding(.top, chatLayout == .terminal ? terminalTextTopGap(ci) : 0)
-            .padding(.horizontal, 12)
-            .overlay(DetermineWidth())
-            .frame(minWidth: 0, alignment: .leading)
-
-            if let mediaWidth = mediaLimit {
-                v.frame(maxWidth: mediaWidth, alignment: .leading)
-            } else {
-                v
-            }
+            textFrame(ci, rtl, background, message())
         }
     }
 
-    @ViewBuilder private func readMoreContentView(_ ci: ChatItem, _ text: String, _ rtl: Bool, _ message: MsgContentView) -> some View {
-        let background = chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)
-        let font = UIFont.preferredFont(forTextStyle: .body)
-        let v = ReadMoreFold(
-            limits: foldLimits(ci.meta),
-            lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,
-            background: background,
-            folds: readMore != nil,
-            plainText: text,
-            maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24
-        ) {
-            message
-        } readMoreLine: {
-            let readMoreText = NSLocalizedString("Read more", comment: "profile description teaser")
-            MsgContentView(
-                chat: chat,
-                text: readMoreText,
-                formattedText: [FormattedText(text: readMoreText, format: .modal(modalName: Format.modalMessage, text: ""))],
-                textStyle: .body,
-                meta: ci.meta,
-                encrypted: ci.encryptedFile,
-                signedFileVerified: ci.file?.loaded,
-                openModal: { _ in readMore?() }
-            )
-        }
+    @ViewBuilder private func textFrame<V: View>(_ ci: ChatItem, _ rtl: Bool, _ background: Color, _ content: V) -> some View {
+        let v = content
         .environment(\.containerBackground, UIColor(background))
         .multilineTextAlignment(rtl ? .trailing : .leading)
         .padding(.vertical, chatLayout == .terminal ? 0 : 6)

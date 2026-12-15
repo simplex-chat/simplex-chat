@@ -154,10 +154,8 @@ struct FullMessageView: View {
 
 // Shared/Views/Chat/ChatItem/FramedItemView.swift
 func itemText(_ ci: ChatItem) -> String
-// FramedItemView: the fold of a candidate, with master's modifiers of ciMsgContentView
-@ViewBuilder private func readMoreContentView(
-    _ ci: ChatItem, _ text: String, _ rtl: Bool, _ message: MsgContentView
-) -> some View
+// FramedItemView: master's modifiers of ciMsgContentView and its media width, around the text or its fold
+@ViewBuilder private func textFrame<V: View>(_ ci: ChatItem, _ rtl: Bool, _ background: Color, _ content: V) -> some View
 
 // Shared/Views/Chat/ChatView.swift
 @State var extendedItems: Set<Int64>                       // ChatView
@@ -478,9 +476,10 @@ iOS:
 - `Shared/Views/Chat/ChatItem/FramedItemView.swift`:
   - `itemText(ci)` is the expression at `:436`, which `ciMsgContentView` uses in its place;
   - `FramedItemView` has the parameters `isFoldCandidate` and `readMore`, and no new environment read.
-- `ciMsgContentView` (`:435-471`) makes its `MsgContentView` in a closure, `message`:
-  - not a candidate: `message()` with master's modifiers, as master;
-  - a candidate: `readMoreContentView` draws `message()` in `ReadMoreFold`, with the same modifiers:
+- `ciMsgContentView` (`:435-471`) makes its `MsgContentView` in a closure, `message`,
+  and puts it in the generic `textFrame`, master's modifiers and media width, so no wrapper view is added:
+  - not a candidate: `textFrame(ci, rtl, background, message())`, as master;
+  - a candidate: `textFrame(ci, rtl, background, ReadMoreFold(...) { message() } readMoreLine: {...})`:
   - `foldLimits(ci.meta)`, the line height of 6.1, and `folds: readMore != nil`;
   - `background`, the colour it passes as `containerBackground` (`:458`);
   - the Read more line: `MsgContentView` of `NSLocalizedString("Read more", comment: "profile description teaser")`
