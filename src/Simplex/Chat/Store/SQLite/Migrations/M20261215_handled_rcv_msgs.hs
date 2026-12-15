@@ -1,12 +1,12 @@
 {-# LANGUAGE QuasiQuotes #-}
 
-module Simplex.Chat.Store.SQLite.Migrations.M20261120_handled_rcv_msgs where
+module Simplex.Chat.Store.SQLite.Migrations.M20261215_handled_rcv_msgs where
 
 import Database.SQLite.Simple (Query)
 import Database.SQLite.Simple.QQ (sql)
 
-m20261120_handled_rcv_msgs :: Query
-m20261120_handled_rcv_msgs =
+m20261215_handled_rcv_msgs :: Query
+m20261215_handled_rcv_msgs =
   [sql|
 CREATE TABLE handled_rcv_msgs(
   connection_id INTEGER NOT NULL REFERENCES connections ON DELETE CASCADE,
@@ -17,8 +17,8 @@ CREATE TABLE handled_rcv_msgs(
 ) STRICT;
 |]
 
-down_m20261120_handled_rcv_msgs :: Query
-down_m20261120_handled_rcv_msgs =
+down_m20261215_handled_rcv_msgs :: Query
+down_m20261215_handled_rcv_msgs =
   [sql|
 DROP TABLE handled_rcv_msgs;
 |]
