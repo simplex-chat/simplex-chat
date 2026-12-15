@@ -13,7 +13,7 @@ flowchart TD
 
 ### Q5. How the earlier Bitcoin payments are checked
 
-Their payers are read as those of a new payment: the payments from BTCPay, each transaction from the node. The node has to hold the block of each paying transaction with its undo data, as the spent outputs are read from it; a node pruned past that block cannot give them. The check first reads the node's state, `getblockchaininfo` and `getindexinfo`. With a transaction index, each transaction is read by its id. Without one, the blocks are read once for all payments together, from the newest back to the oldest invoice's date, about 144 blocks a day.
+Their payers are read as those of a new payment: the payments from BTCPay, each transaction from the node. The node has to hold the block of each paying transaction with its undo data, as the spent outputs are read from it; a node pruned past that block cannot give them. The check first reads the node's pruned height, `getblockchaininfo`. Each transaction is read by its id, which a node with a transaction index answers. The blocks are read once for the other payments together, from the newest back to the oldest of their invoices' dates, about 144 blocks a day.
 
 - A, recommended. A check of their own, run once, apart from the ether checks. A listed payer is told to the operators' group, and each payment whose payers could not be read is told with the reason. The invoice, its badge code and its name order are left unchanged.
 - B. These invoices are marked for the screening of new payments, by one update of the database, without new code:
