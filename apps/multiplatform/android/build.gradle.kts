@@ -94,6 +94,7 @@ android {
     }
     android.sourceSets["main"].assets.setSrcDirs(listOf("../common/src/commonMain/resources/assets"))
     android.sourceSets["androidTest"].assets.setSrcDirs(listOf("../../../tests/fixtures/gif"))
+    android.sourceSets["androidTest"].java.srcDir("../common/src/benchTest/kotlin")
     val isRelease = gradle.startParameter.taskNames.find { it.lowercase().contains("release") } != null
     val isBundle = gradle.startParameter.taskNames.find { it.lowercase().contains("bundle") } != null
     // Comma separated list of languages that will be included in the apk

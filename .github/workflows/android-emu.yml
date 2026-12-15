@@ -19,6 +19,10 @@ on:
         description: Also build the core library for 32-bit Arm (armeabi-v7a)
         type: boolean
         default: false
+      bench:
+        description: Also measure showing pictures through the core against master's decoders
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       armv7a:
@@ -53,6 +57,7 @@ jobs:
       run-backend: ${{ steps.jobs.outputs.backend }}
       run-release: ${{ steps.jobs.outputs.release }}
       run-armv7a: ${{ steps.jobs.outputs.armv7a }}
+      run-bench: ${{ steps.jobs.outputs.bench }}
       claude-backend: ${{ steps.scope.outputs.backend }}
       core: ${{ steps.names.outputs.core }}
       core-run: ${{ steps.core.outputs.run-id }}
@@ -68,11 +73,13 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           RELEASE: ${{ inputs.release }}
           ARMV7A: ${{ inputs.armv7a }}
+          BENCH: ${{ inputs.bench }}
         run: |
           echo "claude=$CLAUDE" | tee -a "$GITHUB_OUTPUT"
           echo "backend=$BACKEND" | tee -a "$GITHUB_OUTPUT"
           echo "release=$RELEASE" | tee -a "$GITHUB_OUTPUT"
           echo "armv7a=$ARMV7A" | tee -a "$GITHUB_OUTPUT"
+          echo "bench=$BENCH" | tee -a "$GITHUB_OUTPUT"
 
       - name: Checkout code
         uses: actions/checkout@v6
@@ -408,6 +415,11 @@ jobs:
           adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
           adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
           grep -q "^OK (" "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
+
+      - name: Run picture benchmark
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.smoke.outcome != 'skipped' && needs.plan.outputs.run-bench == 'true' }}
+        timeout-minutes: 30
+        run: scripts/ci/android/picture-bench.sh "$RUNNER_TEMP/smoke-test/picture-bench.md"
 
       - name: Emulator state after a failed smoke test
         if: ${{ !cancelled() && steps.smoke.outcome == 'failure' }}
