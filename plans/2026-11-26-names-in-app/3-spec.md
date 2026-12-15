@@ -853,7 +853,7 @@ Built so far, as D70's phases (Q59): one pull request per phase into app-names, 
 | Phase | Rows of this table |
 |---|---|
 | 1, the core, the store service and the command line | PR1 to PR8; PR15's core part (the browser order, its find and its cancel) and PR21's name code and its wallet (`Simplex.Chat.Names.Code`), in the same core functions as phase 1's |
-| 2, the apps (#8439) | PR9 and PR10, taken over from #8249 and #8223; PR11, PR13, PR17 and PR23 for Android and desktop; PR12, PR14, PR18 and PR24 for iOS; PR15's app part; PR20 and PR21; the channel entry point. PR16, PR22, PR31 and PR32 wait for Q35, PR19 for Q65, PR33 to PR36 for Q48 |
+| 2, the apps (#8439) | PR9 and PR10, taken over from #8249 and #8223; PR11, PR13, PR17 and PR23 for Android and desktop; PR12, PR14, PR18 and PR24 for iOS; PR15's app part; PR20 and PR21; the channel entry point. PR16 and PR22 are simplex.domains#75, on the page's master; PR31 and PR32 follow its merge; PR19 waits for Q65, PR33 to PR36 for Q48 |
 
 | PR | Title | Stream | Phase | Into | After | Continues |
 |---|---|---|---|---|---|---|
