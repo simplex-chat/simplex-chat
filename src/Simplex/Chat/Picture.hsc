@@ -393,7 +393,7 @@ oneLargeAtATime limits action
   | otherwise = action
 
 maxDisplaySide :: Int
-maxDisplaySide = 4320
+maxDisplaySide = #{const SANDBOX_DISPLAY_SIDE}
 
 maxDecodeMemoryMB :: Int
 #if defined(mobileBuild)

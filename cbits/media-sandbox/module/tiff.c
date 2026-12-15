@@ -278,33 +278,6 @@ static uint64_t unsigned_at(const uint8_t *bytes, int n, int little_endian)
   return value;
 }
 
-static void read_first_directory(uint64_t size, Image *image)
-{
-  uint8_t header[8], count[2], *exif;
-  uint64_t directory, length;
-  int little_endian;
-
-  if (size < 8)
-    return;
-  input_read(0, header, sizeof(header));
-  little_endian = header[0] == 'I';
-  directory = unsigned_at(header + 4, 4, little_endian);
-  if (directory < 8 || directory > size || size - directory < 2)
-    return;
-  input_read(directory, count, sizeof(count));
-  length = 2 + 12 * unsigned_at(count, 2, little_endian);
-  if (length + 4 > size - directory || !(exif = malloc(8 + length + 4)))
-    return;
-  memcpy(exif, header, 4);
-  exif[4] = little_endian ? 8 : 0;
-  exif[5] = exif[6] = 0;
-  exif[7] = little_endian ? 0 : 8;
-  input_read(directory, exif + 8, (uint32_t)length);
-  memset(exif + 8 + length, 0, 4);
-  image->exif = exif;
-  image->exif_size = 8 + length + 4;
-}
-
 static const char *failure(void)
 {
   return guest_message(reported[0] ? reported : "invalid TIFF");
@@ -790,7 +763,6 @@ void tiff_metadata(const Tiff *tiff, Image *image)
     image->icc = copy;
     image->icc_size = tiff->profile_size;
   }
-  read_first_directory(tiff->input.size, image);
 }
 
 void tiff_close(Tiff *tiff)

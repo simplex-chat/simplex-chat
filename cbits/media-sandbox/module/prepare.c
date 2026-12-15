@@ -14,8 +14,6 @@
 int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pixelFormat, int quality, const unsigned char *icc,
                       unsigned int iccSize, unsigned char **jpeg, size_t *jpegSize, char *error);
 
-#define MAX_DISPLAY_SIDE 4320
-#define MAX_IMAGE_SIDE 16384
 #define MIN_FILL 0.97
 #define DATA_URI_PREFIX 22
 #define SHARPEN_TAPS 5
@@ -103,16 +101,11 @@ static Size fitted_size(int64_t width, int64_t height, int64_t max_side)
   return size;
 }
 
-static int64_t dct_scaled(int64_t side, int64_t scale)
-{
-  return (side + scale - 1) / scale;
-}
-
 static int64_t covering_scale(int64_t width, int64_t height, Size size)
 {
   int64_t scale = 1;
 
-  while (scale < 8 && dct_scaled(width, scale * 2) >= size.width && dct_scaled(height, scale * 2) >= size.height)
+  while (scale < 8 && ceil_div(width, scale * 2) >= size.width && ceil_div(height, scale * 2) >= size.height)
     scale *= 2;
   return scale;
 }
@@ -160,10 +153,10 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
     decoded = fitted_size(width, height, 2 * (int64_t)max_side);
     if (format == FORMAT_JPEG) {
       scale = covering_scale(width, height, decoded);
-      while (scale < covering_scale(width, height, size) && !decodes_within(dct_scaled(width, scale), dct_scaled(height, scale), size, memory, memory_mb))
+      while (scale < covering_scale(width, height, size) && !decodes_within(ceil_div(width, scale), ceil_div(height, scale), size, memory, memory_mb))
         scale *= 2;
       eighths = 8 / scale;
-      if (scale > covering_scale(width, height, decoded) && near_box(dct_scaled(width, scale), dct_scaled(height, scale), size))
+      if (scale > covering_scale(width, height, decoded) && near_box(ceil_div(width, scale), ceil_div(height, scale), size))
         for (eighths = 16 / scale;
              eighths > 8 / scale && !decode_phases_within(eighths_scaled(width, eighths), eighths_scaled(height, eighths), size, memory, memory_mb);
              eighths--)
@@ -199,7 +192,6 @@ static uint8_t *to_rgb(const Image *image, uint32_t width, uint32_t height)
   const uint8_t *p = image->pixels;
   uint8_t *rgb = malloc(count * 3 + 1), *q = rgb;
   size_t i;
-  int ik;
 
   if (!rgb)
     return NULL;
@@ -215,10 +207,9 @@ static uint8_t *to_rgb(const Image *image, uint32_t width, uint32_t height)
       memcpy(q, p + i * 4, 3);
       break;
     case LAYOUT_CMYK8:
-      ik = 255 - p[i * 4 + 3];
-      q[0] = (uint8_t)((255 - p[i * 4]) * ik / 255);
-      q[1] = (uint8_t)((255 - p[i * 4 + 1]) * ik / 255);
-      q[2] = (uint8_t)((255 - p[i * 4 + 2]) * ik / 255);
+      q[0] = cmyk_channel(p[i * 4], p[i * 4 + 3]);
+      q[1] = cmyk_channel(p[i * 4 + 1], p[i * 4 + 3]);
+      q[2] = cmyk_channel(p[i * 4 + 2], p[i * 4 + 3]);
       break;
     default:
       free(rgb);
@@ -620,7 +611,7 @@ static uint8_t *scale_rgba8(Fit *fit, Size to)
     for (i = 0; i < count; i++) {
       a = fit->rgba[i * 4 + 3];
       for (j = 0; j < 3; j++)
-        fit->premultiplied[i * 4 + j] = (uint8_t)((fit->rgba[i * 4 + j] * a + 127) / 255);
+        fit->premultiplied[i * 4 + j] = premultiplied(fit->rgba[i * 4 + j], a);
       fit->premultiplied[i * 4 + 3] = a;
     }
   }
@@ -630,17 +621,7 @@ static uint8_t *scale_rgba8(Fit *fit, Size to)
     free(output);
     return NULL;
   }
-  for (i = 0; i < (size_t)to.width * to.height; i++) {
-    a = output[i * 4 + 3];
-    for (j = 0; j < 3; j++) {
-      if (a == 0) {
-        output[i * 4 + j] = 0;
-      } else {
-        const int v = (output[i * 4 + j] * 255 + a / 2) / a;
-        output[i * 4 + j] = (uint8_t)(v < 255 ? v : 255);
-      }
-    }
-  }
+  unpremultiply(output, (size_t)to.width * to.height);
   return output;
 }
 
@@ -960,7 +941,7 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
   const uint8_t *icc = colour_display_p3(&icc_size);
   int halvings;
 
-  if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || !display_size(width, height, MAX_DISPLAY_SIDE, &halvings, &largest))
+  if (width > SANDBOX_MAX_SIDE || height > SANDBOX_MAX_SIDE || !display_size(width, height, SANDBOX_DISPLAY_SIDE, &halvings, &largest))
     return does_not_fit;
   fit.uri = (request & PREPARE_DATA_URI) != 0;
   switch (request & ~PREPARE_DATA_URI) {
@@ -1015,11 +996,11 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
   return NULL;
 }
 
-const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, int square, int fitted,
-                          uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors)
+const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t orientation, int square,
+                          int fitted, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors)
 {
   size_t n;
-  int orientation, p3;
+  int p3;
   uint8_t *pixels;
   const char *error;
   uint32_t i;
@@ -1028,10 +1009,9 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
     return "unsupported pixel layout";
   if ((error = resize_to_size(image, &width, &height, display_width, display_height, fitted ? STBIR_FILTER_CATMULLROM : STBIR_FILTER_DEFAULT)))
     return error;
-  orientation = exif_orientation(image->exif, image->exif_size);
   n = channels(image->layout);
   if (orientation >= 2 && orientation <= 8) {
-    if (!(pixels = orient(image->pixels, &width, &height, n, orientation)))
+    if (!(pixels = orient(image->pixels, &width, &height, n, (int)orientation)))
       return "out of memory";
     free(image->pixels);
     image->pixels = pixels;

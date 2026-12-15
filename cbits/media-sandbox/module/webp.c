@@ -157,7 +157,6 @@ const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32
   }
   if (!error) {
     read_chunk(demux, "ICCP", &image->icc, &image->icc_size);
-    read_chunk(demux, "EXIF", &image->exif, &image->exif_size);
     colour_convert(image, (size_t)width * height);
   }
   WebPDemuxDelete(demux);
@@ -216,7 +215,6 @@ const char *webp_animation(const uint8_t *data, size_t size, Animation *animatio
     return "invalid WebP container";
   }
   read_chunk(WebPAnimDecoderGetDemuxer(animated->decoder), "ICCP", &metadata->icc, &metadata->icc_size);
-  read_chunk(WebPAnimDecoderGetDemuxer(animated->decoder), "EXIF", &metadata->exif, &metadata->exif_size);
   animation->state = animated;
   animation->width = info.canvas_width;
   animation->height = info.canvas_height;

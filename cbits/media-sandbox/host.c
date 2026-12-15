@@ -31,7 +31,6 @@
 #define PREPARED_OUTPUT_SIZE 16
 #define PREPARED_SIZE (8 + PREPARED_OUTPUT_SIZE * SANDBOX_MAX_PREPARED)
 #define MAX_SIDE 65535
-#define MAX_OUTPUT_PIXELS ((1u << 30) - 1)
 #define MAX_LOOPS (1u << 16)
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define INTERRUPT_INTERVAL_NS 50000000u
@@ -1326,7 +1325,7 @@ static int guest_bytes(const sandbox *session, uint32_t address, uint64_t size, 
 
 static int within_header(const sandbox *session, uint32_t width, uint32_t height)
 {
-  return width >= 1 && width <= session->header.width && height >= 1 && height <= session->header.height && (uint64_t)width * height <= MAX_OUTPUT_PIXELS;
+  return width >= 1 && width <= session->header.width && height >= 1 && height <= session->header.height && (uint64_t)width * height <= SANDBOX_MAX_PIXELS;
 }
 
 typedef struct {

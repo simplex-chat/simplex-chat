@@ -53,7 +53,7 @@ static const char *scale_pixels(const uint8_t *source, uint32_t source_width, ui
   return error;
 }
 
-static void unpremultiply(uint8_t *pixels, size_t count)
+void unpremultiply(uint8_t *pixels, size_t count)
 {
   size_t i;
   int c;
@@ -99,16 +99,6 @@ const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
   return error ? error : scale_canvas(image, canvas_width, canvas_height, width, height, four_channels);
 }
 
-static uint8_t multiply(uint32_t value, uint32_t alpha)
-{
-  return (uint8_t)((value * alpha + 127) / 255);
-}
-
-static uint8_t cmyk_channel(uint32_t ink, uint32_t key)
-{
-  return (uint8_t)((255 - ink) * (255 - key) / 255);
-}
-
 static void premultiply(uint8_t *p, uint32_t layout, size_t count)
 {
   size_t i;
@@ -116,9 +106,9 @@ static void premultiply(uint8_t *p, uint32_t layout, size_t count)
   switch (layout) {
   case LAYOUT_RGBA8:
     for (i = 0; i < count; i++, p += 4) {
-      p[0] = multiply(p[0], p[3]);
-      p[1] = multiply(p[1], p[3]);
-      p[2] = multiply(p[2], p[3]);
+      p[0] = premultiplied(p[0], p[3]);
+      p[1] = premultiplied(p[1], p[3]);
+      p[2] = premultiplied(p[2], p[3]);
     }
     break;
   case LAYOUT_CMYK8:

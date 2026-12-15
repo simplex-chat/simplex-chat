@@ -210,15 +210,6 @@ static void read_markers(j_decompress_ptr cinfo, jpeg_saved_marker_ptr last, Ima
   uint32_t count = 0, found = 0, n;
   uint8_t *bytes;
 
-  for (marker = first; marker != end; marker = marker->next)
-    if (marker->marker == JPEG_APP0 + 1 && marker->data_length >= 6 && !memcmp(marker->data, "Exif\0\0", 6)) {
-      if ((bytes = malloc(marker->data_length - 6 + 1))) {
-        memcpy(bytes, marker->data + 6, marker->data_length - 6);
-        image->exif = bytes;
-        image->exif_size = marker->data_length - 6;
-      }
-      break;
-    }
   for (marker = first; marker != end; marker = marker->next) {
     if (marker->marker != JPEG_APP0 + 2 || marker->data_length < 14 || memcmp(marker->data, "ICC_PROFILE", 12))
       continue;
@@ -278,7 +269,6 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
   d->progress.progress_monitor = limit_scans;
   cinfo->progress = &d->progress;
   cinfo->mem->max_memory_to_use = (long)(memory_mb < 2047 ? memory_mb : 2047) * 1048576L;
-  jpeg_save_markers(cinfo, JPEG_APP0 + 1, 0xFFFF);
   jpeg_save_markers(cinfo, JPEG_APP0 + 2, 0xFFFF);
   error = read_header(d, TRUE);
   for (last = cinfo->marker_list; last && last->next; last = last->next)
