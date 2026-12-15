@@ -1019,11 +1019,12 @@ absent and must differ from `badges_port` and `names_port`. The service answers 
 metrics_port = 9300
 ```
 
-Each scrape counts invoices, badges, sales and, with `[names]`, name orders, transactions, balances
-and record edits in the database. With `[names]`, the registrar key's ETH balance, its credits on the
-sponsor, or its allowance on a sponsor not yet upgraded to credits, on mainnet the ETH price, the
-node's latest block and the terms links are read from the node at start and then every minute, and a
-scrape answers the last read, so a slow or failing node never delays a scrape.
+At each scrape, the service counts invoices, badges, sales and, with `[names]`, name orders,
+transactions, balances and record edits in the database. With `[names]`, the registrar key's ETH
+balance, its credits on the sponsor, or its allowance on a sponsor not yet upgraded to credits, on
+mainnet the ETH price, the node's latest block and the terms links are read from the node at start
+and then every minute, and a scrape answers the last read, so a slow or failing node never delays a
+scrape.
 A part that fails keeps its last value, sets `simplex_store_names_chain_read_ok` to 0 and logs a
 warning. When the metrics port cannot be listened on, the failure is logged as an error and, with
 `[group]`, posted in the managed group, and the rest of the service runs on without metrics.
@@ -1037,9 +1038,9 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 | `simplex_store_badges_purchases{status}` | badge purchases by status: `acquiring`, `issued`, `superseded` or `failed`, each 0 when it has none |
 | `simplex_store_badges_subscriptions{state}` | App Store and Google Play subscriptions paying for badges, by state: `renewing`, `cancelled`, `billingRetry` or `ended`, each 0 when it has none |
 | `simplex_store_badges_codes_open` | badge codes paid or free, not revoked or expired, with redemptions left |
-| `simplex_store_sales_daily{day, product, provider, kind}` | sales on each UTC day of the last 30, today included, by product, `badge` or `name`, provider, `crypto`, `stripe`, `apple` or `google`, and kind: `new`, a settled payment, which is a paid invoice dated by its settlement, also one whose money goes to a name balance or is held by screening, or a store purchase dated by its credit, or `renewal`, a subscription charge after the first, dated by its period's start; a charge the store reported revoked is not counted, except one recorded before migration `20261215_charge_revoked`; a charge is recorded when the service next checks the subscription, so a renewal can appear days after its date; 0 on a day without for a product, provider and kind with sales on another of these 30 days; refunds are not subtracted |
-| `simplex_store_sales_daily_amount{day, product, provider, kind, currency}` | their amounts in the currency's minor units, cents for `usd`, as paid; Google Play reports no price, so its sales have no amount |
-| `simplex_store_sales_monthly{month, product, provider, kind}` | sales in each UTC calendar month from the first sale's, as `2026-12` |
+| `simplex_store_sales_daily{day, product, provider, kind}` | sales on each UTC day of the last 30, today included. `product`: `badge` or `name`. `provider`: `crypto`, `stripe`, `apple` or `google`. `kind`: `new` or `renewal`. A `new` sale is a settled payment: a paid invoice, dated by its settlement, or an App Store or Google Play purchase, dated by its credit. A paid invoice is counted also when its money is credited to a name balance or held for screening. A `renewal` is a subscription charge after the first, dated by its period's start. The service records a charge at its next check of the subscription, so a renewal can be shown days after its date. A charge reported revoked by the store is left out. Charges recorded before migration `20261215_charge_revoked` are counted. A day without sales is 0 for a series with sales on another of these 30 days. Refunds are not subtracted. |
+| `simplex_store_sales_daily_amount{day, product, provider, kind, currency}` | their amounts in the currency's minor units, as paid: cents for `usd`. Google Play reports no price, and its sales are left out of the amounts. |
+| `simplex_store_sales_monthly{month, product, provider, kind}` | sales in each UTC calendar month, from the month of the first sale. `month`: as `2026-12`. |
 | `simplex_store_sales_monthly_amount{month, product, provider, kind, currency}` | their amounts |
 | `simplex_store_names_orders{phase,reason}` | name orders in the phase: `unpaid`, `closed`, `queued`, `committing`, `committed`, `registering`, `registered`, `taken`, `ended`, `screening`, `held` or `failed`; the queue is `queued` to `registering`, while `closed` counts unpaid orders closed with their invoice, kept for 30 days, and `failed` every failed order not tried again, by `reason`: `registry_refused`, `signature_refused`, `month_ended` or `unread`, each 0 when it has none |
 | `simplex_store_names_queue_oldest_change_timestamp_seconds` | the last change, in Unix seconds, of the order unchanged longest among those the service moves on: `queued`, `committing`, `registering`, and `committed` with the page's reveal stored; absent when there is none |

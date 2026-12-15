@@ -188,12 +188,13 @@ salesDays = 30
 salesText :: UTCTime -> [Sale] -> Text
 salesText now sold =
   T.concat
-    [ gauge "simplex_store_sales_daily" "Sales by UTC day for the last 30 days, by product, provider and kind" dailyCounts,
-      gauge "simplex_store_sales_daily_amount" "Sales amounts in the currency's minor units by UTC day for the last 30 days, by product, provider, kind and currency" dailyAmounts,
+    [ gauge "simplex_store_sales_daily" ("Sales by UTC day " <> lastDays <> ", by product, provider and kind") dailyCounts,
+      gauge "simplex_store_sales_daily_amount" ("Sales amounts in the currency's minor units by UTC day " <> lastDays <> ", by product, provider, kind and currency") dailyAmounts,
       gauge "simplex_store_sales_monthly" "Sales by UTC calendar month since the first sale, by product, provider and kind" monthlyCounts,
       gauge "simplex_store_sales_monthly_amount" "Sales amounts in the currency's minor units by UTC calendar month since the first sale, by product, provider, kind and currency" monthlyAmounts
     ]
   where
+    lastDays = "for the last " <> tshow salesDays <> " days"
     today = utctDay now
     days = [addDays (1 - salesDays) today .. today]
     months = case map (utctDay . saleAt) sold of
