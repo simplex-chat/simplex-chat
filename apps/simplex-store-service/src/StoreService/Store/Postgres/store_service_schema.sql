@@ -4,6 +4,7 @@
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
 SELECT pg_catalog.set_config('search_path', '', false);
@@ -190,7 +191,11 @@ CREATE TABLE test_store_service_schema.sx_badge_service_invoices (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     product text DEFAULT 'badge'::text NOT NULL,
-    provider_ref text NOT NULL
+    provider_ref text NOT NULL,
+    screening_since timestamp with time zone,
+    screened_at timestamp with time zone,
+    sanctions_read_at timestamp with time zone,
+    held_for text
 );
 
 
@@ -368,7 +373,9 @@ CREATE TABLE test_store_service_schema.sx_badge_service_name_registrations (
     last_attempt_at timestamp with time zone,
     read_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
+    updated_at timestamp with time zone NOT NULL,
+    tester_opens_at timestamp with time zone,
+    sanctions_read_at timestamp with time zone
 );
 
 
@@ -380,6 +387,12 @@ ALTER TABLE test_store_service_schema.sx_badge_service_name_registrations ALTER 
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+
+
+CREATE TABLE test_store_service_schema.sx_badge_service_name_sale (
+    sale_on smallint NOT NULL
 );
 
 
@@ -667,6 +680,10 @@ CREATE UNIQUE INDEX sx_badge_service_idx_invoices_provider_ref ON test_store_ser
 
 
 
+CREATE INDEX sx_badge_service_idx_invoices_screening ON test_store_service_schema.sx_badge_service_invoices USING btree (screening_since) WHERE ((screening_since IS NOT NULL) AND (screened_at IS NULL));
+
+
+
 CREATE INDEX sx_badge_service_idx_invoices_status_expires_at ON test_store_service_schema.sx_badge_service_invoices USING btree (status, expires_at);
 
 
@@ -695,7 +712,7 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_record_edits_owner_nonce ON test_s
 
 
 
-CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON test_store_service_schema.sx_badge_service_name_registrations USING btree (label_hash) WHERE ((live = 1) AND (phase <> 'unpaid'::text));
+CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON test_store_service_schema.sx_badge_service_name_registrations USING btree (label_hash) WHERE ((live = 1) AND (phase <> ALL (ARRAY['unpaid'::text, 'waiting'::text])));
 
 
 

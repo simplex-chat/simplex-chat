@@ -89,7 +89,7 @@ struct AppearanceSettings: View {
                         currentColors: currentColors,
                         onChooseType: onChooseType
                     )
-                    .environment(\.terminalLayout, profileChatLayout(themeUserDestination == nil ? nil : m.currentUser, appChatLayout) == .terminal)
+                    .environment(\.chatLayout, profileChatLayout(themeUserDestination == nil ? nil : m.currentUser, appChatLayout))
                     .padding(.bottom, 10)
                     .listRowInsets(.init())
                     .listRowBackground(Color.clear)
@@ -150,7 +150,7 @@ struct AppearanceSettings: View {
                                 }
                         } else {
                             CustomizeThemeView(onChooseType: onChooseType)
-                                .environment(\.terminalLayout, profileChatLayout(nil) == .terminal)
+                                .environment(\.chatLayout, profileChatLayout(nil))
                                 .navigationTitle("Customize theme")
                                 .modifier(ThemedBackground(grouped: true))
                                 .onAppear {
@@ -360,7 +360,7 @@ enum ToolbarMaterial: String, CaseIterable {
 
 struct ChatThemePreview: View {
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var base: DefaultTheme
     var wallpaperType: WallpaperType?
     var backgroundColor: Color?
@@ -389,9 +389,9 @@ struct ChatThemePreview: View {
                                 .frame(alignment: .trailing)
                         }
                     }
-                    .environment(\.terminalLayout, false)
-                    .opacity(terminal ? 0 : 1)
-                    .accessibilityHidden(terminal)
+                    .environment(\.chatLayout, .classic)
+                    .opacity(chatLayout == .terminal ? 0 : 1)
+                    .accessibilityHidden(chatLayout == .terminal)
                     VStack(spacing: 0) {
                         TerminalChatItemRow(sender: ChatItemSender(name: Text(verbatim: "alice"), own: false), avatarSize: 0, topGap: terminalRowGap(alice, nil, separated: false, largeGap: true, hasSenderRow: true), contentStartsWithCard: terminalItemStartsWithCard(alice, revealed: true)) {
                             ChatItemView(chat: Chat.sampleData, im: ItemsModel.shared, chatItem: alice, scrollToItem: { _ in }, scrollToItemId: Binding.constant(nil))
@@ -400,9 +400,9 @@ struct ChatThemePreview: View {
                             ChatItemView(chat: Chat.sampleData, im: ItemsModel.shared, chatItem: bob, scrollToItem: { _ in }, scrollToItemId: Binding.constant(nil))
                         }
                     }
-                    .environment(\.terminalLayout, true)
-                    .opacity(terminal ? 1 : 0)
-                    .accessibilityHidden(!terminal)
+                    .environment(\.chatLayout, .terminal)
+                    .opacity(chatLayout == .terminal ? 1 : 0)
+                    .accessibilityHidden(chatLayout != .terminal)
                 }
             } else {
                 Rectangle().fill(.clear)
@@ -412,17 +412,17 @@ struct ChatThemePreview: View {
             .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
 
-        if !terminal, let wallpaperType, let wallpaperImage = wallpaperType.image, let backgroundColor, let tintColor {
+        if chatLayout != .terminal, let wallpaperType, let wallpaperImage = wallpaperType.image, let backgroundColor, let tintColor {
             view.modifier(ChatViewBackground(image: wallpaperImage, imageType: wallpaperType, background: backgroundColor, tint: tintColor))
         } else {
-            view.background(terminal ? backgroundColor ?? themeBackgroundColor : themeBackgroundColor)
+            view.background(chatLayout == .terminal ? backgroundColor ?? themeBackgroundColor : themeBackgroundColor)
         }
     }
 }
 
 struct WallpaperPresetSelector: View {
     @EnvironmentObject var theme: AppTheme
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var selectedWallpaper: WallpaperType?
     var activeBackgroundColor: Color? = nil
     var activeTintColor: Color? = nil
@@ -451,7 +451,7 @@ struct WallpaperPresetSelector: View {
                     ForEach(backgrounds, id: \.self) { background in
                         BackgroundItem(background)
                     }
-                    if !terminal {
+                    if chatLayout != .terminal {
                         OwnBackgroundItem(selectedWallpaper)
                     }
                 }
@@ -743,7 +743,7 @@ struct UserWallpaperEditorSheet: View {
                 }
             }
         )
-        .environment(\.terminalLayout, profileChatLayout(ChatModel.shared.currentUser) == .terminal)
+        .environment(\.chatLayout, profileChatLayout(ChatModel.shared.currentUser))
         .navigationTitle("Profile theme")
         .modifier(ThemedBackground(grouped: true))
         .onAppear {
@@ -977,7 +977,7 @@ func editColorBinding(name: ThemeColor, wallpaperType: WallpaperType?, wallpaper
 }
 
 struct WallpaperSetupView: View {
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     var wallpaperType: WallpaperType?
     var base: DefaultTheme
     var initialWallpaper: AppWallpaper?
@@ -985,7 +985,7 @@ struct WallpaperSetupView: View {
     var onTypeChange: (WallpaperType?) -> Void
 
     var body: some View {
-        if !terminal, let wallpaperType, case let WallpaperType.image(_, _, scaleType) = wallpaperType {
+        if chatLayout != .terminal, let wallpaperType, case let WallpaperType.image(_, _, scaleType) = wallpaperType {
             let wallpaperScaleType = if let scaleType {
                 scaleType
             } else if let initialWallpaper, case let WallpaperType.image(_, _, scaleType) = initialWallpaper.type, let scaleType {
@@ -997,15 +997,15 @@ struct WallpaperSetupView: View {
         }
 
 
-        if !terminal, let wallpaperType, wallpaperType.isPreset {
+        if chatLayout != .terminal, let wallpaperType, wallpaperType.isPreset {
             WallpaperScaleChooser(wallpaperScale: Binding.constant(initialWallpaper?.type.scale ?? 1), wallpaperType: wallpaperType, onTypeChange: onTypeChange)
-        } else if !terminal, let wallpaperType, case let WallpaperType.image(_, _, scaleType) = wallpaperType, scaleType == WallpaperScaleType.repeat {
+        } else if chatLayout != .terminal, let wallpaperType, case let WallpaperType.image(_, _, scaleType) = wallpaperType, scaleType == WallpaperScaleType.repeat {
             WallpaperScaleChooser(wallpaperScale: Binding.constant(initialWallpaper?.type.scale ?? 1), wallpaperType: wallpaperType, onTypeChange: onTypeChange)
         }
 
         if wallpaperType?.isPreset == true || wallpaperType?.isImage == true {
             picker(.wallpaperBackground, editColor)
-            if !terminal {
+            if chatLayout != .terminal {
                 picker(.wallpaperTint, editColor)
             }
         }

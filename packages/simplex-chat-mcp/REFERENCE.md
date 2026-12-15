@@ -293,13 +293,14 @@ After `/receive #3 7 all`, the agent's later downloads from #3 are performed at 
 
 ## What the agent sees
 
-Six tools:
+Seven tools:
 
 | Tool | What it does |
 |---|---|
 | `connect` | Joins a contact, bot, business, group or channel by a link or a SimpleX name, as the agent's profile or incognito. Returns the chat, its profile, welcome message, the commands a bot advertises, and the messages so far. |
 | `send` | Sends a message, with a file of this computer when asked, and returns every message received in that chat after it, until none arrives for `idle` seconds (30 by default). A directory bot's search results arrive this way. |
 | `receive` | Returns the chat's unread messages and those that arrive while it waits, waiting for one when asked. With `history`, it also returns up to 50 messages before the new ones, the agent's own included. |
+| `search` | Returns the newest messages of a chat whose text contains a given text, with their item IDs, senders, times and first lines; `reply_to` of `send` takes an item, and `before` continues with older messages. It needs no approval and marks nothing read. |
 | `download` | Downloads the file of a received message to the data folder and returns its full path. |
 | `list` | Lists the agent's chats with unread counts and `approved: true` for chats approved for all messages, and its actions without a result. |
 | `leave` | Deletes a contact, or leaves a group, business chat or channel, and deletes the chat; the contact or the members are notified. |
@@ -308,7 +309,7 @@ A `send` to a chat that `list` shows with `connected: false` is refused before a
 
 A received message with a file has a `file` field: its name, size, type (image, video, voice or file) and status. Status `offered` means `download` can fetch it; `received` comes with the path of the file that `download` downloaded; a file `/forward` sent to you stays `offered`; `rejected` means you rejected its download, or it expired; `failed` comes with the error, also for a file above the size its sender may send, and for a received file that is not in the chat's folder, for example after `/delete #3 files`. A downloaded file is named by its file ID and the extension of its name, when the extension has only letters and digits: the name the sender gave stays in the `name` field. `download` first waits, up to `wait` seconds, for the sender to finish the upload; when it has not finished by then, the call returns an error that asks to call again later. A `download` that runs past its `wait` after the approval returns status `performing`, and the same call again picks it up. A download fails when the sender cancels the file, when the message or its chat is deleted, or when no part of the file arrives for 30 minutes; the server then cancels it.
 
-A received reply has `reply_to`: `item`, the quoted message's ID when the chat has it; `from`, its sender; `type`, its type when it is not a text, such as `image`; and `text`, the first line of its text, up to 200 characters, with `…` when it continues. A quoted image or file without a caption has its file name as `text`. The agent replies to the quoted message with `send` and that `item` as `reply_to`.
+A received reply has `reply_to`: `item`, the quoted message's ID when the chat has it; `from`, its sender; `type`, its type when it is not a text, such as `image`; and `text`, the first line of its text, up to 200 characters, with `…` when it continues. A quoted image or file without a caption has its file name as `text`. The agent replies to the quoted message with `send` and that `item` as `reply_to`. A reply to a deleted or moderated message is refused.
 
 A short voice message can arrive with its file already received. The server moves such a file into the chat's folder under the same naming when it is received in full, and its message shows it as `offered`; `download` returns its path there after the approval. A partial file of a download, or of a short voice message that arrives while the server runs, is deleted when its transfer fails or is cancelled.
 
@@ -500,6 +501,7 @@ The plugin adds:
 | SessionStart hook | Checks the Node.js version and starts the service. It opens the session and its group, and shows the Main group link while the Main group has no owner. |
 | PreToolUse hook of the plugin's tools | Lets the plugin's tools run without a Claude Code prompt, because you approve them in the SimpleX app. |
 | UserPromptSubmit, Stop, PostModelSwitch and PostCompact hooks | Post your terminal prompts, Claude's answers, the usage of each turn and a line for each summary of the session's context in the session's group, keep the model and effort in its description, and post their switches. They run in the background. |
+| Hooks module `hooks/plugin.ts` | [Withdraws prompts](#prompts-and-answers), sends [usage](#model-effort-and-usage) |
 | PreToolUse, PostToolUse and PostToolUseFailure hooks of every tool | Post a line for each step of Claude's work when it starts, and complete it when it ends. They run in the background. |
 | PreToolUse hook of every tool, of type `mcp_tool` | Calls the tool `pre_tool_use` of the session's MCP server, which allows a tool approved for the rest of the session, see [Tool use](#tool-use). It waits up to 5 seconds. |
 | PermissionRequest and Elicitation hooks | Post the tool prompts that the channel doesn't relay, Claude's questions, plans and MCP servers' links as cards, and answer them with the decision in the group, see [Tool use](#tool-use). They wait for the decision up to 24 hours. |
@@ -597,20 +599,61 @@ carol@example.com · claude-opus-4-7 · effort xhigh · goal failed
 ```
 ```
 3 sessions 🟠 🟢 ⚪
+alice@example.com
+week: 35% 2.3d
+bob@example.com
+week: 61% 4.0d
 ```
 
-- A session's message shows its state, Claude Code's title of the conversation when it differs from the session's name, the Claude account, the model, the effort level, whether a goal is set, met or failed, a line such as `🤖 2 agents working · 1 stalled 2:10 · ⚙️ review-changes Verify 3/8` while subagents or workflows work, and Claude Code's latest recap. The account is the email of the login in Claude Code's global config, `CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`; the goal, the recap and the title come from the session's transcript.
-- The summary has the state of each session on the board, by number. Claude only edits it, so messages posted later, such as a new session's message or an invitation, follow it.
+- A session's message shows:
+  - its state;
+  - Claude Code's title of the conversation when it differs from the session's name;
+  - the Claude account;
+  - the model;
+  - the effort level;
+  - the state of the group's goal, or whether the goal of Claude Code's own `/goal` is set, met or failed;
+  - while agents or workflows work, a line such as
+    `🤖 reviewer · tester · 2 agents working · 1 stalled 2:10 · ⚙️ review-changes Verify 3/8`,
+    with the names of the working named agents and teammates, see [Named agents](#named-agents);
+  - Claude Code's latest recap.
+
+  The account is the email of the login in Claude Code's global config,
+  `CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`.
+  The goal, the recap and the title come from the session's transcript.
+- The summary has the state of each session on the board, by number. Claude edits it after the sessions' messages and moves it to the end with them, so it stays the last message of the board; an invitation or a reply posted later follows it until the next change.
+- The summary ends with the weekly usage of each account in small print, from the newest report of its sessions,
+  as in the [last line of an answer](#model-effort-and-usage).
+  The account's email is shown above its line when the sessions use two or more accounts.
 - A session is running while its Claude Code runs, or while cards wait for a decision in its group. Green is the state to keep:
-  - `🟢 N · NAME: working`: Claude Code works on a turn, or a subagent works for it.
+  - `🟢 N · NAME: working`: Claude Code works on a turn, or the reminder of a goal follows an answer.
+  - `🟠 N · NAME: goal blocked` or `goal paused`, with `, K approvals` while cards wait: the session's goal waits for your message, see [Goals](#goals).
   - `🟠 N · NAME: waiting for you, K approvals`: K cards wait in the session's group, for a decision in the chat, whatever Claude Code's state. A tool-use card answered in the terminal stays until the turn ends.
+  - `⏱️ N · NAME: weekly limit until 2026-12-11 01:00 UTC`: Claude reached a usage limit,
+    which resets at that time, whatever Claude Code's state.
+    `weekly limit of 2 agents until …`: 2 of the session's agents reached usage limits, the earliest reset shown,
+    unless Claude Code waits for you in its own window.
+    The limit is named as in Claude Code: session, weekly, Opus, Sonnet, Fable or usage credit limit.
+    The state ends at the reset, at Claude's next answer, or when those agents answer or end.
+    Claude's answer to a request sent after an agent reached its session, weekly or usage credit limit
+    also ends that limit: the account is no longer limited.
   - `⛔️ N · NAME: waiting for you in Claude Code`: Claude Code waits for an answer in its own window, such as a dialog, which the chat can't give.
-  - `⚙️ N · NAME: working in the background`: Claude Code waits for the next prompt while a background command runs. The command's end starts a turn without a prompt.
+  - `⚙️ N · NAME: working in the background`: Claude Code waits for the next prompt while a background command, or a monitor that Claude started with its Monitor tool, runs. The end of the command or the monitor starts a turn without a prompt.
+  - `🤖 N · NAME: agents working`: Claude Code's turn has ended, and its agents still work. A turn that a teammate's message starts shows 🟢 from its first step in the session's group. The session shows 🟢 while its agents work, until Claude's next answer, after a turn ended by Esc or by an error, after a restart of the SimpleX service, and when an agent starts working while Claude Code is idle.
   - `🔴 N · NAME: idle`: Claude Code waits for the next prompt, and nothing runs.
   - `▶️ N · NAME: running`: Claude Code's state can't be read.
-  - `⚪ N · NAME: stopped`: Claude Code of this session ended. Claude deletes the message 23 hours after its post.
-- The states are Claude Code's own: the plugin reads them from Claude Code's record of its process, `sessions/PID.json` in `CLAUDE_CONFIG_DIR` or `~/.claude`.
-- Claude edits a message within 2 seconds of a change. An edit alerts nobody. SimpleX lets Claude edit a message only within 24 hours; when an edit is refused, Claude posts the message again and deletes the old one for everyone.
+  - `⚪ N · NAME: stopped`: Claude Code of this session ended.
+    Claude deletes the message 23 hours after its post or last move.
+- The states are Claude Code's own: the plugin reads them from Claude Code's record of its process, `sessions/PID.json` in `CLAUDE_CONFIG_DIR` or `~/.claude`. Claude Code records a monitor of a WebSocket as `idle`, so the plugin shows working in the background itself while such a monitor that Claude started runs: from the end of Claude's Monitor tool until Claude's first answer after the monitor's end, as Claude Code lists the running monitors at each answer. A turn stopped with Esc or by an error has no answer, so after such a turn the state stays until Claude's next answer. A monitor started before a restart of the SimpleX service is not counted.
+- Claude edits a message within 2 seconds of a change.
+  A change into ⛔️, 🟠, ⏱️, 🔴 or ⚪, when Claude waits for you or for a reset, or the session stopped,
+  moves the message to the end of the group, unread, and notifies.
+  Once a message that is not of the board follows it, any edit moves it too,
+  and 23 hours after its post or last move, Claude moves it also without a change.
+  Otherwise the edit leaves it in place, so the board keeps its order.
+  A moved message notifies at a change of its state, except between 🟢 and 🤖, which both mean working;
+  the other edits are silent.
+  SimpleX lets Claude edit a message within 30 hours after it was posted or last moved;
+  when an edit is refused, Claude deletes the message for everyone and posts it again.
 - When the service stops, Claude edits every message once more, with every session stopped.
 - The group of each session shows the same details as its short description, and the latest recap as its description, which stays empty until Claude Code writes a recap.
 
@@ -640,11 +683,12 @@ VERSION is the plugin's version, as in `npx -y @simplex-chat/mcp@0.3.0 link`. Th
 - `/observer #G ID` makes that member an observer, and Claude replies `NAME is an observer and can't send messages.` Admins and owners can use it on a member whose role isn't above their own. Standing approvals that the observer gave, of all messages to a chat or all files from it, stop counting while they aren't an admin or owner, and count again if they become one. For a member who was invited and hasn't joined yet, Claude replies `No member ID in this group.` That member joins with the role of the invitation, which can be changed after the join.
 - The group's description is Claude Code's latest recap of the session, empty until the first. Its short description shows the account, the model, the effort and the goal state, see [Model, effort and usage](#model-effort-and-usage).
 - The group is created in the Flat layout, which SimpleX apps from v7.1.0 show. Each member can choose another layout for it in Group info › `Chat theme` › `Chat layout`, for their own app. The Main group is shown in each member's own layout.
-- The group has the commands of the agent control chat of `serve` (see [What the owner sees](#what-the-owner-sees)), without a session prefix, such as `/approve 7`, `/receive @3 9` and `/leave #2`. It also has `/give CHAT N`, `/observer #G ID`, and `/approve N all` and `/revoke TOOL` for tools, see [Tool use](#tool-use).
+- The group has the commands of the agent control chat of `serve` (see [What the owner sees](#what-the-owner-sees)), without a session prefix, such as `/approve 7`, `/receive @3 9` and `/leave #2`. It also has `/give CHAT N`, `/observer #G ID`, and `/approve N all` and `/revoke TOOL` for tools, see [Tool use](#tool-use), `/goal`, see [Goals](#goals), and `/login`, see [Sign-in](#sign-in). Its command menu adds `/goal`, "Set a goal for Claude", and `/login`, "Sign in to Claude", to the menu of the agent control chat.
 - A chat belongs to the session that connected it, even when the other side accepts after `connect` returned. The tools of other sessions don't show it. Their `connect` to its address returns `The chat of LINK belongs to another session; an admin or owner of that session's group can give it to this session with /give.` For example, `/give @3 2` in the group of the session that owns chat @3 gives it to session 2.
 - The Main group and the session groups belong to no session. The tools of every session don't show them: `send`, `receive`, `download` and `leave` return `No chat CHAT. list shows the agent's chats.`, and `connect` to one of them returns `The chat of LINK is the Main group or a session's group, not one of the agent's chats.`
 - `/list` and `/revoke` also work in the group of a closed session. A `/revoke` sent while the service is stopped applies when the service starts again.
 - `claude --resume` and `claude --continue` reopen a session with its group and chats. `/clear` keeps the session's group, because the service links the new session IDs of a Claude Code process to that process's session. A fork made with `claude --resume ID --fork-session` continues in the group of the resumed session. After `/resume` of another session inside a running one, prompts and answers go to the running session's group. A later `claude --resume` of that other session reopens its own group and chats.
+- Claude posts `▶️ Claude Code started (process PID).` in small print when a Claude Code process starts to use the session's group, the first one and each later one, and `⏹️ Claude Code ended (process PID).` when that process ends, within about 10 seconds when its SimpleX server stops with it. When the server stopped earlier, as when it was disabled in `/mcp`, the ended line comes when the next process starts to use the group. A reconnection of the same process, a restart of the service and a process whose start time can't be read post neither.
 - A session closes 10 minutes after its Claude Code session ends, once the expiry times of its actions have passed. The service stops 10 minutes after the last session closes. The next session start or tool call starts it again.
 - A non-interactive run, `claude -p` or the Agent SDK, gets no session and no group. Its hooks post nothing, and its SimpleX tools return `This Claude Code run is not interactive, so it has no SimpleX group; the SimpleX tools work in interactive sessions.`
   - The plugin recognizes such a run by `CLAUDE_CODE_ENTRYPOINT`. Claude Code sets it to `sdk-cli` for `claude -p` and to `sdk-ts` or `sdk-py` for the Agent SDK. It also uses `CLAUDE_CODE_SESSION_ATTENDED`, which Claude Code sets to `0` for the hooks of a run nobody attends.
@@ -655,50 +699,190 @@ VERSION is the plugin's version, as in `npx -y @simplex-chat/mcp@0.3.0 link`. Th
 With the channel, a message from a member of a session's group, other than `User`, is a prompt to the running session, like one typed in the terminal.
 
 - A file attached to the message is saved without approval to `_sessions/<session ID>/files/group/` in the data folder, and Claude gets its path. When the file fails or doesn't arrive within 10 minutes, Claude replies `The file of this message was not received: ERROR`, and the session gets the text.
-- When you reply to a message, Claude gets your text after a line `> ` with the quoted message: its type when it is not a text (link, image, video, voice, file, report or chat), such as `> image: IMG_2041.jpg` or `> video`, and the first line of its text, up to 200 characters, with `…` when it continues. The quote of Claude's answer leaves out its line with the turn's usage. Claude also gets the quoted message's ID and sender, and takes that line as data, not as your prompt.
+- When you reply to a message, Claude gets your text after a line `> ` with the quoted message: its type when it is not a text (link, image, video, voice, file, report or chat), such as `> image: IMG_2041.jpg` or `> video`, and the first line of its text, up to 200 characters, with `…` when it continues. The quote of Claude's answer leaves out its line with the turn's usage. Claude also gets the quoted message's ID and sender.
 - When you react to a message, Claude gets your emoji as a reply to that message: after its quote line, with its ID and sender, as for a reply. Claude gets the eight emoji of the apps: 👍 👎 😀 😂 😢 ❤ 🚀 ✅. To any other reaction, Claude replies `This reaction is not supported.` once for each member and message, and the session gets nothing. A video or a voice message without text is quoted with its file name, such as `> video: ride.mp4`. Claude answers as for any prompt, with the reacted message in place of the prompt. A reaction is never a command or an approval: a 👍 on a card leaves the card pending. Reactions of observers, a removed reaction and reactions in the Main group reach no session. Owners turn reactions off with the group's preference "Message reactions".
-- When you edit a prompt, Claude gets the new text as a new prompt with the same ID, marked edited, and takes it in place of the earlier text. Only an edit of one of the newest 100 prompts since the service started reaches Claude, and only when its text changed. An edit into a `/` command reaches neither the commands nor Claude.
+- When you edit a prompt, Claude gets the new text as a new prompt with the same ID, marked edited, and takes it in place of the earlier text. Only an edit of one of the newest 100 prompts since the service started reaches Claude, and only when its text changed. An edit into a `/` command or a `/goal` message reaches neither the commands nor Claude, except an edit of the goal's own message, see [Goals](#goals).
+- When you delete for everyone your newest prompt since the service started, Claude stops using it.
+  The group shows it marked deleted, or removed when the preference "Delete for everyone" is on.
+  - Not read yet, as while Claude works on an earlier prompt: Claude Code drops it, so Claude never reads it.
+    Nothing is posted for it.
+  - Claude works on it: Claude Code stops the turn at once, as Esc does.
+    Background agents and commands keep running.
+    Then Claude says what it stopped.
+  - Answered: Claude says in short that it will not use it.
+
+  These change nothing for Claude:
+  - deleting an older prompt;
+  - deleting it for yourself;
+  - a moderation by another member;
+  - a deletion while the session's Claude Code doesn't run.
+
+  A prompt you delete before it reaches the session is not passed.
+
+  The plugin's hooks module `hooks/plugin.ts` drops and stops the prompts. It runs:
+  - in Claude Code 2.1.286 or later, while its rollout of hooks modules is on, as it is by default;
+  - in 2.1.275 to 2.1.285, only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`
+    or Claude Code's early access to hooks modules.
+
+  Where managed settings allow only the organization's hooks modules (`allowManagedModsOnly`), they must:
+  - enable the plugin from a local marketplace they declare;
+  - or list it in `prependPlugins` or `appendPlugins`.
+
+  Without the hooks module, Claude is only told.
+  Where an app passes prompts to Claude Code as stream-json,
+  the note of a deletion can be lost when Claude Code joins it with a prompt you deleted.
 - A message you type in live mode reaches Claude once, when you send it, not at its first words. When your app closes before you send it, Claude gets its last text before your next message.
 - Prompts reach the session in the order they were sent. A later prompt waits for the file of an earlier one.
-- Every message from a member who can send is a prompt, including one that starts with `!`. Only one-line messages that start with `/` are not prompts, see below. Claude Code runs no command from a prompt. Claude gets the text, and runs shell commands only as tool use, such as Bash, under Claude Code's permissions, see [Tool use](#tool-use).
+- Every message from a member who can send is a prompt, including one that starts with `!`. Only one-line messages that start with `/`, `/goal` messages of any length and the code of a sign-in are not prompts, see below, [Goals](#goals) and [Sign-in](#sign-in). Claude Code runs no command from a prompt. Claude gets the text, and runs shell commands only as tool use, such as Bash, under Claude Code's permissions, see [Tool use](#tool-use).
 - A one-line message that starts with `/` is a command of the group, such as `/approve 5` or `/list`. From an admin or owner, an unknown command gets `Unknown command.` From a moderator, member or author, any such message gets `Only admins and owners of this group can send / commands.`, and it reaches neither the commands nor Claude.
 - While the service runs and the session's Claude Code doesn't, Claude replies `Session N is not running.` It also replies so when Claude Code ends while a prompt's file arrives. For 30 seconds after the service starts, a prompt waits for its session to attach again, so a prompt sent while the service was stopped still arrives.
-- When a prompt that a person typed, or a prompt from the group, starts a turn, Claude posts an empty live message at once: the apps show it under the LIVE header, with typing dots. It replies to the prompt when the prompt came from the group. The turn's first post fills it: the first line of Claude's text, a step, or the answer. If someone deletes the empty message, that post comes as a new message. A prompt that Claude Code adds to the running turn, a `/` command and Claude Code's own prompts get no such message.
+- When a prompt that a person typed, or a prompt from the group, starts a turn, Claude posts an empty live message at once: the apps show it under the LIVE header, with typing dots. It replies to the prompt when the prompt came from the group and other messages came after it; a prompt that is still the group's last message gets no reply, since the turn's messages follow it. The turn's first post fills it: the first line of Claude's text, a step, or the answer. If someone deletes the empty message, that post comes as a new message. A prompt that Claude Code adds to the running turn, a `/` command and Claude Code's own prompts get no such message.
 - Claude's text appears live as Claude writes it, also its remarks between steps, which the terminal shows. Each text of Claude, from its first line, is a live message that grows by whole lines, updated at most every 3 seconds. When Claude ends a text, its live message shows the whole text, and it is completed without an edited mark: with the answer's line at the end of the turn, or without it at Claude's next step or text, or 10 seconds later. A text longer than one message continues in a new live message.
-- Claude's final answer of a turn is its last text. When Claude Code streams no text, as in versions without the MessageDisplay hook, Claude posts the answer at the end of the turn, in the turn's empty live message when no other post filled it. When the turn's prompt came from the group, the answer replies to it, even when the next prompt arrives while Claude answers. Claude Code can add a prompt that arrives during a turn to that turn. Then an answer posted as a new message replies to the last message from the group added to the turn.
-- The last message of a non-blank answer ends with a line in small print with the turn's usage, such as `Done in 2 min 51 s · 16K output tokens · 673K tokens in context`, see [Model, effort and usage](#model-effort-and-usage). A refused answer gets the line at the end of the text that names the preference. The line adds no message, so the chat list keeps showing the answer. After a blank answer, the line fills the turn's empty live message, without an alert. A turn that ends without an answer, as after an interruption or an error, gets no line: its live texts are completed as they are, and its empty live message gets `⏹️ Stopped` at the end of a later turn, or when the session ends. A text or an empty live message still live 23 hours after it was sent is completed the same way, because SimpleX allows edits of a message for 24 hours.
+- Claude is asked, in the plugin's instructions, to write the language after the opening backticks of each code block, as ```` ```sh ```` or ```` ```haskell ````, and ```` ```text ```` for output and other text that is not code.
+- Claude's final answer of a turn is its last text. When Claude Code streams no text, as in versions without the MessageDisplay hook, Claude posts the answer at the end of the turn, in the turn's empty live message when no other post filled it. When the turn's prompt came from the group, the answer replies to it, even when the next prompt arrives while Claude answers; an answer posted as a new message, and the note that replaces it when a group preference refuses it, reply to it only when other messages came after it, as the empty live message does. Claude Code can add a prompt that arrives during a turn to that turn. Then an answer posted as a new message replies to the last message from the group added to the turn.
+- The last message of a non-blank answer ends with a line in small print with the turn's usage, such as `Done in 2 min 51 s · 16K output tokens · 673K tokens in context`, see [Model, effort and usage](#model-effort-and-usage). A refused answer gets the line at the end of the text that names the preference. The line adds no message, so the chat list keeps showing the answer. After a blank answer, the line fills the turn's empty live message, and that edit alerts as an answer does. A turn that ends without an answer, as after an interruption or an error, gets no line: its live texts are completed as they are, and its empty live message gets `⏹️ Stopped` at the end of a later turn, or when the session ends. A text or an empty live message still live 23 hours after it was sent is completed the same way, because SimpleX allows edits of a message for 24 hours.
 - Claude's replies to a prompt, its answer included, are posted without the quote when the prompt was deleted or the quote makes the message too large. An answer is also posted without the quote when the quote leaves no room for its first character.
 - While the plugin is enabled, Claude Code shows Claude's text in the terminal by whole lines, after the plugin's MessageDisplay hook passes each batch of lines to the service, about 0.1 s later.
 - `User` posts only the prompts a person typed, also one typed while Claude works. `User` skips commands such as `/compact`, empty prompts such as one with images only, and prompts made only of the plugin's `<channel source="plugin:simplex:simplex" ...>` tags. `User`'s posts are never commands of the group, even a part that starts with `/`.
 - Claude posts one line in small print for each of Claude Code's own prompts, without a quote, so it reads apart from the prompts of people. A `!` in it is shown as `ǃ`, because `!` would end the small print. The line starts with an emoji for the prompt's kind:
   - a notification of a background task, a subagent, a workflow or a monitor: its summary, such as `✅ Background command "Build" completed (exit code 0)`, and the first line of its event, when it has one, such as `📡 Monitor event: "Builds": serverpg exit 0`. The emoji is ✅ for a task that completed, ❌ for one that failed and ⏹️ for one that was stopped or killed. A notification without a status gets 📡 when it has an event, as a monitor event or the end of an artifact watch, and 🔔 otherwise. A notification in plain text, such as `3 background agents were stopped by the user: ...`, gets 🔔 and its first line;
   - a message of another Claude session: `✉️ Message from NAME: ` and its first line;
-  - a message of a teammate in an agent team: `✉️ Message from NAME: ` and its summary, or its first line without one. A prompt with several teammate messages gets the line of the first one that is not an idle notification, and a prompt of idle notifications only gets no line;
   - the report of a subagent: `📋 Report from subagent NAME: ` and its first line;
   - a scheduled prompt: `⏰ Scheduled prompt: ` and its first line;
   - an automatic prompt, such as the one after a usage limit resets: `🔄 Automatic prompt: ` and its first line;
   - another kind: `⚙️ Claude Code: ` and its first line.
 
-  A line over 200 characters is cut there and ends with `…`. Prompts typed in the terminal and channel prompts get no line. When one of Claude Code's own prompts starts a turn, Claude's answer to it is posted without a quote.
+  A line over 200 characters is cut there and ends with `…`.
+  Prompts typed in the terminal and channel prompts get no line.
+  Neither do the messages and reports of named agents and teammates, which are posted in full,
+  see [Named agents](#named-agents).
+  When one of Claude Code's own prompts starts a turn, Claude's answer to it is posted without a quote.
 - When Claude Code summarises the session's conversation, Claude posts one line without a quote, once the summary has replaced the conversation. A summary made by Claude Code at the context limit or in an idle session gets `⚙️ Context summarised automatically: 968K → 35K tokens`, and one after `/compact` or "Summarize from here" gets `⚙️ Context summarised on request: 399K → 25K tokens`. The numbers are the size of the context before and after the summary. The summary of a subagent's conversation posts nothing. Claude Code writes a summary made during a turn to the transcript with its next request, so the line can follow such a summary by a few seconds. It writes the summary of `/compact` and of an idle session at once.
 - Claude posts one line for each step of its work, a tool use of the main conversation, when the step starts:
   - Bash: `💻 ` and the command's description, or its first line without one, such as `💻 Run the tests`;
   - Read, Edit, NotebookEdit and Write: `📖 Read PATH`, `✏️ Edit PATH` for a file or a notebook, and `✏️ Write PATH`, with PATH relative to the session's folder when it is inside it;
   - Grep and Glob: `🔍 Grep PATTERN in PATH` and `🔍 Glob PATTERN in PATH`, with PATH as for Read, and without ` in PATH` when the search has no path;
   - WebFetch and WebSearch: `🌐 Fetch URL` and `🔍 Search QUERY`;
+  - SendMessage to an agent: `→ @reviewer: ` and the message's summary, or its first line;
   - another tool: `🔧 TOOL`, and `: ` with the first of its description, query, URL, file path, path, pattern and command that is not blank. A tool whose name has `search`, such as ToolSearch or an MCP tool `search_threads`, gets `🔍` in place of `🔧`.
 
-  The line is a live message while the step runs. The whole line is in small print. When the step ends, Claude completes it with the step's duration, after ❌ for a failure or ⏹️ for an interruption, such as `!- 💻 Run the tests 2.0 s!`. A `!` in the text of a step is shown as `ǃ`, which looks the same, because `!` would end the small print. Claude Code reports the end of a command or an agent run in the background when it is started, so its line is completed with `(in background)`, such as `!- 💻 Run the tests (in background)!`; its completion is posted later as the line of its notification. The completed line has no edited mark. A step refused at approval has no end; its line is completed without an outcome when the turn ends, when a prompt starts the next turn, or when the session ends. A line still live 23 hours after its start is completed without an outcome, because SimpleX allows edits of a message for 24 hours; the step's later end is posted as a new line. The text of a step is cut at 200 characters. Tool uses of this plugin get no line, and the starts of subagents and workflows get their own messages, below.
-- Each subagent and each workflow has one live message, silent, edited as it works, at most every 5 seconds:
+  The line is a live message while the step runs. The whole line is in small print. When the step ends, Claude completes it with the step's duration, after ❌ for a failure or ⏹️ for an interruption, such as `!- 💻 Run the tests 2.0 s!`. A `!` in the text of a step is shown as `ǃ`, which looks the same, because `!` would end the small print. Claude Code reports the end of a command or an agent run in the background, and of the Monitor tool, when it is started, so its line is completed with `(in background)`, such as `!- 💻 Run the tests (in background)!`; its completion is posted later as the line of its notification. The completed line has no edited mark. A step refused at approval has no end; its line is completed without an outcome when the turn ends, when a prompt starts the next turn, or when the session ends. A line still live 23 hours after its start is completed without an outcome, because SimpleX allows edits of a message for 24 hours; the step's later end is posted as a new line. The text of a step is cut at 200 characters. Tool uses of this plugin get no line, and the starts of subagents and workflows get their own messages, below.
+- Each subagent and each workflow has one live message, silent, edited as it works, at most every 30 seconds:
 
   ```
   🤖 Explore · find the suspend callers
   14 steps · 38.2k tokens · 1:05 · now: 📖 Read SuspendChat.swift
   ```
-  Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps. A subagent with no step for 2 minutes, or 10 minutes while a step runs, shows `⚠️ no step for 2:10 · last: 💻 cabal build` instead of `now:`. When it ends, the message is completed with its time, steps and tokens and the first line of its result, such as `🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens`, with ❌ for a failure and ⏹️ for a stop. A workflow shows its phases, done agents of all started: `⚙️ review-changes · Review 4/4 ✅ · Verify 3/8 · 2 working · 412k tokens · 6:30`, and ends as `⚙️ review-changes · ✅ 6:30 · Review 4/4 · Verify 8/8 · 412k tokens`. The notification of a finished subagent or workflow gets no line, because its message shows the end. Tokens are those of the agent's latest request, as the terminal shows them, read from its transcript every 2 seconds. Teammates of an agent team, the agents of a workflow and Claude Code's internal agents get no message of their own. A message keeps its place in the chat when it is edited. Live messages still live when the session ends are completed with ⏹️.
-- Claude marks the turn's empty live message, its texts and answers, the lines of steps, and the lines of Claude Code's own prompts, of summaries of the context and of model and effort switches as silent. The answer's last message, with its line, is important, so a turn alerts once, at its end. When the line completes a live message or the turn's empty live message, the edit marks it important; SimpleX apps alert for such an edit once they support it. A SimpleX app that supports silent messages shows them without an alert; other apps alert for them as for any message.
+  Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps.
+  A subagent with no step for 2 minutes, or 10 minutes while a step runs,
+  shows `⚠️ no step for 2:10 · last: 💻 cabal build` instead of `now:`.
+  When it ends, the message is completed with its time, steps and tokens and the first line of its result,
+  such as `🤖 Explore · find the suspend callers · ✅ 2:40 · 22 steps · 61.5k tokens`,
+  with ❌ for a failure and ⏹️ for a stop.
+  A workflow shows its phases, done agents of all started:
+  `⚙️ review-changes · Review 4/4 ✅ · Verify 3/8 · 2 working · 412k tokens · 6:30`,
+  and ends as `⚙️ review-changes · ✅ 6:30 · Review 4/4 · Verify 8/8 · 412k tokens`.
+  The notification of a finished subagent or workflow gets no line, because its message shows the end.
+  Tokens are those of the agent's latest request, as the terminal shows them, read from its transcript every 2 seconds.
+  The agents of a workflow and Claude Code's internal agents get no message of their own.
+  Named agents and teammates are shown by name, see [Named agents](#named-agents).
+  While only the messages of agents and workflows follow a message, its edits leave it in place,
+  so they keep their order at the end of the chat.
+  Once another message follows it, an edit moves it to the end of the chat, unread and silent.
+  Live messages still live when the session ends are completed with ⏹️.
+- Claude marks the turn's empty live message, its texts and answers, the lines of steps, and the lines of Claude Code's own prompts, of summaries of the context and of model and effort switches as silent. The answer's last message, with its line, is important, so a turn alerts once, at its end. When the line completes a live message or the turn's empty live message, the edit marks it important; SimpleX apps alert for such an edit once they support it. Whatever leaves Claude stopped until a person acts is important too: cards that wait for a decision, the lines of a stop or a wait of Claude Code, the end of its process when no new one follows, and `Session N is not running.` A card's edit at its decision makes it normal. A SimpleX app that supports silent messages shows them without an alert; other apps alert for them as for any message.
 - A text too long for one message is posted as several messages, each as long as a message can be, measured as for `send`. The first part of an answer carries the quote. A part without a quote holds up to 14,962 Latin, 7,481 Cyrillic or 4,987 CJK characters. A prompt or an answer over 250,000 characters is cut there and ends with `…`.
-- The `reply` tool sends a file to the group at once, without approval, with its text as the caption, under the file rules of `send`. It returns the file's message as `item`. A caption too long for a message with the file's preview is refused with `text: too long for a message with this TYPE; shorten it.`
+- The `reply` tool sends a message or a file to the group at once, without approval, with its text as the caption of a file, under the file rules of `send`. It returns the message as `item`. A caption too long for a message with the file's preview is refused with `text: too long for a message with this TYPE; shorten it.`
+- The `search` tool finds the messages of a chat whose text contains a given text, ignoring the case of Latin letters, also those from before Claude's context was summarised, and returns the newest ones, 20 unless Claude asks for up to 100, with their item, sender, time and first line. It looks through the newest 1000 matches, events and deleted messages included. When the message is not among them, as behind Claude's own lines of steps that match, Claude searches again with `before`, the item of the oldest message returned, and gets older matches. Without a chat, it searches the session's group. With `reply_to`, the message of `reply` replies to one of them, so you can tap its quote to go to it. Ask Claude where an earlier message is, as "where did you post the build log?", and Claude replies "here" to that message. `search` reads only the chats Claude can read with `receive`, needs no approval and marks nothing read.
+
+### Goals
+
+With a goal, Claude works towards a stated end turn after turn, without a prompt for each step. Admins and owners of a session's group set it with `/goal`, on one line or more:
+
+```
+alice: /goal Finish step 4 of plans/roadmap.md, then step 5.
+```
+
+- Claude reacts with ✅, gets the message as a prompt and starts. While the group's preference "Message reactions" is off, Claude replies `✅ Goal set` in small print instead.
+- After each answer, Claude posts `↻ goal reminder` in small print, silent, as a reply to the goal's message, and Claude Code gets the reminder as a prompt that quotes the goal. The first reminder after a summary of the context, `/clear` or `/resume` also has the goal's whole text.
+- Claude reports with the plugin's tool `goal`: `completed`, `blocked` when it can't continue until someone answers, or `failed`, with an optional reason. After the answer of that turn, Claude posts `goal completed`, `goal blocked` or `goal failed`, with `: ` and the reason, in small print with an alert, as a reply to the goal's message, and sends no reminder.
+- A completed or failed goal ends: later answers get no reminder. A blocked goal gets reminders again after your next message, reply, reaction or edit in the group, or a prompt typed in the terminal; Claude posts `▶️ Goal resumed`.
+- After three answers in a row to reminders without a tool use, Claude pauses the goal with `⏸️ Goal paused: 3 turns without a tool use. Send a message here to continue.`, with an alert. A turn with a tool use starts the count again, and a message resumes the goal.
+- No reminder is sent:
+  - while agents or workflows work, an idle teammate aside;
+  - after a turn that ends in an error;
+  - after a turn without an answer, as after Esc.
+
+  While Claude Code's own goal is set, the reminder is kept, and Claude sends it after the end of that goal.
+  While a background command, or a monitor that Claude started with its Monitor tool, runs,
+  the board shows `⚙️ working in the background`, and the reminder waits.
+  It is sent as a check-in, which asks Claude to check the command.
+  The check-ins come after 30 minutes, then after 1 hour, then every 2 hours.
+  When the command or the monitor ends, Claude Code starts a turn with its result, and the reminder follows that answer.
+- `/goal` alone replies with the goal's state as a reply to the goal's message, such as `goal active · 2 h 4 min · 9 turns`, or `No goal set`. `/goal clear` clears the goal, with ✅, or `✅ Goal cleared` while reactions are off; `stop`, `off`, `reset`, `none` and `cancel` work as `clear`.
+- A new `/goal TEXT` replaces the goal. An edit of the goal's message into another `/goal TEXT` changes the goal, with `✅ Goal set` as a reply to it; an edit into other text, or its deletion, clears the goal with `✅ Goal cleared`.
+- `/goal TEXT` is refused with `A goal is limited to 4000 characters (got N).`, with `Session N is not running.` while Claude Code doesn't run, and every `/goal` with `Claude Code's own goal is set; clear it in its terminal with /goal clear.` while the goal of Claude Code's own `/goal` is set in the terminal.
+- The goal is kept in the group across restarts of the service and of Claude Code; after a restart, no turn starts by itself. On the board, a blocked or paused goal shows `🟠 N · NAME: goal blocked` or `goal paused`, and otherwise the session's details show `goal active`, `goal completed` or `goal failed`.
+
+### Sign-in
+
+Owners of a session's group sign Claude Code in to another account with `/login`, as after a usage limit:
+
+```
+alice:  /login
+Claude: 🔑 Sign in, then paste the code here.
+        All sessions of `~/.claude` switch, 2 and 5 too.
+alice:  (the code that claude.ai shows after the sign-in)
+Claude: ✅ Signed in as alice@example.com.
+```
+
+- The plugin runs Claude Code's `claude auth login` for the session's config folder, `CLAUDE_CONFIG_DIR` or `~/.claude`. `claude` must be on the PATH of the SimpleX service.
+- Every Claude Code session of that folder uses the new account from its next request; the reply names the running sessions of the folder.
+- Open the link on your phone and sign in; no browser opens on the computer.
+- Only the owner who sent `/login` can paste the code, in that group. Claude moderates the code's message at once. It is marked deleted, but its text stays in the chat databases and is passed to Claude in the quote of a reply to it. The code is useless without the sign-in's own process, which uses it at once.
+- The link's message turns into the result and moves to the end: signed in, Claude Code's refusal of the code, `⏹️ Sign-in timed out.` after 10 minutes without a code, or `⏹️ Replaced by a newer /login.`
+- One sign-in runs at a time. While a code is checked, `/login` gets `Another sign-in is finishing.` Admins get `Only owners can use /login.`
+- A session showing Claude Code's usage menu still waits until Esc closes it in its terminal.
+
+### Named agents
+
+Claude can start an agent with a name, such as a background agent `reviewer`, or the teammates of an agent team.
+Each has a live message, as a subagent has, with its name:
+
+```
+🤖 @reviewer · Review the diff
+14 steps · 38.2k tokens · 1:05 · now: 📖 Read src/hub.ts
+```
+
+What the agent says is posted in full, as `@reviewer: The diff is fine…` with the name in bold, silent:
+- its messages to all teammates;
+- its report;
+- the result of each of its turns, or its last message to Claude without a result.
+
+A result that repeats the agent's last message is not posted again.
+A message to another named agent is one line in small print: `@reviewer → @tester: check the edge cases`.
+
+How an agent's message shows its state:
+- A teammate waits between its turns.
+  Its message shows `idle since 10:15 UTC · 14 steps · 38.2k tokens`, edited in place.
+  It works again at its next message.
+- A named background agent ends with ✅ and its result.
+- A teammate that stops at an API error other than a usage limit ends with ❌ and the error.
+- At a usage limit, a teammate waits, and Claude posts the alert of [When Claude Code waits](#when-claude-code-waits).
+- A teammate stopped in the terminal shows idle, as one interrupted with Esc does.
+  Claude Code gives the plugin no other sign of it.
+- A message that resumes a finished agent posts a new message for it, as for a subagent.
+- After a restart of the service, or 23 hours after its message, the agent's next event posts a new message.
+
+The board names the working agents: `🤖 reviewer · tester · 2 agents working`.
+The other subagents and the agents of workflows are counted.
+An idle teammate is left out.
+
+To write to agents, start your message with their names, such as `@reviewer what about Android?`,
+or reply to one of their messages.
+Your message reaches Claude, as any message does.
+Claude sends it on to the agents, shown as the step `→ @reviewer: …`.
+When a name looks misspelt, Claude asks.
 
 ### Group preferences
 
@@ -766,20 +950,25 @@ Claude posts a line when Claude Code stops or waits for something the group can'
 
 ```
 Claude: ⛔ Claude Code stopped: You've hit your weekly limit · resets Nov 18, 3am (UTC)
-        Send a message here when the limit is lifted.
-        Claude Code shows its usage menu in its terminal. It holds messages from this group until someone closes the menu there.
+        Send a message after the reset, or after more usage or /login.
+        Press Esc in its terminal to close the usage menu first.
 ```
 
 | When | Line |
 |---|---|
-| A turn ends at a usage limit | `⛔ Claude Code stopped: TEXT` with `Send a message here when the limit is lifted.` When Claude Code continues by itself at a reset within 24 hours, the line says so. When Claude Code opens its usage menu, the line says that the menu holds the group's messages until someone closes it in the terminal. |
-| A turn ends at a refused login | `⛔ Claude Code stopped: TEXT` with how to sign in again: `/login` in Claude Code or `claude auth login` in a terminal on that computer. Claude Code takes the new login at its next request. |
+| A turn ends at a usage limit | `⛔ Claude Code stopped: TEXT` with `Send a message after the reset, or after more usage or /login.` "more usage" links to `claude.ai/settings/usage`, or to `claude.ai/admin-settings/usage` for Team and Enterprise accounts. When Claude Code continues by itself at a reset within 24 hours, the line says so. When Claude Code opens its usage menu, the line asks for Esc in the terminal: the menu holds the group's messages until then. |
+| A turn ends at a refused login | `⛔ Claude Code stopped: TEXT` with `Send /login, then a message here.`, see [Sign-in](#sign-in). |
 | A turn ends at another API error | `⛔ Claude Code stopped: TEXT` with `Send a message here to try again.` |
+| A subagent or a workflow stops at a usage limit | `⛔ Agent "Plan the switch" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, also when the agent's own message shows its end with ❌. |
+| A teammate of an agent team stops at a usage limit, or fails without an API error | `⛔ Teammate "wasm-sandbox" stopped: You've hit your weekly limit · resets Nov 28, 1am (UTC)`, in small print, alerting as the session's own stop line does, with Claude Code's reason. |
 | The limit has reset, and Claude Code waits for a key | `🔄 The usage limit has reset. Send a message here to continue.` |
 | The automatic continue is turned off | `⛔ Claude Code will not continue by itself after the usage limit. Send a message here when the limit has reset.` |
 | A dialog without a card waits in the terminal, such as a prompt for you only, a form of an MCP server, a sandboxed command's network access or `Session paused` | `⏸️ Claude Code waits in its terminal: MESSAGE`, with Claude Code's notification text. It comes about 6 seconds after the dialog, and not when a card was posted in the 30 seconds before. |
 
-The same stop line is posted once until an answer or your next prompt. Dialogs at the start, such as the workspace trust, and menus opened in the terminal, such as `/model`, post nothing.
+A teammate that stops at another API error shows the error in its own message, see [Named agents](#named-agents).
+The message of a teammate that fails without an API error ends with ❌, beside the line above.
+
+The same stop line is posted once until an answer or your next prompt, and again when other messages came after it, such as a scheduled prompt's line. The service log, `service.log`, has a line for each stop and each wait of Claude Code, with the time and whether its line was posted. Dialogs at the start, such as the workspace trust, and menus opened in the terminal, such as `/model`, post nothing.
 
 To keep tool prompts from waiting in the terminal at all, set `permissions.denyInsteadOfPrompting` to `true` in your user settings, `~/.claude/settings.json`; a repository's settings can't set it. Claude Code 2.1.319 or later then denies a tool use that would wait for a prompt, unless a card in the group allows it first: the plugin's hook holds the prompt for its card. The cost: Claude Code leaves out Claude's questions and plan mode, denies prompts that only you can answer, and denies a tool use whose card ends without a decision.
 
@@ -790,34 +979,55 @@ To keep tool prompts from waiting in the terminal at all, set `permissions.denyI
 - The approval covers the uses of subagents too. Other pending cards of the tool stay pending.
 - It counts while the member who gave it is an admin or owner of the group, and counts again if they become one again.
 - `/list` shows it after the chats, as `` `Bash`  approved for this session by Alice ``. `/revoke Bash` ends it with `` Uses of `Bash` need approval again. ``
-- It holds for the Claude Code process of the session, also after that process attaches to the service again. It is dropped when another Claude Code process opens the session, when the session closes, and when the service restarts. The service tells processes apart by their ID and their start time, read on Linux and macOS. On other systems, and when the start time can't be read, the approval also ends when the same process opens the session again, as after a failed call. While two Claude Code processes have the session open, only the one that opened it last gets the approvals. It also ends when the session's group is lost: when the group is deleted, or Claude is removed from it or is no longer its owner. The terminal shows nothing at the approval, and Claude Code's `/permissions` doesn't list it, because the plugin keeps it.
+- It holds for the Claude Code process of the session, also after that process attaches to the service again. It is dropped when another Claude Code process opens the session, when the session closes, and when the service restarts. The service tells processes apart by their ID and their start time, read on Linux, macOS and Windows. When the start time can't be read, the approval also ends when the same process opens the session again, as after a failed call. Then two Claude Code processes can have the session open, and only the one that opened it last gets the approvals. It also ends when the session's group is lost: when the group is deleted, or Claude is removed from it or is no longer its owner. The terminal shows nothing at the approval, and Claude Code's `/permissions` doesn't list it, because the plugin keeps it.
 - `/approve N all` of another kind of action gets `Action N is not a tool use.`
 - While the plugin's MCP server is not connected, as when it is disabled in `/mcp`, left out by `--strict-mcp-config` or failed to start, Claude Code reports the PreToolUse hook error `MCP server 'plugin:simplex:simplex' not connected` at each tool use, and the tool use goes on as without the plugin.
 
 ### Model, effort and usage
 
-The short description of a session's group shows `ACCOUNT · MODEL · effort LEVEL · goal STATE`, the parts known so far. ACCOUNT is the email of the Claude login in Claude Code's global config, re-read when the file changes, so a `/login` shows within seconds. STATE is `set`, `met` or `failed`, from the goal entries of the transcript, and is left out without a goal or after `/goal clear`. The description is the latest recap that Claude Code wrote in the transcript; both are updated together, so a description an owner wrote is replaced at the next change. Each update shows `updated group profile` in the group, so after an update the next one waits for a minute and then shows the values of that time. The model is updated at the session start when Claude Code passes it, at each model change, and at the end of each turn from the model of the answer in the session's transcript. So the model shows from the first answer, also in a resumed session. An answer's model that is the shown model without `[1m]` keeps the shown model, because the transcript names the 1M context variant without that suffix. The effort level is updated at each tool step, at the end of each turn, and with the [status line](#status-line). Without the status line, a turn that runs at its own level, as after `ultrathink` in the prompt, shows that level until a later turn reports another. Once the status line reports in a session, the effort level comes only from the status line, which reports the session's level. Changes made in the terminal, or from the Claude app by Remote Control, show the same way.
+The short description of a session's group shows `ACCOUNT · MODEL · effort LEVEL · goal STATE`, the parts known so far. ACCOUNT is the email of the Claude login in Claude Code's global config, re-read when the file changes, so a `/login` shows within seconds. STATE is that of the group's goal, `set`, `completed` or `failed` (see [Goals](#goals)); while the group has none, or while Claude Code's own goal is set, it is `set`, `met` or `failed` from the goal entries of the transcript, and it is left out without a goal or after `/goal clear`. The description is the latest recap that Claude Code wrote in the transcript; both are updated together, so a description an owner wrote is replaced at the next change. Each update shows `updated group profile` in the group, so after an update the next one waits for a minute and then shows the values of that time. The model is updated at the session start when Claude Code passes it, at each model change, and at the end of each turn from the model of the answer in the session's transcript. So the model shows from the first answer, also in a resumed session. An answer's model that is the shown model without `[1m]` keeps the shown model, because the transcript names the 1M context variant without that suffix. The effort level is updated at each tool step, at the end of each turn, and with the [status line](#status-line). Without the status line, a turn that runs at its own level, as after `ultrathink` in the prompt, shows that level until a later turn reports another. Once the status line reports in a session, the effort level comes only from the status line, which reports the session's level. Changes made in the terminal, or from the Claude app by Remote Control, show the same way.
+When the SimpleX service stops, it sets the values that wait for the minute at once.
 
 When the model switches, Claude posts `Model changed to MODEL` in small print. When a known effort level changes, Claude posts `Effort changed to LEVEL`. The first model and the first effort level of a session get no line. Both lines are silent.
 
 The last line of each answer shows the turn's usage, from the session's transcript, and the machine's free memory and disk, in small print:
 
 ```
-Done in 2 min 51 s · 16K output tokens · 673K tokens in context · 5 h: 34% · week: 61% · RAM 12 GB free · disk 7.3 GB free
+Done in 2 min 51 s · 16K output tokens · 673K tokens in context · week: 35% 2.3d · RAM 12 GB free · disk 7.3 GB free
 ```
 
 - The time runs from the turn's first entry in the transcript to the answer.
 - The output tokens are those of the turn's responses, thinking included, without subagents.
 - The tokens in context are the input, cache writes and cache reads of the turn's last response.
-- `5 h` and `week` are the plan's 5-hour and weekly usage, with the [status line](#status-line) only. A window whose reset time has passed is left out.
+- `week` is the plan's weekly usage and the days passed of its week.
+  At `35% 2.3d`, you use it a little faster than the week passes.
+  It is left out after the week resets, until a new report.
+- The plugin's hooks module sends it each time it moves a whole point, and again after a restart of the SimpleX service.
+  It sends it through the tool `session_measure` of the plugin's MCP server, which Claude never needs to call.
+  The [status line](#status-line) sends it too.
+- The hooks module runs:
+  - in Claude Code 2.1.286 or later;
+  - in 2.1.275 to 2.1.285, only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`
+    or Claude Code's early access to hooks modules.
+
+  Where it doesn't run, the status line still sends the usage:
+  - in earlier versions;
+  - when managed settings allow only the organization's hooks modules (`allowManagedModsOnly`);
+  - when Claude Code holds back the hooks modules you installed.
+- The summary of the [board](#the-main-group) shows it for each account.
 - Token counts are shortened as in the line of a summary of the context: `861`, `1.6K`, `16K`, `673K`, `1.2M`.
 - `RAM` is the memory available to processes on the machine of the SimpleX service, within the limit of its container. `disk` is the free space of the volume with the plugin's data folder, `~/.simplex-mcp` or `SIMPLEX_MCP_HOME`. The service reads them when the answer ends, without the status line.
-- Sizes are in decimal units, rounded down: `850 MB`, `7.3 GB`, `12 GB`, `1.2 TB`. A part ends with ❗️ when less than 5% of the memory or less than 5 GB of disk is free, such as `disk 3.4 GB free❗️`.
+- Sizes are in decimal units, rounded down: `850 MB`, `7.3 GB`, `12 GB`, `1.2 TB`.
+  A part ends with ❗️ when less than 5% of the memory or less than 5 GB of disk is free, such as `disk 3.4 GB free❗️`.
+  The usage gets ❗️ at 95% or more of the weekly limit, such as `week: 96%❗️ 6.1d`.
 - When the transcript has no usage of the turn, as for a turn over 64 MB or a Claude Code version without prompt IDs, the line shows the time from the turn's prompt to its end, such as `Done in 2 min 14 s`, or only `Done` when the start of the turn is not known.
 
 #### Status line
 
-Claude Code passes the plan's usage only to the status line command of your settings, and a plugin can't set that command. To add the plan's usage to the last line of each answer, set the plugin's status line command in `~/.claude/settings.json`:
+Claude Code passes the plan's usage to the plugin's hooks module and to the status line command of your settings.
+A plugin can't set that command.
+To see the usage in the terminal, and to send it where the hooks module doesn't run,
+set the plugin's status line command in `~/.claude/settings.json`:
 
 ```json
 {
@@ -864,7 +1074,7 @@ In mode `host`, a session asks in its group to run in that mode: `I want to run 
 | `status-line.js` | The status line command of the running service's version, written at each service start, see [Status line](#status-line). |
 | `_hub/` | The databases of the profile `Claude`: the Main group, the session groups and the chats with peers. |
 | `_user/` | The databases of the profile `User`. |
-| `_sessions/<session ID>/` | `session.json` with the session's number, name, project folder, group, a rejected mode `host`, model, effort level and other session IDs. `files/` holds the files of its chats and of its group. |
+| `_sessions/<session ID>/` | `session.json` with the session's number, name, project folder, group, a rejected mode `host`, model, effort level, other session IDs and the Claude Code process that opened it last. `files/` holds the files of its chats and of its group. |
 
 The folders, and the files the service writes, are readable only by the user, except on Windows. One service runs per data folder. These names contain a dot or start with `_`, which agent names of `serve` can't, so the folders of agents in `~/.simplex-mcp` never collide with them.
 
@@ -877,6 +1087,7 @@ The folders, and the files the service writes, are readable only by the user, ex
 | Claude Code ends before the session start shows the link | The service runs apart from Claude Code and keeps starting. The next session start shows the link. |
 | The service stopped during a call | The call returns `The SimpleX service stopped; repeat the call.`, and the next call starts the service again. The actions of the stopped service are lost, and a repeated call creates a new action. |
 | The service stopped between calls, or its start failed | The session starts it again and attaches after 1 second. While that fails, it retries at intervals that double up to 30 seconds. |
+| Another Claude Code process has the session open, as after a second `claude --continue`, `claude --resume` or `--fork-session` of it, also after a service restart | The SimpleX tools return `Claude Code process PID already uses the SimpleX group of this conversation. Exit that process, or exit this one and start a new conversation.`, and the session start shows it after `SimpleX MCP:`, except for a fork whose session server starts after its session start. Nothing of this process is posted in the session's group, and neither a fork nor `/clear` in this process gets a group of its own. Within 30 seconds after the other process ends, this one gets the group's prompts; a fork that takes the conversation over this way shows the conversation's previous title and recap until its next compaction or `/clear`. When the start time of the other process could not be read when it opened the session, or its SimpleX server was not started by Claude Code itself, as through a launcher of `node` that starts node as its child, both processes share the group; a read that fails later counts the other process as running. |
 | A session starts while the service stops | The new service waits up to 15 seconds for the stopping one to release its lock, and then starts. |
 | `service.lock` names a running process that is not the service | After 15 seconds, the session start shows `SimpleX MCP: Another service uses FOLDER (PID N). If no service runs, remove FOLDER/service.lock.` |
 | A newer plugin version starts | It stops the older service and starts its own. When the two versions can't talk to each other, tool calls return `Restart Claude Code to update the SimpleX plugin.` |

@@ -103,19 +103,22 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 
 ### Checks against committed files
 
-Each of these tests writes its file, then compares the new text with the previous one: the first run after a change of the text fails, and the next passes. The rewritten file is reviewed and committed with the change.
+Each of these tests writes its file, then compares the new text with the previous one: the first run after a change of the text fails, and the next passes. The rewritten file is reviewed and committed with the change. The files of `testGenerate` (the API docs and the recordings) are all written in one run: a changed file fails the run once, after all tests, in `checkGeneratedFiles`, which lists every changed file.
 
 | Pattern | Written | Source |
 |---|---|---|
 | `/Bot API docs/` | bots/api/COMMANDS.md, EVENTS.md, TYPES.md<br>packages/simplex-chat-client/types/typescript/src/*.ts<br>packages/simplex-chat-python/src/simplex_chat/types/_*.py | the API docs in bots/src/API/Docs (`testGenerate` in [APIDocs.hs](../../tests/APIDocs.hs)) |
 | `/Schema dump/` | src/Simplex/Chat/Store/SQLite/Migrations/chat_schema.sql | SQLite migrations, dumped with `sqlite3` |
 | `/Postgres schema dump/` | src/Simplex/Chat/Store/Postgres/Migrations/chat_schema.sql | PostgreSQL migrations, dumped with `pg_dump` |
-| `/Save query plans/` | chat_query_plans.txt and agent_query_plans.txt in src/Simplex/Chat/Store/SQLite/Migrations | the queries recorded in the run (`chatQueryStats`, `agentQueryStats`) |
+| `/Save query plans/` | chat_query_plans.txt and agent_query_plans.txt in src/Simplex/Chat/Store/SQLite/Migrations | the queries recorded in the run (`chatQueryStats`, `agentQueryStats`) and the queries of the saved files |
 | recording tests | tests/fixtures/api | [app fixtures](#app-fixtures) |
 
 - Bot API docs also fail on a command, response or event of the API that is neither documented in bots/src/API/Docs nor listed in `cliCommands`, `undocumentedCommands`, `undocumentedResponses` or `undocumentedEvents`, on a type of a documented one missing from Docs/Types.hs, and on a documented command without responses. They run with GHC 9.6 and later (`MIN_VERSION_base(4,18,0)`), in SQLite builds.
 - Schema dump also checks down migrations (exceptions in `skipComparisonForDownMigrations`), STRICT tables, and the output of `.lint fkey-indexes` against chat_lint.sql, an empty file, so that the test fails for a foreign key without an index.
-- Save query plans is skipped when `CI=true`. The plans are of the queries of that run only, so the files are committed from a local run of the whole suite.
+- The text of Schema dump depends on the version of the `sqlite3` on PATH. In CI, it is `/usr/bin/sqlite3` of the runner: build-macos puts it before the `sqlite3` of the Android SDK, whose `.schema --indent` differs in platform-tools 37.0.3 (SQLite 3.53.4).
+- Save query plans runs on Linux only, also with `CI=true` (Test.hs). The queries recorded in the run and the queries
+  of the saved files are explained, so a saved query that the run did not record keeps its entry unless its plan became
+  an error; the test fails when a file is changed, and the file is committed from the artifact `generated-files-<job>`.
 
 ### PostgreSQL
 
@@ -165,8 +168,9 @@ Stable recordings:
   | Fields | Replaced by |
   |---|---|
   | `createdAt`<br>`updatedAt`<br>`chatTs`<br>`userMemberProfileSentAt`<br>`itemTs` | `1970-01-01T00:00:00Z` |
-  | `agentConnId`<br>`xContactId`<br>`connFullLink`<br>`connShortLink`<br>`contactLink`<br>`groupLink`<br>`viaGroupLinkUri`<br>`simplexUri`<br>`memberId`<br>`memberPubKey`<br>`publicGroupId`<br>`businessId`<br>`customerId`<br>`itemSharedMsgId`<br>`agentSndFileId`<br>`privateSndFileDescr`<br>`errorMessage` | the field name |
+  | `agentConnId`<br>`xContactId`<br>`connFullLink`<br>`connShortLink`<br>`contactLink`<br>`groupLink`<br>`viaGroupLinkUri`<br>`simplexUri`<br>`memberId`<br>`memberPubKey`<br>`publicGroupId`<br>`businessId`<br>`customerId`<br>`itemSharedMsgId`<br>`agentSndFileId`<br>`privateSndFileDescr`<br>`errorMessage`<br>`dbFile`<br>`upName` | the field name |
   | `groupRelays` | `"groupRelay"` per element |
+  | `authErrCounter` | `0` |
 
   A field with a new value in each run is added to this list.
 - Strings of the test, such as links, are replaced by the `placeholders` of `apiFixture`, in keys and values: `[(cLink, "CONTACT_LINK")]` in `testPlanAddressContactViaAddress`, so that the app test connects to `CONTACT_LINK`.
@@ -223,7 +227,7 @@ In apps/multiplatform:
   python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots <absolute dir> <diff dir>
   ```
 
-- CI: desktop-linux, step "Compare snapshots"; in build.yml, the previews are rendered without a comparison.
+- CI: desktop-linux, step "Compare snapshots"; build.yml, step "Compare desktop snapshots" (kotlin scope), which fails a pull request on a differing render and uploads the renders and diff images as `desktop-snapshots-ubuntu-<os>`.
 - Details: [desktop-linux README](../../scripts/ci/desktop-linux/README.md), "Snapshots".
 
 ## iOS app
@@ -233,14 +237,14 @@ In apps/ios, SimpleX.xcodeproj:
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
 | SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, build-ios, step "Run iOS unit tests" (ios scope) |
-| SimpleX Snapshots | unit tests hosted by the app: preview renders and tests of a running chat | SimpleX (iOS) | ios-sim, after the smoke test |
+| SimpleX Snapshots | unit tests hosted by the app: preview renders and tests of a running chat | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews` and `VoicePlaybackTests` only (ios scope or a core change) |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
 A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase.
 
 ### SimpleX Unit Tests
 
-- Checked: app code on [app fixtures](#app-fixtures) and other logic of the app.
+- Checked: app code on [app fixtures](#app-fixtures) and other logic of the app; the notification service flow on the same recordings, as NotificationService.swift and NSEAPITypes.swift of SimpleX NSE are also compiled into this target.
 - Write: an `XCTestCase` in [apps/ios/SimpleX Unit Tests](../../apps/ios/SimpleX%20Unit%20Tests); `fixtureJSON`, `singleFieldJSON` and `waitFor` are at file scope of NameAlertsTests.swift.
 - Run, on macOS: `scripts/ci/ios-stub-libs.sh`, then the `xcodebuild test` command of the step "Run iOS unit tests" of build-ios in build.yml; or Product > Test with the scheme SimpleX Unit Tests.
 - Pitfalls:
@@ -254,7 +258,11 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
 - Write: a new `PreviewProvider` is added to `previewScenes()`, or to `EXCLUDED` of [check-previews.py](../../apps/ios/SimpleX%20Snapshots/check-previews.py) when its renders differ between runs; check-previews.py fails on a `#Preview`. A preview uses `previewDate` in place of the current time.
 - Record and check: `scripts/ci/snapshots-remote.py ios record|check`, as for [desktop](#desktop-snapshots).
 - Run, from the repository root, with the core in apps/ios/Libraries/sim and a simulator where the app has a running chat: `SIM_UDID=<udid> scripts/ci/ios-sim/snapshots.sh <derived data> <out dir>` ([snapshots.sh](../../scripts/ci/ios-sim/snapshots.sh)).
-- CI: build-ios runs check-previews.py; ios-sim renders and compares at the end of the smoke test, whose step fails on a difference.
+- CI: build-ios runs check-previews.py; ios-sim renders and compares at the end of the smoke test,
+  whose step fails on a difference.
+  build.yml runs ios-sim for a pull request in the ios scope or with a core change,
+  with `testPreviews` and `VoicePlaybackTests` only;
+  the renders and diff images are in its artifact `ios-sim-smoke-test`.
 - Details: [ios-sim README](../../scripts/ci/ios-sim/README.md), "Snapshots".
 
 ### Tests iOS
@@ -272,9 +280,9 @@ The app built from a branch, its core included, driven on a device by scripts an
 | `android-emu` | debug APK in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
 
 - Write: a scripted case in the workflow's `smoke-test.sh`, with its `ui` driver; a Claude plan in the files of the table, with `backend: yes` in claude-scope when the cases use the test backend.
-- Run: by hand only, on any branch: [CI guide, Starting a run](../../scripts/ci/README.md#starting-a-run). Each run uploads the app for manual tests.
+- Run: by hand, on any branch: [CI guide, Starting a run](../../scripts/ci/README.md#starting-a-run); build.yml runs a workflow for a pull request that changes its CI files: [CI guide, app workflows](../../scripts/ci/README.md#app-workflows). Each run uploads the app for manual tests.
 - Pitfalls:
-  - A run with `claude` and `backend: yes` in claude-scope also requires the input `backend`, or its plan job fails.
+  - A run with `claude` and `backend: yes` in claude-scope also requires the input `backend`, or its plan job fails (in ios-sim, the app job's step "Claude scope").
   - A Claude run requires the branch rule of the GitHub environment `app-sim-claude` to include the branch.
   - The Android app runs under ARM translation: with the input `release`, the released app runs in the same emulator, to tell an app failure from the emulator's.
 

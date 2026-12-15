@@ -52,7 +52,7 @@ import StoreService.Store.SQLite.Migrations (storeServiceSchemaMigrations)
 namesStoreTests :: Spec
 namesStoreTests = describe "StoreService names: store" $ do
   describe "migration" $ do
-    it "rolls back and re-applies only the names migration, with rows in it, leaving the badge tables and paid invoices as they were and moving the badge invoices' provider refs into invoices and back" testNamesDownUp
+    it "rolls back and re-applies only the names migrations, with rows in them, leaving the badge tables and paid invoices as they were and moving the badge invoices' provider refs into invoices and back" testNamesDownUp
     it "names each invoice's product, badge for a badge invoice and name for a name invoice, keeps each provider ref in invoices only, and reads a name row marked badge as no product" testInvoiceProduct
     it "refuses a stored reveal whose acceptance columns are unset or set only in part" testPartialAcceptance
     it "refuses a stored commitment, secret or accepted terms hash that is not 32 bytes" testShortHashes
@@ -133,7 +133,7 @@ order label n =
     }
 
 newReg :: Text -> Address -> OrderFields -> NewRegistration
-newReg rid nrgOwner nrgOrder = NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal = reveal, nrgYears = twoYears, nrgOrderHash = orderHash nrgOwner nrgOrder (OTInvoice btc price)}
+newReg rid nrgOwner nrgOrder = NewRegistration {nrgId = RegistrationId rid, nrgOwner, nrgOrder, nrgReveal = reveal, nrgYears = twoYears, nrgOrderHash = orderHash nrgOwner nrgOrder (OTInvoice btc price), nrgListsAt = Nothing}
 
 btc :: ServicePaymentMethod
 btc = SPMCrypto CCBtc
@@ -188,7 +188,7 @@ write :: DBStore -> NameRegistrationOrder -> IO VersionWrite
 write st r = withTransaction st $ \db -> updateRegistration db r (at 1)
 
 namesTables :: [Text]
-namesTables = map ("sx_badge_service_name_" <>) ["prepaid_codes", "registrations", "invoices", "record_edits", "record_changes", "transactions", "balances", "late_credits", "terms"]
+namesTables = map ("sx_badge_service_name_" <>) ["prepaid_codes", "registrations", "invoices", "record_edits", "record_changes", "transactions", "balances", "late_credits", "terms", "sale"]
 
 -- | Added to the badge tables' payments by the names migrations.
 balancePaymentColumns :: [Text]
@@ -197,6 +197,9 @@ balancePaymentColumns = ["confirmed_amount", "received_units", "confirmed_units"
 invoiceProductColumns :: [Text]
 invoiceProductColumns = ["product", "provider_ref"]
 
+invoiceScreeningColumns :: [Text]
+invoiceScreeningColumns = ["screening_since", "screened_at", "sanctions_read_at", "held_for"]
+
 badgeTables :: [Text]
 badgeTables = map ("sx_badge_service_" <>) ["invoices", "payments", "badge_prices", "badge_offers", "badge_purchases", "badge_ledger", "badge_issuances", "badge_codes", "badge_code_invoices", "group"]
 
@@ -204,7 +207,7 @@ testNamesDownUp :: IO ()
 testNamesDownUp = withServiceStore $ \st -> do
   let names = dropWhile ((/= "20261013_names") . name) storeServiceSchemaMigrations
       badgeColumns = mapM (fmap sort . columnsOf st) badgeTables
-  map name names `shouldBe` ["20261013_names"]
+  map name names `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening"]
   seedBadgePrice st "price1"
   createInvoiceRows st sampleInvoice `shouldReturn` Right ()
   let NewInvoice {niInvoiceId = InvoiceId badgeInvoice, niProviderRef = badgeRef} = sampleInvoice
@@ -218,7 +221,7 @@ testNamesDownUp = withServiceStore $ \st -> do
   runMigrations st $ MTRDown (mapMaybe toDownMigration names)
   mapM (columnsOf st) namesTables `shouldReturn` map (const []) namesTables
   mapM (invoiceCount st) ["inv-r2", "inv-r3"] `shouldReturn` [0, 1]
-  badgeColumns `shouldReturn` zipWith (\t -> filter (`notElem` if t == "sx_badge_service_invoices" then invoiceProductColumns else balancePaymentColumns)) badgeTables badgeBefore
+  badgeColumns `shouldReturn` zipWith (\t -> filter (`notElem` if t == "sx_badge_service_invoices" then invoiceProductColumns <> invoiceScreeningColumns else balancePaymentColumns)) badgeTables badgeBefore
   withTransaction st (\db -> DB.query db "SELECT provider_ref FROM sx_badge_service_badge_code_invoices WHERE invoice_id = ?" (Only badgeInvoice)) `shouldReturn` [Only badgeRef]
   runMigrations st $ MTRUp names
   mapM (fmap null . columnsOf st) namesTables `shouldReturn` map (const False) namesTables
@@ -551,8 +554,8 @@ testOrderLive = withServiceStore $ \st -> do
       failed = OFailed (at 2) FRRegistryRefused
       taken = OTaken (at 2)
       ended = OEnded
-  map (liveIn paid) [OUnpaid (InvoiceId "inv-r1"), OClosed ICExpired, OQueued, OCommitting (TxHash $ hashFixture 8), OCommitted commitFixture, ORegistering commitFixture (TxHash $ hashFixture 9), registered, taken, failed, ended]
-    `shouldBe` [(PUnpaid, True), (PClosed, False), (PQueued, True), (PCommitting, True), (PCommitted, True), (PRegistering, True), (PRegistered, False), (PTaken, False), (PFailed, True), (PEnded, False)]
+  map (liveIn paid) [OWaiting, OUnpaid (InvoiceId "inv-r1"), OClosed ICExpired, OQueued, OCommitting (TxHash $ hashFixture 8), OCommitted commitFixture, ORegistering commitFixture (TxHash $ hashFixture 9), registered, taken, failed, ended]
+    `shouldBe` [(PWaiting, True), (PUnpaid, True), (PClosed, False), (PQueued, True), (PCommitting, True), (PCommitted, True), (PRegistering, True), (PRegistered, False), (PTaken, False), (PFailed, True), (PEnded, False)]
   map (liveIn code) [taken, failed, registered, ended] `shouldBe` [(PTaken, False), (PFailed, True), (PRegistered, False), (PEnded, False)]
 
 testQueueSettledHeld :: IO ()
@@ -562,12 +565,12 @@ testQueueSettledHeld = withServiceStore $ \st -> do
   write st r1 {nrPhase = OQueued} `shouldReturn` Written 2
   placePaid st "r2" ownerB (order "alicebakery" 2) (at 60) `shouldReturn` Right ()
   r2 <- reg st "r2"
-  withTransaction st (\db -> (,) <$> queueSettled db r2 (at 1) <*> updateRegistration db r2 {nrPhase = OTaken (at 1)} (at 1))
+  withTransaction st (\db -> (,) <$> queueSettled db r2 OQueued (at 1) <*> updateRegistration db r2 {nrPhase = OTaken (at 1)} (at 1))
     `shouldReturn` (Nothing, Written 2)
   nrPhase <$> reg st "r2" `shouldReturn` OTaken (at 1)
   placePaid st "r3" ownerB (order "bobsbakery" 3) (at 60) `shouldReturn` Right ()
   r3 <- reg st "r3"
-  withTransaction st (\db -> queueSettled db r3 (at 1)) `shouldReturn` Just (Written 2)
+  withTransaction st (\db -> queueSettled db r3 OQueued (at 1)) `shouldReturn` Just (Written 2)
   nrPhase <$> reg st "r3" `shouldReturn` OQueued
 
 testLatePayment :: IO ()

@@ -42,6 +42,7 @@ This file is generated automatically.
 - [CIReactionCount](#cireactioncount)
 - [CIStatus](#cistatus)
 - [CITimed](#citimed)
+- [ChainAddress](#chainaddress)
 - [ChatBotCommand](#chatbotcommand)
 - [ChatDeleteMode](#chatdeletemode)
 - [ChatError](#chaterror)
@@ -91,6 +92,7 @@ This file is generated automatically.
 - [DomainVerification](#domainverification)
 - [DroppedMsg](#droppedmsg)
 - [E2EInfo](#e2einfo)
+- [EditingGroupPreference](#editinggrouppreference)
 - [ErrorType](#errortype)
 - [FeatureAllowed](#featureallowed)
 - [FileDescr](#filedescr)
@@ -242,6 +244,7 @@ This file is generated automatically.
 - [TableAlign](#tablealign)
 - [TimedMessagesGroupPreference](#timedmessagesgrouppreference)
 - [TimedMessagesPreference](#timedmessagespreference)
+- [TokenChain](#tokenchain)
 - [TransportError](#transporterror)
 - [TransportSessionMode](#transportsessionmode)
 - [UIColorMode](#uicolormode)
@@ -1076,6 +1079,7 @@ GroupLink:
 - itemTimed: [CITimed](#citimed)?
 - itemLive: bool?
 - userMention: bool
+- priority: int?
 - hasLink: bool
 - deletable: bool
 - editable: bool
@@ -1168,6 +1172,30 @@ Invalid:
 **Record type**:
 - ttl: int
 - deleteAt: UTCTime?
+
+
+---
+
+## ChainAddress
+
+**Discriminated union type**:
+
+Symbol:
+- type: "symbol"
+- symbol: string
+
+Ticker:
+- type: "ticker"
+- ticker: string
+- chainName: string?
+
+UnknownChain:
+- type: "unknownChain"
+- chainId: int64
+
+UnknownToken:
+- type: "unknownToken"
+- tokenChain: [TokenChain](#tokenchain)
 
 
 ---
@@ -1767,6 +1795,8 @@ ChatType_cmd_string(chatType) + str(chatId) + ((GroupChatScope_cmd_string(chatSc
 **Record type**:
 - unreadCount: int
 - unreadMentions: int
+- unreadSilent: int
+- unreadHighPriority: int
 - reportsCount: int
 - minUnreadItemId: int64
 - unreadChat: bool
@@ -1907,6 +1937,7 @@ LARGE:
 - quotedItemId: int64?
 - msgContent: [MsgContent](#msgcontent)
 - mentions: {string : int64}
+- priority: int?
 
 
 ---
@@ -2305,6 +2336,16 @@ Remote controller application info.
 
 ---
 
+## EditingGroupPreference
+
+**Record type**:
+- enable: [GroupFeatureEnabled](#groupfeatureenabled)
+- role: [GroupMemberRole](#groupmemberrole)?
+- duration: int?
+
+
+---
+
 ## ErrorType
 
 **Discriminated union type**:
@@ -2553,6 +2594,14 @@ SimplexName:
 - type: "simplexName"
 - nameInfo: [SimplexNameInfo](#simplexnameinfo)
 
+ChainAddressLink:
+- type: "chainAddressLink"
+- showText: string?
+- chainAddress: [ChainAddress](#chainaddress)
+- shortAddress: string
+- amount: string?
+- walletUri: string
+
 Command:
 - type: "command"
 - commandStr: string
@@ -2602,6 +2651,8 @@ Markup:
 - sessions: [RoleGroupPreference](#rolegrouppreference)
 - comments: [CommentsGroupPreference](#commentsgrouppreference)
 - signMessages: [GroupPreference](#grouppreference)
+- msgPriority: [RoleGroupPreference](#rolegrouppreference)
+- editing: [EditingGroupPreference](#editinggrouppreference)
 - commands: [[ChatBotCommand](#chatbotcommand)]
 
 
@@ -2695,6 +2746,8 @@ MemberSupport:
 - "sessions"
 - "comments"
 - "signMessages"
+- "msgPriority"
+- "editing"
 
 
 ---
@@ -2954,6 +3007,8 @@ contact=<contactId> owner=<memberId>
 - sessions: [RoleGroupPreference](#rolegrouppreference)?
 - comments: [CommentsGroupPreference](#commentsgrouppreference)?
 - signMessages: [GroupPreference](#grouppreference)?
+- msgPriority: [RoleGroupPreference](#rolegrouppreference)?
+- editing: [EditingGroupPreference](#editinggrouppreference)?
 - commands: [[ChatBotCommand](#chatbotcommand)]?
 
 
@@ -5123,6 +5178,21 @@ NoSub:
 
 ---
 
+## TokenChain
+
+**Discriminated union type**:
+
+Listed:
+- type: "listed"
+- chainName: string?
+
+Unlisted:
+- type: "unlisted"
+- chainId: int64
+
+
+---
+
 ## TransportError
 
 **Discriminated union type**:
@@ -5213,6 +5283,7 @@ Handshake:
 **Record type**:
 - msgContent: [MsgContent](#msgcontent)
 - mentions: {string : int64}
+- priority: int?
 
 
 ---

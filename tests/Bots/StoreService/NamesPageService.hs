@@ -81,10 +81,10 @@ serveNamesPage dir controlPort =
   withFakeBTCPay $ \pcBTCPay -> withFakeStripe $ \pcStripe -> do
     let ini = dir </> "store_service.ini"
     cfg <- readServiceConfig ini >>= either (fail . ((ini <> ": ") <>)) pure
-    NamesConfig {nChain = pcChain} <- maybe (fail $ ini <> ": no [names]") pure $ names cfg
-    let cfg' = cfg {btcpay = Just (fbConfig pcBTCPay), stripe = Just (fsConfig pcStripe)}
+    namesCfg@NamesConfig {nChain = pcChain} <- maybe (fail $ ini <> ": no [names]") pure $ names cfg
+    let cfg' = cfg {btcpay = Just (fbConfig pcBTCPay), stripe = Just (fsConfig pcStripe), names = Just namesCfg {nBTCPay = Just (fbConfig pcBTCPay), nStripe = Just (fsConfig pcStripe)}}
         ListenerConfig {lHost, lBadgesPort} = listener cfg'
-        pcWebhooks = "http://" <> T.unpack lHost <> ":" <> show lBadgesPort <> "/webhooks/"
+        pcWebhooks = "http://" <> T.unpack lHost <> ":" <> show lBadgesPort <> "/webhooks/names/"
         args = ["--no-address", "-d", dir </> "db", "-s", unreachableSmpServer, "--smp-proxy", "always", "--smp-proxy-fallback", "no"]
     opts <- handleParseResult $ execParserPure defaultPrefs (info (storeServiceOpts dir "db") mempty) args
     setLogLevel (serviceLogLevel cfg')
@@ -125,7 +125,7 @@ codeControl PageControls {pcService} o = case JT.parseEither fields o of
   Right (minLength, years, state) -> case nameLength minLength of
     Nothing -> pure $ Left (badRequest400, "no names of " <> T.pack (show minLength) <> " letters")
     Just len ->
-      issueNameCode pcService FromConsole len (fromMaybe 2 years) CPSFree >>= \case
+      issueNameCode pcService FromConsole len (fromMaybe 2 years) CPSFree Nothing >>= \case
         Left e -> pure $ Left (internalServerError500, T.pack e)
         Right (code, _) -> case fromMaybe "unused" state of
           "unused" -> pure $ answered code

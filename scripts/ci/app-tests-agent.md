@@ -24,7 +24,7 @@ A newer run of a workflow on a branch cancels the older one, whose watch then ex
 
 ## When a run fails
 
-- An iOS job cancelled after about 15 minutes with "The job was not acquired by Runner of type hosted even after multiple attempts" got no macOS runner: start a new run with the same inputs (the plan job's log prints them), changing nothing. If it happens again, tell the user.
+- An iOS job cancelled after about 15 minutes with "The job was not acquired by Runner of type hosted even after multiple attempts" got no macOS runner: start a new run with the inputs of the cancelled one, changing nothing. If it happens again, tell the user.
 - A branch's first run, and the first after the core's sources change (a master merge too), builds the core, which takes longest on iOS (README, "How long a run takes"). Later runs of the branch reuse it for 30 days.
 - The Android app runs under ARM translation, which can crash it at start or drop typed text: compare with a `release=true` run before calling a failure an app bug.
 - Claude failures are the user's to fix, in the fork's `app-sim-claude` environment: failing at the environment check means its branch rule doesn't allow the branch; "CLAUDE_CODE_OAUTH_TOKEN must be set" means it has no token secret; an authentication error means the token expired or is wrong; a usage limit means waiting. Tell the user; never retry in a loop or look for another credential.

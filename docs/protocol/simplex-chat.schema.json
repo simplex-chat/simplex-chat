@@ -119,6 +119,10 @@
         "file": {"ref": "fileInvitation"},
         "ttl": {"type": "integer"},
         "live": {"type": "boolean"},
+        "priority": {
+          "type": "integer",
+          "metadata": {"comment": "-1 silent, 0 normal, 1 high"}
+        },
         "quote": {
           "properties": {
             "msgRef": {"ref": "msgRef"},
@@ -491,7 +495,15 @@
           },
           "optionalProperties": {
             "ttl": {"type": "integer"},
-            "live": {"type": "boolean"}
+            "live": {"type": "boolean"},
+            "priority": {
+              "type": "integer",
+              "metadata": {"comment": "as in msgContainer"}
+            },
+            "asNew": {
+              "type": "boolean",
+              "metadata": {"comment": "move the item to the time of the update"}
+            }
           }
         }
       }

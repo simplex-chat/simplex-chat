@@ -1,0 +1,16 @@
+{
+  "commands": {},
+  "markdown": {
+    "+44 7700 900123": {
+      "formattedText": [
+        {
+          "format": {
+            "type": "phone"
+          },
+          "text": "+44 7700 900123"
+        }
+      ]
+    }
+  },
+  "uris": {}
+}

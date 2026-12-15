@@ -32,7 +32,7 @@ import Simplex.Chat.Badges (BadgeCredential, BadgeInfo (..), BadgeProof, BadgePu
 import Simplex.Chat.Controller (CM, ChatConfig (..), ChatController (ChatController, smpAgent), ChatHooks (..), defaultChatHooks, storeCxt, withAgent)
 import Simplex.Chat.Library.Internal (encodeConnInfo, encodeShortLinkData, getShortLinkConnReq, groupMemberKey, redactedMemberProfile, sendDirectContactMessage, sendDirectMemberMessage, sendGroupMessage')
 import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..))
-import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XContact, XInfo, XMsgNew, XMsgUpdate, XOk), ContactShortLinkData (ContactShortLinkData), GroupShortLinkData (GroupShortLinkData), LinkOwnerSig, LinkPreview (LinkPreview), MsgChatLink (..), MsgContent (..), encodeChatBinding, mcSimple)
+import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XContact, XInfo, XMsgNew, XMsgUpdate, XOk), ContactShortLinkData (ContactShortLinkData), GroupShortLinkData (GroupShortLinkData), LinkOwnerSig, LinkPreview (LinkPreview), MsgChatLink (..), MsgContent (..), MsgPriority (..), encodeChatBinding, mcSimple)
 import Simplex.Chat.Store.Groups (getGroupMembers)
 import Simplex.Chat.Store.Shared (createContact, getGroupInfoKeys)
 import Simplex.Chat.Types (AgentConnId (..), B64UrlByteString (..), ChatPeerType (..), ConnStatus (..), GroupId, GroupInfo (..), GroupInfoKeys (..), GroupMember (..), GroupProfile (publicGroup), GroupType (..), ImageData (..), Profile (..), PublicGroupProfile (PublicGroupProfile), GroupRejectionReason (..), SharedMsgId (..), ShortLinkContact, User (..), aUserId, fromLocalProfile, profileFromName, userProfileDirect, pattern VersionChat)
@@ -125,6 +125,7 @@ chatProfileTests = do
     describe "business address" $ do
       it "create and connect via business address" testBusinessAddress
       it "update profiles with business address" testBusinessUpdateProfiles
+      it "high priority messages of the business" testBusinessHighPriority
       it "customer removed or chat deleted with notice can't re-connect" testBusinessAddressNotice
       it "app fixtures: business chat deletion and notice" testBusinessFixtures
   describe "contact address connection plan" $ do
@@ -230,6 +231,7 @@ shortLinkTests = do
   it "prepare contact via address and connect incognito with retry" testShortLinkAddressConnectRetryIncognito
   it "prepare business chat using address short link data and connect" testShortLinkAddressPrepareBusiness
   it "connect to business address with request message" testBusinessAddressRequestMessage
+  it "business welcome message is updated after 78 hours" testBusinessWelcomeUpdatedLate
   it "prepare group using group short link data and connect" testShortLinkPrepareGroup
   it "prepare group using group short link data and connect, host rejects" testShortLinkPrepareGroupReject
   it "connect to group with welcome message via short link" testGroupShortLinkWelcome
@@ -2123,6 +2125,26 @@ testBusinessAddress = testChat3 businessProfile aliceProfile {fullName = "Alice 
     concurrently_
       (alice <# "#bob bob_1> hey there")
       (biz <# "#bob bob_1> hey there")
+
+testBusinessHighPriority :: HasCallStack => TestParams -> IO ()
+testBusinessHighPriority = testChat2 businessProfile aliceProfile $
+  \biz alice -> do
+    biz ##> "/ad"
+    cLink <- getContactLink biz True
+    biz ##> "/auto_accept on business"
+    biz <## "auto_accept on, business"
+    alice ##> ("/c " <> cLink)
+    alice <## "connection request sent!"
+    biz <## "#alice (Alice): accepting business address request..."
+    alice <## "#biz: joining the group..."
+    biz <## "#alice: alice_1 joined the group"
+    alice <## "#biz: you joined the group"
+    biz ##> "/_send #1 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"hi\"}, \"priority\": 1}]"
+    biz <# "#alice !! hi"
+    alice <# "#biz biz_1!!> hi"
+    alice ##> "/_send #1 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"hello\"}, \"priority\": 1}]"
+    alice <# "#biz hello"
+    biz <# "#alice alice_1> hello"
 
 checkBusinessPlanWhileJoining :: HasCallStack => TestCC -> String -> IO ()
 checkBusinessPlanWhileJoining cc link = do
@@ -4202,7 +4224,7 @@ testGroupPrefsFilesLinkPreviewUpdateNew = testChat3 aliceProfile bobProfile cath
   where
     sendLinkUpdate cc toName = do
       GroupMember {groupId, activeConn = Just conn} <- getTestMember cc "team" toName
-      runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId "new_msg") testLinkMC M.empty Nothing Nothing Nothing Nothing) groupId) `runReaderT` chatController cc
+      runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId "new_msg") testLinkMC M.empty Nothing Nothing Nothing Nothing MPNormal Nothing) groupId) `runReaderT` chatController cc
         >>= either (fail . show) (\_ -> pure ())
 
 testGroupPrefsFilesLinkPreviewSupport :: HasCallStack => TestParams -> IO ()
@@ -4318,7 +4340,7 @@ testGroupPrefsSimplexLinksPreviewUpdate = testChat3 aliceProfile bobProfile cath
     inv <- getInvitation bob
     GroupMember {groupId, activeConn = Just conn} <- getTestMember bob "team" "alice"
     let linkMC = MCLink "test" $ LinkPreview (T.pack inv) "title" "" (ImageData "") Nothing
-    runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId helloMsgId) linkMC M.empty Nothing Nothing Nothing Nothing) groupId) `runReaderT` chatController bob
+    runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId helloMsgId) linkMC M.empty Nothing Nothing Nothing Nothing MPNormal Nothing) groupId) `runReaderT` chatController bob
       >>= either (fail . show) (\_ -> pure ())
     bob #> "#team ok"
     [alice, cath] *<# "#team bob> ok"
@@ -4414,6 +4436,7 @@ testGroupChatLayout =
     alice <## "chat layout: classic"
     alice <## "group preferences:"
     mapM_ (\((_, feature), _, _) -> alice <## feature) $ groupFeatures_ 0 False
+    alice <## "Message priority: on for admins"
     bob ##> ("/_connect plan 1 " <> shortLink)
     bob <## "group link: ok to connect directly"
     groupSLinkData <- getTermLine bob
@@ -5333,6 +5356,32 @@ testBusinessAddressRequestMessage = testChat3 businessProfile aliceProfile {full
             bob <## "#biz: biz_1 added alice (Alice @ Biz) to the group (connecting...)"
             bob <## "#biz: new member alice is connected"
         ]
+
+testBusinessWelcomeUpdatedLate :: HasCallStack => TestParams -> IO ()
+testBusinessWelcomeUpdatedLate = testChat2 businessProfile bobProfile $ \biz bob -> do
+  biz ##> "/ad"
+  (shortLink, fullLink) <- getContactLinks biz True
+  biz ##> "/auto_accept on business text Welcome!"
+  biz <## "auto_accept on, business"
+  biz <## "auto reply:"
+  biz <## "Welcome!"
+  bob ##> ("/_connect plan 1 " <> shortLink)
+  bob <## "business address: ok to connect"
+  contactSLinkData <- getTermLine bob
+  bob ##> ("/_prepare contact 1 " <> fullLink <> " " <> shortLink <> " " <> contactSLinkData)
+  bob <## "#biz: group is prepared"
+  welcomeId <- lastItemId bob
+  setItemAge bob welcomeId (80 * 3600)
+  biz ##> "/auto_accept on business text Welcome again!"
+  biz <## "auto_accept on, business"
+  biz <## "auto reply:"
+  biz <## "Welcome again!"
+  bob ##> "/_connect group #1"
+  bob <## "#biz: connection started"
+  biz <## "#bob (Bob): accepting business address request..."
+  bob <### ["#biz: joining the group...", "#biz: you joined the group", WithTime "#biz biz_1> [edited] Welcome again!"]
+  biz <## "#bob: bob_1 joined the group"
+  getItemText bob welcomeId `shouldReturn` "Welcome again!"
 
 testShortLinkPrepareGroup :: HasCallStack => TestParams -> IO ()
 testShortLinkPrepareGroup = testChat3 aliceProfile bobProfile cathProfile test

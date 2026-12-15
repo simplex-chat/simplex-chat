@@ -21,6 +21,7 @@ module StoreService.Names.Contracts
     chainPriceCents,
     sponsorNonce,
     registrarFunds,
+    ethPriceCents,
     resolverNonce,
     namePolicy,
     forgetNamePolicy,
@@ -81,6 +82,7 @@ import Network.HTTP.Types (statusCode)
 import Simplex.Chat.Badges.Code (NameLength, nameLengthInt)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
+import Simplex.Messaging.Encoding.String (strDecode)
 import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (parseAll)
@@ -151,6 +153,12 @@ secondsPerYear = 31536000
 
 attoUsdPerCent :: Integer
 attoUsdPerCent = 10 ^ (16 :: Int)
+
+ethUsdFeed :: Address
+ethUsdFeed = either error id $ strDecode "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
+
+feedUnitsPerCent :: Integer
+feedUnitsPerCent = 10 ^ (6 :: Int)
 
 -- | One call's timeout, so a node that hangs fails a status or a records read once, not once per read.
 nameReadsDeadline :: Int
@@ -226,9 +234,9 @@ textRecordAt ct tag node key = callAt ct tag (resolver ct) ("text(bytes32,string
 
 -- | Cents for a label of this length and these years. The oracle prices by length only,
 -- so a placeholder label of that length keeps the label from the RPC node. A price under the floor for these years is refused: a node
--- answering one would sell names below it while the sponsor allowance pays their rent.
+-- answering one would have names registered below it while the sponsor allowance pays their resolution price.
 chainPriceCents :: Contracts -> NameLength -> Int -> IO (Either ChainError USDCents)
-chainPriceCents ct@Contracts {ctMinPriceCentsPerYear} len years = fmap (>>= checkFloor) . call ct (controller ct) ("rentPriceUSD(string,uint256)", args) $ \ret -> do
+chainPriceCents ct@Contracts {ctMinPriceCentsPerYear} len years = fmap (>>= checkFloor) . call ct (controller ct) ("resolutionPriceUSD(string,uint256)", args) $ \ret -> do
   base <- decodeUint256 ret
   let cents = base `div` attoUsdPerCent
   if cents <= toInteger (maxBound :: Int64) then Right (fromInteger cents) else Left AERange
@@ -236,7 +244,7 @@ chainPriceCents ct@Contracts {ctMinPriceCentsPerYear} len years = fmap (>>= chec
     args = abiTuple [Dynamic $ abiBytes $ B.replicate (nameLengthInt len) 'a', Static $ uint256 $ toInteger years * secondsPerYear]
     checkFloor cents
       | toInteger cents >= toInteger ctMinPriceCentsPerYear * toInteger years = Right cents
-      | otherwise = Left $ ChainUnavailable $ "rentPriceUSD answered " <> tshow (toInteger cents) <> " cents for " <> tshow years <> " years, under names.min_price_cents_per_year"
+      | otherwise = Left $ ChainUnavailable $ "resolutionPriceUSD answered " <> tshow (toInteger cents) <> " cents for " <> tshow years <> " years, under names.min_price_cents_per_year"
 
 sponsorNonce :: Contracts -> Address -> IO (Either ChainError Word64)
 sponsorNonce ct owner = call ct (cSponsor $ chainConfig ct) ("nonces(address)", addressWord owner) decodeWord64
@@ -247,6 +255,9 @@ registrarFunds ct@Contracts {ctChain = c@ChainClient {ccRegistrar}} =
   together $ (\rfBalanceWei rfAllowanceCents -> RegistrarFunds {rfBalanceWei, rfAllowanceCents}) <$> concurrent (registrarBalance c) <*> concurrent allowance
   where
     allowance = call ct (cSponsor $ chainConfig ct) ("registrarAllowance(address)", addressWord ccRegistrar) $ fmap (`div` attoUsdPerCent) . decodeUint256
+
+ethPriceCents :: Contracts -> IO (Either ChainError Integer)
+ethPriceCents ct = call ct ethUsdFeed ("latestRoundData()", "") $ fmap (`div` feedUnitsPerCent) . decodeUint256 . B.drop abiWordSize
 
 resolverNonce :: Contracts -> BlockTag -> Address -> IO (Either ChainError Word64)
 resolverNonce ct tag owner = callAt ct tag (resolver ct) ("nonces(address)", addressWord owner) decodeWord64
