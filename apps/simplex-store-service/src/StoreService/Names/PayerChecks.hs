@@ -121,6 +121,7 @@ readSource pc@PayerChecks {pcStore, pcContracts = ct} now controller from to = d
       liftIO $ mapM_ (\p -> checkPayment pc now (p, Nothing)) payments
   where
     c@ChainClient {ccConfig = ChainConfig {cLogBlocks}} = ctChain ct
+    failure :: Maybe (Word64, Word64) -> Text -> Text
     failure range e = "names: the payer checks could not read the payments to controller " <> addressText controller <> maybe "" (\(a, b) -> " in blocks " <> tshow a <> "-" <> tshow b) range <> ": " <> e
 
 disputeDays :: Contracts -> Address -> IO (Either ChainError (Maybe Integer))
