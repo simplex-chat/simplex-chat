@@ -162,6 +162,11 @@ withFileLock :: Text -> Int64 -> CM a -> CM a
 withFileLock name = withEntityLock name . CLFile
 {-# INLINE withFileLock #-}
 
+withNestedFileLock :: Text -> Int64 -> CM a -> CM a
+withNestedFileLock name fileId action = do
+  ls <- asks entityLocks
+  withLockMap ls (CLFile fileId) name action
+
 withFileChatLock :: Text -> FileTransferId -> CM a -> CM a
 withFileChatLock name fileId action = do
   cRef_ <- withStore' $ \db -> runExceptT (getUserByFileId db fileId) >>= either (\_ -> pure Nothing) (\user -> lookupChatRefByFileId db user fileId)
