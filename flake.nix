@@ -141,6 +141,15 @@
               let
                   androidPkgs = pkgs.pkgsCross.aarch64-android;
                   android32Pkgs = pkgs8107.pkgsCross.armv7a-android-prebuilt;
+                  androidOpenSSL = (androidPkgs.openssl.override { static = true; }).overrideAttrs (_: {
+                      configureScript = "./Configure linux-aarch64";
+                  });
+                  android32OpenSSL = (android32Pkgs.openssl.override { static = true; enableKTLS = false; }).overrideAttrs (old: {
+                      configureScript = "./Configure linux-armv4";
+                      postPatch = old.postPatch + ''
+                        find crypto -name '*.pl' -exec sed -i '/^\.comm[[:space:]]*OPENSSL_armcap_P,/d' {} +
+                      '';
+                  });
                   # For some reason building libiconv with nixpgks android setup produces
                   # LANGINFO_CODESET to be found, which is not compatible with android sdk 23;
                   # so we'll patch up iconv to not include that.
@@ -347,7 +356,7 @@
                 extra-modules = [{
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs8107.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+                    android32OpenSSL
                   ];
                   packages.direct-sqlcipher.patches = [
                     ./scripts/nix/direct-sqlcipher-android-log.patch
@@ -355,7 +364,7 @@
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs8107.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+                    android32OpenSSL
                   ];
                 }];
               }).simplex-chat.components.library.override {
@@ -425,7 +434,7 @@
                   packages.text.flags.simdutf = false;
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs.lib.mkForce [
-                    (androidPkgs.openssl.override { static = true; })
+                    androidOpenSSL
                   ];
                   packages.direct-sqlcipher.patches = [
                     ./scripts/nix/direct-sqlcipher-android-log.patch
@@ -433,7 +442,7 @@
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
-                    (androidPkgs.openssl.override { static = true; })
+                    androidOpenSSL
                   ];
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.entropy.package.buildType = pkgs.lib.mkForce "Simple";
