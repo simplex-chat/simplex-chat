@@ -235,7 +235,7 @@ jobs:
     needs: [plan, core-armv7a]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-armv7a == 'true' && needs.core-armv7a.result != 'cancelled' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -277,6 +277,35 @@ jobs:
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
+
+      - name: Check core imports
+        run: python3 scripts/ci/android/check-imports.py "$RUNNER_TEMP/apk/$APK32" armeabi-v7a "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/26"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          dpkg-query -W libpulse0 libegl1
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/smoke-test"
+
+      - name: Run smoke test
+        env:
+          APP_PACKAGE: chat.simplex.app.debug
+        run: scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK32" "$RUNNER_TEMP/smoke-test"
+
+      - name: Upload smoke test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-armv7a-smoke-test
+          path: ${{ runner.temp }}/smoke-test
+          retention-days: 3
+          if-no-files-found: warn
 
   app:
     name: Android app in the emulator

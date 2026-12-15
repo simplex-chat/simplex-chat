@@ -16,6 +16,7 @@ The testing approaches of this repository: what is checked, how a test is writte
 | Flow across app screens | a case of an [app workflow](#app-workflows) |
 | Kotlin or Swift code without views | [desktopTest or commonTest](#kotlin-apps)<br>[SimpleX Unit Tests](#simplex-unit-tests) |
 | Package, bot, website or CI script | the tests of its [scope](#packages-and-other-scopes) |
+| Nix files (flake.nix, flake.lock, scripts/nix) or cabal.project | the cores built with Nix, which fail on an instruction of C code beyond the minimum CPU: iOS in build-ios ([CI guide, ios-core](../../scripts/ci/README.md#ios-core)), Android in [android-emu](#app-workflows) |
 | Scope lacking CI tests | its CI coverage, in the same pull request ([Adding CI coverage](../../scripts/ci/README.md#adding-ci-coverage)) |
 
 ## Core
@@ -277,7 +278,7 @@ The app built from a branch, its core included, driven on a device by scripts an
 |---|---|---|---|---|
 | `ios-sim` | iOS app in an iPhone simulator | onboarding<br>images sent in a group<br>snapshots | device-test-plan.md, cases per layout in claude-scope | [ios-sim](../../scripts/ci/ios-sim/README.md) |
 | `desktop-linux` | desktop app on a virtual display, Ubuntu | two starts with OpenGL on Debian 13<br>desktopTest with snapshots<br>onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [desktop-linux](../../scripts/ci/desktop-linux/README.md) |
-| `android-emu` | debug APK in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
+| `android-emu` | debug APK in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent<br>the armeabi-v7a app on API 30: the same without images | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
 
 - Write: a scripted case in the workflow's `smoke-test.sh`, with its `ui` driver; a Claude plan in the files of the table, with `backend: yes` in claude-scope when the cases use the test backend.
 - Run: by hand, on any branch: [CI guide, Starting a run](../../scripts/ci/README.md#starting-a-run); build.yml runs a workflow for a pull request that changes its CI files or cabal.project, and android-emu and ios-sim also for other changes: [CI guide, app workflows](../../scripts/ci/README.md#app-workflows). Each run uploads the app for manual tests.
