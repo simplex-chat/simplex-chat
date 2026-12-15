@@ -53,7 +53,7 @@ import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), Ch
 import StoreService.Names.Contracts (Contracts (..), callAt, isZeroAddress)
 import StoreService.Names.Store (EthPayment (..), EthPaymentKind (..), ethPayments, holderAlerts, logCursor, setHolderAlerts, setPaymentAlerted, storeEthPayments)
 import StoreService.Names.View (addressText)
-import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), Screening (..), listedText, screenHashes)
+import StoreService.Sanctions (ListedHash (..), Sanctions (..), Screening (..), listedByAddress, listedText, screenHashes)
 
 data PayerChecks = PayerChecks
   { pcContracts :: Contracts,
@@ -219,7 +219,7 @@ checkHolders pc@PayerChecks {pcStore, pcContracts = ct, pcTLD} = do
         (_, Listed listed) -> pure $ Just listed
         (_, Screened _) -> pure Nothing
     holdersText Holding {hTokenHolder, hRecordsOwner, hSubnames} holders since =
-      T.intercalate "; " $ nubOrd [laAddress <> " (" <> T.intercalate ", " (roles a) <> "): " <> laEntries | (a, listed) <- holders, ListedAddress {laAddress, laEntries} <- listed]
+      T.intercalate "; " [address <> " (" <> T.intercalate ", " (roles a) <> "): " <> entries | (a, listed) <- holders, (address, entries) <- listedByAddress listed]
       where
         roles a =
           ["the name" <> maybe "" ((" since " <>) . timeText) since | a == hTokenHolder]

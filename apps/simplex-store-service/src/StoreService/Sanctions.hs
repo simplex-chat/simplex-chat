@@ -12,6 +12,7 @@ module StoreService.Sanctions
     parseSanctions,
     newSanctions,
     listedText,
+    listedByAddress,
     screenOwner,
     screenHashes,
     sanctionsPass,
@@ -96,7 +97,10 @@ newSanctions = mapM $ \sFile -> do
   pure s
 
 listedText :: [ListedAddress] -> Text
-listedText listed = T.intercalate "; " $ nubOrd [laAddress <> ": " <> laEntries | ListedAddress {laAddress, laEntries} <- listed]
+listedText listed = T.intercalate "; " [address <> ": " <> entries | (address, entries) <- listedByAddress listed]
+
+listedByAddress :: [ListedAddress] -> [(Text, Text)]
+listedByAddress listed = [(address, T.unwords $ nubOrd [laEntries | ListedAddress {laAddress, laEntries} <- listed, laAddress == address]) | address <- nubOrd (map laAddress listed)]
 
 screenOwner :: Maybe Sanctions -> Address -> IO Screening
 screenOwner sanctions owner = snd <$> screenHashes sanctions [LHEvm $ unAddress owner]
