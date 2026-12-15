@@ -8,6 +8,7 @@ class RecordedAPITestCase: XCTestCase {
     private let sendCmd = sendSimpleXCmdStr
     private let parseMarkdown = parseSimpleXMarkdownText
     private let parseUri = parseSanitizeUri
+    private let paidInBrowser = namesPaidInBrowser
     private let lock = NSLock()
     private var unrecorded: [String] = []
     private var commands: [String: Any] = [:]
@@ -18,7 +19,7 @@ class RecordedAPITestCase: XCTestCase {
     override func setUp() async throws {
         NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "UTC"))
         ChatModel.shared.currentUser = User.sampleData
-        await BadgeStore.shared.readEnvironment()
+        namesPaidInBrowser = { true }
         try await dismissPresented()
     }
 
@@ -32,6 +33,7 @@ class RecordedAPITestCase: XCTestCase {
         sendSimpleXCmdStr = sendCmd
         parseSimpleXMarkdownText = parseMarkdown
         parseSanitizeUri = parseUri
+        namesPaidInBrowser = paidInBrowser
         XCTAssertEqual(requests(), [], "requests without recorded responses")
     }
 }

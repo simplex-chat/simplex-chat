@@ -1381,7 +1381,7 @@ func showNameWarningAlert(
     let openHowTo = { openBrowserAlert(uri: "https://simplex.domains/#testing") }
     let registerInApp = {
         if let user = ChatModel.shared.currentUser, !user.hidden, nameType != .publicGroup, domain.nameTLD == .simplex, domain.subDomain.isEmpty {
-            showNames(user, namesPaidInBrowser ? .search(code: nil, check: nil, label: domain.domain) : .welcome)
+            showNames(user, namesPaidInBrowser() ? .search(code: nil, check: nil, label: domain.domain) : .welcome)
         } else {
             openHowTo()
         }

@@ -7,7 +7,7 @@ private let ownedByOther = "owned_by_other"
 
 let namesTestBuild = false
 
-var namesPaidInBrowser: Bool {
+var namesPaidInBrowser: () -> Bool = {
     namesTestBuild || !BadgeStore.shared.servedByAppStore || badgeBrowserAllowed
 }
 
@@ -315,7 +315,7 @@ struct NamesFlowView: View {
 
     private func welcome() -> some View {
         NamesWelcomeLayout(
-            onRegister: namesPaidInBrowser ? { flow.push(.search(code: nil, check: nil)) } : nil,
+            onRegister: namesPaidInBrowser() ? { flow.push(.search(code: nil, check: nil)) } : nil,
             onCode: showCodeSheet,
             onOwnName: { flow.push(.setByHand) }
         )
