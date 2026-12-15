@@ -36,11 +36,10 @@ static const char mincore_paged_out = 0x20;
 
 typedef struct {
     double dirty;
-    double resident;
     double compressed;
 } data_pages;
 
-static const data_pages pages_failed = {-1, -1, -1};
+static const data_pages pages_failed = {-1, -1};
 
 static data_pages core_data_pages(void) {
     Dl_info info;
@@ -58,18 +57,17 @@ static data_pages core_data_pages(void) {
         cmd = (const struct load_command *)((const char *)cmd + cmd->cmdsize);
     }
     if (!data) return pages_failed;
-    size_t page = (size_t)getpagesize(), pages = (data->vmsize + page - 1) / page, modified = 0, resident = 0, paged_out = 0;
+    size_t page = (size_t)getpagesize(), pages = (data->vmsize + page - 1) / page, modified = 0, paged_out = 0;
     char *vec = calloc(pages, 1);
     if (!vec) return pages_failed;
     int measured = mincore((void *)(uintptr_t)(data->vmaddr + slide), data->vmsize, vec) == 0;
     for (size_t i = 0; measured && i < pages; i++) {
         if (vec[i] & MINCORE_MODIFIED) modified++;
-        if (vec[i] & MINCORE_INCORE) resident++;
         if (vec[i] & mincore_paged_out) paged_out++;
     }
     free(vec);
     if (!measured) return pages_failed;
-    return (data_pages){modified * page / MiB, resident * page / MiB, paged_out * page / MiB};
+    return (data_pages){modified * page / MiB, paged_out * page / MiB};
 }
 
 static double footprint_mib(int peak) {
@@ -145,21 +143,22 @@ static const char *mib(char text[16], double value) {
 typedef struct {
     char name[8];
     double footprint;
+    double core_dirty;
+    unsigned long heap;
 } memory_mark;
 
 static os_unfair_lock marks_lock = OS_UNFAIR_LOCK_INIT;
 static memory_mark marks[12];
-static int marks_count = 0, notes_count = 0, started = 0, keep_cafs = 0, sqlite_memstatus = 0;
-static data_pages launch_pages;
+static int marks_count = 0, notes_count = 0, keep_cafs = 0, sqlite_memstatus = 0;
 
 void nse_memory_mark(const char *name) {
-    double footprint = footprint_mib(0);
+    memory_mark mark = {.footprint = footprint_mib(0), .core_dirty = core_data_pages().dirty, .heap = mblocks_allocated};
+    snprintf(mark.name, sizeof(mark.name), "%s", name);
     os_unfair_lock_lock(&marks_lock);
     int i = 0;
-    while (i < marks_count && strncmp(marks[i].name, name, sizeof(marks[i].name) - 1) != 0) i++;
+    while (i < marks_count && strcmp(marks[i].name, mark.name) != 0) i++;
     if (i < (int)(sizeof(marks) / sizeof(marks[0]))) {
-        snprintf(marks[i].name, sizeof(marks[i].name), "%s", name);
-        marks[i].footprint = footprint;
+        marks[i] = mark;
         if (i == marks_count) marks_count++;
     }
     os_unfair_lock_unlock(&marks_lock);
@@ -170,38 +169,33 @@ __attribute__((constructor)) static void nse_memory_load(void) {
 }
 
 void nse_memory_note(char *buf, int size) {
-    char t[16][16];
+    char t[12][16];
     double now = footprint_mib(0), peak = footprint_mib(1), limit = limit_mib(now);
-    int n = snprintf(buf, size, "NSE peak %s MiB, now %s, limit %s\n", mib(t[0], peak), mib(t[1], now), limit < 0 ? "none" : mib(t[2], limit));
-    os_unfair_lock_lock(&marks_lock);
-    notes_count++;
-    for (int i = 0; i < marks_count && n > 0 && n < size; i++) {
-        n += snprintf(buf + n, size - n, "%s%s %s", i ? ", " : "", marks[i].name, mib(t[0], marks[i].footprint));
-    }
-    int notes = notes_count;
-    os_unfair_lock_unlock(&marks_lock);
-    if (n <= 0 || n >= size) return;
-    char core_line[128] = "core not started";
-    if (started) {
-        data_pages core = core_data_pages();
-        snprintf(core_line, sizeof(core_line), "core __DATA %s dirty + %s compressed (%s at core start)",
-                 mib(t[4], core.dirty), mib(t[5], core.compressed), mib(t[6], launch_pages.dirty));
-    }
-    regions r = region_dirty();
+    data_pages core = core_data_pages();
     malloc_statistics_t heap;
     malloc_zone_statistics(NULL, &heap);
     long long sqlite_now = sqlite3_memory_used(), sqlite_max = sqlite3_memory_highwater(0);
+    regions r = region_dirty();
+    int n = snprintf(buf, size,
+                     "NSE peak %s MiB, now %s, limit %s\n"
+                     "heap %lu (max %lu), malloc %s (max %s), sqlite %s (max %s), core %s\n",
+                     mib(t[0], peak), mib(t[1], now), limit < 0 ? "none" : mib(t[2], limit),
+                     mblocks_allocated, peak_mblocks_allocated, mib(t[3], heap.size_in_use / MiB), mib(t[4], heap.max_size_in_use / MiB),
+                     sqlite_memstatus ? mib(t[5], sqlite_now / MiB) : "off", sqlite_memstatus ? mib(t[6], sqlite_max / MiB) : "off",
+                     mib(t[7], core.dirty));
+    os_unfair_lock_lock(&marks_lock);
+    int notes = ++notes_count;
+    for (int i = 0; i < marks_count && n > 0 && n < size; i++) {
+        n += snprintf(buf + n, size - n, "%s%s %s d%s h%lu", i ? ", " : "", marks[i].name,
+                      mib(t[0], marks[i].footprint), mib(t[1], marks[i].core_dirty), marks[i].heap);
+    }
+    os_unfair_lock_unlock(&marks_lock);
+    if (n <= 0 || n >= size) return;
     snprintf(buf + n, size - n,
-             "\nheap %lu MiB (max %lu); malloc %s in use (max %s); sqlite %s (max %s)\n"
-             "%s\n"
-             "regions %s: anon %s, images %s, malloc %s, stack %s, other %s (tag %d %s, tag %d %s)\n"
+             "\ncore __DATA %s compressed; regions %s: anon %s, images %s, malloc %s, stack %s, other %s (tag %d %s, tag %d %s)\n"
              "images %u, --keep-cafs %s, notifications %d",
-             mblocks_allocated, peak_mblocks_allocated,
-             mib(t[0], heap.size_in_use / MiB), mib(t[1], heap.max_size_in_use / MiB),
-             sqlite_memstatus ? mib(t[2], sqlite_now / MiB) : "off", sqlite_memstatus ? mib(t[3], sqlite_max / MiB) : "off",
-             core_line,
-             mib(t[7], r.total), mib(t[8], r.anonymous), mib(t[9], r.images), mib(t[10], r.malloc), mib(t[11], r.stack), mib(t[12], r.other),
-             r.other_tags[0], mib(t[13], r.other_sizes[0]), r.other_tags[1], mib(t[14], r.other_sizes[1]),
+             mib(t[0], core.compressed), mib(t[1], r.total), mib(t[2], r.anonymous), mib(t[3], r.images), mib(t[4], r.malloc),
+             mib(t[5], r.stack), mib(t[6], r.other), r.other_tags[0], mib(t[7], r.other_sizes[0]), r.other_tags[1], mib(t[8], r.other_sizes[1]),
              _dyld_image_count(), keep_cafs ? "on" : "off", notes);
 }
 
@@ -233,9 +227,7 @@ void haskell_init_nse(void) {
         0,
         0
     };
-    launch_pages = core_data_pages();
     nse_memory_mark("core");
-    started = 1;
     sqlite_memstatus = sqlite3_config(sqlite_config_memstatus, 1) == 0;
     if (__builtin_available(iOS 16, *)) {
         if (rtsSupportsKeepCAFs()) {
