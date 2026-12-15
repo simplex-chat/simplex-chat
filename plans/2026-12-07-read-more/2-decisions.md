@@ -147,6 +147,22 @@ Some were made for the plan of long messages:
 - Note: it replaces the estimate of lines by characters:
   32 or 80 characters a line, a code or table line as one, a link as its shown text.
 
+### D24. iOS 15 folds by an estimate
+- Decision: on iOS 15 the height of a message is estimated before it is drawn:
+  its text as plain text in the body font, at the widest width that the text can have.
+  The message is folded when the estimate is over 28 lines, 12 for a silent message;
+  below that it is drawn whole.
+  A folded message has the same 16 or 4 lines, fade and "Read more" as on later versions.
+- Date: 2026-12-14
+- Place: the SimpleX group of the Claude Code session, the owner's answer to the iOS 15 fallback.
+- Shapes: R1, R2, R8
+- Note: what changes for users on iOS 15:
+  - a message of 24 to about 28 drawn lines is drawn whole;
+  - headings and bubbles narrower than the widest make the estimate lower, so such a message folds later;
+  - long code lines and links make it higher: a message drawn in under 16 lines can get the fade and "Read more";
+  - "Full screen" is in the menu of any message over 24 drawn lines, folded or not.
+- Note: it replaces the whole message on iOS 15 of D23.
+
 ## Extending and the full-screen view
 
 ### D4. The fold extends in place

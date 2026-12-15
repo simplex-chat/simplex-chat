@@ -122,7 +122,7 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
   collapses consecutive similar system events into expandable groups. Revealed state is tracked in `revealedItems`;
   `MergedItem.revealed` is true for a single item and for a revealed group row. The newer and older neighbours of a list
   item (`ListItem.prevItem`, `nextItem`) are the nearest shown items
-  ([`shownNeighbour`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatItemsMerger.kt#L121-L125));
+  ([`shownNeighbour`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatItemsMerger.kt#L124-L128));
   the grouping by `mergeCategory` uses the adjacent items. Sender rows, row gaps and the time grouping read these
   neighbours, so a hidden item between two messages of one sender leaves one sender row. `ChatItemsList` creates the
   merged items again when the developer tools setting changes.
@@ -148,6 +148,7 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
   - The last shown line fades out; "Read more" follows on a line of its own, with the time.
   - The fold: `ReadMoreFold` and `foldLimits` in `item/TextItemView.kt`, in `CIMarkdownText`.
     A folded text declares the alignment lines of its Read more line, so the terminal time is on that line.
+    Its intrinsic width includes the Read more line, as the bubble takes its width from it.
   - "Read more" adds the item to `extendedItems` (per chat, `ItemContext.readMore`).
     The top of its row stays in place (`keepTopOfRow`, `placeTopOfRow`).
     In a chat shorter than the window, the row may move up.
@@ -244,7 +245,7 @@ When `LocalChatLayout.current` is `ChatLayoutMode.Terminal` (each view compares 
   media when it fits. The item itself is not clipped (`clipChatItem` of `FramedItemView` and `ChatItemView` is skipped),
   so headings and emoji are drawn whole. Captions are selected by the classic conditions.
 - Captions (user, D30): the text below an image, video, link preview, chat link card, voice message or file is laid out as the text of a close follow-up message, the time on it only. `PriorityLayout` measures it in the full width of the item (`limitToPriorityWidth = false`; classic: the width of the media) and places the elements at the start edge in both directions (`placeRelative`), the caption of a link preview has no width limit (classic: `DEFAULT_MAX_IMAGE_WIDTH`), and a chat link card keeps its own width (`width(IntrinsicSize.Max)`). Its gap below the media is the gap from the same media without text to a close follow-up message. An image or video without caption keeps the classic limit (`limitToPriorityWidth = true`): a quote or header above it takes the width of the media, so the white time over the media stays on its bottom end corner.
-- [`CIMarkdownText`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L488): top
+- [`CIMarkdownText`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L502): top
   padding [`terminalTextTop(item)`][terminalTextTop]: `TERMINAL_PARAGRAPH_GAP` below a card (the quote, or content other
   than text: an image, video, voice message, file, link preview or chat link card) and below a header when the text
   starts with a code block, table or rule; 0 instead when the text starts with empty lines (block Markdown:
@@ -310,7 +311,7 @@ In chats with avatars the item is in the message column, after the avatar column
 
 When `LocalBubbleLayout.current` is true (classic chats, provided by `ChatView` with `LocalChatLayout`, the classic
 theme preview, and the chat item and chat view previews through
-[`BubblePreview`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1518-L1521)),
+[`BubblePreview`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1519-L1522)),
 bubbles follow one inset (plans/2026-10-25-classic-bubbles.md). The previews of deleted and error items clip them as
 `ChatItemView` does (`clipChatItem`).
 
@@ -334,7 +335,7 @@ bubbles follow one inset (plans/2026-10-25-classic-bubbles.md). The previews of 
   of `clipChatItem` (`Surface` with its default `RectangleShape`, user). That shape has no tail for items without
   message content ([`shapeStyleWithTail`][shapeStyleWithTail]: `msgContent` null; user): deleted, moderated, blocked,
   error, decryption error and invalid JSON items. [`chatItemTailRendered(chatItem, tailVisible,
-  revealed)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1234-L1236) tells
+  revealed)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1235-L1237) tells
   whether the tail is drawn, from the shape style of the item as `clipChatItem` computes it; `FramedItemView`,
   `chatItemOffset` and the sender rows of `ChatItemsList` use it. The file row ends `BUBBLE_TEXT_INSET` under the
   baseline of its size line; the ink bottom of the file icon is aligned to that baseline
@@ -575,7 +576,7 @@ Colours: the app, user and chat themes apply as in the classic layout. Wallpaper
 | [`terminalReactionsGap(item)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L153-L154) | `gapBelowCard` of `ItemWithMeta` for `FramedItemView`, `EmojiItemView` and `CIVoiceView`: `TERMINAL_PARAGRAPH_GAP` when the item has reactions, otherwise 0 |
 | [`terminalShowsStatus(status, showTimestamp)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L156-L161) | Whether a terminal row draws the status: with the time only for `SndNew`, `RcvNew`, `RcvRead`, a complete `SndSent` and a complete `SndRcvd` with an ok receipt; always for other statuses (section 4, time and status) |
 | [`ChatItem.isOneLine(layout)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L163-L164) | The one-line test of the row gap (section 4, item gaps) |
-| [`ChatItem.hasQuoteOrHeader(layout)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L848-L849) | A quote, a forwarded header, a deletion or a report above the content; in bubbles also the live header. Used by `ChatItemView`, with the live state, to choose `EmojiItemView` or `CIVoiceView`, and with `ChatLayoutMode.Terminal` by the gaps above cards and text in terminal rows |
+| [`ChatItem.hasQuoteOrHeader(layout)`][hasQuoteOrHeader] | [below](#hasquoteorheader-details) |
 | [`CIContent.hasTerminalSender`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L187-L194) | Also used by the event runs of bubbles (`isEvent` in `ChatView`: false and not the chat banner). True for sent messages, sent deleted and moderated items, sent calls and group invitations, and received content with `showMemberName` (messages, deleted, moderated and blocked items, calls, errors, group invitations, invalid JSON); false for events, feature and preference changes, E2EE info and the chat banner |
 | [`TerminalRowInteractionSource`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L196-L210) | Interaction source of the row and its item: press interactions are emitted at the position where the pointer went down in the row, so the ripple starts there |
 | [`Modifier.terminalRowIndication(source)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L212-L223) | Records the pointer-down position; hover and press indication of the whole row |
@@ -588,6 +589,11 @@ Colours: the app, user and chat themes apply as in the classic layout. Wallpaper
 | [`SenderNameAndRole(sender, modifier)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L376-L400) | Private; name and badge (the `body1` size, semibold; primary for own items, `secondary` otherwise; user) and role label (the same size, medium, `secondary`) |
 | [`terminalGutter(chatInfo)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L406-L408) | The start of the message column: in groups `TERMINAL_MEMBER_IMAGE_SIZE` (27dp, scaled by `fontSizeSqrtMultiplier`) plus `TERMINAL_AVATAR_GAP` less `TERMINAL_AVATAR_OVERSHOOT`, 35dp, so that the text starts at 47dp; 0 in other chats |
 | [`TerminalChatItemRow(sender, gutter, topGap, modifier, content)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L410-L452) | Row layout below; constants `TERMINAL_MEMBER_IMAGE_SIZE`, `TERMINAL_AVATAR_OVERSHOOT` and `TERMINAL_AVATAR_GAP` ([L402-L404](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L402-L404)) |
+
+<a id="hasquoteorheader-details"></a>`ChatItem.hasQuoteOrHeader(layout)`:
+- A quote, a forwarded header, a deletion or a report above the content; in bubbles also the live header.
+- Used by `ChatItemView`, with the live state, to choose `EmojiItemView` or `CIVoiceView`, and with
+  `ChatLayoutMode.Terminal` by the gaps above cards and text in terminal rows
 
 In `ChatView.kt`, shared with the classic date separator:
 
@@ -700,10 +706,10 @@ Layout controls:
 
 [terminalCardTop]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L147-L148
 [textBoxPadding]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L602-L609
-[shapeStyleWithTail]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1346-L1398
+[shapeStyleWithTail]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1347-L1399
 [fileIconOnBaseline]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIFileView.kt#L258-L262
 [bubbleMeta]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L611-L615
 [chatItemTailEnabled]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1232
 [terminalTextTop]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L141-L145
-[hasQuoteOrHeader]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L848-L849
-[terminalCardShape]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1274-L1275
+[hasQuoteOrHeader]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L849-L850
+[terminalCardShape]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1275-L1276

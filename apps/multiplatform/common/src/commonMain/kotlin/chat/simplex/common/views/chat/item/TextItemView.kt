@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -234,27 +236,41 @@ fun ReadMoreFold(
   content: @Composable () -> Unit
 ) {
   val line = with(LocalDensity.current) { lineHeight.toPx() }
-  Layout({
-    Box(Modifier.foldedText((line * (limits.maxLines + 0.5f)).roundToInt(), (line * limits.shownLines).roundToInt(), line.roundToInt(), folds = readMore != null, longText)) {
-      content()
-    }
-    if (readMore != null) Box { readMoreLine() }
-  }) { measurables, constraints ->
-    val unbounded = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
-    val shown = measurables[0].measure(unbounded)
-    val foldBottom = shown[FoldBottom]
-    if (foldBottom == AlignmentLine.Unspecified) {
-      layout(shown.width, shown.height) { shown.placeRelative(0, 0) }
-    } else {
-      val more = measurables[1].measure(unbounded.copy(minWidth = 0))
-      val width = maxOf(shown.width, more.width)
-      val lines = mapOf(LastBaseline to foldBottom + more[LastBaseline], LastLineLeft to width, LastLineRight to 0, CardBottom to 0)
-      layout(width, foldBottom + more.height, lines) {
-        shown.placeRelativeWithLayer(0, 0) { clip = true }
-        more.placeRelative(0, foldBottom)
+  val maxHeight = (line * (limits.maxLines + 0.5f)).roundToInt()
+  val shownHeight = (line * limits.shownLines).roundToInt()
+  val measurePolicy = remember(maxHeight, shownHeight) {
+    object : MeasurePolicy {
+      override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val bounded = constraints.copy(minHeight = 0)
+        val shown = measurables[0].measure(bounded)
+        val foldBottom = shown[FoldBottom]
+        if (foldBottom == AlignmentLine.Unspecified) return layout(shown.width, constraints.constrainHeight(shown.height)) { shown.placeRelative(0, 0) }
+        val more = measurables[1].measure(bounded.copy(minWidth = 0))
+        val width = maxOf(shown.width, more.width)
+        val lines = mapOf(LastBaseline to foldBottom + more[LastBaseline], LastLineLeft to width, LastLineRight to 0, CardBottom to 0)
+        return layout(width, constraints.constrainHeight(foldBottom + more.height), lines) {
+          shown.placeRelativeWithLayer(0, 0) { clip = true }
+          more.placeRelative(0, foldBottom)
+        }
+      }
+
+      override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int {
+        val width = measurables[0].maxIntrinsicWidth(height)
+        return if (measurables.size > 1 && measurables[0].maxIntrinsicHeight(width) > maxHeight) maxOf(width, measurables[1].maxIntrinsicWidth(height)) else width
+      }
+
+      override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+        val height = measurables[0].maxIntrinsicHeight(width)
+        return if (measurables.size > 1 && height > maxHeight) shownHeight + measurables[1].maxIntrinsicHeight(width) else height
       }
     }
   }
+  Layout({
+    Box(Modifier.foldedText(maxHeight, shownHeight, line.roundToInt(), folds = readMore != null, longText)) {
+      content()
+    }
+    if (readMore != null) Box { readMoreLine() }
+  }, measurePolicy = measurePolicy)
 }
 
 private val FoldBottom = HorizontalAlignmentLine(::min)
@@ -289,26 +305,39 @@ private class FoldedTextNode(
   var longText: MutableState<Boolean>?
 ): Modifier.Node(), LayoutModifierNode, DrawModifierNode {
   private var folded = false
+  private var clipHeight: Int? = null
 
   override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-    val placeable = measurable.measure(constraints)
+    val placeable = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
     val long = placeable.height > maxHeight
     longText?.value = long
-    if (folded != (folds && long)) {
+    val height = constraints.constrainHeight(if (folds && long) shownHeight else placeable.height)
+    val clip = if (placeable.height > height) height else null
+    if (folded != (folds && long) || clipHeight != clip) {
       folded = folds && long
+      clipHeight = clip
       invalidateDraw()
     }
-    return if (folded) layout(placeable.width, shownHeight, mapOf(FoldBottom to shownHeight)) { placeable.placeRelative(0, 0) }
-    else layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    return layout(placeable.width, height, if (folded) mapOf(FoldBottom to height) else emptyMap()) { placeable.placeRelative(0, 0) }
   }
 
+  override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = measurable.minIntrinsicWidth(height)
+
+  override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = measurable.maxIntrinsicWidth(height)
+
+  override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = measurable.minIntrinsicHeight(width)
+
+  override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = measurable.maxIntrinsicHeight(width)
+
   override fun ContentDrawScope.draw() {
-    if (!folded) return drawContent()
-    drawIntoCanvas { it.saveLayer(size.toRect(), Paint()) }
+    val bottom = clipHeight?.toFloat() ?: return drawContent()
+    if (!folded) return clipRect(bottom = bottom) { this@draw.drawContent() }
+    drawIntoCanvas { it.saveLayer(Size(size.width, bottom).toRect(), Paint()) }
     drawContent()
     drawRect(
-      Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - fadeHeight, endY = size.height),
-      topLeft = Offset(0f, size.height - fadeHeight),
+      Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = bottom - fadeHeight, endY = bottom),
+      topLeft = Offset(0f, bottom - fadeHeight),
+      size = Size(size.width, fadeHeight.toFloat()),
       blendMode = BlendMode.DstIn
     )
     drawIntoCanvas { it.restore() }

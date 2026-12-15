@@ -441,9 +441,11 @@ struct FramedItemView: View {
         let font = UIFont.preferredFont(forTextStyle: .body)
         let v = ReadMoreFold(
             limits: foldLimits(ci.meta),
-            lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight,
+            lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,
             background: background,
-            folds: readMore != nil
+            folds: readMore != nil,
+            plainText: text,
+            maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24
         ) {
             MsgContentView(
                 chat: chat,

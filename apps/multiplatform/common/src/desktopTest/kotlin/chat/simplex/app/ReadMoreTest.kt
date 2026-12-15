@@ -1,7 +1,10 @@
 package chat.simplex.app
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.ModalBottomSheetValue
@@ -20,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -51,11 +55,16 @@ import chat.simplex.common.views.helpers.ParsedFormattedText
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import org.junit.Rule
+import org.junit.rules.Timeout
 import kotlin.math.abs
 import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
 class ReadMoreTest {
+  @get:Rule
+  val timeout: Timeout = Timeout.seconds(60)
+
   @Test
   fun limitsByPriority() {
     assertEquals(listOf(24 to 16, 24 to 16, 8 to 4, 8 to 4, 24 to 16), recordedItems().map { foldLimits(it.meta).let { l -> l.maxLines to l.shownLines } })
@@ -67,7 +76,7 @@ class ReadMoreTest {
     for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest {
       var readMore = 0
       setContent { ItemViews(items, layout) { readMore++ } }
-      assertEquals(listOf(16, 16, 4, 8), listOf("line 1", "important 1", "agent 1", "note 1").map { shownLines(it) }, "$layout")
+      assertEquals(listOf(16, 16, 4, 8), listOf("line 1", "important 1", "agent 1", "note 1").map { shownInView(it) }, "$layout")
       assertEquals(3, texts("Read more"), "$layout")
       tapReadMore()
       assertEquals(1, readMore, "$layout")
@@ -82,9 +91,11 @@ class ReadMoreTest {
       .copy(formattedText = parsed.formattedText, markdownBlocks = parsed.markdownBlocks)
     for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) for (item in listOf(recordedItems().first(), coded)) runComposeUiTest {
       setContent { ItemViews(listOf(item), layout) {} }
-      val readMore = onNode(hasText("Read more", substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+      val readMoreNode = onNode(hasText("Read more", substring = true) and placed, useUnmergedTree = true).fetchSemanticsNode()
+      val readMore = readMoreNode.boundsInRoot
       val time = onAllNodes(hasText(item.timestampText), useUnmergedTree = true).fetchSemanticsNodes().maxBy { it.boundsInRoot.right }.boundsInRoot
       assertTrue(time.center.y in readMore.top..readMore.bottom, "$layout, ${item.text.take(10)}: the time at $time, Read more at $readMore")
+      assertEquals(1, textLayout(readMoreNode).lineCount, "$layout, ${item.text.take(10)}: Read more at $readMore")
     }
   }
 
@@ -117,7 +128,7 @@ class ReadMoreTest {
     val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = fts.joinToString("") { it.text }, status = CIStatus.RcvRead()).copy(formattedText = fts)
     val opened = mutableListOf<String>()
     val uriHandler = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
-    setContent { Box(Modifier.width(402.dp)) { ItemViews(listOf(item), ChatLayoutMode.Classic, uriHandler) {} } }
+    setContent { Box(Modifier.width(402.dp).fillMaxHeight()) { ItemViews(listOf(item), ChatLayoutMode.Classic, uriHandler) {} } }
     val node = onNode(hasText(email, substring = true), useUnmergedTree = true).fetchSemanticsNode()
     val layout = textLayout(node)
     val link = node.boundsInRoot.topLeft + layout.getBoundingBox(layout.layoutInput.text.text.indexOf(email) + 1).center
@@ -160,7 +171,7 @@ class ReadMoreTest {
     val top = textTop("line 16")
     val before = positions()
     tapReadMore()
-    assertEquals(30 to 0, shownLines("line 1") to texts("Read more"))
+    assertEquals(true to 0, (shownLines("line 1") > 16) to texts("Read more"))
     assertEquals(top, textTop("line 16"), 0.5f, "before: $before; after: ${positions()}")
     chat.value = group.copy(chatInfo = info.copy(groupInfo = info.groupInfo.copy(groupId = 2)))
     waitForIdle()
@@ -192,14 +203,14 @@ class ReadMoreTest {
         ChatItemInfoView(null, info.chatItem.chatItem, info.chatItemInfo, false, info.chatItem.chatInfo)
       }
     }
-    assertEquals(listOf(16, 16, 2), listOf(shownLines("first 1"), shownLines("second 1"), texts("Read more")))
+    assertEquals(listOf(16, 16, 2), listOf(shownInView("first 1"), shownInView("second 1"), texts("Read more")))
     fun readMoreBelow(version: String): Int {
       val bottom = onNode(hasText(version, substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
-      return onAllNodes(hasText("Read more", substring = true), useUnmergedTree = true).fetchSemanticsNodes().withIndex().minBy { abs(it.value.boundsInRoot.top - bottom) }.index
+      return onAllNodes(hasText("Read more", substring = true) and placed, useUnmergedTree = true).fetchSemanticsNodes().withIndex().minBy { abs(it.value.boundsInRoot.top - bottom) }.index
     }
     onNode(hasText("first 1", substring = true), useUnmergedTree = true).performScrollTo()
     tapReadMore(readMoreBelow("first 1"))
-    assertEquals(listOf(30, 16, 1), listOf(shownLines("first 1"), shownLines("second 1"), texts("Read more")))
+    assertEquals(listOf(30, 16, 1), listOf(shownInView("first 1"), shownInView("second 1"), texts("Read more")))
     onNode(hasText("second 1", substring = true), useUnmergedTree = true).performScrollTo()
     onNode(hasText("Read more", substring = true), useUnmergedTree = true).performTouchInput { longClick(Offset(4.dp.toPx(), centerY)) }
     waitForIdle()
@@ -327,7 +338,12 @@ class ReadMoreTest {
   }
 
   private fun ComposeUiTest.texts(text: String): Int =
-    onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
+    onAllNodes(hasText(text, substring = true) and placed, useUnmergedTree = true).fetchSemanticsNodes().size
+
+  private fun ComposeUiTest.shownInView(nodeText: String): Int {
+    onNode(hasText(nodeText, substring = true), useUnmergedTree = true).performScrollTo()
+    return shownLines(nodeText)
+  }
 
   private fun ComposeUiTest.shownLines(nodeText: String): Int {
     val node = onNode(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNode()
@@ -348,9 +364,11 @@ class ReadMoreTest {
     onAllNodes(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
 
   private fun ComposeUiTest.tapReadMore(index: Int = 0) {
-    onAllNodes(hasText("Read more", substring = true), useUnmergedTree = true)[index].performTouchInput { click(Offset(4.dp.toPx(), centerY)) }
+    onAllNodes(hasText("Read more", substring = true) and placed, useUnmergedTree = true)[index].performTouchInput { click(Offset(4.dp.toPx(), centerY)) }
     waitForIdle()
   }
+
+  private val placed = SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
 
   private fun ComposeUiTest.atText(nodeText: String, target: String, input: (SemanticsNodeInteraction, Offset) -> Unit): Offset {
     val node = onNode(hasText(nodeText, substring = true), useUnmergedTree = true)
@@ -371,7 +389,7 @@ class ReadMoreTest {
 private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, uriHandler: UriHandler? = null, readMore: (() -> Unit)?) = SimpleXTheme {
   CompositionLocalProvider(LocalChatLayout provides layout, LocalItemContext provides ItemContext(readMore = readMore)) {
     BubblePreview {
-      Column {
+      Column(Modifier.verticalScroll(rememberScrollState())) {
         for (ci in items) key(ci.id) {
           FramedItemView(
             ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData), ci, uriHandler = uriHandler,

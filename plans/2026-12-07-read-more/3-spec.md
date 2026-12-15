@@ -120,16 +120,20 @@ struct FoldLimits {
 func foldLimits(_ meta: CIMeta) -> FoldLimits
 // whether a text is taller than its fold limit, for the message menu
 struct LongText: PreferenceKey { static var defaultValue: Bool }
-// as Kotlin ReadMoreFold, from iOS 16; folds false, or iOS 15: content drawn whole
+// as Kotlin ReadMoreFold from iOS 16; on iOS 15 folded by foldsByEstimate; folds false: content drawn whole
 // background: the colour that the last shown line fades to
 struct ReadMoreFold<Content: View, ReadMoreLine: View>: View {
     var limits: FoldLimits
     var lineHeight: CGFloat
     var background: Color
     var folds: Bool
+    var plainText: String          // iOS 15: the text of the estimate
+    var maxTextWidth: CGFloat      // iOS 15: the widest the text can be drawn
     @ViewBuilder var content: () -> Content
     @ViewBuilder var readMoreLine: () -> ReadMoreLine
 }
+// iOS 15: the text in the body font at maxTextWidth is over maxLines + 4 of its lines
+func foldsByEstimate(_ text: String, width: CGFloat, _ limits: FoldLimits) -> Bool
 enum FullMessage { case text(ChatItem), markedDeleted(ChatItem), closed }
 func fullMessage(_ items: [ChatItem], _ opened: ChatItem) -> FullMessage
 struct FullMessageView: View {
@@ -259,8 +263,9 @@ fold(text, readMoreLine):
 
 - `line`:
   - Kotlin: the `lineHeight` of the style of `CIMarkdownText`, `body1` with `chatTextStyle`; 22 sp in item info;
-  - iOS: the `lineHeight` of the body font; in the terminal layout `terminalLineHeight` of it
-    (`Shared/Views/Chat/ChatItem/TerminalItemView.swift:73-75`).
+  - iOS: `lineHeight + leading` of the body font, the distance of two lines of a text,
+    as `emptyLinesHeight` counts it (`MsgContentView.swift:1251-1255`);
+    in the terminal layout `terminalLineHeight` of it (`Shared/Views/Chat/ChatItem/TerminalItemView.swift:73-75`).
 - The Read more line is a message text of one segment, `FormattedText("Read more", modal("message", ""))`.
   - It has the item's meta, so it ends with the reserve of the time,
     and a live message's typing dots follow "Read more" (D23).
@@ -271,11 +276,18 @@ fold(text, readMoreLine):
 Kotlin, `views/chat/item/TextItemView.kt`, beside `segmentDisplayText` (`:117-140`):
 - `ReadMoreFold` is a `Layout` of two children:
   - the text, in a `Box` with the modifier node `FoldedTextNode`;
-  - the Read more line, composed only when `readMore` is not null.
-- `FoldedTextNode` measures the text:
+  - the Read more line, composed only when `readMore` is not null, and placed only when the text is folded.
+- `FoldedTextNode` measures the text without a height limit:
   - it sets `longText`;
   - folded, it reports the height `shown` and the alignment line `FoldBottom` at `shown`;
-  - folded, it draws the text in an offscreen layer and fades its last line with `BlendMode.DstIn`.
+  - it reports a height within the parent's limit, and then clips the text to it, as master's `Text` clips;
+  - folded, it draws the shown part in an offscreen layer and fades its last line with `BlendMode.DstIn`;
+    the layer and the band end at the reported height,
+    as the draw scope of a layout node has the size of the content below it (Compose `NodeKind.includeSelfInTraversal`);
+  - its intrinsic sizes are the text's.
+- Its maximum intrinsic width includes the Read more line when the text is long:
+  the bubble takes its width from it (`views/chat/item/FramedItemView.kt:301`),
+  so "Read more" and the time fit on one line under a text of short lines.
 - The layout reads `FoldBottom`. Folded:
   - it places the text in a layer that clips to `shown`, so the hidden part is neither drawn nor tapped;
   - it places the Read more line below it;
@@ -302,7 +314,14 @@ iOS, `Shared/Views/Chat/ChatItem/MsgContentView.swift`, after `FullMessageView`:
   - `explicitAlignment`: whole, the guides of the text; folded, its first baseline and the last baseline
     of the Read more line, and no other guide, so the hidden part's `MessageLastLine` is not read.
 - The fold is decided in `sizeThatFits`, before anything is drawn, so no frame shows the whole text first.
-- iOS 15 has no `Layout`: the text is drawn whole there, and "Full screen" is in the menu of a long message.
+- iOS 15 has no `Layout`, so the fold is decided by an estimate before layout (D24):
+  - `foldsByEstimate`: `boundingRect` of `plainText` as one string in the body font, at `maxTextWidth`,
+    is over `maxLines + 4` lines of the body font;
+  - `maxTextWidth`: the bubble's `maxWidth − 24`; in the terminal layout the screen's width − 24,
+    as its `maxWidth` is the media width, at most 500;
+  - folded: a `VStack` of the text in `fixedSize`, `frame(maxHeight: shown)`, `clipped`, `contentShape(Rectangle())`,
+    with the gradient over its last line, then the Read more line;
+  - else the text is drawn whole; "Full screen" is in the menu of a text over `maxLines` drawn lines.
 - The fade is painted in `background`: the bubble's colour, or in the terminal layout the wallpaper's
   background colour, which hidden secrets are painted with too (`containerBackground`).
   An alpha mask would need an offscreen layer on every message.
@@ -606,7 +625,7 @@ iOS, `Shared/Views/Chat/ChatItemInfoView.swift`:
 - `@State var extendedVersions: Set<Int64> = []` in `ChatItemInfoView` (`:14-24`).
   The versions are in a `LazyVStack` (`:259-263`), whose rows lose their own state when they are scrolled away.
 - `itemVersionView` (`:277-306`) draws its `textBubble` in `ReadMoreFold`:
-  - the line height of the body font, `background` the bubble's colour,
+  - `lineHeight + leading` of the body font, `background` the bubble's colour,
     `folds` when the version is not in `extendedVersions`;
   - the Read more line: `textBubble` of one `.modal(Format.modalMessage)` segment,
     with `openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }`.
@@ -672,8 +691,10 @@ R1, R2, R7, D23 on the core's items:
 - Kotlin, `runComposeUiTest`: `FramedItemView` with `ItemContext(readMore = {})`, in both layouts:
   - of the recorded items, the 30-line messages show 16 lines, the 12-line silent one 4,
     and the 8-line silent one is drawn whole;
-  - "Read more" is drawn only on the folded ones;
-  - the time is on the line of "Read more", also when a code block is hidden;
+  - "Read more" is drawn only on the folded ones; the tests count and tap placed nodes,
+    as an unfolded message has its Read more line composed and not placed;
+  - the time is on the line of "Read more", also when a code block is hidden,
+    and "Read more" is one line under a text of short lines;
   - the hidden lines draw no ink beside "Read more", and the last shown line has less ink than the line above it;
   - a tap on a hidden link opens nothing;
   - no ink in the link colour right of the time of a folded message (D22).
@@ -681,7 +702,9 @@ R1, R2, R7, D23 on the core's items:
   - `foldLimits` of the recorded items;
   - `ReadMoreFold` of 24 lines keeps their height, of 30 lines has the height of 16 lines and "Read more",
     in `UIHostingController.sizeThatFits`, so before any frame is drawn;
-  - the preference `LongText` is true for 30 lines, folded or not, and false for 10.
+  - the preference `LongText` is true for 30 lines, folded or not, and false for 10;
+  - `foldsByEstimate` at 300 points (D24): 26 lines are drawn whole, 30 lines fold,
+    a paragraph of 3,000 characters folds, and at 3,000 points it is drawn whole.
 - iOS snapshots:
   - the folded messages in both layouts: 30 lines, a sent line wrapped over more than 24 lines, and the silent one;
   - nothing right of the time.

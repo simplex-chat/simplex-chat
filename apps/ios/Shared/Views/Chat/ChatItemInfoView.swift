@@ -278,12 +278,15 @@ struct ChatItemInfoView: View {
     private func itemVersionView(_ itemVersion: ChatItemVersion, _ maxWidth: CGFloat, current: Bool) -> some View {
         let backgroundColor = chatItemFrameColor(ci, theme)
         let readMore = NSLocalizedString("Read more", comment: "profile description teaser")
+        let font = UIFont.preferredFont(forTextStyle: .body)
         return VStack(alignment: .leading, spacing: 4) {
             ReadMoreFold(
                 limits: foldLimits(ci.meta),
-                lineHeight: UIFont.preferredFont(forTextStyle: .body).lineHeight,
+                lineHeight: font.lineHeight + font.leading,
                 background: backgroundColor,
-                folds: !extendedVersions.contains(itemVersion.chatItemVersionId)
+                folds: !extendedVersions.contains(itemVersion.chatItemVersionId),
+                plainText: itemVersion.msgContent.text,
+                maxTextWidth: maxWidth - 24
             ) {
                 textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
             } readMoreLine: {

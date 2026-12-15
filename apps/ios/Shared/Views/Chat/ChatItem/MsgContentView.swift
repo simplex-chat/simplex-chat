@@ -582,6 +582,8 @@ struct ReadMoreFold<Content: View, ReadMoreLine: View>: View {
     var lineHeight: CGFloat
     var background: Color
     var folds: Bool
+    var plainText: String
+    var maxTextWidth: CGFloat
     @ViewBuilder var content: () -> Content
     @ViewBuilder var readMoreLine: () -> ReadMoreLine
 
@@ -593,14 +595,25 @@ struct ReadMoreFold<Content: View, ReadMoreLine: View>: View {
                 Color.clear.preference(key: LongText.self, value: g.size.height > maxHeight)
             }
         }
+        let fade = LinearGradient(colors: [background.opacity(0), background], startPoint: .top, endPoint: .bottom)
+            .allowsHitTesting(false)
         if folds {
             if #available(iOS 16, *) {
                 FoldLayout(maxHeight: maxHeight, shownHeight: shownHeight, fadeHeight: lineHeight) {
                     text
                         .clipShape(FoldShape(maxHeight: maxHeight, shownHeight: shownHeight, inkMargin: lineHeight))
                         .contentShape(FoldShape(maxHeight: maxHeight, shownHeight: shownHeight, inkMargin: 0))
-                    LinearGradient(colors: [background.opacity(0), background], startPoint: .top, endPoint: .bottom)
-                        .allowsHitTesting(false)
+                    fade
+                    readMoreLine()
+                }
+            } else if foldsByEstimate(plainText, width: maxTextWidth, limits) {
+                VStack(alignment: .leading, spacing: 0) {
+                    text
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxHeight: shownHeight, alignment: .top)
+                        .clipped()
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .bottom) { fade.frame(height: lineHeight) }
                     readMoreLine()
                 }
             } else {
@@ -610,6 +623,13 @@ struct ReadMoreFold<Content: View, ReadMoreLine: View>: View {
             text
         }
     }
+}
+
+func foldsByEstimate(_ text: String, width: CGFloat, _ limits: FoldLimits) -> Bool {
+    let font = UIFont.preferredFont(forTextStyle: .body)
+    let size = CGSize(width: width, height: .greatestFiniteMagnitude)
+    let height = NSAttributedString(string: text, attributes: [.font: font]).boundingRect(with: size, options: .usesLineFragmentOrigin, context: nil).height
+    return height > font.lineHeight * CGFloat(limits.maxLines + 4)
 }
 
 private struct FoldShape: Shape {

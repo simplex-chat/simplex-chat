@@ -13,12 +13,18 @@ final class ReadMoreTests: XCTestCase {
     @MainActor
     func testFoldsByDrawnLinesInOneLayout() throws {
         guard #available(iOS 16, *) else { throw XCTSkip("the fold needs iOS 16") }
-        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
         func height(_ count: Int) -> CGFloat {
             UIHostingController(rootView: fold(count, folds: true)).sizeThatFits(in: CGSize(width: 300, height: CGFloat.infinity)).height
         }
         XCTAssertEqual(height(24), 24 * lineHeight, accuracy: lineHeight / 2)
         XCTAssertEqual(height(30), 17 * lineHeight, accuracy: lineHeight / 2)
+    }
+
+    func testIOS15FoldsOnlyClearlyOverTheLimit() {
+        let limits = FoldLimits(maxLines: 24, shownLines: 16)
+        let paragraph = String(repeating: "word ", count: 600)
+        let folds = [lines(1...26), lines(1...30), paragraph].map { foldsByEstimate($0, width: 300, limits) } + [foldsByEstimate(paragraph, width: 3000, limits)]
+        XCTAssertEqual(folds, [false, true, true, false])
     }
 
     @MainActor
@@ -79,14 +85,21 @@ final class ReadMoreTests: XCTestCase {
         let text = lines(1...count)
         return ReadMoreFold(
             limits: FoldLimits(maxLines: 24, shownLines: 16),
-            lineHeight: UIFont.preferredFont(forTextStyle: .body).lineHeight,
+            lineHeight: lineHeight,
             background: .white,
-            folds: folds
+            folds: folds,
+            plainText: text,
+            maxTextWidth: 300
         ) {
             Text(text).font(.body)
         } readMoreLine: {
             Text("Read more").font(.body)
         }
+    }
+
+    private var lineHeight: CGFloat {
+        let font = UIFont.preferredFont(forTextStyle: .body)
+        return font.lineHeight + font.leading
     }
 
     private func newItem(_ event: ChatEvent) -> ChatItem? {
