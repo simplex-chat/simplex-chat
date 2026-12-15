@@ -155,7 +155,9 @@ struct FullMessageView: View {
 // Shared/Views/Chat/ChatItem/FramedItemView.swift
 func itemText(_ ci: ChatItem) -> String
 // FramedItemView: master's modifiers of ciMsgContentView and its media width, around the text or its fold
-@ViewBuilder private func textFrame<V: View>(_ ci: ChatItem, _ rtl: Bool, _ background: Color, _ content: V) -> some View
+@ViewBuilder private func textFrame<V: View>(
+    _ ci: ChatItem, _ rtl: Bool, _ background: Color, _ content: V
+) -> some View
 
 // Shared/Views/Chat/ChatView.swift
 @State var extendedItems: Set<Int64>                       // ChatView
