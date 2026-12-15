@@ -131,6 +131,7 @@ chatDirectTests = do
     it "handle message once when its commit is retried" testRetriedCommit
 #endif
     it "receive file accepted while its description is handled" testReceiveFileDuringDescriptionHandling
+    it "set chat TTL while a file description is handled" testChatLockDuringDescriptionHandling
 #endif
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
@@ -1990,6 +1991,31 @@ testReceiveFileDuringDescriptionHandling ps = do
         bob ##> ("/fr 1 " <> tmpDir ps)
         bob <// 500000
         releaseHandling
+        bob
+          <### [ ConsoleString $ "saving file 1 from alice to " <> tmpFile ps "test.pdf",
+                 "started receiving file 1 (test.pdf) from alice"
+               ]
+        bob <## "completed receiving file 1 (test.pdf) from alice"
+        src <- B.readFile "./tests/fixtures/test.pdf"
+        B.readFile (tmpFile ps "test.pdf") `shouldReturn` src
+
+testChatLockDuringDescriptionHandling :: HasCallStack => TestParams -> IO ()
+testChatLockDuringDescriptionHandling ps = do
+  (holdHandling, releaseHandling, cfg) <- holdStoreTxCfg $ \_ -> pure ()
+  withXFTPServer ps $
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withNewTestChatCfg ps cfg "bob" bobProfile $ \bob -> do
+        connectUsers alice bob
+        alice #> "/f @bob ./tests/fixtures/test.pdf"
+        alice <## "use /fc 1 to cancel sending"
+        bob <# "alice> sends file test.pdf (266.0 KiB / 272376 bytes)"
+        bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+        holdHandling $ alice <## "completed uploading file 1 (test.pdf) for bob"
+        bob ##> "/_ttl 1 @2 86400"
+        threadDelay 500000
+        releaseHandling
+        bob <## "ok"
+        bob ##> ("/fr 1 " <> tmpDir ps)
         bob
           <### [ ConsoleString $ "saving file 1 from alice to " <> tmpFile ps "test.pdf",
                  "started receiving file 1 (test.pdf) from alice"
