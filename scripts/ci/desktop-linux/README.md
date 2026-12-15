@@ -13,7 +13,7 @@ Every run builds the core library, and the backend when it's asked for, from the
 | Job | Does | Time |
 |---|---|---|
 | `plan` | chooses the jobs, finds earlier core and backend builds | 10 s |
-| `core` | `scripts/desktop/build-lib-linux.sh` via `build-core.sh`, which fails when `nm -D --defined-only` lists a `host_` or `sandbox_` function of the picture sandbox among the symbols libsimplex.so exports | skipped when reused, about 24 min not |
+| `core` | `scripts/desktop/build-lib-linux.sh` via `build-core.sh`, which fails when `nm -D --defined-only` lists a symbol of the picture sandbox (`host_`, `sandbox_`, `w2c_`, `wasm2c_`, `wasm_rt_`, `media_sandbox_`) among the symbols libsimplex.so exports | skipped when reused, about 24 min not |
 | `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, desktopTest with the snapshots, `smoke-test.sh` | about 12 min: build 4.5, desktopTest 0.7, smoke test 3.5 |
 | `claude` (opt-in) | after `app` passed: its distributable at the first screen, then Claude Code drives it | about 4 min, Claude 3 |
 | `backend` (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
