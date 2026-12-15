@@ -162,6 +162,19 @@ withFileLock :: Text -> Int64 -> CM a -> CM a
 withFileLock name = withEntityLock name . CLFile
 {-# INLINE withFileLock #-}
 
+withFileChatLock :: Text -> FileTransferId -> CM a -> CM a
+withFileChatLock name fileId action = do
+  cRef_ <- withStore' $ \db -> runExceptT (getUserByFileId db fileId) >>= either (\_ -> pure Nothing) (\user -> lookupChatRefByFileId db user fileId)
+  withChatFileLock name cRef_ fileId action
+
+withChatFileLock :: Text -> Maybe ChatRef -> FileTransferId -> CM a -> CM a
+withChatFileLock name cRef_ fileId = withChatRefLock . withFileLock name fileId
+  where
+    withChatRefLock = case cRef_ of
+      Just (ChatRef CTDirect contactId _) -> withContactLock name contactId
+      Just (ChatRef CTGroup groupId _) -> withGroupLock name groupId
+      _ -> id
+
 withUserProfileLock :: Text -> CM a -> CM a
 withUserProfileLock name = withEntityLock name CLUserProfile
 {-# INLINE withUserProfileLock #-}

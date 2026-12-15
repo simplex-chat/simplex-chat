@@ -129,6 +129,7 @@ chatDirectTests = do
     it "receive messages after activation during the suspension wait" testActivateDuringSuspension
 #if !defined(dbPostgres)
     it "handle message once when its commit is retried" testRetriedCommit
+    it "receive file accepted while its description is handled" testReceiveFileDuringDescriptionHandling
 #endif
 #endif
   describe "batch send messages" $ do
@@ -1973,6 +1974,29 @@ testActivateDuringSuspension ps = do
       bob <### ["ok", WithTime "alice> hello"]
       alice #> "@bob hi"
       bob <# "alice> hi"
+
+testReceiveFileDuringDescriptionHandling :: HasCallStack => TestParams -> IO ()
+testReceiveFileDuringDescriptionHandling ps = do
+  (holdHandling, releaseHandling, cfg) <- holdStoreTxCfg $ \_ -> pure ()
+  withXFTPServer ps $
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withNewTestChatCfg ps cfg "bob" bobProfile $ \bob -> do
+        connectUsers alice bob
+        alice #> "/f @bob ./tests/fixtures/test.pdf"
+        alice <## "use /fc 1 to cancel sending"
+        bob <# "alice> sends file test.pdf (266.0 KiB / 272376 bytes)"
+        bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+        holdHandling $ alice <## "completed uploading file 1 (test.pdf) for bob"
+        bob ##> ("/fr 1 " <> tmpDir ps)
+        bob <// 500000
+        releaseHandling
+        bob
+          <### [ ConsoleString $ "saving file 1 from alice to " <> tmpFile ps "test.pdf",
+                 "started receiving file 1 (test.pdf) from alice"
+               ]
+        bob <## "completed receiving file 1 (test.pdf) from alice"
+        src <- B.readFile "./tests/fixtures/test.pdf"
+        B.readFile (tmpFile ps "test.pdf") `shouldReturn` src
 
 #if !defined(dbPostgres)
 testRetriedCommit :: HasCallStack => TestParams -> IO ()

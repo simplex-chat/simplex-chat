@@ -229,7 +229,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
     Left SESndFileNotFoundXFTP {} -> unless sndFileEnded deleteAgentFile
     Left e -> throwError $ ChatErrorStore e
     Right (cRef_, fileId) ->
-      withEntityLock_ cRef_ . withFileLock "processAgentMsgSndFile" fileId $
+      withChatFileLock "processAgentMsgSndFile" cRef_ fileId $
         withStore' (`getUserByASndFileId` AgentSndFileId aFileId) >>= \case
           Just user -> process user fileId `catchAllErrors` eToView
           _ -> do
@@ -243,11 +243,6 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
       _ -> False
     deleteAgentFile :: CM ()
     deleteAgentFile = lift $ withAgent' (`xftpDeleteSndFileInternal` aFileId)
-    withEntityLock_ :: Maybe ChatRef -> CM a -> CM a
-    withEntityLock_ = \case
-      Just (ChatRef CTDirect contactId _) -> withContactLock "processAgentMsgSndFile" contactId
-      Just (ChatRef CTGroup groupId _scope) -> withGroupLock "processAgentMsgSndFile" groupId
-      _ -> id
     process :: User -> FileTransferId -> CM ()
     process user fileId = do
       (ft@FileTransferMeta {xftpRedirectFor, cancelled}, sfts) <- withStore $ \db -> getSndFileTransfer db user fileId
@@ -391,18 +386,13 @@ processAgentMsgRcvFile _corrId aFileId msg = do
     withStore (`getXFTPRcvFileDBIds` AgentRcvFileId aFileId) `catchAllErrors` \case
       e@(ChatErrorStore SERcvFileNotFoundXFTP {}) -> lift (withAgent' (`xftpDeleteRcvFile` aFileId)) >> throwError e
       e -> throwError e
-  withEntityLock_ cRef_ . withFileLock "processAgentMsgRcvFile" fileId $
+  withChatFileLock "processAgentMsgRcvFile" cRef_ fileId $
     withStore' (`getUserByARcvFileId` AgentRcvFileId aFileId) >>= \case
       Just user -> process user fileId `catchAllErrors` eToView
       _ -> do
         lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
         throwChatError $ CENoRcvFileUser $ AgentRcvFileId aFileId
   where
-    withEntityLock_ :: Maybe ChatRef -> CM a -> CM a
-    withEntityLock_ = \case
-      Just (ChatRef CTDirect contactId _) -> withContactLock "processAgentMsgRcvFile" contactId
-      Just (ChatRef CTGroup groupId _scope) -> withGroupLock "processAgentMsgRcvFile" groupId
-      _ -> id
     process :: User -> FileTransferId -> CM ()
     process user fileId = do
       ft <- withStore $ \db -> getRcvFileTransfer db user fileId
