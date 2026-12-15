@@ -1,7 +1,5 @@
 package chat.simplex.app
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -12,6 +10,7 @@ import androidx.compose.material.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
@@ -35,10 +34,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.model.*
@@ -73,10 +72,10 @@ class ReadMoreTest {
   @Test
   fun recordedMessagesShowTheirFirstLines() {
     val items = recordedItems().take(4)
-    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest {
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runSkikoComposeUiTest(tallWindow) {
       var readMore = 0
       setContent { ItemViews(items, layout) { readMore++ } }
-      assertEquals(listOf(16, 16, 4, 8), listOf("line 1", "important 1", "agent 1", "note 1").map { shownInView(it) }, "$layout")
+      assertEquals(listOf(16, 16, 4, 8), listOf("line 1", "important 1", "agent 1", "note 1").map { shownLines(it) }, "$layout")
       assertEquals(3, texts("Read more"), "$layout")
       tapReadMore()
       assertEquals(1, readMore, "$layout")
@@ -194,7 +193,7 @@ class ReadMoreTest {
   }
 
   @Test
-  fun itemInfoFoldsEachVersion() = runComposeUiTest {
+  fun itemInfoFoldsEachVersion() = runSkikoComposeUiTest(tallWindow) {
     val response = json.decodeFromString<API>(Json.parseToJsonElement(fixtureText("read-more-info")).jsonObject.getValue("commands").jsonObject.values.single().toString())
     val info = (response as API.Result).res as CR.ApiChatItemInfo
     val clipboard = TestClipboard()
@@ -203,15 +202,13 @@ class ReadMoreTest {
         ChatItemInfoView(null, info.chatItem.chatItem, info.chatItemInfo, false, info.chatItem.chatInfo)
       }
     }
-    assertEquals(listOf(16, 16, 2), listOf(shownInView("first 1"), shownInView("second 1"), texts("Read more")))
+    assertEquals(listOf(16, 16, 2), listOf(shownLines("first 1"), shownLines("second 1"), texts("Read more")))
     fun readMoreBelow(version: String): Int {
       val bottom = onNode(hasText(version, substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
       return onAllNodes(hasText("Read more", substring = true) and placed, useUnmergedTree = true).fetchSemanticsNodes().withIndex().minBy { abs(it.value.boundsInRoot.top - bottom) }.index
     }
-    onNode(hasText("first 1", substring = true), useUnmergedTree = true).performScrollTo()
     tapReadMore(readMoreBelow("first 1"))
-    assertEquals(listOf(30, 16, 1), listOf(shownInView("first 1"), shownInView("second 1"), texts("Read more")))
-    onNode(hasText("second 1", substring = true), useUnmergedTree = true).performScrollTo()
+    assertEquals(listOf(30, 16, 1), listOf(shownLines("first 1"), shownLines("second 1"), texts("Read more")))
     onNode(hasText("Read more", substring = true), useUnmergedTree = true).performTouchInput { longClick(Offset(4.dp.toPx(), centerY)) }
     waitForIdle()
     if (onAllNodesWithText("Copy").fetchSemanticsNodes().isEmpty()) {
@@ -340,11 +337,6 @@ class ReadMoreTest {
   private fun ComposeUiTest.texts(text: String): Int =
     onAllNodes(hasText(text, substring = true) and placed, useUnmergedTree = true).fetchSemanticsNodes().size
 
-  private fun ComposeUiTest.shownInView(nodeText: String): Int {
-    onNode(hasText(nodeText, substring = true), useUnmergedTree = true).performScrollTo()
-    return shownLines(nodeText)
-  }
-
   private fun ComposeUiTest.shownLines(nodeText: String): Int {
     val node = onNode(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNode()
     val layout = textLayout(node)
@@ -370,6 +362,8 @@ class ReadMoreTest {
 
   private val placed = SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
 
+  private val tallWindow = Size(1024f, 2400f)
+
   private fun ComposeUiTest.atText(nodeText: String, target: String, input: (SemanticsNodeInteraction, Offset) -> Unit): Offset {
     val node = onNode(hasText(nodeText, substring = true), useUnmergedTree = true)
     val layout = textLayout(node.fetchSemanticsNode())
@@ -389,7 +383,7 @@ class ReadMoreTest {
 private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, uriHandler: UriHandler? = null, readMore: (() -> Unit)?) = SimpleXTheme {
   CompositionLocalProvider(LocalChatLayout provides layout, LocalItemContext provides ItemContext(readMore = readMore)) {
     BubblePreview {
-      Column(Modifier.verticalScroll(rememberScrollState())) {
+      Column {
         for (ci in items) key(ci.id) {
           FramedItemView(
             ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData), ci, uriHandler = uriHandler,
