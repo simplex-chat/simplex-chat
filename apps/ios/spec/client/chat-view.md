@@ -197,6 +197,7 @@ Read more: a long message text is folded.
 - "Read more" adds the item to `ChatView.extendedItems` (environment `readMore`).
   The top of its cell stays in place (`updateItemsKeepingTop`).
 - A folded live message draws its typing dots after "Read more".
+- VoiceOver reads the whole text; the Read more line of an unfolded text is hidden from it.
 - The message menu of a long message, folded or extended, has "Full screen" (`fullScreenButton`),
   by the preference `LongText` that the fold sets.
   It opens `FullMessageView` with the whole text in a sheet; a report has its reason before the text.

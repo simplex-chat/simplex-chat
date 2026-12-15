@@ -181,12 +181,15 @@ Principles:
 
 Rules:
 - R1 (U1). A message over 24 lines is shown as its first 16 lines.
-  Source: D1, D2, D3, D7, D22, D23.
+  Source: D1, D2, D3, D7, D22, D23, D24.
   - Lines are the lines drawn: the text is laid out whole, and its height is measured in lines of its text.
   - The height of the first 16 lines is shown, and the last of them fades out.
     A taller heading or a code block can be cut across its middle.
   - Below it, on a line of its own, in the style of links: "Read more", with the time on that line.
   - The meta has no icon.
+  - Screen readers read the whole message of a folded item; "Read more" is read only on a folded one.
+  - On iOS 15 the height is estimated before drawing (D24): a message is folded over about 28 lines,
+    and one of 24 to 28 lines stays whole.
 - R2 (U3). In the terminal layout, a message is folded as in R1, at the same numbers.
   Source: D12.
 - R3 (U2). After a tap on "Read more", the whole message is shown in place in the chat.
@@ -198,11 +201,12 @@ Rules:
   Source: D2, D23.
 - R6 (U6). The menu of a folded message has "Full screen", also after "Read more".
   It shows the whole message on a screen of its own, drawn as in the chat, with Copy.
-  Source: D6, D8, D21.
+  Source: D6, D8, D21, D24.
   - The menu opens with a long press on phones and a right click on desktop.
   - On Android the screen is full screen.
   - On iOS it is a sheet.
   - On desktop it is over the chat.
+  - On iOS 15 the menu of a message over 24 drawn lines has it also when the message is not folded (D24).
 - R7 (U7). A silent message, sent without notification, is shown as its first 4 lines when it has over 8.
   It fades and has "Read more" as in R1. Source: D10, D23.
   - A message is silent by the priority its sender set, which every item has.

@@ -276,7 +276,9 @@ fold(text, readMoreLine):
 Kotlin, `views/chat/item/TextItemView.kt`, beside `segmentDisplayText` (`:117-140`):
 - `ReadMoreFold` is a `Layout` of two children:
   - the text, in a `Box` with the modifier node `FoldedTextNode`;
-  - the Read more line, composed only when `readMore` is not null, and placed only when the text is folded.
+  - the Read more line, composed only when `readMore` is not null, and placed only when the text is folded;
+    unplaced, it is out of accessibility, as Compose 1.8.2 skips unplaced nodes on Android
+    (`SemanticsUtils.android.kt:180-188`) and on desktop (`AccessibilityController.kt:229, 256-259`).
 - `FoldedTextNode` measures the text without a height limit:
   - it sets `longText`;
   - folded, it reports the height `shown` and the alignment line `FoldBottom` at `shown`;
@@ -306,7 +308,8 @@ iOS, `Shared/Views/Chat/ChatItem/MsgContentView.swift`, after `FullMessageView`:
   - the text, with `clipShape` and `contentShape` of `FoldShape`, which cut at `shown` when the text is long;
     the clip extends a line around a whole text, so ink beyond its frame stays;
   - a gradient from clear to `background`, over the last shown line;
-  - the Read more line.
+  - the Read more line, hidden from accessibility while `LongText` is false,
+    as `FoldLayout` gives it a zero size then (`accessibilityHidden`, by `onPreferenceChange`).
 - `FoldLayout`:
   - `sizeThatFits` measures the text at the proposed width; long: `shown` and the Read more line;
   - `placeSubviews` places the gradient and the Read more line, or proposes `.zero` to them,

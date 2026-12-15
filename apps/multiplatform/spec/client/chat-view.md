@@ -153,6 +153,8 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
     The top of its row stays in place (`keepTopOfRow`, `placeTopOfRow`).
     In a chat shorter than the window, the row may move up.
   - A folded live message draws its typing dots after "Read more".
+  - Screen readers read the whole text. The Read more line of an unfolded text is composed and not placed,
+    and Compose's accessibility skips unplaced nodes, on Android and on desktop.
   - The message menu of a long message, folded or extended, has "Full screen", by `ItemContext.longText`.
     See `FullScreenItemAction` in `ChatItemView`.
     It opens the whole text in `ModalManager.center` (`showFullMessage`, `fullMessage`).

@@ -586,6 +586,7 @@ struct ReadMoreFold<Content: View, ReadMoreLine: View>: View {
     var maxTextWidth: CGFloat
     @ViewBuilder var content: () -> Content
     @ViewBuilder var readMoreLine: () -> ReadMoreLine
+    @State private var long = false
 
     var body: some View {
         let maxHeight = lineHeight * (CGFloat(limits.maxLines) + 0.5)
@@ -604,8 +605,9 @@ struct ReadMoreFold<Content: View, ReadMoreLine: View>: View {
                         .clipShape(FoldShape(maxHeight: maxHeight, shownHeight: shownHeight, inkMargin: lineHeight))
                         .contentShape(FoldShape(maxHeight: maxHeight, shownHeight: shownHeight, inkMargin: 0))
                     fade
-                    readMoreLine()
+                    readMoreLine().accessibilityHidden(!long)
                 }
+                .onPreferenceChange(LongText.self) { long = $0 }
             } else if foldsByEstimate(plainText, width: maxTextWidth, limits) {
                 VStack(alignment: .leading, spacing: 0) {
                     text
