@@ -42,7 +42,7 @@ An image with a long text is the main case (D4).
 - U5: anyone replying to a long message.
   - Outcome: the reply is sent.
 - U6: a channel owner whose relay has an older version.
-  - Outcome: is told which relay prevents a long post.
+  - Outcome: is told that a long post is too large.
 - U7: anyone forwarding a long message to another chat; a new member getting it in history.
   - Outcome: it is received whole.
 - U8: anyone sending a text over the limit, with an image or without.
@@ -60,6 +60,7 @@ Compose, a message over one block:
 Edit, live message:
 - Today: as compose.
 - After: the whole text again, in up to 4 blocks (D3).
+  Recipients see the new start at once, completed in place by the other blocks (D24).
 
 Forward to another chat:
 - Today: as compose.
@@ -85,7 +86,7 @@ Older apps:
 
 A long post to a channel with an older relay:
 - Today: refused as above.
-- After: refused with the alert of D6.
+- After: refused as above (D5).
 
 A text over the limit:
 - Today: refused as above; the app offers nothing more.
@@ -96,10 +97,6 @@ A text over the limit:
 16,000 characters in 4 blocks:
 
 ![Blocks for 16,000 characters](images/1-01-what-fits.svg)
-
-The alert of D6, decided for the earlier plan:
-
-![The relay alert](images/1-03-relay-alert.svg)
 
 ## 4. Flows
 
@@ -113,12 +110,12 @@ sequenceDiagram
   participant RC as Recipient's core
   participant B as Recipient's app or bot
   A->>SC: a text of up to 16,000 characters, new or edited
-  SC->>SC: the head with the start of the text; continuations with the rest
-  SC->>N: the head, then up to 3 continuations, in one agent call
+  SC->>SC: the head: the start of the text, the length and hash of each continuation (D22)
+  SC->>N: the head, then up to 3 continuations, in order, each sent on its own
   N->>RC: the head, with a notification (D17); a relay forwards each block as it arrives
-  RC->>B: one item with the start of the text, marked as continued; one notification
+  RC->>B: the item with the start of the text, marked as partial; for an edit, its new start (D24)
   N->>RC: the continuations; only the last one with a notification
-  RC->>B: the same item completed in place, without "edited" and without a notification; the mark removed
+  RC->>B: each continuation that matches the head, added in place without "edited"; the last removes the mark
 ```
 
 ### 4.2. The sender's check (R1, R6, R10)
@@ -134,7 +131,7 @@ flowchart LR
   C -->|"no"| H["Head and continuations"]
   C -->|"yes"| R{"Every relay of the new version?"}
   R -->|"yes"| H
-  R -->|"no"| AL["Refused, alert of D6"]
+  R -->|"no"| E
 ```
 
 A forward to another chat and history check blocks only, up to the 4 that a recipient accepts (D14).
@@ -143,17 +140,16 @@ A forward to another chat and history check blocks only, up to the 4 that a reci
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Continued: a new message with continuations, shown at once with the start, marked as continued
+  [*] --> Partial: a message or an edit with continuations, its start shown at once, marked as partial
   [*] --> Shown: a message of one block
-  Continued --> Continued: a continuation, not the last, added in place
-  Continued --> Shown: the last continuation, added in place, the mark removed
-  Continued --> Lost: another message of the same author in the same chat
+  Partial --> Partial: the next continuation, matching the head, added in place
+  Partial --> Shown: the last continuation, added in place, the mark removed
+  Partial --> Lost: another message of the same author in the same chat
   Lost --> Shown: "... (the rest was not received)" added, the mark removed
 ```
 
-An edit with continuations is applied when its last continuation arrives.
-When another message of the author arrives first, the edit is applied with the line of D9.
-Until then the item keeps its text.
+A continuation that does not match the next part of the head is dropped (D22).
+An edit replaces the start at once, and its continuations complete it in place (D24).
 
 ## 5. Principles and rules
 
@@ -188,32 +184,32 @@ Source: D2, D3 and D7.
   - the attachment;
   - the quote;
   - the start of the text;
-  - the number of continuations.
+  - the length and hash of each continuation's text.
 - A continuation, `x.msg.cont`, contains:
-  - the message ID of the head it continues;
-  - its number;
+  - the message ID of the item it continues;
   - the next text.
-- The blocks are sent in order in one agent call.
+- The blocks are sent in order, each on its own.
 - The head and the last block of a message request a push notification, from the sender and from relays.
   The blocks between them do not.
-- Source: D3, D7 and D17.
+- Source: D3, D7, D17 and D22.
 
 ### R3 (U4)
 
 - The recipient's core creates the item from the head at once, as an ordinary message with the start of the text.
 - It adds each continuation to the item in place, without "edited" and without a notification.
+- It accepts a continuation only when it matches the next part that the head lists.
 - It accepts a continuation only within the edit time limit of the message.
-- While the rest is expected, the item carries the mark `restExpected` in the API.
+- While the rest is expected, the item carries the mark `itemPartial` in the API.
   So bots and Claude act on the whole text.
-- An edit is applied when its last continuation is received.
+- An edit's start replaces the item's text at once, and its continuations complete it in place.
 - It accepts up to 4 blocks, as sent.
 - A head that announces more is shown as its head, as older apps show it.
-- Source: D7, D14 and D20; the edit time limit: Q14.
+- Source: D7, D14, D20, D22 and D24; the edit time limit: Q14.
 
 ### R4 (U3)
 
 - An edit and a live message update send the whole text, as a new head and continuations.
-- Source: D3.
+- Source: D3 and D24.
 
 ### R5 (U7)
 
@@ -223,18 +219,20 @@ Source: D2, D3 and D7.
 
 ### R6 (U1, U6)
 
-- Relays and admins forward each block of a new message as it arrives.
-- They forward the blocks of an edit together, when its last continuation arrives.
-- They send long items in history in one agent call.
-- A long post to a channel with a relay of an older version is refused with the alert of D6.
-- Source: D5, D6 and D20.
+- Relays and admins forward each block of a new message or an edit as it arrives.
+- They forward only the continuations that match the head.
+- History sends a long item as its head and continuations.
+- A long post to a channel with a relay of an older version is refused as a message that is too large.
+- Source: D5, D20, D22 and D24.
 
 ### R7
 
-- In a chat whose messages are signed, the head and each continuation are signed.
-- A signed head takes only signed continuations; an unsigned one is rejected as a bad signature.
+- In a chat whose messages are signed, the head is signed; it lists the length and hash of each continuation.
+- So the signature of the head covers the whole text.
+- A continuation that does not match is dropped.
+  A relay records it as a bad signature when it comes from the author.
 - An item whose continuations were lost shows as signed, with the line of D9.
-- Source: D18.
+- Source: D18 and D22.
 
 ### R8 (U5)
 
@@ -243,7 +241,7 @@ Source: D2, D3 and D7.
 
 ### R9
 
-- A continuation is placed only after the head it names, kept for its author, in its number's order.
+- A continuation is added only to the item it names, of its author, as the next part that the head lists.
   Otherwise it is dropped.
 - When another message of the author in the same chat arrives first:
   - the text received is shown;
@@ -275,29 +273,23 @@ Threat model:
 
 - A relay or an admin.
   - Trusted with: delivery and order, not the content of signed messages.
-  - A continuation names the message ID of its head.
-  - For a signed message, the signatures cover these IDs, so continuations are bound to the message they continue.
-  - A signed head takes only signed continuations.
+  - The head lists the length and hash of each continuation.
+  - For a signed message, its signature covers that list, so a changed continuation does not match it.
 - Relays of one channel.
   - Trusted with: delivery of their own copies.
-  - A channel post without an author is kept per relay, so a message from another relay does not release it.
+  - A channel post without an author waits for its rest from any relay.
+    Only the next post of the relay that delivered its start releases it.
 - Any sender.
   - Trusted with: nothing beyond their own messages.
-  - One head is kept for each author in a chat, or for each relay for a channel post without an author.
-  - At most 2 continuations are kept, as the third completes the message.
+  - An item keeps at most 3 parts still expected, in its own row.
   - A head that announces more is shown as received.
-  - Rows are deleted with any of:
-    - the message;
-    - the member;
-    - the connection;
-    - the group.
 
 ## 6. System design
 
 ```mermaid
 flowchart LR
   subgraph S["Sender's device"]
-    SA["App: the alert of D6"] --> SC["Core: checks 16,000 characters; splits into up to 4 blocks"]
+    SA["App: the alert of R11"] --> SC["Core: checks 16,000 characters; splits into up to 4 blocks"]
   end
   SC -->|"head, then continuations"| N["SMP servers"]
   N --> F["Relays and admins: forward each block as received; history"]
@@ -318,12 +310,12 @@ Older apps and relays:
   - The head ends with "... (long message, upgrade the app)" in small font (D10).
 - Older relays and admins forward the head.
   - An unknown event creates no delivery task (`Library/Subscriber.hs:1142`), so continuations are dropped.
-  - Channels: refused before sending (D5, D6).
+  - Channels: refused before sending (D5).
 
 16,000 characters, in bytes of JSON and in blocks.
-Room for text in 4 blocks, each block leaving room for a signature:
-- alone: 61,661 bytes;
-- beside a full preview: 47,506 bytes.
+Room for text in 4 blocks, each block leaving room for a signature, and the head for the list of 3 parts:
+- alone: about 61,490 bytes;
+- beside a full preview: about 47,330 bytes.
 
 The texts, scaled to 16,000 characters:
 - Latin: blog posts;
@@ -339,20 +331,20 @@ The texts, scaled to 16,000 characters:
 | Arabic | 26,500 | 2 | 3 | |
 | Chinese, mixed | 37,900 | 3 | 4 | |
 | Japanese, mixed | 39,100 | 3 | 4 | |
-| Chinese, Han only | 48,000 | 4 | 5 | 15,800 beside an image |
-| Emoji of 4 bytes | 64,000 | 5 | 6 | 15,400 alone; 11,800 beside an image |
+| Chinese, Han only | 48,000 | 4 | 5 | about 15,700 beside an image |
+| Emoji of 4 bytes | 64,000 | 5 | 6 | about 15,300 alone; about 11,800 beside an image |
 
 ## 7. Core types
 
-The types and signatures are in part 3, section 1, confirmed (D11).
+The types and signatures are in part 3, section 1.
 The owner reviews them in the committed code (Q9).
 In short:
 
 ```haskell
-data MsgContinues = MsgContinues {continuations :: Int, olderAppsLength :: Int} -- in x.msg.new and x.msg.update
-XMsgCont :: {msgId :: SharedMsgId, contPart :: Int, contText :: Text} -> ChatMsgEvent 'Json -- "x.msg.cont"
-maxContinuations = 3 -- 4 blocks, sent and received (D2, D14)
-maxMsgTextLength = 16000 -- code points (D13)
+data MsgPart = MsgPart {partLength :: Int, partHash :: B64UrlByteString} -- a continuation, as the head lists it
+MsgContainer {..., moreParts :: Maybe (NonEmpty MsgPart)} -- also in x.msg.update (D22)
+XMsgCont :: {msgId :: SharedMsgId, contText :: Text} -> ChatMsgEvent 'Json -- "x.msg.cont"
+maxMoreParts = 3 -- 4 blocks, sent and received (D2, D14)
 msgContVersion = VersionChat 23 -- unreleased (D11)
-CELargeMsgRelays {olderRelays :: NonEmpty GroupMember}
+CIMeta {..., itemPartial :: Maybe Bool} -- the rest is expected (D20)
 ```

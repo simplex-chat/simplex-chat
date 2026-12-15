@@ -1,9 +1,9 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4 and D7 to D16 were made for this plan.
-D5 and D6 were made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9 and D38.
-They cover a case that this plan has too: a channel relay of an older version.
+D1 to D4, D7 to D20 and D22 to D24 were made for this plan.
+D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
+It covers a case that this plan has too: a channel relay of an older version.
 
 A block is one SMP message, of up to 15,602 bytes of JSON.
 
@@ -30,6 +30,28 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - P1;
   - R1 to R3, R6 and R7;
   - part 3.
+
+### D22. Continuations checked by the signed head
+- Decision: the head lists each continuation's length and the SHA-256 hash of its text.
+- Continuations are not signed.
+- Each continuation is checked on arrival against its entry in the head.
+  One that does not match is dropped.
+- A signed message is verified by the signature of its head.
+- Date: 2026-12-15.
+- Place: the SimpleX group of the session, the redesign after the review of #8555.
+- Shapes:
+  - R2, R7 and R9;
+  - D18;
+  - part 3.
+
+### D23. The rest expected, kept on the item
+- Decision: an item whose rest is expected keeps the list of the parts still expected.
+- The separate tables of the first build are not used.
+- History sends the head's signed body, kept on the item as for any signed message.
+  The rest of the item's text follows it, cut by the head's lengths.
+- Date: 2026-12-15.
+- Place: the SimpleX group of the session, the redesign after the review of #8555.
+- Shapes: part 3, sections 2 and 5.
 
 ### D2. Blocks: four sent
 - Decision: a message is sent in at most 4 blocks: a head and up to 3 continuations.
@@ -127,10 +149,13 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D10 (Q5). Older apps
 - Decision: in every chat, the head ends with a line in small font: "... (long message, upgrade the app)".
-- A code block open at the cut is closed before it.
-- New apps remove both lines.
-- Date: 2026-12-13.
-- Place: the decision page, Q5, option A.
+- New apps remove it.
+- No code block is closed before it.
+- Anything else for older apps is decided by their version.
+- Date: 2026-12-13; changed 2026-12-14.
+- Place:
+  - the decision page, Q5, option A;
+  - the change: the SimpleX group of the session.
 - Shapes:
   - R2;
   - part 3, section 4.
@@ -147,8 +172,8 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D18 (Q12). Signed parts
 - Decision: a signed message whose rest was lost shows as signed, with the line of D9.
-- Each block is signed separately.
-- Date: 2026-12-13.
+- Its head is signed, and lists its continuations (D22).
+- Date: 2026-12-13; changed 2026-12-15.
 - Place: the SimpleX group of the session, the answer to Q12 on R7.
 - Shapes:
   - R7;
@@ -178,6 +203,17 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - flows 4.1 and 4.3;
   - images/1-11-r9-at-once.svg without its LIVE mark.
 
+### D24. An edit shown at once, completed in place
+- Decision: the start of an edit of a long message replaces the item's text at once.
+- Its continuations complete it in place, as for a new message (D20).
+- Relays forward each block of an edit as it arrives.
+- Date: 2026-12-15.
+- Place: the SimpleX group of the session, the redesign after the review of #8555.
+- Shapes:
+  - R3, R4 and R6;
+  - flows 4.1 and 4.3;
+  - part 3.
+
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.
 - Edits of the changes only are not built.
@@ -198,22 +234,10 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D5. A channel relay of an older version
 - Decision: a long post to a channel is refused while a relay of the channel has an older version.
-- The alert names the relay.
-- Date: 2026-12-05.
+- It is refused as any message that is too large, with the same alert.
+- Date: 2026-12-05; changed 2026-12-15.
 - Place:
   - the SimpleX group of the session, item 35366;
-  - D9 of the earlier plan.
+  - D9 of the earlier plan;
+  - the change: the owner's question on #8555, and the redesign after its review.
 - Shapes: U6 and R6.
-
-### D6. The alert
-- Decision: the alert:
-  - the title: "Long message not sent";
-  - the text: "Relay <name> of this channel uses an older version.";
-  - the button: OK.
-- Date: 2026-12-08.
-- Place:
-  - the decision page of the earlier plan, Q26, option A;
-  - D38 of the earlier plan.
-- Shapes:
-  - U6 and R6;
-  - images/1-03-relay-alert.svg.
