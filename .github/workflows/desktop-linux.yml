@@ -285,6 +285,7 @@ jobs:
         working-directory: apps/multiplatform
         env:
           SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
+          PICTURE_SANDBOX_LIBS: ${{ github.workspace }}/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64
         run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopTest
 
       - name: Report desktop tests
