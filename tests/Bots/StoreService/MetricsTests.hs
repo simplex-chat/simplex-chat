@@ -4,6 +4,7 @@
 
 module Bots.StoreService.MetricsTests (storeMetricsTests) where
 
+import Bots.StoreService.BotTests (newPurchaseKeys)
 import Bots.StoreService.FakeEthNode
 import Bots.StoreService.NamesContractsTests (minPriceCentsPerYear)
 import Bots.StoreService.NamesStoreTests (at, commitFixture, hashFixture, insertInvoiceRow, insertProviderInvoice, newEdit, newReg, order, ownerA, ownerB, paidOrder, price, reveal, setChannel, t0)
@@ -31,7 +32,8 @@ import Network.HTTP.Types (hContentType, status404)
 import Network.Wai (responseLBS)
 import qualified Network.Wai.Handler.Warp as Warp
 import Simplex.Chat.Badges.Types (BadgePurchaseStatus (..), SubscriptionState (..))
-import Simplex.Chat.PaymentService.Types (PaymentProvider (..), PaymentStatus (..))
+import Simplex.Chat.Badges (BadgeType (..))
+import Simplex.Chat.PaymentService.Types (CurrencyAmount (..), PaymentProvider (..), PaymentStatus (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import Simplex.Messaging.Agent.Store.DB (Binary (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -51,7 +53,8 @@ import StoreService.Names.Chain (ChainClient (..), ChainConfig (..), TxHash (..)
 import StoreService.Names.Contracts (newContracts, termsOf, termsText)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Store
-import StoreService.Store (badgeCounts, sales)
+import StoreService.Store (NewStorePurchase (..), badgeCounts, createStorePurchase, insertSubscriptionCharge, sales, setSubscriptionState, stampSubscriptionCheck)
+import StoreService.StoreReceipts (StoreCharge (..))
 import StoreService.Store.Invoices (InvoiceKind (..), openInvoiceCounts, paymentStatusText)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -193,11 +196,11 @@ testServiceCounts = withServiceStore $ \st -> do
         db
         "INSERT INTO sx_badge_service_badge_purchases (purchase_key, master_key, initial_badge_type, current_badge_type, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)"
         (Binary $ digestFixture n, Binary $ digestFixture (n + 100), "supporter" :: Text, "supporter" :: Text, textEncode status, t0, t0)
-    forM_ [("sub-1", SSRenewing), ("sub-2", SSRenewing), ("sub-3", SSBillingRetry)] $ \(paymentId, state) ->
+    forM_ [("sub-1", SSRenewing), ("sub-2", SSRenewing), ("sub-3", SSBillingRetry)] $ \(pid, state) ->
       DB.execute
         db
         "INSERT INTO sx_badge_service_payments (payment_id, provider, status, subscription_state, created_at, updated_at) VALUES (?,?,?,?,?,?)"
-        (paymentId :: Text, "google" :: Text, "paid" :: Text, textEncode state, t0, t0)
+        (pid :: Text,"google" :: Text, "paid" :: Text, textEncode state, t0, t0)
     forM_ codes $ \(n, paymentStatus, (redeemLimit, redeemCount), revokedAt, expiresAt) ->
       DB.execute
         db
@@ -250,21 +253,27 @@ testServiceCounts = withServiceStore $ \st -> do
 
 testSales :: IO ()
 testSales = withServiceStore $ \st -> do
+  (appleKey, appleMaster) <- newPurchaseKeys
+  (googleKey, googleMaster) <- newPurchaseKeys
   withTransaction st $ \db -> do
     insertProviderInvoice db "crypto" "n-paid" (at 60) "paid"
     insertProviderInvoice db "stripe" "b-paid" (at 60) "paid"
     DB.execute_ db "UPDATE sx_badge_service_invoices SET product = 'badge' WHERE invoice_id = 'b-paid'"
     insertProviderInvoice db "crypto" "n-open" (at 60) "open"
-    forM_ payments $ \(paymentId, invoiceId, provider, amount, currency, status, createdAt, updatedAt) ->
+    forM_ invoicePayments $ \(pid, provider_, amount_, currency_, status_, created, updated) ->
       DB.execute
         db
         "INSERT INTO sx_badge_service_payments (payment_id, invoice_id, provider, amount, currency, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)"
-        ((paymentId, invoiceId, provider, amount, currency, status) :. (createdAt, updatedAt))
-    forM_ charges $ \(chargeId, paymentId, periodStart, amount, currency, createdAt) ->
-      DB.execute
-        db
-        "INSERT INTO sx_badge_service_subscription_charges (charge_id, payment_id, provider_charge_ref, plan_id, period_start, period_end, amount, currency, created_at) VALUES (?,?,?,?,?,?,?,?,?)"
-        ((chargeId, paymentId, "ref-" <> chargeId, "monthly" :: Text, periodStart, addUTCTime (30 * 86400) periodStart) :. (amount, currency, createdAt))
+        ((pid, pid, provider_, amount_, currency_, status_) :. (created, updated))
+    createStorePurchase db (storePurchase "a1" PPApple applePrice appleKey appleMaster Nothing) (dayAt 2026 10 25 8) >>= (`shouldSatisfy` isJust)
+    insertSubscriptionCharge db "a1" "a1-first" (storeCharge "a1-c1" (dayAt 2026 10 25 7) applePrice) (dayAt 2026 10 25 8)
+    createStorePurchase db (storePurchase "g1" PPGoogle Nothing googleKey googleMaster (Just "token-g1")) (dayAt 2026 11 1 8) >>= (`shouldSatisfy` isJust)
+    insertSubscriptionCharge db "g1" "g1-first" (storeCharge "g1-c1" (dayAt 2026 11 1 7) Nothing) (dayAt 2026 11 1 8)
+  withTransaction st $ \db -> do
+    stampSubscriptionCheck db "a1" (dayAt 2026 11 21 9)
+    insertSubscriptionCharge db "a1" "a1-renewal" (storeCharge "a1-c2" (dayAt 2026 11 20 7) applePrice) (dayAt 2026 11 21 9)
+    insertSubscriptionCharge db "a1" "a1-again" (storeCharge "a1-c2" (dayAt 2026 11 20 7) applePrice) (dayAt 2026 11 21 10)
+    setSubscriptionState db "a1" SSRenewing (dayAt 2026 11 21 10)
   sold <- withTransaction st sales
   let samples = typedSamples $ salesText (dayAt 2026 11 21 12) sold
       family metric = filter ((metric <> "{") `T.isPrefixOf`) samples
@@ -296,23 +305,20 @@ testSales = withServiceStore $ \st -> do
     dayAt :: Integer -> Int -> Int -> Integer -> UTCTime
     dayAt y m d h = UTCTime (fromGregorian y m d) (fromInteger $ h * 3600)
     settled = paymentStatusText PSSettled
-    payments :: [(Text, Maybe Text, Text, Maybe Int, Maybe Text, Text, UTCTime, UTCTime)]
-    payments =
-      [ ("n-paid", Just "n-paid", "crypto", Just 20000, Just "usd", settled, dayAt 2026 11 19 10, dayAt 2026 11 20 10),
-        ("b-paid", Just "b-paid", "stripe", Just 500, Just "USD", settled, dayAt 2026 9 30 23, dayAt 2026 9 30 23),
-        ("n-open", Just "n-open", "crypto", Just 100, Just "usd", paymentStatusText PSPending, dayAt 2026 11 20 10, dayAt 2026 11 20 10),
-        ("a1", Nothing, "apple", Just 499, Just "EUR", settled, dayAt 2026 10 25 8, dayAt 2026 11 21 9),
-        ("g1", Nothing, "google", Nothing, Nothing, settled, dayAt 2026 11 1 8, dayAt 2026 11 1 8)
+    invoicePayments :: [(Text, Text, Maybe Int, Maybe Text, Text, UTCTime, UTCTime)]
+    invoicePayments =
+      [ ("n-paid", "crypto", Just 20000, Just "usd", settled, dayAt 2026 11 19 10, dayAt 2026 11 20 10),
+        ("b-paid", "stripe", Just 500, Just "USD", settled, dayAt 2026 9 30 23, dayAt 2026 9 30 23),
+        ("n-open", "crypto", Just 100, Just "usd", paymentStatusText PSPending, dayAt 2026 11 20 10, dayAt 2026 11 20 10)
       ]
-    charges :: [(Text, Text, UTCTime, Maybe Int, Maybe Text, UTCTime)]
-    charges =
-      [ ("a1-first", "a1", dayAt 2026 10 25 7, Just 499, Just "EUR", dayAt 2026 10 25 8),
-        ("a1-renewal", "a1", dayAt 2026 11 20 7, Just 499, Just "EUR", dayAt 2026 11 21 9),
-        ("g1-first", "g1", dayAt 2026 11 1 7, Nothing, Nothing, dayAt 2026 11 1 8)
-      ]
-    badge provider kind = [("product", "badge"), ("provider", provider), ("kind", kind)]
+    applePrice = Just (CurrencyAmount 499, "EUR")
+    storePurchase pid provider_ amountPaid key master token =
+      NewStorePurchase {paymentId = pid, provider = provider_, providerRef = "ref-" <> pid, paid = amountPaid, purchaseKey = key, masterKey = master, badgeType = BTSupporter, subscriptionState = Just SSRenewing, providerToken = token}
+    storeCharge ref start amountPaid =
+      StoreCharge {chargeRef = ref, planId = "monthly", periodStart = start, periodEnd = addUTCTime (30 * 86400) start, chargePaid = amountPaid, revoked = False, offer = False}
+    badge source kind = [("product", "badge"), ("provider", source), ("kind", kind)]
     apple = badge "apple"
-    name provider = [("product", "name"), ("provider", provider), ("kind", "new")]
+    name source = [("product", "name"), ("provider", source), ("kind", "new")]
     eur = [("currency", "eur")]
     usd = [("currency", "usd")]
     monthly :: Text -> [([(Text, Text)], [Int])] -> [Text]
