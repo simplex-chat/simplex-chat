@@ -3607,17 +3607,15 @@ processChatCommand cxt nm = \case
     pure $ CRChats previews
   LastMessages (Just chatName) count search -> withUser $ \user -> do
     chatRef <- getChatRef user chatName
-    processChatCommand cxt nm (APIGetChat chatRef Nothing (CPLast count) search) >>= \case
-      CRApiChat {chat} -> pure $ CRChatItems user (Just chatName) (aChatItems chat)
-      r -> pure r
+    CRApiChat {chat} <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast count) search
+    pure $ CRChatItems user (Just chatName) (aChatItems chat)
   LastMessages Nothing count search -> withUser $ \user -> do
     chatItems <- withFastStore $ \db -> getAllChatItems db cxt user (CPLast count) search
     pure $ CRChatItems user Nothing chatItems
   LastChatItemId (Just chatName) index -> withUser $ \user -> do
     chatRef <- getChatRef user chatName
-    processChatCommand cxt nm (APIGetChat chatRef Nothing (CPLast $ index + 1) Nothing) >>= \case
-      CRApiChat {chat} -> pure $ CRChatItemId user (fmap aChatItemId . listToMaybe . aChatItems $ chat)
-      r -> pure r
+    CRApiChat {chat} <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast $ index + 1) Nothing
+    pure $ CRChatItemId user (fmap aChatItemId . listToMaybe . aChatItems $ chat)
   LastChatItemId Nothing index -> withUser $ \user -> do
     chatItems <- withFastStore $ \db -> getAllChatItems db cxt user (CPLast $ index + 1) Nothing
     pure $ CRChatItemId user (fmap aChatItemId . listToMaybe $ chatItems)
