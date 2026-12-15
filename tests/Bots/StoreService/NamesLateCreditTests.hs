@@ -9,6 +9,7 @@ module Bots.StoreService.NamesLateCreditTests (namesLateCreditTests) where
 import Bots.StoreService.NamesBalancesTests (figures, invariantHolds, placeOrderRow, source)
 import Bots.StoreService.NamesStoreTests (at, reg)
 import Bots.StoreService.WebTests (StubCall (..), StubState (..), capturingStderr, newStubState, renameTable, sampleProviderInvoice, setSignals, stubCalls, stubProvider, stubRate, withServiceStore)
+import Control.Concurrent (threadDelay)
 import qualified Control.Exception as E
 import Control.Monad (void)
 import qualified Data.Aeson as J
@@ -36,7 +37,7 @@ import Control.Concurrent.STM (newTVarIO, readTVarIO)
 import StoreService.Poller (PollerEnv (..), ReadHints, bitcoinPayersPass, cleanupUnpaid, creditPass, drainHints, forgetRates, newPollerEnv, newReadHints, queueReadHint, runOnePass)
 import StoreService.Providers (Confirmation (..), CryptoReceived (..), Funded (..), PaymentSignal (..), Provider (..), ProviderError (..), Rate (..), Received (..), Uncreditable (..), settleWindow)
 import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), SanctionsList (..))
-import StoreService.Store.Invoices (InvoiceKind (..), unpaidRefs)
+import StoreService.Store.Invoices (InvoiceKind (..), currentSecond, unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
 import Test.Hspec
 
@@ -625,7 +626,7 @@ testBitcoinPayersOfNames = withLate $ \l@Late {lStore = st, lPoller} -> do
   placeOrderRow st "paid" False 20000 (at 60)
   void $ readSignal l "paid" (paid lateUnits)
   balances <- mapM (balanceOf st) ["late", "paid"]
-  start <- getCurrentTime
+  start <- currentSecond >>= secondAfter
   bitcoinPayersPass poller start
   readRefs `shouldReturn` [refOf "late", refOf "paid"]
   alerted `shouldReturn` [listed "late", listed "paid"]
@@ -637,6 +638,7 @@ testBitcoinPayersOfNames = withLate $ \l@Late {lStore = st, lPoller} -> do
   mapM (balanceOf st) ["late", "paid"] `shouldReturn` balances
   where
     listedHash = LHBtc $ BC.replicate 20 '\x11'
+    secondAfter written = getCurrentTime >>= \now -> if now >= addUTCTime 1 written then pure now else threadDelay 100000 >> secondAfter written
 
 testOverpaidHighSpeed :: IO ()
 testOverpaidHighSpeed = withLate $ \l@Late {lStore = st} -> do

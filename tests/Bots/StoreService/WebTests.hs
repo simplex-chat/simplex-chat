@@ -339,7 +339,7 @@ badgeWebTests = do
     it "reads only the invoices it is waiting on, and lists on the stray cadence, recording when the provider's list succeeded" testPassReadsWhatItAwaits
     it "asks the provider nothing when it is waiting on nothing" testIdlePassAsksNothing
     it "issues a badge code paid in bitcoin once its payers are screened, alerting once while they cannot be read, and never for a listed payer" testPayerScreeningPass
-    it "reads the payers of bitcoin invoices outside settlement screening once per payment figure and per money after paid, changing nothing, and waits longer after each failed read" testBitcoinPayerChecks
+    it "reads the payers of bitcoin invoices outside settlement screening once per payment figure and per money after paid, again at the next pass after a figure of the second it read in, changing nothing, and waits longer after each failed read" testBitcoinPayerChecks
     it "lists instead of reading once too many invoices are open" testManyOpenInvoicesList
     it "sweeps nothing when no provider can account for the rows" testNoProviderAccountsForNothing
     it "holds the sweep for one row a configured provider does not own" testMixedProvidersHoldTheSweep
@@ -3162,6 +3162,13 @@ testBitcoinPayerChecks = bounded "Bitcoin payer checks" $ do
       lane (addUTCTime 20 t0)
       readRefs `shouldReturn` ["p-2"]
       alerted `shouldReturn` []
+      settle st part (SigClosed (rcv 350 (Just "0.00035000")) PaidInPart) (addUTCTime 25 t0) `shouldReturn` ISExpired
+      lane (addUTCTime 25 t0)
+      readRefs `shouldReturn` ["p-2"]
+      lane (addUTCTime 28 t0)
+      readRefs `shouldReturn` ["p-2"]
+      lane (addUTCTime 29 t0)
+      readRefs `shouldReturn` []
       setSignals ref [("p-1", SigSettled (withUnits 60000 $ rcv 600 (Just "0.00060000")) settleAt)]
       runOnePass poller
       setSignals ref []
