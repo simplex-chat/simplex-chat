@@ -796,15 +796,15 @@ Posts:
   A session is running while it has a line in the list of sessions below.
 - The message of a session has these lines, the unknown ones left out:
   - the state: the session's line of the list of sessions below, or `⚪ N · NAME: stopped`;
-  - the title: `*TITLE*`, Claude Code's title of the conversation, when it differs from NAME; without the bold marks when it has `*`;
+  - the title in bold: `**TITLE**`, Claude Code's title of the conversation, when it differs from NAME;
+    without the bold marks when it has `*`;
+  - the recap: the description of the session group;
+  - in small print, the agents line while subagents or workflows work ([4.3](#agent-messages));
   - the details: the short description of the session group ([4.3](#43-session-groups)), with the group's goal as `goal active`, `goal completed` or `goal failed`, and without it while the first line shows a blocked or paused goal; a stopped session shows `goal blocked` or `goal paused` here;
-  - the agents line while subagents or workflows work ([4.3](#agent-messages));
-  - the recap: the description of the session group.
+    in small print, with `week: N% D.Dd` after the account, as in the [end line](#end-line),
+    from the newest report among the sessions of the account, or the session's own without a known account,
+    while that week has not reset.
 - The summary is `N sessions` and the state emoji of each session with a message, by number, separated by spaces, as `4 sessions 🟠 🟢 ⛔️ ⚪`; `1 session` for one; `No sessions.` without a message.
-  Then, in small print, each account of these sessions gets `week: N% D.Dd` of the newest report of its sessions,
-  as in the [end line](#end-line), while that week has not reset.
-  A line with the account comes before it when these sessions have two or more known accounts.
-  A session without a known account adds none ([`usageLines`](../src/main-group.ts)).
 - Every 2 s, and once at the service's stop before the wait for the cancelled cards,
   the hub renders the board by session number.
   A message is edited only when its text differs from its text last posted or edited;
@@ -1072,11 +1072,54 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
 | Claude | `This reaction is not supported.`, as a reply to the reacted message of a reaction other than the apps' eight emoji, after the earlier prompts. The session gets nothing for it. The reply is posted once for each member and reacted message while the service runs, and never for a reaction to this reply | [`reactionEmoji`, `unsupportedReaction`, `Session.refusedReactions`, `onReaction`, `refuseReaction`](../src/hub.ts) |
 | Claude | `note` of a `/turn` request, a line about one of Claude Code's own prompts, without a quote, with priority -1, before the other posts of the request. See the hook's notes below | [`Session.turn`](../src/hub.ts), [`recordKind`, `noteOf`, `taskNote`, `peerName`](../src/hook.ts), [`teammateStopLine`, `shortened`](../src/messages.ts) |
 | Claude | `note` of a PostCompact request, `⚙️ Context summarised automatically: PRE → POST tokens`, or `on request` for a summary after `/compact`, without a quote, with priority -1. A group preference never refuses it: it has no SimpleX link, file, voice message or report | [`Session.turn`](../src/hub.ts), [`compactionNote`](../src/hook.ts), `prohibitedGroupContent` in [`Internal.hs`](../../../src/Simplex/Chat/Library/Internal.hs) |
-| Claude | `step` of a `/turn` request, the line of a tool use. At the step's start, its text is sent as a live message with priority -1. At its end, that message is updated with the final text and `liveMessage: false`. An end that arrives before its start is sent as a message with priority -1, and the hub then posts nothing for the start. At an answer or a prompt that is not mid-turn, the line of each step without an end whose hook started before that request's hook is updated with its own text and `liveMessage: false`; at the last detach and at the hub's stop, the line of every step without an end is. The hub then posts nothing for the step's later end. The hub keeps the IDs of the last 100 finished steps. A line still live 23 hours after the send of its start, by the wall clock, is updated with its own text and `liveMessage: false`, and the step's later end is sent as a new message with priority -1. For a line that fills the opening message, that send is the opening message's. The hub checks the ages every minute while a step, an opening message or a text is live, and before each step. For a start that the core refuses or that fails, the hub posts nothing at its end; a failed send and a failed update are logged. The hub's stop waits for the updates in progress | [`liveLineMs`, `stepCheckMs`, `Session.turn`, `endSteps`, `endLive`, `step`, `startLine`, `endStep`, `expireLive`, `watchLive`, `remember`, `Hub.stop`](../src/hub.ts), [`Service.onAttach`](../src/service.ts), [`stepOf`, `stepText`, `displayPath`](../src/hook.ts), [`duration`](../src/messages.ts) |
+| Claude | `step` of a `/turn` request, the line of a tool use, [below](#step-lines) | [below](#step-lines) |
 | `User` | each prompt typed in the terminal, also one typed during a turn, in parts. A prompt with `typed: false` is left out, such as a notification of a background task. A request without `typed`, from an older plugin, is posted as typed. Blank prompts, prompts made only of this server's channel tags, the prompts pushed from the group and one-line `/` commands are left out too. `User` posts in the group that is marked with the session's number | [`Session.turn`](../src/hub.ts), [`User.post`](../src/user.ts) |
 | Claude | a text in place of an answer, a note, the line of a step or a terminal prompt that the core refuses with `feature not allowed NAME`, as `SimpleX links` for a SimpleX link. The text for an answer is `Claude's answer was not posted: NAME are off in the group of this session; its owners can turn them on in the group's preferences.`, quoting the turn's prompt by the rule of an answer posted as a new message, read when the text is posted. A note, or the line of a step, is replaced by `Claude's note was not posted: ` and the same preference text. A text of Claude whose send or update is refused gets `Claude's text was not posted: ` and the same preference text, once; its message is finalized with the text accepted last, and its later batches are dropped. Such a text, also one that outgrows a message, ends at once, and an update scheduled before its end is skipped. At Stop it counts as the answer's message when its trimmed text starts the trimmed answer, so the answer is not posted again. When a refused post of Claude would fill the turn's opening message, its text in place fills the opening message, updated with `liveMessage: false` and priority 0, or 1 with the end line, and is not posted separately. A terminal prompt is replaced by `User's prompt was not posted: NAME are not allowed for User in the group of this session; its owners can allow them in the group's preferences.`, even while NAME is on only for roles above that of `User`. Claude is an owner of the group, so its answers and notes get only the texts with `are off`. The turn goes on | [`Session.turn`, `answer`, `postAnswer`, `promptQuote`, `step`, `startLine`, `fill`, `refused`, `updateText`, `refuseText`, `claim`, `postRefusal`, `notAllowedForUser`](../src/hub.ts), [`refusedFeature`, `featureOff`](../src/tools.ts) |
 | Claude | messages and files sent by `reply`, at once, quoting the message of `reply_to` | [`AgentTools.reply`, `sendReply`](../src/tools.ts), the `replyChat` of the [`Session`](../src/hub.ts) constructor |
 | Claude | the rights of the member's role, below. They are posted once for each join and each role change of a member other than `User`, at its `joinedGroupMember`, `connectedToGroupMember` or `memberRole` | [`Session.announceRights`, `Hub.onEvent`](../src/hub.ts), [`approverRights`, `senderRights`, `observerRights`, `sessionApproverRoles`, `canSend`, `rightsText`](../src/control.ts) |
+
+<a id="step-lines"></a>The line of a step, `step` of a `/turn` request. Source:
+- [hub.ts](../src/hub.ts):
+  - `Session.turn`
+  - `step`
+  - `showSteps`
+  - `showStep`
+  - `startLine`
+  - `endStep`
+  - `endSteps`
+  - `endLive`
+  - `expireLive`
+  - `watchLive`
+  - `remember`
+  - `Hub.stop`
+  - `liveLineMs`, `stepCheckMs`, `stepPostMs`
+- [`Service.onAttach`](../src/service.ts)
+- [`stepOf`, `stepText`, `displayPath`](../src/hook.ts)
+- [`duration`](../src/messages.ts)
+
+Posts:
+- At the step's end, its final text is sent with priority -1.
+- A step without an end is sent as a live message with priority -1:
+  - 10 s after its start;
+  - at a batch of Claude's text whose hook started after the step's, before that text.
+
+  At the step's end, that message is updated with the final text and `liveMessage: false`.
+- An end that arrives before its start is sent as a message with priority -1,
+  and the hub then posts nothing for the start.
+- The line of a step without an end is updated, or sent without a message, with its own text and `liveMessage: false`:
+  - at an answer or a prompt that is not mid-turn, for each step whose hook started before that request's hook;
+  - at the last detach and at the hub's stop, for every step.
+
+  The hub then posts nothing for the step's later end.
+- The hub keeps the IDs of the last 100 finished steps.
+- A line still live 23 hours after the step's start, by the wall clock,
+  is updated with its own text and `liveMessage: false`.
+  The step's later end is sent as a new message with priority -1.
+  For a line that fills the opening message, that time starts at the opening message's send.
+- The hub checks the ages before each step, and every minute while a step, an opening message or a text is live.
+- For a live line that the core refuses or that fails, the hub posts nothing at its end.
+  A failed send and a failed update are logged.
+- The hub's stop waits for the updates in progress.
 
 <a id="end-line"></a>The end line of a non-blank answer:
 - `!- Done in FIGURES!`, appended to the answer's last part after a line break.
@@ -1109,18 +1152,23 @@ Code:
 - [`duration`](../src/messages.ts)
 
 <a id="agent-messages"></a>Agents and workflows. Source:
-- [`Session.onAgents`, `onAgent`, `readAgents`, `showCard`, `cardEditMs`](../src/hub.ts)
+- [hub.ts](../src/hub.ts):
+  - `Session.onAgents`
+  - `onAgent`
+  - `readAgents`
+  - `showCard`
 - [`Agents`, `cardText`, `agentsLine`, `small`](../src/agents.ts)
+- [`cardState`](../src/agents.ts)
 - [`agentEvent`, `agentRole`, `leadTask`, `taskOf`](../src/hook.ts)
 
 | State | Text | Live |
 |---|---|---|
-| a subagent working | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · M:SS · now: STEP!`, or `· last: STEP` with no open step | on |
+| a subagent working | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · since HH:MM UTC · last: STEP!` | on |
 | a named agent or a teammate | as a subagent, with `@NAME` in place of TYPE | on |
 | a teammate idle between its turns | `!- 🤖 @NAME · DESCRIPTION!`, then `!- idle since HH:MM UTC · N steps · X tokens!` | on |
-| stalled: no event for over 2 min with no open step, or 10 min with one | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · M:SS · ⚠️ no step for M:SS · last: STEP!` | on |
+| stalled | `!- 🤖 TYPE · DESCRIPTION!`, then `!- N steps · X tokens · ⚠️ no step since HH:MM UTC · last: STEP!` | on |
 | ended | `!- 🤖 TYPE · DESCRIPTION · ✅ M:SS · N steps · X tokens!`, then `!- RESULT!`, the first line of its hand-back or its answer; `❌` for a failure, `⏹️` for a kill, a stop, the last detach, the hub's stop or 23 hours | off |
-| a workflow working | `!- ⚙️ NAME · PHASE d/t · … · K working · X tokens · M:SS!`, d the ended agents of the phase and t its started ones, ` ✅` after a phase that is done when a later one started | on |
+| a workflow working | `!- ⚙️ NAME · since HH:MM UTC!`; the board line shows its last phase | on |
 | a workflow ended | `!- ⚙️ NAME · ✅ M:SS · PHASE d/t · … · X tokens!` | off |
 
 - Each line is its own small-print span, with each `!` of the line replaced with `ǃ` (`small`): one span over several lines is left unformatted when a later line starts a block, such as `- ` of a list item (`paragraphP` in [`Markdown.hs`](../../../src/Simplex/Chat/Markdown.hs)).
@@ -1143,12 +1191,20 @@ Code:
   - steps are the agent's tool uses;
   - X is the input, cache and output tokens of its latest request in its transcript, read every 2 s,
     and at the end the figures of the lead's result or task notification;
-  - M:SS is the time since its start or its resumption, in 5 s steps while live;
-  - HH:MM is the time of an idle teammate's last turn's end; its message has no clock and no stall;
+  - while working, `N steps` is left out when N is 0, and `X tokens` when X is 0 or not yet read;
+  - M:SS, at the end, is the time since its start or its resumption;
+  - stalled is an agent with no event for over 2 min with no open step, or for over 10 min with one;
+  - HH:MM is a time in UTC:
+    - while working, of the start or the resumption;
+    - while idle, of a teammate's last turn's end;
+    - while stalled, of the last event, in place of the start;
+  - STEP is the step open at the message's last edit, else the last step that ended;
+  - an idle teammate's message has no clock and no stall;
+  - in a workflow's text, d is the ended agents of a phase and t its started ones;
   - RESULT of a failed teammate is its error.
-- A working message is edited at most once in 30 s while its text changes.
-  A change held by that wait is edited at the next read of the agents, every 2 s while the session is attached.
-  A teammate's idle state is edited at once.
+- A live message is edited only when its state changes between working, stalled and a teammate's idle state.
+  Its counts and times show the values of that edit.
+  A stall is found at the next read of the agents, every 2 s while the session is attached.
   Its end is edited at once with `liveMessage: false`, and again when the task's figures arrive.
   The note of a task notification of a known agent or workflow is not posted.
   A subagent resumed after its end gets a new message.
@@ -1164,9 +1220,10 @@ Code:
 - Events are ordered by the start of their hooks, so a late event of an earlier turn changes no state.
 - A message ends `⏹️` 23 hours after its post; the next event of a named agent or a teammate then posts a new message.
 - While agents or workflows work, the session's message on the board has a line
-  `🤖 NAME · NAME · N agents working · K stalled M:SS · ⚙️ NAME PHASE d/t`:
+  `🤖 NAME · NAME · N agents working · K stalled since HH:MM UTC · ⚙️ NAME PHASE d/t`:
   - the names of the working named agents and teammates, in the order of their messages;
-  - then the count of the working subagents and workflow agents.
+  - then the count of the working subagents and workflow agents;
+  - HH:MM, the last event of the agent stalled longest, so the line changes only with the agents' states.
 
   An idle teammate is neither named nor counted.
   The session group's short description shows no counts.

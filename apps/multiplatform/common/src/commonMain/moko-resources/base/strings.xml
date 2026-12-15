@@ -1701,6 +1701,11 @@
   <string name="delete_files_and_media_desc">This action cannot be undone - all received and sent files and media will be deleted. Low resolution pictures will remain.</string>
   <string name="no_received_app_files">No received or sent files</string>
   <string name="total_files_count_and_size">%d file(s) with total size of %s</string>
+  <string name="database_backup_section">Database backup</string>
+  <string name="delete_database_backup">Delete database backup</string>
+  <string name="database_backup_made_on_size">Made on %1$s, size %2$s. Deleted automatically after 7 days.</string>
+  <string name="delete_database_backup_question">Delete database backup?</string>
+  <string name="delete_database_backup_desc">This backup is the way back if an app update breaks your data.</string>
   <string name="chat_item_ttl_none">never</string>
   <string name="chat_item_ttl_day">1 day</string>
   <string name="chat_item_ttl_week">1 week</string>
