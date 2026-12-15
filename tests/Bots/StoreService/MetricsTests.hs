@@ -275,9 +275,6 @@ testSales = withServiceStore $ \st -> do
     insertSubscriptionCharge db "a1" "a1-again" (storeCharge "a1-c2" (dayAt 2026 11 20 7) applePrice) (dayAt 2026 11 21 10)
     insertSubscriptionCharge db "a1" "a1-refunded" (storeCharge "a1-c3" (dayAt 2026 11 5 7) applePrice) (dayAt 2026 11 21 9)
     insertSubscriptionCharge db "a1" "a1-refund" (storeCharge "a1-c3" (dayAt 2026 11 5 7) applePrice) {revoked = True} (dayAt 2026 11 21 10)
-    insertSubscriptionCharge db "a1" "a1-trial" (storeCharge "a1-c4" (dayAt 2026 11 10 7) (Just (CurrencyAmount 0, "EUR"))) {offer = True} (dayAt 2026 11 21 9)
-    insertSubscriptionCharge db "a1" "a1-intro" (storeCharge "a1-c5" (dayAt 2026 11 12 7) (Just (CurrencyAmount 299, "EUR"))) {offer = True} (dayAt 2026 11 21 9)
-    insertSubscriptionCharge db "g1" "g1-offer" (storeCharge "g1-c2" (dayAt 2026 11 15 7) Nothing) {offer = True} (dayAt 2026 11 21 9)
     setSubscriptionState db "a1" SSRenewing (dayAt 2026 11 21 10)
   sold <- withTransaction st sales
   let samples = typedSamples $ salesText (dayAt 2026 11 21 12) sold
@@ -285,29 +282,26 @@ testSales = withServiceStore $ \st -> do
       nonZero = filter (not . (" 0" `T.isSuffixOf`))
       daily = family "simplex_store_sales_daily"
       dailyAmounts = family "simplex_store_sales_daily_amount"
-  (length daily, length dailyAmounts) `shouldBe` (5 * 30, 3 * 30)
+  (length daily, length dailyAmounts) `shouldBe` (4 * 30, 3 * 30)
   daily `shouldContain` ["simplex_store_sales_daily{day=\"2026-10-23\",product=\"badge\",provider=\"apple\",kind=\"new\"} 0"]
   filter ("day=\"2026-10-22\"" `T.isInfixOf`) samples `shouldBe` []
   nonZero daily
     `shouldBe` [ "simplex_store_sales_daily{day=\"2026-10-25\",product=\"badge\",provider=\"apple\",kind=\"new\"} 1",
-                 "simplex_store_sales_daily{day=\"2026-11-12\",product=\"badge\",provider=\"apple\",kind=\"renewal\"} 1",
                  "simplex_store_sales_daily{day=\"2026-11-20\",product=\"badge\",provider=\"apple\",kind=\"renewal\"} 1",
                  "simplex_store_sales_daily{day=\"2026-11-01\",product=\"badge\",provider=\"google\",kind=\"new\"} 1",
-                 "simplex_store_sales_daily{day=\"2026-11-15\",product=\"badge\",provider=\"google\",kind=\"renewal\"} 1",
                  "simplex_store_sales_daily{day=\"2026-11-20\",product=\"name\",provider=\"crypto\",kind=\"new\"} 1"
                ]
   nonZero dailyAmounts
     `shouldBe` [ "simplex_store_sales_daily_amount{day=\"2026-10-25\",product=\"badge\",provider=\"apple\",kind=\"new\",currency=\"eur\"} 499",
-                 "simplex_store_sales_daily_amount{day=\"2026-11-12\",product=\"badge\",provider=\"apple\",kind=\"renewal\",currency=\"eur\"} 299",
                  "simplex_store_sales_daily_amount{day=\"2026-11-20\",product=\"badge\",provider=\"apple\",kind=\"renewal\",currency=\"eur\"} 499",
                  "simplex_store_sales_daily_amount{day=\"2026-11-20\",product=\"name\",provider=\"crypto\",kind=\"new\",currency=\"usd\"} 20000"
                ]
   family "simplex_store_sales_monthly"
-    `shouldBe` monthly "simplex_store_sales_monthly" [(apple "new", [0, 1, 0]), (apple "renewal", [0, 0, 2]), (badge "google" "new", [0, 0, 1]), (badge "google" "renewal", [0, 0, 1]), (badge "stripe" "new", [1, 0, 0]), (name "crypto", [0, 0, 1])]
+    `shouldBe` monthly "simplex_store_sales_monthly" [(apple "new", [0, 1, 0]), (apple "renewal", [0, 0, 1]), (badge "google" "new", [0, 0, 1]), (badge "stripe" "new", [1, 0, 0]), (name "crypto", [0, 0, 1])]
   family "simplex_store_sales_monthly_amount"
     `shouldBe` monthly
       "simplex_store_sales_monthly_amount"
-      [(apple "new" <> eur, [0, 499, 0]), (apple "renewal" <> eur, [0, 0, 798]), (badge "stripe" "new" <> usd, [500, 0, 0]), (name "crypto" <> usd, [0, 0, 20000])]
+      [(apple "new" <> eur, [0, 499, 0]), (apple "renewal" <> eur, [0, 0, 499]), (badge "stripe" "new" <> usd, [500, 0, 0]), (name "crypto" <> usd, [0, 0, 20000])]
   typedSamples (salesText (dayAt 2026 11 21 12) []) `shouldBe` []
   where
     dayAt :: Integer -> Int -> Int -> Integer -> UTCTime

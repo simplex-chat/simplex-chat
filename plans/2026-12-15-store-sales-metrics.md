@@ -17,22 +17,21 @@ Each scrape reads the sales from the database and answers them by UTC day for th
 A store payment's first charge is recorded in its credit's transaction, at the same time, so it is not counted again.
 
 A subscription check records the store's latest charge also when it grants no months for it.
-Migration `20261215_charge_flags` adds to `subscription_charges`:
+Migration `20261215_charge_revoked` adds to `subscription_charges`:
 
 | Column | Value |
 |---|---|
 | `revoked` | 1 once the store reports the charge revoked |
-| `offer` | 1 for an offer charge |
 
-A renewal counts when `revoked = 0` and, for an offer, its amount is unknown or above 0.
-Charges recorded before the migration have 0 in both.
+A renewal counts when `revoked = 0`.
+Charges recorded before the migration have 0.
 
 ```mermaid
 stateDiagram-v2
   [*] --> recorded: store reports charge
   recorded --> recorded: reported again, not revoked
   recorded --> revoked: reported revoked
-  recorded --> [*]: counted, unless a free offer
+  recorded --> [*]: counted
   revoked --> [*]: not counted
 ```
 
@@ -64,7 +63,6 @@ Refunds are not subtracted.
 - a paid crypto name invoice and a paid Stripe badge invoice in another month;
 - an open invoice holding money, not counted;
 - an Apple purchase with its first charge and a renewal, its row updated later by a check;
-- an Apple renewal revoked after it was recorded, a free offer and a paid offer;
-- a Google offer with no price, counted;
+- an Apple renewal revoked after it was recorded;
 - a Google purchase with no price;
 - the days and months between sales at 0.

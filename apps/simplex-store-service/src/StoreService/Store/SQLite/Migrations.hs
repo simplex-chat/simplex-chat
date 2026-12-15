@@ -26,7 +26,7 @@ schemaMigrations =
     ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
     ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions),
     ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening),
-    ("20261215_charge_flags", m20261215_charge_flags, Just down_m20261215_charge_flags)
+    ("20261215_charge_revoked", m20261215_charge_revoked, Just down_m20261215_charge_revoked)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -636,21 +636,19 @@ ALTER TABLE @invoices DROP COLUMN screened_at;
 ALTER TABLE @invoices DROP COLUMN screening_since;
 |]
 
-m20261215_charge_flags :: Query
-m20261215_charge_flags =
+m20261215_charge_revoked :: Query
+m20261215_charge_revoked =
   withPrefix
     servicePrefix
     [sql|
 ALTER TABLE @subscription_charges ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE @subscription_charges ADD COLUMN offer INTEGER NOT NULL DEFAULT 0;
 |]
 
-down_m20261215_charge_flags :: Query
-down_m20261215_charge_flags =
+down_m20261215_charge_revoked :: Query
+down_m20261215_charge_revoked =
   withPrefix
     servicePrefix
     [sql|
-ALTER TABLE @subscription_charges DROP COLUMN offer;
 ALTER TABLE @subscription_charges DROP COLUMN revoked;
 |]
 
