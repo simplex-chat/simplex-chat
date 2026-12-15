@@ -1441,7 +1441,6 @@ testXFTPUncommittedDescriptionDownload ps =
           bob <##. "critical error: "
           bob <## "please restart the app"
           agentRcvFiles bob `shouldEventuallyReturn` [[0]]
-          skipDeletedDownloadErrors bob
         bob ##> "/_stop"
         bob <## "chat stopped"
         bob ##> "/_start"
@@ -1453,8 +1452,6 @@ testXFTPUncommittedDescriptionDownload ps =
   where
     opts = (testOpts :: ChatOpts) {autoAcceptFileSize = 200000}
     agentRcvFiles cc = withCCAgentTransaction cc (`DB.query_` "SELECT count(1) FROM rcv_files WHERE deleted = 0") :: IO [[Int]]
-    skipDeletedDownloadErrors cc =
-      timeout 1000000 (getTermLine cc) >>= mapM_ (\l -> (l `shouldStartWith` "chat db error: SERcvFileNotFoundXFTP") >> skipDeletedDownloadErrors cc)
 
 testRedeliveredUncommittedInlineChunk :: HasCallStack => TestParams -> IO ()
 testRedeliveredUncommittedInlineChunk =
