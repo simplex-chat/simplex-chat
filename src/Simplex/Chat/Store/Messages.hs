@@ -3108,7 +3108,11 @@ getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = 
           LEFT JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
           LEFT JOIN group_members rm ON rm.group_id = i.group_id AND rm.member_id = i.quoted_member_id
           LEFT JOIN chat_items ri ON ri.shared_msg_id = i.quoted_shared_msg_id AND ri.group_id = i.group_id
-            AND (i.quoted_member_id IS NULL OR ri.group_member_id = rm.group_member_id)
+            AND CASE
+              WHEN i.quoted_sent = 1 THEN ri.group_member_id IS NULL
+              WHEN i.quoted_member_id IS NOT NULL THEN ri.group_member_id = rm.group_member_id
+              ELSE ri.group_member_id IS NULL
+            END
           LEFT JOIN contact_profiles rp ON rp.contact_profile_id = COALESCE(rm.member_profile_id, rm.contact_profile_id)
           LEFT JOIN group_members dbm ON dbm.group_member_id = i.item_deleted_by_group_member_id
           LEFT JOIN contact_profiles dbp ON dbp.contact_profile_id = COALESCE(dbm.member_profile_id, dbm.contact_profile_id)
@@ -3501,9 +3505,13 @@ getGroupNoItemReactionCount db GroupInfo {groupId} m =
             JOIN group_members m ON m.group_id = i.group_id
                                 AND ((i.group_member_id IS NULL AND m.member_category = ?)
                                     OR i.group_member_id = m.group_member_id)
-            WHERE i.group_id = r.group_id AND i.shared_msg_id = r.shared_msg_id
-              AND (m.member_id = r.item_member_id OR (r.item_member_id IS NULL AND i.group_member_id IS NULL))
+            WHERE i.group_id = r.group_id AND i.shared_msg_id = r.shared_msg_id AND m.member_id = r.item_member_id
           )
+          AND NOT (r.item_member_id IS NULL AND EXISTS (
+            SELECT 1
+            FROM chat_items i
+            WHERE i.group_id = r.group_id AND i.shared_msg_id = r.shared_msg_id AND i.group_member_id IS NULL
+          ))
       |]
       (groupId, groupMemberId' m, BI False, GCUserMember)
 

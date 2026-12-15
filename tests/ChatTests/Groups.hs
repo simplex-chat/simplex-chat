@@ -41,7 +41,7 @@ import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAg
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, getShortLinkConnReq, memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonChatInfo, toChatType)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), CIQuote (CIQuote, itemId), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta, quotedItem), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonChatInfo, toChatType)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
@@ -118,6 +118,7 @@ chatGroupTests = do
     it "group message quote of message not received is removed when its content is prohibited" testGroupQuoteProhibitedContent
     it "group message quote of removed message is not shown" testGroupQuoteRemovedMessage
     it "group message quote of user message is a mention unless its content is prohibited" testGroupQuoteUserMessage
+    it "group message quote of user message stored by an earlier version links to the message" testGroupQuoteUserMessageEarlierRow
     it "group message update" testGroupMessageUpdate
     it "group message edit history" testGroupMessageEditHistory
     it "group message delete" testGroupMessageDelete
@@ -1491,6 +1492,10 @@ testGroupQuoteReceivedContent =
       [(quotedSentAt, helloTs)] <- withCCTransaction cath $ \db ->
         DB.query db "SELECT r.quoted_sent_at, q.item_ts FROM chat_items r JOIN chat_items q ON q.shared_msg_id = r.quoted_shared_msg_id WHERE r.shared_msg_id = ?" (Only $ SharedMsgId "reply_1") :: IO [(UTCTime, UTCTime)]
       quotedSentAt `shouldBe` helloTs
+      sendReply "reply_4" helloMsgId (MemberId "unknown")
+      cath <# "#team bob> > quoted text"
+      cath <## "      reply"
+      lastItemQuoteId cath `shouldReturn` Nothing
 
 testGroupQuoteProhibitedContent :: HasCallStack => TestParams -> IO ()
 testGroupQuoteProhibitedContent =
@@ -1575,6 +1580,26 @@ testGroupQuoteRemovedMessage =
       agentSendBody bob connId $ quotedMsgBody (SharedMsgId "reply") MsgRef {msgId = Just hiMsgId, sentAt, sent = False, memberId = Just cathMemId} (MCText "hi") (MCText "reply")
       alice <# "#team bob> reply"
       alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Nothing)])
+
+testGroupQuoteUserMessageEarlierRow :: HasCallStack => TestParams -> IO ()
+testGroupQuoteUserMessageEarlierRow =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      createGroup2 "team" alice bob
+      threadDelay 1000000
+      alice #> "#team hello"
+      bob <# "#team alice> hello"
+      helloId <- lastItemId alice
+      bob `send` "> #team @alice (hello) hi"
+      bob <# "#team > alice hello"
+      bob <## "      hi"
+      alice <# "#team bob!> > alice hello"
+      alice <## "      hi"
+      lastItemQuoteId alice `shouldReturn` Just (read helloId)
+      withCCTransaction alice $ \db ->
+        DB.execute_ db "UPDATE chat_items SET quoted_member_id = (SELECT member_id FROM group_members WHERE member_category = 'user') WHERE chat_item_id = (SELECT MAX(chat_item_id) FROM chat_items)"
+      lastItemQuoteId alice `shouldReturn` Just (read helloId)
+      alice #$> ("/_get chat #1 count=1", chat', [((0, "hi"), Just (1, "hello"))])
 
 testGroupQuoteUserMessage :: HasCallStack => TestParams -> IO ()
 testGroupQuoteUserMessage =
@@ -16447,6 +16472,13 @@ itemPriority TestCC {chatController = cc} getChatCmd = do
   r <- sendChatCmdStr cc getChatCmd
   case r of
     Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {meta = CIMeta {priority}}]}) _) -> pure priority
+    _ -> fail $ show r
+
+lastItemQuoteId :: TestCC -> IO (Maybe ChatItemId)
+lastItemQuoteId cc = do
+  r <- sendChatCmdStr cc "/_get chat #1 count=1"
+  case r of
+    Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem}]}) _) -> pure $ quotedItem >>= \CIQuote {itemId = quotedId} -> quotedId
     _ -> fail $ show r
 
 lastSndMsgPriority :: TestCC -> IO (Maybe Int)
