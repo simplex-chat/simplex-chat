@@ -27,6 +27,7 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Char8 as BS
 import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
+import Data.List (isPrefixOf)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1)
 import Data.Time.Clock (getCurrentTime)
@@ -551,37 +552,39 @@ testPrepareImageCApi _ = do
   picture <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (\path -> cChatResizeImageFile path 261120 (-1))
   preview <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (`cChatResizeImageFileUri` 14000)
   let prepared = PPPrepared {picture = Just $ T.pack picture, preview = T.pack preview}
-  prepareImageC (Just "./tests/fixtures/test.jpg") 1 0 0 `shouldReturn` prepared
+  prepareImageC (Just "./tests/fixtures/test.jpg") True Nothing `shouldReturn` prepared
   jpeg <- FD.fdFD . fst <$> FD.openFile "./tests/fixtures/test.jpg" ReadMode False
-  json <- peekCAString =<< cChatPrepareImage nullPtr jpeg 1 0 0 261120 (-1) 14000 0
+  json <- peekCAString =<< withCString (prepareOptions True False (Just 261120) 14000 Nothing) (cChatPrepareImage nullPtr jpeg)
   J.eitherDecode (LB.pack json) `shouldBe` Right prepared
+  PPRefused refusal <- preparedC (Just "./tests/fixtures/test.jpg") "{\"picked\":true}"
+  refusal `shouldSatisfy` ("invalid options: " `isPrefixOf`)
 
 testPreparePreviewCApi :: TestParams -> IO ()
 testPreparePreviewCApi _ = do
   jpeg <- B.readFile "./tests/fixtures/test.jpg"
-  forM_ [(0, 14000), (1, 12500)] $ \(square, previewMaxSize) -> do
-    Right preview <- prepareOne pickedLimits (InputBytes jpeg) (square /= 0) (PrepareDataUri $ fromIntegral previewMaxSize)
-    preparedC (Just "./tests/fixtures/test.jpg") 1 0 square 0 previewMaxSize 0 `shouldReturn` PPPrepared {picture = Nothing, preview = decodeLatin1 preview}
+  forM_ [(False, 14000), (True, 12500)] $ \(square, previewMaxSize) -> do
+    Right preview <- prepareOne pickedLimits (InputBytes jpeg) square (PrepareDataUri previewMaxSize)
+    preparedC (Just "./tests/fixtures/test.jpg") (prepareOptions True square Nothing previewMaxSize Nothing) `shouldReturn` PPPrepared {picture = Nothing, preview = decodeLatin1 preview}
 
 testPrepareImageStatusesCApi :: TestParams -> IO ()
 testPrepareImageStatusesCApi ps = do
-  PPAnimation preview <- prepareImageC (Just "./tests/fixtures/gif/animated.gif") 1 0 0
+  PPAnimation preview <- prepareImageC (Just "./tests/fixtures/gif/animated.gif") True Nothing
   preview `shouldSatisfy` ("data:image/" `T.isPrefixOf`)
-  PPAnimation _ <- prepareImageC (Just "./tests/fixtures/gif/animated-1921x1920.gif") 0 0 0
-  PPAnimationBeyondOthers _ <- prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") 1 0 0
-  prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") 0 0 0 `shouldReturn` PPTooLarge
+  PPAnimation _ <- prepareImageC (Just "./tests/fixtures/gif/animated-1921x1920.gif") False Nothing
+  PPAnimationBeyondOthers _ <- prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") True Nothing
+  prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") False Nothing `shouldReturn` PPTooLarge
   wide <- writeTmp ps "wide.webp" . webpWithCanvas (4320, 4320) =<< B.readFile "./tests/fixtures/webp/animated.webp"
-  PPAnimationBeyondOthers _ <- prepareImageC (Just wide) 1 0 0
+  PPAnimationBeyondOthers _ <- prepareImageC (Just wide) True Nothing
   forM_ unsupported $ \(name, bytes) -> do
     path <- writeTmp ps name bytes
-    r <- prepareImageC (Just path) 1 0 0
+    r <- prepareImageC (Just path) True Nothing
     (name, r) `shouldBe` (name, PPUnsupported)
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
-  PPRefused _ <- prepareImageC (Just broken) 1 0 0
-  PPTransient _ <- prepareImageC (Just "./tests/fixtures/missing.jpg") 1 0 0
-  prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 17 `shouldReturn` PPTooLarge
-  PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 512
-  PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") 1 1 100000
+  PPRefused _ <- prepareImageC (Just broken) True Nothing
+  PPTransient _ <- prepareImageC (Just "./tests/fixtures/missing.jpg") True Nothing
+  prepareImageC (Just "./tests/fixtures/test.jpg") True (Just 17) `shouldReturn` PPTooLarge
+  PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") True (Just 512)
+  PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") True (Just 100000)
   pure ()
   where
     unsupported =
@@ -608,9 +611,9 @@ testOthersPixelLimitCApi ps = do
         ]
   forM_ large $ \(name, bytes) -> do
     path <- writeTmp ps name bytes
-    r <- prepareImageC (Just path) 0 0 0
+    r <- prepareImageC (Just path) False Nothing
     (name, r) `shouldBe` (name, PPTooLarge)
-  PPPrepared _ _ <- prepareImageC (Just $ tmpPath ps </> "large.webp") 1 0 0
+  PPPrepared _ _ <- prepareImageC (Just $ tmpPath ps </> "large.webp") True Nothing
   pure ()
   where
     le16 v = B.pack [fromIntegral v, fromIntegral (v `div` 256 :: Int)]
@@ -638,9 +641,12 @@ testImageOpenCApi ps = do
   (info, plainImage) <- imageOpen "./tests/fixtures/test.jpg" Nothing 0 (100, 100)
   info `shouldBe` [0, 160, 90, 1, 1, 0, 0]
   cChatImageClose plainImage
-  (encryptedInfo, encryptedImage) <- imageOpen encrypted (Just $ LB.unpack $ J.encode args) 0 (100, 100)
+  let CFArgs key nonce = args
+  (encryptedInfo, encryptedImage) <- imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (100, 100)
   encryptedInfo `shouldBe` info
   cChatImageClose encryptedImage
+  (wrongKeyInfo, wrongKeyImage) <- imageOpen encrypted (Just (BS.unpack $ strEncode key, "")) 0 (100, 100)
+  (take 1 wrongKeyInfo, wrongKeyImage == nullPtr) `shouldBe` ([2], True)
   quadrants <- encodeRGB 100 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32
   rotated <- writeTmp ps "rotated.jpg" $ jpegWithExif 6 quadrants
   ([0, 32, 64, 1, 1, 0, 0], rotatedImage) <- imageOpen rotated Nothing 1 (4320, 4320)
@@ -657,24 +663,24 @@ testImageOpenCApi ps = do
 
 testImageOpenAnimationsCApi :: TestParams -> IO ()
 testImageOpenAnimationsCApi ps = do
-  ([0, 160, 128, 2, 0, 1, 0], gif) <- imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (4320, 4320)
+  ([4, 160, 128, 2, 0, 1, 0], gif) <- imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (4320, 4320)
   durations <- mapM (const $ fst <$> nextImageFrame gif (160, 128) 0) [1 .. 3 :: Int]
   cChatImageClose gif
   durations `shouldBe` [500, 500, 500]
-  ([0, 160, 128, 2, 0, 1, 0], webp) <- imageOpen "./tests/fixtures/webp/animated.webp" Nothing 0 (4320, 4320)
+  ([4, 160, 128, 2, 0, 1, 0], webp) <- imageOpen "./tests/fixtures/webp/animated.webp" Nothing 0 (4320, 4320)
   webpDurations <- mapM (const $ fst <$> nextImageFrame webp (160, 128) 0) [1 .. 2 :: Int]
   cChatImageClose webp
   webpDurations `shouldBe` [100, 100]
   (3 : _, outsideBounds) <- imageOpen "./tests/fixtures/gif/animated-1921x1920.gif" Nothing 0 (100, 100)
   cChatImageClose outsideBounds
-  ([4, w, h, 2, _, _, _], beyondOthers) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 1 (100, 100)
+  ([3, w, h, 2, _, _, _], beyondOthers) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 1 (100, 100)
   (duration, _) <- nextImageFrame beyondOthers (w, h) 0
   cChatImageClose beyondOthers
   duration `shouldBe` 0
   (2 : _, refused) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 0 (100, 100)
   refused `shouldBe` nullPtr
   wide <- writeTmp ps "wide.webp" . webpWithCanvas (4320, 4320) =<< B.readFile "./tests/fixtures/webp/animated.webp"
-  ([4, 100, 100, 2, 0, 1, 0], beyondOthersMemory) <- imageOpen wide Nothing 1 (100, 100)
+  ([3, 100, 100, 2, 0, 1, 0], beyondOthersMemory) <- imageOpen wide Nothing 1 (100, 100)
   cChatImageClose beyondOthersMemory
 
 testImageBmpHeaderCApi :: TestParams -> IO ()
@@ -695,18 +701,25 @@ writeTmp ps name bytes = path <$ B.writeFile path bytes
   where
     path = tmpPath ps </> name
 
-prepareImageC :: Maybe FilePath -> CInt -> CInt -> CInt -> IO PreparedPicture
-prepareImageC path picked share = preparedC path picked share 0 261120 14000
+prepareImageC :: Maybe FilePath -> Bool -> Maybe Int -> IO PreparedPicture
+prepareImageC path picked = preparedC path . prepareOptions picked False (Just 261120) 14000
 
-preparedC :: Maybe FilePath -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> IO PreparedPicture
-preparedC path picked share square maxSize previewMaxSize memoryMB = do
-  json <- peekCAString =<< maybe ($ nullPtr) withCString path (\cPath -> cChatPrepareImage cPath (-1) picked share square maxSize (-1) previewMaxSize memoryMB)
+prepareOptions :: Bool -> Bool -> Maybe Int -> Int -> Maybe Int -> String
+prepareOptions picked square maxSize previewMaxSize shareMemoryMB =
+  LB.unpack . J.encode . J.object $
+    ["picked" J..= picked, "square" J..= square, "previewMaxSize" J..= previewMaxSize]
+      <> maybe [] (\size -> ["picture" J..= J.object ["maxSize" J..= size, "format" J..= ("auto" :: String)]]) maxSize
+      <> maybe [] (\mb -> ["shareMemoryMB" J..= mb]) shareMemoryMB
+
+preparedC :: Maybe FilePath -> String -> IO PreparedPicture
+preparedC path options = do
+  json <- peekCAString =<< maybe ($ nullPtr) withCString path (\cPath -> withCString options $ cChatPrepareImage cPath (-1))
   either fail pure $ J.eitherDecode $ LB.pack json
 
-imageOpen :: String -> Maybe String -> CInt -> (CInt, CInt) -> IO ([Int], Ptr ())
-imageOpen source cryptoArgs picked (maxWidth, maxHeight) =
-  withCString source $ \cSource -> maybe ($ nullPtr) withCString cryptoArgs $ \cArgs -> allocaArray 7 $ \info -> do
-    image <- cChatImageOpen cSource cArgs picked maxWidth maxHeight info
+imageOpen :: String -> Maybe (String, String) -> CInt -> (CInt, CInt) -> IO ([Int], Ptr ())
+imageOpen source keyNonce picked (maxWidth, maxHeight) =
+  withCString source $ \cSource -> maybe ($ nullPtr) withCString (fst <$> keyNonce) $ \cKey -> maybe ($ nullPtr) withCString (snd <$> keyNonce) $ \cNonce -> allocaArray 7 $ \info -> do
+    image <- cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
     values <- map fromIntegral <$> peekArray 7 info
     pure (values, image)
 

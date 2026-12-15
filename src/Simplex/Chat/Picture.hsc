@@ -3,6 +3,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TupleSections #-}
 {-# LANGUAGE TypeApplications #-}
 
@@ -51,17 +52,20 @@ import Control.Exception (SomeException, bracket, bracketOnError, try)
 import Control.Monad (forM, forM_, when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
+import qualified Data.Aeson.TH as JQ
 import Data.Bits ((.|.))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Unsafe as BU
+import Data.Char (toLower)
 import Data.Int (Int64)
 import Data.Word (Word32, Word64, Word8)
 import Foreign (FinalizerPtr, ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newForeignPtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withForeignPtr)
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt (..), CSize (..))
+import Simplex.Messaging.Parsers (dropPrefix, enumJSON)
 import System.IO (Handle, SeekMode (..), hGetBuf, hSeek)
 import System.IO.Unsafe (unsafePerformIO)
 import UnliftIO (hFileSize, tryIO)
@@ -423,3 +427,5 @@ foreign import ccall "&sandbox_close" sandboxCloseFinalizer :: FinalizerPtr Sand
 foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> IO CString
 
 foreign import ccall unsafe "sandbox_status_message" sandboxStatusMessage :: CInt -> IO CString
+
+$(JQ.deriveFromJSON (enumJSON $ map toLower . dropPrefix "Prepare") ''PrepareFormat)

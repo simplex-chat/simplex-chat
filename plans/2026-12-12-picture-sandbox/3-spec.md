@@ -108,7 +108,7 @@ sequenceDiagram
   participant A as Sandbox API
   participant M as Module
   F->>F: cache hit, or key in the refused set?
-  F->>C: chat_image_open(source, crypto args, picked, box)
+  F->>C: chat_image_open(source, key, nonce, picked, box)
   C->>A: open limits input box
   A->>M: header, then the first frame's decode
   M-->>F: info, or status 1 or 2
@@ -127,15 +127,15 @@ sequenceDiagram
   participant C as Core export
   participant M as Module
   participant P as Platform
-  E->>C: chat_prepare_image(path or fd, sizes, share, memory left)
+  E->>C: chat_prepare_image(path or fd, options: sizes, share memory left)
   C->>M: one call: decode, resize, sharpen, search, encode both outputs
-  M-->>C: sent picture and preview data URI, or status
+  M-->>C: sent picture and preview data URI, or failure
   C-->>E: JSON
-  alt status 1, unsupported format
+  alt unsupported
     E->>P: convert (HEIC, camera RAW, BigTIFF)
     P-->>E: the app's own JPEG or PNG
     E->>C: master's chat_resize_image
-  else status 3 or 4, an animation
+  else animation or animationBeyondOthers
     E->>E: the file sent as it is, or as a file attachment
   end
   E->>E: compose shows the preview; the sent picture waits in a temporary file
@@ -166,8 +166,8 @@ Core exports in Mobile.hs, declared in SimpleXChat/SimpleX.h, Core.kt and libsim
 
 ```c
 typedef struct {
-  int32_t status; // 0 opened; 1 unsupported format; 2 refused; 3 the first frame of an animation outside the bounds;
-                  // 4 an animation beyond othersLimits by pixels, file size or memory estimate, opened as 3;
+  int32_t status; // 0 a still; 1 unsupported format; 2 refused; 3 the first frame of an animation outside the bounds
+                  // or beyond othersLimits by pixels, file size or memory estimate; 4 an animation to play;
                   // 5 a failure other than the picture's, not kept as refused (R6)
   int32_t width;
   int32_t height;
@@ -177,21 +177,41 @@ typedef struct {
   int32_t colour_profile; // 1 Display P3
 } chat_image_info;
 
-void *chat_image_open(const char *source, const char *crypto_args, int picked, int max_w, int max_h, chat_image_info *info);
+void *chat_image_open(const char *source, const char *key, const char *nonce, int picked, int max_w, int max_h, chat_image_info *info);
 int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
 void chat_image_close(void *image);
-char *chat_prepare_image(const char *path, int fd, int picked, int share, int square, int max_size, int png, int preview_max_size, int memory_mb);
+char *chat_prepare_image(const char *path, int fd, const char *options);
 void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 ```
 
 | Export | Behaviour |
 |---|---|
 | `chat_resize_image*` (Mobile.hs:170-180) | kept: one `prepare` call with one output and `pickedLimits`; same arguments and results |
-| `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `crypto_args` is the JSON of `CryptoFileArgs`; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `crypto_args`, with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4 |
+| `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `key` and `nonce` as `chat_read_file` takes them (both NULL for a file that is not encrypted, status 2 when only one is NULL), with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4; for 0 and 3 the app shows one frame, for 4 it plays the frames |
 | `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows; a still's instance is freed after its frame, and a later call returns -1 |
 | `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
-| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL, with `pickedLimits`, or with `othersLimits` when `picked` is 0, as for the website picture of a link preview; with `share` 1, `FittedWithin 2000` and the memory `memory_mb` less 16 MiB, else `HalvedWithin 4320`; with `square` 1, cropped to the centre square, as for a profile picture; with `max_size` 0, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted with `max_size` 0, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`; `transient` with `failure` |
+| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL; `options` is the JSON of `PrepareImageOptions` below; with `picked` true, `pickedLimits`, with false `othersLimits`, as for the website picture of a link preview; with `shareMemoryMB`, the share extension's call: `FittedWithin 2000` and the memory `shareMemoryMB` less 16 MiB, else `HalvedWithin 4320`; with `square` true, cropped to the centre square, as for a profile picture; without `picture`, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted without the option `picture`, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`, also for options that do not parse; `transient` with `failure` |
 | `chat_image_bmp_header` | writes the 14-byte file header of a BMP whose remaining `len` bytes are `dib` |
+
+The options of `chat_prepare_image`, in Mobile/File.hs, by `defaultJSON`:
+
+```haskell
+data PrepareImageOptions = PrepareImageOptions
+  { picked :: Bool,
+    square :: Bool,
+    picture :: Maybe PictureOptions, -- omitted: the preview only
+    previewMaxSize :: Int,
+    shareMemoryMB :: Maybe Int -- the share extension's memory left
+  }
+
+data PictureOptions = PictureOptions
+  { maxSize :: Int,
+    format :: PrepareFormat -- "auto", "jpeg" or "png"
+  }
+```
+
+For example, a picked picture to send:
+`{"picked": true, "square": false, "picture": {"maxSize": 261120, "format": "auto"}, "previewMaxSize": 14000}`.
 
 Why the new exports are necessary: master's exports return one encoded output per call and no pixels;
 `open` and `next_frame` write pixels into the app's own bitmap, one copy for stills and frames alike;
@@ -312,16 +332,16 @@ Host:
 
 | File | Change |
 |---|---|
-| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` 0 and `max_size` 0; `downsampleImage` (:199) used only after status 1 |
+| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` false and without `picture`; `downsampleImage` (:199) used only after status 1 |
 | `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` | the view of core frames in place of `SwiftyGif` (:52), with the timing of section 2 and at most five playing (R7) |
 | `Shared/Views/Chat/ChatItem/CIImageView.swift`, `FullScreenMediaView.swift` | the core frames view in place of `SwiftyGif` (:110, :128; :127) |
-| `Shared/Views/Chat/ComposeMessage/ComposeView.swift` | `loadFromURL` (:366-381) and the preview (:345) from `chat_prepare_image`; status 1 decoded by `UIImage`, as now; status 3 and 4 as animations; sending (:1669) uses the prepared file |
+| `Shared/Views/Chat/ComposeMessage/ComposeView.swift` | `loadFromURL` (:366-381) and the preview (:345) from `chat_prepare_image`; `unsupported` decoded by `UIImage`, as now; `animation` and `animationBeyondOthers` as animations; sending (:1669) uses the prepared file |
 | `Shared/Views/Chat/ComposeMessage/NativeTextEditor.swift` | a pasted attachment (:241) kept as a file and prepared as a picked one |
 | `Shared/Views/Helpers/ImagePicker.swift` | `loadObject(ofClass: UIImage.self)` (:71, :99) replaced by the file representation |
-| `Shared/Views/UserSettings/UserProfile.swift`, `Shared/Views/Chat/Group/GroupProfileView.swift` | a pasted picture (:115; :96) written as its data to a temporary file and prepared with `square` 1 and `max_size` 0, in place of `UIPasteboard.general.image` |
+| `Shared/Views/UserSettings/UserProfile.swift`, `Shared/Views/Chat/Group/GroupProfileView.swift` | a pasted picture (:115; :96) written as its data to a temporary file and prepared with `square` true and without `picture`, in place of `UIPasteboard.general.image` |
 | `Shared/Views/Chat/ChatItem/MarkdownFileView.swift` | each picture of `imagesWithinBudget` (:114-130) opened in the sandbox, at most 100, and re-encoded from its pixels: opaque as JPEG, others as PNG |
 | `SimpleXChat/Theme/ChatWallpaperTypes.swift` | a wallpaper file (:335) through `chat_image_open` with `picked` 1 |
-| `SimpleX SE/ShareModel.swift`, `ShareView.swift` | the picture (:435) through `chat_prepare_image` with `share` 1 and the memory left; `tooLarge` shows the alert of part 1 (D13); the chats listed before their pictures are decoded (:111; :151, :166) |
+| `SimpleX SE/ShareModel.swift`, `ShareView.swift` | the picture (:435) through `chat_prepare_image` with the memory left as `shareMemoryMB`; `tooLarge` shows the alert of part 1 (D13); the chats listed before their pictures are decoded (:111; :151, :166) |
 | `SimpleX SE/SimpleX SE.entitlements` | `com.apple.developer.kernel.extended-virtual-addressing` (D7) |
 | `SimpleXChat/SimpleX.h`, `SimpleX.xcodeproj` | the exports; SwiftyGif removed |
 
@@ -335,10 +355,10 @@ Host:
 | `androidMain/.../item/CIImageView.android.kt`, `ImageFullScreenView.android.kt` | Coil's painters (:36-60; :29-35) replaced by the player of `AnimatedImage.kt` |
 | `desktopMain/.../platform/AnimatedImage.desktop.kt` | renamed to `commonMain/.../platform/AnimatedImage.kt`, a file rename (D15); frames from the core in place of Skia's `Codec` (:76); at most five playing |
 | `desktopMain/.../item/ImageFullScreenView.desktop.kt` | the still (:42) through `chatImageOpen` |
-| `commonMain/.../chat/ComposeView.kt`, `androidMain/.../chat/ComposeView.android.kt`, `commonMain/.../helpers/Utils.kt` | picked media (:379-393; :25-26) through `chatPrepareImage`; status 1 through the platform, as now; status 3 and 4 as animations; sending (:934; :188-235) uses the prepared file |
-| `androidMain/.../helpers/GetImageView.android.kt`, `desktopMain/.../helpers/GetImageView.desktop.kt` | the profile picture (:151; :38) through `chatPrepareImage` with `square` 1 and `max_size` 0 |
+| `commonMain/.../chat/ComposeView.kt`, `androidMain/.../chat/ComposeView.android.kt`, `commonMain/.../helpers/Utils.kt` | picked media (:379-393; :25-26) through `chatPrepareImage`; `unsupported` through the platform, as now; `animation` and `animationBeyondOthers` as animations; sending (:934; :188-235) uses the prepared file |
+| `androidMain/.../helpers/GetImageView.android.kt`, `desktopMain/.../helpers/GetImageView.desktop.kt` | the profile picture (:151; :38) through `chatPrepareImage` with `square` true and without `picture` |
 | `desktopMain/.../platform/PlatformTextField.desktop.kt`, `Modifier.desktop.kt` | a pasted (:178) or dropped (:40-63) picture without a file: the bytes of section 3 |
-| `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1; a website picture (:128) written to a temporary file and prepared with `picked` 0 and `max_size` 0 |
+| `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1; a website picture (:128) written to a temporary file and prepared with `picked` false and without `picture` |
 | `commonMain/.../platform/Core.kt`, `commonMain/cpp/android/simplex-api.c`, `commonMain/cpp/desktop/simplex-api.c` | the JNI of the new exports |
 | `common/build.gradle.kts` | Coil removed (:113-114) |
 
@@ -368,7 +388,7 @@ Host:
 | R6 | app tests: a refused key is not decoded again until the foreground or the wake |
 | R7 | desktopTest and SimpleX Unit Tests: a sixth animation shows its first frame; the timing of section 2 |
 | R8 | `picture-bench` (tests/PictureBench.hs), on a dispatch of build.yml with input `bench`, at -O2, on Linux x86-64, Linux aarch64 and macOS aarch64: master's send, two decodes and resizes by master's code in tests/Simplex/Chat/Image.hs, against one `chat_prepare_image`, alternating on one runner, with the peak RSS of each in a child process, and the time of `chat_image_open` with its frame; its job summary is linked in the pull request's description; library patches each with their own A/B; the display against the platforms' decoders, and the NDK's clang, in parts 4 and 5; memory of 10, 20 and 40 animations on desktop and Android |
-| R11 | `/Mobile API Tests/`: both limit sets, the pixel limit of pictures from others in every format, picked animations of status 4 |
+| R11 | `/Mobile API Tests/`: both limit sets, the pixel limit of pictures from others in every format, picked animations beyond othersLimits opened as status 3 |
 | R12 | `/Mobile API Tests/` and app tests: HEIC, a DNG and a NEF return status 1 and are converted by the platform |
 | R13 | `/Image resize/` and the sandbox tests: JPEGs past warnings and cut off, PNGs cut off, Adobe CMYK, colours of other profiles, TIFF codecs |
 | App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: Google Photos and the system photo picker, the 32-bit core; ios-sim: picked pictures and an animation |

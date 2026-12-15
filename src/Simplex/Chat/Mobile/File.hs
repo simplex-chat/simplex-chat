@@ -1,4 +1,5 @@
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -54,11 +55,13 @@ import Simplex.Chat.Controller (ChatController (..))
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Picture
 import Simplex.Chat.Util (chunkSize, encryptFile)
+import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
-import Simplex.Messaging.Parsers (dropPrefix, sumTypeJSON)
+import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Util (catchAll)
+import System.Directory (getFileSize)
 import System.Posix.Internals (c_close)
 import UnliftIO (Handle, IOMode (..), atomically, bracket, hClose, onException, withBinaryFile, withFile)
 
@@ -79,6 +82,23 @@ data PreparedPicture
   deriving (Eq, Show)
 
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "PP") ''PreparedPicture)
+
+data PrepareImageOptions = PrepareImageOptions
+  { picked :: Bool,
+    square :: Bool,
+    picture :: Maybe PictureOptions,
+    previewMaxSize :: Int,
+    shareMemoryMB :: Maybe Int
+  }
+
+data PictureOptions = PictureOptions
+  { maxSize :: Int,
+    format :: PrepareFormat
+  }
+
+$(JQ.deriveFromJSON defaultJSON ''PictureOptions)
+
+$(JQ.deriveFromJSON defaultJSON ''PrepareImageOptions)
 
 cChatWriteFile :: StablePtr ChatController -> CString -> Ptr Word8 -> CInt -> IO CJSONString
 cChatWriteFile cc cPath ptr len = do
@@ -215,21 +235,25 @@ cResizeImage encode output input = do
   r <- runCatchExceptT $ ExceptT $ input $ \i -> prepareOne pickedLimits i False output
   newCStringFromBS $ either (const "") encode r
 
-cChatPrepareImage :: CString -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
-cChatPrepareImage cPath fd picked share square maxSize png previewMaxSize memoryMB = do
-  r <- withInput (\input -> prepare limits input box (square /= 0) outputs) `catchAll` (pure . Left . FTransient . show)
+cChatPrepareImage :: CString -> CInt -> CString -> IO CJSONString
+cChatPrepareImage cPath fd cOptions = do
+  options <- J.eitherDecodeStrict' <$> B.packCString cOptions
+  r <-
+    withInput (\input -> either (pure . Left . FRefused . ("invalid options: " <>)) (prepareWith input) options)
+      `catchAll` (pure . Left . FTransient . show)
   newCStringFromLazyBS $ J.encode $ preparedPicture r
   where
     withInput = if cPath == nullPtr then readFd fd else readFilePath cPath
-    limits
-      | picked == 0 = othersLimits
-      | share /= 0 = pickedWithin $ min 4096 $ max 0 $ fromIntegral memoryMB - 16
-      | otherwise = pickedLimits
-    box = if share /= 0 then shareBox else displayBox
-    outputs = \case
-      OpenedStill | maxSize > 0 -> [PrepareFile (prepareFormat png) (fromIntegral maxSize), previewOutput]
-      _ -> [previewOutput]
-    previewOutput = PrepareDataUri $ fromIntegral previewMaxSize
+    prepareWith input PrepareImageOptions {picked, square, picture, previewMaxSize, shareMemoryMB} = prepare limits input box square outputs
+      where
+        limits
+          | not picked = othersLimits
+          | otherwise = maybe pickedLimits (\mb -> pickedWithin $ min 4096 $ max 0 $ mb - 16) shareMemoryMB
+        box = maybe displayBox (const shareBox) shareMemoryMB
+        outputs = \case
+          OpenedStill | Just (PictureOptions size fileFormat) <- picture -> [PrepareFile fileFormat size, previewOutput]
+          _ -> [previewOutput]
+        previewOutput = PrepareDataUri previewMaxSize
     preparedPicture = \case
       Right (OpenedStill, [Right file, Right uri]) -> PPPrepared {picture = Just $ decodeLatin1 $ B64.encode file, preview = decodeLatin1 uri}
       Right (OpenedStill, [Right uri]) -> PPPrepared {picture = Nothing, preview = decodeLatin1 uri}
@@ -241,8 +265,8 @@ cChatPrepareImage cPath fd picked share square maxSize png previewMaxSize memory
       Left (FRefused e) -> PPRefused {refusal = e}
       Left (FTransient e) -> PPTransient {failure = e}
 
-cChatImageOpen :: CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
-cChatImageOpen cSource cCryptoArgs picked maxWidth maxHeight info =
+cChatImageOpen :: CString -> CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
+cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info =
   (openSource =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show) >>= \case
     Right (opened, frames) -> do
       let (width, height) = framesSize frames
@@ -258,20 +282,22 @@ cChatImageOpen cSource cCryptoArgs picked maxWidth maxHeight info =
       | "data:image/" `B.isPrefixOf` source = case B.breakSubstring ";base64," source of
           (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (\bytes -> open othersLimits (InputBytes bytes) box) $ B64.decode $ B.drop 8 encoded
           _ -> pure $ Left $ FRefused "invalid data URI"
-      | cCryptoArgs == nullPtr = readFilePath cSource $ \input -> open limits input box
-      | otherwise = runExceptT (openEncrypted =<< liftIO (peekCString cSource)) >>= either (pure . Left . FRefused) pure
+      | cKey == nullPtr && cNonce == nullPtr = readFilePath cSource $ \input -> open limits input box
+      | cKey == nullPtr || cNonce == nullPtr = pure $ Left $ FRefused "invalid file key"
+      | otherwise = openEncrypted =<< peekCString cSource
     openEncrypted path = do
-      cfArgs <- liftEither . J.eitherDecodeStrict =<< liftIO (B.packCString cCryptoArgs)
-      let file = CryptoFile path $ Just cfArgs
-      size <- liftIO $ CF.getFileContentsSize file
-      if size > toInteger (maxFileBytes limits)
+      size <- getFileSize path
+      if size > toInteger (maxFileBytes limits) + toInteger C.authTagSize
         then pure $ Left FTooLarge
-        else liftIO . (\s -> open limits (InputBytes $ LB.toStrict s) box) =<< withExceptT show (CF.readFile file)
+        else do
+          key <- B.packCString cKey
+          nonce <- B.packCString cNonce
+          chatReadFile path key nonce >>= either (pure . Left . FRefused) (\s -> open limits (InputBytes $ LB.toStrict s) box)
     openedStatus = \case
       OpenedStill -> 0
-      OpenedAnimation -> 0
+      OpenedAnimation -> 4
       OpenedFirstFrame -> 3
-      OpenedBeyondOthers -> 4 :: Int
+      OpenedBeyondOthers -> 3 :: Int
     failureStatus = \case
       FUnsupported -> 1
       FTransient _ -> 5

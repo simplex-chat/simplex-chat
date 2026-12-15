@@ -137,7 +137,7 @@ masterSend path = do
 
 branchSend :: FilePath -> IO Int
 branchSend path = withCString path $ \cPath -> do
-  json <- cChatPrepareImage cPath (-1) 1 0 0 261120 (-1) 14000 0
+  json <- withCString "{\"picked\":true,\"square\":false,\"picture\":{\"maxSize\":261120,\"format\":\"auto\"},\"previewMaxSize\":14000}" $ cChatPrepareImage cPath (-1)
   s <- B.packCString json
   free json
   unless ("\"prepared\"" `B.isInfixOf` s) $ fail $ path <> ": " <> show s
@@ -145,7 +145,7 @@ branchSend path = withCString path $ \cPath -> do
 
 branchShow :: FilePath -> IO Int
 branchShow path = withCString path $ \cPath -> allocaArray 7 $ \info -> do
-  image <- cChatImageOpen cPath nullPtr 0 1080 1920 info
+  image <- cChatImageOpen cPath nullPtr nullPtr 0 1080 1920 info
   status : w : h : _ <- map fromIntegral <$> peekArray 3 info
   when (image == nullPtr || status /= (0 :: Int)) $ fail $ path <> ": status " <> show status
   duration <- allocaBytes (w * h * 4) $ \pixels -> cChatImageNextFrame image pixels (fromIntegral $ w * 4) 0
