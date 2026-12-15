@@ -2,6 +2,7 @@ package chat.simplex.app
 
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
+import android.system.OsConstants
 import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -11,6 +12,7 @@ import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatPrepareImage
+import chat.simplex.testjni.SignalHandlers
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -120,6 +122,26 @@ class PictureSandboxTest {
     }
     assertEquals((1..32).map { if (it % 2 == 0) 0 else 500 }, results.map { it.get(60, TimeUnit.SECONDS) })
     pool.shutdown()
+  }
+
+  @Test
+  fun replacedSignalHandler() {
+    val jpeg = file("handler.jpg", compressed(Bitmap.CompressFormat.JPEG, 8, 8))
+    assertEquals(0, statusWithIgnored(null, jpeg))
+    assertEquals(5, statusWithIgnored(OsConstants.SIGSEGV, jpeg))
+    assertEquals(5, statusWithIgnored(SignalHandlers.deadlineSignal(), jpeg))
+    assertEquals(0, statusWithIgnored(null, jpeg))
+  }
+
+  private fun statusWithIgnored(signal: Int?, jpeg: File): Int {
+    if (signal != null) assertTrue(SignalHandlers.ignore(signal))
+    val (info, image) = try {
+      open(jpeg.path, picked = 1)
+    } finally {
+      if (signal != null) assertTrue(SignalHandlers.restore(signal))
+    }
+    if (image != 0L) chatImageClose(image)
+    return info[0]
   }
 
   private fun open(source: String, picked: Int, box: Int = 4320, key: String? = null, nonce: String? = null): Pair<IntArray, Long> {
