@@ -1815,6 +1815,7 @@ jobs:
             git
             perl
             make
+            patch
             zip
           pacboy: >-
             toolchain:p
