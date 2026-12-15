@@ -36,6 +36,15 @@ final class ReadMoreTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testOnlyLongItemsAreFoldCandidates() throws {
+        let long = try XCTUnwrap(newItem(try recordedEvents("updates/group-read-more")[0]))
+        let short = ChatItem.getSample(1_000_001, .groupRcv(groupMember: GroupMember.sampleData), .now, "short", .rcvRead)
+        let im = ItemsModel(secondaryIMFilter: nil)
+        im.reversedChatItems = [long, short]
+        XCTAssertEqual(MergedItems.create(im, []).foldCandidates, [long.id])
+    }
+
     func testIOS15FoldsOnlyClearlyOverTheLimit() {
         let limits = FoldLimits(maxLines: 24, shownLines: 16)
         let paragraph = String(repeating: "word ", count: 600)

@@ -113,6 +113,10 @@ iOS, changed and new declarations:
 ```swift
 // Shared/Views/Chat/ChatItemView.swift, EnvironmentValues
 var readMore: (() -> Void)?      // default nil: the message is drawn whole
+var isFoldCandidate: Bool        // default false; true in ReadMoreRow
+
+// Shared/Views/Chat/ChatItemsMerger.swift, MergedItems
+let foldCandidates: Set<Int64>   // the items for which foldCandidate is true, computed in create
 
 // Shared/Views/Chat/ChatItem/MsgContentView.swift
 var openModal: ((Format) -> Void)? = nil      // MsgContentView and MarkdownView
@@ -154,12 +158,13 @@ func itemText(_ ci: ChatItem) -> String
 
 // Shared/Views/Chat/ChatView.swift
 @State var extendedItems: Set<Int64>                       // ChatView
-let isFoldCandidate: Bool                                  // ChatItemWithMenu: foldCandidate of the row's item
+let isFoldCandidate: Bool                                  // ChatItemWithMenu: the row's item in foldCandidates
 let readMore: (() -> Void)?                                // ChatItemWithMenu: nil but for an unextended candidate
 // ChatItemWithMenu: "Full screen" in the message menu
 func fullScreenButton(_ show: @escaping () -> Void) -> Button<some View>
 func updateItemsKeepingTop(of id: Int64, _ scrollView: EndlessScrollView<MergedItem>, _ items: [MergedItem])
-// the row of a fold candidate: the readMore environment, whether its text is long, the full-screen sheet
+// the row of a fold candidate: isFoldCandidate and readMore in the environment, whether its text is long,
+// the full-screen sheet
 struct ReadMoreRow<Content: View>: View {
     var chat: Chat
     var im: ItemsModel
@@ -290,7 +295,8 @@ foldCandidate(text, limits):
 ```
 
 - `text` is `itemText` of the item, without the reason of a report, or the text of a version in item info.
-- Callers: the chat row, once for its item (6.2), and each version in item info (6.5).
+- Callers: once per item, by the Kotlin row and by iOS `MergedItems.create` (6.2);
+  and each version in item info (6.5).
 - A non-candidate drawn over `maxLines` lines is drawn whole, without "Read more" and "Full screen" (D25).
 - The boundaries: 384 and 385 characters, 24 and 25 line breaks; silent 128 and 129, 8 and 9.
 
@@ -437,12 +443,16 @@ iOS:
 - `Shared/Views/Chat/ChatItemView.swift`: the environment key `ReadMore` (nil), as `Revealed` (`:17-19, 30-33`).
 - `Shared/Views/Chat/ChatView.swift`:
   - `@State var extendedItems: Set<Int64> = Set()` beside `revealedItems` (`:50`);
-  - `ChatItemWithMenu` (`:949-970`, declared at `:1736`) is passed, with `candidate = foldCandidate(itemText(ci), ...)`,
+  - `MergedItems.create` (`Shared/Views/Chat/ChatItemsMerger.swift:27`) adds each candidate item to `foldCandidates`,
+    when the items change;
+  - `ChatItemWithMenu` (`:949-970`, declared at `:1736`) is passed,
+    with `candidate = mergedItems.boxedValue.foldCandidates.contains(ci.id)`,
     `isFoldCandidate: candidate`
     and `readMore: candidate && !extendedItems.contains(ci.id) ? { readMore(ci.id) } : nil`;
   - `chatItemWithMenu` (`:2287`) draws the item of a non-candidate as master;
     it puts the item of a candidate, with its `contextMenu`, in `ReadMoreRow`, which adds
-    `.environment(\.readMore, readMore)`, `.onPreferenceChange(LongText.self) { long = $0 }` and the full-screen sheet.
+    `.environment(\.isFoldCandidate, true)`, `.environment(\.readMore, readMore)`,
+    `.onPreferenceChange(LongText.self) { long = $0 }` and the full-screen sheet.
 - `ChatView.readMore(id)`:
   - `extendedItems.insert(id)`;
   - `updateItemsKeepingTop(of: id, scrollView, mergedItems.boxedValue.items)`.
@@ -459,8 +469,8 @@ iOS:
 - `Shared/Views/Chat/ChatItem/FramedItemView.swift`:
   - `itemText(ci)` is the expression at `:436`, which `ciMsgContentView` uses in its place;
   - `FramedItemView` reads `@Environment(\.readMore)`.
-- `ciMsgContentView` (`:435-471`) draws its `MsgContentView` in `ReadMoreFold` when `foldCandidate(text, limits)`,
-  else as master:
+- `ciMsgContentView` (`:435-471`) draws its `MsgContentView` in `ReadMoreFold`
+  when `isFoldCandidate` of the environment, which `ReadMoreRow` sets; else as master:
   - `foldLimits(ci.meta)`, the line height of 6.1, and `folds: readMore != nil`;
   - `background`, the colour it passes as `containerBackground` (`:458`);
   - the Read more line: `MsgContentView` of `NSLocalizedString("Read more", comment: "profile description teaser")`
@@ -733,7 +743,8 @@ R1, R2, R7, D23 on the core's items:
   - `foldLimits` of the recorded items:
     - 24 and 16 for the normal and the high-priority message;
     - 8 and 4 for the silent ones;
-  - `foldCandidate` at the boundaries of 6.1.
+  - `foldCandidate` at the boundaries of 6.1;
+  - `ChatLayout` with a short message and a folded one has one Read more line, placed or not.
 - Kotlin, `runComposeUiTest`: `FramedItemView` with `ItemContext(readMore = {}, longText)`, in both layouts:
   - of the recorded items, the 30-line messages show 16 lines, the 12-line silent one 4,
     and the 8-line silent one is drawn whole;
@@ -747,6 +758,7 @@ R1, R2, R7, D23 on the core's items:
 - iOS, `ReadMoreTests`:
   - `foldLimits` of the recorded items;
   - `foldCandidate` at the boundaries of 6.1;
+  - `MergedItems.create` of a short and a 30-line message has only the long one in `foldCandidates`;
   - `ReadMoreFold` of 24 lines keeps their height, of 30 lines has the height of 16 lines and "Read more",
     in `UIHostingController.sizeThatFits`, so before any frame is drawn;
   - the preference `LongText` is true for 30 lines, folded or not, and false for 10;

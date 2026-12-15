@@ -208,6 +208,16 @@ class ReadMoreTest {
   }
 
   @Test
+  fun shortRowHasNoReadMoreLine() = runComposeUiTest {
+    val events = recordedEvents()
+    val chat = mutableStateOf<Chat?>(Chat.sampleData.copy(chatInfo = chatInfo(events[0])))
+    val short = ChatItem.getSampleData(1_000_001L, CIDirection.GroupRcv(GroupMember.sampleData), text = "short", status = CIStatus.RcvRead())
+    showView { ChatWithItems(listOf(short, newItem(events[0])), chat) }
+    val readMoreLines = onAllNodes(hasText("Read more", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size
+    assertEquals(1 to 1, texts("short") to readMoreLines)
+  }
+
+  @Test
   fun itemInfoFoldsEachVersion() = runSkikoComposeUiTest(tallWindow) {
     val response = json.decodeFromString<API>(Json.parseToJsonElement(fixtureText("read-more-info")).jsonObject.getValue("commands").jsonObject.values.single().toString())
     val info = (response as API.Result).res as CR.ApiChatItemInfo

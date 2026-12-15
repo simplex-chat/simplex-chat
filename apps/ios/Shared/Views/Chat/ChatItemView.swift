@@ -26,6 +26,10 @@ extension EnvironmentValues {
         static let defaultValue: (() -> Void)? = nil
     }
 
+    struct IsFoldCandidate: EnvironmentKey {
+        static let defaultValue: Bool = false
+    }
+
     var showTimestamp: Bool {
         get { self[ShowTimestamp.self] }
         set { self[ShowTimestamp.self] = newValue }
@@ -44,6 +48,11 @@ extension EnvironmentValues {
     var readMore: (() -> Void)? {
         get { self[ReadMore.self] }
         set { self[ReadMore.self] = newValue }
+    }
+
+    var isFoldCandidate: Bool {
+        get { self[IsFoldCandidate.self] }
+        set { self[IsFoldCandidate.self] = newValue }
     }
 }
 

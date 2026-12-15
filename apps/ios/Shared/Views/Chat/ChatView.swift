@@ -953,7 +953,7 @@ struct ChatView: View {
                         : voiceNoFrame
                         ? (g.size.width - 32)
                         : (g.size.width - 32) * 0.84
-                        let candidate = foldCandidate(itemText(ci), foldLimits(ci.meta))
+                        let candidate = mergedItems.boxedValue.foldCandidates.contains(ci.id)
                         ChatItemWithMenu(
                             im: im,
                             chat: $chat,
@@ -3570,6 +3570,7 @@ struct ReadMoreRow<Content: View>: View {
     var body: some View {
         let fullScreen: (() -> Void)? = long ? { showFullMessage = true } : nil
         content(fullScreen)
+            .environment(\.isFoldCandidate, true)
             .environment(\.readMore, readMore)
             .onPreferenceChange(LongText.self) { long = $0 }
             .appSheet(isPresented: $showFullMessage) {

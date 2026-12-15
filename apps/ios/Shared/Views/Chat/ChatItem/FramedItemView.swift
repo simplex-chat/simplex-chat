@@ -17,6 +17,7 @@ struct FramedItemView: View {
     @EnvironmentObject var m: ChatModel
     @EnvironmentObject var theme: AppTheme
     @Environment(\.chatLayout) private var chatLayout
+    @Environment(\.isFoldCandidate) private var isFoldCandidate
     @Environment(\.readMore) private var readMore
     @AppStorage(DEFAULT_CHAT_ITEM_ROUNDNESS) private var roundness = defaultChatItemRoundness
     @ObservedObject var chat: Chat
@@ -438,8 +439,6 @@ struct FramedItemView: View {
         let rtl = isRightToLeft(text)
         let ft = text == "" ? [] : ci.formattedText
         let background = chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)
-        let font = UIFont.preferredFont(forTextStyle: .body)
-        let limits = foldLimits(ci.meta)
         let message = MsgContentView(
             chat: chat,
             text: text,
@@ -460,9 +459,10 @@ struct FramedItemView: View {
             ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0
         )
         let v = Group {
-            if foldCandidate(text, limits) {
+            if isFoldCandidate {
+                let font = UIFont.preferredFont(forTextStyle: .body)
                 ReadMoreFold(
-                    limits: limits,
+                    limits: foldLimits(ci.meta),
                     lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,
                     background: background,
                     folds: readMore != nil,

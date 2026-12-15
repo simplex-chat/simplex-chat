@@ -329,7 +329,7 @@ bubbles follow one inset (plans/2026-10-25-classic-bubbles.md). The previews of 
   (14dp, user) is the distance from the bubble sides to message text, captions, an emoji under a quote or header and the
   end of the time. Header bands, the quote band and deleted and error items use
   [`Modifier.bubbleTextPadding(firstLineFontSize,
-  bottom)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L605-L607):
+  bottom)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L617-L619):
   `BUBBLE_SIDE_INSET` at the sides and the inset by the first and last baselines; a header followed by a quote or a
   forwarded header has no inset below. The header starts at `BUBBLE_SIDE_INSET` and its icon takes no height. Deleted
   and error items are drawn by
@@ -350,7 +350,7 @@ bubbles follow one inset (plans/2026-10-25-classic-bubbles.md). The previews of 
   with `TerminalMetaLayout`). In deleted and error items the time follows the text on its last baseline
   (`bubbleMetaOnBaseline`, the text aligned by `LastBaseline`), so a wrapped text keeps the time on its last line; in
   group invitations [`MetaOnLastBaseline(meta,
-  content)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L630-L642) places
+  content)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L642-L654) places
   it at the end of the card on its last baseline (the card bottom without a baseline, in intrinsic measurement; user).
   Message text, an emoji under a quote or header, decryption errors and group invitations end with `metaReserveCopy`;
   after text it starts with a breaking space (`breakBefore`), so the time alone moves to the next line, except in group
@@ -709,10 +709,10 @@ Layout controls:
 | Appearance › Themes, profile destination | `profileChatLayout(null)` "(default)"; the other layout | profile theme record, by `saveThemeToDatabase` and `apiSetUserUIThemes` |
 
 [terminalCardTop]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L147-L148
-[textBoxPadding]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L609-L616
+[textBoxPadding]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L621-L628
 [shapeStyleWithTail]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1347-L1399
 [fileIconOnBaseline]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIFileView.kt#L258-L262
-[bubbleMeta]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L618-L622
+[bubbleMeta]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L630-L634
 [chatItemTailEnabled]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L1232
 [terminalTextTop]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L141-L145
 [hasQuoteOrHeader]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L849-L850

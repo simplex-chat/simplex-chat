@@ -120,7 +120,7 @@ The main conversation view. Key responsibilities:
 
 ---
 
-## [3. ChatItemView](../../Shared/Views/Chat/ChatItemView.swift#L51)
+## [3. ChatItemView](../../Shared/Views/Chat/ChatItemView.swift#L60)
 
 **File**: [`Shared/Views/Chat/ChatItemView.swift`](../../Shared/Views/Chat/ChatItemView.swift)
 
@@ -199,6 +199,7 @@ Read more: a long message text is folded.
 - A folded live message draws its typing dots after "Read more".
 - VoiceOver reads the whole text; the Read more line of an unfolded text is hidden from it.
 - Only a fold candidate is folded: line breaks + characters / 16 over 24, 8 silent (`foldCandidate`).
+  `MergedItems.create` computes it once per item (`foldCandidates`); a candidate row sets `isFoldCandidate`.
   Other rows are drawn as on master, without the `readMore` environment, `ReadMoreRow` and `ReadMoreFold`.
 - The message menu of a long message, folded or extended, has "Full screen" (`fullScreenButton`),
   by the preference `LongText` that the fold sets and `ReadMoreRow` reads.

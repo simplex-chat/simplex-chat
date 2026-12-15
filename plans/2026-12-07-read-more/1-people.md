@@ -209,7 +209,7 @@ Rules:
   - On Android the screen is full screen.
   - On iOS it is a sheet.
   - On desktop it is over the chat.
-  - On iOS 15 the menu of a message over 24 drawn lines has it also when the message is not folded (D24).
+  - On iOS 15 the menu of a fold candidate over 24 drawn lines has it also when it is not folded (D24, D25).
 - R7 (U7). A silent message, sent without notification, is shown as its first 4 lines when it has over 8.
   It fades and has "Read more" as in R1, with 8 in place of 24 in the count of D25. Source: D10, D23, D25.
   - A message is silent by the priority its sender set, which every item has.
