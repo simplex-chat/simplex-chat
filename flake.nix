@@ -99,8 +99,8 @@
           }))
         ];
       }; in
-      let checkCpu = allFeatures: minimumCpu: files: let objdump = "${pkgs.lib.getBin pkgs.llvmPackages.llvm}/bin/llvm-objdump"; in ''
-        awk -f ${./scripts/nix/check-cpu.awk} <(${objdump} -d ${allFeatures} ${files}) <(${objdump} -d ${minimumCpu} ${files})
+      let checkCpu = allFeatures: minimumCpu: files: linkMap: let objdump = "${pkgs.lib.getBin pkgs.llvmPackages.llvm}/bin/llvm-objdump"; in ''
+        awk -v map=${linkMap} -f ${./scripts/nix/check-cpu.awk} <(${objdump} -d ${allFeatures} ${files}) <(${objdump} -d ${minimumCpu} ${files})
       ''; in
       let iosPostInstall = bundleName: ''
         ${pkgs.tree}/bin/tree $out
@@ -114,7 +114,7 @@
         find ${iosCpu (pkgs.gmp6.override { withStatic = true; })}/lib -name "*.a" -exec cp {} $out/_pkg \;
         # There is no static libc
         ${pkgs.tree}/bin/tree $out/_pkg
-        ${pkgs.lib.optionalString (system == "aarch64-darwin") (checkCpu "" "--private-header --mcpu=apple-a7" "$out/_pkg/*.a")}
+        ${pkgs.lib.optionalString (system == "aarch64-darwin") (checkCpu "" "--private-header --mcpu=apple-a7" "$out/_pkg/*.a" "")}
         for pkg in $out/_pkg/*.a; do
           chmod +w $pkg
           ${mac2ios.packages.${system}.mac2ios}/bin/mac2ios $pkg
@@ -316,7 +316,7 @@
                 # template haskell cross compilation. Thus we just pass them as linker options (-optl).
                 # 32-bit ARM only: processAgentMessageConn is too large for ARM's PC-relative constant-pool
                 # range at -O2; -O1 is appended after the cabal -O2 here, so it wins (aarch64 stays -O2).
-                setupBuildFlags = p.component.setupBuildFlags ++ map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-threaded" "-optl-lffi" "-optl-Wl,--version-script=${libsimplexExports}" "-optl-Wl,--gc-sections" "-optl-Wl,--pack-dyn-relocs=android" "-j1" "-O1"];
+                setupBuildFlags = p.component.setupBuildFlags ++ map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-threaded" "-optl-lffi" "-optl-Wl,--version-script=${libsimplexExports}" "-optl-Wl,--gc-sections" "-optl-Wl,--pack-dyn-relocs=android" "-optl-Wl,-Map=libsimplex.map" "-j1" "-O1"];
                 postInstall = ''
                   set -x
                   ${pkgs.tree}/bin/tree $out
@@ -354,7 +354,7 @@
                   done
 
                   ${pkgs.tree}/bin/tree $out/_pkg
-                  ${checkCpu "--mattr=+v8.6a,+crc,+crypto,+fullfp16,+dotprod,+i8mm,+bf16,+neon,+d32,+mp,+virtualization" "--mattr=+v7,+vfp3,+d32,+neon" "$out/_pkg/libsimplex.so"}
+                  ${checkCpu "--mattr=+v8.6a,+crc,+crypto,+fullfp16,+dotprod,+i8mm,+bf16,+neon,+d32,+mp,+virtualization" "--mattr=+v7,+vfp3,+d32,+neon" "$out/_pkg/libsimplex.so" "libsimplex.map"}
 
                   # Strip from debug symbols
                   find "$out/_pkg" -type f -name "*.so" -exec ${android32Pkgs.stdenv.cc.targetPrefix}strip --strip-unneeded {} +
@@ -491,7 +491,7 @@
                   done
 
                   ${pkgs.tree}/bin/tree $out/_pkg
-                  ${checkCpu "" "--mcpu=generic" "$out/_pkg/libsimplex.so"}
+                  ${checkCpu "" "--mcpu=generic" "$out/_pkg/libsimplex.so" ""}
 
                   # Strip from debug symbols
                   find "$out/_pkg" -type f -name "*.so" -exec ${androidPkgs.stdenv.cc.targetPrefix}strip --strip-unneeded {} +
