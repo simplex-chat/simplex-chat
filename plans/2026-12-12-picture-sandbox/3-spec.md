@@ -3,7 +3,8 @@
 Part 3 of the plan, for the agents who implement it and for code reviewers. Part 1:
 [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
-Line numbers are of master e574221e16, the merge base. Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
+Line numbers are of master e574221e16, the merge base.
+Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
 
 ## 1. Types
 
@@ -48,8 +49,8 @@ Master's Image.hs is renamed into the test suite as master's reference; it impor
 The command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
 The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c.
 
-Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel; `prepare`, 10 s and 50 µs per
-pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
+Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel;
+`prepare`, 10 s and 50 µs per pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
 most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB, 2 to 1,000 frames.
 
 ## 2. State machines
