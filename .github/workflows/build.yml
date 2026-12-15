@@ -125,6 +125,7 @@ jobs:
         shell: bash
         env:
           BASE_BRANCH: ${{ inputs.base }}
+          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           case "$GITHUB_EVENT_NAME" in
@@ -143,6 +144,8 @@ jobs:
                 echo "ios=true"
                 echo "vlc=true"
                 python3 scripts/ci/packages_release.py scopes
+                git fetch -q --depth=1 origin "$BEFORE"
+                python3 scripts/ci/packages_release.py changes "$BEFORE" | sed -n 's/^core=true$/llvm-tests=true/p'
               fi
               ;;
           esac >> "$GITHUB_OUTPUT"
@@ -1525,7 +1528,7 @@ jobs:
 
   llvm-tests:
     needs: maybe-release
-    if: needs.maybe-release.outputs.llvm-tests == 'true' || (github.event_name == 'push' && github.ref_type == 'branch' && needs.maybe-release.outputs.reduced != 'true')
+    if: needs.maybe-release.outputs.llvm-tests == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/llvm-tests.yml

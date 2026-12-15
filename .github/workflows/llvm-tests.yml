@@ -21,6 +21,7 @@ jobs:
     concurrency:
       group: llvm-tests-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
     env:
       branch: ${{ github.base_ref || github.ref_name }}
     steps:

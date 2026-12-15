@@ -41,7 +41,8 @@ Results:
 ### Scopes
 
 The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
-Both run llvm-tests for its scope, and pushes to master and stable run it too ([llvm-tests](#llvm-tests)).
+Both run llvm-tests for its scope, and pushes to master and stable that change the core's sources run it too
+([llvm-tests](#llvm-tests)).
 
 #### core
 
@@ -123,16 +124,18 @@ its unused code; the core tests are run on code compiled the same way.
   - scripts/ci/ios-sim/llvm-options.sh, the GHC options of the iOS core as a cabal.project stanza,
     also used by build-core.sh of ios-sim.
 - CI: job llvm-tests of build.yml, with the reusable workflow llvm-tests.yml, on macos-latest aarch64,
-  on pushes to master and stable in simplex-chat/simplex-chat and for a pull request that changes its globs;
-  by hand on any branch (workflow_dispatch):
+  on a push to master or stable in simplex-chat/simplex-chat that changes `CORE_SOURCES` of packages_release.py
+  since the previous push, and for a pull request that changes its globs; by hand on any branch (workflow_dispatch):
   - simplex-chat-test built with every package compiled with `-fllvm -dno-llvm-mangler`, LLVM 19's opt,
     and LLVM 19's llc with `-mcpu=apple-a7` in place of GHC's CPU options, at the optimisation levels of a release;
   - a check that Markdown.o of the core has the Mach-O flag `SUBSECTIONS_VIA_SYMBOLS`,
     which GHC's native code generator does not set on aarch64;
   - the whole suite.
+- Queue: the runs of one branch wait in a queue (`queue: max`), so that each push is tested;
+  on a pull request, a push cancels the run of the previous push.
 - Caches: the cabal store and dist-newstyle under `llvm-tests-…`, about 0.55 GB;
   the GHC installation from the cache that build-macos saves.
-- Time: about 2.5 h with nothing cached (build 110 min, suite 28 min);
+- Time: 146–170 min with nothing cached, the usual case in this repository (build 110–128 min, suite 28–32 min);
   about 45 min with the build of the same commit cached; in between when sources changed,
   as simplexmq takes 18 min, the core library 36 min and the test suite 32 min to compile.
 - Local, on an Apple-silicon Mac:

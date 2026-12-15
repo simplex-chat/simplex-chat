@@ -33,7 +33,9 @@ CI:
   as a cabal.project stanza;
 - ios-sim: build-core.sh compiles the simulator core with this stanza;
 - llvm-tests.yml, job llvm-tests of build.yml: simplex-chat-test compiled with this stanza on macos-latest aarch64,
-  the whole suite, on pushes to master and stable and for pull requests that change the workflow or the script.
+  the whole suite, on pushes to master and stable that change the core's sources (`CORE_SOURCES`)
+  and for pull requests that change the workflow or the script;
+  the runs of pushes wait in a queue (`queue: max`), so that none is cancelled.
 
 ```mermaid
 flowchart LR
@@ -47,7 +49,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  N["flake.nix<br>iosLlvmGhcOptions"] --> H["Hydra: iOS release core"]
+  N["flake.nix<br>iosLlvmGhcOptions"] --> H["Nix: iOS release core"]
   C["llvm-options.sh<br>cabal stanza"] --> I["ios-sim: simulator core,<br>Debug export list, smoke test"]
   C --> T["llvm-tests: simplex-chat-test"]
 ```
@@ -103,7 +105,9 @@ Build time, minutes, on GitHub's runners:
 
 | | master-914 | this change |
 |---|---|---|
-| Nix iOS release core, `nix build`, macos-26, 3 CPUs | 45 | 96 |
+| Nix iOS release core, macos-26, 3 CPUs: simplexmq and simplex-chat, built for each core | 19.9 | 51.6 |
+| — the dependencies, built once per change of a dependency, GHC or LLVM | 25.4, 83 fetched from caches | 51.1–52.0, all built |
+| — the whole `nix build` | 45 | 96–103 |
 | ios-sim, core of build-core.sh | 29.9 | 79.2; 95.5 in the pull request's build |
 | llvm-tests, nothing cached | — | 146.5: setup 8.4, build 109.7, suite 27.9; 148.8 in the pull request's build |
 | llvm-tests, build of the same commit cached | — | 45 in the experiment, of which the suite 32.9 |

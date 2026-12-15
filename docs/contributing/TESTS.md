@@ -27,8 +27,8 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - With `CI=true`, set on GitHub's runners, the tests marked `xdescribe''` and `xit''` are skipped, and on macOS those marked `xitMacCI` ([ChatTests/Utils.hs](../../tests/ChatTests/Utils.hs)); the tests marked `xit'` are skipped on Linux.
 - [tests/fixtures](../../tests/fixtures): images and files sent in the tests, TLS credentials of the test servers, and the [app fixtures](#app-fixtures) in `api`.
 - In the full matrix of build.yml, the whole suite runs on Linux x86_64 and on macOS aarch64; on a draft pull request, the tests matched by its `ci-tests` block run.
-  On pushes to master and stable, the whole suite also runs on macOS aarch64 compiled with GHC's LLVM backend,
-  as the iOS core is ([llvm-tests](../../scripts/ci/README.md#llvm-tests)).
+  On pushes to master and stable that change the core's sources, the whole suite also runs on macOS aarch64
+  compiled with GHC's LLVM backend, as the iOS core is ([llvm-tests](../../scripts/ci/README.md#llvm-tests)).
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 
 ### Suites
