@@ -16,6 +16,7 @@ import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, 
 import Control.Logger.Simple
 import Control.Monad (forever, void, when)
 import Control.Monad.Except (runExceptT)
+import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
 import qualified Data.ByteString.Char8 as B
@@ -29,7 +30,7 @@ import Simplex.Chat.Badges (BadgeProof, BadgeStatus (..), BadgeType (..), FileSi
 import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Commands (execChatCommand')
-import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, roundedFDCount)
+import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, roundedFDCount, withContactLock)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIFile (..), CIQuote (CIQuote, content, formattedText), Chat (..), ChatItem (..), ChatRef (..), ChatType (..))
 import Simplex.Chat.Messages.CIContent (MsgDirectionI, ciMsgContent)
@@ -94,6 +95,7 @@ chatFileTests = do
     it "error receiving file" testXFTPRcvError
     it "receive accepted file whose description was redelivered after chat stop" testXFTPRedeliveredDescriptionAccepted
     it "cancel receiving file, repeat receive" testXFTPCancelRcvRepeat
+    it "cancel receiving file while a download event waits" testXFTPCancelRcvWaitingEvent
     it "receiving file from unknown relays resets it, the event has the previous item" testXFTPRcvRelaysNotApproved
     it "should accept file automatically with CLI option" testAutoAcceptFile
     it "should prohibit file transfers in groups based on preference" testProhibitFiles
@@ -1543,6 +1545,37 @@ testXFTPCancelRcvRepeat =
       dest `shouldBe` src
   where
     cfg = testCfg {xftpDescrPartSize = 200}
+
+testXFTPCancelRcvWaitingEvent :: HasCallStack => TestParams -> IO ()
+testXFTPCancelRcvWaitingEvent ps = do
+  descrReady <- newTVarIO False
+  let hook _ evt = do
+        case evt of
+          Right CEvtRcvFileDescrReady {} -> atomically $ writeTVar descrReady True
+          _ -> pure ()
+        pure evt
+  withXFTPServer ps $
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "bob" bobProfile $ \bob -> do
+        connectUsers alice bob
+        alice #> "/f @bob ./tests/fixtures/test.pdf"
+        alice <## "use /fc 1 to cancel sending"
+        bob <# "alice> sends file test.pdf (266.0 KiB / 272376 bytes)"
+        bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+        alice <## "completed uploading file 1 (test.pdf) for bob"
+        timeout 10000000 (atomically $ readTVar descrReady >>= check) `shouldReturn` Just ()
+        Right () <- (`runReaderT` chatController bob) . runExceptT . withContactLock "test" 2 . liftIO $ do
+          bob ##> ("/fr 1 " <> tmpDir ps)
+          bob
+            <### [ ConsoleString $ "saving file 1 from alice to " <> tmpFile ps "test.pdf",
+                   "started receiving file 1 (test.pdf) from alice"
+                 ]
+          (withCCAgentTransaction bob $ \db -> DB.query_ db "SELECT status FROM rcv_files" :: IO [[String]]) `shouldEventuallyReturn` [["complete"]]
+          bob ##> "/fc 1"
+          bob <## "cancelled receiving file 1 (test.pdf) from alice"
+        bob <### replicate 3 (StartsWith "chat db error: SERcvFileNotFoundXFTP")
+        bob ##> "/fs 1"
+        bob <## "receiving file 1 (test.pdf) not accepted yet, use /fr 1 to receive file"
 
 testXFTPRcvRelaysNotApproved :: HasCallStack => TestParams -> IO ()
 testXFTPRcvRelaysNotApproved ps = do
