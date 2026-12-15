@@ -393,7 +393,7 @@ processAgentMsgRcvFile _corrId aFileId msg = do
       Just user -> process user fileId `catchAllErrors` eToView
       _ -> do
         lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
-        throwChatError $ CENoRcvFileUser $ AgentRcvFileId aFileId
+        throwError $ ChatErrorStore $ SERcvFileNotFoundXFTP $ AgentRcvFileId aFileId
   where
     withEntityLock_ :: Maybe ChatRef -> CM a -> CM a
     withEntityLock_ = \case
