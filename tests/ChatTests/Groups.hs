@@ -10847,6 +10847,7 @@ testScopedSupportDontUpdateMainScope =
       bob #> "#team hello"
       [alice, cath] *<# "#team bob> hello"
       msgItemId <- lastItemId bob
+      helloMsgId <- itemSharedMsgId bob
 
       threadDelay 1000000
 
@@ -10861,9 +10862,13 @@ testScopedSupportDontUpdateMainScope =
       bob <## "#team: you don't have permission to send messages"
 
       bob ##> ("/_update item #1(_support) " <> msgItemId <> " text hello again")
-      bob <# "#team (support) [edited] hello again"
+      bob <## "#team: you don't have permission to send messages"
+
+      bobMemId <- memberIdByName alice "bob"
+      GroupMember {groupId, activeConn = Just conn} <- getTestMember bob "team" "alice"
+      runExceptT (sendDirectMemberMessage conn (XMsgUpdate helloMsgId (MCText "hello again") M.empty Nothing Nothing (Just $ MSMember bobMemId) Nothing MPNormal Nothing) groupId) `runReaderT` chatController bob
+        >>= either (fail . show) (\_ -> pure ())
       alice <## "error: member is not allowed to send messages"
-      cath <## "error: member is not allowed to send messages"
 
       alice #$> ("/_get chat #1 count=2", chat, [(0, "hello"), (1, "changed role of bob to observer (signed)")])
       cath #$> ("/_get chat #1 count=2", chat, [(0, "hello"), (0, "changed role of bob to observer (signed)")])
