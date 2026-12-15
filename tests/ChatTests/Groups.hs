@@ -58,7 +58,7 @@ import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Messaging.Agent (createConnection, joinConnection, prepareConnectionToJoin, sendMessages, vrValue)
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite
-import Simplex.Messaging.Agent.Protocol (CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
+import Simplex.Messaging.Agent.Protocol (ConnShortLink, ConnectionRequestUri, CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
 import Simplex.Messaging.Agent.RetryInterval
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -1982,12 +1982,9 @@ testGroupMemFwdInvalidMember =
       memberConnCount bob "cath" `shouldReturn` 0
   where
     sendMemFwd cc toName memId p = do
-      let ChatController {smpAgent} = chatController cc
-      introInv <- withCCUser cc $ \user ->
-        runExceptT (createConnection smpAgent NRMInteractive (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff False SMSubscribe)
-          >>= either (fail . show) (\(_, CCLink groupConnReq _) -> pure IntroInvitation {groupConnReq})
+      groupConnReq <- newAgentInvitation cc
       connId <- relayConnIdToMember cc toName
-      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo memId GRMember Nothing p Nothing) introInv)
+      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo memId GRMember Nothing p Nothing) IntroInvitation {groupConnReq})
     memberConnCount :: TestCC -> T.Text -> IO Int
     memberConnCount cc name = do
       [Only n] <- withCCTransaction cc $ \db ->
@@ -2010,7 +2007,7 @@ testMemberContactGroupLinkInvRejected =
       cath <## "to accept: /accept_member_contact @bob"
       cath <## "to reject: /delete @bob (the sender will NOT be notified)"
       Contact {groupDirectInv = Just GroupDirectInvitation {groupDirectInvLink}} <- getTestCCContact cath 3
-      joinWithGroupLinkReply cath groupDirectInvLink $ Right groupLinkInv
+      joinWithConnInfo cath groupDirectInvLink $ XGrpLinkInv groupLinkInv
       bob <##. "chat message error: x.grp.link.inv: connection not requested via address"
       bob ##> "/ms team"
       bob
@@ -2027,9 +2024,9 @@ testInvitationGroupLinkInvRejected :: HasCallStack => TestParams -> IO ()
 testInvitationGroupLinkInvRejected =
   testChat2 aliceProfile bobProfile $
     \alice bob -> do
-      replyToInvitation alice bob $ Right groupLinkInv
+      replyToInvitation alice bob $ XGrpLinkInv groupLinkInv
       alice <##. "chat message error: x.grp.link.inv: connection not requested via address"
-      replyToInvitation alice bob $ Left GroupLinkRejection {fromMember = MemberIdRole (MemberId "host") GROwner, invitedMember = MemberIdRole (MemberId "invited") GRMember, groupProfile = groupProfileNamed "club", rejectionReason = GRRBlockedName}
+      replyToInvitation alice bob $ XGrpLinkReject GroupLinkRejection {fromMember = MemberIdRole (MemberId "host") GROwner, invitedMember = MemberIdRole (MemberId "invited") GRMember, groupProfile = groupProfileNamed "club", rejectionReason = GRRBlockedName}
       alice <##. "chat message error: x.grp.link.reject: connection not requested via address"
       alice ##> "/gs"
       alice <## "you have no groups!"
@@ -2038,8 +2035,8 @@ testInvitationGroupLinkInvRejected =
     replyToInvitation cc cc' reply = do
       cc ##> "/c"
       inv <- getInvitation cc
-      cReq <- either fail pure $ strDecode (B.pack inv)
-      joinWithGroupLinkReply cc' cReq reply
+      cReq :: ConnReqInvitation <- either fail pure $ strDecode (B.pack inv)
+      joinWithConnInfo cc' cReq reply
 
 groupLinkInv :: GroupLinkInvitation
 groupLinkInv =
@@ -2054,14 +2051,19 @@ groupLinkInv =
       groupSize = Nothing
     }
 
-joinWithGroupLinkReply :: TestCC -> ConnReqInvitation -> Either GroupLinkRejection GroupLinkInvitation -> IO ()
-joinWithGroupLinkReply cc cReq reply =
+joinWithConnInfo :: MsgEncodingI e => TestCC -> ConnectionRequestUri c -> ChatMsgEvent e -> IO ()
+joinWithConnInfo cc cReq event =
   withCCUser cc $ \user -> do
-    let joinInv = do
+    let joinWith = do
           (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
-          dm <- encodeConnInfo $ either XGrpLinkReject XGrpLinkInv reply
+          dm <- encodeConnInfo event
           withAgent $ \a -> joinConnection a NRMInteractive (aUserId user) connId True cReq dm PQSupportOff SMSubscribe
-    runExceptT joinInv `runReaderT` chatController cc >>= either (fail . show) (\_ -> pure ())
+    runExceptT joinWith `runReaderT` chatController cc >>= either (fail . show) (\_ -> pure ())
+
+shortLinkConnReq :: TestCC -> ConnShortLink c -> IO (ConnectionRequestUri c)
+shortLinkConnReq cc sLink =
+  withCCUser cc $ \user ->
+    runExceptT (getShortLinkConnReq NRMInteractive user sLink) `runReaderT` chatController cc >>= either (fail . show) (\(_, _, cReq, _) -> pure cReq)
 
 testGroupInvitationRepeatJoinedRejected :: HasCallStack => TestParams -> IO ()
 testGroupInvitationRepeatJoinedRejected =
@@ -4697,16 +4699,11 @@ testGroupLinkIgnoreRelayJoinRequest ps =
       alice <## "alice (Alice): owner, you, created group"
 
 sendMemberJoinRequest :: TestCC -> String -> IO ()
-sendMemberJoinRequest cc groupLink =
-  withCCUser cc $ \user -> do
-    gLink :: ShortLinkContact <- either fail pure $ strDecode (B.pack groupLink)
-    (memberKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
-    let joinGroup = do
-          (_, _, cReq, _) <- getShortLinkConnReq NRMInteractive user gLink
-          (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
-          dm <- encodeConnInfo $ XMember bobProfile (MemberId "member") (MemberKey memberKey) Nothing
-          withAgent $ \a -> joinConnection a NRMInteractive (aUserId user) connId True cReq dm PQSupportOff SMSubscribe
-    runExceptT joinGroup `runReaderT` chatController cc >>= either (fail . show) (\_ -> pure ())
+sendMemberJoinRequest cc groupLink = do
+  gLink :: ShortLinkContact <- either fail pure $ strDecode (B.pack groupLink)
+  (memberKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
+  cReq <- shortLinkConnReq cc gLink
+  joinWithConnInfo cc cReq $ XMember bobProfile (MemberId "member") (MemberKey memberKey) Nothing
 
 testGLinkRejectBlockedName :: HasCallStack => TestParams -> IO ()
 testGLinkRejectBlockedName =
@@ -14790,25 +14787,20 @@ testChannelRelayInvUnsigned ps =
       checkPendingInvitations cath 0
 
 sendUnsignedRelayInv :: TestCC -> String -> IO ()
-sendUnsignedRelayInv cc relayAddress =
-  withCCUser cc $ \user -> do
-    relayLink :: ShortLinkContact <- either fail pure $ strDecode (B.pack relayAddress)
-    (memberKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
-    let inv =
-          GroupRelayInvitation
-            { fromMember = MemberIdRole (MemberId "owner") GROwner,
-              fromMemberProfile = aliceProfile,
-              relayMemberId = MemberId "relay",
-              groupLink = relayLink,
-              publicGroupId = Just $ B64UrlByteString "group id",
-              fromMemberKey = Just $ MemberKey memberKey
-            }
-        joinRelay = do
-          (_, _, cReq, _) <- getShortLinkConnReq NRMInteractive user relayLink
-          (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
-          dm <- encodeConnInfo $ XGrpRelayInv inv
-          withAgent $ \a -> joinConnection a NRMInteractive (aUserId user) connId True cReq dm PQSupportOff SMSubscribe
-    runExceptT joinRelay `runReaderT` chatController cc >>= either (fail . show) (\_ -> pure ())
+sendUnsignedRelayInv cc relayAddress = do
+  relayLink :: ShortLinkContact <- either fail pure $ strDecode (B.pack relayAddress)
+  (memberKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
+  let inv =
+        GroupRelayInvitation
+          { fromMember = MemberIdRole (MemberId "owner") GROwner,
+            fromMemberProfile = aliceProfile,
+            relayMemberId = MemberId "relay",
+            groupLink = relayLink,
+            publicGroupId = Just $ B64UrlByteString "group id",
+            fromMemberKey = Just $ MemberKey memberKey
+          }
+  cReq <- shortLinkConnReq cc relayLink
+  joinWithConnInfo cc cReq $ XGrpRelayInv inv
 
 testChannelAddRelayWithRoster :: HasCallStack => TestParams -> IO ()
 testChannelAddRelayWithRoster ps =
