@@ -1388,6 +1388,7 @@
     <string name="whats_new">Novetats</string>
     <string name="new_in_version">Nou a %s</string>
     <string name="whats_new_read_more">Llegeix més</string>
+    <string name="whats_new_learn_more">Més informació.</string>
     <string name="v4_3_voice_messages">Missatges de veu</string>
     <string name="v4_2_auto_accept_contact_requests_desc">Amb missatge de benvinguda opcional.</string>
     <string name="v4_5_private_filenames">Noms de fitxers privats</string>
@@ -2437,16 +2438,11 @@
     <string name="simplex_name_no_valid_link">Cap enllaç vàlid</string>
     <string name="simplex_name_no_valid_link_desc">El nom SimpleX %1$s està registrat, però no té cap enllaç vàlid.</string>
     <string name="simplex_name_unconfirmed">Nom no confirmat</string>
-    <string name="simplex_name_unconfirmed_desc">El nom SimpleX %1$s està registrat, però no s\'ha afegit al perfil. Si en sou el propietari, afegiu-lo al perfil de la vostra adreça o del canal.</string>
+    <string name="simplex_name_unconfirmed_desc">El nom SimpleX %1$s està registrat, però no s\'ha afegit al perfil. Si l\'heu registrat vós, afegiu-lo al perfil de la vostra adreça o del canal.</string>
     <string name="save_simplex_name_question">Desar el nom SimpleX?</string>
-    <string name="get_simplex_name_beta">Obtenir un nom SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obtenir un nom SimpleX</string>
     <string name="channel_simplex_name">Nom SimpleX del canal</string>
-    <string name="register_test_name">Com registrar un nom de prova</string>
-    <string name="simplex_name_sales">La venda de noms SimpleX comença d\'aquí a</string>
-    <string name="until_register_simplex_domain">fins que pugueu registrar un domini SimpleX</string>
-    <string name="update_app_register_simplex_domain">Actualitzeu l\'aplicació per registrar un domini SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d h %2$02d min %3$02d s</string>
-    <string name="simplex_name_sales_footer">Els inversors del micromecenatge poden reservar noms abans que comenci la venda:</string>
+    <string name="names_registered_at">Els noms es poden registrar a</string>
     <string name="remove_name">Eliminar el nom</string>
     <string name="supporter_badge">insígnia de mecenes</string>
     <string name="legend_badge">insígnia de llegenda</string>
@@ -2659,7 +2655,8 @@
     <string name="v7_1_supporter_badge_get">Doneu suport a SimpleX i obteniu una insígnia.</string>
     <string name="v7_1_supporter_badge_have">Ja teniu una insígnia!</string>
     <string name="v7_1_simplex_names">Noms públics de SimpleX</string>
-    <string name="v7_1_simplex_names_descr">La venda comença el 12 de desembre.</string>
+    <string name="v7_1_simplex_names_descr">El registre s\'obre el 12 de desembre.</string>
+    <string name="v7_1_simplex_names_open_descr">El registre està obert.</string>
     <string name="v7_1_channels">Canals més segurs</string>
     <string name="v7_1_channels_descr">Afegiu moderadors i signeu cada missatge.</string>
     <string name="v7_1_flat_layout">Disseny pla i markdown</string>

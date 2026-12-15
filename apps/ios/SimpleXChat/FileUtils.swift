@@ -204,11 +204,35 @@ private func restoreBackupFile(fromPath: String, toPath: String) throws {
     try fm.copyItem(atPath: fromPath, toPath: toPath)
 }
 
-public func deleteDatabaseBackups() {
-    let fm = FileManager.default
+public struct DatabaseBackup {
+    public var size: Int64
+    public var madeAt: Date
+
+    public init(size: Int64, madeAt: Date) {
+        self.size = size
+        self.madeAt = madeAt
+    }
+}
+
+private func databaseBackupPaths() -> [String] {
     let dbPath = getAppDatabasePath().path
-    try? fm.removeItem(atPath: dbPath + CHAT_DB_BAK)
-    try? fm.removeItem(atPath: dbPath + AGENT_DB_BAK)
+    return [dbPath + CHAT_DB_BAK, dbPath + AGENT_DB_BAK]
+}
+
+public func readDatabaseBackup() -> DatabaseBackup? {
+    let files = databaseBackupPaths().compactMap { try? FileManager.default.attributesOfItem(atPath: $0) }
+    guard let madeAt = files.compactMap({ $0[.modificationDate] as? Date }).max() else { return nil }
+    return DatabaseBackup(size: files.reduce(0) { $0 + (($1[.size] as? NSNumber)?.int64Value ?? 0) }, madeAt: madeAt)
+}
+
+public func deleteDatabaseBackups(madeBefore date: Date = .distantFuture) {
+    for path in databaseBackupPaths() where (fileModificationDate(path) ?? .distantPast) < date {
+        try? FileManager.default.removeItem(atPath: path)
+    }
+}
+
+public func deleteOldDatabaseBackups() {
+    deleteDatabaseBackups(madeBefore: Date.now - 7 * 24 * 60 * 60)
 }
 
 public func hasLegacyDatabase() -> Bool {

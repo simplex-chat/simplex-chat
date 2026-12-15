@@ -1,0 +1,13 @@
+{
+  "dbFile": "dbFile",
+  "migrationError": {
+    "mtrError": {
+      "dbMigrations": [
+        "99991231_newer"
+      ],
+      "type": "noDown"
+    },
+    "type": "migrationError"
+  },
+  "type": "errorMigration"
+}

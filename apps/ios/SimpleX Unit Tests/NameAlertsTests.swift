@@ -172,7 +172,7 @@ final class NameAlertsTests: RecordedAPITestCase {
         try await assertTexts(["team", "Channel has no active relays. Please try to join later.", "Connect to @team.simplex", "OK"])
         XCTAssertEqual(shownLocalChats, [])
         try await press("Connect to @team.simplex")
-        try await assertTexts(["Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.", "Ok"])
+        try await assertTexts(["Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. If you registered it, please add it to your address or channel profile.", "Ok"])
     }
 
     @MainActor
@@ -298,14 +298,14 @@ final class NameAlertsTests: RecordedAPITestCase {
 }
 
 extension RecordedAPITestCase {
-    func recorded(_ fixture: String) throws {
+    func recorded(_ fixture: String, recordedKey: @escaping (String) -> String = { $0 }, unanswered: Set<String> = []) throws {
         let responses = try XCTUnwrap(try fixtureJSON(fixture) as? [String: [String: Any]])
         let commands = responses["commands"] ?? [:]
         let markdown = responses["markdown"] ?? [:]
         let uris = responses["uris"] ?? [:]
         self.commands = commands
         sendSimpleXCmdStr = { [unowned self] cmd, _, _ in
-            guard let response = commands[cmd] else { self.unrecordedRequest(cmd); return nil }
+            guard !unanswered.contains(cmd), let response = commands[recordedKey(cmd)] else { self.unrecordedRequest(cmd); return nil }
             return try? JSONSerialization.data(withJSONObject: singleFieldJSON(response))
         }
         parseSimpleXMarkdownText = { [unowned self] str in

@@ -1,9 +1,11 @@
 package chat.simplex.common.views.helpers
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -14,10 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,6 +88,7 @@ class AlertManager {
     belowTextContent: @Composable (() -> Unit) = {},
     // When false, [text] is rendered as literal text — use for user-controlled content.
     parseHtml: Boolean = true,
+    onCopy: (() -> Unit)? = null,
     buttons: @Composable () -> Unit,
   ) {
     showAlert {
@@ -90,11 +97,11 @@ class AlertManager {
         title = alertTitle(title),
         buttons = {
           if (parseHtml) {
-            AlertContent(text, hostDevice, extraPadding = true, textAlign = textAlign, belowTextContent = belowTextContent) {
+            AlertContent(text, hostDevice, extraPadding = true, textAlign = textAlign, belowTextContent = belowTextContent, onCopy = onCopy) {
               buttons()
             }
           } else {
-            AlertContent(text?.let { AnnotatedString(it) }, hostDevice, extraPadding = true) {
+            AlertContent(text?.let { AnnotatedString(it) }, hostDevice, extraPadding = true, onCopy = onCopy) {
               buttons()
             }
           }
@@ -137,6 +144,7 @@ class AlertManager {
     hostDevice: Pair<Long?, String>? = null,
     // When false, [text] is rendered as literal text — use for user-controlled content.
     parseHtml: Boolean = true,
+    onCopy: (() -> Unit)? = null,
   ) {
     showAlert {
       AlertDialogWithUriHandler(
@@ -165,9 +173,9 @@ class AlertManager {
             }
           }
           if (parseHtml) {
-            AlertContent(text, hostDevice, true, content = buttonRow)
+            AlertContent(text, hostDevice, true, onCopy = onCopy, content = buttonRow)
           } else {
-            AlertContent(text?.let { AnnotatedString(it) }, hostDevice, true, content = buttonRow)
+            AlertContent(text?.let { AnnotatedString(it) }, hostDevice, true, onCopy = onCopy, content = buttonRow)
           }
         },
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
@@ -471,6 +479,7 @@ private fun AlertContent(
   extraPadding: Boolean = false,
   textAlign: TextAlign = TextAlign.Center,
   belowTextContent: @Composable (() -> Unit) = {},
+  onCopy: (() -> Unit)? = null,
   content: @Composable (() -> Unit)
 ) {
   BoxWithConstraints {
@@ -491,11 +500,12 @@ private fun AlertContent(
           ) {
             SelectionContainer {
               Text(
-                escapedHtmlToAnnotatedString(text, LocalDensity.current),
+                withCopyIcon(escapedHtmlToAnnotatedString(text, LocalDensity.current), onCopy),
                 Modifier.fillMaxWidth(),
                 fontSize = 16.sp,
                 textAlign = textAlign,
-                color = MaterialTheme.colors.secondary
+                color = MaterialTheme.colors.secondary,
+                inlineContent = copyIconContent(onCopy)
               )
             }
             belowTextContent()
@@ -509,7 +519,7 @@ private fun AlertContent(
 }
 
 @Composable
-private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>?, extraPadding: Boolean = false, content: @Composable (() -> Unit)) {
+private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>?, extraPadding: Boolean = false, onCopy: (() -> Unit)? = null, content: @Composable (() -> Unit)) {
   BoxWithConstraints {
     Column(
       Modifier
@@ -529,11 +539,12 @@ private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>
           ) {
             SelectionContainer {
               Text(
-                text,
+                withCopyIcon(text, onCopy),
                 Modifier.fillMaxWidth().padding(start = DEFAULT_PADDING, end = DEFAULT_PADDING, bottom = DEFAULT_PADDING * 1.5f),
                 fontSize = 16.sp,
                 textAlign = TextAlign.Center,
-                color = MaterialTheme.colors.secondary
+                color = MaterialTheme.colors.secondary,
+                inlineContent = copyIconContent(onCopy)
               )
             }
           }
@@ -543,6 +554,25 @@ private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>
     }
   }
 }
+
+private fun withCopyIcon(text: AnnotatedString, onCopy: (() -> Unit)?): AnnotatedString =
+  if (onCopy == null) text else buildAnnotatedString {
+    append(text)
+    append("\u00A0")
+    appendInlineContent(id = "copyIcon", alternateText = generalGetString(MR.strings.copy_verb))
+  }
+
+private fun copyIconContent(onCopy: (() -> Unit)?): Map<String, InlineTextContent> =
+  if (onCopy == null) emptyMap() else mapOf(
+    "copyIcon" to InlineTextContent(Placeholder(18.sp, 18.sp, PlaceholderVerticalAlign.TextCenter)) {
+      Icon(
+        painterResource(MR.images.ic_content_copy),
+        stringResource(MR.strings.copy_verb),
+        Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onCopy),
+        tint = MaterialTheme.colors.primary
+      )
+    }
+  )
 
 fun hostDevice(rhId: Long?): Pair<Long?, String>? = if (rhId == null && chatModel.remoteHosts.isNotEmpty()) {
   null to ChatModel.controller.appPrefs.deviceNameForRemoteAccess.get()!!

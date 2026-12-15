@@ -2540,6 +2540,11 @@ server test error</note>
         <target>Lue lisää</target>
         <note>badge alert button</note>
       </trans-unit>
+      <trans-unit id="Learn more." xml:space="preserve">
+        <source>Learn more.</source>
+        <target>Lue lisää.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Leave" xml:space="preserve">
         <source>Leave</source>
         <target>Poistu</target>

@@ -17,7 +17,7 @@ export interface Live {
   item?: Promise<number | undefined>
   edits: Promise<void>
   sent: string
-  sentAt: number
+  sentState: CardState
   postedAt: number
 }
 
@@ -56,6 +56,13 @@ export type Agent = Live & AgentStart & {
 export type NamedAgent = Agent & {role: "named" | "teammate"}
 
 // spec: spec/architecture.md#agents-agents
+interface Turn {
+  held: {text: string; at: number}[]
+  endedAt: number
+  postAt: number
+}
+
+// spec: spec/architecture.md#agents-agents
 export interface JournalEntry {
   state: "started" | "result" | "failed"
   agentId: string
@@ -84,6 +91,7 @@ export type Card = Agent | Workflow
 // spec: spec/architecture.md#agents-agents
 export class Agents {
   private cards: Card[] = []
+  private readonly turns = new Map<string, Turn>()
 
   all(): Card[] {
     return this.cards
@@ -114,13 +122,13 @@ export class Agents {
       return known
     }
     if (known?.role === "subagent" && known.run.state === "working") return known
-    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: at, run: {state: "working"}}
+    const agent: Agent = {kind: "agent", id, ...start, startedAt: at, lastEventAt: at, steps: 0, open: new Map(), edits: Promise.resolve(), sent: "", sentState: "working", postedAt: at, run: {state: "working"}}
     this.add(agent)
     return agent
   }
 
   workflow({toolUse, name, folder}: WorkflowRun, now: number): Workflow {
-    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), limits: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentAt: -Infinity, postedAt: now, run: {state: "working"}}
+    const workflow: Workflow = {kind: "workflow", toolUse, name, folder, startedAt: now, journal: new Map(), phases: [], tokens: new Map(), limits: new Map(), counted: new Set(), lines: new AppendedLines(), edits: Promise.resolve(), sent: "", sentState: "working", postedAt: now, run: {state: "working"}}
     this.add(workflow)
     return workflow
   }
@@ -142,13 +150,48 @@ export class Agents {
 
   newText(id: string, text: string): NamedAgent | undefined {
     const agent = this.newest(id)
-    if (agent === undefined || !isNamed(agent) || text.trim() === "") return undefined
+    if (agent === undefined || !isNamed(agent) || blank(text)) return undefined
     agent.result = text
     return agent
   }
 
   repeats(id: string, text: string): boolean {
     return this.newest(id)?.result?.trim() === text.trim()
+  }
+
+  hold(id: string, text: string, at: number): void {
+    const turn = this.turn(id)
+    if (turn !== undefined) turn.held = [...turn.held, {text, at}].sort((a, b) => a.at - b.at)
+  }
+
+  endTurn(id: string, text: string, at: number): boolean {
+    const turn = this.turn(id)
+    const final = !blank(text)
+    if (turn !== undefined && at >= turn.endedAt) {
+      turn.endedAt = at
+      if (final) turn.postAt = at
+    }
+    return final
+  }
+
+  closeTurn(id: string, at: number): void {
+    const agent = this.newest(id)
+    if (agent !== undefined && (this.turns.get(id)?.endedAt ?? -Infinity) < agent.startedAt) this.endTurn(id, "", at)
+  }
+
+  closeTurns(at: number): void {
+    for (const card of this.cards) if (isNamed(card)) this.closeTurn(card.id, at)
+  }
+
+  release(): {id: string; text: string}[] {
+    return [...this.turns].flatMap(([id, turn]) => {
+      const {held, endedAt, postAt} = turn
+      turn.held = held.filter(message => message.at >= endedAt)
+      const newest = held.filter(message => message.at < endedAt).at(-1)
+      if (newest === undefined || newest.at <= postAt) return []
+      turn.postAt = newest.at
+      return [{id, text: newest.text}]
+    })
   }
 
   shutdown(id: string, at: number): Agent | undefined {
@@ -203,6 +246,14 @@ export class Agents {
     return [...this.cards].reverse().find((card): card is Agent => card.kind === "agent" && card.id === id && card.run.state === "working")
   }
 
+  private turn(id: string): Turn | undefined {
+    const agent = this.newest(id)
+    if (agent === undefined || !isNamed(agent)) return undefined
+    const turn = this.turns.get(id) ?? {held: [], endedAt: -Infinity, postAt: -Infinity}
+    this.turns.set(id, turn)
+    return turn
+  }
+
   private add(card: Card): void {
     this.cards.push(card)
     const ended = this.cards.filter(known => known.run.state === "ended" && !isNamed(known))
@@ -252,7 +303,15 @@ export function workflowAgentTranscript(workflow: Workflow, agentId: string): st
 
 // spec: spec/architecture.md#agents-agenttext
 export function cardText(card: Card, now: number): string {
-  return card.kind === "agent" ? agentText(card, now) : workflowText(card, now)
+  return card.kind === "agent" ? agentText(card, now) : workflowText(card)
+}
+
+// spec: spec/architecture.md#agents-agenttext
+type CardState = "working" | "stalled" | "idle" | "ended"
+
+// spec: spec/architecture.md#agents-agenttext
+export function cardState(card: Card, now: number): CardState {
+  return card.kind === "agent" && card.run.state === "working" && stalledFor(card, now) !== undefined ? "stalled" : card.run.state
 }
 
 // spec: spec/architecture.md#agents-agenttext
@@ -265,29 +324,27 @@ function agentText(agent: Agent, now: number): string {
     const result = shortened(firstLine(agent.result ?? ""))
     return [[title, ...figures].filter(part => part !== undefined).join(" · "), ...(result === "" ? [] : [result])].map(small).join("\n")
   }
-  if (run.state === "idle") return `${small(title)}\n${small([`idle since ${utcMinutes(run.since).slice(11)}`, stepsText(agent.steps), tokensText(agent.tokens)].filter(part => part !== undefined).join(" · "))}`
+  if (run.state === "idle") return `${small(title)}\n${small([`idle since ${utcTime(run.since)}`, stepsText(agent.steps), tokensText(agent.tokens)].filter(part => part !== undefined).join(" · "))}`
   const stalled = stalledFor(agent, now)
   const open = [...agent.open.values()].at(-1)
-  const activity = stalled !== undefined ? [`⚠️ no step for ${clock(fiveSeconds(stalled))}`, last(agent)] : open !== undefined ? [`now: ${open}`] : [last(agent)]
-  const line = [stepsText(agent.steps), tokensText(agent.tokens), clock(fiveSeconds(now - agent.startedAt)), ...activity].filter(part => part !== undefined).join(" · ")
+  const activity = stalled !== undefined ? [`⚠️ no step since ${utcTime(agent.lastEventAt)}`, last(agent)] : [`since ${utcTime(agent.startedAt)}`, open !== undefined ? `last: ${open}` : last(agent)]
+  const working = stalled === undefined
+  const line = [working && agent.steps === 0 ? undefined : stepsText(agent.steps), working && agent.tokens === 0 ? undefined : tokensText(agent.tokens), ...activity].filter(part => part !== undefined).join(" · ")
   return `${small(title)}\n${small(line)}`
 }
 
 // spec: spec/architecture.md#agents-agenttext
-function workflowText(workflow: Workflow, now: number): string {
+function workflowText(workflow: Workflow): string {
+  const {run} = workflow
+  if (run.state !== "ended") return small(`⚙️ ${workflow.name} · since ${utcTime(workflow.startedAt)}`)
   const entries = [...workflow.journal.values()]
-  const ended = workflow.run.state === "ended"
-  const phases = workflow.phases.map((phase, i) => {
+  const phases = workflow.phases.map(phase => {
     const started = entries.filter(entry => entry.phase === phase)
     const done = started.filter(({state}) => state !== "started").length
-    const complete = !ended && done === started.length && i < workflow.phases.length - 1
-    return `${phase === "" ? "" : `${phase} `}${done}/${started.length}${complete ? " ✅" : ""}`
+    return `${phase === "" ? "" : `${phase} `}${done}/${started.length}`
   })
   const tokens = tokensText(workflow.tokens.size === 0 ? undefined : [...workflow.tokens.values()].reduce((sum, count) => sum + count, 0))
-  const {run} = workflow
-  if (run.state === "ended") return small([`⚙️ ${workflow.name}`, `${statusEmoji[run.end.status]} ${clock(run.end.at - workflow.startedAt)}`, ...phases, tokens].filter(part => part !== undefined).join(" · "))
-  const working = entries.filter(({state}) => state === "started").length
-  return small([`⚙️ ${workflow.name}`, ...phases, working === 0 ? undefined : `${working} working`, tokens, clock(fiveSeconds(now - workflow.startedAt))].filter(part => part !== undefined).join(" · "))
+  return small([`⚙️ ${workflow.name}`, `${statusEmoji[run.end.status]} ${clock(run.end.at - workflow.startedAt)}`, ...phases, tokens].filter(part => part !== undefined).join(" · "))
 }
 
 // spec: spec/architecture.md#agents-agentsline
@@ -298,16 +355,16 @@ export function agentsLine(cards: Card[], now: number): string | undefined {
   const workflows = working.filter((card): card is Workflow => card.kind === "workflow")
   const names = agents.flatMap(agent => (agent.role === "subagent" ? [] : [viewName(agent.name)]))
   const counted = agents.length - names.length + workflows.reduce((sum, {journal}) => sum + [...journal.values()].filter(({state}) => state === "started").length, 0)
-  const stalls = agents.flatMap(agent => stalledFor(agent, now) ?? [])
+  const stalled = agents.filter(agent => stalledFor(agent, now) !== undefined)
   const workingParts = [...names, ...(counted === 0 ? [] : [`${counted} agent${counted === 1 ? "" : "s"} working`])]
-  const stalledText = stalls.length === 0 ? undefined : `${stalls.length} stalled`
+  const stalledText = stalled.length === 0 ? undefined : `${stalled.length} stalled`
   const phases = workflows.map(workflow => {
     const phase = workflow.phases.at(-1)
     const started = [...workflow.journal.values()].filter(entry => entry.phase === phase)
     const done = started.filter(({state}) => state !== "started").length
     return `⚙️ ${workflow.name}${phase === undefined ? "" : ` ${phase === "" ? "" : `${phase} `}${done}/${started.length}`}`
   })
-  const line = [workingParts.length === 0 ? undefined : `🤖 ${workingParts.join(" · ")}`, stalledText === undefined ? undefined : `${stalledText} ${clock(fiveSeconds(Math.max(...stalls)))}`, ...phases].filter(part => part !== undefined).join(" · ")
+  const line = [workingParts.length === 0 ? undefined : `🤖 ${workingParts.join(" · ")}`, stalledText === undefined ? undefined : `${stalledText} since ${utcTime(Math.min(...stalled.map(({lastEventAt}) => lastEventAt)))}`, ...phases].filter(part => part !== undefined).join(" · ")
   return line === "" ? undefined : line
 }
 
@@ -341,8 +398,13 @@ export function clock(ms: number): string {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${minutes}:${pad(rest)}`
 }
 
-function fiveSeconds(ms: number): number {
-  return Math.floor(ms / 5_000) * 5_000
+// spec: spec/architecture.md#agents-agenttext
+function utcTime(time: number): string {
+  return utcMinutes(time).slice(11)
+}
+
+function blank(text: string): boolean {
+  return text.trim() === ""
 }
 
 function parsed(line: string): unknown {
