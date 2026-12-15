@@ -429,4 +429,4 @@ flowchart TD
 - Options, with what people see:
   - a. As built: one counter for the device; a restore puts every name into the profile in use.
   - b. A path per profile, m/44'/60'/p'/0/n: a restore can keep the names of each profile apart, when the profiles take the same numbers on the new device; every account index moves, which the code's wallet and orders follow.
-- Asked by EP on 2026-12-16.
+- Asked by EP on 2026-12-16: "it's one seed per device, but within this one seed there can still be multiple derivation paths". Proposed: m/44'/60'/p'/0/n, p taken by the profile at its first name (0, 1, 2… in order), n counting that profile's names from 0; a restore scans each p and n within it. Waiting for EP's go-ahead.
