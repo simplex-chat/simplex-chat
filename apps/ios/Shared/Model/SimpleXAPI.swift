@@ -2494,6 +2494,7 @@ func nameRefusalText(_ refusal: String) -> String {
     case "invalid_link": NSLocalizedString("Add a short link to your address first.", comment: "alert message")
     case "terms_changed": NSLocalizedString("The conditions changed. Search the name again.", comment: "alert message")
     case "rate_limited": NSLocalizedString("Too many requests. Try again in a minute.", comment: "alert message")
+    case "owned_by_other": NSLocalizedString("The name is registered, and the name lookup gives it another owner.", comment: "alert message")
     default: String.localizedStringWithFormat(NSLocalizedString("The service refused the order: %@", comment: "alert message"), refusal)
     }
 }

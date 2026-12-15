@@ -441,6 +441,7 @@ namesAppRegistrationTests =
     it "moves a name bought on the site with its name code: finds its order under the code's key, relays the release, the acceptance and the claim, and sets the name once the lookup names the new account" testAppNameMove
     it "registers a name for a channel with a prepaid code: signs the channel's link, and sets the name on the channel once the lookup names the account" testAppNameChannelOrder
     it "asks to accept the terms again when they changed before the order's reveal was signed" testAppNameSignAgain
+    it "refuses an order the service reports registered when the lookup names another owner (Q61 a)" testAppNameOtherOwner
 
 data AppOrder = AppOrder
   { aoService :: ChatController,
@@ -614,6 +615,22 @@ testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService
     setPhase $ OClosed ICExpired
     alice <##. "name order 2 alicebakers.simplex: paid in the browser, the link expires at "
     apiFixture "names/order-browser-closed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+
+testAppNameOtherOwner :: HasCallStack => TestParams -> IO ()
+testAppNameOtherOwner ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg} ->
+  withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
+    registerAvailableName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) appNamePricing
+    enableNamesRole alice
+    alice ##> "/ad"
+    (shortLink, _) <- getContactLinks alice True
+    draftAppOrder ao alice
+    rid <- placeAppOrder ao alice
+    placeholders <- placedOrderPlaceholders ao alice rid
+    registerName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) (contactNameRecord "alicebakery.simplex" $ T.pack shortLink) {nrOwner = decodeLatin1 $ strEncode fakeSponsor, nrResolver = resolverAddr}
+    getCurrentTime >>= setPhaseOnService (chatStore cc) (RegistrationId rid) . ORegistered (RoundedSystemTime 1861833600) Nothing
+    alice <## ("name order 1 alicebakery.simplex: refused, owned_by_other, order reference " <> T.unpack rid)
+    apiFixture "names/order-other-owner" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    withCCTransaction alice (\db -> DB.query_ db "SELECT contact_domain FROM contact_profiles WHERE contact_domain IS NOT NULL" :: IO [Only Text]) `shouldReturn` []
 
 testAppNameSignAgain :: HasCallStack => TestParams -> IO ()
 testAppNameSignAgain ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoNode = node@FakeEthNode {fnUrl}} ->

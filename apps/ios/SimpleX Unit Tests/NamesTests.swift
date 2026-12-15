@@ -97,6 +97,16 @@ final class NamesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testOtherOwner() async throws {
+        try recorded("names/order-other-owner")
+        await loadNameOrders(User.sampleData)
+        let order = try XCTUnwrap(NamesModel.shared.orders.first)
+        XCTAssertEqual(order.stage, .refused(reference: "REGISTRATION_ID", refusal: "owned_by_other"))
+        XCTAssertFalse(order.active)
+        XCTAssertEqual(nameRefusalText("owned_by_other"), "The name is registered, and the name lookup gives it another owner.")
+    }
+
+    @MainActor
     func testSignAgain() async throws {
         try recorded("names/order-sign-again")
         await loadNameOrders(User.sampleData)

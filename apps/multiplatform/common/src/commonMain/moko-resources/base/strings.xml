@@ -3639,6 +3639,8 @@
   <string name="names_step_shown">Shown</string>
   <string name="names_row_moving">Moving into this app</string>
   <string name="names_error_not_public_channel">A name opens only a public channel you own.</string>
+  <string name="names_error_owned_by_other">The name is registered, and the name lookup gives it another owner.</string>
+  <string name="names_other_owner_support">Contact SimpleX support with the order reference and the name address.</string>
   <string name="names_opens_channel">#%s</string>
   <string name="names_opens_deleted_channel">A deleted channel</string>
   <string name="names_open_channel">Open your channel</string>

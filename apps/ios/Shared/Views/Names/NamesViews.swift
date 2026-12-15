@@ -3,6 +3,8 @@ import SimpleXChat
 
 private let nameTLD = ".simplex"
 
+private let ownedByOther = "owned_by_other"
+
 func namesPageUrl(_ browserOrder: String) -> String {
     "https://simplex.domains/#/pay?app=true&order=\(browserOrder)"
 }
@@ -1420,10 +1422,11 @@ struct NameRegistrationLayout: View {
     @ViewBuilder private func header(_ name: String, _ registration: RegistrationStage?, _ paid: Bool) -> some View {
         switch order.stage {
         case let .refused(reference, refusal):
-            NamesTitle(text: NSLocalizedString("Order refused", comment: "names title"))
+            let otherOwner = refusal == ownedByOther
+            NamesTitle(text: otherOwner ? NSLocalizedString("Not registered", comment: "names title") : NSLocalizedString("Order refused", comment: "names title"))
             NamesText(text: nameRefusalText(refusal)).padding(.horizontal)
             if reference != nil {
-                NameNote(text: NSLocalizedString("Your code stays with this order. Contact SimpleX support with the order reference.", comment: "names note"), color: .red)
+                NameNote(text: otherOwner ? NSLocalizedString("Contact SimpleX support with the order reference and the name address.", comment: "names note") : NSLocalizedString("Your code stays with this order. Contact SimpleX support with the order reference.", comment: "names note"), color: .red)
             }
         case let .moving(progress):
             NamesTitle(text: String.localizedStringWithFormat(NSLocalizedString("Moving %@", comment: "names title"), name))
@@ -1508,7 +1511,9 @@ struct NameRegistrationLayout: View {
 }
 
 private func nameStateText(_ profileName: String, _ order: NameOrder) -> String {
-    if case .refused = order.stage { return NSLocalizedString("Order refused", comment: "name state") }
+    if case let .refused(_, refusal) = order.stage {
+        return refusal == ownedByOther ? NSLocalizedString("Not registered", comment: "name state") : NSLocalizedString("Order refused", comment: "name state")
+    }
     if case .moving = order.stage { return NSLocalizedString("Moving into this app", comment: "name state") }
     switch order.registration {
     case let .registered(expiresAt, shownOn):

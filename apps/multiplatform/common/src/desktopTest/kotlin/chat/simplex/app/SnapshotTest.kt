@@ -236,6 +236,7 @@ private val nameOrderScenes = listOf(
   SnapshotScene("NameOrders.Cancelled") { RecordedNameCancelled() },
   SnapshotScene("NameOrders.KeyCreated") { RecordedKeyCreated() },
   SnapshotScene("NameOrders.SignAgain") { RecordedNameSignAgain() },
+  SnapshotScene("NameOrders.OtherOwner") { RecordedNameOtherOwner() },
   SnapshotScene("NameOrders.MoveCode") { RecordedMoveCode() },
   SnapshotScene("NameOrders.BringIn") { RecordedBringInName() },
   SnapshotScene("NameOrders.BringInAnother") { RecordedBringInAnotherAddress() },

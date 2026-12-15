@@ -62,6 +62,8 @@ import kotlin.time.Duration.Companion.seconds
 
 private const val nameTLD = ".simplex"
 
+private const val ownedByOther = "owned_by_other"
+
 fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit, opens: NameOpens = NameOpens.Address) {
   val depth = ModalManager.start.openModalCount()
   ModalManager.start.showModalCloseable { close ->
@@ -415,7 +417,7 @@ fun NameOrderRow(profileName: String, order: NameOrder, click: () -> Unit) {
 
 @Composable
 private fun nameStateText(profileName: String, order: NameOrder): String {
-  if (order.stage is NameOrderStage.Refused) return stringResource(MR.strings.names_refused_title)
+  if (order.stage is NameOrderStage.Refused) return stringResource(if (order.stage.refusal == ownedByOther) MR.strings.names_step_not_registered else MR.strings.names_refused_title)
   if (order.stage is NameOrderStage.Moving) return stringResource(MR.strings.names_row_moving)
   return when (val r = order.registration) {
     is RegistrationStage.Registered -> {
@@ -1255,10 +1257,11 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
   ) {
     when {
       stage is NameOrderStage.Refused -> {
-        NamesTitle(stringResource(MR.strings.names_refused_title))
+        val otherOwner = stage.refusal == ownedByOther
+        NamesTitle(stringResource(if (otherOwner) MR.strings.names_not_registered_title else MR.strings.names_refused_title))
         NamesText(chatModel.controller.nameRefusalText(stage.refusal), Modifier.padding(horizontal = DEFAULT_PADDING))
         if (stage.reference != null) {
-          NameNote(stringResource(MR.strings.names_refused_contact_support), MaterialTheme.colors.error)
+          NameNote(stringResource(if (otherOwner) MR.strings.names_other_owner_support else MR.strings.names_refused_contact_support), MaterialTheme.colors.error)
         }
       }
       stage is NameOrderStage.Moving -> {

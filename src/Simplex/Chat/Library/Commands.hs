@@ -75,7 +75,7 @@ import Simplex.Chat.Names.Code (NameCodeWallet (..), NameOwnerCode, formatNameOw
 import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (..), CodeState (..), FailReason (..), FoundOrder (..), InvoiceClose (..), MoveToSign (..), NameCommand (..), NameCommandTag (..), NameDisputeDays (..), NameMove, NameMoveStage (..), NameMoveView (..), NamePhase (..), NameRefusal (..), NameRequest (..), NamesDeployment (..), PhaseView (..), RegistrationId (..), RegistrationView (..), RequestKeyBinding (..), RevealLinks (..), RevealRequest, SentFields (..), Signing (..), TermsLink (..), ToSign (..), maxTermsBytes)
 import Simplex.Chat.Names.Sign (BrowserOrder (..), NameAccount (..), NameRequestKey (..), SealedOrder (..), bindKeyRequestKey, bindRequestKey, browserOrderLink, nameAccount, nameRegistration, orderFields, signMove, signReveal, unsealOrder)
 import Simplex.Chat.Names.Types (NameAvailability (..), NameCodeCheck (..), NameCodeOpens (..), NameMoveCheck (..), NameMoveProgress (..), NameOpens (..), NameOrder (..), NameOrderError (..), NameOrderStage (..), NameSearch (..), NameShownOn (..), NameTermsText (..), RegistrationStage (..), nameOrderActive, nameTermsText, orderKindYears, shownNameCode)
-import Simplex.Chat.Store.Names (MovedName (..), NamePayment (..), NewNameOrder (..), StoredNameOrder (..), createMovedName, createNameOrder, deleteDraftNameOrder, deleteNameOrder, getNameOrder, hasNameOrders, getNameOrders, getUnsentDraftNameOrder, setMovedNamePlaced, setMovingNameRefused, setNameMoveProgress, setNameOrderBrowser, setNameOrderPlaced, setNameOrderResent, setNameOrderSelecting, setNameOrderBrowserAgain, setNameOrderSending, setNameOrderTermsAccepted, setNameOrderTermsAsked, setNameOrderView, setSentNameOrderRefused, updateDraftNameOrder)
+import Simplex.Chat.Store.Names (MovedName (..), NamePayment (..), NewNameOrder (..), StoredNameOrder (..), createMovedName, setPlacedNameOrderRefused, createNameOrder, deleteDraftNameOrder, deleteNameOrder, getNameOrder, hasNameOrders, getNameOrders, getUnsentDraftNameOrder, setMovedNamePlaced, setMovingNameRefused, setNameMoveProgress, setNameOrderBrowser, setNameOrderPlaced, setNameOrderResent, setNameOrderSelecting, setNameOrderBrowserAgain, setNameOrderSending, setNameOrderTermsAccepted, setNameOrderTermsAsked, setNameOrderView, setSentNameOrderRefused, updateDraftNameOrder)
 import Simplex.Chat.Wallet (WalletAddress (..), WalletInfo (..), deriveAccount, masterMnemonic, newEntropy)
 import Simplex.Chat.Call
 import Simplex.Chat.Controller
@@ -6454,7 +6454,9 @@ readPlacedOrder user stored@StoredNameOrder {nameOrder = order@NameOrder {nameOr
           nameOwnership user order >>= \case
             OwnedByAccount -> claimName user order
             NotResolved -> pure ClaimNotSet
-            OwnedByOther -> ClaimNotSet <$ logError ("name order " <> tshow nameOrderId <> ": the lookup names another owner")
+            OwnedByOther -> do
+              now <- liftIO getCurrentTime
+              ClaimNotSet <$ withStore' (\db -> setPlacedNameOrderRefused db nameOrderId "owned_by_other" now)
     readView = do
       key <- orderRequestKey nameOrderId (orderAccount accountIndex)
       view <- nameRegistrationCommand NRMBackground user nameOrderId key NCReadRegistration {registrationId, seenVersion = Nothing}

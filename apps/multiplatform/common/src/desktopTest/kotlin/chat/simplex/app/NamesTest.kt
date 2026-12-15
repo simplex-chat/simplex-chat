@@ -86,6 +86,24 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
+  fun otherOwner() = recorded("names/order-other-owner") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    val order = NamesModel.orders.value.single()
+    assertEquals(NameOrderStage.Refused("REGISTRATION_ID", "owned_by_other"), order.stage)
+    assertFalse(order.active)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
+      }
+    }
+    onNodeWithText("Not registered").assertExists()
+    onNodeWithText("The name is registered, and the name lookup gives it another owner.").assertExists()
+    onNodeWithText("Contact SimpleX support with the order reference and the name address.").assertExists()
+    onNodeWithText("REGISTRATION_ID").assertExists()
+  }
+
+  @Test
   fun signAgain() = recorded("names/order-sign-again") {
     runBlocking { loadNameOrders(null, User.sampleData) }
     waitForIdle()
