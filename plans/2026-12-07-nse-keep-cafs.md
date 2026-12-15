@@ -25,8 +25,8 @@ flowchart TD
   N["NSE: haskell_init_nse"] --> Q{"iOS 16 or newer?"}
   Q -->|no| O
   Q -->|yes| S{"rtsSupportsKeepCAFs()"}
-  S -->|"true: patched RTS"| K["+RTS -A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"]
-  S -->|"false: weak definition of hs_init.c"| O["+RTS -A256k -H512k -F0.5 -Fd0.3 -c"]
+  S -->|"true: patched RTS"| K["+RTS -A256k -kc4k -H512k -F0.5 -Fd0.3 -c --keep-cafs"]
+  S -->|"false: weak definition of hs_init.c"| O["+RTS -A256k -kc4k -H512k -F0.5 -Fd0.3 -c"]
   K --> R1["newCAF: entered CAF on dyn_caf_list"]
   R1 --> G1["each collection: values of the listed CAFs evacuated;<br>static closures skipped"]
   G1 --> P1["static closures other than entered CAFs: unwritten"]
