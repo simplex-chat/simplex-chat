@@ -193,7 +193,7 @@ private final class AnimationPlayback {
     }
 }
 
-private func frameDuration(_ declaredMs: Int) -> Int {
+func frameDuration(_ declaredMs: Int) -> Int {
     declaredMs <= MAX_UNSPECIFIED_FRAME_DURATION_MS ? DEFAULT_FRAME_DURATION_MS : max(declaredMs, MIN_FRAME_DURATION_MS)
 }
 

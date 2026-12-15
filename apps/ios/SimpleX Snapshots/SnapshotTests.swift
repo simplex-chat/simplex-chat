@@ -2501,6 +2501,44 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertNil(UploadContent.loadImageFileFromURL(url: broken))
     }
 
+    @MainActor
+    func testSixthAnimationShowsItsFirstFrame() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let gif = try animatedGif()
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let views = try (0..<6).map { (i: Int) -> AnimatedImageView in
+            let name = "playing-\(i)-\(UUID().uuidString).gif"
+            try gif.write(to: getAppFilePath(name))
+            let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: Int64(9100 + i), fileName: name, filePath: name)))
+            return AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
+        }
+        let window = UIWindow(windowScene: windowScene)
+        window.frame = CGRect(x: 0, y: 0, width: 320, height: 64)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            views.forEach { $0.removeFromSuperview() }
+        }
+        let firstFrames = views.map { shownImage($0) }
+        for (i, view) in views.enumerated() {
+            view.frame = CGRect(x: i * 50, y: 0, width: 48, height: 48)
+            window.addSubview(view)
+        }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1.2))
+        XCTAssertEqual(zip(views, firstFrames).map { shownImage($0) !== $1 }, [true, true, true, true, true, false])
+        views[0].removeFromSuperview()
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1.2))
+        XCTAssertTrue(shownImage(views[5]) !== firstFrames[5])
+    }
+
+    func testFrameTiming() {
+        XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
+    }
+
+    private func shownImage(_ view: AnimatedImageView) -> UIImage? {
+        (view.subviews.first as? UIImageView)?.image
+    }
+
     private func open(_ source: String, picked: Int32, _ info: inout chat_image_info, box: Int32 = 4320) -> UnsafeMutableRawPointer? {
         var cSource = source.cString(using: .utf8)!
         return chat_image_open(&cSource, nil, nil, picked, box, box, &info)
