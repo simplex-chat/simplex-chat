@@ -1156,6 +1156,41 @@ describe("session channel", () => {
     expect(answers(chat)).toEqual([])
   })
 
+  it("withdraws a member's newest prompt when its sender deletes it for everyone, also fully or by moderating it, and nothing for an older prompt, another member's moderation, User's message or a deletion while Claude Code is not attached, and posts nothing in the group", async () => {
+    const chat = new FakeChat()
+    const {hub, session, lines} = await channel(chat)
+    hub.userContactId = 6
+    const sessionUser = {...member(1006, "User"), memberContactId: 6}
+    const deleted = (ci: T.ChatItem, mark?: T.CIDeleted): ChatEvent =>
+      ({type: "chatItemsDeleted", user, chatItemDeletions: [{deletedChatItem: event(sessionGroup, ci), ...(mark === undefined ? {} : {toChatItem: event(sessionGroup, {...ci, meta: {...ci.meta, itemDeleted: mark}})})}], byUser: false, timed: false}) as unknown as ChatEvent
+    const bySender: T.CIDeleted = {type: "deleted", chatType: T.ChatType.Group}
+    const prompts = [item(43, "Run the tests", from(invitedAlice)), item(44, "Fix the build", from(invitedAlice)), item(45, "Lint it", from(bob)), item(47, "Fix the tests", from(sessionUser))]
+    await hub["onEvent"](received(...prompts))
+    await until(() => lines.length === 3)
+    for (const deletion of [
+      deleted(prompts[0], bySender),
+      deleted(prompts[2], {type: "moderated", byGroupMember: invitedAlice}),
+      deleted(prompts[3], bySender),
+      deleted(prompts[1], bySender),
+      deleted(prompts[2]),
+    ]) await hub["onEvent"](deletion)
+    await session["delivery"]
+    expect(lines.slice(3)).toEqual([{withdrawn: {item: 44, from: "Alice"}}, {withdrawn: {item: 45, from: "Bob"}}])
+    await hub["onEvent"](received(item(48, "Run it again", from(bob))))
+    await until(() => lines.length === 6)
+    await hub["onEvent"](deleted(item(48, "Run it again", from(bob)), {type: "moderated", byGroupMember: bob}))
+    await session["delivery"]
+    expect(lines.at(-1)).toEqual({withdrawn: {item: 48, from: "Bob"}})
+    await hub["onEvent"](received(item(49, "Once more", from(bob))))
+    await until(() => lines.length === 8)
+    session.onLine = undefined
+    await hub["onEvent"](deleted(item(49, "Once more", from(bob)), bySender))
+    await session["delivery"]
+    session.onLine = line => lines.push(line)
+    expect(lines.filter(line => line.withdrawn !== undefined)).toHaveLength(3)
+    expect(answers(chat)).toEqual([])
+  })
+
   it("passes a message typed in live mode once, at its final version, and an edit after it as edited", async () => {
     const chat = new FakeChat()
     const {hub, lines} = await channel(chat)
@@ -1406,35 +1441,60 @@ describe("session channel", () => {
 
   const priorities = (chat: FakeChat) => chat.sent.filter(({chat: [, groupId]}) => groupId === 20).map(({messages}) => messages.map(message => (message as {priority?: number}).priority))
 
-  it("posts the start of a step as a silent live line and updates it with the step's end, and posts the end that arrives before its start as a silent line, and nothing for that start", async () => {
+  it("posts the line of a step once at its end, silent, or as a silent live line 10 s after its start and updated at its end, and posts the end that arrives before its start, and nothing for that start", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()
     const {session} = await channel(chat)
     const posted = () => chat.sent.filter(({chat: [, groupId]}) => groupId === 20)
     const line = chat.nextItemId
     await session.turn({id: id1, at: 1, step: {id: "toolu_1", text: "💻 Run the tests"}})
-    expect(posted()).toEqual([{chat: [T.ChatType.Group, 20], messages: [{msgContent: {type: "text", text: "💻 Run the tests"}, mentions: {}, priority: -1}], live: true}])
+    await jest.advanceTimersByTimeAsync(9_999)
+    expect(posted()).toEqual([])
     await session.turn({id: id1, at: 2, step: {id: "toolu_1", text: "💻 Run the tests ✅ 2.0 s", end: true}})
-    expect(chat.updates).toEqual([{chatId: 20, itemId: line, text: "💻 Run the tests ✅ 2.0 s"}])
-    await session.turn({id: id1, at: 4, step: {id: "toolu_2", text: "📖 Read src/hook.ts ✅ 41 ms", end: true}})
-    await session.turn({id: id1, at: 3, step: {id: "toolu_2", text: "📖 Read src/hook.ts"}})
-    expect(posted().slice(1)).toEqual([{chat: [T.ChatType.Group, 20], messages: [{msgContent: {type: "text", text: "📖 Read src/hook.ts ✅ 41 ms"}, mentions: {}, priority: -1}]}])
+    expect(posted()).toEqual([{chat: [T.ChatType.Group, 20], messages: [{msgContent: {type: "text", text: "💻 Run the tests ✅ 2.0 s"}, mentions: {}, priority: -1}]}])
+    await session.turn({id: id1, at: 3, step: {id: "toolu_2", text: "🔍 Grep TODO"}})
+    await jest.advanceTimersByTimeAsync(10_000)
+    expect(posted().slice(1)).toEqual([{chat: [T.ChatType.Group, 20], messages: [{msgContent: {type: "text", text: "🔍 Grep TODO"}, mentions: {}, priority: -1}], live: true}])
+    await session.turn({id: id1, at: 4, step: {id: "toolu_2", text: "🔍 Grep TODO ✅ 12 s", end: true}})
+    expect(chat.updates).toEqual([{chatId: 20, itemId: line + 1, text: "🔍 Grep TODO ✅ 12 s"}])
+    await session.turn({id: id1, at: 6, step: {id: "toolu_3", text: "📖 Read src/hook.ts ✅ 41 ms", end: true}})
+    await session.turn({id: id1, at: 5, step: {id: "toolu_3", text: "📖 Read src/hook.ts"}})
+    await jest.advanceTimersByTimeAsync(10_000)
+    expect(posted().slice(2)).toEqual([{chat: [T.ChatType.Group, 20], messages: [{msgContent: {type: "text", text: "📖 Read src/hook.ts ✅ 41 ms"}, mentions: {}, priority: -1}]}])
     expect(chat.updates).toHaveLength(1)
   })
 
-  it("ends the live lines of steps without an end with their text at an answer, at a prompt that starts a turn, at the last detach and at the hub's stop, not at a prompt added to the running turn, and posts nothing for their later ends", async () => {
+  it("posts the live line of a step without one before the first batch of a text whose hook started after the step's, and updates it at the step's end", async () => {
+    const chat = new FakeChat()
+    const {session} = await channel(chat)
+    const line = chat.nextItemId
+    await session.turn({id: id1, at: 1, step: {id: "toolu_1", text: "📖 Read a.ts"}})
+    await session.turn({id: id1, at: 3, text: {message: "m1", index: 0, final: true, delta: "Found it."}})
+    await session.turn({id: id1, at: 2, step: {id: "toolu_1", text: "📖 Read a.ts ✅ 41 ms", end: true}})
+    await session["liveOrder"]
+    expect(chat.sent.filter(({chat: [, groupId]}) => groupId === 20).map(({messages: [{msgContent}], live}) => [msgContent.text, live])).toEqual([["📖 Read a.ts", true], ["Found it.", true]])
+    expect(chat.updates).toEqual([{chatId: 20, itemId: line, text: "📖 Read a.ts ✅ 41 ms"}])
+  })
+
+  it("ends the lines of steps without an end with their text at an answer, at a prompt that starts a turn, at the last detach and at the hub's stop, the live ones updated and the others posted, not at a prompt added to the running turn, and posts nothing for their later ends", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()
     const {hub, session} = await channel(chat)
     const lines = chat.nextItemId
-    await session.turn({id: id1, at: 1, step: {id: "toolu_1", text: "💻 Run the tests"}})
+    const start = async (at: number, id: string, text: string): Promise<void> => {
+      await session.turn({id: id1, at, step: {id, text}})
+      await jest.advanceTimersByTimeAsync(10_000)
+    }
+    await start(1, "toolu_1", "💻 Run the tests")
     await session.turn({id: id1, at: 5, answer: ""})
-    await until(() => chat.updates.length === 1)
+    await session["finalizing"]
     await session.turn({id: id1, at: 6, step: {id: "toolu_1", text: "💻 Run the tests ✅ 2.0 s", end: true}})
-    await session.turn({id: id1, at: 7, step: {id: "toolu_2", text: "📖 Read src/hook.ts"}})
+    await start(7, "toolu_2", "📖 Read src/hook.ts")
     await session.turn({id: id1, at: 8, prompt: "<task-notification>\n<task-id>b1</task-id>\n</task-notification>", typed: false, midTurn: true})
-    await session.turn({id: id1, at: 9, step: {id: "toolu_3", text: "✏️ Edit src/hub.ts"}})
+    await start(9, "toolu_3", "✏️ Edit src/hub.ts")
     await session.turn({id: id1, at: 9, prompt: "Then lint it.", typed: false})
-    await until(() => chat.updates.length === 2)
-    await session.turn({id: id1, at: 10, step: {id: "toolu_4", text: "🤖 Agent: Review"}})
+    await session["finalizing"]
+    await start(10, "toolu_4", "🤖 Agent: Review")
     await session.endLive()
     await session.turn({id: id1, at: 11, step: {id: "toolu_5", text: "✏️ Write rfcs/steps.md"}})
     await hub.stop()
@@ -1443,9 +1503,14 @@ describe("session channel", () => {
       {chatId: 20, itemId: lines + 1, text: "📖 Read src/hook.ts"},
       {chatId: 20, itemId: lines + 2, text: "✏️ Edit src/hub.ts"},
       {chatId: 20, itemId: lines + 3, text: "🤖 Agent: Review"},
-      {chatId: 20, itemId: lines + 4, text: "✏️ Write rfcs/steps.md"},
     ])
-    expect(sentTo(chat, 20)).toHaveLength(5)
+    expect(chat.sent.filter(({chat: [, groupId]}) => groupId === 20).map(({messages: [{msgContent}], live}) => [msgContent.text, live])).toEqual([
+      ["💻 Run the tests", true],
+      ["📖 Read src/hook.ts", true],
+      ["✏️ Edit src/hub.ts", true],
+      ["🤖 Agent: Review", true],
+      ["✏️ Write rfcs/steps.md", undefined],
+    ])
   })
 
   it("posts the note of Claude Code's prompt and every part of an answer but the last as silent, and the last part with the end line in small print as important", async () => {
@@ -1458,18 +1523,18 @@ describe("session channel", () => {
     expect(answers(chat).flat().slice(2).map(({text}) => text)).toEqual([`${"a".repeat(5038)}\n!- Done in 1 ms!`, "Done.\n!- Done!"])
   })
 
-  it("posts the end line with the turn's usage and the plan's usage of the newest status line report, leaving out a window whose reset time has passed, in small print as the last line of the answer, as important", async () => {
+  it("posts the end line with the turn's usage and the weekly usage and the days passed of the week of the newest report, without the 5-hour window and leaving out a week whose reset time has passed, in small print as the last line of the answer, as important", async () => {
     const chat = new FakeChat()
     const {session} = await channel(chat)
     const usage = "2 min 13 s · 1.6K output tokens · 535K tokens in context"
     const later = Date.now() / 1_000 + 3_600
     await session.turn({id: id1, at: 1, answer: "Fixed.", usage})
     await session.turn({id: id1, at: 3, effort: "high", limits: {fiveHour: {percent: 34.7, resetsAt: later}, week: {percent: 61, resetsAt: later}}})
-    await session.turn({id: id1, at: 2, limits: {fiveHour: {percent: 99, resetsAt: later}}})
+    await session.turn({id: id1, at: 2, limits: {week: {percent: 99, resetsAt: later}}})
     await session.turn({id: id1, at: 4, answer: "Tests pass.", usage})
-    await session.turn({id: id1, at: 5, limits: {fiveHour: {percent: 80, resetsAt: Date.now() / 1_000 - 1}, week: {percent: 62, resetsAt: later}}})
+    await session.turn({id: id1, at: 5, limits: {fiveHour: {percent: 80, resetsAt: later}, week: {percent: 62, resetsAt: Date.now() / 1_000 - 1}}})
     await session.turn({id: id1, at: 6, answer: "Lint passes."})
-    expect(sentTo(chat, 20)).toEqual([`Fixed.\n!- Done in ${usage}!`, `Tests pass.\n!- Done in ${usage} · 5 h: 34% · week: 61%!`, "Lint passes.\n!- Done · week: 62%!"])
+    expect(sentTo(chat, 20)).toEqual([`Fixed.\n!- Done in ${usage}!`, `Tests pass.\n!- Done in ${usage} · week:\xa061%\xa06.9d!`, "Lint passes.\n!- Done!"])
     expect(priorities(chat)).toEqual([[1], [1], [1]])
   })
 
@@ -1489,10 +1554,10 @@ describe("session channel", () => {
     await session.turn({id: id1, at: 4, answer: "Lint passes."})
     await session.turn({id: id1, at: 5, answer: "Deployed."})
     expect(sentTo(chat, 20)).toEqual([
-      "Fixed.\n!- Done in 2 min 51 s · 16K output tokens · 673K tokens in context · 5 h: 34% · week: 61% · RAM 12 GB free · disk 7.3 GB free!",
-      "Tests pass.\n!- Done · 5 h: 34% · week: 61% · RAM 1.5 GB free❗️ · disk 3.4 GB free❗️!",
-      "Lint passes.\n!- Done · 5 h: 34% · week: 61% · RAM 9.9 GB free!",
-      "Deployed.\n!- Done · 5 h: 34% · week: 61%!",
+      "Fixed.\n!- Done in 2 min 51 s · 16K output tokens · 673K tokens in context · week:\xa061%\xa06.9d · RAM 12 GB free · disk 7.3 GB free!",
+      "Tests pass.\n!- Done · week:\xa061%\xa06.9d · RAM 1.5 GB free❗️ · disk 3.4 GB free❗️!",
+      "Lint passes.\n!- Done · week:\xa061%\xa06.9d · RAM 9.9 GB free!",
+      "Deployed.\n!- Done · week:\xa061%\xa06.9d!",
     ])
     const warned = sentTo(chat, 20)[1].split("\n")[1]
     expect(warned).toMatch(/^!- [^!\n]+!$/)
@@ -1551,22 +1616,25 @@ describe("session channel", () => {
     expect(described()).toEqual(["claude-opus-5[1m]", "claude-sonnet-5"])
   })
 
-  it("updates the line of a step at its end and at the end of the steps also while the send of its start is in flight, and sends the starts in their order", async () => {
+  it("updates the live line of a step at its end and at the end of the steps also while the send of its start is in flight, and sends the starts in their order", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()
     const {session} = await channel(chat)
     const send = chat.apiSendMessages.bind(chat)
     const held: (() => void)[] = []
     chat.apiSendMessages = (target, messages, live) => (live === true ? new Promise(resolve => held.push(() => resolve(send(target, messages, live)))) : send(target, messages, live))
     const lines = chat.nextItemId
-    const started = session.turn({id: id1, at: 1, step: {id: "toolu_1", text: "💻 Run the tests"}})
+    await session.turn({id: id1, at: 1, step: {id: "toolu_1", text: "💻 Run the tests"}})
+    await session.turn({id: id1, at: 3, step: {id: "toolu_2", text: "📖 Read src/hook.ts"}})
+    await jest.advanceTimersByTimeAsync(10_000)
     const ended = session.turn({id: id1, at: 2, step: {id: "toolu_1", text: "💻 Run the tests ✅ 2.0 s", end: true}})
-    const second = session.turn({id: id1, at: 3, step: {id: "toolu_2", text: "📖 Read src/hook.ts"}})
     const stepsEnded = session.endSteps()
-    await until(() => held.length === 1)
+    expect(held).toHaveLength(1)
     held[0]()
-    await until(() => held.length === 2)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(held).toHaveLength(2)
     held[1]()
-    await Promise.all([started, ended, second, stepsEnded])
+    await Promise.all([ended, stepsEnded])
     expect(sentTo(chat, 20)).toEqual(["💻 Run the tests", "📖 Read src/hook.ts"])
     expect(chat.updates).toEqual([
       {chatId: 20, itemId: lines, text: "💻 Run the tests ✅ 2.0 s"},
@@ -1574,17 +1642,20 @@ describe("session channel", () => {
     ])
   })
 
-  it("logs a failed update of a step's line and a failed send of its start, and posts nothing more for them", async () => {
+  it("logs a failed update of a step's live line and a failed send of its start, and posts nothing more for them", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const errors: string[] = []
     jest.spyOn(process.stderr, "write").mockImplementation(text => (errors.push(String(text).trimEnd()), true))
     const chat = new FakeChat()
     const {session} = await channel(chat)
     chat.apiUpdateChatItem = async () => Promise.reject(new Error("invalid chat item update"))
     await session.turn({id: id1, at: 1, step: {id: "toolu_1", text: "💻 Run the tests"}})
+    await jest.advanceTimersByTimeAsync(10_000)
     await session.turn({id: id1, at: 2, step: {id: "toolu_1", text: "💻 Run the tests ✅ 2.0 s", end: true}})
     const send = chat.apiSendMessages.bind(chat)
     chat.apiSendMessages = async (target, messages, live) => (live === true ? Promise.reject(new Error("network")) : send(target, messages, live))
     await session.turn({id: id1, at: 3, step: {id: "toolu_2", text: "📖 Read src/hook.ts"}})
+    await jest.advanceTimersByTimeAsync(10_000)
     await session.turn({id: id1, at: 4, step: {id: "toolu_2", text: "📖 Read src/hook.ts ✅ 41 ms", end: true}})
     expect(sentTo(chat, 20)).toEqual(["💻 Run the tests"])
     expect(errors).toEqual(["steps of session 1: invalid chat item update", "steps of session 1: network"])
@@ -1617,6 +1688,7 @@ describe("session channel", () => {
     await jest.advanceTimersByTimeAsync(60_000)
     expect(chat.updates).toEqual([{chatId: 20, itemId: line, text: "💻 Run the tests"}])
     await session.turn({id: id1, at: 2, step: {id: "toolu_2", text: "📖 Read src/hook.ts"}})
+    await jest.advanceTimersByTimeAsync(10_000)
     jest.setSystemTime(Date.now() + 23 * 3_600_000)
     await session.turn({id: id1, at: 3, step: {id: "toolu_2", text: "📖 Read src/hook.ts ✅ 23 h 0 min", end: true}})
     expect(chat.updates).toEqual([
@@ -1628,17 +1700,20 @@ describe("session channel", () => {
   })
 
   it("closes the core at the hub's stop only after the updates of the lines that the end of the steps at the last detach started", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()
     const {hub, session} = await channel(chat)
     const events: string[] = []
     await session.turn({id: id1, at: 1, step: {id: "toolu_1", text: "💻 Run the tests"}})
+    await jest.advanceTimersByTimeAsync(10_000)
     const update = chat.apiUpdateChatItem.bind(chat)
     const held: (() => void)[] = []
     chat.apiUpdateChatItem = (...args) => new Promise(resolve => held.push(() => resolve(update(...args).then(item => (events.push("updated"), item)))))
     chat.close = async () => void events.push("closed")
     void session.endLive()
     const stopped = hub.stop()
-    await until(() => held.length === 1)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(held).toHaveLength(1)
     expect(events).toEqual([])
     held[0]()
     await stopped
@@ -1679,7 +1754,6 @@ describe("session channel", () => {
     await session["liveOrder"]
     expect(shown(chat)).toEqual([{text: "💻 Run the tests ✅ 2.0 s", quotedItemId: undefined}, endedIn("Fixed.", "3 ms"), {text: "Linted.", quotedItemId: undefined}, {text: "🔍 Grep TODO", quotedItemId: undefined}])
     expect(chat.updates).toEqual([
-      {chatId: 20, itemId: opening, text: "💻 Run the tests", live: true},
       {chatId: 20, itemId: opening, text: "💻 Run the tests ✅ 2.0 s"},
       {chatId: 20, itemId: opening + 2, text: "Linted.", live: true},
     ])
@@ -2246,6 +2320,35 @@ describe("session channel", () => {
     expect(answers(chat)).toEqual([[{text: "The file of this message was not received: SimpleX error: unexpected response cmdOk", quotedItemId: 43}]])
   })
 
+  it("passes and posts nothing for a prompt that its sender deleted while its file was received", async () => {
+    const chat = new FakeChat()
+    const {session, lines} = await channel(chat)
+    const offered = event(sessionGroup, fileItem(43, {type: "file", text: "See the log"}, {type: "rcvInvitation"}, {chatDir: from(invitedAlice), fileId: 8}))
+    session.onMessage(offered)
+    session.onDeleted({deletedChatItem: offered})
+    session.onMessage(event(sessionGroup, item(44, "Fix the build", from(invitedAlice))))
+    await until(() => lines.length === 1)
+    await session["delivery"]
+    expect(lines).toEqual([{prompt: {text: "Fix the build", from: "Alice", item: 44}}])
+    expect(answers(chat)).toEqual([])
+  })
+
+  it("ends the wait for the file of a prompt that its sender deleted during the download, and delivers the next prompt at once", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
+    const chat = new FakeChat()
+    const {session, lines} = await channel(chat)
+    const offered = fileItem(43, {type: "file", text: "See the log"}, {type: "rcvInvitation"}, {chatDir: from(invitedAlice), fileId: 8})
+    const path = join(sessionFolder(root, id1), "files", "group", "8.pdf")
+    chat.responses.set(`/freceive 8 approved_relays=on ${path}`, {type: "rcvFileAccepted", user, chatItem: event(sessionGroup, offered)})
+    session.onMessage(event(sessionGroup, offered))
+    await jest.advanceTimersByTimeAsync(1_000)
+    session.onDeleted({deletedChatItem: event(sessionGroup, offered)})
+    session.onMessage(event(sessionGroup, item(44, "Fix the build", from(invitedAlice))))
+    await jest.advanceTimersByTimeAsync(0)
+    expect(lines).toEqual([{prompt: {text: "Fix the build", from: "Alice", item: 44}}])
+    expect(answers(chat)).toEqual([])
+  })
+
   it("passes an owner's prompt without its file when the file does not arrive in 10 minutes", async () => {
     jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()
@@ -2667,11 +2770,13 @@ describe("session channel", () => {
     })
 
     it("fills the turn's opening message with the refusal of the step that would fill it, and posts nothing at the step's end", async () => {
+      jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
       const chat = new FakeChat()
       const {session} = await channel(chat)
       refuseInGroup(chat)
       await session.turn({id: id1, at: 1, prompt: "Fetch the page", typed: true})
       await session.turn({id: id1, at: 2, step: {id: "toolu_1", text: `🌐 Fetch ${link}`}})
+      await jest.advanceTimersByTimeAsync(10_000)
       await session.turn({id: id1, at: 3, step: {id: "toolu_1", text: `🌐 Fetch ${link} ✅ 41 ms`, end: true}})
       await session["finalizing"]
       expect(shown(chat)).toEqual([{text: `Claude's note was not posted: ${off("SimpleX links")}`, quotedItemId: undefined}])
@@ -2691,14 +2796,15 @@ describe("session channel", () => {
       await session["liveOrder"]
       await text(1, `Its address is ${link}\n`)
       await session["liveOrder"]
-      const step = session.turn({id: id1, at: 2, step: {id: "toolu_1", text: "💻 Run the tests"}})
+      await session.turn({id: id1, at: 2, step: {id: "toolu_1", text: "💻 Run the tests"}})
+      const step = session.turn({id: id1, at: 3, step: {id: "toolu_1", text: "💻 Run the tests ✅ 41 ms", end: true}})
       await text(2, "", true)
       await jest.advanceTimersByTimeAsync(3_000)
       expect(held).toHaveLength(1)
       held[0]()
       await step
       await session["liveOrder"]
-      expect(groupPosts(chat).map(({text}) => text)).toEqual(["Checking the bot.\n", "💻 Run the tests", `Claude's text was not posted: ${off("SimpleX links")}`])
+      expect(groupPosts(chat).map(({text}) => text)).toEqual(["Checking the bot.\n", "💻 Run the tests ✅ 41 ms", `Claude's text was not posted: ${off("SimpleX links")}`])
       expect(chat.updates).toEqual([{chatId: 20, itemId: line, text: "Checking the bot.\n"}])
     })
 
@@ -2748,11 +2854,13 @@ describe("session channel", () => {
     })
 
     it("posts that Claude's note was not posted, naming the preference, once for a note and once for a step, and nothing at the step's end", async () => {
+      jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
       const chat = new FakeChat()
       const {session} = await channel(chat)
       refuseInGroup(chat)
       await session.turn({id: id1, prompt: "Another Claude session sent a message: ...", typed: false, note: `✉️ Message from reviewer: Join ${link}`})
       await session.turn({id: id1, at: 1, step: {id: "toolu_1", text: `🌐 Fetch ${link}`}})
+      await jest.advanceTimersByTimeAsync(10_000)
       await session.turn({id: id1, at: 2, step: {id: "toolu_1", text: `🌐 Fetch ${link} ✅ 41 ms`, end: true}})
       expect(groupPosts(chat)).toEqual([1, 2].map(() => ({type: "text", text: `Claude's note was not posted: ${off("SimpleX links")}`})))
       expect(chat.updates).toEqual([])
@@ -3324,7 +3432,8 @@ describe("goals", () => {
     await send(message(44, "/goal Ship it"), deleted(44))
     expect(goal()).toBeUndefined()
     expect(posts(chat).at(-1)).toEqual({text: "!- ✅ Goal cleared!", quotedItemId: undefined, priority: undefined})
-    expect(lines).toHaveLength(7)
+    expect(lines).toHaveLength(8)
+    expect(lines.at(-1)).toEqual({withdrawn: {item: 44, from: "Alice"}})
   })
 
   it("ends the goal at completed and at failed: no reminder after later answers, and the goal tool refused with No goal is set.", async () => {
@@ -3493,12 +3602,12 @@ describe("goals", () => {
   it("shows the goal on the board and in the short description: 🟠 while blocked or paused and attached, the goal in the details otherwise, and Claude Code's goal while it is set", async () => {
     const chat = new FakeChat()
     const {hub, session, send} = await goalSession(chat)
-    const board = (): string[] => session.boardSession().text.split("\n")
+    const board = (): string[] => session.boardSession([session]).text.split("\n")
     const described = (): string | undefined => chat.profiles.filter(({groupId}) => groupId === 20).at(-1)?.groupProfile.shortDescr
     await send(message(40, "/goal Fix the build"))
     await hub.showSessions()
     await until(() => described() === "goal set")
-    expect(board()).toEqual(["🔴 1 · auth: idle", "goal active"])
+    expect(board()).toEqual(["🔴 1 · auth: idle", "!- goal active!"])
     await session.call("goal", {status: "blocked"}, signal().call)
     await session.turn({id: id1, answer: "Blocked."})
     await hub.showSessions()
@@ -3507,18 +3616,18 @@ describe("goals", () => {
     expect(board()).toEqual(["🟠 1 · auth: goal blocked, 1 approval"])
     session.endPermissions()
     session.onLine = undefined
-    expect(board()).toEqual(["⚪ 1 · auth: stopped", "goal blocked"])
+    expect(board()).toEqual(["⚪ 1 · auth: stopped", "!- goal blocked!"])
     session.onLine = () => undefined
     await send(message(41, "Go on"))
     await session.call("goal", {status: "completed"}, signal().call)
     await session.turn({id: id1, answer: "Done."})
     await hub.showSessions()
     await until(() => described() === "goal completed")
-    expect(board()).toEqual(["🔴 1 · auth: idle", "goal completed"])
+    expect(board()).toEqual(["🔴 1 · auth: idle", "!- goal completed!"])
     session.transcript = join(root, "t.jsonl")
     writeFileSync(session.transcript, `${JSON.stringify({type: "attachment", attachment: {type: "goal_status", met: false}})}\n`)
     await hub.showSessions()
-    expect([board(), described()]).toEqual([["🔴 1 · auth: idle", "goal set"], "goal set"])
+    expect([board(), described()]).toEqual([["🔴 1 · auth: idle", "!- goal set!"], "goal set"])
   })
 })
 
@@ -3898,7 +4007,7 @@ describe("Main group", () => {
     expect(lines).toEqual(names.map(name => `⏱️ 1 · one: ${name} until 2026-12-11 01:00 UTC`))
   })
 
-  it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
+  it("shows a session's message as its state, its title in bold, its recap, then in small print its agents and its account, model, effort and goal state, and the details and the recap in its group's descriptions", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const one = await openSession(hub, id1, {...stored(1, "one"), model: "claude-opus-5", effort: "high"})
@@ -3908,10 +4017,33 @@ describe("Main group", () => {
     const entries = [{type: "ai-title", aiTitle: "Session board"}, {type: "attachment", attachment: {type: "goal_status", met: false, sentinel: true}}, {type: "system", subtype: "away_summary", content: "Built the board. (disable recaps in /config)"}]
     writeFileSync(one.transcript, entries.map(entry => `${JSON.stringify(entry)}\n`).join(""))
     one.onLine = () => undefined
+    await one.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
     await hub.showSessions()
-    expect(sentTo(chat, 10).slice(-2)).toEqual(["▶️ 1 · one: running\n*Session board*\nalice@example.com · claude-opus-5 · effort high · goal set\nBuilt the board.", "1 session ▶️"])
+    expect(sentTo(chat, 10).slice(-2)).toEqual(["▶️ 1 · one: running\n**Session board**\nBuilt the board.\n!- 🤖 1 agent working!\n!- alice@example.com · claude-opus-5 · effort high · goal set!", "1 session ▶️"])
     expect(chat.profiles.filter(({groupId}) => groupId === 20).at(-1)!.groupProfile).toMatchObject({shortDescr: "alice@example.com · claude-opus-5 · effort high · goal set", description: "Built the board."})
     expect(readSessionFile(sessionFolder(root, id1))).toMatchObject({account: "alice@example.com", goal: "set", recap: "Built the board.", title: "Session board", transcript: one.transcript})
+  })
+
+  it("shows the weekly usage in each session's message after the account, from the newest report of the account's sessions, none without a report, and edits a message only when its text changes", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const one = await openSession(hub, id1, {...stored(1, "one"), account: "alice@example.com"})
+    const two = await openSession(hub, id2, {...stored(2, "two"), account: "alice@example.com"})
+    const three = await openSession(hub, "33333333-3333-4333-8333-333333333333", {...stored(3, "three"), account: "bob@example.com"})
+    one.onLine = two.onLine = three.onLine = () => undefined
+    const later = Date.now() / 1_000 + 3_600
+    const week = (percent: number) => ({week: {percent, resetsAt: later}})
+    await two.turn({id: id2, at: 1, limits: week(61)})
+    await one.turn({id: id1, at: 2, limits: week(62.4)})
+    await hub.showSessions()
+    const alice = "!- alice@example.com · week:\xa062%\xa06.9d!"
+    expect(sentTo(chat, 10).slice(-4)).toEqual([`▶️ 1 · one: running\n${alice}`, `▶️ 2 · two: running\n${alice}`, "▶️ 3 · three: running\n!- bob@example.com!", "3 sessions ▶️ ▶️ ▶️"])
+    await two.turn({id: id2, at: 3, limits: week(62.9)})
+    await hub.showSessions()
+    expect(chat.updates).toEqual([])
+    await three.turn({id: three.id, at: 4, limits: week(12)})
+    await hub.showSessions()
+    expect(chat.updates.map(({text}) => text)).toEqual(["▶️ 3 · three: running\n!- bob@example.com · week:\xa012%\xa06.9d!"])
   })
 
   it("deletes the message of a stopped session 23 hours after its post or last move, and the message of a session the hub does not have", async () => {
@@ -4127,19 +4259,44 @@ describe("Main group", () => {
   })
 
   it("moves the summary a set time after the sessions' messages that moved, so that its move is in a later second", async () => {
+    jest.useFakeTimers({doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]})
     const chat = new FakeChat()
     const hub = await hubWith(chat, [self, alice])
     hub.main.summaryMs = 200
     const one = await openSession(hub, id1, stored(1, "one"))
+    const render = async (): Promise<void> => {
+      const rendered = hub.showSessions()
+      await jest.advanceTimersByTimeAsync(0)
+      await jest.advanceTimersByTimeAsync(200)
+      await rendered
+    }
     one.onLine = () => undefined
-    await hub.showSessions()
+    await render()
     const times: number[] = []
     const update = chat.apiUpdateChatItem.bind(chat)
     chat.apiUpdateChatItem = async (...args) => (times.push(Date.now()), update(...args))
     one.onLine = undefined
-    await hub.showSessions()
+    await render()
     expect(times).toHaveLength(2)
     expect(times[1] - times[0]).toBeGreaterThanOrEqual(200)
+  })
+
+  it("edits a session's message once when its agent stalls, and not again while the stall lasts", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat, [self, alice])
+    const one = await openSession(hub, id1, stored(1, "one"))
+    one.onLine = () => undefined
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
+    const agent = {role: "subagent" as const, type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}
+    await one.turn({id: id1, at: 1_000, agent: {id: "a1", agent, start: true}})
+    await hub.showSessions()
+    const board = () => chat.updates.filter(({chatId}) => chatId === 10)
+    const before = board().length
+    for (let at = 121_000; at <= 421_000; at += 2_000) {
+      now.mockReturnValue(at)
+      await hub.showSessions()
+    }
+    expect(board().slice(before).map(({text}) => text.split("\n").at(-1))).toEqual(["!- 🤖 1 agent working · 1 stalled since 00:00 UTC!"])
   })
 
   it("posts a session's message again with priority 0 when the core refuses its edit at a change of its state", async () => {
@@ -4197,7 +4354,7 @@ describe("Main group", () => {
     const session = await openSession(hub, id1, stored(1, "one"))
     const agent = {role: "subagent" as const, type: "Explore", description: "find callers", toolUse: "toolu_1", transcript: join(root, "agent-a1.jsonl")}
     await session.turn({id: id1, agent: {id: "a1", agent, start: true}})
-    expect(chat.sent.at(-1)).toMatchObject({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text: "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"}, priority: -1}]})
+    expect(chat.sent.at(-1)).toMatchObject({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text: expect.stringMatching(/^!- 🤖 Explore · find callers!\n!- since \d\d:\d\d UTC!$/)}, priority: -1}]})
     await session.turn({id: id1, agent: {id: "a1", agent, stop: "Found 6 callers.\nThey are in hub.ts."}})
     await session.turn({id: id1, prompt: "<task-notification>…</task-notification>", typed: false, note: "!- ✅ Agent finished!", task: {toolUse: "toolu_1", status: "completed", tokens: 61_500, steps: 22, ms: 160_000}})
     await until(() => chat.updates.length === 2)
@@ -4265,7 +4422,7 @@ describe("Main group", () => {
     session.onLine = () => undefined
     await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
     await hub.showSessions()
-    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n🤖 1 agent working")
+    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n!- 🤖 1 agent working!")
     await session.endLive()
     expect(chat.updates.at(-1)).toMatchObject({chatId: 20, text: "!- 🤖 Explore · find callers · ⏹️ 0:00 · 0 steps!"})
   })
@@ -4380,9 +4537,9 @@ describe("named agents", () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
-    await session.turn({id: id1, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
-    await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}, step: {id: "s1", text: "📖 Read hub.ts"}}})
-    expect(chat.sent.filter(({live}) => live)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- 0 steps · 0:00!", "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
+    await session.turn({id: id1, at: 1_000, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: "/t/agent-a1.jsonl"}, step: {id: "s1", text: "📖 Read hub.ts"}}})
+    expect(chat.sent.filter(({live}) => live)).toMatchObject(["!- 🤖 @reviewer · Review the diff!\n!- since 00:00 UTC!", "!- 🤖 Explore · find callers!\n!- since 00:00 UTC!"].map(text => ({chat: [T.ChatType.Group, 20], live: true, messages: [{msgContent: {text}, priority: -1}]})))
   })
 
   it("posts a new progress message for a finished named agent resumed by a newer event, as for a subagent, and for a teammate's turn end after its message was closed at 23 hours, and none for a turn end after a shutdown", async () => {
@@ -4485,24 +4642,30 @@ describe("named agents", () => {
     now.mockReturnValue(37_000)
     await session.turn({id: id1, at: 37_000, agent: {id: "t1", agent: reviewer, step: {id: "s1", text: "📖 Read hub.ts"}}})
     await until(() => chat.updatePriorities.length === 2)
-    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", "!- 1 step · 0:00 · now: 📖 Read hub.ts!"])
+    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", "!- 1 step · since 00:00 UTC · last: 📖 Read hub.ts!"])
     expect(chat.updatePriorities.map(({asNew}) => asNew === true)).toEqual([false, true])
   })
 
-  it("edits a working agent's progress message at most once every 30 s, and at once when it goes idle", async () => {
+  it("edits an agent's progress message only when its state changes: when it goes idle, works again or stalls", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const session = await openSession(hub, id1, stored(1, "one"))
     const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
     await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
-    for (const [at, step] of [[30_000, "s1"], [31_000, "s2"]] as const) {
+    for (const [at, change] of [[60_000, {step: {id: "s1", text: "📖 Read s1.ts"}}], [61_000, {step: {id: "s2", text: "📖 Read s2.ts"}}], [62_000, {stop: "Two issues."}], [63_000, {step: {id: "s3", text: "📖 Read s3.ts"}}], [64_000, {step: {id: "s3", text: "📖 Read s3.ts", end: true}}]] as const) {
       now.mockReturnValue(at)
-      await session.turn({id: id1, at, agent: {id: "t1", agent: reviewer, step: {id: step, text: `📖 Read ${step}.ts`}}})
+      await session.turn({id: id1, at, agent: {id: "t1", agent: reviewer, ...change}})
     }
-    now.mockReturnValue(32_000)
-    await session.turn({id: id1, at: 32_000, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
-    await until(() => chat.updates.length === 2)
-    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- 2 steps · 0:30 · now: 📖 Read s2.ts!", "!- idle since 00:00 UTC · 2 steps!"])
+    for (const at of [124_500, 184_001, 304_001]) {
+      now.mockReturnValue(at)
+      await session["readAgents"]()
+    }
+    await Promise.all(session["agents"].all().map(({edits}) => edits))
+    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual([
+      "!- idle since 00:01 UTC · 2 steps!",
+      "!- 3 steps · since 00:01 UTC · last: 📖 Read s3.ts!",
+      "!- 3 steps · ⚠️ no step since 00:01 UTC · last: 📖 Read s3.ts!",
+    ])
   })
 
   it("posts an agent's message to * and its report in full as *@NAME:* TEXT, silent, every part of a long text marked, the result of its turn unless it repeats its last text, and nothing for an unnamed subagent's report and stop", async () => {
@@ -4641,7 +4804,7 @@ describe("named agents", () => {
     await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
     await session.turn({id: id1, agent: {id: "n1", agent: mapper, start: true}})
     await hub.showSessions()
-    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n🤖 reviewer · a2a-plan")
+    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n!- 🤖 reviewer · a2a-plan!")
   })
 })
 
