@@ -31,6 +31,8 @@ Medians of the 200 runs:
 | SQLite | 0 | 194 ms | 92 ms | 1.5 ms |
 
 The last column counts the 176, 196, 198 and 200 runs whose cancel did not overlap the cancel of a parallel run.
+The race does not depend on TCP_NODELAY of simplexmq master-914, which only shortens the download:
+master has the same code, and the test fails whenever a chunk completes while the cancel holds the file lock.
 
 In each failed run, the core looked up the event of chunk 1 before the removal and reported `CENoRcvFileUser` for it.
 In each of the 774 other runs, the core did not find the file of the event.
