@@ -3,7 +3,7 @@
 Part 3 of the plan, for the agents who implement it and for code reviewers. Part 1:
 [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
-Line numbers are of master 50008600cd. Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
+Line numbers are of master e574221e16, the merge base. Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
 
 ## 1. Types
 
@@ -185,7 +185,7 @@ void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 
 | Export | Behaviour |
 |---|---|
-| `chat_resize_image*` (Mobile.hs:167-177) | kept: one `prepare` call with one output and `pickedLimits`; same arguments and results |
+| `chat_resize_image*` (Mobile.hs:170-180) | kept: one `prepare` call with one output and `pickedLimits`; same arguments and results |
 | `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `crypto_args` is the JSON of `CryptoFileArgs`; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `crypto_args`, with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4 |
 | `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows; a still's instance is freed after its frame, and a later call returns -1 |
 | `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
@@ -235,7 +235,7 @@ Submodules:
 | skcms | `f0bbebbe`, Chrome 158's, from the copy simplex-chat/skcms | colour conversion |
 | Compact-ICC-Profiles | `bdd84663` | sRGB, Display P3 and grey profiles |
 | wabt | 1.0.42 | wasm2c and its runtime, with simde |
-| emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, added in pull request 3 only with a measurable gain (D11) |
+| emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, added in part 3 only with a measurable gain (D11) |
 
 Readers, by the signature of the bytes:
 
@@ -269,13 +269,13 @@ Host:
 
 | File | Change |
 |---|---|
-| `src/Simplex/Chat/Image.hs` | renamed, unchanged, to `tests/Simplex/Chat/Image.hs`, master's reference in the test suite; its callers use `Simplex.Chat.Picture`, which defines `maxDecodeMemoryMB` (:318) as master; `ColourProfile` (:48) is defined by `Simplex.Chat.MediaSandbox` |
+| `src/Simplex/Chat/Image.hs` | renamed, unchanged, to `tests/Simplex/Chat/Image.hs`, master's reference in the test suite; its callers use `Simplex.Chat.Picture`, which defines `maxDecodeMemoryMB` (:318) and `ColourProfile` (:48) as master |
 | `src/Simplex/Chat/Mobile/File.hs` | `cResizeImage` (:204) calls `prepare`; `readFilePath`, `readFd` (:171-178) give an `Input`; `hGetImage` (:179) goes; the new exports |
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
 | `libsimplex.dll.def` | the new exports |
 | `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels, JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:398-401); the test suite keeps them as master's reference, and gets the host's test calls; the C is compiled at -O2, and at -O3 on x86-64, where GCC sent pictures 8–40% faster at -O3 in picture-bench, with module.o's text 5.3% and the library's archive 0.2% larger; Linux aarch64 (GCC) and macOS aarch64 (Apple clang) showed no gain |
-| `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`), in pull request 3 with its measurements; the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
+| `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`), in part 3 only with its measurements; the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
 | `.gitmodules`, `.gitignore` | the submodules of cbits/media-sandbox; `cbits/media-sandbox/generated` |
 
 ### 6.3 iOS
