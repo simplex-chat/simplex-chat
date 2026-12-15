@@ -397,26 +397,22 @@ public func downsampleImage(at url: URL, to size: Int64) -> UIImage? {
 public func saveFileFromURL(_ url: URL) -> CryptoFile? {
     let encrypted = privacyEncryptLocalFilesGroupDefault.get()
     let savedFile: CryptoFile?
-    if url.startAccessingSecurityScopedResource() {
-        do {
-            let fileName = uniqueCombine(url.lastPathComponent)
-            let toPath = getAppFilePath(fileName).path
-            if encrypted {
-                let cfArgs = try encryptCryptoFile(fromPath: url.path, toPath: toPath)
-                savedFile = CryptoFile(filePath: fileName, cryptoArgs: cfArgs)
-            } else {
-                try FileManager.default.copyItem(atPath: url.path, toPath: toPath)
-                savedFile = CryptoFile.plain(fileName)
-            }
-        } catch {
-            logger.error("FileUtils.saveFileFromURL error: \(error.localizedDescription)")
-            savedFile = nil
+    let scoped = url.startAccessingSecurityScopedResource()
+    do {
+        let fileName = uniqueCombine(url.lastPathComponent)
+        let toPath = getAppFilePath(fileName).path
+        if encrypted {
+            let cfArgs = try encryptCryptoFile(fromPath: url.path, toPath: toPath)
+            savedFile = CryptoFile(filePath: fileName, cryptoArgs: cfArgs)
+        } else {
+            try FileManager.default.copyItem(atPath: url.path, toPath: toPath)
+            savedFile = CryptoFile.plain(fileName)
         }
-    } else {
-        logger.error("FileUtils.saveFileFromURL startAccessingSecurityScopedResource returned false")
+    } catch {
+        logger.error("FileUtils.saveFileFromURL error: \(error.localizedDescription)")
         savedFile = nil
     }
-    url.stopAccessingSecurityScopedResource()
+    if scoped { url.stopAccessingSecurityScopedResource() }
     return savedFile
 }
 
