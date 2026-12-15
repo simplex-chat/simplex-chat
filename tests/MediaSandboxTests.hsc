@@ -818,8 +818,6 @@ readSandboxPrepared limits count maxSize address bytes = BU.unsafeUseAsCStringLe
     r <- testCall limits \l message -> sandboxReadPrepared l count maxSize address (castPtr buf) (fromIntegral len) size outputMessage message
     traverse (const $ (,) <$> peek size <*> peekCAString outputMessage) r
 
-foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
-
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_load_replaced" sandboxLoadReplaced :: Ptr () -> Word32 -> CString -> IO CInt
