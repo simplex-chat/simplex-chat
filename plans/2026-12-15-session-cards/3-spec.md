@@ -88,5 +88,4 @@ In `test/e2e/service.test.ts`, the Main group test:
 
 ## 5. Order of work
 
-One pull request, on the branch of the board's edits, `ep/plugin-load`.
-Master is merged in once that branch is merged.
+One pull request.
