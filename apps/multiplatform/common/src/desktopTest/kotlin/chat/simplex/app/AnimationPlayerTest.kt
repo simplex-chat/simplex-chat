@@ -68,7 +68,8 @@ class AnimationPlayerTest {
   fun anAnimationStopsWhenTwoFramesInARowAreSlow() = runComposeUiTest {
     FakePictures().use { pictures ->
       pictures.frameDelayMs = 150
-      setContent { rememberAnimatedImage(gif, ImageBitmap(1, 1)) }
+      val still = ImageBitmap(1, 1)
+      setContent { rememberAnimatedImage(gif, still) }
       waitUntil(timeoutMillis = 10_000) { pictures.frames.size == 2 && pictures.openPictures == 0 }
       Thread.sleep(1_500)
       assertEquals(2, pictures.frames.size)
