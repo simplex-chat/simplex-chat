@@ -30,7 +30,7 @@ if os(windows)
 source-repository-package
     type: git
     location: https://github.com/simplex-chat/simplexmq.git
-    tag: 06cbad2c7e44b10b62eb5b88da44c48adcf06304
+    tag: 1f4c725399352674d0f4efbd69049c4917ddf14c
 
 source-repository-package
     type: git
