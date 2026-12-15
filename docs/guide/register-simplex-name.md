@@ -153,6 +153,10 @@ For a question about an order, tap the copy icon beside **Order reference**: it
 copies the order reference and the name address, which support needs. Never send
 the words of your recovery key.
 
+If the name is registered but the name lookup gives it another owner, the
+screen says **Not registered**, and the app sets the name nowhere: contact
+support with the order reference and the name address.
+
 If someone registers the name just before your order, the screen says so, and
 the code stays with your order: tap **Search another name**, type another name,
 tap **Register**, accept the conditions and tap **Register with your code**.

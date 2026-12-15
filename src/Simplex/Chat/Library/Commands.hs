@@ -6415,16 +6415,17 @@ resendNameOrder user stored@StoredNameOrder {nameOrder = NameOrder {nameOrderId,
             refuse =<< sendNameOrder NRMBackground user nameOrderId account (command sent' reveal')
         refusal_ -> refuse refusal_
 
-data NameOwnership = OwnedByAccount | NotResolved | OwnedByOther
+data NameOwnership = OwnedByAccount | NotResolved | ResolverNotPinned | OwnedByOther (Maybe SystemSeconds)
 
 nameOwnership :: User -> NameOrder -> CM NameOwnership
 nameOwnership user NameOrder {simplexDomain = StrJSON sDomain@SimplexDomain {nameTLD}, account = WalletAddress {address}} = do
   NameResponse {registration} <- withAgent $ \a -> resolveSimplexName a NRMBackground (aUserId user) sDomain
   pinned <- asks $ namesDeployments . config
   pure $ case registration of
-    NRRegistered {nameRecord = NameRecord {nrOwner, nrResolver}}
-      | sameAddress nrOwner address && any (\NamesDeployment {tld, resolver} -> tld == nameTLD && sameAddress nrResolver resolver) pinned -> OwnedByAccount
-      | otherwise -> OwnedByOther
+    NRRegistered {expires, nameRecord = NameRecord {nrOwner, nrResolver}}
+      | not (sameAddress nrOwner address) -> OwnedByOther expires
+      | any (\NamesDeployment {tld, resolver} -> tld == nameTLD && sameAddress nrResolver resolver) pinned -> OwnedByAccount
+      | otherwise -> ResolverNotPinned
     _ -> NotResolved
 
 readPlacedOrder :: User -> StoredNameOrder -> RegistrationId -> CM Bool
@@ -6441,22 +6442,25 @@ readPlacedOrder user stored@StoredNameOrder {nameOrder = order@NameOrder {nameOr
           False <$ withStore' (\db -> setNameOrderBrowserAgain db nameOrderId now)
     Just view -> do
       claim <- case vwPhase view of
-        PVRegistered {} | not shown -> ownedNameClaim
+        PVRegistered {expiresAt} | not shown -> ownedNameClaim expiresAt
         _ -> pure $ if shown then ClaimSet else ClaimNotSet
       now <- liftIO getCurrentTime
       withStore' $ \db -> setNameOrderView db nameOrderId view (claim == ClaimSet) now
       pure $ claim == ClaimWaitsActivation
   where
-    ownedNameClaim =
+    ownedNameClaim expiresAt =
       claimWaitsActivation user order >>= \case
         True -> pure ClaimWaitsActivation
         False ->
           nameOwnership user order >>= \case
             OwnedByAccount -> claimName user order
             NotResolved -> pure ClaimNotSet
-            OwnedByOther -> do
-              now <- liftIO getCurrentTime
-              ClaimNotSet <$ withStore' (\db -> setPlacedNameOrderRefused db nameOrderId "owned_by_other" now)
+            ResolverNotPinned -> ClaimNotSet <$ logError ("name order " <> tshow nameOrderId <> ": the lookup's resolver is not pinned")
+            OwnedByOther expires
+              | expires == Just expiresAt -> do
+                  now <- liftIO getCurrentTime
+                  ClaimNotSet <$ withStore' (\db -> setPlacedNameOrderRefused db nameOrderId "owned_by_other" now)
+              | otherwise -> ClaimNotSet <$ logNote ("name order " <> tshow nameOrderId <> ": the lookup names another owner, with another expiry")
     readView = do
       key <- orderRequestKey nameOrderId (orderAccount accountIndex)
       view <- nameRegistrationCommand NRMBackground user nameOrderId key NCReadRegistration {registrationId, seenVersion = Nothing}
@@ -6647,7 +6651,8 @@ followMove user StoredNameOrder {nameOrder = order@NameOrder {nameOrderId}, move
             ClaimNotSet -> pure False
             ClaimWaitsActivation -> pure True
         NotResolved -> pure False
-        OwnedByOther -> False <$ logNote ("name order " <> tshow nameOrderId <> ": the lookup names the previous owner of the moved name yet")
+        ResolverNotPinned -> False <$ logError ("name order " <> tshow nameOrderId <> ": the lookup's resolver is not pinned")
+        OwnedByOther _ -> False <$ logNote ("name order " <> tshow nameOrderId <> ": the lookup names the previous owner of the moved name yet")
     _ -> pure False
 
 refuseSentNameOrder :: Int64 -> NameRefusal -> CM ()

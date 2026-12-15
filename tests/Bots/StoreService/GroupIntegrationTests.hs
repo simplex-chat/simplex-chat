@@ -626,7 +626,8 @@ testAppNameOtherOwner ps = withSmpServerAndNames ps $ \names -> withAppOrderServ
     draftAppOrder ao alice
     rid <- placeAppOrder ao alice
     placeholders <- placedOrderPlaceholders ao alice rid
-    registerName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) (contactNameRecord "alicebakery.simplex" $ T.pack shortLink) {nrOwner = decodeLatin1 $ strEncode fakeSponsor, nrResolver = resolverAddr}
+    let otherOwner = (contactNameRecord "alicebakery.simplex" $ T.pack shortLink) {nrOwner = decodeLatin1 $ strEncode fakeSponsor, nrResolver = resolverAddr}
+    registerNameUntil names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) (RoundedSystemTime 1861833600) otherOwner
     getCurrentTime >>= setPhaseOnService (chatStore cc) (RegistrationId rid) . ORegistered (RoundedSystemTime 1861833600) Nothing
     alice <## ("name order 1 alicebakery.simplex: refused, owned_by_other, order reference " <> T.unpack rid)
     apiFixture "names/order-other-owner" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}

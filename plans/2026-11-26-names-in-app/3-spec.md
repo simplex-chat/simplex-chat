@@ -329,6 +329,7 @@ flowchart LR
   RH -- "NCStoreOrder" --> Q
   RH -- "receipt refused" --> RF
   D -- "code refused" --> RF
+  P -- "registered; the lookup names another owner, with its expiry (Q61 a)" --> RF
   U -- "paid (T3)" --> Q
   Q --> C
   C --> R
@@ -360,7 +361,7 @@ The stage is read from the row's last values: `stage`, `last_view` (the service'
 | committed | awaiting, the asked name policy not the pinned deployment's | `RGRegistering`; read again (Q47) | 3 Registering |
 | committed | lapsed | `RGRegistering`, the worker sends `NCRetry` (T13) | 3 Registering |
 | registering | | `RGRegistering` | 3 Registering |
-| registered | `shown = 0`, or the lookup names an owner other than the order's account, or a resolver no pinned deployment has | `RGRegistering`; for another owner: Q61 | 3 Registering |
+| registered | `shown = 0`: the lookup names no record, another owner with another expiry, or a resolver no pinned deployment has | `RGRegistering` | 3 Registering |
 | registered | `shown = 1` | `RGRegistered {expiresAt, shownOn}`, `shownOn` from the profile's claim of the address, or the channel's (Q48) | Registered, 1·8; 5·2 "Replaced by" for `NSOAnother` |
 | taken | | `RGTaken` | Taken, 1·7 Taken or 2·4 |
 | failed | reason unread (T21) | as committed and awaiting: `NCReveal` queues it again (T22; the `OFailed _ FRUnread` arm of `revealHandler`, Web/Names/Registration.hs:92) | as committed and awaiting |
@@ -389,6 +390,7 @@ The order's transitions, with the actor of each:
 | receipt_held | `receipt_invalid`, `receipt_used`, `test_purchase` | worker | refused; the purchase finished | `storeReceiptRefused` (Commands.hs:5658-5666) |
 | placed | a read, at once, at `revealAfter`, 10 s after a change, then at twice its last delay, up to 60 s (`nameOrderReadInterval`, `nameOrderIdleInterval` in `ChatConfig`) | worker | placed, `last_view` written | `runBadgeWorker`; `heldFor` (Web/Names/Registration.hs:151) |
 | placed, registered, `shown = 0`, the profile active | the lookup names the order's account as the owner and the resolver of a pinned deployment; the claim is set; the link's data names the name | worker | `shown = 1` | `APISetUserDomain` (Commands.hs:1675-1693), `APISetPublicGroupAccess` (:3446-3455), `verifyEntityDomain` (:5405-5429); the profile not active: Q58 |
+| placed, registered, `shown = 0` | the lookup names another owner, with the registered expiry (Q61 a) | worker | refused `owned_by_other`: Not registered, contact support with the reference and the name address | R19 |
 | placed, registered, `shown = 1` | Remove name on 1·11 | person | the claim unset; `shownOn = NSONone` (Q48) | `APISetUserDomain` with no domain (Commands.hs:1675-1693); `APISetPublicGroupAccess` with no claim (:3446-3455) |
 | placed, taken | Choose another name, Register | person | sending, then placed: the same account and payment or code (T24); a code's name within its length, a paid order's name at a price its payment covers, signed with the dispute days of its registration's view | D10, D11 |
 | placed, awaiting or failed unread | Q40 | person or worker | placed | T12, T22 |
