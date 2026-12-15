@@ -6730,8 +6730,11 @@ testChannelSignedTimedOff ps =
                   eve <## "#team: bob introduced cath (Catherine) in the channel"
                   eve <# "#team cath> hello (signed) [>>]"
               ]
-            withCCTransaction bob (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text = 'hello'") `shouldReturn` [Only (Nothing :: Maybe Int)]
-            withCCTransaction dan (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text = 'hello'") `shouldReturn` [Only (Just 86400 :: Maybe Int)]
+            cath #> "#team hi"
+            bob <# "#team cath> hi"
+            [alice, dan, eve] *<# "#team cath> hi [>>]"
+            withCCTransaction bob (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text IN ('hello', 'hi') ORDER BY chat_item_id") `shouldReturn` [Only (Nothing :: Maybe Int), Only Nothing]
+            withCCTransaction dan (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text IN ('hello', 'hi') ORDER BY chat_item_id") `shouldReturn` [Only (Just 86400 :: Maybe Int), Only Nothing]
 
 testChannelTimedForwarded :: HasCallStack => TestParams -> IO ()
 testChannelTimedForwarded ps =
