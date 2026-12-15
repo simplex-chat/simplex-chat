@@ -156,6 +156,7 @@ flowchart TD
   - c. PR1, PR2 and PR5 into app-names at once, the hardening reworked onto master meanwhile. The merge of master into app-names after the hardening resolves the conflicts in the files of 8.4: `NRDowntime` into the library's `NameRefusal`, the downtime checks into PR2's handlers. One merge with conflicts, made by the author of its pull request.
 - In every option PR16 is made on #33's rework, and app-names merges into master after the hardening.
 - Recommendation: b.
+- Closed on 2026-12-16 by EP: the page hardening is separate work, in progress in his own session; names in the app go on without it. PR16 and PR22 are simplex.domains#75, on the page's master.
 
 ### Q33. May each phase reach app-names as several pull requests?
 
