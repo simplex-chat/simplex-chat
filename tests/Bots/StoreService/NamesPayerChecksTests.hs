@@ -54,10 +54,10 @@ namesPayerChecksTests = describe "StoreService names: payer checks" $ do
   it "reads the ether payments past the cursor up to the finalized block, and tells a listed payer once per payment with its dispute day" $ testListedSender g
   it "takes each renewal's holder from the terms acceptance of its transaction and label, at the name policy of its range" $ testRenewalHolder g
   it "keeps no registration or renewal without ether, as the store service's are" $ testUnpaidPayments g
-  it "tells the listed holders of a live name with their roles, again only when they change, and again after a relisting" $ testListedHolder g
+  it "tells the listed holders of a live name with their roles, again only when they change, and again after a relisting; a name in its grace period or never registered is not checked" $ testListedHolder g
   it "reads an earlier controller from its own block, without a dispute day" $ testEarlierController g
   it "tells a failed read of the payments once while it lasts, with the controller and the blocks" $ testReadFailure g
-  it "checks every payment again a day after the last full check, and again after a relisting" $ testDailyCheck g
+  it "checks every payment again a day after the last full check, and tells it again after a relisting or with changed entries" $ testDailyCheck g
   it "writes an amount of wei as ETH" testEthText
   it "splits the blocks into ranges of the configured size" testBlockRanges
   it "reads the payers of many invoices by id, else by one walk of the blocks, and names the pruned blocks" testPayersOfMany
@@ -260,7 +260,7 @@ testListedHolder g = withChecks g [(holder, "OFAC SDN"), (payer, "SECO")] (const
   let live = genesisTime + 365 * 86400
       erinsbooks entries = "sanctions: erinsbooks.simplex, registered until 2027-01-01T00:00:00Z, is held by a listed address: " <> addressText holder <> " (the name since 2026-01-01T00:00:00Z, its records, its subnames shop.erinsbooks.simplex): " <> entries
       newVersion seconds = getCurrentTime >>= \now -> atomically $ writeTVar sFileTime $ Just $ addUTCTime seconds now
-  answerNames cNode [("erinsbooks", live, holder, holder, [("shop", holder)]), ("frankfarm", live, other, payer, []), ("gracename", genesisTime + 100, holder, holder, []), ("carolshop", live, other, other, [])]
+  answerNames cNode [("erinsbooks", live, holder, holder, [("shop", holder)]), ("frankfarm", live, other, payer, []), ("gracename", genesisTime + 100, holder, holder, []), ("endedname", 0, holder, holder, []), ("carolshop", live, other, other, [])]
   addLog cNode FakeLog {flAddress = fakeBaseRegistrar, flTopics = [unHex32 transferTopic, addressWord other, addressWord holder, keccak256 "erinsbooks"], flData = "", flBlock = 9, flTx = txHash 5, flIndex = 0}
   payerChecksPass pc
   sanctionReports c
@@ -332,6 +332,13 @@ testDailyCheck g = withChecks g [] (\node -> registered node fakeController 5 (t
   atomically $ writeTVar sFileTime $ Just $ addUTCTime 120 now
   payerChecksPass pc
   length <$> sanctionReports c `shouldReturn` 2
+  atomically $ writeTVar sFileTime $ Just $ addUTCTime 180 now
+  payerChecksPass pc
+  length <$> sanctionReports c `shouldReturn` 2
+  listAddress sList payer "OFAC SDN; UK"
+  atomically $ writeTVar sFileTime $ Just $ addUTCTime 240 now
+  payerChecksPass pc
+  drop 2 <$> sanctionReports c `shouldReturn` ["sanctions: irisbooks.simplex was paid from a listed address in transaction " <> hex (txHash 10) <> " on 2026-01-01T00:00:00Z, a registration of 0.01 ETH; it could be ended until 2026-01-15T00:00:00Z: " <> addressText payer <> ": OFAC SDN; UK"]
 
 testEthText :: IO ()
 testEthText = do

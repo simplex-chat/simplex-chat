@@ -13,7 +13,10 @@ import qualified Control.Exception as E
 import Control.Monad (void)
 import qualified Data.Aeson as J
 import Data.Int (Int64)
-import Data.IORef (IORef, atomicModifyIORef', newIORef)
+import qualified Data.ByteString.Char8 as BC
+import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef)
+import qualified Data.Map.Strict as M
+import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
@@ -29,9 +32,10 @@ import StoreService.Names.Store
 import StoreService.Names.Turns (newTurns)
 import StoreService.Names.View (balanceView)
 import StoreService.Orders (cancelOpenInvoice, settleOrder)
-import Control.Concurrent.STM (readTVarIO)
-import StoreService.Poller (PollerEnv (..), ReadHints, cleanupUnpaid, creditPass, drainHints, forgetRates, newPollerEnv, newReadHints, queueReadHint, runOnePass)
+import Control.Concurrent.STM (newTVarIO, readTVarIO)
+import StoreService.Poller (PollerEnv (..), ReadHints, bitcoinPayersPass, cleanupUnpaid, creditPass, drainHints, forgetRates, newPollerEnv, newReadHints, queueReadHint, runOnePass)
 import StoreService.Providers (Confirmation (..), CryptoReceived (..), Funded (..), PaymentSignal (..), Provider (..), ProviderError (..), Rate (..), Received (..), Uncreditable (..), settleWindow)
+import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), SanctionsList (..))
 import StoreService.Store.Invoices (InvoiceKind (..), unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
 import Test.Hspec
@@ -81,6 +85,8 @@ namesLateCreditTests = describe "StoreService names: balance life" $ do
     it "credits the extra at the next pass when its credit step could not read the rate" testOverpaidByPass
     it "alerts the extra of an overpaid HighSpeed invoice to support, naming the invoiced units, and nothing for an exact one" testOverpaidHighSpeed
     it "alerts money a paid invoice receives after its settlement once an hour, crediting none of it" testMoneyAfterPaid
+  describe "Bitcoin payers" $ do
+    it "reads the payers of a late payment and of money after paid once each, telling a listed payer and leaving the balances as they were" testBitcoinPayersOfNames
   describe "balances with late credits" $ do
     it "sums the refunds over credit, refund, late credit, refund" testCreditRefundTwice
   describe "the view" $ do
@@ -595,6 +601,42 @@ testMoneyAfterPaid = withLate $ \l@Late {lStore = st} -> do
   readSignal l "paid" (paid 480000) >>= (`shouldNotSatisfy` alerted)
   void $ passAt l (at 20)
   balanceOf st "paid" `shouldReturn` Nothing
+
+testBitcoinPayersOfNames :: IO ()
+testBitcoinPayersOfNames = withLate $ \l@Late {lStore = st, lPoller} -> do
+  reads' <- newIORef []
+  alerts <- newIORef []
+  listedAt <- getCurrentTime
+  sanctions <-
+    Sanctions ""
+      <$> newTVarIO SanctionsList {slSources = [("ofac", listedAt)], slHashes = M.fromList [(listedHash, [ListedAddress "bc1qlisted" "ofac:7"])]}
+      <*> newTVarIO (Just listedAt)
+      <*> newTVarIO S.empty
+  let payersOf invoices = do
+        modifyIORef' reads' (<> map fst invoices)
+        pure $ map (const $ Right $ Just [listedHash]) invoices
+      poller = lPoller {peNameProviders = map (\p -> p {pPayersOf = Just payersOf}) (peNameProviders lPoller), peSanctions = Just sanctions, peReport = \a -> modifyIORef' alerts (<> [a])}
+      readRefs = atomicModifyIORef' reads' (\rs -> ([], rs))
+      alerted = atomicModifyIORef' alerts (\told -> ([], told))
+      listed r = "sanctions: name invoice " <> refOf r <> " was paid from a listed address: bc1qlisted: ofac:7"
+      paid units = SigSettled (btcPaidOf lateUnits units units) (at 10)
+  closedOrder l "late" False
+  void $ readSignal l "late" (SigClosed (btcPaid lateUnits lateUnits) PaidInPart)
+  placeOrderRow st "paid" False 20000 (at 60)
+  void $ readSignal l "paid" (paid lateUnits)
+  balances <- mapM (balanceOf st) ["late", "paid"]
+  start <- getCurrentTime
+  bitcoinPayersPass poller start
+  readRefs `shouldReturn` [refOf "late", refOf "paid"]
+  alerted `shouldReturn` [listed "late", listed "paid"]
+  mapM (balanceOf st) ["late", "paid"] `shouldReturn` balances
+  void $ readSignal l "paid" (paid 480000)
+  bitcoinPayersPass poller (addUTCTime 60 start)
+  readRefs `shouldReturn` [refOf "paid"]
+  alerted `shouldReturn` []
+  mapM (balanceOf st) ["late", "paid"] `shouldReturn` balances
+  where
+    listedHash = LHBtc $ BC.replicate 20 '\x11'
 
 testOverpaidHighSpeed :: IO ()
 testOverpaidHighSpeed = withLate $ \l@Late {lStore = st} -> do
