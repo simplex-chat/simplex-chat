@@ -143,7 +143,7 @@ fun BadgeStoreFooter(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun BadgeInvestorOffer(level: BadgeLevel, shown: Boolean = true) {
+fun BadgeInvestorOffer(level: BadgeLevel, shown: Boolean = !platform.androidIsPlayStoreBuild) {
   val uriHandler = LocalUriHandler.current
   Column(Modifier.alpha(if (shown) 1f else 0f), horizontalAlignment = Alignment.CenterHorizontally) {
     Text(
