@@ -271,13 +271,13 @@ test("the Main group shows a message of each running session with its state from
   writeFileSync(record, JSON.stringify({status: "idle"}))
   await client.request("POST", "/turn", {id: one, answer: ""})
   await idle
-  const agentPosted = received(alice.chat, ({chatItem}) => chatItem.meta.itemText === "!- 🤖 Explore · find callers!\n!- 0 steps · 0:00!")
-  const agentLine = edited(message, "🔴 1 · one: idle\n🤖 1 agent working")
+  const agentPosted = received(alice.chat, ({chatItem}) => /^!- 🤖 Explore · find callers!\n!- since \d\d:\d\d UTC!$/.test(chatItem.meta.itemText))
+  const agentLine = edited(message, "🔴 1 · one: idle\n!- 🤖 1 agent working!")
   const agent = {role: "subagent", type: "Explore", description: "find callers", transcript: join(dir, "list", "agent-a1.jsonl")}
   await client.request("POST", "/turn", {id: one, agent: {id: "a1", agent, start: true}})
   const agentItem = await agentPosted
-  expect(agentItem.chatItem.formattedText).toEqual([{format: {type: "small"}, text: "🤖 Explore · find callers"}, {text: "\n"}, {format: {type: "small"}, text: "0 steps · 0:00"}])
-  await agentLine
+  expect(agentItem.chatItem.formattedText).toEqual([{format: {type: "small"}, text: "🤖 Explore · find callers"}, {text: "\n"}, {format: {type: "small"}, text: expect.stringMatching(/^since \d\d:\d\d UTC$/)}])
+  expect((await agentLine).chatItem.formattedText).toEqual([{text: "🔴 1 · one: idle\n"}, {format: {type: "small"}, text: "🤖 1 agent working"}])
   const agentEnded = updated(alice.chat, ({chatItem}) => chatItem.meta.itemId === agentItem.chatItem.meta.itemId && chatItem.meta.itemText.startsWith("!- 🤖 Explore · find callers · ✅ ") && chatItem.meta.itemText.endsWith("!\n!- Found 6 callers.!"))
   await client.request("POST", "/turn", {id: one, agent: {id: "a1", agent, stop: "Found 6 callers."}})
   await agentEnded
@@ -518,13 +518,11 @@ test("the hooks post a prompt typed in the terminal as User, also the session's 
   await until(() => attached.length === 8)
   expect(attached[7]).toEqual({prompt: {text: "Run the build", from: "Alice", item: expect.any(Number)}})
   const bash ={tool_name: "Bash", tool_input: {command: "npm test", description: "Run the tests"}, tool_use_id: "toolu_1"}
-  const started = received(alice.chat, message("!- 💻 Run the tests!", "Claude"))
+  const ended = received(alice.chat, message("!- 💻 Run the tests 2.0 s!", "Claude"))
   await hook({hook_event_name: "PreToolUse", cwd: "/p", ...bash})
-  expect((await started).chatItem.meta.itemLive).toBe(true)
-  const ended = updated(alice.chat, inGroup(groupId, ({chatItem}) => chatItem.meta.itemText === "!- 💻 Run the tests 2.0 s!"))
   await hook({hook_event_name: "PostToolUse", cwd: "/p", ...bash, tool_response: {stdout: "ok"}, duration_ms: 2018})
   const {meta: finalized} = (await ended).chatItem
-  expect([finalized.itemLive, finalized.itemEdited]).toEqual([false, false])
+  expect([finalized.itemLive ?? false, finalized.itemEdited]).toEqual([false, false])
 
   await alice.chat.apiSendTextMessage([T.ChatType.Group, groupId], "Summarize")
   await until(() => attached.length === 9)

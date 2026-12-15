@@ -4,7 +4,7 @@ import {dirname, join} from "path"
 import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
-import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
+import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardState, cardText, journalPath, workflowAgentTranscript} from "./agents"
 import {AccountReader, QuotaLimit, SignIn, SignInEnd, SignInLink, TranscriptReader, TranscriptState, lastApiError, lastUsage, signInCode, tailLines} from "./claude-code"
 import {Config} from "./config"
 import {Control, GoalCommand, canSend, codeSpan, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
@@ -49,6 +49,8 @@ const noteRefused = "Claude's note was not posted"
 const maxFinished = 100
 // spec: spec/api.md#session-groups
 const stepCheckMs = 60_000
+// spec: spec/api.md#session-groups
+const stepPostMs = 10_000
 // spec: spec/architecture.md#hub-constants
 const textUpdateMs = 3_000
 // spec: spec/architecture.md#hub-constants
@@ -102,8 +104,6 @@ const unknownState: [string, string] = ["▶️", "running"]
 const stoppedState: [string, string] = ["⚪", "stopped"]
 // spec: spec/api.md#session-group-profile
 const profileEveryMs = 60_000
-// spec: spec/api.md#agent-messages
-const cardEditMs = 30_000
 // spec: spec/api.md#named-agents
 const claudeRecipients = ["team-lead", "main"]
 // spec: spec/architecture.md#hub-hub-stop
@@ -226,8 +226,9 @@ interface Part {
 interface LiveStep {
   at: number
   text: string
-  item: Promise<number | undefined>
+  item?: Promise<number | undefined>
   sentAt: number
+  timer: NodeJS.Timeout
 }
 
 interface LiveText {
@@ -478,13 +479,15 @@ export class Session {
   }
 
   // spec: spec/api.md#session-board
-  boardSession(): BoardSession {
+  boardSession(sessions: Session[]): BoardSession {
     const state = this.state()
     const [emoji, text] = state ?? stoppedState
-    const {title, recap} = this.claude
-    const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `*${title}*`
-    const lines = [`${emoji} ${this.displayName}: ${text}`, titled, this.details(this.goalParts().board) || undefined, agentsLine(this.agents.all(), Date.now()), recap]
-    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), attention: attentionEmoji.includes(emoji), text: lines.filter(line => line !== undefined).join("\n"), account: this.claude.account, limits: this.limits}
+    const {account, title, recap} = this.claude
+    const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `**${title}**`
+    const {week} = sessions.reduce((newest, session) => (account !== undefined && session.claude.account === account && session.limits.at > newest.at ? session.limits : newest), this.limits)
+    const smallLines = [agentsLine(this.agents.all(), Date.now()), this.details(this.goalParts().board, weekParts(week, Date.now() / 1_000)) || undefined]
+    const lines = [`${emoji} ${this.displayName}: ${text}`, titled, recap, ...smallLines.filter(line => line !== undefined).map(small)]
+    return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), attention: attentionEmoji.includes(emoji), text: lines.filter(line => line !== undefined).join("\n")}
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
@@ -542,15 +545,15 @@ export class Session {
   }
 
   // spec: spec/api.md#session-group-profile
-  private details(goal: string | undefined): string {
+  private details(goal: string | undefined, week: string[]): string {
     const {model, effort} = this.description
     const {account} = this.claude
-    return [account, model, effort === undefined ? undefined : `effort ${effort}`, goal].filter(part => part !== undefined).join(" · ")
+    return [account, ...week, model, effort === undefined ? undefined : `effort ${effort}`, goal].filter(part => part !== undefined).join(" · ")
   }
 
   // spec: spec/api.md#session-group-profile
   private describe(): Promise<void> {
-    const shortDescr = this.details(this.goalParts().profile)
+    const shortDescr = this.details(this.goalParts().profile, [])
     const {recap} = this.claude
     const shown = JSON.stringify([shortDescr, recap])
     if (shown === this.profileShown) return Promise.resolve()
@@ -721,7 +724,6 @@ export class Session {
   private postCard(card: Card): void {
     const text = cardText(card, card.postedAt)
     card.sent = text
-    card.sentAt = card.postedAt
     card.item = this.post([{text, priority: -1}], undefined, true).then(
       ([sent]) => sent?.chatItem.meta.itemId,
       error => {
@@ -734,11 +736,11 @@ export class Session {
   // spec: spec/architecture.md#hub-session-readagents
   private showCard(card: Card, now: number): void {
     const text = cardText(card, now)
-    const {state} = card.run
+    const state = cardState(card, now)
     const live = state !== "ended"
-    if (card.item === undefined || text === card.sent || (state === "working" && now - card.sentAt < cardEditMs)) return
+    if (card.item === undefined || text === card.sent || (live && state === card.sentState)) return
     card.sent = text
-    card.sentAt = now
+    card.sentState = state
     card.edits = card.edits
       .then(async () => {
         const itemId = await card.item
@@ -1491,19 +1493,27 @@ export class Session {
     const started = this.steps.get(id)
     if (end !== true) {
       const sentAt = this.openingFor(at)?.sentAt ?? Date.now()
-      const item = this.queueLive(async () => {
-        await this.endComplete()
-        return this.startLine(text, at, stepLines)
-      })
-      this.steps.set(id, {at, text, item, sentAt})
+      const step: LiveStep = {at, text, sentAt, timer: setTimeout(() => this.showStep(step), stepPostMs).unref()}
+      this.steps.set(id, step)
       this.watchLive()
-      await item
+      await this.queueLive(() => this.endComplete())
     } else if (started === undefined) {
       this.remember(id)
       await this.post([{text, priority: -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
     } else {
       await this.endStep(id, started, text)
     }
+  }
+
+  // spec: spec/architecture.md#hub-session-step
+  private showSteps(before: number): void {
+    for (const step of this.steps.values()) if (step.item === undefined && step.at < before) this.showStep(step)
+  }
+
+  // spec: spec/architecture.md#hub-session-step
+  private showStep(step: LiveStep): void {
+    clearTimeout(step.timer)
+    step.item = this.queueLive(() => this.startLine(step.text, step.at, stepLines))
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -1595,6 +1605,7 @@ export class Session {
   // spec: spec/architecture.md#hub-session-text
   private text(batch: TextBatch, at: number): void {
     const answeredAt = this.answeredAt
+    this.showSteps(at)
     void this.queueLive(() => this.addBatch(batch, at, answeredAt))
   }
 
@@ -1761,10 +1772,12 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private endStep(id: string, {item}: LiveStep, text: string): Promise<void> {
+  private async endStep(id: string, {at, item, timer}: LiveStep, text: string): Promise<void> {
+    clearTimeout(timer)
     this.steps.delete(id)
     this.watchLive()
-    return this.finalize(item, text, stepLines)
+    if (item === undefined) await this.queueLive(() => this.startLine(text, at, stepLines, false))
+    else await this.finalize(item, text, stepLines)
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -2004,7 +2017,10 @@ export class Hub implements SessionGroups {
   // spec: spec/architecture.md#hub-hub-showsessions
   showSessions(): Promise<void> {
     this.listing ??= Promise.all([...this.sessions.values()].map(session => session.readRecord()))
-      .then(() => this.main.showBoard([...this.sessions.values()].sort((a, b) => a.number - b.number).map(session => session.boardSession())))
+      .then(() => {
+        const sessions = [...this.sessions.values()].sort((a, b) => a.number - b.number)
+        return this.main.showBoard(sessions.map(session => session.boardSession(sessions)))
+      })
       .catch(error => logError("board of sessions", error))
       .finally(() => (this.listing = undefined))
     return this.listing

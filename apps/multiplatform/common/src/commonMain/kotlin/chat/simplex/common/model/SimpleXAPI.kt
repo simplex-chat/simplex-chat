@@ -36,6 +36,7 @@ import chat.simplex.common.views.chat.item.showContentBlockedAlert
 import chat.simplex.common.views.chat.item.showQuotedItemDoesNotExistAlert
 import chat.simplex.common.views.chatlist.openGroupChat
 import chat.simplex.common.views.database.deleteDatabaseBackups
+import chat.simplex.common.views.database.deleteOldDatabaseBackups
 import chat.simplex.common.views.migration.MigrationFileLinkData
 import chat.simplex.common.views.newchat.LinkNoticeTarget
 import chat.simplex.common.views.newchat.showLinkNoticeAlert
@@ -756,6 +757,7 @@ object ChatController {
         deleteDatabaseBackups()
         appPrefs.shouldDeleteDatabaseBackups.set(false)
       }
+      deleteOldDatabaseBackups()
     } catch (e: Throwable) {
       Log.e(TAG, "failed starting chat $e")
       throw e
