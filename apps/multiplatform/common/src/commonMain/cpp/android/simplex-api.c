@@ -87,6 +87,10 @@ extern char *chat_resize_image_uri(char *ptr, int length, int max_size);
 extern char *chat_resize_image(char *ptr, int length, int max_size, int png);
 extern char *chat_resize_image_fd_uri(int fd, int max_size);
 extern char *chat_resize_image_fd(int fd, int max_size, int png);
+extern char *chat_prepare_image(const char *path, int fd, const char *options);
+extern void *chat_image_open(const char *source, const char *key, const char *nonce, int picked, int max_w, int max_h, int32_t *info);
+extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
+extern void chat_image_close(void *image);
 
 JNIEXPORT jobjectArray JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatMigrateInit(JNIEnv *env, __unused jclass clazz, jstring dbPath, jstring dbKey, jstring confirm) {
@@ -300,4 +304,38 @@ Java_chat_simplex_common_platform_CoreKt_chatResizeImageFdUri(JNIEnv *env, jclas
 JNIEXPORT jstring JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatResizeImageFd(JNIEnv *env, jclass clazz, jint fd, jint maxSize, jint png) {
     return decode_and_free(env, chat_resize_image_fd(fd, maxSize, png));
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatPrepareImage(JNIEnv *env, jclass clazz, jstring path, jint fd, jstring options) {
+    const char *_path = path == NULL ? NULL : (*env)->GetStringUTFChars(env, path, JNI_FALSE);
+    const char *_options = (*env)->GetStringUTFChars(env, options, JNI_FALSE);
+    jstring res = decode_and_free(env, chat_prepare_image(_path, fd, _options));
+    if (path != NULL) (*env)->ReleaseStringUTFChars(env, path, _path);
+    (*env)->ReleaseStringUTFChars(env, options, _options);
+    return res;
+}
+
+JNIEXPORT jlong JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatImageOpen(JNIEnv *env, jclass clazz, jstring source, jstring key, jstring nonce, jint picked, jint maxWidth, jint maxHeight, jintArray info) {
+    const char *_source = (*env)->GetStringUTFChars(env, source, JNI_FALSE);
+    const char *_key = key == NULL ? NULL : (*env)->GetStringUTFChars(env, key, JNI_FALSE);
+    const char *_nonce = nonce == NULL ? NULL : (*env)->GetStringUTFChars(env, nonce, JNI_FALSE);
+    int32_t values[7] = {0};
+    void *image = chat_image_open(_source, _key, _nonce, picked, maxWidth, maxHeight, values);
+    (*env)->SetIntArrayRegion(env, info, 0, 7, values);
+    (*env)->ReleaseStringUTFChars(env, source, _source);
+    if (key != NULL) (*env)->ReleaseStringUTFChars(env, key, _key);
+    if (nonce != NULL) (*env)->ReleaseStringUTFChars(env, nonce, _nonce);
+    return (jlong) (intptr_t) image;
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatImageNextFrame(JNIEnv *env, jclass clazz, jlong image, jobject pixels, jint rowBytes, jint bgra) {
+    return chat_image_next_frame((void *) (intptr_t) image, (uint8_t *) (*env)->GetDirectBufferAddress(env, pixels), rowBytes, bgra);
+}
+
+JNIEXPORT void JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatImageClose(JNIEnv *env, jclass clazz, jlong image) {
+    chat_image_close((void *) (intptr_t) image);
 }

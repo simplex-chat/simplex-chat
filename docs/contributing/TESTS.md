@@ -215,7 +215,7 @@ In apps/multiplatform:
 | common/src/commonTest | `:common:desktopTest` | tests of common code (kotlin.test) |
 | common/src/desktopTest | `:common:desktopTest` | JVM tests: Compose views with `runComposeUiTest`, layout positions with `renderScene` and `Modifier.record` ([LayoutRecorder.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/LayoutRecorder.kt)), files with `withTempDir`, [app fixtures](#app-fixtures), [snapshots](#desktop-snapshots) |
 | android/src/test | `:android:testFossDebugUnitTest` | a template test, `ExampleUnitTest` |
-| android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator | a template test, `ExampleInstrumentedTest` |
+| android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator; android-emu runs `PictureSandboxTest` after its smoke test | `PictureSandboxTest`: the core's picture exports in the app's process (stills, animations, refusals, `chat_prepare_image`, concurrent calls), with the GIF fixtures of tests/fixtures/gif as assets; a template test, `ExampleInstrumentedTest` |
 
 - Run: `./gradlew :common:desktopTest`; one class: `./gradlew :common:desktopTest --tests chat.simplex.app.ChatItemUpdateTest`. The CI command: [CI guide, kotlin](../../scripts/ci/README.md#kotlin).
 - CI: build.yml, step "Build and test Kotlin apps" (kotlin scope); desktop-linux, app job.

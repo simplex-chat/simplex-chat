@@ -45,6 +45,10 @@ external fun chatResizeImageFileUri(path: String, maxSize: Int): String
 external fun chatResizeImageFile(path: String, maxSize: Int, png: Int): String
 external fun chatResizeImageFdUri(fd: Int, maxSize: Int): String
 external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
+external fun chatPrepareImage(path: String?, fd: Int, options: String): String
+external fun chatImageOpen(source: String, key: String?, nonce: String?, picked: Int, maxWidth: Int, maxHeight: Int, info: IntArray): Long
+external fun chatImageNextFrame(image: Long, pixels: ByteBuffer, rowBytes: Int, bgra: Int): Int
+external fun chatImageClose(image: Long)
 var chatSendCmdRetry: (ChatCtrl, String, Int) -> String = ::nativeChatSendCmdRetry
 var chatParseMarkdown: (String) -> String = ::nativeChatParseMarkdown
 var chatParseUri: (String, Int) -> String = ::nativeChatParseUri
