@@ -195,7 +195,7 @@ flowchart TD
   - b. As a, with no record edits in this version: what a name opens stays as set at purchase until a later version.
   - c. Remove name clears the name's records on chain, a record edit: the name then opens nothing for everyone, and 5·2 shows Opens nothing.
 - Recommendation: a. Part 3 follows it: `APIRemoveOrderName` in PR8, the screens in PR13 and PR14, `NameShownOn`.
-- Answered in part on 2026-12-16 by EP: no Edit links in the app, which works with chats, contact addresses and channels, not with links; a name opens only chats of the app. Then: "I'd limit to attach/detach operation, then there is no need to move". Asked to confirm: Attach writes a chat's link (the person's address or one of their channels) into the name's record and the chat shows the name; Detach removes the link from the record and the name from the chat; a name holds at most one address and one channel; Remove name becomes Detach.
+- Answered in part on 2026-12-16 by EP: no Edit links in the app, which works with chats, contact addresses and channels, not with links; a name opens only chats of the app. Then: "I'd limit to attach/detach operation, then there is no need to move". Then: "you always start from entity". Asked to confirm: from the person's address or a channel they own, Attach a name picks one of their registered names, writes this chat's link into its record and shows it there; Detach, in the same place, clears the link and hides the name; the name's own screen only shows where it is attached.
 
 ### Q49. What do the screens show while the service registers only with codes, or in a downtime?
 
