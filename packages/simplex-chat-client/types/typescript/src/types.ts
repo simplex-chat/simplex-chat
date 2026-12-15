@@ -1065,6 +1065,7 @@ export interface CIMentionMember {
   localAlias?: string
   memberRole: GroupMemberRole
 }
+// `itemPartial`: more parts of the text are expected. Its text grows in `chatItemUpdated` events, and the last one has no `itemPartial`.
 
 export interface CIMeta {
   itemId: number // int64
@@ -1078,6 +1079,7 @@ export interface CIMeta {
   itemEdited: boolean
   itemTimed?: CITimed
   itemLive?: boolean
+  itemPartial?: boolean
   userMention: boolean
   priority?: number // int
   hasLink: boolean

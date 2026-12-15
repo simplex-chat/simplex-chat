@@ -1066,6 +1066,8 @@ GroupLink:
 
 ## CIMeta
 
+`itemPartial`: more parts of the text are expected. Its text grows in `chatItemUpdated` events, and the last one has no `itemPartial`.
+
 **Record type**:
 - itemId: int64
 - itemTs: UTCTime
@@ -1078,6 +1080,7 @@ GroupLink:
 - itemEdited: bool
 - itemTimed: [CITimed](#citimed)?
 - itemLive: bool?
+- itemPartial: bool?
 - userMention: bool
 - priority: int?
 - hasLink: bool

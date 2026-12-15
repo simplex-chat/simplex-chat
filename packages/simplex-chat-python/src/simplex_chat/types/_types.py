@@ -744,6 +744,8 @@ class CIMentionMember(TypedDict):
     localAlias: NotRequired[str]
     memberRole: "GroupMemberRole"
 
+# `itemPartial`: more parts of the text are expected. Its text grows in `chatItemUpdated` events, and the last one has no `itemPartial`.
+
 class CIMeta(TypedDict):
     itemId: int  # int64
     itemTs: str  # ISO-8601 timestamp
@@ -756,6 +758,7 @@ class CIMeta(TypedDict):
     itemEdited: bool
     itemTimed: NotRequired["CITimed"]
     itemLive: NotRequired[bool]
+    itemPartial: NotRequired[bool]
     userMention: bool
     priority: NotRequired[int]  # int
     hasLink: bool
