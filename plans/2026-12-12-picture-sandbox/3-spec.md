@@ -324,7 +324,7 @@ Host:
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
 | `libsimplex.dll.def` | the new exports |
-| `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels, JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:398-401); the test suite keeps them as master's reference, and gets the host's test calls; the C is compiled at -O2, and at -O3 on x86-64, where GCC sent pictures 8–40% faster at -O3 in picture-bench, with module.o's text 5.3% and the library's archive 0.2% larger; Linux aarch64 (GCC) and macOS aarch64 (Apple clang) showed no gain |
+| `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels, JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:398-401); the test suite keeps them as master's reference, and gets the host's test calls; the C is compiled at -O2, and at -O3 on x86-64 except macOS, where GCC sent pictures 6–38% faster at -O3 in picture-bench, with module.o's text 5.3% and the library's archive 0.2% larger; Linux aarch64 (GCC) and macOS aarch64 (Apple clang) showed no gain |
 | `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`), in part 3 only with its measurements; the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
 | `.gitmodules`, `.gitignore` | the submodules of cbits/media-sandbox; `cbits/media-sandbox/generated` |
 
