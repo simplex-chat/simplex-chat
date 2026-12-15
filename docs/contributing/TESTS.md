@@ -31,10 +31,10 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
   For a core change, in the runs for a pull request, the merge queue and a dispatch,
   `/Media sandbox/` and `/Image resize/` also run on Linux aarch64,
   and in the full matrix on Windows x86_64 and macOS x86_64.
-  The picture sandbox is also tested in the apps' processes:
+  The picture sandbox is also tested in the apps' processes, and in a JVM with the desktop's libraries:
   `PictureSandboxTest` in the Android emulator (android-emu), `PictureSandboxTests` in the iOS simulator (ios-sim),
-  and `PictureSandboxTest` of desktopTest in the JVM (desktop-linux), when `PICTURE_SANDBOX_LIBS` names the directory
-  of the built libapp-lib and core.
+  and `PictureSandboxTest` of desktopTest in Gradle's test JVM (desktop-linux), when `PICTURE_SANDBOX_LIBS` names
+  the directory of the built libapp-lib and core.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 - The whole suite runs under `parallel` (Test.hs). A test that changes process-wide state, such as signal handlers,
   or that times calls of the picture sandbox's pool runs alone in a child process of the test binary:
@@ -200,11 +200,12 @@ Stable recordings:
 | Markdown | `chatParseMarkdown`, platform/Core.kt | `parseSimpleXMarkdownText`, SimpleXChat/API.swift |
 | Links | `chatParseUri`, platform/Core.kt | `parseSanitizeUri`, SimpleXChat/API.swift |
 | Events | `ChatController.processReceivedMsg`, model/SimpleXAPI.kt | `processReceivedMsg`, Shared/Model/SimpleXAPI.swift |
+| Receive loop | none: tests do not start `startReceiver` | `recvSimpleXMsgData`, SimpleXChat/API.swift |
 | Notifications | `ntfManager`, platform/NtfManager.kt | `NtfManager.shared`, Shared/Model/NtfManager.swift |
 | Recording read by | `fixtureText` | `fixtureJSON`, then `singleFieldJSON` to the Swift JSON form |
 | Tests | [NameAlertsTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/NameAlertsTest.kt), [ChatItemUpdateTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/ChatItemUpdateTest.kt), [MigrationLinkTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/MigrationLinkTest.kt) | [NameAlertsTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/NameAlertsTests.swift), [ChatItemUpdateTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/ChatItemUpdateTests.swift), [FileUploadTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/FileUploadTests.swift) |
 
-- Pattern: `recorded(fixture)` in the NameAlerts tests sets the first three seams to lookups in the recording; the test fails at tear-down on a request without a recorded response, unless the request is checked with `assertRequested`. The ChatItemUpdate tests decode the recorded events, pass each to `processReceivedMsg` and compare `ChatModel`. Tear-down restores the seams and clears the model.
+- Pattern: `recorded(fixture)` in the NameAlerts tests sets the first three seams to lookups in the recording; the test fails at tear-down on a request without a recorded response, unless the request is checked with `assertRequested`. `recorded` also takes a function from a request to its recorded key, such as `/_network NET_CFG` for the configuration that each app sends, and the requests to leave unanswered. The ChatItemUpdate tests decode the recorded events, pass each to `processReceivedMsg` and compare `ChatModel`. Tear-down restores the seams and clears the model.
 - Run and CI: [Kotlin apps](#kotlin-apps), [SimpleX Unit Tests](#simplex-unit-tests). CI runs the kotlin and ios scopes for a change in tests/fixtures/api (`BUILD_CHANGES` in scripts/ci/packages_release.py). The recording tests are core tests, selected in the `ci-tests` block by the patterns of the [CI guide, core](../../scripts/ci/README.md#core).
 - Pitfalls:
   - `singleFieldJSON` converts each object with a `type` field, except `MsgContent`, recognized by its tags. The core encodes other types with `type` in both JSON forms: the types of `taggedObjectJSON` in src, such as `MsgChatLink`, `LinkContent`, `MsgScope` and `ChatBotCommand`, and `MsgReaction`, by its own instance. A recording with them requires another conversion rule.
@@ -251,7 +252,7 @@ In apps/ios, SimpleX.xcodeproj:
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
 | SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, build-ios, step "Run iOS unit tests" (ios scope) |
-| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports in the app's process | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only (ios scope or a core change) |
+| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports, the app's picture funnels and its animation player, with at most five animations playing, in the app's process | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only (ios scope or a core change) |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
 A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase.
@@ -272,8 +273,9 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
 - Write: a new `PreviewProvider` is added to `previewScenes()`, or to `EXCLUDED` of [check-previews.py](../../apps/ios/SimpleX%20Snapshots/check-previews.py) when its renders differ between runs; check-previews.py fails on a `#Preview`. A preview uses `previewDate` in place of the current time.
 - Record and check: `scripts/ci/snapshots-remote.py ios record|check`, as for [desktop](#desktop-snapshots).
 - Run, from the repository root, with the core in apps/ios/Libraries/sim and a simulator where the app has a running chat: `SIM_UDID=<udid> scripts/ci/ios-sim/snapshots.sh <derived data> <out dir>` ([snapshots.sh](../../scripts/ci/ios-sim/snapshots.sh)).
-- CI: build-ios runs check-previews.py; ios-sim renders and compares at the end of the smoke test,
-  whose step fails on a difference.
+- CI: build-ios runs check-previews.py, and check-picture-decoders.py, which fails when the app decodes a picture
+  with UIKit or ImageIO outside the sites it lists, as other pictures are decoded in the core's picture sandbox;
+  ios-sim renders and compares at the end of the smoke test, whose step fails on a difference.
   build.yml runs ios-sim for a pull request in the ios scope or with a core change,
   with `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only;
   the renders and diff images are in its artifact `ios-sim-smoke-test`.

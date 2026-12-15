@@ -731,6 +731,7 @@ flowchart LR
     ses["session 1, session 2"]
     hk["SessionStart, PreToolUse,<br/>PermissionRequest, Elicitation,<br/>UserPromptSubmit, Stop, StopFailure,<br/>Notification, PostModelSwitch,<br/>PostCompact hooks"]
     dh["MessageDisplay hook"]
+    hm["hooks module plugin.ts<br/>usage.ts: session.measure"]
   end
   subgraph ps["simplex-mcp session, one per Claude Code session"]
     mcp["McpServer, stdio<br/>tools and channel"]
@@ -746,6 +747,7 @@ flowchart LR
     ucore["core _user<br/>profile User"]
   end
   ses -->|stdio| mcp
+  hm -->|"session_measure"| mcp
   hk -->|"node dist/cli.js hook ..."| link
   dh -->|"node dist/display.js<br/>POST /turn, 1 s at most"| sock
   term["terminal"] -->|"npx ... link, reset-owners"| link
@@ -825,12 +827,64 @@ Data flow of a prompt from the session group:
 | <a id="session-servicelink-approvedby"></a>`ServiceLink.approvedBy` | the approver of a tool in the approved tools of the current attachment, or none without an attachment |
 | <a id="session-servicelink-connect"></a>`ServiceLink.connect`, `start`, `close`, `reconnect` | one shared connect promise, refused at once after a 403 of `/session`. After that refusal, and after `close`, `start` neither logs nor reconnects. Otherwise `start` logs a failure on stderr, and connects again later unless the failure is a `ProtocolError`. `close` ends the attachment and the retries. `reconnect` sets one timer that starts the connection again after the delay. The delay is 1 s at first, and doubles each time the timer fires, up to 30 s. |
 | <a id="session-servicelink-permission"></a>`ServiceLink.permission` | `POST /permission` after the connect, and nothing after the refusal |
+| <a id="session-servicelink-measure"></a>`ServiceLink.measure`, `sendMeasured` | [below](#measure-details) |
 | <a id="session-servicelink-call"></a>`ServiceLink.call` | `forward`, repeated once after status 409. The service returns 409 for an unknown session before it runs the call. Failures are returned as tool errors, with the text of a run that is not interactive after the refusal. |
 | <a id="session-servicelink-forward"></a>`ServiceLink.forward` | the `/call` stream of progress lines and the result line. The connection is dropped when the stream breaks. |
 | <a id="session-servicelink-disconnect"></a>`ServiceLink.disconnect` | drops the connection only when it is the current one |
 | <a id="session-servicelink-open"></a>`ServiceLink.open` | `ensureService`, then `/session` with the parent process ID. A 403 of `/session` is recorded as the refusal. `/attach` with the parent process ID is awaited until its first line, and each line goes to the channel. A `{tools}` line is kept as the approved tools of its attachment. When `/attach` ends, `reconnect` is called. |
 | <a id="session-failuretext"></a>`failureText` | not running or status 503: `The SimpleX service stopped; repeat the call.` |
-| <a id="session-channelnotification"></a>`channelNotification` | attach lines to `notifications/claude/channel`, with `reply_to` and `reply_to_from` from `replyTo` and `edited: "true"` from `edited`, and `notifications/claude/channel/permission`; nothing for a `{tools}` line |
+| <a id="session-channelnotification"></a>`promptMessage` | a `{prompt}` line as a channel message |
+| <a id="session-withdrawals"></a>`Withdrawals` | the withdrawn prompts, [below](#session-withdrawals-details) |
+
+<a id="session-withdrawals-details"></a>The channel and the withdrawn prompts of a session:
+- `startSession` registers two tools for the plugin's hooks module, in every run:
+  - `prompt_submit` answers with `Withdrawals.submitted` and `signal`, the path of `withdrawalsFile`;
+  - `turn_check` answers with `Withdrawals.checked`.
+- Each attach line goes to the channel:
+  - a `{prompt}` line by `Withdrawals.passed`, with the message of `promptMessage`;
+  - a `{permission}` line as `notifications/claude/channel/permission`;
+  - a `{withdrawn}` line by `Withdrawals.withdrawn`.
+- `promptMessage` makes the content and meta of `notifications/claude/channel`:
+  - `reply_to` and `reply_to_from` from `replyTo`;
+  - `edited: "true"` from `edited`.
+- `channelInstructions` has a line on withdrawn messages.
+
+`Withdrawals` keeps sets of items:
+- `queued`: the prompts passed to Claude Code and not yet handed to Claude, with their messages;
+- `read`: the items handed to Claude;
+- `dropping`: the queued items withdrawn;
+- `pending`, then `stopping`: the read items withdrawn whose notice waits.
+
+An edit or a reaction queues a read item again.
+The first three sets keep the newest 100 items, by `maxKept` and `keepNewest`.
+The hooks module is heard once it calls either tool.
+- `passed` keeps the prompt as queued and sends it to the channel.
+- `withdrawn` sends the notice at once while the module is not heard. Otherwise:
+  - a queued item becomes dropping;
+  - a read item, or an item not queued, becomes pending with a timer of `noticeWaitMs`, 2 s;
+  - for a pending item, the given signal writes the withdrawals file, and a failed write is logged.
+- `submitted` answers `{drop: true}` when one of the items is dropping.
+  - Each other queued item of the batch is sent to the channel again, once.
+  - A dropping item stays dropping, so every later copy is dropped.
+  - Without a dropping item, the items become read, and the answer is `{drop: false}`.
+- `checked` sends the notice with the stop for each item in `stopped` that is stopping.
+  - It answers `{stop}`: the pending items among the turn's items.
+  - These become stopping with a new timer of 2 s.
+  - Every other pending item gets its notice at once.
+- A timer that ends sends the notice without the stop.
+- The notice is a `ChannelMessage` of `notifications/claude/channel`:
+  - the text of [API 4.5](api.md#channel);
+  - the meta `from` and `item` of the prompt;
+  - the meta `withdrawn: "true"`.
+
+<a id="measure-details"></a>`ServiceLink.measure` and `sendMeasured`:
+- `session_measure`, registered before `pre_tool_use`, answers with an empty text ([API 4.1](api.md#session-measure)).
+- Unless the run is not interactive or the options are invalid,
+  `measure` keeps the input as `limits` with `at`, the time of the call.
+- `sendMeasured` sends them in `POST /turn` with `id` and `pid` after the connect, and nothing after the refusal.
+  Its `limits` holds only `week`.
+  A failure is logged.
+- `start` sends the kept measurement again after each connect, so the hub has it after a restart of the service.
 
 #### [`client.ts`](../src/client.ts)
 
@@ -869,6 +923,7 @@ Data flow of a prompt from the session group:
 | <a id="protocol-textbatch"></a>`TextBatch` | `text` of `/turn`: the `message_id` of Claude's text, the batch's index, `final` at the text's last batch, and the batch's text |
 | <a id="protocol-limits"></a>`Limits`, `LimitWindow` | `limits` of `/turn`: the plan's 5-hour and weekly windows of the status line command, each the share used in percent and the reset time in Unix seconds |
 | <a id="protocol-attachline"></a>`AttachLine`, `ApprovedTool` | `{prompt}` lines, with the `replyTo` of a reply or a reaction and `edited` of an edit, `{permission}` and `{tools}` lines of `/attach`; an approved tool with its approver's name |
+| <a id="protocol-withdrawal"></a>`Withdrawal` | a `{withdrawn}` line of `/attach`: a prompt's item and sender |
 | <a id="protocol-titlereply"></a>`TitleReply`, `SessionReply`, `AttachRequest`, `CallRequest`, `CallLine` | replies, `/attach` with the session server's parent process ID, and `/call` |
 | <a id="protocol-statusreply"></a>`StatusReply`, `ResetReply` | `/status`, `/reset-owners` |
 
@@ -929,7 +984,8 @@ Data flow of a prompt from the session group:
 | <a id="hub-session-onmonitor"></a>`Session.onMonitor`, `dropMonitors` | The monitors of WebSockets that the lead started, by task ID, each with the `at` of its `/turn`, kept in memory in `Session.monitors`. `monitor.start` of `/turn` adds one. `monitor.running` of the Stop hook that started last is kept with its `at` in `Session.listed`, and after each `monitor` each monitor that is not in that list and started no later than its `at` is dropped. So a monitor is kept by the list of a Stop hook that started before the monitor's start, also when that list arrives after the start, and a start that arrives after the list of a later Stop hook without it is dropped at once. A monitor is dropped at the lead's next Stop hook after its socket closed, its time ran out or `TaskStop` stopped it. Claude Code runs no Stop hook for a turn ended with Esc, and StopFailure has no list, so after such a turn the monitor is kept until the next Stop hook. An artifact's watch, which Claude Code lists as a monitor too, is never kept. `dropMonitors` clears the monitors and `Session.listed` when another Claude Code process registers the session, from `Service.onSession`, as a new process runs none; they are kept when the same process attaches again, and lost at a restart of the service. While a monitor is kept, `status` reads Claude Code's `idle` as `shell`, as Claude Code itself does while a background shell task runs, so the session shows `⚙️ working in the background` and `followReminder` holds the goal's reminder with its check-ins. |
 | <a id="hub-session-readclaudecode"></a>`Session.readClaudeCode`, `ClaudeState`, `globalConfig`, `transcript` | the account by `AccountReader` from `globalConfig`, and the goal state, the recap and the title by `TranscriptReader` from `transcript`, each kept when its path is unknown. The values start from `session.json`. When one changes, they and the transcript path are stored in `session.json`, and the group's descriptions are set by `Session.describe`; a failure of that update is logged as `description of session N: ERROR`. |
 | <a id="hub-session-boardsession"></a>`Session.boardSession`, `details`, `describe`, `stoppedState`, `workingStates`, `attentionEmoji` | `boardSession` is the session's number, whether it runs, its state emoji, `working` for a state of `workingStates`, `🟢` or `🤖`, `attention` for an emoji of `attentionEmoji`, `⛔️`, `🟠`, `⏱️`, `🔴` or `⚪`, and the text of its message on the board ([api.md](api.md#session-board)). `details` is the short description: the account, the model, `effort LEVEL` and a given goal part, the known ones joined by ` · `. `goalParts` gives the goal part of the board and of the short description, by the rules of [api.md](api.md#session-board): the group's goal, or Claude Code's `goal STATE` while the group has none or Claude Code's own goal is set. `describe` sets the short description to `details`, none when empty, and the description to the recap, or none, once for each change of either; after an update that changed the profile, the next one waits until `Hub.profileMs`, 1 minute, has passed, with the values at that time, or until the hub's stop. `boardSession` adds the line of `agentsLine` while subagents or workflows work. |
-| <a id="hub-session-readagents"></a>`Session.onAgents`, `onAgent`, `changeAgent`, `postReleased`, `stopAtError`, `failTeammate`, `postMarked`, `postBetween`, `readAgents`, `readAgent`, `readWorkflow`, `postCard`, `showCard`, `endDescribing`, `cardEditMs` | the messages of a session's agents and workflows, [below](#hub-session-readagents-details) |
+| <a id="hub-boardsession-usage"></a>`Session.boardSession`, `details` | the week after the account, not in `describe` |
+| <a id="hub-session-readagents"></a>`Session.onAgents` and its parts | [below](#hub-session-readagents-details) |
 | <a id="hub-session-requestmode"></a>`Session.requestMode`, `askMode` | `requests` applies at once. The hub then ends pending `mode` cards and clears `hostDeclined`. `host` is remembered and asked as a `mode` action while an approver is in the group and `hostDeclined` is unset. The request is forgotten after a rejected or expired card, and `hostDeclined` is set after a rejection. |
 | <a id="hub-session-online"></a>`Session.onLine` | the writer of the session's attachments. The approved tools are sent to a new writer, the reminder of the goal is dropped, and the held prompts are woken at each change. |
 | <a id="hub-session-onmessage"></a>`Session.onMessage`, `pass`, `repliedCard`, `replyTo` | A reply of an approver to a pending question or plan card, found by `repliedCard`, answers the card through `Control.reply` and is no prompt; a reply of another member is a prompt. A new message of a member first passes that member's pending live messages by `passLive`. A message typed in live mode is kept by `keepLive` and waits for its final version. Other messages go to `pass`. `pass` answers a `/` command or a `/goal` message from a member who is not an approver with the one refusal, found by `refusesCommand` and posted on the `delivery` chain. A `/goal` message of `User` is dropped, and an approver's goes to `goalCommand` on the `delivery` chain ([api.md](api.md#goals)). The remaining one-line `/` texts go to `Control`, and other messages go to `prompt` on the `delivery` chain, in arrival order. The `replyTo` of a reply is computed here from its quote, with the hub's profile name as Claude's name and Claude's own text without its end line by `withoutEndLine`, and passed with the message and its file. |
@@ -942,16 +998,17 @@ Data flow of a prompt from the session group:
 | <a id="hub-session-postnote"></a>`Session.postNote` | a line of the service, such as a Claude Code process that started or ended, posted in small print with a given priority, -1 when none is given; a refused line is replaced as a note is |
 | <a id="hub-session-goal"></a>`Session.resendGoal`, `onDeleted`, `report`, `afterAnswer`, `resumeGoal`, `saveGoal`, `resumable`, `ended` | `resendGoal` sets `resend` of an active, blocked or paused goal, at `compacted` of `/turn` and at a `/title` with `newContext`. `onDeleted` queues on the `delivery` chain the end of the goal whose message was deleted, by `dropGoal`. `report` takes a report of the tool `goal`: it is refused without a goal and after its end; a report made in a turn whose start, the newest turn record not marked as added, is before the time the goal was set is accepted and dropped, as it was made for the goal that this one replaced; any other is kept as the goal's `report`, replacing an earlier one, and accepted. `afterAnswer` runs after the post of each answer, also a blank one and one whose post failed. For a goal that has not ended, `turns` grows by 1. A report blocks the goal, keeping `resend`, or ends it as `completed` or `failed` at the answer's time, and its line is posted; a blocked or paused goal without a report is otherwise unchanged. For an active goal, an answer with `toolUses` 0 to the reminder or check-in sent last adds 1 to `answersWithoutTools`, `toolUses` above 0 sets it to 0, and an answer without `toolUses` leaves it; at 3 the goal is paused with the pause line. Otherwise the reminder becomes `due` with the check-ins of the reminder before and the latest answer's hook start, unless subagents or workflows work, when the goal has no reminder. `resumeGoal` makes a blocked or paused goal active with `answersWithoutTools` 0, keeping `resend` and `report`, and posts `▶️ Goal resumed`. `saveGoal` sets the goal, or none, and writes it into the group's custom data with `saveData` only when `storedData` changes, so nothing is written for a change of the reminder alone; then it sets the descriptions with `describe`. `resumable` is true for a blocked or paused goal, and `ended` for a completed or failed one. |
 | <a id="hub-session-goal-agents"></a>`Session.afterAnswer` | a working named agent or teammate holds the reminder too; an idle teammate holds none |
+| <a id="hub-session-withdraw"></a>`Session.withdraw` | a withdrawn prompt, [below](#hub-session-withdraw-details) |
 | <a id="hub-session-reminder"></a>`Session.followReminder`, `sendReminder`, `dropReminder` | `followReminder` runs after each read of Claude Code's record, so only while the session is attached. A `due` or `held` reminder is dropped when the turn under way has a report, when a later answer's hook started after its `answeredAt`, when a prompt was pushed after it, or when a turn record not marked as added has a time after it, also the record of a typed prompt that Claude Code took after the answered turn, as the next reminder is made at the answer of that turn, and none after a turn ended with Esc. A `due` reminder is kept while the state is `busy` or `waiting`, or while Claude Code's own goal is set; for `shell` it becomes `held` until the time of the next check-in, 30 minutes, 1 hour or 2 hours after the read, by `checkInWaits` and the check-ins sent; otherwise the reminder is sent. A `held` reminder is kept until its time, and also while the state is `waiting` or Claude Code's own goal is set; then it is dropped while the state is `busy`, sent as a check-in with one more check-in while it is `shell`, and sent as a plain reminder with 0 otherwise. So the reminder of the last answer of Claude Code's own goal is sent at the first read after the end of that goal. A `sent` reminder becomes `started` at the first read after the send, whatever the state, so the board shows Claude Code's own state from then, also after an Esc between two reads and in a session without the channel. `sendReminder` makes the reminder `sending`, and `↻ goal reminder` is posted in small print with priority -1, quoting the goal's message. When the post succeeds and the goal still has that reminder, which a detach drops, the prompt, made by `reminderPrompt`, is pushed and written as a prompt line from the hub's profile name, with the line's item and `replyTo` the goal's message and sender; the reminder is then `sent` and `resend` is cleared. A failed post drops the reminder, a refusal for a group preference is replaced as a note is, and another failure is logged as `goal of session N: ERROR`. `dropReminder` drops the reminder of an active goal at each change of the session's writer, `Session.onLine`, at an attachment and at the last detach, and at a failure of a turn. |
 | <a id="hub-session-turn"></a>`Session.turn` | Before any await, the request's `monitor` goes to `onMonitor` with the request's `at`. At an answer or a prompt that is not mid-turn, the permissions created before its hook started are ended, and so are the steps. At a prompt that is not mid-turn, each opening message without an end gets the hook's start as its end. At an answer, the turn's start is the newest turn record not marked as added whose hook started no later than the answer's hook. At both, `endTexts` is queued with the hook's start, and with the answer and the turn's start for an answer. An answer's quote is chosen, and its hook's start is recorded as the latest answer's hook start. A turn record is added for a prompt whose hook started no earlier than the latest answer's hook, unless the prompt is mid-turn and matched no pushed prompt. The record of a mid-turn prompt is marked as added. For a prompt with `takenAt` no earlier than the latest answer's hook, a record is added at `takenAt` without an item, not marked as added, as Claude Code took the prompt as a turn of its own. The model of a request with an answer that equals the shown model without a final `[1m]` counts as the shown model. The model and the effort level of the request are taken only when its `at` is not older than the `at` of the value taken last, kept apart for each (`newer`). After the first request with `statusLine`, the effort level is taken only from requests with `statusLine`. A `/title` passes its model with the `at` of its SessionStart hook. A request without `at` counts as the current time. A switch line is made for a model of a request with `switched` that differs from the shown model, and for an effort level that differs from a known shown level. A changed description is recorded in `session.json`. The request's `limits` are kept when its `at` is not older than that of the limits kept. After these steps, Claude posts the switch lines in one silent send in small print, the request's `text` goes to `text`, its `step` to `step`, Claude posts the request's `note` without a quote, silent, unless `onAgents` ended a known agent or workflow by the request's `task`; a note with `alert`, a stop line, is posted also then, with priority 1, and `User` posts the terminal prompt unless its `typed` is false, or it is blank, made only of this plugin's channel tags, pushed or a command. A prompt without `typed` is posted as typed. The turn record of a prompt is kept whatever its `typed`. A prompt that is not mid-turn, that `User` posts or that matched a pushed prompt, and whose hook started no earlier than the latest answer's hook, gets the opening message from `openTurn`, kept before `User`'s post and sent after it. An answer goes to `answer`, with the result of the claim of `endTexts` and the request's `usage`, and then, also when its post fails, to `afterAnswer` with its quote and `toolUses`. A request with `compacted` sets `resend` of the goal by `resendGoal` before the posts, and a typed prompt resumes a blocked or paused goal after `User`'s post. The changed short description is set, even after a failed post. A prompt, a note, a step's line, a text or an answer that the core refuses for a group preference is replaced by Claude's post with the preference's name. |
 | <a id="hub-session-turn-agents"></a>`Session.turn` | no `note`, also with `alert`, for a `peer` with a card (`Agents.named`) or a `teammateFailure` that `failTeammate` returns a card for |
-| <a id="hub-session-endpermissions"></a>`Session.endPermissions`, `endSteps`, `endLive`, `fileDone` | the end of pending permissions, questions, plans and links created before a time, other than the permissions of a subagent's prompt; the end of the steps started before a time, each removed by `endStep`, its ID kept as finished and its line updated with its own text, live off; it returns the promise of all updates started so far. `endLive` ends every step, closes every opening message, queues the end of every text, posts the held messages of the agents' turns that it closes ([below](#hub-session-readagents-details)), ends every live message of an agent or a workflow, and returns the promise of all updates started once that end has run, with those posts and the edits of every such message. The end of a prompt's file |
+| <a id="hub-session-endpermissions"></a>`Session.endPermissions` and the ends of live posts | [below](#hub-ends) |
 | <a id="hub-session-endtoolapprovals"></a>`Session.endToolApprovals`, `sendTools` | the approvals of tools dropped when the session closes or another process registers it, a process with another ID, another start time or an unknown one; the approved tools of `Control` written to the attachments as a `{tools}` line when they differ from the list sent last, which a new writer resets to empty |
 | <a id="hub-session-invite"></a>`Session.invite`, `announceRights` | invitation through the Main group. At a member's join or role change, other than `User`'s, the rights of the member's role are posted. The `/observer` command is added only for a role that can send, other than owner. |
 | <a id="hub-session-prompt"></a>`Session.prompt` | a message of `User` dropped; the rest delivered. `User`'s reactions are dropped before, by `onReaction`. A delivered prompt resumes a blocked or paused goal with `resumeGoal`. |
 | <a id="hub-session-refusereaction"></a>`Session.refuseReaction` | The reply `This reaction is not supported.`, quoting the reacted message, posted on the `delivery` chain once for each member and reacted message, recorded in `refusedReactions`. A reaction to a sent message with that text gets no reply. |
 | <a id="hub-session-deliver"></a>`Session.deliver`, `receive`, `turnQuote`, `turnStart`, `answer`, `postAnswer`, `postRefusal`, `post`, `pushedIn` | `deliver` waits for the held prompts, and then receives the given file while the session is attached. It writes the prompt line with the file's path, and `edited` for an edit, and returns whether it wrote the line. It keeps the text of a passed message or edit in `prompted`, by item. For a reply or a reaction, it writes the given `replyTo` as the quote line before the text, in the pushed prompt and in the line's `text`, and its ID and sender as the line's `replyTo`. After a failure of the file, the line is written without the path, and a reply is posted. Without an attachment, the reply is `Session N is not running.`, with priority 1. `receive` receives the file into the session's folder within 10 minutes. `turnQuote` returns the newest turn record before an answer, or else the oldest pushed prompt not quoted yet that was pushed at or after the latest answer's hook start, which it marks quoted. `turnStart` returns the start of the newest turn record not marked as added at or before a time. `Session.turn` makes the end line of an answer with `endLine`, from the request's usage, or else the time from the turn's start to the answer's hook start, and the limits kept, and passes it to the claim of a non-blank answer and to `answer`. For a blank answer, `answer` fills the opening message of the answer's time with the end line, live off, with priority 1. Otherwise it posts the answer with `postAnswer` unless a text was claimed for it. Last, it closes the opening messages whose end, or whose start when they have no end, is at or before the answer's hook start. `postAnswer` posts the answer in parts with the end line by `withLine`, with priority -1, and priority 1 for the last. Its first part fills the opening message of the answer's time with `fill`, live off, with priority 1 when it is the only part. Without an opening message, or after a failed update that is not a refusal, the parts are posted with the quote that `promptQuote` gives for the answer. After a refusal for a group preference, nothing more of the answer is posted, and the refusal carries the end line and the quote that `promptQuote` gives when the refusal is posted. A received or sent message is quoted, so the opening message and the answer of a reaction's turn quote Claude's own reacted message. `postRefusal` replaces a post that the core refuses with `feature not allowed NAME` by the subject and the text with the preference's name, and a given end line on the next line, posted, with priority 1 when it has the end line, or as the update of a given item. The text is made by `featureOff` for an answer, and by `notAllowedForUser` for a prompt of `User`. `post` sends a post to the group, each part with its priority when one is given, as a live message when asked, and sends it again without its quote when the core refuses the quote. `pushedIn` returns the pushed prompts contained in a turn's prompt. Each of this plugin's channel tags in it matches one pushed prompt, the oldest with its item and text that no earlier tag matched. |
-| <a id="hub-session-step"></a>`Session.step`, `startLine`, `fill`, `sendLine`, `refused`, `endStep`, `finalize`, `expireLive`, `watchLive`, `remember` | For a finished ID, `step` removes the ID and posts nothing. Otherwise `step` first ends the expired live posts with `expireLive`. At a start, `step` queues the end of the complete texts with `endComplete`, and then `startLine`, after the earlier live posts with `queueLive`. It keeps the step's time, text, the promise of the line's ID and the wall-clock time of the line's send: the send of the opening message the line would fill, or the queueing. That time is set before the send is awaited, and `watchLive` starts the check of every minute when none runs. At an end, `step` ends its step with `endStep`, or, when no step is known, posts the final line with priority -1 and keeps the ID as finished. `startLine` takes the opening message of the hook's start and fills it with the line through `fill`, live or not as asked. Without that opening message, or after a failed update that is not a refusal, `sendLine` sends the line with priority -1, live when asked, quoting a given item; the opening message is dropped. `fill` updates an item, and tells whether it was filled, refused for a group preference, or failed otherwise. After another failure it logs the failure and finalizes the item with `⏹️ Stopped`, an update that fails without harm for a deleted item. After a refused send or update, `refused` posts the refusal of the kind, a step's, a text's or an answer's, and after another failure the error is logged; the promise then gives no ID. A refusal of the opening message's update fills the opening message with the refusal's text, and when that update fails too, the opening message is finalized with `⏹️ Stopped`. `refused` returns whether it posted a refusal, and `startLine` and `sendLine` then call the given callback. `endStep` removes the step, calls `watchLive`, and passes its line to `finalize`. `finalize` updates a line with a text, `liveMessage: false` and a given priority, -1 when none is given, when the line was posted, logging a failed update; the update is added to the session's promise of updates. `expireLive` ends each step whose line was sent 23 hours ago or earlier by the wall clock with its own text, without keeping its ID as finished. It closes the opening messages sent as long ago with `⏹️ Stopped`, and queues the end of each live text whose message was sent as long ago, with its own text. `watchLive` runs the check of every minute while a step, an opening message or a text is live, and stops it otherwise. `remember` keeps the last 100 finished IDs. |
+| <a id="hub-session-step"></a>`Session.step` and the lines of steps | [below](#hub-steps) |
 | <a id="hub-session-openturn"></a>`Session.openTurn`, `promptQuote`, `boundOpenings`, `openingFor`, `takeOpening`, `closeOpenings` | `openTurn` keeps an opening message with the prompt hook's start and the wall-clock time, and sends it as an empty live line with priority -1 after the given post, `User`'s post of the prompt, has ended, quoting the prompt that `promptQuote` gives for an empty text. `promptQuote` gives the item ID of a prompt when its quote fits with the first character of a text and `lastItemId`, read at the send, is another item or none; a prompt that is still the group's last item gets no quote. `boundOpenings` gives each opening message without an end, started at or before a time, that time as its end. `openingFor` returns the last kept opening message whose start is at or before a time and whose end, when it has one, is after that time, and `takeOpening` removes and returns it. `closeOpenings` removes the opening messages that a given test selects, and finalizes each with `⏹️ Stopped`. |
 | <a id="hub-session-text"></a>`Session.text`, `queueLive`, `addBatch`, `completeText`, `endComplete`, `showText`, `updateText`, `endPart`, `postPart`, `endText`, `refuseText`, `keepRecent`, `dropText`, `endTexts`, `claim`, `updateItem` | `text` queues `addBatch` with `queueLive`, with the latest answer's hook start at the request's arrival. `queueLive` runs its work after the earlier live posts, logs a failure as `live posts of session N`, and returns the work's result, or none after a failure. `addBatch` drops a batch of an ended text, and the first batch of a text whose hook started before the latest answer's hook, whose ID it keeps as ended. The first batch of a text first ends the complete texts with `endComplete`. It keeps the batch by its index, and appends the batches in index order to the text's part. After the final batch and all batches before it, `completeText` completes the text; otherwise `showText` shows it. `completeText` shows the text with `showText`, and ends it with `endText` when it has no message. Otherwise it clears the timer, updates the message with the whole part, live, marks the text complete and sets the timer to end it with `endText` 10 s later. `endComplete` ends every complete text with `endText`. `showText` cuts the part by `textParts`. When it has more than one part, `endPart` ends the parts before the last, and the last part starts a new message unless that end refused the text. A part that is not blank and has no message starts one with `startLine`, live, and the text keeps the wall-clock time of that message's send: the send of the opening message it fills, or now. When that gives no ID, the text is dropped. Otherwise, when the part differs from the text sent last, a timer updates the message with the part 3 s after its last send. `updateText` updates the text's message, live or not as asked. It skips a live update with the text sent last, and a live update of a text that ended. After a refusal for a group preference, `refuseText` ends the text, the refusal is posted, and its message is finalized with the text accepted last; another failure is logged. `endPart` clears the timer and finalizes the message with the first part, or posts it with `postPart`, not live, when the text has no message. It then posts the other parts with priority -1, and the last with priority 1 when asked, as for an answer with the end line. A refusal of the first send of a text or of a part also calls `refuseText`. `endText` drops the text and ends it with `endPart`, in parts by `textParts`, with a given end line by `withLine`. It then keeps the text among the last 20 ended texts with `keepRecent` when the text has a message and was not refused. `refuseText` drops the text, keeps it among the last 20 ended texts unless it was refused before, and marks it as refused. `dropText` clears the timer, removes the text and keeps its ID among the last 100 ended IDs. `endTexts` queues the claim of an answer, when one is given, and the end of every text whose hook started before a time. It returns whether the claim found the answer's text. `claim` takes the newest text, live or among the last 20 ended, whose first batch's hook started after the turn's start and before the answer's hook. When its finished parts and its part, trimmed, start the trimmed answer, the claim finds it. Then the rest of the answer after the finished parts, with the end line, ends a live text, or updates the message of an ended text that was not refused. `updateItem` updates an item of the session group with `apiUpdateChatItem`, live or not, with a given priority, -1 when none is given, and as new when asked. `endPart` passes priority 1 when the first part is the last one with the end line, and `postRefusal` when its update holds the end line. |
 | <a id="hub-session-queue"></a>`Session.queue`, `refusesCommand` | the `delivery` chain; a one-line `/` text or a `/goal` message of a member other than `User` who is not an approver |
@@ -967,8 +1024,76 @@ Data flow of a prompt from the session group:
 | <a id="hub-hub-onevent"></a>`Hub.onEvent` | event dispatch. A new item of a session group goes to its `onMessage`, a reaction to its `onReaction`, an updated item to its `onUpdate`, and each deleted item to its `onDeleted`. Pending connections are claimed at `contactConnected` and `userJoinedGroup`. A session group's membership events go to its `Control`, `sendTools`, `announceRights` and `askMode`, one at a time. |
 | <a id="hub-notallowedforuser"></a>`notAllowedForUser` | `NAME are not allowed for User in the group of this session; its owners can allow them in the group's preferences.` It is posted for a prompt of `User` refused by a group preference, including one that is on only for roles above that of `User`. |
 | <a id="hub-textparts"></a>`textParts` | the longest runs of whole characters that each fit in one message by `fitsMessage`, the first with the given quote. Each part is found by a binary search among the next `maxMessageLength` characters. |
-| <a id="hub-quoteof"></a>`quoteOf`, `endLine`, `withoutEndLine`, `withLine`, `keepLast` | the quote of a received or sent message, when it fits with the first character of a text; `Done in FIGURES`, or `Done` without figures, followed by `limitParts` of the windows whose `resetsAt` has not passed and `machineParts` of the given machine state, `Hub.machine` at the turn, in small print by `small`; the content of a sent message, `groupSnd`, without a last line `!- Done…!` after a line break, and other content unchanged; the parts with a given line appended to the last part after a line break, or, when that does not fit one message, with the last part's last N + 1 characters, N the line's length, moved into a new last part before the line; a set of IDs that keeps its last 100 |
+| <a id="hub-quoteof"></a>`quoteOf`, `endLine`, `withoutEndLine`, `withLine`, `keepLast` | [below](#quoteof-details) |
 | <a id="hub-isrefusedquote"></a>`isRefusedQuote` | `errorStore` `invalidQuote`, `chatItemNotFound` or `largeMsg` |
+
+<a id="hub-ends"></a>The ends of pending cards and live posts:
+- `Session.endPermissions` ends the pending cards of a turn created before a time:
+  - permissions, other than the permissions of a subagent's prompt;
+  - questions;
+  - plans;
+  - links.
+- `endSteps` ends the steps started before a time, each removed by `endStep`, its ID kept as finished.
+  Its line is updated, or posted without one, with its own text, live off.
+  It returns the promise of all updates started so far.
+- `endLive`:
+  - ends every step;
+  - closes every opening message;
+  - queues the end of every text;
+  - posts the held messages of the agents' turns that it closes ([below](#hub-session-readagents-details));
+  - ends every live message of an agent or a workflow;
+  - returns the promise of all updates started once that end has run,
+    with those posts and the edits of every such message.
+- `fileDone` ends the wait for a prompt's file.
+
+<a id="hub-steps"></a>The lines of steps:
+- `Session.step`:
+  - for a finished ID, removes the ID and posts nothing;
+  - otherwise, first ends the expired live posts with `expireLive`;
+  - at a start, queues the end of the complete texts with `endComplete`, after the earlier live posts with `queueLive`;
+  - at a start, keeps the step's time and text;
+  - at a start, keeps the wall-clock time of the send of the opening message the line would fill, or of the start;
+  - at a start, sets a timer that runs `showStep` 10 s later (`stepPostMs`), and `watchLive` starts the check
+    of every minute when none runs;
+  - at an end, ends its step with `endStep`;
+  - at an end of no known step, posts the final line with priority -1 and keeps the ID as finished.
+- `showStep` clears the step's timer and queues `startLine`, live, keeping the promise of the line's ID.
+- `showSteps`, at each batch of Claude's text before the batch is queued,
+  runs `showStep` for each step without a line that started before the batch's hook.
+- `startLine` takes the opening message of the hook's start and fills it with the line through `fill`,
+  live or not as asked.
+  Without that opening message, or after a failed update that is not a refusal,
+  `sendLine` sends the line with priority -1, live when asked, quoting a given item.
+  The opening message is then dropped.
+- `fill` updates an item, and tells whether it was filled, refused for a group preference, or failed otherwise.
+  After another failure it logs the failure and finalizes the item with `⏹️ Stopped`,
+  an update that fails without harm for a deleted item.
+- `refused`, after a refused send or update, posts the refusal of the kind: a step's, a text's or an answer's.
+  After another failure the error is logged, and the promise gives no ID.
+  A refusal of the opening message's update fills the opening message with the refusal's text,
+  and when that update fails too, the opening message is finalized with `⏹️ Stopped`.
+  `refused` returns whether it posted a refusal, and `startLine` and `sendLine` then call the given callback.
+- `endStep` clears the step's timer, removes the step and calls `watchLive`.
+  It passes the step's line to `finalize`, or, without a line, queues `startLine` with the text, not live.
+- `finalize` updates a posted line with a text, `liveMessage: false` and a given priority, -1 when none is given.
+  It logs a failed update, and adds the update to the session's promise of updates.
+- `expireLive` ends each step whose kept wall-clock time is 23 hours ago or earlier with its own text,
+  without keeping its ID as finished.
+  It closes the opening messages sent as long ago with `⏹️ Stopped`,
+  and queues the end of each live text whose message was sent as long ago, with its own text.
+- `watchLive` runs the check of every minute while a step, an opening message or a text is live, and stops it otherwise.
+- `remember` keeps the last 100 finished IDs.
+
+<a id="quoteof-details"></a>`quoteOf`, `endLine`, `withoutEndLine`, `withLine` and `keepLast`:
+- `quoteOf`: the quote of a received or sent message, when it fits with the first character of a text.
+- `endLine`: `Done in FIGURES`, or `Done` without figures, followed by `weekParts` of the weekly window
+  and `machineParts` of the given machine state, `Hub.machine` at the turn, in small print by `small`.
+- `withoutEndLine`: the content of a sent message, `groupSnd`, without a last line `!- Done…!` after a line break;
+  other content unchanged.
+- `withLine`: the parts with a given line appended to the last part after a line break.
+  When that does not fit one message, the last part's last N + 1 characters, N the line's length,
+  move into a new last part before the line.
+- `keepLast`: a set of IDs that keeps its last 100.
 
 <a id="hub-session-readagents-details"></a>The messages of a session's agents and workflows:
 - `onAgents` runs before the first await of `Session.turn`, with the request's `at`:
@@ -1018,8 +1143,10 @@ Data flow of a prompt from the session group:
   - the journal, the tokens and the usage limits, `Workflow.limits`, of each working workflow;
   - ⏹️ for a message 23 hours old;
   - then `showCard` of every message.
-- `showCard` edits a working message when its text changed and 30 s passed since its last edit,
-  and an idle or ended one when its text changed.
+- `readAgent` and `readWorkflow` read the transcript of an agent and the journal of a workflow.
+- `postCard` posts a new card.
+- `showCard` edits a message when its text changed: an ended one,
+  and a live one only when its `cardState` differs from the one of its last edit, `Live.sentState`.
   Each edit has priority -1.
   It is sent as new, except an idle teammate's,
   when `followedByOthers` finds a message after it that is not of an agent or a workflow of the session.
@@ -1028,6 +1155,21 @@ Data flow of a prompt from the session group:
   Before that, it closes the agents' turns with `Agents.closeTurns` and posts the messages that this releases;
   its promise includes those posts.
 - `endDescribing` sets a waiting description update at once at the hub's stop.
+
+<a id="hub-session-withdraw-details"></a>The withdrawal of a prompt:
+- `Hub.onEvent` passes each deletion of `chatItemsDeleted`, with the item's mark, to `Session.onDeleted`.
+- `deletedBySender` returns the sender of a received item whose deletion is the sender's:
+  - without a mark;
+  - with the mark `deleted`;
+  - with the mark `moderated` by the sender.
+- For such a deletion, `onDeleted`:
+  - keeps the item in `deleted`, which keeps the newest 100 items;
+  - ends the wait for the item's file with an error, by `fileDone`;
+  - queues `withdraw` on the `delivery` chain.
+- `deliver` passes no prompt line and posts no reply for an item in `deleted`.
+- `deliver` keeps in `newest` the item of each member's last message passed as a prompt; an edit keeps it.
+- `withdraw` writes `{withdrawn: {item, from}}` to the attachment when the item is its sender's newest.
+  Without an attachment it writes nothing.
 
 #### [`main-group.ts`](../src/main-group.ts)
 
@@ -1079,8 +1221,20 @@ Data flow of a prompt from the session group:
 |---|---|
 | <a id="agents-agents"></a>`Agents`, `Card`, `Agent`, `NamedAgent`, `Turn`, `Workflow`, `Live`, `End`, `Run`, `Idle`, `JournalEntry`, `isNamed`, `continues`, `newer`, `stalledFor`, `stallMs`, `stallCallMs`, `maxEnded` | the session's agents and workflows, in memory, [below](#agents-agents-details) |
 | <a id="agents-applyjournal"></a>`applyJournal`, `journalPath`, `workflowAgentTranscript` | the `started`, `result` and `failed` lines of a workflow's `journal.jsonl`, the last per `key`, with the phase of its first line; phases in the order of their first agent. |
-| <a id="agents-agenttext"></a>`cardText`, `agentText`, `workflowText`, `tokensText`, `clock`, `statusEmoji` | the texts of [api.md](api.md#agent-messages), in small print by `small`. `tokensText`: `850 tokens`, `38.2k tokens` with one decimal rounded down under 100k, `412k tokens`, `1.2M tokens`. `clock`: `M:SS`, `H:MM:SS` from 1 hour; times of live messages in 5 s steps. |
+| <a id="agents-agenttext"></a>`cardText` and the parts of the texts | [below](#agents-texts) |
 | <a id="agents-agentsline"></a>`agentsLine` | the line of the session's board message, [below](#agents-agentsline-details) |
+
+<a id="agents-texts"></a>The texts of [api.md](api.md#agent-messages), in small print by `small`:
+- `cardText` gives the text of a card, by `agentText` or `workflowText`, with `statusEmoji` at an end;
+- `tokensText`, with one decimal rounded down under 100k:
+  - `850 tokens`;
+  - `38.2k tokens`;
+  - `412k tokens`;
+  - `1.2M tokens`;
+- `clock`: `M:SS`, `H:MM:SS` from 1 hour, for ended messages;
+- `utcTime`: `HH:MM UTC`, for live messages;
+- `cardState`, a `CardState`: `stalled` for a working agent that `stalledFor` finds stalled,
+  otherwise the state of the card's run.
 
 <a id="agents-agents-details"></a>The session's agents and workflows, in memory:
 - Named agents' and teammates' cards are kept for the service's life.
@@ -1130,7 +1284,7 @@ Data flow of a prompt from the session group:
 - `🤖`;
 - the names of the working named agents and teammates;
 - `N agents working`, counting the working subagents and working agents of workflows;
-- `K stalled M:SS` with the longest stall among working agents;
+- `K stalled since HH:MM UTC`, the time of the last event of the working agent stalled longest;
 - `⚙️ NAME PHASE d/t` for each working workflow's last phase.
 
 So an idle teammate counts nowhere.
@@ -1155,11 +1309,49 @@ So an idle teammate counts nowhere.
 | <a id="hook-stepof"></a>[`stepOf`, `stepText`, `displayPath`](../src/hook.ts) | the steps of tool hooks, [below](#hook-stepof-details) |
 | <a id="display-display"></a>[`display`](../src/display.ts) | The MessageDisplay hook. Without a string `session_id` and `message_id` and an integer `index`, it sends nothing. Otherwise it sends `POST /turn` with `id`, `pid`, its start time `at` and `text` `{message, index, final, delta}`, where `final` is true only for `true` and `delta` is empty when it is not a string. It waits for the reply at most 1 s, starts no service, makes no retry and logs nothing. The process prints `{}` after the request. |
 | <a id="service-request-posttoservice"></a>[`postToService`, `claudePid`](../src/service-request.ts) | `postToService` sends one request with the token of `ROOT/service.token` to the socket of ROOT, and resolves when the reply ends, at a failure, without a token file, or when the wait ends without a reply. `claudePid` is `CLAUDE_PID` when it is a positive integer. `display.ts`, `service-request.ts` and `paths.ts` import only Node modules and each other, so the display hook loads no `simplex-chat`. |
-| <a id="status-line-statusline"></a>[`statusLine`, `limitParts`, `Machine`, `machineState`, `machineParts`, `lowMemoryShare`, `lowDiskBytes`, `highUsagePercent`, `warningMark`, `runStatusLine`](../src/status-line.ts) | The status line command, which `ROOT/status-line.js` runs. `statusLine` writes the line of the parts known: `model.display_name`, `effort LEVEL`, `N% context`, `limitParts` of `rate_limits.five_hour` and `seven_day`, and `machineParts` of `machineState` of the data root, joined by ` · `. `machineState` reads `process.availableMemory()`, the memory total as the smaller of `process.constrainedMemory()`, when it is positive, and `os.totalmem()`, and the free disk `bavail * bsize` of `statfsSync` of the data root, or of its nearest parent that it reads, none when no folder up to the root is read; it is synchronous, so the hub reads it in `Session.turn` before its first await, through `Hub.machine` with the hub's root. `machineParts` makes `RAM SIZE free` and `disk SIZE free`, none without a state, the disk part only when known, each followed by `❗️` when the memory is below 5% of the total or the disk below 5 GB. SIZE is in TB, GB or MB, the largest unit not above the value, with one decimal below 10 and none from 10, rounded down; below 1 MB it is in MB. The command does not send the machine's state; the hub reads its own for the end line. Then, with a string `session_id` and an effort level or a window, it sends `POST /turn` with `id`, `pid`, its start time `at`, `effort`, `limits` `{fiveHour?, week?}`, each `{percent, resetsAt}`, and `statusLine: true`, by `postToService`, waiting at most 1 s. `limitParts` makes `5 h: N%` and `week: N%`, N rounded down, each followed by `❗️` at 95% or more; the hub uses it for the end line. `runStatusLine` reads stdin and prints the line. `status-line.ts` imports only Node modules, `paths.ts` and `service-request.ts`. |
+| <a id="status-line-statusline"></a>[`status-line.ts`](../src/status-line.ts) | [below](#status-line-details) |
 | <a id="owner-linkcommand"></a>[`linkCommand`, `resetCommand`](../src/owner.ts) | `npx -y @simplex-chat/mcp@VERSION link` and `reset-owners`, VERSION of this package |
 | <a id="owner-linktext"></a>[`linkText`, `resetOwnersText`](../src/owner.ts) | the Main group's name with the owners, or with the link and a QR code on a terminal only |
 | <a id="owner-showlink"></a>[`showLink`, `resetOwners`](../src/owner.ts) | `link` takes the link from `GET /link` while no owner is in the Main group. `reset-owners` replaces the Main group at once, and shows the new link on a terminal only. |
 | <a id="qr-qrcodetext"></a>[`qrCodeText`](../src/qr.ts) | `small` and `large` with ANSI colors for terminals, `plain` for the hook message |
+
+<a id="status-line-details"></a>[`status-line.ts`](../src/status-line.ts), the status line command:
+- `ROOT/status-line.js` runs it.
+- `statusLine` writes the line of the parts known, joined by ` · `:
+  - `model.display_name`;
+  - `effort LEVEL`;
+  - `N% context`;
+  - `limitParts` of `rate_limits.five_hour` and `seven_day`;
+  - `machineParts` of `machineState` of the data root.
+- `machineState` returns a `Machine` with:
+  - `process.availableMemory()`;
+  - the memory total, the smaller of `process.constrainedMemory()`, when it is positive, and `os.totalmem()`;
+  - the free disk `bavail * bsize` of `statfsSync` of the data root, or of its nearest parent that it reads,
+    none when no folder up to the root is read.
+
+  It is synchronous, so the hub reads it in `Session.turn` before its first await,
+  through `Hub.machine` with the hub's root.
+- `machineParts` makes `RAM SIZE free` and `disk SIZE free`, none without a state, the disk part only when known.
+  Each is followed by `❗️` (`warningMark`) when the memory is below 5% of the total (`lowMemoryShare`)
+  or the disk below 5 GB (`lowDiskBytes`).
+  SIZE is in TB, GB or MB, the largest unit not above the value,
+  with one decimal below 10 and none from 10, rounded down; below 1 MB it is in MB.
+- The command does not send the machine's state; the hub reads its own for the end line.
+- Then, with a string `session_id` and an effort level or a window, it sends `POST /turn` by `postToService`,
+  waiting at most 1 s, with:
+  - `id` and `pid`;
+  - its start time `at`;
+  - `effort`;
+  - `limits` `{fiveHour?, week?}`, each `{percent, resetsAt}`;
+  - `statusLine: true`.
+- `limitParts` makes `5 h: N%` and `week: N%`, N rounded down,
+  each followed by `❗️` at 95% or more (`highUsagePercent`).
+- `weekParts` makes the weekly window's part of the end line and the board, `week: N% D.Dd`, with no-break spaces:
+  - N as in `limitParts`;
+  - D.Dd the days passed since `resetsAt` minus 7 days (`weekSeconds`), rounded down to a tenth, and 0.0 before it;
+  - none without the window or from its `resetsAt`.
+- `runStatusLine` reads stdin and prints the line.
+- `status-line.ts` imports only Node modules, `paths.ts` and `service-request.ts`.
 
 <a id="hook-limitstop-details"></a>The stop lines:
 - `limitStop`: the `<summary>` of a task notification of an agent or a workflow stopped at a usage limit:
@@ -1262,6 +1454,8 @@ So an idle teammate counts nowhere.
 | <a id="config-withmachine"></a>[`withMachine`](../src/config.ts) | ` - MACHINE` from `SIMPLEX_MCP_MACHINE` after the Main group name, checked by `validName`, with the `ConfigError` texts of the variable |
 | <a id="files-dataroot"></a>[`dataRoot`](../src/paths.ts), [`hubFolder`, `sessionFolder`](../src/files.ts) | ROOT, `ROOT/_hub`, `ROOT/_sessions/<lower-case ID>`. `files.ts` exports `dataRoot` of `paths.ts`. |
 | <a id="files-sessionfile"></a>[`SessionFile`, `readSessionFile`, `writeSessionFile`, `storedSessions`](../src/files.ts) | `session.json` with number, name, project, creation time, group, aliases, model, effort, a rejected mode `host`, the account, the transcript path, the goal state, the recap and the title read from Claude Code's files, and the Claude Code process of the last registration with its start time. An unparsable file is skipped with a log line. Each write goes to `session.json.tmp`, which is renamed into place. |
+| <a id="files-withdrawalsfile"></a>[`withdrawalsFile`](../src/files.ts) | `withdrawals` in the session folder |
+| [`touchWithdrawalsFile`](../src/files.ts) | a private write of a new text: the monotonic clock in ns |
 | <a id="files-socketpath"></a>[`socketPath`](../src/paths.ts) | `ROOT/service.sock`. A path over 103 bytes is replaced by `TMP/simplex-mcp-HASH.sock`, and Windows uses `\\.\pipe\simplex-mcp-HASH`. `files.ts` exports it. |
 | <a id="paths-servicetokenfile"></a>[`serviceTokenFile`](../src/paths.ts) | `service.token`, the name of the token file in ROOT |
 | <a id="files-logfile"></a>[`logFile`, `trimLog`, `openLog`](../src/files.ts) | `ROOT/service.log`, emptied when over 10 MB, mode 0600 |
@@ -1297,14 +1491,14 @@ Memory of the service:
 | End of the held prompts | [`Hub.promptsHeldUntil`](../src/hub.ts), 30 s after the stored sessions opened | `Hub.open` | `Session.deliver` |
 | Prompts in delivery | [`Session.delivery`](../src/hub.ts), a promise chain in arrival order | `onMessage`, `onReaction` | `deliver` |
 | Refused reactions | [`Session.refusedReactions`](../src/hub.ts), the member and item IDs of each reaction that got `This reaction is not supported.` | `refuseReaction` | `refuseReaction` |
-| Live steps | [`LiveStep`, `Session.steps`](../src/hub.ts), by `tool_use_id`: the start time of the step's hook, its text, the promise of its line's ID, and the wall-clock time of the send of the opening message the line would fill, or of the queueing | `step` | `step`, `endSteps`, `expireLive` |
+| Live steps | [below](#live-steps) | `step` | `step`, `endSteps`, `expireLive` |
 | Finished steps | [`maxFinished`, `Session.finished`](../src/hub.ts), the IDs of the last 100 steps whose line was completed at their end or by `endSteps`, or posted at their end | `step`, `endSteps` | `step` |
 | Updates of lines | [`Session.finalizing`](../src/hub.ts), the promise of every update of a line started so far, of steps, texts and opening messages | `finalize` | `endSteps`, `endLive`, so `Hub.stop` waits for them |
 | Edits of agents' messages | [`Live.edits`](../src/agents.ts), the chain of a card's edits | `showCard` | `endLive`, so `Hub.stop` waits for them |
 | Opening messages | [`Opening`, `Session.openings`](../src/hub.ts): for each, the start of its prompt's hook, its end, the start of the next prompt's hook that starts a turn, the promise of its item's ID, and the wall-clock time of `openTurn` | `openTurn`, `boundOpenings`, `takeOpening`, `closeOpenings` | `openingFor`, `takeOpening`, `closeOpenings` |
 | Live texts | [`LiveText`, `Session.texts`](../src/hub.ts), by `message_id`: the start of its first batch's hook, the batches by index, the next index to append, the index of the final batch, the text of its finished parts, its current part, the promise of the item's ID, the text sent last and the wall-clock time of that send, the wall-clock time of the send of its live message, the timer of the next update or of the end, the mark of a refusal, and the mark of a complete text | `addBatch`, `completeText`, `showText`, `updateText`, `endText`, `refuseText`, `dropText` | `addBatch`, `endTexts`, `claim`, `expireLive` |
 | Ended texts | [`Session.endedTexts`, `recentTexts`](../src/hub.ts): the last 100 `message_id`s of texts that ended or were dropped; the last 20 texts that ended with a message or that a group preference refused | `dropText`, `addBatch`; `endText`, `refuseText` | `addBatch`; `claim` |
-| Order of live posts | [`Session.liveOrder`](../src/hub.ts), a promise chain of the text work and the step starts, in arrival order | `queueLive` | `queueLive` |
+| Order of live posts | [`Session.liveOrder`](../src/hub.ts), the chain of live posts | `queueLive` | `queueLive` |
 | Check of live posts | [`stepCheckMs`, `Session.expiry`](../src/hub.ts), an unreferenced timer that runs `expireLive` every minute while a step, an opening message or a text is live | `watchLive` | `watchLive` |
 | Actions of a session | [`Session.actions`](../src/hub.ts), numbered from 1 per session group | tools, `permission`, `requestMode` | `Control`, `busy` |
 | Pushed prompts | [`Session.pushed`](../src/hub.ts), at most 20, each kept until it is matched by a turn's prompt. An entry is marked `quoted` once it is quoted by an answer without a turn record. | `deliver`, `turnQuote` | `turn`, `turnQuote` |
@@ -1323,6 +1517,13 @@ Memory of the service:
 | The board of sessions | [`MainGroup.board`](../src/main-group.ts), the items of the summary and the session messages with the times of their post or last move, also in the group's custom data; `MainGroup.oldList`, the item of the old list; `MainGroup.shown` and `shownSummary`, the texts last posted or edited | constructor, `saveBoard`, `replace`; `postEntry`, `renderEntry`, `deleteEntry`, `renderSummary` | `showBoard` |
 | Claude Code's record of a session | [`Session.record`](../src/hub.ts), the path from the last `POST /session`; `Session.claudeStatus`, the last `status` read, with its `statusUpdatedAt`; `Session.recordRead`, the read in progress | `Service.onSession`; `readRecord` | `readRecord`; `stateLine` |
 | Renders of the list | [`Hub.listTimer`](../src/hub.ts), every 2 s; `Hub.listing`, the running render | `Hub.open`; `showSessions` | `Hub.stop` |
+
+<a id="live-steps"></a>Live steps, [`LiveStep`, `Session.steps`](../src/hub.ts), by `tool_use_id`:
+- the start time of the step's hook;
+- its text;
+- the promise of its line's ID, once its live line is queued;
+- the wall-clock time of the send of the opening message the line would fill, or of the step's start;
+- the unreferenced timer of its live line.
 
 A session process keeps one connection promise, one attachment, the refusal of the service, and the retry delay with its timer in memory (the fields of [`ServiceLink`](../src/session.ts)). It also keeps the approved tools of each attachment, and answers the PreToolUse hook from those of the current one (`ServiceLink.approvedTools`).
 
@@ -1498,6 +1699,7 @@ stateDiagram-v2
 | session to Claude Code | `notifications/claude/channel` `{content, meta: {from, item, file?, reply_to?, reply_to_from?}}`; `notifications/claude/channel/permission` `{request_id, behavior}` | [`channelNotification`](../src/session.ts) |
 | Claude Code to session | `notifications/claude/channel/permission_request` `{request_id, tool_name, description, input_preview}` | the notification handler of [`startSession`](../src/session.ts) |
 | session to service | `POST /permission` | [`ServiceLink.permission`](../src/session.ts) |
+| session to service | `POST /turn` with `limits` of `session_measure` | [`ServiceLink.measure`](../src/session.ts) |
 | hooks to service | `POST /turn` `{id, pid?, at?, prompt?, typed?, note?, midTurn?, takenAt?, answer?, model?, switched?, effort?, step?, text?, usage?, toolUses?, compacted?, monitor?}`. `toolUses` is the count of the tool uses of Stop's turn, and `compacted` is sent by PostCompact of the main conversation before its note. `monitor` is `{start}` of the lead's PostToolUse of `Monitor` with `ws`, or `{running}` of the lead's Stop, the monitors among Claude Code's background tasks. `step` is `{id, text, end?}`, the line of a tool use from PreToolUse, PostToolUse or PostToolUseFailure. `text` is `{message, index, final, delta}`, a batch of Claude's text from MessageDisplay, sent by `dist/display.js` ([`display`](../src/display.ts)). `pid` is `CLAUDE_PID`, and `at` is the hook's `performance.timeOrigin`. `prompt` and `answer`, the last answer, are cut to 250,000 characters. `typed` of UserPromptSubmit is true when a person typed the prompt. `note` is the line about one of Claude Code's own prompts, or of PostCompact about a summary of the session's context. `midTurn` is true for a prompt that Claude Code added to a running turn. `takenAt` is the time Claude Code took a prompt typed during a turn as a turn of its own. `model` is the new model of PostModelSwitch, with `switched: true`, or the model of Stop's answer in the transcript. `effort` is the effort level. `usage` is the usage text of Stop's turn in the transcript. The status line command sends `{id, pid?, at, effort?, limits?, statusLine: true}`, `limits` `{fiveHour?, week?}` of the plan, each `{percent, resetsAt}`. | [`turn`, `eventFields`, `answerRecord`, `promptKind`, `stepOf`, `monitorStart`, `runningMonitors`, `compactionNote`, `cut`](../src/hook.ts), [`statusLine`](../src/status-line.ts) |
 
 ```
@@ -1522,7 +1724,7 @@ deliver(m):                        no attachment: wait for one until 30 s after 
 on /turn at time at, before any await:
   prompt p not midTurn, or answer a:   end pending permissions created before at
                                    endSteps(at): each live step with at below at leaves steps, enters finished,
-                                   and its line is updated with its text, live off
+                                   and its line is updated, or posted without one, with its text, live off
   prompt p not midTurn:            each opening without until, started at or before at: until = at
   answer a:                        started = the at of the newest turn record not added, at or before at
   prompt p not midTurn, or answer a:   queued after the live posts: claim(a, at, started) for an answer,
@@ -1547,6 +1749,7 @@ on /turn at time at, before any await:
   limits:                          kept when at is not older than that of the limits kept
 then, first:                       the switch lines in small print, with priority -1, in one send
 on /turn text {message, index, final, delta}:
+                                   first, showStep of each step without a line whose at is below at
                                    queued after the live posts, with answeredAt as it was at the request's arrival:
                                    message ended: dropped
                                    message new and at below answeredAt: dropped, message ended
@@ -1575,11 +1778,15 @@ a text's update refused for NAME:  refuseText; "Claude's text was not posted: " 
 a text's send refused for NAME:    refuseText, after the refusal of startLine
 refuseText:                        dropText; recent += text unless refused before, at most 20; text marked refused
 on /turn step {id, text, end}:     id finished: id leaves finished, nothing posted
-                                   no end: steps += (id, at, text, endComplete and then startLine(text, at), queued after
-                                   the live posts, live, sentAt of the opening it would fill, or now)
-                                   end, id in steps: id leaves steps; the line updated with text, live off
+                                   no end: endComplete, queued after the live posts; steps += the step by id:
+                                     at and text
+                                     sentAt of the opening it would fill, or now
+                                     a timer: showStep 10 s later
+                                   end, id in steps: id leaves steps; the line updated with text, live off;
+                                   no line yet: startLine(text, at), not live, queued
                                    end, else: id enters finished; Claude posts text with priority -1
                                    finished keeps the last 100 IDs; a refused send: the refusal post, no line
+showStep:                          timer cleared; startLine(text, at), live, queued; its promise kept as the line's
 startLine(text, at, live):         opening = the last kept opening with start at or before at and at before until
                                    opening with an item: the item updated with text
                                    refused for NAME: the item updated with the refusal's text, live off;
@@ -1606,7 +1813,7 @@ on /turn answer a, not blank:      claim found a text: nothing more of a
                                    the opening's update failed otherwise: the opening finalized with "⏹️ Stopped",
                                    the parts posted as without an opening
 end line:                          "Done in " usage, or "Done in " duration(at - started) without usage, or "Done"
-                                   without both; then " · 5 h: N%" and " · week: N%" of the kept limits not reset; in small print
+                                   without both; then " · week: N% D.Dd" of the kept limits not reset; in small print
 then, at an answer:                each opening with until, or its start without until, at or before at: finalized with "⏹️ Stopped"
 claim(a, before, started):         newest text, live or recent, with started below at below before
                                    its finished parts and part, trimmed, start trimmed a:
@@ -1616,7 +1823,8 @@ claim(a, before, started):         newest text, live or recent, with started bel
 on the last detach, at Hub.stop:   endSteps(); every opening finalized with "⏹️ Stopped"; queued: every live text ended with its part
 expireLive, every minute while a step, an opening or a text is live, and before each step:
                                    before = now - 23 hours, by the wall clock
-                                   steps with sentAt at or before before: line finalized with its text
+                                   steps with sentAt at or before before: line finalized with its text,
+                                   or posted with it without a line
                                    openings with sentAt at or before before: finalized with "⏹️ Stopped"
                                    queued: texts with liveAt at or before before: endText(text, its part)
 then, also after a failed post, a changed value: short description "MODEL · effort LEVEL"
@@ -1716,7 +1924,8 @@ Sources: [`Session.onMessage`, `turn`, `endPermissions`, `prompt`, `deliver`, `r
 | cancelled cards wait at stop | 10 s | [`cardsWait`](../src/hub.ts) |
 | wait for the last renders and edits at stop | 10 s each | [`lastEditsWaitMs`, `Hub.stop`](../src/hub.ts) |
 | updates of a live text | one per 3 s, after its first post | [`textUpdateMs`, `showText`](../src/hub.ts) |
-| edits of a working agent's message | one per 30 s | [`cardEditMs`, `showCard`](../src/hub.ts) |
+| edits of an agent's live message | one per change of state | [`showCard`](../src/hub.ts) |
+| live line of a step | 10 s after its start without an end | [`stepPostMs`](../src/hub.ts) |
 | complete text | finalized 10 s after its final batch, unless a step, the next text or Stop ends it first | [`textEndMs`, `completeText`](../src/hub.ts) |
 | live text, opening message | finalized 23 hours after the send of its message by the wall clock, checked every minute while one is live | [`liveLineMs`](../src/messages.ts), [`expireLive`, `watchLive`](../src/hub.ts) |
 | an agent's message | finalized 23 hours after its send, at each read of the agents | [`liveLineMs`](../src/messages.ts), [`readAgents`](../src/hub.ts) |

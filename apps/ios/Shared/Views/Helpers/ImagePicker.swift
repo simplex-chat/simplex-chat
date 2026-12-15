@@ -8,7 +8,6 @@
 
 import SwiftUI
 import PhotosUI
-import SwiftyGif
 import SimpleXChat
 
 struct LibraryImagePicker: View {
@@ -34,6 +33,7 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
     var addMedia: (_ content: UploadContent) async -> Void
     var selectionLimit: Int
     var filter: PHPickerFilter = .any(of: [.images, .videos])
+    var pictureMaxSize = MAX_IMAGE_SIZE
     var finishedPreprocessing: () -> Void = {}
     var didFinishPicking: (_ didSelectItems: Bool) async -> Void
 
@@ -68,11 +68,6 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
                     await self.parent.addMedia(img)
                     logger.debug("LibraryMediaListPicker: added image")
                 }
-            } else if p.canLoadObject(ofClass: UIImage.self) {
-                if let img = await loadImage(p) {
-                    await self.parent.addMedia(.simpleImage(image: img))
-                    logger.debug("LibraryMediaListPicker: added image")
-                }
             }
         }
 
@@ -80,7 +75,7 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
             await withCheckedContinuation { cont in
                 loadFileURL(p, type: imageFileType(p)) { url in
                     if let url = url {
-                        let img = UploadContent.loadImageFileFromURL(url: url)
+                        let img = UploadContent.loadImageFileFromURL(url: url, maxSize: self.parent.pictureMaxSize)
                         cont.resume(returning: img)
                     } else {
                         cont.resume(returning: nil)
@@ -92,19 +87,6 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
         private func imageFileType(_ p: NSItemProvider) -> UTType {
             let original = p.hasItemConformingToTypeIdentifier(UTType.png.identifier) || p.hasItemConformingToTypeIdentifier(UTType.gif.identifier)
             return original || !p.hasItemConformingToTypeIdentifier(UTType.jpeg.identifier) ? UTType.data : UTType.jpeg
-        }
-
-        private func loadImage(_ p: NSItemProvider) async -> UIImage? {
-            await withCheckedContinuation { cont in
-                p.loadObject(ofClass: UIImage.self)  { obj, err in
-                    if let err = err {
-                        logger.error("LibraryMediaListPicker result image error: \(err.localizedDescription)")
-                        cont.resume(returning: nil)
-                    } else  {
-                        cont.resume(returning: obj as? UIImage)
-                    }
-                }
-            }
         }
 
         private func loadVideo(_ p: NSItemProvider) async -> UploadContent? {
@@ -165,6 +147,30 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {
 
+    }
+}
+
+func pastedProfileImage() async -> String? {
+    guard let type = UIPasteboard.general.types.first(where: { UTType($0)?.conforms(to: .image) == true }),
+          let data = UIPasteboard.general.data(forPasteboardType: type) else { return nil }
+    let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "image", "data", fullPath: true))
+    do {
+        try data.write(to: url)
+    } catch let err {
+        logger.error("pastedProfileImage write error: \(err.localizedDescription)")
+        return nil
+    }
+    defer { try? FileManager.default.removeItem(at: url) }
+    switch preparePicture(url, square: true, maxSize: nil, previewMaxSize: 12500) {
+    case let .prepared(_, preview), let .animation(preview), let .animationBeyondOthers(preview):
+        return preview
+    case .unsupported:
+        if let image = UIImage(data: data) {
+            return await resizeImageToStrSize(cropToSquare(image), maxDataSize: 12500)
+        }
+        return nil
+    case .tooLarge, .refused, .transient:
+        return nil
     }
 }
 

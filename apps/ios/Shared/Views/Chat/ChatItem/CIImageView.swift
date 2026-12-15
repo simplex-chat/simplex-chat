@@ -25,10 +25,11 @@ struct CIImageView: View {
     var body: some View {
         let file = chatItem.file
         VStack(alignment: .center, spacing: 6) {
-            if let uiImage = getLoadedImage(file) {
-                Group { if smallView { smallViewImageView(uiImage) } else { imageView(uiImage) } }
+            if let picture = getLoadedPicture(file) {
+                let animation = picture.animated ? picture : nil
+                Group { if smallView { smallViewImageView(picture.image, animation: animation) } else { imageView(picture.image, animation: animation) } }
                 .fullScreenCover(isPresented: $showFullScreenImage) {
-                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: uiImage, showView: $showFullScreenImage)
+                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: picture, showView: $showFullScreenImage)
                 }
                 .if(!smallView) { view in
                     view.modifier(PrivacyBlur(blurred: $blurred))
@@ -42,9 +43,9 @@ struct CIImageView: View {
             } else if let preview {
                 Group {
                     if smallView {
-                        smallViewImageView(preview)
+                        smallViewImageView(preview, animation: nil)
                     } else {
-                        imageView(preview).modifier(PrivacyBlur(blurred: $blurred))
+                        imageView(preview, animation: nil).modifier(PrivacyBlur(blurred: $blurred))
                     }
                 }
                     .simultaneousGesture(TapGesture().onEnded {
@@ -97,17 +98,17 @@ struct CIImageView: View {
         }
     }
 
-    private func imageView(_ img: UIImage) -> some View {
+    private func imageView(_ img: UIImage, animation: LoadedPicture?) -> some View {
         let w = img.size.width <= img.size.height ? maxWidth * 0.75 : maxWidth
         return ZStack(alignment: .topTrailing) {
-            if img.imageData == nil {
+            if animation == nil {
                 Image(uiImage: img)
                         .resizable()
                         .scaledToFill()
                         .frame(width: w, height: w * heightRatio(img.size))
                         .clipped()
-            } else {
-                SwiftyGif(image: img, contentMode: .scaleAspectFill)
+            } else if let animation {
+                AnimatedPictureView(picture: animation, contentMode: .scaleAspectFill)
                         .frame(width: w, height: w * heightRatio(img.size))
                         .clipped()
             }
@@ -117,15 +118,15 @@ struct CIImageView: View {
         }
     }
 
-    private func smallViewImageView(_ img: UIImage) -> some View {
+    private func smallViewImageView(_ img: UIImage, animation: LoadedPicture?) -> some View {
         ZStack(alignment: .topTrailing) {
-            if img.imageData == nil {
+            if animation == nil {
                 Image(uiImage: img)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: maxWidth, height: maxWidth)
-            } else {
-                SwiftyGif(image: img, contentMode: .scaleAspectFill)
+            } else if let animation {
+                AnimatedPictureView(picture: animation, contentMode: .scaleAspectFill)
                     .frame(width: maxWidth, height: maxWidth)
             }
             if chatItem.file?.showStatusIconInSmallView == true {

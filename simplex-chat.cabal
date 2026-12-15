@@ -382,7 +382,7 @@ library
       cbits/media-sandbox/wabt/wasm2c
       cbits/media-sandbox/wabt/third_party/simde
   cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
-  if arch(x86_64)
+  if arch(x86_64) && !os(darwin)
     cc-options: -O3
   c-sources:
       cbits/media-sandbox/aeabi.c
@@ -759,6 +759,8 @@ executable simplex-directory-service
 test-suite simplex-chat-test
   if flag(swift)
     cpp-options: -DswiftJSON
+  if flag(swift) || os(android)
+    cpp-options: -DmobileBuild
   if flag(client_library)
       buildable: False
   type: exitcode-stdio-1.0

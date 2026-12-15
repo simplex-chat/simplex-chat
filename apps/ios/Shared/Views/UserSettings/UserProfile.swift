@@ -112,7 +112,11 @@ struct UserProfile: View {
             }
             if UIPasteboard.general.hasImages {
                 Button("Paste image") {
-                    chosenImage = UIPasteboard.general.image
+                    Task {
+                        if let image = await pastedProfileImage() {
+                            await MainActor.run { profile.image = image }
+                        }
+                    }
                 }
             }
         }

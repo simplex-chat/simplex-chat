@@ -1087,6 +1087,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(CreateProfile_Previews.self, device: true),
         SnapshotScene(CreateSimpleXAddress_Previews.self),
         SnapshotScene(CustomTimePicker_Previews.self),
+        SnapshotScene(DatabaseBackupSection_Previews.self),
         SnapshotScene(DatabaseEncryptionView_Previews.self, device: true),
         SnapshotScene(DatabaseErrorView_Previews.self),
         SnapshotScene(DatabaseView_Previews.self, device: true),
@@ -2455,6 +2456,87 @@ final class PictureSandboxTests: XCTestCase {
             chat_image_close(image)
         }
         XCTAssertEqual(Array(results), (0..<32).map { $0 % 2 == 0 ? 0 : 500 })
+    }
+
+    func testDisplayFunnels() throws {
+        let png = try XCTUnwrap(picture(CGSize(width: 24, height: 12), .blue).pngData())
+        let uri = "data:image/png;base64," + png.base64EncodedString()
+        let image = try XCTUnwrap(imageFromBase64(uri))
+        XCTAssertEqual(image.size, CGSize(width: 24, height: 12))
+        XCTAssertEqual(imageFromBase64(png.base64EncodedString())?.size, CGSize(width: 24, height: 12))
+        let broken = "data:image/jpg;base64," + Data([0xFF, 0xD8, 0xFF, 0xD9]).base64EncodedString()
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        clearRefusedPictures()
+        let gifName = "funnel-\(UUID().uuidString).gif"
+        try FileManager.default.createDirectory(at: getAppFilePath(gifName).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try animatedGif().write(to: getAppFilePath(gifName))
+        let gif = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9001, fileName: gifName, filePath: gifName)))
+        XCTAssertEqual([gif.frameCount, Int(gif.image.size.width)], [3, 32])
+        XCTAssertTrue(gif.animated)
+        let jpegName = "funnel-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 40, height: 30), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(jpegName))
+        let still = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9002, fileName: jpegName, filePath: jpegName)))
+        XCTAssertEqual([still.frameCount, Int(still.image.size.width), Int(still.image.size.height)], [1, 40, 30])
+        XCTAssertFalse(still.animated)
+        XCTAssertNil(getLoadedPicture(CIFile.getSample(fileId: 9003, fileName: "missing.jpg", filePath: "missing-\(UUID().uuidString).jpg")))
+    }
+
+    func testComposedPictures() throws {
+        let jpeg = try file("compose.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
+        guard case let .prepared(sent?, preview) = preparePicture(jpeg, previewMaxSize: 14000) else { return XCTFail("not prepared") }
+        XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
+        guard case let .preparedImage(image, data, contentPreview)? = UploadContent.loadImageFileFromURL(url: jpeg) else { return XCTFail("no prepared content") }
+        XCTAssertEqual([Int(image.size.width), Int(image.size.height)], [640, 480])
+        XCTAssertEqual(data, Data(base64Encoded: sent))
+        XCTAssertEqual(contentPreview, preview)
+        guard case let .prepared(nil, square) = preparePicture(jpeg, square: true, maxSize: nil, previewMaxSize: 12500) else { return XCTFail("no square preview") }
+        XCTAssertEqual(imageFromBase64(square).map { $0.size.width == $0.size.height }, true)
+        let gif = try file("compose.gif", animatedGif())
+        guard case .animation = preparePicture(gif, previewMaxSize: 14000) else { return XCTFail("not an animation") }
+        guard case let .animatedImage(_, url, _)? = UploadContent.loadImageFileFromURL(url: gif) else { return XCTFail("no animated content") }
+        XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: gif))
+        let broken = try file("compose-broken.jpg", Data([0xFF, 0xD8, 0xFF, 0xD9]))
+        guard case .refused = preparePicture(broken, previewMaxSize: 14000) else { return XCTFail("not refused") }
+        XCTAssertNil(UploadContent.loadImageFileFromURL(url: broken))
+    }
+
+    @MainActor
+    func testSixthAnimationShowsItsFirstFrame() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let gif = try animatedGif()
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let views = try (0..<6).map { (i: Int) -> AnimatedImageView in
+            let name = "playing-\(i)-\(UUID().uuidString).gif"
+            try gif.write(to: getAppFilePath(name))
+            let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: Int64(9100 + i), fileName: name, filePath: name)))
+            return AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
+        }
+        let window = UIWindow(windowScene: windowScene)
+        window.frame = CGRect(x: 0, y: 0, width: 320, height: 64)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            views.forEach { $0.removeFromSuperview() }
+        }
+        let firstFrames = views.map { shownImage($0) }
+        for (i, view) in views.enumerated() {
+            view.frame = CGRect(x: i * 50, y: 0, width: 48, height: 48)
+            window.addSubview(view)
+        }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1.2))
+        XCTAssertEqual(zip(views, firstFrames).map { shownImage($0) !== $1 }, [true, true, true, true, true, false])
+        views[0].removeFromSuperview()
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1.2))
+        XCTAssertTrue(shownImage(views[5]) !== firstFrames[5])
+    }
+
+    func testFrameTiming() {
+        XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
+    }
+
+    private func shownImage(_ view: AnimatedImageView) -> UIImage? {
+        (view.subviews.first as? UIImageView)?.image
     }
 
     private func open(_ source: String, picked: Int32, _ info: inout chat_image_info, box: Int32 = 4320) -> UnsafeMutableRawPointer? {

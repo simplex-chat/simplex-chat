@@ -254,6 +254,8 @@ Renders file attachments with filename, size, and download/open actions. Shows t
 **File**: [`Shared/Views/Chat/ChatItem/MarkdownFileView.swift`](../../Shared/Views/Chat/ChatItem/MarkdownFileView.swift)
 
 Sheet with a viewer of Markdown files up to `MAX_MARKDOWN_VIEW_SIZE` (1 MB), formatted or as text, with Save. Opened by a tap on the file item, or when reception completes after the tap that started it.
+Its JPEG and PNG pictures in data URIs, at most `MAX_MARKDOWN_IMAGES` (100) within the pixel budget of the file,
+are decoded in the core's picture sandbox and re-encoded from its pixels: opaque ones as JPEG, others as PNG.
 
 ### [CILinkView](../../Shared/Views/Chat/ChatItem/CILinkView.swift#L14)
 
@@ -265,7 +267,8 @@ Renders link preview cards with OpenGraph metadata (title, description, image).
 
 **File**: [`Shared/Views/Chat/ChatItem/AnimatedImageView.swift`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift)
 
-Renders animated GIF images.
+Plays GIF and WebP animations from the frames of the core's picture sandbox (`openPicture` of SimpleXChat/ImageUtils.swift),
+with at most five playing at once; the others show their first frame until a playing one leaves the window.
 
 ### [FullScreenMediaView](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L16)
 

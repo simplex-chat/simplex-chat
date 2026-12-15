@@ -3,7 +3,8 @@
 Part 3 of the plan, for the agents who implement it and for code reviewers. Part 1:
 [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
-Line numbers are of master e574221e16, the merge base. Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
+Line numbers are of master e574221e16, the merge base.
+Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
 
 ## 1. Types
 
@@ -48,8 +49,8 @@ Master's Image.hs is renamed into the test suite as master's reference; it impor
 The command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
 The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c.
 
-Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel; `prepare`, 10 s and 50 µs per
-pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
+Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel;
+`prepare`, 10 s and 50 µs per pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
 most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB, 2 to 1,000 frames.
 
 ## 2. State machines
@@ -324,7 +325,7 @@ Host:
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
 | `libsimplex.dll.def` | the new exports |
-| `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels, JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:398-401); the test suite keeps them as master's reference, and gets the host's test calls; the C is compiled at -O2, and at -O3 on x86-64, where GCC sent pictures 8–40% faster at -O3 in picture-bench, with module.o's text 5.3% and the library's archive 0.2% larger; Linux aarch64 (GCC) and macOS aarch64 (Apple clang) showed no gain |
+| `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels, JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:398-401); the test suite keeps them as master's reference, and gets the host's test calls; the C is compiled at -O2, and at -O3 on x86-64 except macOS, where GCC sent pictures 6–38% faster at -O3 in picture-bench, with module.o's text 5.3% and the library's archive 0.2% larger; Linux aarch64 (GCC) and macOS aarch64 (Apple clang) showed no gain |
 | `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`), in part 3 only with its measurements; the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
 | `.gitmodules`, `.gitignore` | the submodules of cbits/media-sandbox; `cbits/media-sandbox/generated` |
 

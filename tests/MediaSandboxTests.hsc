@@ -24,7 +24,8 @@ import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
-import Data.List (isPrefixOf, isSuffixOf, sort)
+import Data.List (foldl', isPrefixOf, isSuffixOf, sort)
+import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
@@ -55,6 +56,9 @@ mediaSandboxTests = do
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
     it "should read TIFF floating-point samples as 8 bits" testTiffFloats
+    it "should read TIFF RGBA floating-point samples with associated alpha" testTiffFloatAlpha
+    it "should convert TIFF floating-point samples of a linear sRGB profile to sRGB" testTiffFloatLinearSrgb
+    it "should convert TIFF floating-point samples of a linear Display P3 profile to Display P3" testTiffFloatDisplayP3
     it "should refuse a progressive JPEG of more than 500 scans" testScanLimit
   describe "host" $ do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
@@ -249,6 +253,28 @@ testTiffFloats = forM_ [(32, foldMap (le 4 . fromIntegral . castFloatToWord32) [
   let tiff = tiffWith [(256, 3, 4), (257, 3, 1), (258, 3, bits), (259, 3, 1), (262, 3, 1), (273, 4, 134), (277, 3, 1), (278, 3, 1), (279, 4, B.length values), (339, 3, 3)] <> values
   pixelsOf tiff `shouldReturn` Right (V.fromList $ concatMap (\v -> [v, v, v, 255]) [64, 255, 0, 128])
 
+testTiffFloatAlpha :: IO ()
+testTiffFloatAlpha = do
+  Right pixels <- pixelsOf $ rgbFloatTiff True Nothing [0.25, 0.5, 0.125, 0.5, 1, 0, 0, 1]
+  (near [64, 128, 32, 128] (V.take 4 pixels), near [255, 0, 0, 255] (V.drop 4 pixels)) `shouldBe` (True, True)
+
+testTiffFloatLinearSrgb :: IO ()
+testTiffFloatLinearSrgb = do
+  scRgb <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/scRGB-v2.icc"
+  floatColours (rgbFloatTiff False (Just scRgb) [0.214, 1, 0]) `shouldReturn` (CPNone, True)
+
+testTiffFloatDisplayP3 :: IO ()
+testTiffFloatDisplayP3 = do
+  displayP3 <- linearTrc <$> B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/DisplayP3-v4.icc"
+  floatColours (rgbFloatTiff False (Just displayP3) [0.214, 1, 0]) `shouldReturn` (CPDisplayP3, True)
+
+floatColours :: ByteString -> IO (ColourProfile, Bool)
+floatColours tiff = do
+  frames <- openFrames tiff
+  Right (pixels, _) <- readFrame frames PremultipliedRGBA (1, 1)
+  closeFrames frames
+  pure (framesProfile frames, near [128, 255, 0, 255] pixels)
+
 testScanLimit :: IO ()
 testScanLimit = do
   jpeg <- encodeRGB 90 Nothing $ photo (32, 32)
@@ -304,13 +330,33 @@ testModuleOutputChecks = do
   frame (2, 3) [0, 2, 3, pixels, 40] "" `shouldReturn` Right ()
   forM_ [((2, 3), [0, 3, 3, pixels, 40]), ((2, 3), [0, 2, 3, maxBound - 8, 40]), ((2, 3), [0, 2, 3, pixels, 16777216]), ((2, 3), [maxBound, 2, 3, pixels, 40])] \(size, fields) ->
     frame size fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
+  prepared 1 [0, 1, 0, 1, out, 16, 0, 0, 0, 0] jpeg `shouldReturn` Right (16, "")
+  prepared 1 [0, 1, 0, 2, out, 8, 0, 0, 0, 0] png `shouldReturn` Right (8, "")
+  prepared 2 [0, 2, 0, 1, out, 4, 0, 1, out, 3] jpeg `shouldReturn` Right (4, "")
+  prepared 1 [0, 1, out, 0, 0, 0, 0, 0, 0, 0] "picture too large\0" `shouldReturn` Right (0, "picture too large")
+  prepared 1 [out, 1, 0, 0, 0, 0, 0, 0, 0, 0] "no image in JPEG\0" `shouldReturn` Left (FRefused "no image in JPEG")
+  forM_
+    [ [0, 2, 0, 1, out, 4, 0, 1, out, 4],
+      [0, 1, 0, 0, out, 4, 0, 0, 0, 0],
+      [0, 1, 0, 3, out, 4, 0, 0, 0, 0],
+      [0, 1, 0, 1, out, 0, 0, 0, 0, 0],
+      [0, 1, 0, 1, out, 17, 0, 0, 0, 0],
+      [0, 1, 0, 1, maxBound - 8, 4, 0, 0, 0, 0],
+      [0, 1, 0, 2, out, 8, 0, 0, 0, 0],
+      [0, 1, maxBound, 0, 0, 0, 0, 0, 0, 0]
+    ]
+    \fields -> prepared 1 fields jpeg `shouldReturn` Left (FRefused "invalid sandbox output")
   where
     small = defaultLimits {memoryMB = 16}
     at = 65536
     pixels = at + 64
+    out = at + 40
+    jpeg = "\xFF\xD8\xFF" <> B.replicate 29 0
+    png = "\x89PNG\r\n\x1a\n"
     header fields text = readSandboxHeader small at (words32 fields <> text)
     start fields text = readSandboxStart small (2, 3) at (words32 fields <> text)
     frame size fields text = readSandboxFrame small size at (words32 fields <> text)
+    prepared count fields bytes = readSandboxPrepared small count 16 at (words32 fields <> bytes)
     words32 = foldMap (le 4 . fromIntegral)
 
 testNeverEnding :: IO ()
@@ -649,6 +695,26 @@ webpWithCanvas (w, h) webp = B.take 24 webp <> le 3 (w - 1) <> le 3 (h - 1) <> B
 tiffWith :: [(Int, Int, Int)] -> ByteString
 tiffWith entries = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap (\(tag, kind, value) -> le 2 tag <> le 2 kind <> le 4 1 <> le 4 value) entries <> le 4 0
 
+rgbFloatTiff :: Bool -> Maybe ByteString -> [Float] -> ByteString
+rgbFloatTiff alpha icc values = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap entry entries <> le 4 0 <> profile <> pixels
+  where
+    samples = if alpha then 4 else 3
+    profile = fromMaybe "" icc
+    pixels = foldMap (le 4 . fromIntegral . castFloatToWord32) values
+    start = 8 + 2 + 12 * length entries + 4
+    entries =
+      [(256, 3, 1, length values `div` samples), (257, 3, 1, 1), (258, 3, 1, 32), (259, 3, 1, 1), (262, 3, 1, 2), (273, 4, 1, start + B.length profile), (277, 3, 1, samples), (278, 3, 1, 1), (279, 4, 1, B.length pixels)]
+        <> [(338, 3, 1, 1) | alpha]
+        <> [(339, 3, 1, 3)]
+        <> maybe [] (\p -> [(34675, 7, B.length p, start)]) icc
+    entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
+
+linearTrc :: ByteString -> ByteString
+linearTrc icc = foldl' (\p at -> B.take (at + 12) p <> foldMap (be 4) [0x10000, 0x10000, 0, 0x10000, 0] <> B.drop (at + 32) p) icc curves
+  where
+    curves = [number (B.drop (136 + 12 * i) icc) | i <- [0 .. number (B.drop 128 icc) - 1], B.take 4 (B.drop (132 + 12 * i) icc) `elem` ["rTRC", "gTRC", "bTRC"]]
+    number = B.foldl' (\n b -> n * 256 + fromIntegral b) 0 . B.take 4
+
 greyTiff :: Int -> (Int, Int) -> ByteString
 greyTiff orientation (w, h) = tiffWith entries <> B.pack [fromIntegral (x * 40 + y) | y <- [0 .. h - 1], x <- [0 .. w - 1]]
   where
@@ -746,7 +812,11 @@ readSandboxFrame :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Ei
 readSandboxFrame limits (w, h) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits \l message -> sandboxReadFrame l w h address (castPtr buf) (fromIntegral len) message
 
-foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
+readSandboxPrepared :: Limits -> Word32 -> Word32 -> Word32 -> ByteString -> IO (Either Failure (Word32, String))
+readSandboxPrepared limits count maxSize address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) -> with 0 \size ->
+  allocaBytes #{const SANDBOX_MESSAGE_SIZE} \outputMessage -> do
+    r <- testCall limits \l message -> sandboxReadPrepared l count maxSize address (castPtr buf) (fromIntegral len) size outputMessage message
+    traverse (const $ (,) <$> peek size <*> peekCAString outputMessage) r
 
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
@@ -765,3 +835,5 @@ foreign import ccall safe "sandbox_read_header" sandboxReadHeader :: Ptr () -> W
 foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_frame" sandboxReadFrame :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_read_prepared" sandboxReadPrepared :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> Ptr Word32 -> CString -> CString -> IO CInt

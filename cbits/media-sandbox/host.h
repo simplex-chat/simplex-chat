@@ -86,4 +86,7 @@ SANDBOX_HIDDEN int host_read_start(sandbox *session, uint32_t address, sandbox_f
 
 SANDBOX_HIDDEN int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
 
+SANDBOX_HIDDEN int host_read_prepared(sandbox *session, uint32_t address, uint32_t count, const sandbox_prepare_request *requests,
+                                      sandbox_prepared *prepared);
+
 #endif

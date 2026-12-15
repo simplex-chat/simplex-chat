@@ -85,6 +85,7 @@ struct SimpleXApp: App {
                         }
                         NtfManager.shared.setNtfBadgeCount(chatModel.totalUnreadCountForAllUsers())
                     case .active:
+                        clearRefusedPictures()
                         CallController.shared.shouldSuspendChat = false
                         let appState = AppChatState.shared.value
 

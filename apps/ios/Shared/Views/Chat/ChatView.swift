@@ -9,7 +9,6 @@
 
 import SwiftUI
 import SimpleXChat
-import SwiftyGif
 import Combine
 
 let memberImageBaseSize: CGFloat = 34
@@ -2485,11 +2484,11 @@ struct ChatView: View {
                     copyButton(ci)
                 }
                 if let fileSource = fileSource, fileExists {
-                    if case .image = ci.content.msgContent, let image = getLoadedImage(ci.file) {
-                        if image.imageData != nil {
+                    if case .image = ci.content.msgContent, let picture = getLoadedPicture(ci.file) {
+                        if picture.frameCount > 1 {
                             saveButton(file: fileSource)
                         } else {
-                            saveButton(image: image)
+                            saveButton(image: picture.image)
                         }
                     } else {
                         saveButton(file: fileSource)

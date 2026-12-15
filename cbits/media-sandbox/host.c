@@ -1364,7 +1364,7 @@ static int encoded_as(uint32_t format, const uint8_t *bytes, uint32_t size)
   return format == FORMAT_JPEG ? size >= 3 && !memcmp(bytes, "\xFF\xD8\xFF", 3) : size >= 8 && !memcmp(bytes, "\x89PNG\r\n\x1a\n", 8);
 }
 
-static int read_prepared(sandbox *session, uint32_t address, const Prepare *call, sandbox_prepared *prepared)
+int host_read_prepared(sandbox *session, uint32_t address, uint32_t count, const sandbox_prepare_request *requests, sandbox_prepared *prepared)
 {
   sandbox_module_prepared record;
   const sandbox_module_output *output;
@@ -1374,17 +1374,17 @@ static int read_prepared(sandbox *session, uint32_t address, const Prepare *call
     return failure(session, SANDBOX_INVALID_OUTPUT);
   if (record.message != 0)
     return decoder_failure(session, record.message);
-  if (record.count != call->count)
+  if (record.count != count)
     return failure(session, SANDBOX_INVALID_OUTPUT);
-  for (i = 0; i < call->count; i++) {
+  for (i = 0; i < count; i++) {
     output = &record.outputs[i];
     if (output->message != 0) {
       if (!copy_guest_text(session, output->message, prepared[i].message))
         return failure(session, SANDBOX_INVALID_OUTPUT);
-    } else if ((output->format != FORMAT_JPEG && output->format != FORMAT_PNG) || output->size == 0 || output->size > call->requests[i].max_size ||
-               !guest_bytes(session, output->bytes, output->size, call->requests[i].max_size, &prepared[i].bytes) ||
+    } else if ((output->format != FORMAT_JPEG && output->format != FORMAT_PNG) || output->size == 0 || output->size > requests[i].max_size ||
+               !guest_bytes(session, output->bytes, output->size, requests[i].max_size, &prepared[i].bytes) ||
                !encoded_as(output->format, prepared[i].bytes, output->size)) {
-      memset(prepared, 0, sizeof(*prepared) * call->count);
+      memset(prepared, 0, sizeof(*prepared) * count);
       return failure(session, SANDBOX_INVALID_OUTPUT);
     } else {
       prepared[i].format = output->format;
@@ -1408,7 +1408,7 @@ int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint3
   session->env.deadline_ns = deadline_ns;
   if ((status = host_guarded(session, prepare, &call)) != 0)
     return status;
-  return read_prepared(session, call.record, &call, prepared);
+  return host_read_prepared(session, call.record, count, requests, prepared);
 }
 
 static int stop_frames(sandbox *session, int status)
