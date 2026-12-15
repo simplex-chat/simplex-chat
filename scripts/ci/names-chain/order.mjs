@@ -16,46 +16,50 @@ globalThis.fetch = (input, init) => typeof input === "string" && input.startsWit
 const site = (file) => import(pathToFileURL(join(webapp, "src", file)).href)
 const api = await site("api.ts")
 const flow = await site("flow.ts")
+const config = await site("config.ts")
 
-async function untilPhase(id, phases) {
+async function untilRegistered(signer, id, record) {
   const end = Date.now() + PHASE_MS
-  let view = await api.readRegistration(id)
-  while (!phases.includes(view.phase)) {
-    if (["failed", "taken"].includes(view.phase) || Date.now() > end) {
-      throw new Error(`registration ${id} is ${view.phase}, not ${phases.join(" or ")}${view.error ? `: ${view.error}` : ""}`)
+  let view = await api.readRegistration(signer, id)
+  while (view.phase.type !== "registered") {
+    if (["failed", "taken", "ended", "closed"].includes(view.phase.type) || Date.now() > end) {
+      throw new Error(`registration ${id} is ${JSON.stringify(view.phase)}, not registered`)
     }
-    view = await api.readRegistration(id, view.version)
+    if (api.toSignOf(view)?.type === "read") await flow.revealOrder(view, record)
+    view = await api.readRegistration(signer, id, view.version)
   }
-  console.log(`registration ${id}: ${view.phase}`)
+  console.log(`registration ${id}: registered`)
   return view
 }
 
-async function untilRevealable(id) {
-  const view = await untilPhase(id, ["committed"])
-  await new Promise((r) => setTimeout(r, Math.max(0, (view.revealAfter ?? 0) * 1000 - Date.now())))
-  return api.readRegistration(id)
-}
-
 async function register(code, label, out) {
+  const names = await config.namesSite()
   const quote = await flow.quoteOf(label)
   if (!quote) throw new Error(`${label} is not available`)
-  const draft = { label, links: NO_LINKS, chain: flow.chainOf(quote), years: quote.years, termStart: quote.termStart, ownerCode: flow.newOwnerCode(), terms: api.currentTerms(quote) }
+  const { years } = await api.checkCode(code)
+  const draft = {
+    label, links: NO_LINKS, chain: flow.chainOf(names), years: api.termYears(quote.community, years), termStart: names.termStart,
+    ownerCode: flow.newOwnerCode(), terms: api.currentTerms(quote), method: "code",
+  }
   const built = await flow.orderRequest(draft)
-  const { registrationId } = await api.registerWithCode(built.request, code, quote.chainId)
-  await flow.revealOrder(await untilRevealable(registrationId), flow.recordFor(draft, built, "code", 0, { registrationId, invoiceId: null }))
-  await untilPhase(registrationId, ["registered"])
-  const name = { name: `${label}.${quote.tld}`, label, nameCode: draft.ownerCode, registrationId }
+  const signer = flow.signerOf(draft.ownerCode)
+  const { registrationId } = await api.registerWithCode(signer, built.request, code, names.chainId)
+  await untilRegistered(signer, registrationId, flow.recordFor(draft, built, "code", 0, { registrationId, invoiceId: null }))
+  const name = { name: `${label}.${names.tld}`, label, nameCode: draft.ownerCode, registrationId }
   writeFileSync(out, JSON.stringify(name, null, 2) + "\n")
   console.log(`${name.name} is registered, held by its name code`)
 }
 
 async function setLink(file, address) {
   const { nameCode } = JSON.parse(readFileSync(file, "utf8"))
-  const { record, view } = await flow.restore(nameCode)
-  const answer = await api.searchName(view.labelHash, record.label.length)
-  if (answer.status !== "registered" || answer.recordsNonce == null) throw new Error(`${record.label} has no records to edit: ${JSON.stringify(answer)}`)
-  const tx = await flow.saveLinks(record, view, answer.recordsNonce, { contact: address })
-  console.log(`${record.label}.${view.tld} contact link set to ${address} in transaction ${tx}`)
+  const names = await config.namesSite()
+  const restored = await flow.restore(nameCode)
+  if (!restored) throw new Error("the name code finds no order")
+  const { record } = restored
+  const { found } = await api.searchName(record.request.labelHash, record.label.length, names.chainId)
+  if (found.type !== "registered" || found.records.type !== "own") throw new Error(`${record.label} has no records to edit: ${JSON.stringify(found)}`)
+  const tx = await flow.saveLinks(record, names, found.records.nonce, { contact: address })
+  console.log(`${record.label}.${names.tld} contact link set to ${address} in transaction ${tx}`)
 }
 
 try {

@@ -9,9 +9,8 @@ Both platforms' `build-backend.sh` build `simplex-store-service` with the other 
 | Path | What | Pinned by |
 |---|---|---|
 | `anvil` | Foundry's anvil, from the release tarball for Linux x86-64 or macOS arm64 | `ARG FOUNDRY_VERSION=` of `apps/simplex-domains/webapp/dev/Dockerfile` |
-| `contracts/artifacts/contracts/` | the names contracts compiled as that Dockerfile compiles them: simplex-namespace-contract, its `ens-contracts`, `pnpm@9 install --frozen-lockfile --ignore-scripts`, `hardhat compile` | `ARG NAMESPACE_COMMIT=` and `ARG ENS_CONTRACTS_COMMIT=` |
-| `test/fixtures/terms/` | the contract repository's terms texts, which `dev/deploy.ts` links | `ARG NAMESPACE_COMMIT=` |
-| `webapp/` | `package.json`, `package-lock.json`, `src/` and `dev/` of the site's webapp, with `npm ci` | the `apps/simplex-domains` submodule's commit |
+| `contracts/artifacts/contracts/` | the names contracts compiled as that Dockerfile compiles them: simplex-network/ens-contracts, `pnpm@9 install --frozen-lockfile --ignore-scripts`, `hardhat compile` | `ARG ENS_CONTRACTS_COMMIT=` |
+| `webapp/` | `package.json`, `package-lock.json`, `src/` and `dev/` of the site's webapp, with `npm ci`; `dev/fixtures/terms/` holds the terms texts that `dev/deploy.ts` links | the `apps/simplex-domains` submodule's commit |
 | `resolver/snrc-resolve.py`, `resolver/lib/` | simplexmq's resolver, and `eth-hash[pycryptodome]` and `pycryptodome` installed with `pip install --target` | the commit `cabal.project` pins, and the versions of its `scripts/resolver/service/uv.lock` |
 
 `build.sh` repeats none of these pins. It initializes the submodule itself, as the backend jobs check out without submodules. It needs Node 24, which the workflows set up with `actions/setup-node`, and a `python3` of 3.11 or newer, which it checks first. Each workflow names the backend archive after the hash of its sources, the store service's and `build.sh` among them, followed by the submodule's commit, so a change of either rebuilds it.

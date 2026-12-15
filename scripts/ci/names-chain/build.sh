@@ -50,23 +50,19 @@ fetch_anvil() {
 }
 
 compile_contracts() {
-  local namespace_commit ens_commit src
-  namespace_commit=$(dockerfile_arg NAMESPACE_COMMIT)
+  local ens_commit src
   ens_commit=$(dockerfile_arg ENS_CONTRACTS_COMMIT)
-  src=$(mktemp -d)/simplex-namespace-contract
-  git clone --quiet https://github.com/brenzi/simplex-namespace-contract.git "$src"
-  git -C "$src" fetch --quiet origin "$namespace_commit"
-  git -C "$src" checkout --quiet "$namespace_commit"
-  git -C "$src" submodule update --quiet --init ens-contracts
-  git -C "$src/ens-contracts" checkout --quiet "$ens_commit"
+  src=$(mktemp -d)/ens-contracts
+  git clone --quiet https://github.com/simplex-network/ens-contracts.git "$src"
+  git -C "$src" fetch --quiet origin "$ens_commit"
+  git -C "$src" checkout --quiet "$ens_commit"
   (
-    cd "$src/ens-contracts"
+    cd "$src"
     npx --yes pnpm@9 install --frozen-lockfile --ignore-scripts
     npx hardhat compile
   )
-  mkdir -p "$out/contracts/artifacts" "$out/test/fixtures"
-  cp -R "$src/ens-contracts/artifacts/contracts" "$out/contracts/artifacts/"
-  cp -R "$src/test/fixtures/terms" "$out/test/fixtures/"
+  mkdir -p "$out/contracts/artifacts"
+  cp -R "$src/artifacts/contracts" "$out/contracts/artifacts/"
 }
 
 copy_webapp() {
@@ -97,4 +93,4 @@ fetch_anvil
 compile_contracts
 copy_webapp
 install_resolver
-ls -la "$out" "$out/contracts/artifacts/contracts" "$out/test/fixtures/terms" "$out/webapp" "$out/resolver" "$out/resolver/lib"
+ls -la "$out" "$out/contracts/artifacts/contracts" "$out/webapp/dev/fixtures/terms" "$out/webapp" "$out/resolver" "$out/resolver/lib"
