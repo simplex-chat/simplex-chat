@@ -4,18 +4,26 @@ set -euo pipefail
 
 shopt -s nullglob
 ls -ld /Applications/Xcode*.app
-xcodes=(/Applications/Xcode_26*.app)
-if [ ${#xcodes[@]} -eq 0 ]; then
-  echo "::error::this runner has no Xcode 26"
+runtimes=$(xcrun simctl list runtimes)
+chosen=
+for xcode in $(printf '%s\n' /Applications/Xcode_26*.app | sort -rV); do
+  sdk=$(DEVELOPER_DIR="$xcode/Contents/Developer" xcrun --sdk iphonesimulator --show-sdk-version)
+  echo "$xcode: iOS simulator SDK $sdk"
+  if [[ $runtimes == *"iOS $sdk "* ]]; then
+    chosen=$xcode
+    break
+  fi
+done
+if [ -z "$chosen" ]; then
+  echo "::error::this runner has no Xcode 26 with an iOS simulator runtime of its SDK"
   exit 1
 fi
-xcode=$(printf '%s\n' "${xcodes[@]}" | sort -V | tail -n 1)
 if [ -L /Applications/Xcode.app ]; then
-  sudo ln -sfn "$xcode" /Applications/Xcode.app
+  sudo ln -sfn "$chosen" /Applications/Xcode.app
 fi
-xcodebuild -version
-if ! xcodebuild -version | grep -q '^Xcode 26'; then
-  echo "::error::/Applications/Xcode.app is not $xcode"
+version=$(xcodebuild -version)
+echo "$version"
+if [[ $version != "Xcode 26"* ]]; then
+  echo "::error::/Applications/Xcode.app is not $chosen"
   exit 1
 fi
-xcrun simctl list runtimes
