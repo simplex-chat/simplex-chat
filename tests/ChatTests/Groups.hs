@@ -102,6 +102,7 @@ chatGroupTests = do
     it "send large message" testGroupLargeMessage
     it "send long message" testGroupLongMessage
     it "show the received text of a long message when the rest is lost" testGroupLongMessageLost
+    it "show the received text of a long message when its author leaves" testGroupLongMessageLeft
     it "drop continuations that do not match the next part of the long message" testGroupLongMessageDropped
     it "show an edit of a long message at once and complete it in place" testGroupLongMessageEdited
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
@@ -761,6 +762,25 @@ testGroupLongMessageLost =
       bob <## "... (the rest was not received)"
       bob <# "#team alice> hello"
       bob #$> ("/_get chat #1 count=2", chat, [(0, "start\n!- ... (the rest was not received)!"), (0, "hello")])
+
+testGroupLongMessageLeft :: HasCallStack => TestParams -> IO ()
+testGroupLongMessageLeft =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      createGroup2 "team" alice bob
+      aliceConnId <- relayConnIdToMember bob "alice"
+      agentSendBody bob aliceConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "\1\2\3\4") (XMsgNew $ msgHead "start" [" rest"])
+      alice <# "#team bob> start"
+      bob ##> "/l team"
+      concurrentlyN_
+        [ do
+            bob <## "#team: you left the group"
+            bob <## "use /d #team to delete the group",
+          do
+            alice <## "... (the rest was not received)"
+            alice <## "#team: bob left the group (signed)"
+        ]
+      alice #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start\n!- ... (the rest was not received)!")])
 
 testGroupLongMessageDropped :: HasCallStack => TestParams -> IO ()
 testGroupLongMessageDropped =

@@ -595,7 +595,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               case event of
                 XMsgCont sharedMsgId contText -> continueDirectMessage ct'' msgMeta sharedMsgId contText
                 _ -> do
-                  when (signableContent $ toCMEventTag event) $ releaseDirectPartialItem ct'' `catchAllErrors` eToView
+                  when (releasesPartialItem $ toCMEventTag event) $ releaseDirectPartialItem ct'' `catchAllErrors` eToView
                   case headStart event of
                     XMsgNew mc -> newContentMessage ct'' mc msg msgMeta
                     XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> messageFileDescription ct'' sharedMsgId fileDescr fileExpires fileBadge
@@ -1096,7 +1096,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             deliveryTaskContext_ <- case event of
               XMsgCont sharedMsgId contText -> continueGroupMessage gInfo' (Just m'') msg brokerTs notification sharedMsgId contText
               _ -> do
-                when (signableContent $ toCMEventTag event) $ releaseGroupPartialItem gInfo' (Just $ groupMemberId' m'') Nothing `catchAllErrors` eToView
+                when (releasesPartialItem $ toCMEventTag event) $ releaseGroupPartialItem gInfo' (Just $ groupMemberId' m'') Nothing `catchAllErrors` eToView
                 case headStart event of
                   XMsgNew mc ->
                     checkSendAsGroup asGroup $
@@ -2560,7 +2560,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               | otherwise -> case continuedContent content of
                   Nothing -> Nothing <$ logInfo "x.msg.cont: no text to continue"
                   Just (mc', ft_)
-                    | Just m <- m_, prohibitedSimplexLinks gInfo m mc' ft_ ->
+                    | Just m <- m_, isNothing scopeInfo && prohibitedSimplexLinks gInfo m mc' ft_ ->
                         messageWarning ("x.msg.cont ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> Nothing
                     | otherwise -> do
                         ci' <- withStore' $ \db -> do
@@ -3974,6 +3974,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               pure $ Just DJSGroup {jobSpec = DJDeliveryJob {includePending = True}}
             Right deletedMember@GroupMember {groupMemberId, memberProfile, memberStatus} ->
               checkRole deletedMember $ do
+                releaseGroupPartialItem gInfo (Just groupMemberId) Nothing `catchAllErrors` eToView
                 -- ? prohibit deleting member if it's the sender - sender should use x.grp.leave
                 let shouldForward = isUserGrpFwdRelay gInfo && not forwarded
                 if shouldForward
@@ -4265,7 +4266,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
             XMsgCont sharedMsgId contText -> void $ continueGroupMessage gInfo author_ rcvMsg msgTs False sharedMsgId contText
             _ -> do
-              when (signableContent $ toCMEventTag event) $ releaseGroupPartialItem gInfo (groupMemberId' <$> author_) (Just $ groupMemberId' m) `catchAllErrors` eToView
+              when (releasesPartialItem $ toCMEventTag event) $ releaseGroupPartialItem gInfo (groupMemberId' <$> author_) (Just $ groupMemberId' m) `catchAllErrors` eToView
               case headStart event of
                 XMsgNew mc ->
                   void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True

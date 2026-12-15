@@ -212,6 +212,7 @@ Receiving clients show the message at once, without its last line for clients wi
 They append the text of each continuation that matches the next entry of `moreParts`,
 within the edit time limit of the message.
 When another `x.msg.new`, `x.msg.update` or `x.msg.del` of the sender is received first, they show the text received.
+They do the same when the sender leaves (`x.grp.leave`, `x.direct.del`) or is removed (`x.grp.mem.del`).
 
 ### x.msg.del - request to delete previously sent message
 

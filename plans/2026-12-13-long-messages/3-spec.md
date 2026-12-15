@@ -44,6 +44,8 @@ partsAfter :: Text -> NonEmpty MsgPart -> Text -> [Text]
 updateChanged :: Maybe (NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
 -- the content with the line of D9
 withLostRest :: MsgContent -> Maybe MsgContent
+-- the events after which the author's partial item gets the line of D9 (2.1)
+releasesPartialItem :: CMEventTag e -> Bool
 -- the head without olderAppsLine
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
 -- the event as it is when it fits one block, or when it needs more than maxMoreParts continuations;
@@ -107,7 +109,7 @@ continueDirectMessage :: Contact -> MsgMeta -> SharedMsgId -> Text -> CM ()
 continueGroupMessage ::
   GroupInfo -> Maybe GroupMember -> RcvMessage -> UTCTime -> Bool -> SharedMsgId -> Text ->
   CM (Maybe DeliveryTaskContext)
--- before x.msg.new, x.msg.update or x.msg.del of an author:
+-- before an event of releasesPartialItem from an author, or the author's removal (2.1):
 -- that author's partial item gets the line of D9 and is complete
 releaseDirectPartialItem :: Contact -> CM ()
 releaseGroupPartialItem :: GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId -> CM ()
@@ -155,7 +157,7 @@ state: partial {p : ps}
     its text appended in place; mentions, has_link and the last version updated
     next: partial {ps}, or complete when ps is empty
     a relay forwards it; the last one with the notification of D17
-  event: x.msg.cont as above, the joined text against the group's rule on SimpleX links
+  event: x.msg.cont as above, in the main scope, the joined text against the group's rule on SimpleX links
     dropped with a warning, as such an edit
   event: x.msg.cont as above, of an item without text, such as a rejected or moderated head
     dropped with a log, not forwarded
@@ -166,7 +168,8 @@ state: partial {p : ps}
     otherwise dropped with a log
   event: x.msg.cont after the time limit
     dropped with an error
-  event: x.msg.new, x.msg.update or x.msg.del of the author
+  event: x.msg.new, x.msg.update, x.msg.del, x.grp.leave or x.direct.del of the author;
+         x.grp.mem.del of the author from another member
     the line of D9 appended; a failure is reported, and the message is still processed
     next: complete
     then the message is processed
@@ -184,7 +187,8 @@ The owner's next post releases it only when it is signed.
 
 An edit while the item is partial: the edit is another message of the author, so the item is released first.
 
-An update whose start and the item's texts that match its parts make the item's content is unchanged (`updateChanged`).
+An update is unchanged (`updateChanged`) when every part it lists matches the item's text after its start,
+and its start with those texts makes the item's content.
 It is not marked "edited" and adds no version; its parts are still set, as for a change of priority.
 
 ### 2.2. The sender
@@ -279,7 +283,7 @@ sequenceDiagram
   participant R as Library/Subscriber.hs
   N->>R: x.msg.new with moreParts [p1]
   R->>R: the item with the start of the text, itemPartial
-  N->>R: x.msg.new, x.msg.update or x.msg.del of the author
+  N->>R: an event of the author that releases (2.1)
   R->>R: the author's partial item: the line of D9 appended, complete
   R->>R: then the other message, as now
 ```
@@ -405,8 +409,11 @@ Design choices of the build:
 11. History sends each batch in its own agent call, as on master.
 12. A group send of several items, one of them long, sends one item at a time.
     The results are joined by `Semigroup GroupSndResult`, so the item statuses are created as on master.
-13. Only `x.msg.new`, `x.msg.update` and `x.msg.del` release, the events of `signableContent`.
+13. Only these events release (`releasesPartialItem`, and `xGrpMemDel` for the removed member):
+    - `x.msg.new`, `x.msg.update` and `x.msg.del`;
+    - `x.grp.leave`, `x.direct.del` and `x.grp.mem.del`, after which the author sends nothing more.
     A profile update is sent outside the contact's lock, so it can arrive between a head and its continuations.
+    A member whom the user removes keeps a partial item partial.
 14. A relay requests a notification for the last continuation only when its sender requested one.
     The relay's item does not show whether the head was an edit "as new" or one that raised the priority.
     The relay also requires the last block of a message that is neither live nor silent.
@@ -443,9 +450,10 @@ Design choices of the build:
   - `processForwardedMsg`.
 - In each of them:
   - `x.msg.cont` goes to `continueDirectMessage` or `continueGroupMessage`;
-  - `x.msg.new`, `x.msg.update` and `x.msg.del` first release the author's partial item, with errors reported;
+  - the events of `releasesPartialItem` first release the author's partial item, with errors reported;
   - `x.msg.new` and `x.msg.update` are processed with `headStart`.
-- `continueGroupMessage`: the group's rule on SimpleX links, as `groupMessageUpdate`.
+- `xGrpMemDel`: the removed member's partial item is released first.
+- `continueGroupMessage`: the group's rule on SimpleX links in the main scope, as for the head.
 - `messageUpdate`, `groupMessageUpdate`: `setItemParts` from the update; `updateChanged`.
 
 `View.hs`:
@@ -505,6 +513,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - then an edit of 15,999 characters.
 - "show the received text of a long message when the rest is lost" (R9, D9):
   - a head without its continuation, then another message.
+- "show the received text of a long message when its author leaves" (R9, D9):
+  - a head without its continuation, then its author leaves.
 - "drop continuations that do not match the next part of the long message" (R3, R9, D22):
   - a continuation without a head;
   - a continuation of a later part;

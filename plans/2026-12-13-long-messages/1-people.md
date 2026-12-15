@@ -144,7 +144,7 @@ stateDiagram-v2
   [*] --> Shown: a message of one block
   Partial --> Partial: the next continuation, matching the head, added in place
   Partial --> Shown: the last continuation, added in place, the mark removed
-  Partial --> Lost: a new message, an edit or a deletion of the same author in the same chat
+  Partial --> Lost: a new message, an edit or a deletion of the same author in the same chat, or the author left
   Lost --> Shown: "... (the rest was not received)" added, the mark removed
 ```
 
@@ -248,6 +248,8 @@ Source: D2, D3 and D7.
 - When a new message, an edit or a deletion of the author in the same chat arrives first:
   - the text received is shown;
   - then "... (the rest was not received)" in small font.
+- The same happens when the author leaves, deletes the contact or is removed by another member.
+  A partial item of a member whom the user removes stays partial.
 - A signed channel post ends so at its owner's next post, at subscribers and at the relay.
 - With several relays, an unsigned channel post is completed by its rest from any relay.
   It shows that line only when two things happen:

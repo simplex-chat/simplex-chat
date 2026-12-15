@@ -1110,8 +1110,21 @@ partsAfter start parts t = maybe [] (matching $ L.toList parts) $ T.stripPrefix 
 
 updateChanged :: Maybe (L.NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
 updateChanged parts mc oldMC = case (parts, splittableText mc, splittableText oldMC) of
-  (Just ps, Just start, Just t) -> (mc {text = start <> T.concat (partsAfter start ps t)} :: MsgContent) /= oldMC
+  (Just ps, Just start, Just t)
+    | length conts == length ps -> (mc {text = start <> T.concat conts} :: MsgContent) /= oldMC
+    | otherwise -> True
+    where
+      conts = partsAfter start ps t
   _ -> mc /= oldMC
+
+releasesPartialItem :: CMEventTag e -> Bool
+releasesPartialItem = \case
+  XMsgNew_ -> True
+  XMsgUpdate_ -> True
+  XMsgDel_ -> True
+  XGrpLeave_ -> True
+  XDirectDel_ -> True
+  _ -> False
 
 withLostRest :: MsgContent -> Maybe MsgContent
 withLostRest mc = (\t -> mc {text = t <> "\n!- ... (the rest was not received)!"} :: MsgContent) <$> splittableText mc
