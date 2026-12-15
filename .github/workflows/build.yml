@@ -302,8 +302,10 @@ jobs:
       - name: Checkout Code
         if: matrix.should_run == true || matrix.kotlin == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks
         uses: actions/checkout@v3
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        if: matrix.should_run == true || matrix.kotlin == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Setup swap
         if: matrix.ghc == '8.10.7' && matrix.should_run == true
@@ -1065,8 +1067,9 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Get UID and GID
         id: ids
@@ -1246,8 +1249,10 @@ jobs:
       - name: Checkout Code
         if: matrix.should_run == true
         uses: actions/checkout@v3
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        if: matrix.should_run == true
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Point Command Line Tools SDK to Xcode SDK
         if: matrix.should_run == true
@@ -1770,8 +1775,10 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        shell: bash
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Prepare build
         id: prepare

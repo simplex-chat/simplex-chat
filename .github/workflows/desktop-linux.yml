@@ -109,8 +109,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Show runner
         run: |
@@ -151,8 +152,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Show runner
         run: |
@@ -194,8 +196,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Show runner
         run: |

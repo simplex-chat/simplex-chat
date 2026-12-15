@@ -213,7 +213,7 @@ library's `c-sources` (simplexmq.cabal:348-371).
 | `cbits/media-sandbox/patches/<library>/*.patch` | patches of mozjpeg, stb and hs-jpeg-turbo with a measurable gain (D11), applied by `generate.sh` to copies of the libraries in its work directory; `SANDBOX_PATCHES` selects them for the A/B of `picture-bench`, all when unset |
 | `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), mozjpeg's jsimd functions in WebAssembly SIMD (`jsimd.c`, `*-wasm.c`, used with the patch of hs-jpeg-turbo's `jconfigint.h`), the entries `probe`, `start`, `next`, `prepare`, `error` and `oversize`, and the test entries `load`, `spin`, `tree` and `grow`, which only the host's test calls reach |
 | `cbits/media-sandbox/tools/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
-| `cbits/media-sandbox/tools/prepare.sh` | the step each build runs before the core is compiled: wasi-sdk of `tools/wasi-sdk.txt` downloaded and checked by its hash, wasm2c built from the wabt submodule with `patches/wabt`, then `generate.sh` |
+| `cbits/media-sandbox/tools/prepare.sh` | the step each build runs before the core is compiled: wasi-sdk of `tools/wasi-sdk.txt` downloaded and checked by its hash, wasm2c built from the wabt submodule with `patches/wabt`, then `generate.sh`, skipped when cbits/media-sandbox has no uncommitted change and its committed tree, `SANDBOX_PATCHES` and the tools are those of the last generation (`generated/inputs`), so that a library build after the CLI's in one job generates nothing |
 | `cbits/media-sandbox/tools/sources.json`, `sources.py` | the commit and the hash of each submodule, for nix, whose flake builds see no submodules; checked equal to the submodules' commits by `sources.py` in each generation where the submodules are git checkouts (CI, the desktop, iOS and reproduction scripts, the CLI and relay images); skipped where they are copied without `.git`: nix's generation and the images of the store service and the bots; `sources.py` also checks cabal.project's hs-jpeg-turbo tag against `sources.json` where cabal.project is present |
 | `cbits/media-sandbox/patches/wabt/*.patch` | wasm2c's check of the largest offset of a memory access against the 2 MiB guard |
 | `cbits/media-sandbox/host.c`, `sandbox.h`, `host.h` | the host of the table below; `host.h` declares the session and the host's functions that the test calls use |
@@ -318,7 +318,8 @@ Host:
   `cbits/media-sandbox/tools/prepare.sh`: `flake.nix` (iOS, Android, macOS and Linux libraries) through
   `scripts/nix/media-sandbox.nix`; the Dockerfiles of the CLI, the relay, the store service, support-bot-light, the
   support bot and the calculator bot; the desktop and iOS
-  build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules.
+  build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules
+  through scripts/ci/submodules.sh, without the test submodules of wabt and simde.
   wasi-sdk and wabt are pinned in each.
 - `docs/dependencies/README.md` and `docs/dependencies/licences/apps/<library>`: the notices of each library compiled
   into the module, of wasi-libc (musl, cloudlibc) and of wasm2c and simde.

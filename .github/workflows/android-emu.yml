@@ -135,8 +135,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Show runner
         run: |
@@ -241,8 +242,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Download core library
         uses: actions/download-artifact@v8
@@ -290,8 +292,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Show runner
         run: |

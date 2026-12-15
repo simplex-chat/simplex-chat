@@ -39,7 +39,7 @@ RUN git init -q . \
     && git remote add origin https://github.com/simplex-chat/simplex-chat \
     && git fetch -q --depth 1 origin "${CHAT_REF}" \
     && git checkout -q FETCH_HEAD \
-    && git submodule update -q --init --recursive --depth 1
+    && if [ -e scripts/ci/submodules.sh ]; then scripts/ci/submodules.sh -q --depth 1; else git submodule update -q --init --recursive --depth 1; fi
 
 # The cache mounts keep compiled dependencies across ref changes.
 RUN --mount=type=cache,target=/root/.cabal/store,sharing=locked \

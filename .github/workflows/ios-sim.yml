@@ -58,8 +58,9 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Claude scope
         id: scope
