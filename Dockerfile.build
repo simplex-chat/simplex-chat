@@ -102,6 +102,133 @@ RUN export JAVA_FILENAME='java-corretto.deb' \
 RUN userdel -r ubuntu || :
 RUN groupadd -g ${USER_GID} ${USER_NAME} || :; useradd -u ${USER_UID} -g ${USER_GID} --create-home --shell /bin/bash ${USER_NAME} || :
 RUN mkdir /nix /out && chown ${USER_NAME}:${USER_NAME} /nix /out
+
+COPY <<'EOF' /usr/local/src/readdir-sorted.c
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct listing {
+  DIR *dir;
+  struct dirent **entries;
+  size_t count;
+  size_t next;
+  int error;
+  struct listing *rest;
+};
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static struct listing *listings;
+
+static void lock_listings(void) {
+  pthread_mutex_lock(&lock);
+}
+
+static void unlock_listings(void) {
+  pthread_mutex_unlock(&lock);
+}
+
+__attribute__((constructor)) static void keep_lock_across_fork(void) {
+  pthread_atfork(lock_listings, unlock_listings, unlock_listings);
+}
+
+static void *next_symbol(const char *name) {
+  void *symbol = dlsym(RTLD_NEXT, name);
+  if (!symbol) abort();
+  return symbol;
+}
+
+static int by_name(const void *a, const void *b) {
+  return strcmp((*(struct dirent *const *)a)->d_name, (*(struct dirent *const *)b)->d_name);
+}
+
+static struct listing **find(DIR *dir) {
+  struct listing **l = &listings;
+  while (*l && (*l)->dir != dir) l = &(*l)->rest;
+  return l;
+}
+
+static void forget(DIR *dir) {
+  struct listing **l = find(dir);
+  struct listing *found = *l;
+  if (!found) return;
+  *l = found->rest;
+  for (size_t i = 0; i < found->count; i++) free(found->entries[i]);
+  free(found->entries);
+  free(found);
+}
+
+static struct listing *read_sorted(DIR *dir) {
+  static struct dirent *(*real_readdir)(DIR *);
+  if (!real_readdir) real_readdir = next_symbol("readdir");
+  struct listing *l = calloc(1, sizeof *l);
+  if (!l) abort();
+  l->dir = dir;
+  size_t capacity = 0;
+  int saved_errno = errno;
+  errno = 0;
+  struct dirent *e;
+  while ((e = real_readdir(dir))) {
+    if (l->count == capacity) {
+      capacity = capacity ? 2 * capacity : 64;
+      l->entries = realloc(l->entries, capacity * sizeof *l->entries);
+      if (!l->entries) abort();
+    }
+    struct dirent *copy = calloc(1, sizeof *copy);
+    if (!copy) abort();
+    memcpy(copy, e, e->d_reclen < sizeof *copy ? e->d_reclen : sizeof *copy);
+    l->entries[l->count++] = copy;
+  }
+  l->error = errno;
+  errno = saved_errno;
+  qsort(l->entries, l->count, sizeof *l->entries, by_name);
+  l->rest = listings;
+  listings = l;
+  return l;
+}
+
+struct dirent *readdir(DIR *dir) {
+  pthread_mutex_lock(&lock);
+  struct listing *l = *find(dir);
+  if (!l) l = read_sorted(dir);
+  struct dirent *e = NULL;
+  if (l->next < l->count) e = l->entries[l->next++];
+  else if (l->error) errno = l->error;
+  pthread_mutex_unlock(&lock);
+  return e;
+}
+
+struct dirent64 *readdir64(DIR *dir) {
+  return (struct dirent64 *)readdir(dir);
+}
+
+int closedir(DIR *dir) {
+  static int (*real_closedir)(DIR *);
+  pthread_mutex_lock(&lock);
+  if (!real_closedir) real_closedir = next_symbol("closedir");
+  forget(dir);
+  pthread_mutex_unlock(&lock);
+  return real_closedir(dir);
+}
+
+void rewinddir(DIR *dir) {
+  static void (*real_rewinddir)(DIR *);
+  pthread_mutex_lock(&lock);
+  if (!real_rewinddir) real_rewinddir = next_symbol("rewinddir");
+  forget(dir);
+  pthread_mutex_unlock(&lock);
+  real_rewinddir(dir);
+}
+EOF
+
+RUN gcc -shared -fPIC -O2 -Wall -Werror -o /usr/local/lib/readdir-sorted.so /usr/local/src/readdir-sorted.c -ldl
+
+ENV LD_PRELOAD=/usr/local/lib/readdir-sorted.so
+
 USER ${USER_NAME}
 WORKDIR /home/${USER_NAME}
 
