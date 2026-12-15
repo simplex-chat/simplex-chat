@@ -287,7 +287,7 @@ chatGroupTests = do
     it "cancelled files without text are excluded" testGroupHistoryFileCancelNoText
     it "quoted messages" testGroupHistoryQuotes
     it "deleted message is not included" testGroupHistoryDeletedMessage
-    it "disappearing message is sent as disappearing" testGroupHistoryDisappearingMessage
+    it "disappearing message is sent as disappearing, shown without the time where disappearing messages are off" testGroupHistoryDisappearingMessage
     it "welcome message (group description) is sent after history" testGroupHistoryWelcomeMessage
     it "unknown member messages are processed" testGroupHistoryUnknownMember
   describe "membership profile updates" $ do
@@ -9024,6 +9024,8 @@ testGroupHistoryDisappearingMessage =
       r1 <- chat <$> getTermLine cath
       r1 `shouldSatisfy` isSubsequenceOf [(0, "1"), (0, "2"), (0, "3"), (0, "4")]
 
+      withCCTransaction cath (\db -> DB.query_ db "SELECT timed_ttl FROM chat_items WHERE item_text IN ('2', '3') ORDER BY chat_item_id") `shouldReturn` [Only (Nothing :: Maybe Int), Only Nothing]
+
       threadDelay 11000000
       concurrentlyN_
         [ alice
@@ -9031,10 +9033,6 @@ testGroupHistoryDisappearingMessage =
                    "timed message deleted: 3"
                  ],
           bob
-            <### [ "timed message deleted: 2",
-                   "timed message deleted: 3"
-                 ],
-          cath
             <### [ "timed message deleted: 2",
                    "timed message deleted: 3"
                  ]
