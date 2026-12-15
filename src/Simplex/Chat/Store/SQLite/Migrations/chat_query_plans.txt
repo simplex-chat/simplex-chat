@@ -8285,6 +8285,10 @@ Query: SELECT COUNT(*) FROM groups WHERE relay_own_status IS NOT NULL
 Plan:
 SCAN groups
 
+Query: SELECT COUNT(1) FROM chat_item_reactions
+Plan:
+SCAN chat_item_reactions USING COVERING INDEX idx_chat_item_reactions_created_by_msg_id
+
 Query: SELECT COUNT(1) FROM chat_item_versions WHERE chat_item_id = ?
 Plan:
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
@@ -8447,6 +8451,11 @@ SCAN contact_profiles
 Query: SELECT balance_checked FROM badge_ledger ORDER BY entry_id
 Plan:
 SCAN badge_ledger
+
+Query: SELECT c.agent_conn_id FROM connections c JOIN contacts ct ON ct.contact_id = c.contact_id WHERE ct.local_display_name = ?
+Plan:
+SCAN ct USING COVERING INDEX sqlite_autoindex_contacts_1
+SEARCH c USING INDEX idx_connections_contact_id (contact_id=?)
 
 Query: SELECT c.agent_conn_id FROM connections c JOIN group_members m ON m.group_member_id = c.group_member_id WHERE m.local_display_name = ?
 Plan:
@@ -9038,6 +9047,14 @@ Query: SELECT summary_current_members_count FROM groups WHERE group_id = ?
 Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: SELECT timed_ttl FROM chat_items WHERE item_text = 'hello'
+Plan:
+SCAN chat_items
+
+Query: SELECT timed_ttl FROM chat_items WHERE item_text IN ('hello', 'hi') ORDER BY chat_item_id
+Plan:
+SCAN chat_items
+
 Query: SELECT unrenewed_since, last_unrenewed_at FROM badge_purchases
 Plan:
 SCAN badge_purchases
@@ -9280,6 +9297,10 @@ Query: UPDATE contact_profiles SET contact_domain_verified = NULL WHERE user_id 
 Plan:
 SEARCH contact_profiles USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: UPDATE contact_profiles SET display_name = ? WHERE display_name = 'bob'
+Plan:
+SEARCH contact_profiles USING INDEX contact_profiles_index (display_name=?)
+
 Query: UPDATE contact_profiles SET image = ? WHERE display_name = ?
 Plan:
 SEARCH contact_profiles USING INDEX contact_profiles_index (display_name=?)
@@ -9506,6 +9527,10 @@ Query: UPDATE group_profiles SET group_link = (SELECT group_link FROM group_prof
 Plan:
 SCAN group_profiles
 SCALAR SUBQUERY 1
+SCAN group_profiles
+
+Query: UPDATE group_profiles SET preferences = NULL, preferences_json = NULL
+Plan:
 SCAN group_profiles
 
 Query: UPDATE group_profiles SET public_group_id = ?
