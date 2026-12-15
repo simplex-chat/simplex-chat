@@ -5382,6 +5382,14 @@ testGroupReactionsNoItemCount =
       bob <## "added 👍"
       alice <# "#team bob> > alice hello"
       alice <## "    + 👍"
+      alice ##> "/_send #1(as_group=on) text news"
+      alice <# "#team news"
+      bob <# "#team> news"
+      newsItemId <- lastItemId bob
+      bob ##> ("/_reaction #1 " <> newsItemId <> " on {\"type\": \"emoji\", \"emoji\": \"👍\"}")
+      bob <## "added 👍"
+      alice <# "#team bob> > news"
+      alice <## "    + 👍"
       bob #> "#team hi"
       alice <# "#team bob> hi"
       hiItemId <- lastItemId alice
@@ -5394,12 +5402,12 @@ testGroupReactionsNoItemCount =
         agentSendBody bob connId $ "[" <> B.intercalate "," [reactionMsgBody (SharedMsgId $ B.pack $ "no_msg_" <> show n <> "_" <> show i) (Just bobMemId) | i <- [1 .. 50 :: Int]] <> "]"
       bob #> "#team 1"
       alice <# "#team bob> 1"
-      storedReactionCount alice `shouldReturn` 101
+      storedReactionCount alice `shouldReturn` 102
       bob ##> "-1 #team hi"
       bob <## "removed 👍"
       bob #> "#team 2"
       alice <# "#team bob> 2"
-      storedReactionCount alice `shouldReturn` 100
+      storedReactionCount alice `shouldReturn` 101
 
 testSendGroupDeliveryReceipts :: HasCallStack => TestParams -> IO ()
 testSendGroupDeliveryReceipts ps =

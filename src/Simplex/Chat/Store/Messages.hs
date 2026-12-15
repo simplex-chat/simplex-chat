@@ -3501,7 +3501,8 @@ getGroupNoItemReactionCount db GroupInfo {groupId} m =
             JOIN group_members m ON m.group_id = i.group_id
                                 AND ((i.group_member_id IS NULL AND m.member_category = ?)
                                     OR i.group_member_id = m.group_member_id)
-            WHERE i.group_id = r.group_id AND i.shared_msg_id = r.shared_msg_id AND m.member_id = r.item_member_id
+            WHERE i.group_id = r.group_id AND i.shared_msg_id = r.shared_msg_id
+              AND (m.member_id = r.item_member_id OR (r.item_member_id IS NULL AND i.group_member_id IS NULL))
           )
       |]
       (groupId, groupMemberId' m, BI False, GCUserMember)
