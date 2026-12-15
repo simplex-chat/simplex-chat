@@ -209,8 +209,7 @@ Its `params` property contains:
 
 Clients send continuations right after the message they continue, in order.
 Receiving clients show the message at once, without its last line for clients without continuations.
-They append the text of each continuation that matches the next entry of `moreParts`,
-within the edit time limit of the message.
+They append the text of each continuation that matches the next entry of `moreParts`, whenever it arrives.
 When another `x.msg.new`, `x.msg.update` or `x.msg.del` of the sender is received first, they show the text received.
 They do the same when the sender leaves (`x.grp.leave`, `x.direct.del`) or is removed (`x.grp.mem.del`).
 

@@ -593,7 +593,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               (conn'', msg@RcvMessage {chatMsgEvent = ACME _ event}) <- saveDirectRcvMSG conn' msgMeta chatMsg
               let ct'' = ct' {activeConn = Just conn''} :: Contact
               case event of
-                XMsgCont sharedMsgId contText -> continueDirectMessage ct'' msgMeta sharedMsgId contText
+                XMsgCont sharedMsgId contText -> continueDirectMessage ct'' sharedMsgId contText
                 _ -> do
                   when (releasesPartialItem $ toCMEventTag event) $ releaseDirectPartialItem ct'' `catchAllErrors` eToView
                   case headStart event of
@@ -2179,8 +2179,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     else toView $ CEvtChatItemNotChanged user (AChatItem SCTDirect SMDRcv (DirectChat ct) ci)
             _ -> messageError "x.msg.update: contact attempted invalid message update"
 
-    continueDirectMessage :: Contact -> MsgMeta -> SharedMsgId -> Text -> CM ()
-    continueDirectMessage ct@Contact {contactId} msgMeta sharedMsgId contText =
+    continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM ()
+    continueDirectMessage ct@Contact {contactId} sharedMsgId contText =
       continueItem `catchCINotFound` \_ -> logInfo "x.msg.cont: no message to continue"
       where
         continueItem = do
@@ -2188,9 +2188,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             cci <- getDirectChatItemBySharedMsgId db user contactId sharedMsgId
             (cci,) <$> liftIO (getItemParts db $ cChatItemId cci)
           case (cci, parts_) of
-            (CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemTs, itemLive}, content = CIRcvMsgContent mc}, Just (part :| parts))
-              | not (withinEditTimeLimit (receiverEditTimeLimit $ contactMsgEditTimeLimit ct sharedMsgId) itemTs (metaBrokerTs msgMeta)) ->
-                  messageError "x.msg.cont: continuation too late"
+            (CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemLive}, content = CIRcvMsgContent mc}, Just (part :| parts))
               | msgPart contText /= part -> messageError "x.msg.cont: continuation does not match the message"
               | Just t <- splittableText mc -> do
                   let mc' = mc {text = t <> contText} :: MsgContent
@@ -2542,10 +2540,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             let itemId = cChatItemId cci
             (cci,,) <$> getGroupChatScopeInfoForItem db cxt user gInfo itemId <*> liftIO (getItemParts db itemId)
           case (cci, parts_) of
-            (CChatItem SMDRcv ci@ChatItem {chatDir, meta = CIMeta {itemTs, itemLive, priority, msgVerified}, content}, Just (part :| parts))
+            (CChatItem SMDRcv ci@ChatItem {chatDir, meta = CIMeta {itemLive, priority, msgVerified}, content}, Just (part :| parts))
               | not (validSender m_ chatDir) -> messageError "x.msg.cont: member attempted to continue a message of another member" $> Nothing
-              | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' $ chatItemRcvFromMember ci) sharedMsgId) itemTs brokerTs) ->
-                  messageError "x.msg.cont: continuation too late" $> Nothing
               | msgPart contText /= part -> do
                   let forged = isNothing forwardedByMember && msgVerified == Just (MVSigned MSSVerified) && msgPart contText `notElem` parts
                   case m_ of

@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D24 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D25 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -213,6 +213,16 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - R3, R4 and R6;
   - flows 4.1 and 4.3;
   - part 3.
+
+### D25 (Q14). Continuations whenever they arrive
+- Decision: a continuation is accepted whenever it arrives, with no edit time limit.
+- A recipient who was offline for a long time still gets the whole message.
+- Date: 2026-12-15.
+- Place: the SimpleX group of the session, the answer to Q14, option B.
+  - Its note: refusing continuations after a long downtime gains nothing.
+- Shapes:
+  - R3 and R9;
+  - part 3, sections 2.1 and 2.3.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.

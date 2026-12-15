@@ -2,7 +2,7 @@
 
 Part 3, for the agents who implement the work and for code reviewers.
 It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md).
-[questions.md](questions.md) has one open question, Q14, on section 2.3.
+[questions.md](questions.md) lists the answered questions; none is open.
 The text file of D12, D15 and D16 is built with the texts of Q11 C.
 Paths are as in part 1; this part describes the code as built on `ep/long-messages-2x`.
 
@@ -154,7 +154,7 @@ state: complete (parts_expected NULL)
     dropped with a log
 
 state: partial {p : ps}
-  event: x.msg.cont of the item, its text matches p, within the time limit (2.3)
+  event: x.msg.cont of the item, its text matches p, at any time (2.3)
     its text appended in place; mentions, has_link and the last version updated
     next: partial {ps}, or complete when ps is empty
     a relay forwards it; the last one with the notification of D17
@@ -167,8 +167,6 @@ state: partial {p : ps}
   event: x.msg.cont that matches no entry
     a member or a relay receiving it from the author, on a verified signed item: "bad signature"
     otherwise dropped with a log
-  event: x.msg.cont after the time limit
-    dropped with an error
   event: x.msg.new, x.msg.update, x.msg.del, x.grp.leave or x.direct.del of the author;
          the author's removal: x.grp.mem.del from another member, or the user's own command
     the line of D9 appended; a failure is reported, and the message is still processed
@@ -206,14 +204,10 @@ splitLongMsg: continuations
     each item in turn: its head, then its continuations, each on its own
 ```
 
-### 2.3. Continuations within the edit time limit (Q14)
+### 2.3. Continuations at any time (D25)
 
-A technical decision, for the owner's approval (Q14):
-- a continuation is accepted only within the edit time limit of its message;
-- the limit is the receiver's limit for an edit: `withinEditTimeLimit` with `receiverEditTimeLimit`;
-- the time is counted from the item's time to the continuation's broker time;
-- a later continuation is dropped with an error, and the item stays partial;
-- so the start stays, and the line of D9 follows the author's next message.
+- A continuation is accepted whenever it arrives; the edit time limit does not apply to it.
+- An item stays partial until its rest arrives or its author's next message releases it (2.1).
 
 ### 2.4. Send in the apps
 
@@ -268,7 +262,7 @@ sequenceDiagram
   R->>S: saveRcvChatItem': the item, then setItemParts [p1, p2]
   N->>R: x.msg.cont, text t1
   R->>S: the item by its shared msg id and author; getItemParts
-  R->>R: msgPart t1 == p1, within the edit time limit
+  R->>R: msgPart t1 == p1, at any time
   R->>S: the text appended; setItemParts [p2]
   N->>R: x.msg.cont, text t2
   R->>S: the text appended; setItemParts Nothing: complete
@@ -561,10 +555,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - that relay's continuation completes it.
 - "should reject continuation that does not match signed long channel post" (R7, D22):
   - the relay records a bad signature, and keeps the start.
-- "should take continuations of long channel post within the edit time limit of its head" (2.3):
-  - a post whose blocks have broker times 5 days before it is received completes;
-  - a continuation 4 days after its head is dropped;
-  - the relay's next post adds the line of D9.
+- "should complete long channel post with a continuation after the edit time limit" (R3, 2.3, D25):
+  - a continuation 4 days after its head completes the item.
 - "should send the received start of long channel post in history with the line of a lost rest" (R6, R9):
   - a member who joins while the rest is expected gets the start with the line of D9;
   - the member keeps it when the rest arrives.

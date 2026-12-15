@@ -4,7 +4,7 @@ Part 1 of the plan, for people.
 
 - Decisions: [2-decisions.md](2-decisions.md).
 - Specification: [3-spec.md](3-spec.md).
-- Open questions: [questions.md](questions.md).
+- Questions and their answers: [questions.md](questions.md).
 
 It replaces `plans/2026-12-05-message-parts/` of the branch `ep/message-parts` (D1).
 Read more has its own plan, `plans/2026-12-07-read-more/` of the branch `ep/read-more-ui`.
@@ -198,14 +198,14 @@ Source: D2, D3 and D7.
 - The recipient's core creates the item from the head at once, as an ordinary message with the start of the text.
 - It adds each continuation to the item in place, without "edited" and without a notification.
 - It accepts a continuation only when it matches the next part that the head lists.
-- It accepts a continuation only within the edit time limit of the message.
+- It accepts a continuation whenever it arrives, with no edit time limit.
 - While the rest is expected, the item carries the mark `itemPartial` in the API.
   So bots and Claude act on the whole text.
 - An edit's start replaces the item's text at once, and its continuations complete it in place.
 - An update with the same whole text, such as a change of priority, is not marked "edited" and adds no version.
 - It accepts up to 4 blocks, as sent.
 - A head that announces more is shown as its head, as older apps show it.
-- Source: D7, D14, D20, D22 and D24; the edit time limit: Q14.
+- Source: D7, D14, D20, D22, D24 and D25.
 
 ### R4 (U3)
 
@@ -260,7 +260,7 @@ Source: D2, D3 and D7.
   The relay's own item is complete.
 - The relay itself keeps an unsigned post sent as the group open for its rest:
   - the owner's next message does not end it;
-  - its rest is added whenever it arrives, within the edit time limit;
+  - its rest is added whenever it arrives;
   - while its rest is expected, history sends it with that line.
 - When nothing more comes, the start stays as it is.
 - Source: D3, D9 and D20.

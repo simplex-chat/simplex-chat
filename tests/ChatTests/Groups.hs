@@ -516,7 +516,7 @@ chatGroupTests = do
       it "should show long channel post at once and complete it with each block" testChannelLongPostEachBlock
       it "should complete long channel post with the continuation from another relay" testChannelLongPostTwoRelays
       it "should reject continuation that does not match signed long channel post" testChannelLongPostBadHash
-      it "should take continuations of long channel post within the edit time limit of its head" testChannelLongPostLateContinuation
+      it "should complete long channel post with a continuation after the edit time limit" testChannelLongPostLateContinuation
       it "should send the received start of long channel post in history with the line of a lost rest" testChannelLongPostIncompleteHistory
       describe "channel message signing" $ do
         it "should sign member message and reuse signature on edit" testChannelMemberMessageSign
@@ -16905,17 +16905,11 @@ testChannelLongPostLateContinuation ps =
       let forward sentTs sharedId evt = agentSendBody relay bobConnId $ encodeBinaryBatch [encodeFwdElement (GrpMsgForward FwdChannel sentTs) (VMUnsigned $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt)]
           oldTs = addUTCTime (-5 * 86400) ts
           lateTs = addUTCTime (4 * 86400) oldTs
-      forward oldTs "\1\2\3\1" (XMsgNew $ msgHead "start" [" rest"])
-      bob <# "#team> start [>>]"
-      forward oldTs "\1\2\3\2" (XMsgCont (SharedMsgId "\1\2\3\1") " rest")
-      bob <## " rest [>>]"
       forward oldTs "\1\2\3\4" (XMsgNew $ msgHead "start" [" rest"])
       bob <# "#team> start [>>]"
       forward lateTs "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
-      bob <## "error: x.msg.cont: continuation too late"
-      forward lateTs "\1\2\3\6" (XMsgNew $ mcSimple $ MCText "hello")
-      bob <## "... (the rest was not received) [>>]"
-      bob <# "#team> hello [>>]"
+      bob <## " rest [>>]"
+      bob #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start rest")])
 
 testChannelLongPostIncompleteHistory :: HasCallStack => TestParams -> IO ()
 testChannelLongPostIncompleteHistory ps =
