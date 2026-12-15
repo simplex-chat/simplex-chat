@@ -6,64 +6,211 @@
 
 import UIKit
 import SwiftUI
+import SimpleXChat
 
 // Spec: spec/client/chat-view.md#AnimatedImageView
 class AnimatedImageView: UIView {
-    var image: UIImage? = nil
-    var imageView: UIImageView? = nil
-    var cMode: UIView.ContentMode = .scaleAspectFit
+    private let imageView = UIImageView()
+    private var picture: LoadedPicture
+    private var playback: AnimationPlayback?
+    private var observers: [NSObjectProtocol] = []
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    init(picture: LoadedPicture, contentMode: UIView.ContentMode) {
+        self.picture = picture
+        super.init(frame: .zero)
+        imageView.image = picture.image
+        imageView.contentMode = contentMode
+        addSubview(imageView)
+        observers = [
+            NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.stop()
+            },
+            NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.start()
+            }
+        ]
     }
 
     required init?(coder: NSCoder) {
         fatalError("Not implemented")
     }
 
-    convenience init(image: UIImage, contentMode: UIView.ContentMode) {
-        self.init()
-        self.image = image
-        self.cMode = contentMode
-        imageView = UIImageView(gifImage: image)
-        imageView!.contentMode = contentMode
-        self.addSubview(imageView!)
+    deinit {
+        observers.forEach(NotificationCenter.default.removeObserver)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        imageView!.frame = bounds
+        imageView.frame = bounds
     }
 
-    func updateImage(_ image: UIImage) {
-        if let subview = self.subviews.first as? UIImageView {
-            if image.imageData != subview.gifImage?.imageData {
-                imageView = UIImageView(gifImage: image)
-                imageView!.contentMode = contentMode
-                self.addSubview(imageView!)
-                subview.removeFromSuperview()
-            }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            stop()
+        } else {
+            start()
         }
-        imageView!.frame = bounds
-        self.layoutSubviews()
+    }
+
+    func update(_ picture: LoadedPicture, contentMode: UIView.ContentMode) {
+        imageView.contentMode = contentMode
+        if picture.source != self.picture.source {
+            stop()
+            self.picture = picture
+            imageView.image = picture.image
+            start()
+        }
+    }
+
+    private func start() {
+        if window != nil && playback == nil && UIApplication.shared.applicationState != .background {
+            AnimationSlots.shared.request(self)
+        }
+    }
+
+    fileprivate func play() {
+        let playback = AnimationPlayback(picture.source)
+        self.playback = playback
+        playback.start(show: { [weak self] image in
+            self?.imageView.image = image
+        }, ended: { [weak self, weak playback] in
+            if let self, let playback, self.playback === playback {
+                self.playback = nil
+                AnimationSlots.shared.release()
+            }
+        })
+    }
+
+    private func stop() {
+        if let playback {
+            playback.cancel()
+            self.playback = nil
+            AnimationSlots.shared.release()
+        } else {
+            AnimationSlots.shared.cancel(self)
+        }
     }
 }
 
-struct SwiftyGif: UIViewRepresentable {
-    private let image: UIImage
+private let MAX_PLAYING_ANIMATIONS = 5
+
+private final class AnimationSlots {
+    static let shared = AnimationSlots()
+    private var playing = 0
+    private var waiting: [WeakAnimatedImageView] = []
+
+    func request(_ view: AnimatedImageView) {
+        if playing < MAX_PLAYING_ANIMATIONS {
+            playing += 1
+            view.play()
+        } else if !waiting.contains(where: { $0.view === view }) {
+            waiting.append(WeakAnimatedImageView(view: view))
+        }
+    }
+
+    func release() {
+        playing -= 1
+        while playing < MAX_PLAYING_ANIMATIONS && !waiting.isEmpty {
+            if let view = waiting.removeFirst().view, view.window != nil {
+                playing += 1
+                view.play()
+            }
+        }
+    }
+
+    func cancel(_ view: AnimatedImageView) {
+        waiting.removeAll { $0.view == nil || $0.view === view }
+    }
+}
+
+private struct WeakAnimatedImageView {
+    weak var view: AnimatedImageView?
+}
+
+private let MAX_UNSPECIFIED_FRAME_DURATION_MS = 10
+private let DEFAULT_FRAME_DURATION_MS = 100
+private let MIN_FRAME_DURATION_MS = 20
+private let MAX_FRAME_DECODE_MS = 100
+private let MAX_WAITED_FRAME_COST_MS = 10 * MAX_FRAME_DECODE_MS
+private let SLOW_FRAME_COST = 2
+private let MAX_SLOW_FRAME_DEBT = 4
+
+private final class AnimationPlayback {
+    private let source: PictureSource
+    private let queue = DispatchQueue(label: "chat.simplex.app.animation", qos: .userInitiated)
+    private let lock = NSLock()
+    private var cancelled = false
+
+    init(_ source: PictureSource) {
+        self.source = source
+    }
+
+    func start(show: @escaping (UIImage) -> Void, ended: @escaping () -> Void) {
+        queue.async { [self] in
+            guard !isCancelled, case let .opened(frames) = openPicture(source), frames.animated else {
+                DispatchQueue.main.async(execute: ended)
+                return
+            }
+            playFrame(frames, frame: 0, loopsLeft: frames.loopCount, debt: 0, show: show, ended: ended)
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    private var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    private func playFrame(_ frames: PictureFrames, frame: Int, loopsLeft: Int, debt: Int, show: @escaping (UIImage) -> Void, ended: @escaping () -> Void) {
+        guard !isCancelled else { return }
+        let started = DispatchTime.now().uptimeNanoseconds
+        guard let next = frames.nextFrame() else {
+            DispatchQueue.main.async(execute: ended)
+            return
+        }
+        let costMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
+        let debt = max(0, debt + (costMs > MAX_FRAME_DECODE_MS ? SLOW_FRAME_COST : -1))
+        let image = UIImage(cgImage: next.image)
+        DispatchQueue.main.async { [weak self] in
+            if self?.isCancelled == false { show(image) }
+        }
+        let lastFrame = frame + 1 == frames.frameCount
+        if debt >= MAX_SLOW_FRAME_DEBT || costMs > MAX_WAITED_FRAME_COST_MS || (lastFrame && loopsLeft == 1) {
+            DispatchQueue.main.async(execute: ended)
+            return
+        }
+        let wait = max(frameDuration(next.durationMs), min(costMs, MAX_WAITED_FRAME_COST_MS))
+        queue.asyncAfter(deadline: .now() + .milliseconds(wait)) { [self] in
+            playFrame(frames, frame: lastFrame ? 0 : frame + 1, loopsLeft: lastFrame && loopsLeft > 0 ? loopsLeft - 1 : loopsLeft, debt: debt, show: show, ended: ended)
+        }
+    }
+}
+
+private func frameDuration(_ declaredMs: Int) -> Int {
+    declaredMs <= MAX_UNSPECIFIED_FRAME_DURATION_MS ? DEFAULT_FRAME_DURATION_MS : max(declaredMs, MIN_FRAME_DURATION_MS)
+}
+
+struct AnimatedPictureView: UIViewRepresentable {
+    private let picture: LoadedPicture
     private let contentMode: UIView.ContentMode
 
-    init(image: UIImage, contentMode: UIView.ContentMode = .scaleAspectFit) {
-        self.image = image
+    init(picture: LoadedPicture, contentMode: UIView.ContentMode = .scaleAspectFit) {
+        self.picture = picture
         self.contentMode = contentMode
     }
 
     func makeUIView(context: Context) -> AnimatedImageView {
-        AnimatedImageView(image: image, contentMode: contentMode)
+        AnimatedImageView(picture: picture, contentMode: contentMode)
     }
 
     func updateUIView(_ imageView: AnimatedImageView, context: Context) {
-        imageView.updateImage(image)
-        imageView.imageView!.startAnimatingGif()
+        imageView.update(picture, contentMode: contentMode)
     }
 }

@@ -265,7 +265,8 @@ Renders link preview cards with OpenGraph metadata (title, description, image).
 
 **File**: [`Shared/Views/Chat/ChatItem/AnimatedImageView.swift`](../../Shared/Views/Chat/ChatItem/AnimatedImageView.swift)
 
-Renders animated GIF images.
+Plays GIF and WebP animations from the frames of the core's picture sandbox (`openPicture` of SimpleXChat/ImageUtils.swift),
+with at most five playing at once; the others show their first frame until a playing one leaves the window.
 
 ### [FullScreenMediaView](../../Shared/Views/Chat/ChatItem/FullScreenMediaView.swift#L16)
 

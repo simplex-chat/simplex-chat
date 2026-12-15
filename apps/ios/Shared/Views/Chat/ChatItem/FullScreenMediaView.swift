@@ -9,7 +9,6 @@
 
 import SwiftUI
 import SimpleXChat
-import SwiftyGif
 import AVKit
 
 // Spec: spec/client/chat-view.md#FullScreenMediaView
@@ -17,12 +16,12 @@ struct FullScreenMediaView: View {
     @EnvironmentObject var m: ChatModel
     @State var chatItem: ChatItem
     var scrollToItem: ((ChatItem.ID) -> Void)?
-    @State var image: UIImage?
+    @State var image: LoadedPicture?
     @State var player: AVPlayer? = nil
     @State var url: URL? = nil
     @Binding var showView: Bool
     @State private var showNext = false
-    @State private var nextImage: UIImage?
+    @State private var nextImage: LoadedPicture?
     @State private var nextPlayer: AVPlayer?
     @State private var nextURL: URL?
     @State private var scrolling = false
@@ -78,7 +77,7 @@ struct FullScreenMediaView: View {
                     let previous = t.width > 0
                     scrolling = true
                     if let item = m.nextChatItemData(chatItem.id, previous: previous, map: chatItemImage) {
-                        var img: UIImage?
+                        var img: LoadedPicture?
                         var url: URL?
                         (chatItem, img, url) = item
                         nextImage = img
@@ -116,15 +115,15 @@ struct FullScreenMediaView: View {
         )
     }
 
-    private func imageView(_ img: UIImage) -> some View {
+    private func imageView(_ img: LoadedPicture) -> some View {
         ZStack {
             Color.black
-            if img.imageData == nil {
-                Image(uiImage: img)
+            if !img.animated {
+                Image(uiImage: img.image)
                     .resizable()
                     .scaledToFit()
             } else {
-                SwiftyGif(image: img)
+                AnimatedPictureView(picture: img)
                         .scaledToFit()
             }
         }
@@ -135,9 +134,9 @@ struct FullScreenMediaView: View {
         VideoPlayerView(player: player, url: url, showControls: true)
     }
 
-    private func chatItemImage(_ ci: ChatItem) -> (ChatItem, UIImage?, URL?)? {
+    private func chatItemImage(_ ci: ChatItem) -> (ChatItem, LoadedPicture?, URL?)? {
         if case .image = ci.content.msgContent,
-           let img = getLoadedImage(ci.file) {
+           let img = getLoadedPicture(ci.file) {
             return (ci, img, nil)
         }
         // Currently, video support in gallery is not enabled

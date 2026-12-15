@@ -2457,6 +2457,30 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(Array(results), (0..<32).map { $0 % 2 == 0 ? 0 : 500 })
     }
 
+    func testDisplayFunnels() throws {
+        let png = try XCTUnwrap(picture(CGSize(width: 24, height: 12), .blue).pngData())
+        let uri = "data:image/png;base64," + png.base64EncodedString()
+        let image = try XCTUnwrap(imageFromBase64(uri))
+        XCTAssertEqual(image.size, CGSize(width: 24, height: 12))
+        XCTAssertEqual(imageFromBase64(png.base64EncodedString())?.size, CGSize(width: 24, height: 12))
+        let broken = "data:image/jpg;base64," + Data([0xFF, 0xD8, 0xFF, 0xD9]).base64EncodedString()
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        clearRefusedPictures()
+        let gifName = "funnel-\(UUID().uuidString).gif"
+        try FileManager.default.createDirectory(at: getAppFilePath(gifName).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try animatedGif().write(to: getAppFilePath(gifName))
+        let gif = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9001, fileName: gifName, filePath: gifName)))
+        XCTAssertEqual([gif.frameCount, Int(gif.image.size.width)], [3, 32])
+        XCTAssertTrue(gif.animated)
+        let jpegName = "funnel-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 40, height: 30), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(jpegName))
+        let still = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9002, fileName: jpegName, filePath: jpegName)))
+        XCTAssertEqual([still.frameCount, Int(still.image.size.width), Int(still.image.size.height)], [1, 40, 30])
+        XCTAssertFalse(still.animated)
+        XCTAssertNil(getLoadedPicture(CIFile.getSample(fileId: 9003, fileName: "missing.jpg", filePath: "missing-\(UUID().uuidString).jpg")))
+    }
+
     private func open(_ source: String, picked: Int32, _ info: inout chat_image_info, box: Int32 = 4320) -> UnsafeMutableRawPointer? {
         var cSource = source.cString(using: .utf8)!
         return chat_image_open(&cSource, nil, nil, picked, box, box, &info)

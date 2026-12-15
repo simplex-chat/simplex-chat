@@ -174,7 +174,7 @@ A chat uses the user's choice for that chat, otherwise the layout set by the gro
 - `Shared/Views/Chat/ChatItem/CIChatFeatureView.swift` -- Feature change notification
 - `Shared/Views/Chat/ChatItem/CIMetaView.swift` -- Timestamp and delivery status
 - `Shared/Views/Chat/ChatItem/FullScreenMediaView.swift` -- Fullscreen image/video viewer
-- `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` -- Animated GIF rendering
+- `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` -- GIF and WebP animations from the picture sandbox's frames
 - `Shared/Views/Chat/Group/GroupMentions.swift` -- @mention autocomplete
 - `Shared/Views/Chat/Group/MemberSupportView.swift` -- Member support scoped chat
 - `Shared/Views/Chat/Group/MemberSupportChatToolbar.swift` -- Support chat toolbar

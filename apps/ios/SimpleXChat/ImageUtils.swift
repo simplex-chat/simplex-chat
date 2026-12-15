@@ -20,22 +20,163 @@ public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
 }
 
 public func getLoadedImage(_ file: CIFile?) -> UIImage? {
-    if let fileSource = getLoadedFileSource(file) {
-        let filePath = getAppFilePath(fileSource.filePath)
-        do {
-            let data = try getFileData(filePath, fileSource.cryptoArgs)
-            guard isImageFile(data) else { return nil }
-            let img = UIImage(data: data)
-            do {
-                try img?.setGifFromData(data, levelOfIntegrity: 1.0)
-                return img
-            } catch {
-                return UIImage(data: data)
-            }
-        } catch {
+    getLoadedPicture(file)?.image
+}
+
+public func getLoadedPicture(_ file: CIFile?) -> LoadedPicture? {
+    guard let file, let fileSource = getLoadedFileSource(file) else { return nil }
+    let path = getAppFilePath(fileSource.filePath).path
+    let key = "\(file.fileId) \(path)" as NSString
+    if let picture = loadedPictureCache.object(forKey: key) {
+        return picture.picture
+    }
+    let picture = loadPicture(.file(path, fileSource.cryptoArgs), key: key as String)
+    if let picture {
+        loadedPictureCache.setObject(CachedPicture(picture), forKey: key, cost: Int(picture.image.size.width * picture.image.size.height) * 4)
+    }
+    return picture
+}
+
+public enum PictureSource: Hashable {
+    case dataUri(String)
+    case file(String, CryptoFileArgs?)
+}
+
+public struct LoadedPicture {
+    public let image: UIImage
+    public let source: PictureSource
+    public let frameCount: Int
+    public let animated: Bool
+}
+
+public enum OpenedPicture {
+    case opened(PictureFrames)
+    case unsupported
+    case refused
+    case failed
+}
+
+public final class PictureFrames {
+    public let width: Int
+    public let height: Int
+    public let frameCount: Int
+    public let loopCount: Int
+    public let animated: Bool
+    private let handle: UnsafeMutableRawPointer
+    private let hasAlpha: Bool
+    private let colourSpace: CGColorSpace
+
+    fileprivate init(_ handle: UnsafeMutableRawPointer, _ info: chat_image_info) {
+        self.handle = handle
+        width = Int(info.width)
+        height = Int(info.height)
+        frameCount = Int(info.frame_count)
+        loopCount = Int(info.loop_count)
+        animated = info.status == 4
+        hasAlpha = info.has_alpha != 0
+        colourSpace = CGColorSpace(name: info.colour_profile == 1 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!
+    }
+
+    deinit {
+        chat_image_close(handle)
+    }
+
+    public func nextFrame() -> (image: CGImage, durationMs: Int)? {
+        let rowBytes = width * 4
+        let size = rowBytes * height
+        let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
+        let duration = chat_image_next_frame(handle, pixels, Int32(rowBytes), 1)
+        guard duration >= 0,
+              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
+        else {
+            pixels.deallocate()
             return nil
         }
+        let alpha: CGImageAlphaInfo = hasAlpha ? .premultipliedFirst : .noneSkipFirst
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: rowBytes,
+            space: colourSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | alpha.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
+        .map { (image: $0, durationMs: Int(duration)) }
     }
+}
+
+public func openPicture(_ source: PictureSource) -> OpenedPicture {
+    var info = chat_image_info()
+    let handle: UnsafeMutableRawPointer?
+    switch source {
+    case let .dataUri(uri):
+        var cUri = uri.cString(using: .utf8)!
+        handle = chat_image_open(&cUri, nil, nil, 0, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+    case let .file(path, cryptoArgs):
+        var cPath = path.cString(using: .utf8)!
+        if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
+            handle = chat_image_open(&cPath, &cKey, &cNonce, 0, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+        } else {
+            handle = chat_image_open(&cPath, nil, nil, 0, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+        }
+    }
+    if let handle {
+        return .opened(PictureFrames(handle, info))
+    }
+    return switch info.status {
+    case 1: .unsupported
+    case 2: .refused
+    default: .failed
+    }
+}
+
+public func clearRefusedPictures() {
+    refusedPicturesLock.lock()
+    refusedPictures.removeAll()
+    refusedPicturesLock.unlock()
+}
+
+private let MAX_PICTURE_SIDE: Int32 = 4320
+
+private let refusedPicturesLock = NSLock()
+
+private var refusedPictures = Set<String>()
+
+private final class CachedPicture {
+    let picture: LoadedPicture
+
+    init(_ picture: LoadedPicture) {
+        self.picture = picture
+    }
+}
+
+private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
+    let cache = NSCache<NSString, CachedPicture>()
+    cache.totalCostLimit = 128 << 20
+    return cache
+}()
+
+private func loadPicture(_ source: PictureSource, key: String) -> LoadedPicture? {
+    refusedPicturesLock.lock()
+    let refused = refusedPictures.contains(key)
+    refusedPicturesLock.unlock()
+    if refused { return nil }
+    switch openPicture(source) {
+    case let .opened(frames):
+        if let frame = frames.nextFrame() {
+            return LoadedPicture(image: UIImage(cgImage: frame.image), source: source, frameCount: frames.frameCount, animated: frames.animated)
+        }
+    case .unsupported, .refused: ()
+    case .failed: return nil
+    }
+    refusedPicturesLock.lock()
+    refusedPictures.insert(key)
+    refusedPicturesLock.unlock()
     return nil
 }
 
@@ -59,10 +200,6 @@ public enum ImageFileType: CaseIterable {
             data.count >= signature.count && zip(signature, data).allSatisfy { b, d in b == nil || b == d }
         }
     }
-}
-
-public func isImageFile(_ data: Data) -> Bool {
-    ImageFileType.allCases.contains { $0.matches(data) }
 }
 
 private func ascii(_ s: String) -> [UInt8?] {
@@ -430,8 +567,7 @@ public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
     if let base64Encoded {
         if let img = imageCache.object(forKey: base64Encoded as NSString) {
             return img
-        } else if let data = Data(base64Encoded: dropImagePrefix(base64Encoded)),
-            let img = UIImage(data: data) {
+        } else if let img = loadPicture(.dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)"), key: base64Encoded)?.image {
             imageCacheQueue.async {
                 imageCache.setObject(img, forKey: base64Encoded as NSString)
             }
