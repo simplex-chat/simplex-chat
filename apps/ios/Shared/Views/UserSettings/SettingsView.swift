@@ -418,7 +418,15 @@ struct SettingsView: View {
                 Button {
                     if let user = chatModel.currentUser { showSimplexNames(user) }
                 } label: {
-                    settingsRow("at", color: theme.colors.secondary) { Text("SimpleX names").foregroundColor(theme.colors.onBackground) }
+                    settingsRow("at", color: theme.colors.secondary) {
+                        HStack {
+                            Text("SimpleX names").foregroundColor(chatModel.chatRunning == true ? theme.colors.onBackground : theme.colors.secondary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundColor(Color(uiColor: .tertiaryLabel))
+                        }
+                    }
                 }
                 .disabled(chatModel.chatRunning != true)
 

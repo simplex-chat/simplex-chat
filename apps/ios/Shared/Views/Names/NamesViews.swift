@@ -954,9 +954,11 @@ private struct ConditionsCheckbox: View {
                     .foregroundColor(accepted || locked ? theme.colors.primary : theme.colors.secondary)
             }
             .disabled(locked)
-            Text("I accept the").font(.callout)
             Button(action: showConditions) {
-                Text(terms.community ? "SimpleX Names Community Conditions" : "SimpleX Names Conditions of Use").font(.callout).foregroundColor(theme.colors.primary)
+                (Text("I accept the") + Text(verbatim: " ") + Text(terms.community ? "SimpleX Names Community Conditions" : "SimpleX Names Conditions of Use").foregroundColor(theme.colors.primary))
+                    .font(.callout)
+                    .foregroundColor(theme.colors.onBackground)
+                    .multilineTextAlignment(.leading)
             }
             Spacer(minLength: 0)
         }
