@@ -1447,9 +1447,9 @@ With `[names]`, the service also checks every ether payment for a name and every
   renewal's holder, from the terms acceptance of the same transaction and label. The store
   service's own registrations cost 0 on chain and are not stored;
 - with each new version of the lists, and at least once a day, every stored payment again, and
-  every live name's holders at the latest block: the holder of its token (`ownerOf`), the owner of
-  its records in the registry (`owner(bytes32)`), and the holder of each subname that the subname
-  registrar names.
+  every live name's holders at the latest block: the holder of its token (`ownerOf`) and the owner
+  of its records in the registry (`owner(bytes32)`), whom the subname registrar also names as the
+  holder of each of its subnames.
 
 A payment with listed payers is told to the group with every listed payer, and again only when they
 or their entries change (`listed_alerted`); a name with listed holders likewise, with each holder's

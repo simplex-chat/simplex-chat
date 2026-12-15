@@ -40,8 +40,7 @@ data Holding = Holding
     hLabelHash :: LabelHash,
     hExpires :: SystemSeconds,
     hTokenHolder :: Address,
-    hRecordsOwner :: Address,
-    hSubnames :: [(Text, Address)]
+    hRecordsOwner :: Address
   }
 
 -- StoreService.Providers, a field of Provider: the payers of many invoices, by reference and creation time
@@ -56,7 +55,7 @@ pPayersOf :: Maybe ([(Text, UTCTime)] -> IO [Either ProviderError (Maybe [Listed
 - `epCost`: wei, above 0; a registration's `baseCost` plus `premium`, a renewal's `cost`.
 - `epDisputeUntil`: a registration's block time plus the controller's `MIN_DISPUTE_DAYS()` days; `Nothing` for a renewal, and for a controller whose `MIN_DISPUTE_DAYS()` reverts.
 - `hTokenHolder`: the registrar's `ownerOf`. `hRecordsOwner`: the registry's `owner(node)`.
-- `hSubnames`: every subname under the name, its name without the TLD, with the holder that the subname registrar's `ownerOf(node)` names.
+- Subnames add no holder. The subname registrar's `ownerOf(node)` of a subname is the registry owner of its name (`SubnameRegistrar.ownerOf`, `_controller`), which is `hRecordsOwner`, and a subname's records are authorised against it (`PublicResolver.isAuthorised`, with the subname registrar as its `nameWrapper`).
 - The listed text of a payment, an invoice or a name: `<address>: <entries>` for each listed address, distinct, joined by `; `, as `held_for` is written. For a name, each address is followed by its roles.
 - `Address` is `Simplex.Messaging.Eth.Address`, `LabelHash` `Simplex.Messaging.SimplexName.LabelHash`, `TxHash` and `Hex32` `StoreService.Names.Chain`'s.
 
@@ -102,7 +101,7 @@ check payment:
 ```
 full check of holders, at the latest block:
   names = every name whose nameExpires is after the block's time, as Census.registeredNames reads them
-  each name: its token holder (ownerOf), its records' owner (the registry's owner(node)), its subnames and their holders (the subname registrar)
+  each name: its token holder (ownerOf), its records' owner (the registry's owner(node))
   listed = the listed text of these addresses, each with its roles
   listed /= the row's: the row written; a message
   after a complete read: the rows of names without a listed holder deleted
@@ -157,7 +156,7 @@ sequenceDiagram
   end
   Note over L,F: on a new list version or a day after the last full check
   L->>D: every payment, checked again
-  L->>N: every live name: labelOf, nameExpires, ownerOf, owner(node), subnames and their holders
+  L->>N: every live name: labelOf, nameExpires, ownerOf, owner(node)
   L->>F: every holder
   L->>D: @name_holder_alerts
   L->>G: names whose listed holders changed
@@ -195,13 +194,13 @@ stateDiagram-v2
 
 - `eth_getLogs` with `address` the controller and its policy, `topics[0]` one of the events' keccak-256 signature hashes, `fromBlock` and `toBlock`; the answer's `address`, `topics`, `data`, `blockNumber`, `transactionHash` and `logIndex`. A range is at most `[chain] log_blocks` blocks.
 - `eth_getBlockByNumber` with `finalized`.
-- `eth_call`: the controller's `namePolicy()` and `MIN_DISPUTE_DAYS()`; the registry's `owner(bytes32)`; the subname registrar's `childrenLength`, `getChildren` and `ownerOf`, as `Census.registeredNames` reads them.
+- `eth_call`: the controller's `namePolicy()` and `MIN_DISPUTE_DAYS()`; the registry's `owner(bytes32)`.
 - Event signatures: `NameRegistered(string,bytes32,address,uint256,uint256,uint256,bytes32)`, `NameRenewed(string,bytes32,uint256,uint256,bytes32)`, `GeneralTermsAccepted(string,address,bytes32)`, `CommunityTermsAccepted(string,address,bytes32)`, `Transfer(address,address,uint256)`.
 - Bitcoin node: `getblockchaininfo` (`pruned`, `pruneheight`), and the calls `payerHashes` makes now.
 - app.simplex.domains: `POST /api/name/check` with `{label, wallet}` before `acceptRenewalTerms` and `extendNames`, `label` of the renewal's first name and `wallet` the connected account; unchanged on the service.
 - Group messages, one line each:
   - `sanctions: <name> was paid from a listed address in transaction <tx> on <date>, a <registration|renewal> of <ETH> ETH[; it can be ended until <date>|; it could be ended until <date>]: <listed text>`
-  - `sanctions: <name>, registered until <expiry>, is held by a listed address: <address> (<roles>): <entries>[; ...]`, the roles `the name since <date>`, `its records` and `its subnames <names>`
+  - `sanctions: <name>, registered until <expiry>, is held by a listed address: <address> (<roles>): <entries>[; ...]`, the roles `the name since <date>` and `its records`
   - `sanctions: <badge|name> invoice <ref> was paid from a listed address: <listed text>`
   - `sanctions: the payers of <badge|name> invoice <ref> could not be read: <reason>`
   - `names: the payer checks could not read the payments to controller <address> in blocks <from>-<to>: <error>`
@@ -253,7 +252,7 @@ simplex-chat, `apps/simplex-store-service`:
 | `Names/Chain.hs` | `Log`; `getLogs`; `transactionSender`, from `eth_getTransactionByHash`'s `from`; `Finalized`, `finalizedBlock` |
 | `Names/Abi.hs` | `uintAt` and `stringAt` exported, for the events' data |
 | `Names/PayerChecks.hs`, new | the ether payments' pass, the full checks of payments and holders, their messages |
-| `Names/Census.hs` | `liveNames`, the enumeration of `registeredNames`, shared with `holdings`; `childrenOf` returns each subname's holder, which it reads now |
+| `Names/Census.hs` | `liveAtLatest` and `liveNames`, the enumeration of `registeredNames`, shared with `holdings`, which reads each name's token holder and records' owner |
 | `Names/Store.hs` | `EthPayment`; `logCursor`, `storeEthPayments`, `ethPayments`, `setPaymentAlerted`, `holderAlerts`, `setHolderAlerts` |
 | `Providers.hs` | `pPayersOf` |
 | `Providers/BitcoinNode.hs` | `payerHashesOf`, by id, then one walk for the rest; the per-transaction reads shared with `payerHashes` |
@@ -284,7 +283,7 @@ simplex-chat/simplex-domains-app-v3:
 | R3 | a registration's message gives its dispute day, worded as past once passed; an earlier controller's, whose `MIN_DISPUTE_DAYS()` reverts, gives none |
 | R4 | the node receives no transaction |
 | R8 | a failing `eth_getLogs` is told once with the controller and the blocks, and not again while it lasts |
-| R10, R12 | a name's token holder, its records' owner and its subnames' holder are checked; a listed holder is told with its roles and the date of its transfer; a name in its grace period and a name never registered are not checked |
+| R10, R12 | a name's token holder and its records' owner are checked; a listed holder is told with its roles and the date of its transfer; a name in its grace period and a name never registered are not checked |
 | R11 | a full check runs 24 hours after the last one without a new list version |
 | R13 | an address that leaves the lists and is listed again is told again, for a payment and for a name |
 | R6 | a badge invoice settled before screening, and a part-paid invoice that then expired, are read once; their status, badge code, name order and view are unchanged |
@@ -316,7 +315,7 @@ Read at simplex-chat master 93d90fa155; ens-contracts tags simplex-mainnet-v1 an
 | A renewal has no dispute period of its own, and a renewal reverts until the registration's dispute period has ended. | `BaseRegistrarImplementation.registerWithLabel` sets `disputeUntil`; `BaseRegistrarImplementation.renew` reverts `DisputePeriodNotOver` |
 | A registration's event includes its owner and its cost, and a renewal's event its cost; a renewal's holder is included in the terms acceptance event that `consumeRenewal` emits in the same transaction, with the name's label. The first controller's events have the same fields; its renewal is paid by any caller, without a holder's check or a terms acceptance. | `SimplexController` events `NameRegistered`, `NameRenewed`, in v1 and v2.2; `SimplexNamePolicy.consumeRenewal`, `_confirmAcceptance`, events `GeneralTermsAccepted(label, holder, accepted)`, `CommunityTermsAccepted`; v1 `SimplexController.renew`, `_renewCore` |
 | A token transfer moves the name's registry ownership to the new holder. An operator that the registry owner approves can take the registry ownership for itself. The resolver lets the registry owner of a name edit its records. | `BaseRegistrarImplementation._beforeTokenTransfer`, `ens.setSubnodeOwner`; `ENSRegistry.setOwner`, `OwnerMustBeCaller`, `authorised`; `PublicResolver.isAuthorised`, `ens.owner(node)` |
-| A subname is owned in the registry by the subname registrar, and the holder that the subname registrar names is the registry owner of its name, while the name's registration lasts. | `SubnameRegistrar.ownerOf`, `_controller`, `_lapsed` |
+| A subname is owned in the registry by the subname registrar, and the holder that the subname registrar names is the registry owner of its name, while the name's registration lasts; the resolver authorises a subname's records against that holder. | `SubnameRegistrar.ownerOf`, `_controller`, `_lapsed`; `PublicResolver.isAuthorised`, `nameWrapper.ownerOf` |
 | A name's token holder cannot change in its grace period: the registrar's `ownerOf` reverts from its expiry, and its transfers call it. | `BaseRegistrarImplementation.ownerOf`, `_isApprovedOrOwner` |
 
 ### app.simplex.domains
@@ -333,7 +332,7 @@ Read at simplex-chat master 93d90fa155; ens-contracts tags simplex-mainnet-v1 an
 |---|---|
 | The wallet check is answered from the sanctions file. It takes `{label, wallet}` and answers `unavailable` and `walletRefused`. | `StoreService/Web/Names.hs`, `nameCheckApp`, `NameCheck`, `NameCheckAnswer` |
 | A new version of the lists is read when the file's modification time changes. | `StoreService/Sanctions.hs`, `readChanged`, `sFileTime` |
-| Every live name of the current registrar is read by `totalSupply`, `tokenByIndex`, `nameExpires` and `labelOf`, at one block, and every subname by the subname registrar's `childrenLength`, `getChildren` and `ownerOf`. | `StoreService/Names/Census.hs`, `registeredNames`, `childrenOf` |
+| Every live name of the current registrar is read by `totalSupply`, `tokenByIndex`, `nameExpires` and `labelOf`, at one block. | `StoreService/Names/Census.hs`, `registeredNames` |
 | The registrar's holder of a live name is read by `ownerOf`, which reverts once the name has expired; the registrar's address is `[chain] base_registrar`. | `StoreService/Names/Contracts.hs`, `ownerOfToken`; ens-contracts `BaseRegistrarImplementation.ownerOf`; `StoreService/Names/Chain.hs`, `ChainConfig`, `cBaseRegistrar` |
 | The registrar is an `ERC721Enumerable`: a registration mints the token and a transfer moves it, each with a `Transfer` event. | ens-contracts `BaseRegistrarImplementation.sol`, its enumeration note and `_beforeTokenTransfer` |
 | A payment row's `updated_at` is written with each new payment figure, and kept once the row is settled; an expired invoice takes a new figure with its status unchanged; a paid invoice takes none. | `StoreService/Store/Invoices.hs`, `qUpsertPayment`; `StoreService/Orders.hs`, `decide`, `settle` |

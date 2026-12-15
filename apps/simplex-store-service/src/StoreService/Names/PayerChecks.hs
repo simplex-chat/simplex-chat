@@ -211,21 +211,20 @@ checkHolders pc@PayerChecks {pcStore, pcContracts = ct, pcTLD} = do
   liftIO $ withTransaction pcStore $ \db -> setHolderAlerts db [(hLabelHash h, holdersText h holders Nothing) | (h, holders) <- listed]
   liftIO $ mapM_ (tell pc) messages
   where
-    listedHolders h@Holding {hTokenHolder, hRecordsOwner, hSubnames} = do
-      let addresses = foldr (\a seen -> if a `elem` seen then seen else a : seen) [] $ hTokenHolder : hRecordsOwner : map snd hSubnames
+    listedHolders h@Holding {hTokenHolder, hRecordsOwner} = do
+      let addresses = hTokenHolder : [hRecordsOwner | hRecordsOwner /= hTokenHolder]
       holders <- catMaybes <$> mapM (\a -> fmap ((,) a) <$> listedEntries a) addresses
       pure $ if null holders then Nothing else Just (h, holders)
     listedEntries a =
       screenHashes (Just $ pcSanctions pc) [LHEvm $ unAddress a] >>= \case
         (_, Listed listed) -> pure $ Just listed
         (_, Screened _) -> pure Nothing
-    holdersText Holding {hTokenHolder, hRecordsOwner, hSubnames} holders since =
+    holdersText Holding {hTokenHolder, hRecordsOwner} holders since =
       T.intercalate "; " [address <> " (" <> T.intercalate ", " (roles a) <> "): " <> entries | (a, listed) <- holders, (address, entries) <- listedByAddress listed]
       where
         roles a =
           ["the name" <> maybe "" ((" since " <>) . timeText) since | a == hTokenHolder]
             <> ["its records" | a == hRecordsOwner]
-            <> ["its subnames " <> T.intercalate ", " subnames | let subnames = [nameText pcTLD sub | (sub, holder) <- hSubnames, holder == a], not (null subnames)]
 
 holderSince :: PayerChecks -> Word64 -> Holding -> IO (Maybe UTCTime)
 holderSince PayerChecks {pcContracts = ct} block Holding {hLabelHash = LabelHash lh, hTokenHolder} = newest $ reverse $ blockRanges cLogBlocks cPaymentsFrom block

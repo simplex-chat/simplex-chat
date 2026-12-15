@@ -8,7 +8,7 @@ import Bots.StoreService.FakeEthNode
 import Bots.StoreService.NamesContractsTests (minPriceCentsPerYear)
 import Bots.StoreService.WebTests (withServiceStore)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_)
 import Crypto.Random (ChaChaDRG)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
@@ -39,7 +39,7 @@ import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.SimplexName (SimplexTLD (..))
 import Simplex.Messaging.Util (tshow)
 import StoreService.Config (NodeConfig (..), providerTimeoutMicros)
-import StoreService.Names.Abi (AbiValue (..), abiArray, abiBytes, abiTuple, addressWord, hex, selector, uint256)
+import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, addressWord, hex, selector, uint256)
 import StoreService.Names.Chain (ChainClient (..), ChainConfig (..), Hex32 (..))
 import StoreService.Names.Contracts (newContracts)
 import StoreService.Names.PayerChecks
@@ -134,28 +134,19 @@ withChecks g listed setup test = withServiceStore $ \cStore -> withFakeEthNode $
   test Checks {cStore, cChecks, cReports, cNode}
   sentTransactions cNode `shouldReturn` []
 
-answerNames :: FakeEthNode -> [(Text, Word64, Address, Address, [(Text, Address)])] -> IO ()
+answerNames :: FakeEthNode -> [(Text, Word64, Address, Address)] -> IO ()
 answerNames node names = do
   answer fakeBaseRegistrar "ens()" "" $ addressWord censusRegistry
   answer fakeBaseRegistrar "subnameHook()" "" $ addressWord censusSubnames
   answer fakeBaseRegistrar "baseNode()" "" censusBase
   answer fakeBaseRegistrar "totalSupply()" "" $ uint256 (length names)
-  forM_ (zip [0 :: Int ..] names) $ \(i, (label, expiry, tokenHolder, recordsOwner, subnames)) -> do
+  forM_ (zip [0 :: Int ..] names) $ \(i, (label, expiry, tokenHolder, recordsOwner)) -> do
     let lh = keccak256 (encodeUtf8 label)
-        n = keccak256 (censusBase <> lh)
     answer fakeBaseRegistrar "tokenByIndex(uint256)" (uint256 i) lh
     answer fakeBaseRegistrar "nameExpires(uint256)" lh (uint256 expiry)
     answer fakeBaseRegistrar "labelOf(uint256)" lh (abiTuple [Dynamic (abiBytes $ encodeUtf8 label)])
     answer fakeBaseRegistrar "ownerOf(uint256)" lh (addressWord tokenHolder)
-    answer censusRegistry "owner(bytes32)" n (addressWord recordsOwner)
-    answer censusSubnames "childrenLength(bytes32)" n (uint256 (length subnames))
-    unless (null subnames) $
-      answer censusSubnames "getChildren(bytes32,uint256,uint256)" (n <> uint256 (0 :: Int) <> uint256 (100 :: Int)) $
-        abiTuple [Dynamic (uint256 (length subnames) <> B.concat [keccak256 (encodeUtf8 s) | (s, _) <- subnames]), Dynamic (abiArray [abiBytes (encodeUtf8 s) | (s, _) <- subnames])]
-    forM_ subnames $ \(s, subnameHolder) -> do
-      let sn = keccak256 (n <> keccak256 (encodeUtf8 s))
-      answer censusSubnames "ownerOf(uint256)" sn (addressWord subnameHolder)
-      answer censusSubnames "childrenLength(bytes32)" sn (uint256 (0 :: Int))
+    answer censusRegistry "owner(bytes32)" (keccak256 (censusBase <> lh)) (addressWord recordsOwner)
   where
     answer to signature args = answerCall node to (selector signature <> args) . Returns
 
@@ -258,9 +249,9 @@ testUnpaidPayments g = withChecks g [(owner, "SECO")] setup $ \c@Checks {cStore,
 testListedHolder :: TVar ChaChaDRG -> IO ()
 testListedHolder g = withChecks g [(holder, "OFAC SDN"), (payer, "SECO")] (const $ pure ()) $ \c@Checks {cChecks = pc@PayerChecks {pcSanctions = Sanctions {sList, sFileTime}}, cNode} -> do
   let live = genesisTime + 365 * 86400
-      erinsbooks entries = "sanctions: erinsbooks.simplex, registered until 2027-01-01T00:00:00Z, is held by a listed address: " <> addressText holder <> " (the name since 2026-01-01T00:00:00Z, its records, its subnames shop.erinsbooks.simplex): " <> entries
+      erinsbooks entries = "sanctions: erinsbooks.simplex, registered until 2027-01-01T00:00:00Z, is held by a listed address: " <> addressText holder <> " (the name since 2026-01-01T00:00:00Z, its records): " <> entries
       newVersion seconds = getCurrentTime >>= \now -> atomically $ writeTVar sFileTime $ Just $ addUTCTime seconds now
-  answerNames cNode [("erinsbooks", live, holder, holder, [("shop", holder)]), ("frankfarm", live, other, payer, []), ("gracename", genesisTime + 100, holder, holder, []), ("endedname", 0, holder, holder, []), ("carolshop", live, other, other, [])]
+  answerNames cNode [("erinsbooks", live, holder, holder), ("frankfarm", live, other, payer), ("gracename", genesisTime + 100, holder, holder), ("endedname", 0, holder, holder), ("carolshop", live, other, other)]
   addLog cNode FakeLog {flAddress = fakeBaseRegistrar, flTopics = [unHex32 transferTopic, addressWord other, addressWord holder, keccak256 "erinsbooks"], flData = "", flBlock = 9, flTx = txHash 5, flIndex = 0}
   payerChecksPass pc
   sanctionReports c

@@ -10,7 +10,7 @@ The operators must know of every payment for a .simplex name or a SimpleX badge 
 - U2. The operators know of it while the registration can still be ended: within 14 days of an ether registration.
 - U3. A person whose wallet is on the sanctions lists cannot pay for a name, or for its renewal, on app.simplex.domains.
 - U4. The operators know of every Bitcoin payment for a badge or a name made by an address on the sanctions lists, including payments made before screening existed, Bitcoin paid into a closed invoice and Bitcoin paid into an invoice already paid.
-- U5. The operators know of every .simplex name or subname held, or whose records are controlled, by an address on the sanctions lists, however the name was registered or reached that address, at least daily.
+- U5. The operators know of every .simplex name held, or whose records are controlled, by an address on the sanctions lists, however the name was registered or reached that address, at least daily.
 
 ## 3. The parts, in plain words
 
@@ -18,7 +18,7 @@ The operators must know of every payment for a .simplex name or a SimpleX badge 
 |---|---|---|
 | A one-time check of ether payments | Every ether payment to the first and to the current controller is checked against the sanctions lists once. | The operators: whether a listed address has paid in ether so far. |
 | An ongoing check of ether payments | Each new ether payment is checked when it appears on chain, and every payment again with each new version of the lists. | The operators: a listed payer is known within minutes of the payment, or of the address's listing. |
-| A check of every holder | Every name's and subname's holder, and the address that controls its records, are read from the registry and checked with each new version of the lists, every 6 hours. | The operators: a listed holder is known within 6 hours of holding the name, or of the address's listing. |
+| A check of every holder | Every name's holder, and the address that controls its records, are read from the registry and checked with each new version of the lists, every 6 hours. | The operators: a listed holder is known within 6 hours of holding the name, or of the address's listing. |
 | The wallet check on app.simplex.domains | Before a registration or a renewal on app.simplex.domains, the wallet is checked against the sanctions lists through the store service; with a listed wallet, the person cannot continue. | Buyers and the operators: a listed wallet cannot pay there. |
 | A one-time check of earlier Bitcoin payments | The payers of every Bitcoin payment made before screening existed are checked once, for badges and names, whether its invoice was paid or closed. | The operators: whether a listed address has paid in Bitcoin so far. |
 | Bitcoin paid later | A late or part payment into a closed invoice, kept as balance or refunded, and money paid into an invoice already paid, are checked when they are received. | The operators: such a listed payer is known as one of a settled payment is. |
@@ -44,7 +44,7 @@ Monero payments are outside the checks: a Monero payment does not show its payer
 - R7 (U4). Bitcoin paid into a closed invoice, and Bitcoin paid into an invoice already paid, are checked when the payment is received; a listed payer is told as R3 states.
 - R8 (U1, U4). The operators are told of each payment whose payers could not be read, and of each failed read of the chain, with the reason, once while it lasts.
 - R9 (U2). The Bitcoin checks never delay the ether checks.
-- R10 (U5). A name's holders are the address that holds its token in the current registry, whether the name was registered through app.simplex.domains or through the store service or transferred since, and the address that controls its records in the registry. A subname's holder is the address the subname registrar names, which also controls its records. A name and its subnames count while the name's registration lasts.
+- R10 (U5). A name's holders are the address that holds its token in the current registry, whether the name was registered through app.simplex.domains or through the store service or transferred since, and the address that controls its records in the registry. A name counts while its registration lasts. Its subnames add no holder: the subname registrar names the address that controls the name's records as every subname's holder.
 - R11 (U5). Every holder is read and checked with each new version of the lists, every 6 hours, and at least once a day.
 - R12 (U5). A name with listed holders is told to the operators' group once, with every listed holder, its role and its list entries, and again only when those entries change. The message gives the name, the date since which the listed holder holds the name's token, and the name's expiry.
 - R13 (U1, U4, U5). An address that leaves the lists and is listed again is told again.
@@ -58,7 +58,7 @@ flowchart LR
   F --> S[Store service]
   C1[First controller and its name policy] --> S
   C2[Current controller and its name policy] --> S
-  R[Current registry: names, subnames, holders, records controllers] --> S
+  R[Current registry: names, holders, records controllers] --> S
   B[BTCPay and its Bitcoin node] --> S
   S --> G[Operators' group]
   D[app.simplex.domains] -- wallet check: label, wallet --> S
