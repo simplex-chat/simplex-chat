@@ -50,7 +50,7 @@ The images go to `SNAPSHOT_DIR`, otherwise to `apps/multiplatform/common/build/s
 - an SMP server on 127.0.0.1:5223 whose `[NAMES]` section asks `names-resolver.py`, and a contact `ci_contact` whose address it resolves as `seeded.testing`, checked with a connect plan from another client;
 - last, `.simplex` names on a local chain with a second SMP server on 127.0.0.1:5224, whose address goes to `<dir>/names-chain-server`, and the store service: [names-chain](../names-chain/README.md) says what it starts, checks and writes.
 
-It writes the directory's address to `<dir>/directory-link` and the SMP server's to `<dir>/names-server`. The app reaches the names server only with private routing set to unknown servers (`ui start … NetworkSMPProxyMode=Unknown`), since the preset proxies can't reach 127.0.0.1, and with the test server's receiving role off: a directory can't answer requests whose reply queue is on it.
+It writes the directory's address to `<dir>/directory-link` and the SMP server's to `<dir>/names-server`. The app reaches the names server only with private routing off (`ui start … NetworkSMPProxyMode=Never`), since the preset proxies can't reach 127.0.0.1 and the agent sends name lookups through a proxy in every other mode, and with the test server's receiving role off: a directory can't answer requests whose reply queue is on it.
 
 ## The Claude job
 
