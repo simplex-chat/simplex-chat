@@ -27,6 +27,7 @@ export interface SessionFile {
   goal?: GoalState
   recap?: string
   title?: string
+  claudeProcess?: {pid: number; started?: string}
 }
 
 export interface ServerFile {
@@ -50,6 +51,16 @@ export function isSessionId(id: string): boolean {
 export function sessionFolder(root: string, id: string): string {
   if (!isSessionId(id)) throw new ExitError(`Not a Claude Code session ID: ${id}`, 2)
   return join(sessionsFolder(root), id.toLowerCase())
+}
+
+// spec: spec/architecture.md#files-withdrawalsfile
+export function withdrawalsFile(root: string, id: string): string {
+  return join(sessionFolder(root, id), "withdrawals")
+}
+
+// spec: spec/architecture.md#files-withdrawalsfile
+export function touchWithdrawalsFile(file: string): void {
+  writePrivateFile(file, `${process.hrtime.bigint()}\n`)
 }
 
 // spec: spec/architecture.md#files-sessionfile

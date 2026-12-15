@@ -128,11 +128,11 @@ describe("MCP", () => {
     expect((await body(response)).result).toMatchObject({protocolVersion: "2025-06-18", serverInfo: {name: "simplex-mcp", version: "0.1.0"}, instructions: "Use the tools."})
   })
 
-  it("lists the six tools with their schemas and caching fields", async () => {
+  it("lists the seven tools with their schemas and caching fields", async () => {
     await start()
     const {result} = await body(await post(modern("tools/list"), modernHeaders("tools/list")))
     expect(result).toMatchObject({ttlMs: 0, cacheScope: "private"})
-    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "download", "list", "leave"])
+    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave"])
     const send = result.tools.find(({name}: {name: string}) => name === "send")
     expect(send.inputSchema.properties.idle).toEqual({type: "number", minimum: 1, maximum: 300, description: "Seconds without a new response that end the wait once a response arrived. Default 30."})
     expect(send.outputSchema.required).toEqual(["action", "status"])
