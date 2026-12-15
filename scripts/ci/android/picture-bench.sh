@@ -15,7 +15,7 @@ run() {
   output=$(adb shell am instrument -w -e class chat.simplex.app.PictureBenchTest "$@" chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner)
   echo "$output" >> "$log"
   grep -q "^OK (1 test)" <<< "$output" || echo "| case $* failed, see the log | | | | | |"
-  sed -n 's/^BENCH //p' <<< "$output"
+  sed -n 's/^.*BENCH //p' <<< "$output"
 }
 
 {
