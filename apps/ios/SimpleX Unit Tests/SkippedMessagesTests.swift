@@ -12,9 +12,13 @@ final class SkippedMessagesTests: XCTestCase {
         XCTAssertEqual(requests(), [], "requests without recorded responses")
     }
 
+    func testSkippedMessagesText() {
+        XCTAssertEqual(ChatItem.getIntegrityErrorSample(fromMsgId: 2, toMsgId: 9).text, "8 skipped message(s)")
+        XCTAssertTrue(ChatItem.getIntegrityErrorSample(fromMsgId: Int64.min + 1, toMsgId: 99).text.hasSuffix(" skipped message(s)"))
+    }
+
     func testSkippedMessagesTextOfRecordedItems() async throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../tests/fixtures/api/messages/skipped-messages.json")
-        let commands = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [String: Any]])["commands"] ?? [:]
+        let commands = try XCTUnwrap((try fixtureJSON("messages/skipped-messages") as? [String: [String: Any]])?["commands"])
         sendSimpleXCmdStr = { [unowned self] cmd, _, _ in
             guard let response = commands[cmd] else { self.unrecordedRequest(cmd); return nil }
             return try? JSONSerialization.data(withJSONObject: singleFieldJSON(response))
