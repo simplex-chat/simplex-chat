@@ -29,7 +29,10 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - In the full matrix of build.yml, the whole suite runs on Linux x86_64, with GHC 9.6.3 and 8.10.7,
   and on macOS aarch64; on a draft pull request, the tests matched by its `ci-tests` block run.
   For a core change, in the runs for a pull request, the merge queue and a dispatch,
-  `/Media sandbox/` and `/Image resize/` also run on Linux aarch64.
+  `/Media sandbox/` and `/Image resize/` also run on Linux aarch64,
+  and in the full matrix on Windows x86_64 and macOS x86_64.
+  The picture sandbox is also tested in the apps' processes:
+  `PictureSandboxTest` in the Android emulator (android-emu) and `PictureSandboxTests` in the iOS simulator (ios-sim).
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 - The whole suite runs under `parallel` (Test.hs). A test that changes process-wide state, such as signal handlers,
   or that times calls of the picture sandbox's pool runs alone in a child process of the test binary:

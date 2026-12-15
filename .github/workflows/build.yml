@@ -1505,6 +1505,16 @@ jobs:
           ln -s /usr/bin/sqlite3 "$RUNNER_TEMP/sqlite3/sqlite3"
           echo "$RUNNER_TEMP/sqlite3" >> "$GITHUB_PATH"
 
+      - name: Run picture sandbox tests
+        if: matrix.should_run == true && matrix.arch == 'x86_64' && !inputs.bench
+        timeout-minutes: 30
+        shell: bash
+        env:
+          TESTS: "/Media sandbox/\n/Image resize/"
+        run: |
+          mkdir -p tests/tmp
+          scripts/ci/run-tests.sh "$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)"
+
       - name: Run tests
         id: tests
         if: matrix.should_run == true && matrix.arch == 'aarch64' && !inputs.bench
@@ -1902,6 +1912,18 @@ jobs:
           path=$(cabal list-bin simplex-chat | tail -n 1)
           echo "bin_path=$path" >> $GITHUB_OUTPUT
           echo "bin_hash=$(echo SHA2-256\(${{ matrix.cli_asset_name }}\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
+
+      # the host's Windows code: the watchdog's SuspendThread and trap flag, the vectored exception handler
+      - name: Run picture sandbox tests
+        if: steps.windows_cli_build.outcome == 'success'
+        timeout-minutes: 30
+        shell: msys2 {0}
+        env:
+          TESTS: "/Media sandbox/\n/Image resize/"
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          mkdir -p tests/tmp
+          scripts/ci/run-tests.sh "$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)"
 
       - name: Compute dependency cache key
         id: hash-deps
