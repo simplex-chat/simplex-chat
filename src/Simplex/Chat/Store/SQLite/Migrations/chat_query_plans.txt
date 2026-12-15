@@ -9063,6 +9063,10 @@ Query: SELECT timed_ttl FROM chat_items WHERE item_text = 'hello'
 Plan:
 SCAN chat_items
 
+Query: SELECT timed_ttl FROM chat_items WHERE item_text IN ('2', '3') ORDER BY chat_item_id
+Plan:
+SCAN chat_items
+
 Query: SELECT timed_ttl FROM chat_items WHERE item_text IN ('hello', 'hi') ORDER BY chat_item_id
 Plan:
 SCAN chat_items
