@@ -752,6 +752,7 @@ testRefundRefusals ps = withStoreService ps $ \_ _ cc -> do
 paidByBtc :: Text -> Text
 paidByBtc r = "order " <> r <> " of " <> addressText ownerA <> ": $100.00 by btc on invoice inv-" <> r <> " (provider reference ref-inv-" <> r <> ")"
 
+type role TurnHolder nominal
 data TurnHolder a = TurnHolder {thAction :: Async a, thRelease :: MVar ()}
 
 -- | Runs the action until its body is inside the turn, where the body waits for the release.

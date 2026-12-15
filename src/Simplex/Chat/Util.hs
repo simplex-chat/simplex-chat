@@ -60,6 +60,7 @@ liftIOEither :: (MonadIO m, MonadError e m) => IO (Either e a) -> m a
 liftIOEither a = liftIO a >>= liftEither
 {-# INLINE liftIOEither #-}
 
+type role InternalException nominal
 newtype InternalException e = InternalException {unInternalException :: e}
   deriving (Eq, Show)
 

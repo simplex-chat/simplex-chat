@@ -51,6 +51,7 @@ data ChatFeature
   | CFSessions
   deriving (Show)
 
+type role SChatFeature nominal
 data SChatFeature (f :: ChatFeature) where
   SCFTimedMessages :: SChatFeature 'CFTimedMessages
   SCFFullDelete :: SChatFeature 'CFFullDelete
@@ -151,6 +152,7 @@ setPreference_ f pref_ prefs =
     SCFCalls -> prefs {calls = pref_}
     SCFSessions -> prefs {sessions = pref_}
 
+type role NoJSON nominal
 newtype NoJSON a = NoJSON {unNoJSON :: Maybe a}
   deriving (Eq, Show)
 
@@ -220,6 +222,7 @@ data GroupFeature
   | GFEditing
   deriving (Show)
 
+type role SGroupFeature nominal
 data SGroupFeature (f :: GroupFeature) where
   SGFTimedMessages :: SGroupFeature 'GFTimedMessages
   SGFDirectMessages :: SGroupFeature 'GFDirectMessages
@@ -515,6 +518,7 @@ data FullPreferences = FullPreferences
   }
   deriving (Eq, Show)
 
+type role ListDef nominal
 newtype ListDef a = ListDef [a]
   deriving (Eq, Show)
   deriving newtype (ToJSON)
@@ -558,6 +562,7 @@ data ContactUserPreferences = ContactUserPreferences
   }
   deriving (Eq, Show)
 
+type role ContactUserPreference nominal
 data ContactUserPreference p = ContactUserPreference
   { enabled :: PrefEnabled,
     userPreference :: ContactUserPref p,
@@ -565,6 +570,7 @@ data ContactUserPreference p = ContactUserPreference
   }
   deriving (Eq, Show)
 
+type role ContactUserPref nominal
 data ContactUserPref p = CUPContact {preference :: p} | CUPUser {preference :: p}
   deriving (Eq, Show)
 

@@ -148,6 +148,7 @@ data AServerOperator = forall s. ASO (SDBStored s) (ServerOperator' s)
 
 deriving instance Show AServerOperator
 
+type role ServerOperator' nominal
 data ServerOperator' s = ServerOperator
   { operatorId :: DBEntityId' s,
     operatorTag :: Maybe OperatorTag,
@@ -211,6 +212,7 @@ data UpdatedUserOperatorServers = UpdatedUserOperatorServers
   }
   deriving (Show)
 
+type role ValidatedProtoServer nominal
 data ValidatedProtoServer p = ValidatedProtoServer {unVPS :: Either Text (ProtoServerWithAuth p)}
   deriving (Show)
 
@@ -249,10 +251,12 @@ type UserServer p = UserServer' 'DBStored p
 
 type NewUserServer p = UserServer' 'DBNew p
 
+type role AUserServer nominal
 data AUserServer p = forall s. AUS (SDBStored s) (UserServer' s p)
 
 deriving instance Show (AUserServer p)
 
+type role UserServer' nominal nominal
 data UserServer' s (p :: ProtocolType) = UserServer
   { serverId :: DBEntityId' s,
     server :: ProtoServerWithAuth p,
@@ -276,6 +280,7 @@ data AUserChatRelay = forall s. AUCR (SDBStored s) (UserChatRelay' s)
 
 deriving instance Show AUserChatRelay
 
+type role UserChatRelay' nominal
 data UserChatRelay' s = UserChatRelay
   { chatRelayId :: DBEntityId' s,
     address :: ShortLinkContact,
@@ -453,7 +458,7 @@ chatRelayAddress UserChatRelay {address} = address
 agentServerCfgs :: UserProtocol p => SProtocolType p -> [(Text, ServerOperator)] -> [UserServer' s p] -> [ServerCfg p]
 agentServerCfgs p opDomains = mapMaybe agentServer
   where
-    agentServer :: UserServer' s p -> Maybe (ServerCfg p)
+    agentServer :: UserServer' s p' -> Maybe (ServerCfg p')
     agentServer srv@UserServer {server, enabled, roles = srvRoles} =
       case find (\(d, _) -> any (matchingHost d) (srvHost srv)) opDomains of
         Just (_, op@ServerOperator {operatorId = DBEntityId opId, enabled = opEnabled})

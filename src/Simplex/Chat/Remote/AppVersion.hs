@@ -54,6 +54,7 @@ mkAppVersionRange v1 v2
   | v1 <= v2 = AppVRange v1 v2
   | otherwise = error "invalid version range"
 
+type role AppCompatible nominal
 newtype AppCompatible a = AppCompatible_ a
 
 pattern AppCompatible :: a -> AppCompatible a

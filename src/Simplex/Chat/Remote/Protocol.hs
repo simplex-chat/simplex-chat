@@ -76,6 +76,7 @@ data RemoteResponse
   | RRProtocolError {remoteProcotolError :: RemoteProtocolError} -- The protocol error happened on the server side
   deriving (Show)
 
+type role RRResult nominal
 data RRResult r
   = RRResult {result :: r}
   | RRError {error :: ChatError}

@@ -63,6 +63,7 @@ data ChatType = CTDirect | CTGroup | CTLocal | CTContactRequest | CTContactConne
 
 $(JQ.deriveJSON (enumJSON $ dropPrefix "CT") ''ChatType)
 
+type role SChatType nominal
 data SChatType (c :: ChatType) where
   SCTDirect :: SChatType 'CTDirect
   SCTGroup :: SChatType 'CTGroup
@@ -166,6 +167,7 @@ chatNameStr (ChatName cType name) = T.unpack $ chatTypeStr cType <> if T.any isS
 data ChatRef = ChatRef {chatType :: ChatType, chatId :: Int64, chatScope :: Maybe GroupChatScope}
   deriving (Eq, Show, Ord)
 
+type role ChatInfo nominal
 data ChatInfo (c :: ChatType) where
   DirectChat :: Contact -> ChatInfo 'CTDirect
   GroupChat :: GroupInfo -> Maybe GroupChatScopeInfo -> ChatInfo 'CTGroup
@@ -255,6 +257,7 @@ instance ToJSON AChatInfo where
   toJSON (AChatInfo _ c) = J.toJSON c
   toEncoding (AChatInfo _ c) = J.toEncoding c
 
+type role ChatItem nominal nominal
 data ChatItem (c :: ChatType) (d :: MsgDirection) = ChatItem
   { chatDir :: CIDirection c d,
     meta :: CIMeta c d,
@@ -295,6 +298,7 @@ userMentioned :: GroupMember -> Bool -> Bool -> Map MemberName CIMention -> Bool
 userMentioned membership senderBlocked userReply mentions =
   not senderBlocked && (userReply || any (\CIMention {memberId} -> sameMemberId memberId membership) mentions)
 
+type role CIDirection nominal nominal
 data CIDirection (c :: ChatType) (d :: MsgDirection) where
   CIDirectSnd :: CIDirection 'CTDirect 'MDSnd
   CIDirectRcv :: CIDirection 'CTDirect 'MDRcv
@@ -306,6 +310,7 @@ data CIDirection (c :: ChatType) (d :: MsgDirection) where
 
 deriving instance Show (CIDirection c d)
 
+type role CCIDirection nominal
 data CCIDirection c = forall d. MsgDirectionI d => CCID (SMsgDirection d) (CIDirection c d)
 
 data ACIDirection = forall c d. (ChatTypeI c, MsgDirectionI d) => ACID (SChatType c) (SMsgDirection d) (CIDirection c d)
@@ -343,6 +348,7 @@ jsonACIDirection = \case
 data CIReactionCount = CIReactionCount {reaction :: MsgReaction, userReacted :: Bool, totalReacted :: Int}
   deriving (Show)
 
+type role CChatItem nominal
 data CChatItem c = forall d. MsgDirectionI d => CChatItem (SMsgDirection d) (ChatItem c d)
 
 deriving instance Show (CChatItem c)
@@ -393,6 +399,7 @@ ciReactionAllowed :: ChatItem c d -> Bool
 ciReactionAllowed ChatItem {meta = CIMeta {itemDeleted = Just _}} = False
 ciReactionAllowed ChatItem {content} = isJust $ ciMsgContent content
 
+type role ChatDirection nominal nominal
 data ChatDirection (c :: ChatType) (d :: MsgDirection) where
   CDDirectSnd :: Contact -> ChatDirection 'CTDirect 'MDSnd
   CDDirectRcv :: Contact -> ChatDirection 'CTDirect 'MDRcv
@@ -435,6 +442,7 @@ contactChatDeleted = \case
   CDDirectRcv Contact {chatDeleted} -> chatDeleted
   _ -> False
 
+type role NewChatItem nominal
 data NewChatItem d = NewChatItem
   { createdByMsgId :: Maybe MessageId,
     itemSent :: SMsgDirection d,
@@ -447,6 +455,8 @@ data NewChatItem d = NewChatItem
     createdAt :: UTCTime
   }
   deriving (Show)
+
+type role Chat nominal
 
 -- | type to show one chat with messages
 data Chat c = Chat
@@ -485,12 +495,14 @@ data AChatItem = forall c d. (ChatTypeI c, MsgDirectionI d) => AChatItem (SChatT
 
 deriving instance Show AChatItem
 
+type role JSONAnyChatItem nominal nominal
 data JSONAnyChatItem c d = JSONAnyChatItem {chatInfo :: ChatInfo c, chatItem :: ChatItem c d}
 
 data AChatItemUpdate = forall c d. (ChatTypeI c, MsgDirectionI d) => AChatItemUpdate (SChatType c) (SMsgDirection d) (ChatInfo c) (ChatItem c d) (ChatItem c d)
 
 deriving instance Show AChatItemUpdate
 
+type role JSONAnyChatItemUpdate nominal nominal
 data JSONAnyChatItemUpdate c d = JSONAnyChatItemUpdate {chatInfo :: ChatInfo c, chatItem :: ChatItem c d, prevChatItem :: ChatItem c d}
 
 updatedAChatItem :: AChatItemUpdate -> AChatItem
@@ -522,6 +534,7 @@ updateFileStatus ci@ChatItem {file} status = case file of
   Nothing -> ci
 
 -- This type is not saved to DB, so all JSON encodings are platform-specific
+type role CIMeta nominal nominal
 data CIMeta (c :: ChatType) (d :: MsgDirection) = CIMeta
   { itemId :: ChatItemId,
     itemTs :: ChatItemTs,
@@ -650,6 +663,7 @@ rcvGroupCITimed = rcvCITimed_ . groupTimedTTL
 rcvCITimed_ :: Maybe (Maybe Int) -> Maybe Int -> Maybe CITimed
 rcvCITimed_ chatTTL itemTTL = (`CITimed` Nothing) <$> (chatTTL >> itemTTL)
 
+type role CIQuote nominal
 data CIQuote (c :: ChatType) = CIQuote
   { chatDir :: CIQDirection c,
     itemId :: Maybe ChatItemId, -- Nothing in case MsgRef references the item the user did not receive yet
@@ -678,6 +692,7 @@ mkCIQuote chatDir itemId sharedMsgId sentAt content = CIQuote {chatDir, itemId, 
 quoteItemId :: CIQuote c -> Maybe ChatItemId
 quoteItemId CIQuote {itemId} = itemId
 
+type role CIReaction nominal nominal
 data CIReaction (c :: ChatType) (d :: MsgDirection) = CIReaction
   { chatDir :: CIDirection c d,
     chatItem :: CChatItem c,
@@ -692,6 +707,7 @@ data ACIReaction = forall c d. ChatTypeI c => ACIReaction (SChatType c) (SMsgDir
 
 deriving instance Show ACIReaction
 
+type role JSONCIReaction nominal nominal
 data JSONCIReaction c d = JSONCIReaction {chatInfo :: ChatInfo c, chatReaction :: CIReaction c d}
 
 data MemberReaction = MemberReaction
@@ -706,6 +722,7 @@ type family ChatTypeQuotable (a :: ChatType) :: Constraint where
   ChatTypeQuotable a =
     (Int ~ Bool, TypeError ('Type.Text "ChatType " ':<>: 'ShowType a ':<>: 'Type.Text " cannot be quoted"))
 
+type role CIQDirection nominal
 data CIQDirection (c :: ChatType) where
   CIQDirectSnd :: CIQDirection 'CTDirect
   CIQDirectRcv :: CIQDirection 'CTDirect
@@ -741,6 +758,7 @@ quoteMsgDirection = \case
   CIQGroupSnd -> MDSnd
   CIQGroupRcv _ -> MDRcv
 
+type role CIFile nominal
 data CIFile (d :: MsgDirection) = CIFile
   { fileId :: Int64,
     fileName :: String,
@@ -778,6 +796,7 @@ instance TextEncoding FileProtocol where
     FPXFTP -> "xftp"
     FPLocal -> "local"
 
+type role CIFileStatus nominal
 data CIFileStatus (d :: MsgDirection) where
   CIFSSndStored :: CIFileStatus 'MDSnd
   CIFSSndTransfer :: {sndProgress :: Int64, sndTotal :: Int64} -> CIFileStatus 'MDSnd
@@ -999,6 +1018,7 @@ mkCIFileInfo CIFile {fileId, fileStatus, fileSource} =
       filePath = CF.filePath <$> fileSource
     }
 
+type role CIStatus nominal
 data CIStatus (d :: MsgDirection) where
   CISSndNew :: CIStatus 'MDSnd
   CISSndSent :: SndCIStatusProgress -> CIStatus 'MDSnd
@@ -1230,6 +1250,7 @@ data SndMessage = SndMessage
   }
   deriving (Show)
 
+type role NewRcvMessage nominal
 data NewRcvMessage e = NewRcvMessage
   { chatMsgEvent :: ChatMsgEvent e,
     verifiedMsg :: VerifiedMsg e,
@@ -1293,6 +1314,7 @@ msgMetaToJson MsgMeta {integrity, recipient = (rcvId, rcvTs), broker = (serverId
       sndId
     }
 
+type role MsgDeliveryStatus nominal
 data MsgDeliveryStatus (d :: MsgDirection) where
   MDSRcvAgent :: MsgDeliveryStatus 'MDRcv
   MDSRcvAcknowledged :: MsgDeliveryStatus 'MDRcv -- not used
@@ -1340,6 +1362,7 @@ msgDeliveryStatusT' s =
       Just Refl -> Just st
       _ -> Nothing
 
+type role CIDeleted nominal
 data CIDeleted (c :: ChatType) where
   CIDeleted :: Maybe UTCTime -> CIDeleted c
   CIBlocked :: Maybe UTCTime -> CIDeleted 'CTGroup
@@ -1598,8 +1621,8 @@ instance forall c. ChatTypeI c => FromJSON (CChatItem c) where
   parseJSON v = J.withObject "CChatItem" parse v
     where
       parse o = do
-        CCID d (_ :: CIDirection c d) <- o .: "chatDir"
-        ci <- J.parseJSON @(ChatItem c d) v
+        CCID d (_ :: CIDirection c d') <- o .: "chatDir"
+        ci <- J.parseJSON @(ChatItem c d') v
         pure $ CChatItem d ci
 
 instance ChatTypeI c => ToJSON (CChatItem c) where
@@ -1653,8 +1676,8 @@ instance FromJSON AnyCIReaction where
   parseJSON v = J.withObject "AnyCIReaction" parse v
     where
       parse o = do
-        ACID c d (_ :: CIDirection c d) <- o .: "chatDir"
-        ACIR c d <$> J.parseJSON @(CIReaction c d) v
+        ACID c d (_ :: CIDirection c' d') <- o .: "chatDir"
+        ACIR c d <$> J.parseJSON @(CIReaction c' d') v
 
 instance ChatTypeI c => ToJSON (JSONCIReaction c d) where
   toJSON = $(JQ.mkToJSON defaultJSON ''JSONCIReaction)

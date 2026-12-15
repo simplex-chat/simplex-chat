@@ -125,6 +125,7 @@ crDirectoryEvent_ = \case
 
 data DirectoryRole = DRUser | DRAdmin | DRSuperUser
 
+type role SDirectoryRole nominal
 data SDirectoryRole (r :: DirectoryRole) where
   SDRUser :: SDirectoryRole 'DRUser
   SDRAdmin :: SDirectoryRole 'DRAdmin
@@ -132,6 +133,7 @@ data SDirectoryRole (r :: DirectoryRole) where
 
 deriving instance Show (SDirectoryRole r)
 
+type role DirectoryCmdTag nominal
 data DirectoryCmdTag (r :: DirectoryRole) where
   DCHelp_ :: DirectoryCmdTag 'DRUser
   DCSearchNext_ :: DirectoryCmdTag 'DRUser
@@ -164,6 +166,7 @@ data ADirectoryCmdTag = forall r. ADCT (SDirectoryRole r) (DirectoryCmdTag r)
 data DirectoryHelpSection = DHSRegistration | DHSCommands
   deriving (Show)
 
+type role DirectoryCmd nominal
 data DirectoryCmd (r :: DirectoryRole) where
   DCHelp :: DirectoryHelpSection -> DirectoryCmd 'DRUser
   DCSearchGroup :: Text -> Maybe MarkdownList -> DirectoryCmd 'DRUser

@@ -84,6 +84,7 @@ data DBMigrationResult
 
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "DBM") ''DBMigrationResult)
 
+type role APIResult nominal
 data APIResult r
   = APIResult  {remoteHostId :: Maybe RemoteHostId, result :: r}
   | APIError {remoteHostId :: Maybe RemoteHostId, error :: ChatError}

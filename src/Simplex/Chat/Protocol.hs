@@ -180,6 +180,7 @@ updateEntityConnStatus connEntity connStatus = case connEntity of
 
 data MsgEncoding = Binary | Json
 
+type role SMsgEncoding nominal
 data SMsgEncoding (e :: MsgEncoding) where
   SBinary :: SMsgEncoding 'Binary
   SJson :: SMsgEncoding 'Json
@@ -203,6 +204,7 @@ checkEncoding x = case testEquality (encoding @e) (encoding @e') of
   Just Refl -> Right x
   Nothing -> Left "bad encoding"
 
+type role AppMessage nominal
 data AppMessage (e :: MsgEncoding) where
   AMJson :: AppMessageJson -> AppMessage 'Json
   AMBinary :: AppMessageBinary -> AppMessage 'Binary
@@ -332,6 +334,7 @@ data GrpMemDel = GrpMemDel
   }
   deriving (Eq, Show)
 
+type role ChatMessage nominal
 data ChatMessage e = ChatMessage
   { chatVRange :: VersionRangeChat,
     msgId :: Maybe SharedMsgId,
@@ -358,6 +361,8 @@ data SignedMsg = SignedMsg
   }
   deriving (Show)
 
+type role VerifiedMsg nominal
+
 -- | Post-verification message. Encodes the invariant that signature
 -- has been checked (or wasn't required). Store and forward functions
 -- accept only VerifiedMsg, preventing unverified messages from being persisted.
@@ -365,6 +370,7 @@ data VerifiedMsg e
   = VMUnsigned (ChatMessage e)
   | VMSigned MsgSigStatus SignedMsg (ChatMessage e)
 
+type role ParsedMsg nominal
 data ParsedMsg e = ParsedMsg (Maybe GrpMsgForward) (Maybe SignedMsg) (ChatMessage e)
 
 data AParsedMsg = forall e. MsgEncodingI e => APMsg (SMsgEncoding e) (ParsedMsg e)
@@ -481,6 +487,7 @@ signChatMsgBody MsgSigning {bindingTag, bindingData, keyRef, privKey} msgBody =
   let sig = C.ASignature C.SEd25519 $ C.sign' privKey (encodeChatBinding bindingTag bindingData <> msgBody)
    in SignedMsg {chatBinding = bindingTag, signatures = MsgSignature keyRef sig L.:| [], signedBody = msgBody}
 
+type role ChatMsgEvent nominal
 data ChatMsgEvent (e :: MsgEncoding) where
   XMsgNew :: MsgContainer -> ChatMsgEvent 'Json
   XMsgFileDescr :: {msgId :: SharedMsgId, fileDescr :: FileDescr, fileExpires :: Maybe UTCTime, fileBadge :: Maybe BadgeProof} -> ChatMsgEvent 'Json
@@ -1143,6 +1150,7 @@ instance FromField MsgContent where
 
 data ACMEventTag = forall e. MsgEncodingI e => ACMEventTag (SMsgEncoding e) (CMEventTag e)
 
+type role CMEventTag nominal
 data CMEventTag (e :: MsgEncoding) where
   XMsgNew_ :: CMEventTag 'Json
   XMsgFileDescr_ :: CMEventTag 'Json

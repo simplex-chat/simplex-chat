@@ -48,6 +48,7 @@ instance FromField MsgDirection where fromField = fromIntField_ msgDirectionIntP
 
 instance ToField MsgDirection where toField = toField . msgDirectionInt
 
+type role SMsgDirection nominal
 data SMsgDirection (d :: MsgDirection) where
   SMDRcv :: SMsgDirection 'MDRcv
   SMDSnd :: SMsgDirection 'MDSnd
@@ -139,6 +140,7 @@ ciDeleteModeToText = \case
 -- This type is used both in API and in DB, so we use different JSON encodings for the database and for the API
 -- ! Nested sum types also have to use different encodings for database and API
 -- ! to avoid breaking cross-platform compatibility, see RcvGroupEvent and SndGroupEvent
+type role CIContent nominal
 data CIContent (d :: MsgDirection) where
   CISndMsgContent :: MsgContent -> CIContent 'MDSnd
   CIRcvMsgContent :: MsgContent -> CIContent 'MDRcv

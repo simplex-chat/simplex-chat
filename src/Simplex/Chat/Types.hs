@@ -1881,6 +1881,7 @@ type ConnReqInvitation = ConnectionRequestUri 'CMInvitation
 
 type ConnReqContact = ConnectionRequestUri 'CMContact
 
+type role ConnectTarget nominal
 data ConnectTarget (m :: ConnectionMode) where
   CTFullContact :: ConnectionRequestUri 'CMContact -> ConnectTarget 'CMContact
   CTShortContact :: ContactNameOrLink -> ConnectTarget 'CMContact

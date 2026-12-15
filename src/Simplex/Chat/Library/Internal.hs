@@ -3053,6 +3053,7 @@ saveSndChatItem' user cd msg content ciFile quotedItem itemForwarded itemTimed l
     [Right ci] -> pure ci
     _ -> throwChatError $ CEInternalError "saveSndChatItem': expected 1 item"
 
+type role NewSndChatItemData nominal
 data NewSndChatItemData c = NewSndChatItemData
   { msg :: SndMessage,
     content :: CIContent 'MDSnd,

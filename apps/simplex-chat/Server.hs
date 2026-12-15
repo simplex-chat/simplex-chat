@@ -36,8 +36,10 @@ import UnliftIO.STM
 data ChatSrvRequest = ChatSrvRequest {corrId :: Text, cmd :: Text}
   deriving (Generic, FromJSON)
 
+type role ChatSrvResponse nominal
 data ChatSrvResponse r = ChatSrvResponse {corrId :: Maybe Text, resp :: CSRBody r}
 
+type role CSRBody nominal
 data CSRBody r = CSRBody {csrBody :: Either ChatError r}
 
 -- backwards compatible encoding, to avoid breaking any chat bots

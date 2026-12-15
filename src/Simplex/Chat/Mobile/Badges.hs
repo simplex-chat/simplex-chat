@@ -39,6 +39,7 @@ data BadgeIssueReq = BadgeIssueReq
     request :: BadgeRequest
   }
 
+type role BadgeResult nominal
 data BadgeResult r
   = BadgeResult {result :: r}
   | BadgeError {error :: Text}
