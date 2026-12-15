@@ -1940,12 +1940,13 @@ withStoreTx rollbackOn action = do
           rolledBack (StoreTxRollback e) = pure $ Left e
           beginStoreTx = atomically $ readTVar chatActivated >>= checkSTM >> modifyTVar' openStoreTxs (+ 1)
           endStoreTx = atomically $ modifyTVar' openStoreTxs (subtract 1)
-      committed <- liftIO $ E.bracket_ beginStoreTx endStoreTx $ ((Right <$> withTransaction chatStore run) `E.catch` rolledBack) `catchOwn'` handleDBErrors
-      case committed of
-        Right r -> do
-          lift . sequence_ . reverse =<< readTVarIO afterCommitQ
-          pure r
-        Left e -> throwError e
+      committed <- liftIO $ E.bracket_ beginStoreTx endStoreTx $ do
+        txResult <- ((Right <$> withTransaction chatStore run) `E.catch` rolledBack) `catchOwn'` handleDBErrors
+        case txResult of
+          Right _ -> runReaderT (sequence_ . reverse =<< readTVarIO afterCommitQ) cc
+          Left _ -> pure ()
+        pure txResult
+      either throwError pure committed
 
 inSavepoint :: StoreTx -> IO a -> IO a
 inSavepoint StoreTx {txConn = db, txAborted} action = do

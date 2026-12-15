@@ -1950,7 +1950,8 @@ testSuspendDuringHandling ps = do
       bob ##> "/_app suspend 0"
       bob <// 500000
       releaseHandling
-      bob <### ["ok", WithTime "alice> hello"]
+      bob <# "alice> hello"
+      bob <## "ok"
       handling <- async $ runInStoreTx bob False (pure ())
       threadDelay 500000
       (isNothing <$> poll handling) `shouldReturn` True
