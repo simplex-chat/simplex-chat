@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -143,9 +144,9 @@ fun BadgeStoreFooter(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun BadgeInvestorOffer(level: BadgeLevel, shown: Boolean = true) {
+fun BadgeInvestorOffer(level: BadgeLevel, shown: Boolean = !platform.androidIsPlayStoreBuild) {
   val uriHandler = LocalUriHandler.current
-  Column(Modifier.alpha(if (shown) 1f else 0f), horizontalAlignment = Alignment.CenterHorizontally) {
+  Column(if (shown) Modifier else Modifier.alpha(0f).clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
     Text(
       stringResource(level.investorOffer),
       style = MaterialTheme.typography.body2,
