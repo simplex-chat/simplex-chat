@@ -111,7 +111,7 @@ const char *frames_still(Image *image, uint32_t width, uint32_t height, uint32_t
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, uint32_t orientation,
                            Image *metadata);
 
-const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *duration);
+const char *frames_next(const uint8_t **pixels, uint32_t *duration);
 
 void frames_close(void);
 

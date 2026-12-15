@@ -235,7 +235,7 @@ static void restart_frames(void)
   frames.shown = 0;
 }
 
-const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *duration)
+const char *frames_next(const uint8_t **pixels, uint32_t *duration)
 {
   const uint8_t *canvas;
   const char *error;
@@ -245,7 +245,7 @@ const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *dura
   *duration = 0;
   if (!frames.animation.next)
     return NULL;
-  if (restart || frames.shown == frames.length)
+  if (frames.shown == frames.length)
     restart_frames();
   if (frames.shown < frames.decodable && (error = frames.animation.next(frames.animation.state, &canvas, duration))) {
     if (frames.shown == 0)

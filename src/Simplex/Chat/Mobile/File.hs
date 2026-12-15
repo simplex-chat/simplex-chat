@@ -244,8 +244,10 @@ cChatPrepareImage cPath fd picked share square maxSize png previewMaxSize memory
 cChatImageOpen :: CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
 cChatImageOpen cSource cCryptoArgs picked maxWidth maxHeight info =
   (openSource =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show) >>= \case
-    Right (opened, Info {width, height, frameCount, loopCount, hasAlpha, profile}, frames) -> do
-      pokeInfo [openedStatus opened, width, height, frameCount, loopCount, fromEnum hasAlpha, fromEnum $ profile == CPDisplayP3]
+    Right (opened, frames) -> do
+      let (width, height) = framesSize frames
+          ImageHeader {frameCount, loopCount} = framesHeader frames
+      pokeInfo [openedStatus opened, width, height, frameCount, loopCount, fromEnum $ framesAlpha frames, fromEnum $ framesProfile frames == CPDisplayP3]
       castStablePtrToPtr <$> newStablePtr frames
     Left e -> nullPtr <$ pokeInfo [failureStatus e, 0, 0, 0, 0, 0, 0]
   where

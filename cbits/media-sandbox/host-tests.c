@@ -1,0 +1,198 @@
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+#include <stdlib.h>
+#include <string.h>
+#include "host.h"
+
+typedef struct {
+  uint32_t argument, value;
+} Test;
+
+static void load(sandbox *session, void *argument)
+{
+  Test *call = argument;
+
+  call->value = w2c_image_load(&session->instance, call->argument);
+}
+
+static void spin(sandbox *session, void *argument)
+{
+  (void)argument;
+  w2c_image_spin(&session->instance);
+}
+
+static void tree(sandbox *session, void *argument)
+{
+  Test *call = argument;
+
+  call->value = w2c_image_tree(&session->instance, call->argument);
+}
+
+static void grow(sandbox *session, void *argument)
+{
+  Test *call = argument;
+
+  call->value = w2c_image_grow(&session->instance, call->argument);
+}
+
+typedef struct {
+  uint32_t address, length, format, width, height;
+  const uint8_t *data;
+  sandbox_header header;
+  int status;
+} Placed;
+
+static void place(sandbox *session, const Placed *placed)
+{
+  if (placed->length && host_in_memory(session, placed->address, placed->length))
+    memcpy(session->env.memory.data + placed->address, placed->data, placed->length);
+}
+
+static void read_placed_header(sandbox *session, void *argument)
+{
+  Placed *placed = argument;
+
+  place(session, placed);
+  placed->status = host_read_header(session, placed->address, &placed->header);
+}
+
+static int run_test(const sandbox_limits *limits, size_t size, Call call, void *argument, char *message)
+{
+  sandbox *session;
+  int status = host_start(limits, size, NULL, NULL, call, argument, &session);
+
+  message[0] = 0;
+  if (session)
+    memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
+  sandbox_close(session);
+  return status;
+}
+
+int sandbox_load(const sandbox_limits *limits, uint32_t address, uint32_t *value, char *message)
+{
+  Test test = {address, 0};
+  int status = run_test(limits, 0, load, &test, message);
+
+  *value = test.value;
+  return status;
+}
+
+int sandbox_spin(const sandbox_limits *limits, char *message)
+{
+  Test test = {0, 0};
+
+  return run_test(limits, 0, spin, &test, message);
+}
+
+int sandbox_tree(const sandbox_limits *limits, uint32_t depth, uint32_t *value, char *message)
+{
+  Test test = {depth, 0};
+  int status = run_test(limits, 0, tree, &test, message);
+
+  *value = test.value;
+  return status;
+}
+
+int sandbox_grow(const sandbox_limits *limits, uint32_t iterations, uint32_t *pages, char *message)
+{
+  Test test = {iterations, 0};
+  int status = run_test(limits, 0, grow, &test, message);
+
+  *pages = test.value;
+  return status;
+}
+
+int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *data, size_t size, char *message)
+{
+  Probe probing = {0};
+  Test growth = {0, 0}, beyond = {UINT32_MAX, 0};
+  sandbox *session;
+  int status = host_start(limits, size, host_read_memory, (void *)data, host_probe, &probing, &session);
+
+  message[0] = 0;
+  if (status == 0 && (status = host_guarded(session, grow, &growth)) == 0)
+    status = host_guarded(session, load, &beyond);
+  if (session)
+    memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
+  sandbox_close(session);
+  return status;
+}
+
+int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, sandbox_header *header, char *message)
+{
+  Placed placed = {.address = address, .length = length, .data = data};
+  int status = run_test(limits, 0, read_placed_header, &placed, message);
+
+  *header = placed.header;
+  return status ? status : placed.status;
+}
+
+static void read_placed_start(sandbox *session, void *argument)
+{
+  Placed *placed = argument;
+  sandbox_frames frames = {0};
+
+  place(session, placed);
+  session->header.width = placed->width;
+  session->header.height = placed->height;
+  placed->status = host_read_start(session, placed->address, &frames);
+}
+
+int sandbox_read_start(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
+                       char *message)
+{
+  Placed placed = {.address = address, .length = length, .width = width, .height = height, .data = data};
+  int status = run_test(limits, 0, read_placed_start, &placed, message);
+
+  return status ? status : placed.status;
+}
+
+static void read_placed_frame(sandbox *session, void *argument)
+{
+  Placed *placed = argument;
+  uint8_t *pixels;
+  uint32_t duration;
+
+  host_leave_module(session);
+  pixels = malloc((size_t)placed->width * placed->height * 4 + 1);
+  place(session, placed);
+  session->frame_width = placed->width;
+  session->frame_height = placed->height;
+  placed->status = pixels ? host_read_frame(session, placed->address, placed->format, pixels, (size_t)placed->width * 4, &duration) : SANDBOX_OUT_OF_MEMORY;
+  free(pixels);
+  host_enter_module(session);
+}
+
+int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
+                       char *message)
+{
+  Placed placed = {.address = address, .length = length, .format = PIXELS_BGRA, .width = width, .height = height, .data = data};
+  int status = run_test(limits, 0, read_placed_frame, &placed, message);
+
+  return status ? status : placed.status;
+}
+
+int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message)
+{
+  Test test = {0, 0};
+#ifdef _WIN32
+  (void)replaced;
+  return run_test(limits, 0, load, &test, message);
+#else
+  const int signal = replaced == 0 ? DEADLINE_SIGNAL : replaced == 1 ? SIGSEGV : SIGBUS;
+  struct sigaction other, saved;
+  int status;
+
+  if (!host_run_watchdog() || !host_handle_faults())
+    return SANDBOX_OUT_OF_MEMORY;
+  memset(&other, 0, sizeof(other));
+  other.sa_handler = SIG_IGN;
+  sigemptyset(&other.sa_mask);
+  if (sigaction(signal, &other, &saved) != 0)
+    return SANDBOX_INVALID_ARGUMENT;
+  status = run_test(limits, 0, load, &test, message);
+  sigaction(signal, &saved, NULL);
+  return status;
+#endif
+}

@@ -33,7 +33,7 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 - The whole suite runs under `parallel` (Test.hs). A test that changes process-wide state, such as signal handlers,
   or that times calls of the picture sandbox's pool runs alone in a child process of the test binary:
-  `alone` of MediaSandboxTests.hs runs it with `SANDBOX_TEST_ALONE` naming it in `aloneTests`.
+  `alone` of MediaSandboxTests.hsc runs it with `SANDBOX_TEST_ALONE` naming it in `aloneTests`.
 - Speed and memory of sending and showing pictures against master's code: the benchmark `picture-bench`
   ([CI guide, Picture benchmark](../../scripts/ci/README.md#picture-benchmark)).
 
@@ -54,7 +54,7 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 | `/Operators/` | OperatorTests.hs | server operators, usage conditions, validation of user servers |
 | `/Member relations/` | MemberRelationsTests.hs | member relation vectors |
 | `/Image resize/` | ImageTests.hs | master's image resizing, kept as the reference in tests/Simplex/Chat/Image.hs; pictures prepared through the sandbox with its bytes on Linux, on aarch64 with one measured exception, and elsewhere within 0.1% of its size and 2 of 255 per pixel; image previews of sent and forwarded pictures |
-| `/Media sandbox/` | MediaSandboxTests.hs | the picture sandbox of cbits/media-sandbox: its readers on the test images of its libraries, the limits and checks of its host, frames, and prepared pictures |
+| `/Media sandbox/` | MediaSandboxTests.hsc, with the host's test calls of cbits/media-sandbox/host-tests.c | the picture sandbox of cbits/media-sandbox: its readers on the test images of its libraries, the limits and checks of its host, frames, and prepared pictures |
 | `/Supporter badges/` | BadgeTests.hs | badge credentials and proofs |
 | `/WebRTC encryption/` | WebRTCTests.hs | encryption of call media frames; SQLite only |
 | `/Remote session/` | RemoteTests.hs | a desktop controlling a mobile: handshake, messages, files |

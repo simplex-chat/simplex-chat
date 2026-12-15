@@ -7,15 +7,17 @@ Line numbers are of master 50008600cd. Kotlin paths start at `apps/multiplatform
 
 ## 1. Types
 
-The core's API over the sandbox, built in pull request 2 on the host API of `Simplex.Chat.MediaSandbox`
-(pull request 1: header, decode, frames and prepare, each over bytes or a reader, with the limits of each call):
+The core's API over the sandbox, the module `Simplex.Chat.Picture` over the host's C calls:
 
 ```haskell
-data Input = InputBytes ByteString | InputHandle Handle -- a descriptor is read through fdToHandle
+data Input
+  = InputBytes ByteString
+  | InputHandle Handle -- a descriptor is read through fdToHandle
+  | InputReader Word64 (Word64 -> Ptr Word8 -> Int -> IO Bool) -- the size, and a read of n bytes at an offset
 
-data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int}
+data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int, timeoutMs :: Int}
 
-pickedLimits :: Limits -- 2^28 pixels; maxDecodeMemoryMB of Simplex.Chat.Picture, as master's (512 MiB on phones, 1024 MiB on desktop), for the file and the memory
+pickedLimits :: Limits -- 2^28 pixels; maxDecodeMemoryMB, as master's (512 MiB on phones, 1024 MiB on desktop), for the file and the memory
 othersLimits :: Limits -- 4320 × 4320 pixels; 128 MiB for the file and the memory
 
 data Opened
@@ -24,32 +26,28 @@ data Opened
   | OpenedFirstFrame -- an animation outside the bounds of animations
   | OpenedBeyondOthers -- an animation beyond othersLimits by its pixels, file size or memory estimate (a received one only by the estimate), opened as OpenedFirstFrame
 
-data Info = Info
-  { width :: Int, -- after the EXIF orientation; the decode size that the sandbox computes from the box (§6.1, readers)
-    height :: Int,
-    frameCount :: Int,
-    loopCount :: Int, -- 0 for an endless animation
-    hasAlpha :: Bool,
-    profile :: ColourProfile -- of the pixels after the colour conversion
-  }
-
 data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String -- FTransient: not the picture's (R6)
 
 -- the box and the outputs are PrepareBox (HalvedWithin 4320, master's display size; FittedWithin 2000, the share
--- extension's) and PrepareOutput of Simplex.Chat.MediaSandbox
+-- extension's) and PrepareOutput
 
-open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Info, Frames))
+open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Frames))
+framesSize :: Frames -> (Int, Int) -- after the EXIF orientation; the decode size that the sandbox computes from the box (§6.1, readers)
+framesHeader :: Frames -> ImageHeader -- format, size, frame count, loop count (0 for an endless animation), orientation
+framesAlpha :: Frames -> Bool
+framesProfile :: Frames -> ColourProfile -- of the pixels after the colour conversion
 nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int) -- the frame's duration in ms
 closeFrames :: Frames -> IO ()
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString])) -- Bool: square
 bmpFileHeader :: ByteString -> ByteString -- the 14 bytes before a DIB of the Windows clipboard
 ```
 
-This API is the module `Simplex.Chat.Picture`; `ImageFormat` and `ColourProfile` are types of
-`Simplex.Chat.MediaSandbox`; master's Image.hs is renamed, unchanged, into the test suite as master's reference. The
-command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
+`open` and `prepare` share one sequence, `withSession`: the input, the call's limits, the header and its pixel check.
+Master's Image.hs is renamed, unchanged, into the test suite as master's reference.
+The command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
+The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c.
 
-Deadlines: reading the header 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel; `prepare`, 10 s and 50 µs per
+Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel; `prepare`, 10 s and 50 µs per
 pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
 most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB, 2 to 1,000 frames.
 
@@ -213,14 +211,14 @@ library's `c-sources` (simplexmq.cabal:348-371).
 |---|---|
 | `cbits/media-sandbox/<library>` | the submodules of the table below |
 | `cbits/media-sandbox/patches/<library>/*.patch` | patches of mozjpeg, stb and hs-jpeg-turbo with a measurable gain (D11), applied by `generate.sh` to copies of the libraries in its work directory; `SANDBOX_PATCHES` selects them for the A/B of `picture-bench`, all when unset |
-| `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), mozjpeg's jsimd functions in WebAssembly SIMD (`jsimd.c`, `*-wasm.c`, used with the patch of hs-jpeg-turbo's `jconfigint.h`), the entries `probe`, `decode`, `start`, `next`, `prepare`, `error` and `oversize`, and the test entries `load`, `spin`, `tree` and `grow` |
+| `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), mozjpeg's jsimd functions in WebAssembly SIMD (`jsimd.c`, `*-wasm.c`, used with the patch of hs-jpeg-turbo's `jconfigint.h`), the entries `probe`, `start`, `next`, `prepare`, `error` and `oversize`, and the test entries `load`, `spin`, `tree` and `grow`, which only the host's test calls reach |
 | `cbits/media-sandbox/tools/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
 | `cbits/media-sandbox/tools/prepare.sh` | the step each build runs before the core is compiled: wasi-sdk of `tools/wasi-sdk.txt` downloaded and checked by its hash, wasm2c built from the wabt submodule with `patches/wabt`, then `generate.sh` |
 | `cbits/media-sandbox/tools/sources.json`, `sources.py` | the commit and the hash of each submodule, for nix, whose flake builds see no submodules; checked equal to the submodules' commits by `sources.py` in each generation where the submodules are git checkouts (CI, the desktop, iOS and reproduction scripts, the CLI and relay images); skipped where they are copied without `.git`: nix's generation and the images of the store service and the bots; `sources.py` also checks cabal.project's hs-jpeg-turbo tag against `sources.json` where cabal.project is present |
 | `cbits/media-sandbox/patches/wabt/*.patch` | wasm2c's check of the largest offset of a memory access against the 2 MiB guard |
-| `cbits/media-sandbox/host.c`, `sandbox.h` | the host of the table below |
+| `cbits/media-sandbox/host.c`, `sandbox.h`, `host.h` | the host of the table below; `host.h` declares the session and the host's functions that the test calls use |
+| `cbits/media-sandbox/host-tests.c` | the host's test calls, in the test suite's `c-sources` only: loads, endless loops, recursions and memory growth in the module, a replaced signal handler, and the checks of the module's records placed in its memory |
 | `cbits/media-sandbox/aeabi.c` | the conversions between 64-bit integers and floating point of the 32-bit Arm ABI (`__aeabi_l2f`, `__aeabi_ul2f`, `__aeabi_l2d`, `__aeabi_ul2d`, `__aeabi_f2lz`, `__aeabi_f2ulz`, `__aeabi_d2lz`, `__aeabi_d2ulz`), which the generated module calls on armv7a: GHC's loader in the core's armv7a build, which loads the core's objects for Template Haskell, found no `__aeabi_ul2f` and `__aeabi_f2lz`; weak and hidden, so that another definition in a link replaces them and the core's library does not export them; compared with GCC's conversions for armv7 by `tools/aeabi-check.c`, run under qemu-user in the Linux Arm job |
-| `src/Simplex/Chat/MediaSandbox.hsc` | the host API, on which section 1's API is built |
 | `scripts/nix/media-sandbox.nix` | the submodules fetched from `sources.json`, wasi-sdk and wasm2c, and the generation before the core in each nix build |
 
 Submodules:
@@ -263,7 +261,7 @@ Host:
 | Instance | one per call or animation; the input read through a callback while the instance opens, decodes, prepares or starts frames |
 | Memory | 64-bit: 4 GiB and 2 MiB of address space reserved, pages committed as the call grows, guard pages; 32-bit: the module's initial size, grown within the limit, bounds checks |
 | Threads | calls run on at most 4 host threads with 8 MiB stacks, which hold wasm2c's call depth limit of 128; the calls of instances opened for `prepare` run on at most 2 of them, so that display calls (`open`, `next_frame`) of pictures from others wait only behind other display calls; a call waits for a free host thread, and its deadline starts when one takes it; calls with a memory limit above othersLimits' (pickedLimits) run one at a time, under one lock of `Simplex.Chat.Picture`, so that `open` with `picked` 1 (a picked, pasted, dropped or shared file, or a wallpaper) also waits behind a picked prepare; the memory of running calls is at most 4 × 128 MiB = 512 MiB for pictures from others, and 512 MiB + 3 × 128 MiB = 896 MiB with a picked picture on phones (1024 MiB + 3 × 128 MiB = 1408 MiB on desktop, where maxDecodeMemoryMB is 1024); an open instance keeps its memory between its calls until `chat_image_close`: an animation's within the bounds of played animations (R7: at most five), and a still's at the size its decode grew to, so these bounds require the apps to close a still's handle after its frame (§3); the SIGSEGV and SIGBUS handlers are checked at each call on POSIX systems; Windows has no query of its vectored exception handlers |
-| Size | decode and start take the box, and the module computes the decode size by the readers' table |
+| Size | start and prepare take the box, and the module computes the decode size by the readers' table |
 | Deadline | one watchdog thread; at the deadline it interrupts the host thread, again every 50 ms until the call ends: `SIGUSR1` on Apple platforms, `SIGRTMAX - 4` on Linux and Android, whose handler ends the call; on Windows, `SuspendThread`, then the trap flag by `SetThreadContext`, caught by a vectored exception handler; a call fails with `FTransient`, status 5, not a refusal, while another handler replaces the host's handler of the signal or, on POSIX systems, of SIGSEGV or SIGBUS; a read of the input file (the path or file descriptor of `chat_prepare_image`, the path of `chat_image_open`) runs outside the module and is not interrupted: a call whose deadline passes during a read fails with the deadline when the read returns; so a picked file that its provider serves slowly, such as a cloud photo through a content URI on Android, holds the lock of picked calls until its read returns, and, when its descriptor is a regular file, one of the 2 prepare threads; a descriptor of another type, such as a pipe, is read, up to maxFileBytes + 1 bytes, before the call, under the lock and without a deadline |
 | Outputs | pixels, frames and encoded bytes copied out of the instance and checked against their sizes |
 

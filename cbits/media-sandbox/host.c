@@ -1,14 +1,11 @@
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
-#include <setjmp.h>
-#include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "env.h"
-#include "sandbox.h"
+#include "host.h"
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -29,12 +26,10 @@
 #endif
 
 #define HEADER_SIZE 28
-#define OUTPUT_SIZE 36
 #define START_SIZE 20
 #define FRAME_SIZE 20
 #define PREPARED_OUTPUT_SIZE 16
 #define PREPARED_SIZE (8 + PREPARED_OUTPUT_SIZE * SANDBOX_MAX_PREPARED)
-#define MAX_METADATA (64u << 20)
 #define MAX_SIDE 65535
 #define MAX_OUTPUT_PIXELS ((1u << 30) - 1)
 #define MAX_LOOPS (1u << 16)
@@ -46,55 +41,6 @@
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
-#ifdef __APPLE__
-#define DEADLINE_SIGNAL SIGUSR1
-#elif !defined(_WIN32)
-#define DEADLINE_SIGNAL (SIGRTMAX - 4)
-#endif
-
-#ifdef _WIN32
-typedef jmp_buf Jump;
-#define SET_JUMP(jump) setjmp(jump)
-#define JUMP(jump) longjmp(jump, 1)
-#else
-typedef sigjmp_buf Jump;
-#define SET_JUMP(jump) sigsetjmp(jump, 0)
-#define JUMP(jump) siglongjmp(jump, 1)
-#endif
-
-typedef struct worker worker;
-
-struct sandbox {
-  struct w2c_env env;
-  struct w2c_wasi__snapshot__preview1 wasi;
-  w2c_image instance;
-  Jump jump;
-  int memory_allocated;
-  int instantiated;
-  int grow_failed;
-  uint32_t trap;
-  uint32_t message_address;
-  uint32_t too_large_address;
-  int probed;
-  sandbox_reader reader;
-  void *context;
-  uint32_t size;
-  uint32_t memory_mb;
-  uint32_t call;
-  sandbox_header header;
-  uint32_t frame_width;
-  uint32_t frame_height;
-  uint32_t restart;
-  int frames_failure;
-  char message[SANDBOX_MESSAGE_SIZE];
-  volatile sig_atomic_t in_module;
-  volatile sig_atomic_t expired;
-  uint64_t interrupt_ns;
-  sandbox *next_armed;
-  worker *worker;
-};
-
-typedef void (*Call)(sandbox *session, void *argument);
 
 struct worker {
   sandbox *volatile session;
@@ -187,7 +133,7 @@ static sandbox *current(void)
 }
 
 
-static void leave_module(sandbox *session)
+void host_leave_module(sandbox *session)
 {
   session->in_module = 0;
   atomic_signal_fence(memory_order_seq_cst);
@@ -199,7 +145,7 @@ void wasm_rt_trap(wasm_rt_trap_t code)
 
   if (!session)
     abort();
-  leave_module(session);
+  host_leave_module(session);
   session->trap = (uint32_t)code;
   JUMP(session->jump);
 }
@@ -220,7 +166,7 @@ static void stop(struct w2c_env *env, int reason)
   wasm_rt_trap(WASM_RT_TRAP_UNREACHABLE);
 }
 
-static void enter_module(sandbox *session)
+void host_enter_module(sandbox *session)
 {
   session->in_module = 1;
   atomic_signal_fence(memory_order_seq_cst);
@@ -232,12 +178,12 @@ void wasm_rt_allocate_funcref_table(wasm_rt_funcref_table_t *table, uint32_t ele
 {
   sandbox *session = current();
 
-  leave_module(session);
+  host_leave_module(session);
   table->size = elements;
   table->max_size = max_elements;
   if (!(table->data = calloc(elements, sizeof(*table->data))))
     stop(&session->env, SANDBOX_OUT_OF_MEMORY);
-  enter_module(session);
+  host_enter_module(session);
 }
 
 void wasm_rt_free_funcref_table(wasm_rt_funcref_table_t *table)
@@ -251,11 +197,11 @@ uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta)
   const int beyond_limit = delta > memory->max_pages - memory->pages;
   uint64_t pages;
 
-  leave_module(session);
+  host_leave_module(session);
   pages = wasm_rt_grow_memory(memory, delta);
   if (pages == (uint64_t)-1)
     session->grow_failed = beyond_limit ? SANDBOX_MEMORY_LIMIT : SANDBOX_OUT_OF_MEMORY;
-  enter_module(session);
+  host_enter_module(session);
   return pages;
 }
 
@@ -263,12 +209,12 @@ void w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
 {
   sandbox *session = (sandbox *)env;
 
-  leave_module(session);
+  host_leave_module(session);
   if ((uint64_t)destination + length > env->memory.size || offset > session->size || length > session->size - offset)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
   if (length && (!session->reader || session->reader(session->context, offset, env->memory.data + destination, length)))
     stop(env, SANDBOX_INPUT);
-  enter_module(session);
+  host_enter_module(session);
 }
 
 #define WASI_EBADF 8
@@ -371,7 +317,7 @@ static void free_memory(wasm_rt_memory_t *memory)
 #endif
 }
 
-static int in_memory(const sandbox *session, uint64_t address, uint64_t length)
+int host_in_memory(const sandbox *session, uint64_t address, uint64_t length)
 {
   return address <= session->env.memory.size && length <= session->env.memory.size - address;
 }
@@ -393,7 +339,7 @@ static int copy_guest_text(const sandbox *session, uint32_t address, char *text)
 {
   uint64_t n = 0;
 
-  if (address == 0 || !in_memory(session, address, 1))
+  if (address == 0 || !host_in_memory(session, address, 1))
     return 0;
   while (n < SANDBOX_MESSAGE_SIZE - 1 && address + n < session->env.memory.size && session->env.memory.data[address + n])
     n++;
@@ -583,7 +529,7 @@ static BOOL CALLBACK start_watchdog(PINIT_ONCE once, PVOID parameter, PVOID *con
   return TRUE;
 }
 
-static int run_watchdog(void)
+int host_run_watchdog(void)
 {
   return InitOnceExecuteOnce(&watchdog_once, start_watchdog, NULL, NULL) && watchdog.started;
 }
@@ -909,7 +855,7 @@ static void start_watchdog(void)
   pthread_attr_destroy(&attributes);
 }
 
-static int run_watchdog(void)
+int host_run_watchdog(void)
 {
   return pthread_once(&watchdog_once, start_watchdog) == 0 && watchdog.started;
 }
@@ -998,7 +944,7 @@ static int start_worker(worker *w)
 #endif
 
 #if !WASM_RT_MEMCHECK_GUARD_PAGES
-static int handle_faults(void)
+int host_handle_faults(void)
 {
   return 1;
 }
@@ -1035,7 +981,7 @@ static BOOL CALLBACK install_fault_handler(PINIT_ONCE once, PVOID parameter, PVO
   return TRUE;
 }
 
-static int handle_faults(void)
+int host_handle_faults(void)
 {
   return InitOnceExecuteOnce(&faults_once, install_fault_handler, NULL, NULL) && faults_handled;
 }
@@ -1086,7 +1032,7 @@ static void install_fault_handlers(void)
   faults_handled = install_fault_signal(SIGSEGV, &previous_segv) && install_fault_signal(SIGBUS, &previous_bus);
 }
 
-static int handle_faults(void)
+int host_handle_faults(void)
 {
   return pthread_once(&faults_once, install_fault_handlers) == 0 && faults_handled;
 }
@@ -1131,7 +1077,7 @@ static int arm(sandbox *session, worker *w)
 {
   session->expired = 0;
   session->worker = w;
-  if (!run_watchdog())
+  if (!host_run_watchdog())
     return SANDBOX_OUT_OF_MEMORY;
   if (!deadline_handled() || !faults_kept())
     return SANDBOX_SIGNAL_HANDLER;
@@ -1164,15 +1110,15 @@ static int execute(worker *w)
   session->grow_failed = 0;
   session->env.stopped = 0;
   session->env.depth = 0;
-  if (session->message_address != 0 && in_memory(session, session->message_address, 1))
+  if (session->message_address != 0 && host_in_memory(session, session->message_address, 1))
     session->env.memory.data[session->message_address] = 0;
   unblock_signals();
   if ((status = arm(session, w)) != 0)
     return failure(session, status);
   if (SET_JUMP(session->jump) == 0) {
-    enter_module(session);
+    host_enter_module(session);
     w->call(session, w->argument);
-    leave_module(session);
+    host_leave_module(session);
   } else {
     unblock_signals();
     status = trapped(session);
@@ -1242,7 +1188,7 @@ static void give_back(worker *w, uint32_t call)
   unlock_pool();
 }
 
-static int guarded(sandbox *session, Call call, void *argument)
+int host_guarded(sandbox *session, Call call, void *argument)
 {
   const uint64_t requested_ns = sandbox_now_ns();
   worker *w;
@@ -1285,7 +1231,7 @@ static void instantiate(sandbox *session, void *argument)
   first->call(session, first->argument);
 }
 
-static int start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument, sandbox **result)
+int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument, sandbox **result)
 {
   const uint64_t max_pages = limits->memory_limit / WASM_DEFAULT_PAGE_SIZE;
   First first = {call, argument};
@@ -1296,7 +1242,7 @@ static int start(const sandbox_limits *limits, size_t size, sandbox_reader reade
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
     return SANDBOX_MEMORY_LIMIT;
-  if (!init_key() || !handle_faults() || !(session = calloc(1, sizeof(*session))))
+  if (!init_key() || !host_handle_faults() || !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
   session->env.deadline_ns = limits->deadline_ns;
@@ -1308,25 +1254,21 @@ static int start(const sandbox_limits *limits, size_t size, sandbox_reader reade
   if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, max_pages))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->memory_allocated = 1;
-  return guarded(session, instantiate, &first);
+  return host_guarded(session, instantiate, &first);
 }
 
-typedef struct {
-  uint32_t header;
-} Probe;
-
-static void probe(sandbox *session, void *argument)
+void host_probe(sandbox *session, void *argument)
 {
   Probe *call = argument;
 
   call->header = w2c_image_probe(&session->instance, session->size);
 }
 
-static int read_header(sandbox *session, uint32_t address, sandbox_header *header)
+int host_read_header(sandbox *session, uint32_t address, sandbox_header *header)
 {
   uint32_t message;
 
-  if (!in_memory(session, address, HEADER_SIZE))
+  if (!host_in_memory(session, address, HEADER_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   message = read_u32(session, address);
   if (message != 0)
@@ -1344,7 +1286,7 @@ static int read_header(sandbox *session, uint32_t address, sandbox_header *heade
   return 0;
 }
 
-static int read_memory(void *context, uint64_t offset, uint8_t *bytes, uint32_t size)
+int host_read_memory(void *context, uint64_t offset, uint8_t *bytes, uint32_t size)
 {
   memcpy(bytes, (const uint8_t *)context + offset, size);
   return 0;
@@ -1352,7 +1294,7 @@ static int read_memory(void *context, uint64_t offset, uint8_t *bytes, uint32_t 
 
 int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header)
 {
-  return sandbox_open_reader(read_memory, (void *)data, size, limits, session, header);
+  return sandbox_open_reader(host_read_memory, (void *)data, size, limits, session, header);
 }
 
 int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header)
@@ -1364,38 +1306,11 @@ int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, con
   *session = NULL;
   if (size > UINT32_MAX)
     return SANDBOX_INVALID_ARGUMENT;
-  if ((status = start(limits, (size_t)size, reader, context, probe, &call, session)) != 0 ||
-      (status = read_header(*session, call.header, header)) != 0)
+  if ((status = host_start(limits, (size_t)size, reader, context, host_probe, &call, session)) != 0 ||
+      (status = host_read_header(*session, call.header, header)) != 0)
     return status;
   (*session)->probed = 1;
   return 0;
-}
-
-typedef struct {
-  uint32_t box_width, box_height, output;
-} Decode;
-
-static void decode(sandbox *session, void *argument)
-{
-  Decode *call = argument;
-
-  call->output = w2c_image_decode(&session->instance, session->size, call->box_width, call->box_height, session->memory_mb);
-}
-
-static uint32_t layout_channels(uint32_t format, uint32_t layout)
-{
-  switch (layout) {
-  case LAYOUT_Y8:
-    return format == FORMAT_JPEG ? 1 : 0;
-  case LAYOUT_RGB8:
-    return format == FORMAT_GIF || format == FORMAT_BMP || format == FORMAT_TIFF ? 0 : 3;
-  case LAYOUT_RGBA8:
-    return format == FORMAT_JPEG ? 0 : 4;
-  case LAYOUT_CMYK8:
-    return format == FORMAT_JPEG ? 4 : 0;
-  default:
-    return 0;
-  }
 }
 
 static int guest_bytes(const sandbox *session, uint32_t address, uint64_t size, uint64_t limit, const uint8_t **bytes)
@@ -1403,7 +1318,7 @@ static int guest_bytes(const sandbox *session, uint32_t address, uint64_t size, 
   *bytes = NULL;
   if (address == 0 && size == 0)
     return 1;
-  if (size > limit || !in_memory(session, address, size))
+  if (size > limit || !host_in_memory(session, address, size))
     return 0;
   *bytes = session->env.memory.data + address;
   return 1;
@@ -1412,49 +1327,6 @@ static int guest_bytes(const sandbox *session, uint32_t address, uint64_t size, 
 static int within_header(const sandbox *session, uint32_t width, uint32_t height)
 {
   return width >= 1 && width <= session->header.width && height >= 1 && height <= session->header.height && (uint64_t)width * height <= MAX_OUTPUT_PIXELS;
-}
-
-static int read_output(sandbox *session, uint32_t address, sandbox_image *image)
-{
-  uint32_t message, width, height, layout, channels;
-
-  if (!in_memory(session, address, OUTPUT_SIZE))
-    return failure(session, SANDBOX_INVALID_OUTPUT);
-  message = read_u32(session, address);
-  if (message != 0)
-    return decoder_failure(session, message);
-  width = read_u32(session, address + 4);
-  height = read_u32(session, address + 8);
-  layout = read_u32(session, address + 12);
-  channels = layout_channels(session->header.format, layout);
-  if (!within_header(session, width, height) || channels == 0)
-    return failure(session, SANDBOX_INVALID_OUTPUT);
-  image->width = width;
-  image->height = height;
-  image->layout = layout;
-  image->icc_size = read_u32(session, address + 24);
-  image->exif_size = read_u32(session, address + 32);
-  if (!guest_bytes(session, read_u32(session, address + 16), (uint64_t)width * height * channels, SIZE_MAX, &image->pixels) ||
-      !guest_bytes(session, read_u32(session, address + 20), image->icc_size, MAX_METADATA, &image->icc) ||
-      !guest_bytes(session, read_u32(session, address + 28), image->exif_size, session->size, &image->exif)) {
-    memset(image, 0, sizeof(*image));
-    return failure(session, SANDBOX_INVALID_OUTPUT);
-  }
-  return 0;
-}
-
-int sandbox_decode(sandbox *session, uint32_t box_width, uint32_t box_height, uint64_t deadline_ns, sandbox_image *image)
-{
-  Decode call = {box_width, box_height, 0};
-  int status;
-
-  memset(image, 0, sizeof(*image));
-  if (!session->probed || box_width < 1 || box_height < 1 || !deadline_ns)
-    return failure(session, SANDBOX_INVALID_ARGUMENT);
-  session->env.deadline_ns = deadline_ns;
-  if ((status = guarded(session, decode, &call)) != 0)
-    return status;
-  return read_output(session, call.output, image);
 }
 
 typedef struct {
@@ -1481,7 +1353,7 @@ static int read_prepared(sandbox *session, uint32_t address, const Prepare *call
 {
   uint32_t message, i, at, format, size;
 
-  if (!in_memory(session, address, PREPARED_SIZE))
+  if (!host_in_memory(session, address, PREPARED_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   message = read_u32(session, address);
   if (message != 0)
@@ -1521,7 +1393,7 @@ int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint3
   if (!session->probed || max_side < 1 || max_side > MAX_SIDE || (options & ~(uint32_t)(PREPARE_SQUARE | PREPARE_FITTED)) || !deadline_ns)
     return failure(session, SANDBOX_INVALID_ARGUMENT);
   session->env.deadline_ns = deadline_ns;
-  if ((status = guarded(session, prepare, &call)) != 0)
+  if ((status = host_guarded(session, prepare, &call)) != 0)
     return status;
   return read_prepared(session, call.record, &call, prepared);
 }
@@ -1543,12 +1415,12 @@ static void start_frames(sandbox *session, void *argument)
   call->record = w2c_image_start(&session->instance, session->size, call->box_width, call->box_height, session->memory_mb, call->playback);
 }
 
-static int read_start(sandbox *session, uint32_t address, sandbox_frames *frames)
+int host_read_start(sandbox *session, uint32_t address, sandbox_frames *frames)
 {
   const int swapped = session->header.orientation >= 5;
   uint32_t message, alpha, profile, width, height;
 
-  if (!in_memory(session, address, START_SIZE))
+  if (!host_in_memory(session, address, START_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   message = read_u32(session, address);
   if (message != 0)
@@ -1577,9 +1449,9 @@ int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uin
   if (!session->probed || session->frame_width != 0 || box_width < 1 || box_height < 1 || playback > PLAYBACK_ANIMATION || !deadline_ns)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
   session->env.deadline_ns = deadline_ns;
-  status = guarded(session, start_frames, &call);
+  status = host_guarded(session, start_frames, &call);
   session->reader = NULL;
-  if (status != 0 || (status = read_start(session, call.record, frames)) != 0)
+  if (status != 0 || (status = host_read_start(session, call.record, frames)) != 0)
     return stop_frames(session, status);
   session->frame_width = frames->width;
   session->frame_height = frames->height;
@@ -1587,14 +1459,14 @@ int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uin
 }
 
 typedef struct {
-  uint32_t restart, record;
+  uint32_t record;
 } Next;
 
 static void next_frame(sandbox *session, void *argument)
 {
   Next *call = argument;
 
-  call->record = w2c_image_next(&session->instance, call->restart);
+  call->record = w2c_image_next(&session->instance);
 }
 
 static void copy_row(uint8_t *destination, const uint8_t *source, uint32_t width, uint32_t order)
@@ -1613,20 +1485,20 @@ static void copy_row(uint8_t *destination, const uint8_t *source, uint32_t width
   }
 }
 
-static int read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration)
+int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration)
 {
   const uint32_t width = session->frame_width, height = session->frame_height;
   const size_t row = (size_t)width * 4;
   uint32_t message, source, milliseconds, y;
 
-  if (!in_memory(session, address, FRAME_SIZE))
+  if (!host_in_memory(session, address, FRAME_SIZE))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   message = read_u32(session, address);
   if (message != 0)
     return decoder_failure(session, message);
   source = read_u32(session, address + 12);
   milliseconds = read_u32(session, address + 16);
-  if (read_u32(session, address + 4) != width || read_u32(session, address + 8) != height || !in_memory(session, source, (uint64_t)row * height) ||
+  if (read_u32(session, address + 4) != width || read_u32(session, address + 8) != height || !host_in_memory(session, source, (uint64_t)row * height) ||
       milliseconds > MAX_DURATION_MS)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   for (y = 0; y < height; y++)
@@ -1637,7 +1509,7 @@ static int read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_
 
 int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration)
 {
-  Next call = {session->restart, 0};
+  Next call = {0};
   int status;
 
   *duration = 0;
@@ -1647,15 +1519,9 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
       row_bytes > SIZE_MAX / session->frame_height || !deadline_ns)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
   session->env.deadline_ns = deadline_ns;
-  if ((status = guarded(session, next_frame, &call)) != 0 || (status = read_frame(session, call.record, order, pixels, row_bytes, duration)) != 0)
+  if ((status = host_guarded(session, next_frame, &call)) != 0 || (status = host_read_frame(session, call.record, order, pixels, row_bytes, duration)) != 0)
     return stop_frames(session, status);
-  session->restart = 0;
   return 0;
-}
-
-void sandbox_rewind(sandbox *session)
-{
-  session->restart = 1;
 }
 
 void sandbox_close(sandbox *session)
@@ -1677,217 +1543,4 @@ const char *sandbox_message(const sandbox *session)
 uint64_t sandbox_initial_memory(void)
 {
   return (uint64_t)wasm2c_image_min_env_memory * WASM_DEFAULT_PAGE_SIZE;
-}
-
-typedef struct {
-  uint32_t argument, value;
-} Test;
-
-static void load(sandbox *session, void *argument)
-{
-  Test *call = argument;
-
-  call->value = w2c_image_load(&session->instance, call->argument);
-}
-
-static void spin(sandbox *session, void *argument)
-{
-  (void)argument;
-  w2c_image_spin(&session->instance);
-}
-
-static void tree(sandbox *session, void *argument)
-{
-  Test *call = argument;
-
-  call->value = w2c_image_tree(&session->instance, call->argument);
-}
-
-static void grow(sandbox *session, void *argument)
-{
-  Test *call = argument;
-
-  call->value = w2c_image_grow(&session->instance, call->argument);
-}
-
-typedef struct {
-  uint32_t address, length, format, width, height;
-  const uint8_t *data;
-  sandbox_header header;
-  int status;
-} Placed;
-
-static void place(sandbox *session, const Placed *placed)
-{
-  if (placed->length && in_memory(session, placed->address, placed->length))
-    memcpy(session->env.memory.data + placed->address, placed->data, placed->length);
-}
-
-static void read_placed_header(sandbox *session, void *argument)
-{
-  Placed *placed = argument;
-
-  place(session, placed);
-  placed->status = read_header(session, placed->address, &placed->header);
-}
-
-static void read_placed_output(sandbox *session, void *argument)
-{
-  Placed *placed = argument;
-  sandbox_image image = {0};
-
-  place(session, placed);
-  session->header.format = placed->format;
-  session->header.width = placed->width;
-  session->header.height = placed->height;
-  placed->status = read_output(session, placed->address, &image);
-}
-
-static int run_test(const sandbox_limits *limits, size_t size, Call call, void *argument, char *message)
-{
-  sandbox *session;
-  int status = start(limits, size, NULL, NULL, call, argument, &session);
-
-  message[0] = 0;
-  if (session)
-    memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
-  sandbox_close(session);
-  return status;
-}
-
-int sandbox_load(const sandbox_limits *limits, uint32_t address, uint32_t *value, char *message)
-{
-  Test test = {address, 0};
-  int status = run_test(limits, 0, load, &test, message);
-
-  *value = test.value;
-  return status;
-}
-
-int sandbox_spin(const sandbox_limits *limits, char *message)
-{
-  Test test = {0, 0};
-
-  return run_test(limits, 0, spin, &test, message);
-}
-
-int sandbox_tree(const sandbox_limits *limits, uint32_t depth, uint32_t *value, char *message)
-{
-  Test test = {depth, 0};
-  int status = run_test(limits, 0, tree, &test, message);
-
-  *value = test.value;
-  return status;
-}
-
-int sandbox_grow(const sandbox_limits *limits, uint32_t iterations, uint32_t *pages, char *message)
-{
-  Test test = {iterations, 0};
-  int status = run_test(limits, 0, grow, &test, message);
-
-  *pages = test.value;
-  return status;
-}
-
-int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *data, size_t size, char *message)
-{
-  Probe probing = {0};
-  Test growth = {0, 0}, beyond = {UINT32_MAX, 0};
-  sandbox *session;
-  int status = start(limits, size, read_memory, (void *)data, probe, &probing, &session);
-
-  message[0] = 0;
-  if (status == 0 && (status = guarded(session, grow, &growth)) == 0)
-    status = guarded(session, load, &beyond);
-  if (session)
-    memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
-  sandbox_close(session);
-  return status;
-}
-
-int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, sandbox_header *header, char *message)
-{
-  Placed placed = {.address = address, .length = length, .data = data};
-  int status = run_test(limits, 0, read_placed_header, &placed, message);
-
-  *header = placed.header;
-  return status ? status : placed.status;
-}
-
-int sandbox_read_output(const sandbox_limits *limits, uint32_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t address,
-                        const uint8_t *data, uint32_t length, char *message)
-{
-  Placed placed = {.address = address, .length = length, .format = format, .width = width, .height = height, .data = data};
-  int status = run_test(limits, size, read_placed_output, &placed, message);
-
-  return status ? status : placed.status;
-}
-
-static void read_placed_start(sandbox *session, void *argument)
-{
-  Placed *placed = argument;
-  sandbox_frames frames = {0};
-
-  place(session, placed);
-  session->header.width = placed->width;
-  session->header.height = placed->height;
-  placed->status = read_start(session, placed->address, &frames);
-}
-
-int sandbox_read_start(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
-                       char *message)
-{
-  Placed placed = {.address = address, .length = length, .width = width, .height = height, .data = data};
-  int status = run_test(limits, 0, read_placed_start, &placed, message);
-
-  return status ? status : placed.status;
-}
-
-static void read_placed_frame(sandbox *session, void *argument)
-{
-  Placed *placed = argument;
-  uint8_t *pixels;
-  uint32_t duration;
-
-  leave_module(session);
-  pixels = malloc((size_t)placed->width * placed->height * 4 + 1);
-  place(session, placed);
-  session->frame_width = placed->width;
-  session->frame_height = placed->height;
-  placed->status = pixels ? read_frame(session, placed->address, placed->format, pixels, (size_t)placed->width * 4, &duration) : SANDBOX_OUT_OF_MEMORY;
-  free(pixels);
-  enter_module(session);
-}
-
-int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
-                       char *message)
-{
-  Placed placed = {.address = address, .length = length, .format = PIXELS_BGRA, .width = width, .height = height, .data = data};
-  int status = run_test(limits, 0, read_placed_frame, &placed, message);
-
-  return status ? status : placed.status;
-}
-
-int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message)
-{
-  Test test = {0, 0};
-#ifdef _WIN32
-  (void)replaced;
-  return run_test(limits, 0, load, &test, message);
-#else
-  const int signal = replaced == 0 ? DEADLINE_SIGNAL : replaced == 1 ? SIGSEGV : SIGBUS;
-  struct sigaction other, saved;
-  int status;
-
-  if (!run_watchdog() || !handle_faults())
-    return SANDBOX_OUT_OF_MEMORY;
-  memset(&other, 0, sizeof(other));
-  other.sa_handler = SIG_IGN;
-  sigemptyset(&other.sa_mask);
-  if (sigaction(signal, &other, &saved) != 0)
-    return SANDBOX_INVALID_ARGUMENT;
-  status = run_test(limits, 0, load, &test, message);
-  sigaction(signal, &saved, NULL);
-  return status;
-#endif
 }

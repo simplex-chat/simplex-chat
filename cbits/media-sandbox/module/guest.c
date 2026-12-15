@@ -15,18 +15,6 @@ typedef struct {
 
 typedef struct {
   uint32_t message;
-  uint32_t width;
-  uint32_t height;
-  uint32_t layout;
-  uint32_t pixels;
-  uint32_t icc;
-  uint32_t icc_size;
-  uint32_t exif;
-  uint32_t exif_size;
-} Output;
-
-typedef struct {
-  uint32_t message;
   uint32_t alpha;
   uint32_t profile;
   uint32_t width;
@@ -59,8 +47,6 @@ static Header header;
 static DecodeMemory memory;
 
 static Prepared prepared;
-
-static Output output;
 
 static Start start;
 
@@ -226,26 +212,6 @@ static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t
   return (uint64_t)*width * *height > MAX_DECODED_PIXELS ? guest_too_large : NULL;
 }
 
-__attribute__((export_name("decode"))) uint32_t guest_decode(uint32_t size, uint32_t box_width, uint32_t box_height, uint32_t memory_mb)
-{
-  Image image = {0};
-  uint32_t width, height;
-  const char *error = decode_size(box_width, box_height, PLAYBACK_STILL, &width, &height);
-
-  if (!error)
-    error = decode_image(size, width, height, memory_mb, 0, &image);
-  output.message = ADDRESS(error);
-  output.width = width;
-  output.height = height;
-  output.layout = image.layout;
-  output.pixels = ADDRESS(image.pixels);
-  output.icc = ADDRESS(image.icc);
-  output.icc_size = (uint32_t)image.icc_size;
-  output.exif = ADDRESS(image.exif);
-  output.exif_size = (uint32_t)image.exif_size;
-  return ADDRESS(&output);
-}
-
 __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32_t box_width, uint32_t box_height, uint32_t memory_mb, uint32_t playback)
 {
   Image image = {0};
@@ -299,11 +265,11 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
   return ADDRESS(&prepared);
 }
 
-__attribute__((export_name("next"))) uint32_t guest_next(uint32_t restart)
+__attribute__((export_name("next"))) uint32_t guest_next(void)
 {
   const uint8_t *pixels;
 
-  frame.message = ADDRESS(frames_next(restart, &pixels, &frame.duration));
+  frame.message = ADDRESS(frames_next(&pixels, &frame.duration));
   frame.pixels = ADDRESS(pixels);
   return ADDRESS(&frame);
 }

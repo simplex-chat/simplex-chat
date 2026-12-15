@@ -49,17 +49,6 @@ typedef struct {
 } sandbox_header;
 
 typedef struct {
-  uint32_t width;
-  uint32_t height;
-  const uint8_t *pixels;
-  uint32_t layout;
-  const uint8_t *icc;
-  uint32_t icc_size;
-  const uint8_t *exif;
-  uint32_t exif_size;
-} sandbox_image;
-
-typedef struct {
   uint32_t alpha;
   uint32_t profile;
   uint32_t width;
@@ -88,8 +77,6 @@ int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits,
 
 int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
 
-int sandbox_decode(sandbox *session, uint32_t box_width, uint32_t box_height, uint64_t deadline_ns, sandbox_image *image);
-
 int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames);
 
 int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
@@ -97,35 +84,10 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
 int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint32_t count, const sandbox_prepare_request *requests, uint64_t deadline_ns,
                     sandbox_prepared *prepared);
 
-void sandbox_rewind(sandbox *session);
-
 void sandbox_close(sandbox *session);
 
 const char *sandbox_message(const sandbox *session);
 
 uint64_t sandbox_initial_memory(void);
-
-int sandbox_load(const sandbox_limits *limits, uint32_t address, uint32_t *value, char *message);
-
-int sandbox_spin(const sandbox_limits *limits, char *message);
-
-int sandbox_tree(const sandbox_limits *limits, uint32_t depth, uint32_t *value, char *message);
-
-int sandbox_grow(const sandbox_limits *limits, uint32_t iterations, uint32_t *pages, char *message);
-
-int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *data, size_t size, char *message);
-
-int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, sandbox_header *header, char *message);
-
-int sandbox_read_output(const sandbox_limits *limits, uint32_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t address,
-                        const uint8_t *data, uint32_t length, char *message);
-
-int sandbox_read_start(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
-                       char *message);
-
-int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
-                       char *message);
-
-int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message);
 
 #endif
