@@ -252,7 +252,7 @@ In apps/ios, SimpleX.xcodeproj:
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
 | SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, build-ios, step "Run iOS unit tests" (ios scope) |
-| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports, the app's picture funnels and its animation player, with at most five animations playing, in the app's process | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only (ios scope or a core change) |
+| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports, the app's picture funnels and its animation player, with at most five animations playing, and the refusal of a call while another handler replaces the sandbox's SIGSEGV handler, in the app's process | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only (ios scope or a core change) |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
 A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase.

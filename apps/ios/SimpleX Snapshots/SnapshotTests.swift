@@ -2531,6 +2531,23 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(shownImage(views[5]) !== firstFrames[5])
     }
 
+    func testReplacedSignalHandler() throws {
+        let jpeg = try file("handler.jpg", XCTUnwrap(picture(CGSize(width: 8, height: 8), .red).jpegData(compressionQuality: 0.9)))
+        var info = chat_image_info()
+        chat_image_close(try XCTUnwrap(open(jpeg.path, picked: 1, &info)))
+        var ignore = sigaction()
+        ignore.__sigaction_u.__sa_handler = SIG_IGN
+        var saved = sigaction()
+        XCTAssertEqual(sigaction(SIGSEGV, &ignore, &saved), 0)
+        let replaced = open(jpeg.path, picked: 1, &info)
+        let replacedStatus = info.status
+        XCTAssertEqual(sigaction(SIGSEGV, &saved, nil), 0)
+        XCTAssertNil(replaced)
+        XCTAssertEqual(replacedStatus, 5)
+        chat_image_close(try XCTUnwrap(open(jpeg.path, picked: 1, &info)))
+        XCTAssertEqual(info.status, 0)
+    }
+
     func testFrameTiming() {
         XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
     }
