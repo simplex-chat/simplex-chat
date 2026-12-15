@@ -386,7 +386,6 @@ library
     cc-options: -O3
   c-sources:
       cbits/media-sandbox/aeabi.c
-      cbits/media-sandbox/clock.c
       cbits/media-sandbox/host.c
       cbits/media-sandbox/module.c
       cbits/media-sandbox/wabt/wasm2c/wasm-rt-mem-impl.c

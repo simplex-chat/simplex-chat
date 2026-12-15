@@ -2,10 +2,9 @@
 #define SANDBOX_ENV_H
 
 #include <stdint.h>
-#include "sandbox.h"
 #include "wasm-rt.h"
 
-SANDBOX_HIDDEN uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta);
+uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta);
 
 struct w2c_env {
   wasm_rt_memory_t memory;
