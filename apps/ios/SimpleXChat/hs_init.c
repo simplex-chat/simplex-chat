@@ -41,9 +41,14 @@ typedef struct {
 
 static const data_pages pages_failed = {-1, -1};
 
-static data_pages core_data_pages(void) {
+typedef struct {
+    uintptr_t start;
+    size_t size;
+} address_range;
+
+static address_range core_data_range(void) {
     Dl_info info;
-    if (!dladdr((void *)hs_init_with_rtsopts, &info)) return pages_failed;
+    if (!dladdr((void *)hs_init_with_rtsopts, &info)) return (address_range){0, 0};
     const struct mach_header_64 *header = info.dli_fbase;
     const struct load_command *cmd = (const struct load_command *)(header + 1);
     const struct segment_command_64 *data = NULL;
@@ -56,11 +61,16 @@ static data_pages core_data_pages(void) {
         }
         cmd = (const struct load_command *)((const char *)cmd + cmd->cmdsize);
     }
-    if (!data) return pages_failed;
-    size_t page = (size_t)getpagesize(), pages = (data->vmsize + page - 1) / page, modified = 0, paged_out = 0;
+    return data ? (address_range){(uintptr_t)(data->vmaddr + slide), data->vmsize} : (address_range){0, 0};
+}
+
+static data_pages core_data_pages(void) {
+    address_range data = core_data_range();
+    if (data.size == 0) return pages_failed;
+    size_t page = (size_t)getpagesize(), pages = (data.size + page - 1) / page, modified = 0, paged_out = 0;
     char *vec = calloc(pages, 1);
     if (!vec) return pages_failed;
-    int measured = mincore((void *)(uintptr_t)(data->vmaddr + slide), data->vmsize, vec) == 0;
+    int measured = mincore((void *)data.start, data.size, vec) == 0;
     for (size_t i = 0; measured && i < pages; i++) {
         if (vec[i] & MINCORE_MODIFIED) modified++;
         if (vec[i] & mincore_paged_out) paged_out++;
@@ -84,6 +94,7 @@ static double limit_mib(double footprint) {
 
 typedef struct {
     double anonymous;
+    double core;
     double images;
     double malloc;
     double stack;
@@ -97,6 +108,7 @@ static regions region_dirty(void) {
     double by_tag[256] = {0};
     regions r = {0};
     double page = getpagesize() / MiB;
+    address_range core = core_data_range();
     vm_address_t address = 0;
     natural_t depth = 0;
     for (;;) {
@@ -112,7 +124,8 @@ static regions region_dirty(void) {
         double dirty = pages > 0 ? pages * page : 0;
         unsigned int tag = info.user_tag;
         r.total += dirty;
-        if (tag == 0 && (info.share_mode == SM_COW || info.external_pager)) r.images += dirty;
+        if (address >= core.start && address < core.start + core.size) r.core += dirty;
+        else if (tag == 0 && (depth > 0 || info.share_mode == SM_COW || info.external_pager)) r.images += dirty;
         else if (tag == 0) r.anonymous += dirty;
         else if (tag >= VM_MEMORY_MALLOC && tag <= VM_MEMORY_MALLOC_MEDIUM) r.malloc += dirty;
         else if (tag == VM_MEMORY_STACK) r.stack += dirty;
@@ -178,11 +191,11 @@ void nse_memory_note(char *buf, int size) {
     regions r = region_dirty();
     int n = snprintf(buf, size,
                      "NSE peak %s MiB, now %s, limit %s\n"
-                     "heap %lu (max %lu), malloc %s (max %s), sqlite %s (max %s), core %s\n",
+                     "heap %lu (max %lu), malloc %s, sqlite %s (max %s), core %s\n",
                      mib(t[0], peak), mib(t[1], now), limit < 0 ? "none" : mib(t[2], limit),
-                     mblocks_allocated, peak_mblocks_allocated, mib(t[3], heap.size_in_use / MiB), mib(t[4], heap.max_size_in_use / MiB),
-                     sqlite_memstatus ? mib(t[5], sqlite_now / MiB) : "off", sqlite_memstatus ? mib(t[6], sqlite_max / MiB) : "off",
-                     mib(t[7], core.dirty));
+                     mblocks_allocated, peak_mblocks_allocated, mib(t[3], heap.size_in_use / MiB),
+                     sqlite_memstatus ? mib(t[4], sqlite_now / MiB) : "off", sqlite_memstatus ? mib(t[5], sqlite_max / MiB) : "off",
+                     mib(t[6], core.dirty));
     os_unfair_lock_lock(&marks_lock);
     int notes = ++notes_count;
     for (int i = 0; i < marks_count && n > 0 && n < size; i++) {
@@ -192,10 +205,10 @@ void nse_memory_note(char *buf, int size) {
     os_unfair_lock_unlock(&marks_lock);
     if (n <= 0 || n >= size) return;
     snprintf(buf + n, size - n,
-             "\ncore __DATA %s compressed; regions %s: anon %s, images %s, malloc %s, stack %s, other %s (tag %d %s, tag %d %s)\n"
+             "\ncore __DATA %s compressed; regions %s: anon %s, core image data %s, other images %s, malloc %s, stack %s, other %s (tag %d %s, tag %d %s)\n"
              "images %u, --keep-cafs %s, notifications %d",
-             mib(t[0], core.compressed), mib(t[1], r.total), mib(t[2], r.anonymous), mib(t[3], r.images), mib(t[4], r.malloc),
-             mib(t[5], r.stack), mib(t[6], r.other), r.other_tags[0], mib(t[7], r.other_sizes[0]), r.other_tags[1], mib(t[8], r.other_sizes[1]),
+             mib(t[0], core.compressed), mib(t[1], r.total), mib(t[2], r.anonymous), mib(t[3], r.core), mib(t[4], r.images), mib(t[5], r.malloc),
+             mib(t[6], r.stack), mib(t[7], r.other), r.other_tags[0], mib(t[8], r.other_sizes[0]), r.other_tags[1], mib(t[9], r.other_sizes[1]),
              _dyld_image_count(), keep_cafs ? "on" : "off", notes);
 }
 
