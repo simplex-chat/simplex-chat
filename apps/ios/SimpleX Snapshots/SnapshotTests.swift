@@ -2481,6 +2481,25 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertNil(getLoadedPicture(CIFile.getSample(fileId: 9003, fileName: "missing.jpg", filePath: "missing-\(UUID().uuidString).jpg")))
     }
 
+    func testComposedPictures() throws {
+        let jpeg = try file("compose.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
+        guard case let .prepared(sent?, preview) = preparePicture(jpeg, previewMaxSize: 14000) else { return XCTFail("not prepared") }
+        XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
+        guard case let .preparedImage(image, data, contentPreview)? = UploadContent.loadImageFileFromURL(url: jpeg) else { return XCTFail("no prepared content") }
+        XCTAssertEqual([Int(image.size.width), Int(image.size.height)], [640, 480])
+        XCTAssertEqual(data, Data(base64Encoded: sent))
+        XCTAssertEqual(contentPreview, preview)
+        guard case let .prepared(nil, square) = preparePicture(jpeg, square: true, maxSize: nil, previewMaxSize: 12500) else { return XCTFail("no square preview") }
+        XCTAssertEqual(imageFromBase64(square).map { $0.size.width == $0.size.height }, true)
+        let gif = try file("compose.gif", animatedGif())
+        guard case .animation = preparePicture(gif, previewMaxSize: 14000) else { return XCTFail("not an animation") }
+        guard case let .animatedImage(_, url, _)? = UploadContent.loadImageFileFromURL(url: gif) else { return XCTFail("no animated content") }
+        XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: gif))
+        let broken = try file("compose-broken.jpg", Data([0xFF, 0xD8, 0xFF, 0xD9]))
+        guard case .refused = preparePicture(broken, previewMaxSize: 14000) else { return XCTFail("not refused") }
+        XCTAssertNil(UploadContent.loadImageFileFromURL(url: broken))
+    }
+
     private func open(_ source: String, picked: Int32, _ info: inout chat_image_info, box: Int32 = 4320) -> UnsafeMutableRawPointer? {
         var cSource = source.cString(using: .utf8)!
         return chat_image_open(&cSource, nil, nil, picked, box, box, &info)

@@ -9,7 +9,6 @@
 import Foundation
 import SwiftUI
 import AVKit
-import SwiftyGif
 import LinkPresentation
 
 public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
@@ -135,6 +134,48 @@ public func openPicture(_ source: PictureSource) -> OpenedPicture {
     }
 }
 
+public enum PreparedPicture: Decodable {
+    case prepared(picture: String?, preview: String)
+    case animation(preview: String)
+    case animationBeyondOthers(preview: String)
+    case unsupported
+    case tooLarge
+    case refused(refusal: String)
+    case transient(failure: String)
+}
+
+private struct PrepareImageOptions: Encodable {
+    struct PictureOptions: Encodable {
+        let maxSize: Int64
+        let format: String
+    }
+
+    let picked: Bool
+    let square: Bool
+    let picture: PictureOptions?
+    let previewMaxSize: Int64
+    let shareMemoryMB: Int?
+}
+
+public func preparePicture(_ url: URL, picked: Bool = true, square: Bool = false, maxSize: Int64? = MAX_IMAGE_SIZE, previewMaxSize: Int64, shareMemoryMB: Int? = nil) -> PreparedPicture {
+    let options = PrepareImageOptions(
+        picked: picked,
+        square: square,
+        picture: maxSize.map { PrepareImageOptions.PictureOptions(maxSize: $0, format: "auto") },
+        previewMaxSize: previewMaxSize,
+        shareMemoryMB: shareMemoryMB
+    )
+    guard let json = try? JSONEncoder().encode(options), var cOptions = String(decoding: json, as: UTF8.self).cString(using: .utf8) else {
+        return .transient(failure: "invalid options")
+    }
+    var cPath = url.path.cString(using: .utf8)!
+    if let data = dataFromCString(chat_prepare_image(&cPath, -1, &cOptions)!),
+       let prepared = try? jsonDecoder.decode(PreparedPicture.self, from: data) {
+        return prepared
+    }
+    return .transient(failure: "invalid result")
+}
+
 public func clearRefusedPictures() {
     refusedPicturesLock.lock()
     refusedPictures.removeAll()
@@ -224,9 +265,9 @@ public func getLoadedVideo(_ file: CIFile?) -> URL? {
     return nil
 }
 
-public func saveAnimImage(_ image: UIImage) -> CryptoFile? {
-    let fileName = generateNewFileName("IMG", "gif")
-    guard let imageData = image.imageData else { return nil }
+public func saveAnimImage(_ url: URL) -> CryptoFile? {
+    guard let imageData = try? Data(contentsOf: url) else { return nil }
+    let fileName = generateNewFileName("IMG", ImageFileType.webp.matches(imageData) ? "webp" : "gif")
     return saveFile(imageData, fileName, encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
@@ -240,17 +281,9 @@ public func saveImage(_ uiImage: UIImage) -> CryptoFile? {
     return nil
 }
 
-public func saveImageFile(_ url: URL) -> CryptoFile? {
-    var cPath = url.path.cString(using: .utf8)!
-    guard let data = Data(base64Encoded: fromCString(chat_resize_image_file(&cPath, Int32(MAX_IMAGE_SIZE), -1)!)), !data.isEmpty else { return nil }
+public func savePreparedImage(_ data: Data) -> CryptoFile? {
     let ext = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "png" : "jpg"
     return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
-}
-
-public func resizeImageFileToStrSize(_ url: URL, maxDataSize: Int64) -> String? {
-    var cPath = url.path.cString(using: .utf8)!
-    let str = fromCString(chat_resize_image_file_uri(&cPath, Int32(maxDataSize))!)
-    return str.isEmpty ? nil : str
 }
 
 public func cropToSquare(_ image: UIImage) -> UIImage {

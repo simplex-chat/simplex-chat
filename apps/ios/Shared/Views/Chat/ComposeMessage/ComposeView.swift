@@ -2,7 +2,6 @@
 
 import SwiftUI
 import SimpleXChat
-import SwiftyGif
 import PhotosUI
 
 let MAX_NUMBER_OF_MENTIONS = 3
@@ -328,57 +327,77 @@ func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
 // Spec: spec/client/compose.md#UploadContent
 enum UploadContent: Equatable {
     case simpleImage(image: UIImage)
-    case imageFile(image: UIImage, url: URL)
-    case animatedImage(image: UIImage)
+    case preparedImage(image: UIImage, picture: Data, preview: String)
+    case animatedImage(image: UIImage, url: URL, preview: String)
+    case animationFile(image: UIImage, url: URL, preview: String)
     case video(image: UIImage, url: URL, duration: Int)
 
     var uiImage: UIImage {
         switch self {
         case let .simpleImage(image): return image
-        case let .imageFile(image, _): return image
-        case let .animatedImage(image): return image
+        case let .preparedImage(image, _, _): return image
+        case let .animatedImage(image, _, _): return image
+        case let .animationFile(image, _, _): return image
         case let .video(image, _, _): return image
         }
     }
 
     func imagePreview() async -> String? {
-        if case let .imageFile(_, url) = self, let preview = resizeImageFileToStrSize(url, maxDataSize: 14000) {
-            return preview
+        switch self {
+        case let .preparedImage(_, _, preview), let .animatedImage(_, _, preview), let .animationFile(_, _, preview): return preview
+        default: return await resizeImageToStrSize(uiImage, maxDataSize: 14000)
         }
-        return await resizeImageToStrSize(uiImage, maxDataSize: 14000)
     }
 
     static func loadImageFileFromURL(url: URL) -> UploadContent? {
-        let content = loadFromURL(url: url)
-        guard case let .simpleImage(image)? = content else { return content }
+        switch preparePicture(url, previewMaxSize: 14000) {
+        case let .prepared(picture?, preview):
+            if let data = Data(base64Encoded: picture), let image = UIImage(data: data) {
+                return .preparedImage(image: image, picture: data, preview: preview)
+            }
+        case let .animation(preview):
+            if let image = imageFromBase64(preview), let tempUrl = copyToTempFile(url) {
+                return .animatedImage(image: image, url: tempUrl, preview: preview)
+            }
+        case let .animationBeyondOthers(preview):
+            if let image = imageFromBase64(preview), let tempUrl = copyToTempFile(url) {
+                return .animationFile(image: image, url: tempUrl, preview: preview)
+            }
+        case .unsupported:
+            if let image = UIImage(contentsOfFile: url.path) {
+                return .simpleImage(image: image)
+            }
+        case let .refused(refusal):
+            logger.error("UploadContent: picture refused: \(refusal)")
+        case let .transient(failure):
+            logger.error("UploadContent: picture not prepared: \(failure)")
+        case .prepared(nil, _), .tooLarge: ()
+        }
+        return nil
+    }
+
+    static func loadImageData(_ data: Data) -> UploadContent? {
+        let tempUrl = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "image", "data", fullPath: true))
+        do {
+            try data.write(to: tempUrl)
+        } catch let err {
+            logger.error("UploadContent write error: \(err.localizedDescription)")
+            return nil
+        }
+        _ = ChatModel.shared.filesToDelete.insert(tempUrl)
+        return loadImageFileFromURL(url: tempUrl)
+    }
+
+    private static func copyToTempFile(_ url: URL) -> URL? {
         let tempUrl = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "image", url.pathExtension, fullPath: true))
         do {
             try FileManager.default.copyItem(at: url, to: tempUrl)
         } catch let err {
             logger.error("UploadContent copyItem error: \(err.localizedDescription)")
-            return content
+            return nil
         }
         _ = ChatModel.shared.filesToDelete.insert(tempUrl)
-        return .imageFile(image: image, url: tempUrl)
-    }
-
-    static func loadFromURL(url: URL) -> UploadContent? {
-        do {
-            let data = try Data(contentsOf: url)
-            if let image = UIImage(data: data) {
-                try image.setGifFromData(data, levelOfIntegrity: 1.0)
-                logger.log("UploadContent: added animated image")
-                return .animatedImage(image: image)
-            } else { return nil }
-        } catch {
-            do {
-                if let image = try UIImage(data: Data(contentsOf: url)) {
-                    logger.log("UploadContent: added simple image")
-                    return .simpleImage(image: image)
-                }
-            } catch {}
-        }
-        return nil
+        return tempUrl
     }
 
     static func loadVideoFromURL(url: URL) -> UploadContent? {
@@ -670,7 +689,7 @@ struct ComposeView: View {
                     UIPasteboard.general.itemProviders.forEach { p in
                         if p.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
                             p.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, error in
-                                if let url = url, let image = UploadContent.loadFromURL(url: url) {
+                                if let url = url, let image = UploadContent.loadImageFileFromURL(url: url) {
                                     chosenMedia.append(image)
                                 }
                             }
@@ -1654,10 +1673,12 @@ struct ComposeView: View {
             return switch uploadContent {
             case let .simpleImage(image):
                 (saveImage(image), .image(text: text, image: previewImage))
-            case let .imageFile(image, url):
-                (imageCryptoFile(url, image), .image(text: text, image: previewImage))
-            case let .animatedImage(image):
-                (saveAnimImage(image), .image(text: text, image: previewImage))
+            case let .preparedImage(_, picture, _):
+                (savePreparedImage(picture), .image(text: text, image: previewImage))
+            case let .animatedImage(_, url, _):
+                (animationCryptoFile(url), .image(text: text, image: previewImage))
+            case let .animationFile(_, url, _):
+                (animationCryptoFile(url), .file(text))
             case let .video(_, url, duration):
                 (moveTempFileFromURL(url), .video(text: text, image: previewImage, duration: duration))
             case .none:
@@ -1665,8 +1686,8 @@ struct ComposeView: View {
             }
         }
 
-        func imageCryptoFile(_ url: URL, _ image: UIImage) -> CryptoFile? {
-            let file = saveImageFile(url) ?? saveImage(image)
+        func animationCryptoFile(_ url: URL) -> CryptoFile? {
+            let file = saveAnimImage(url)
             removeFile(url)
             ChatModel.shared.filesToDelete.remove(url)
             return file
