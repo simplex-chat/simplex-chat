@@ -112,7 +112,8 @@ continueGroupMessage ::
 -- before an event of releasesPartialItem from an author, or the author's removal (2.1):
 -- that author's partial item gets the line of D9 and is complete
 releaseDirectPartialItem :: Contact -> CM ()
-releaseGroupPartialItem :: GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId -> CM ()
+-- Library/Internal.hs, also called by APIRemoveMembers
+releaseGroupPartialItem :: User -> GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId -> CM ()
 ```
 
 ### 1.5. Apps, the text as a file (D12, D15)
@@ -169,7 +170,7 @@ state: partial {p : ps}
   event: x.msg.cont after the time limit
     dropped with an error
   event: x.msg.new, x.msg.update, x.msg.del, x.grp.leave or x.direct.del of the author;
-         x.grp.mem.del of the author from another member
+         the author's removal: x.grp.mem.del from another member, or the user's own command
     the line of D9 appended; a failure is reported, and the message is still processed
     next: complete
     then the message is processed
@@ -409,11 +410,10 @@ Design choices of the build:
 11. History sends each batch in its own agent call, as on master.
 12. A group send of several items, one of them long, sends one item at a time.
     The results are joined by `Semigroup GroupSndResult`, so the item statuses are created as on master.
-13. Only these events release (`releasesPartialItem`, and `xGrpMemDel` for the removed member):
+13. Only these events release (`releasesPartialItem`; `xGrpMemDel` and `APIRemoveMembers` for removed members):
     - `x.msg.new`, `x.msg.update` and `x.msg.del`;
-    - `x.grp.leave`, `x.direct.del` and `x.grp.mem.del`, after which the author sends nothing more.
+    - `x.grp.leave`, `x.direct.del` and a removal, after which the author sends nothing more.
     A profile update is sent outside the contact's lock, so it can arrive between a head and its continuations.
-    A member whom the user removes keeps a partial item partial.
 14. A relay requests a notification for the last continuation only when its sender requested one.
     The relay's item does not show whether the head was an edit "as new" or one that raised the priority.
     The relay also requires the last block of a message that is neither live nor silent.
@@ -435,13 +435,15 @@ Design choices of the build:
 - `sendContactContentMessages`, `sendGroupContentMessages_`: section 2.2.
 - `APIUpdateChatItem`: the head with today's call, then its continuations.
 - `assertRelaysMsgConts`: a channel with a relay below `msgContVersion` gives `SELargeMsg`.
+- `APIRemoveMembers`: the partial item of each removed member is released first.
 
 `Library/Internal.hs`:
 - `sendContactMsgConts`, `sendGroupMsgConts`;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is;
 - `quoteContent`: the quoted text cut to 1,000 characters;
 - `sendHistory`: section 3.4;
-- `saveRcvChatItem'`: `setItemParts` for an item created from a head.
+- `saveRcvChatItem'`: `setItemParts` for an item created from a head;
+- `releaseGroupPartialItem`, `lostRestContent`.
 
 `Library/Subscriber.hs`:
 - the dispatch of received messages:
@@ -515,6 +517,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - a head without its continuation, then another message.
 - "show the received text of a long message when its author leaves" (R9, D9):
   - a head without its continuation, then its author leaves.
+- "show the received text of a long message when the user removes its author" (R9, D9):
+  - a head without its continuation, then the user removes its author.
 - "drop continuations that do not match the next part of the long message" (R3, R9, D22):
   - a continuation without a head;
   - a continuation of a later part;

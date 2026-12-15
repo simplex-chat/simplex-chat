@@ -1096,7 +1096,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             deliveryTaskContext_ <- case event of
               XMsgCont sharedMsgId contText -> continueGroupMessage gInfo' (Just m'') msg brokerTs notification sharedMsgId contText
               _ -> do
-                when (releasesPartialItem $ toCMEventTag event) $ releaseGroupPartialItem gInfo' (Just $ groupMemberId' m'') Nothing `catchAllErrors` eToView
+                when (releasesPartialItem $ toCMEventTag event) $ releaseGroupPartialItem user gInfo' (Just $ groupMemberId' m'') Nothing `catchAllErrors` eToView
                 case headStart event of
                   XMsgNew mc ->
                     checkSendAsGroup asGroup $
@@ -2218,11 +2218,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
         _ -> pure ()
 
-    lostRestContent :: CIContent 'MDRcv -> Maybe MsgContent
-    lostRestContent = \case
-      CIRcvMsgContent mc -> withLostRest mc
-      _ -> Nothing
-
     messageDelete :: Contact -> SharedMsgId -> RcvMessage -> MsgMeta -> CM ()
     messageDelete ct@Contact {contactId} sharedMsgId _rcvMessage msgMeta = do
       deleteRcvChatItem `catchCINotFound` (toView . CEvtChatItemDeletedNotFound user ct)
@@ -2580,19 +2575,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 (_, ParsedMarkdown ft_ _) = msgContentTexts mc'
              in Just (mc', ft_)
           _ -> Nothing
-
-    releaseGroupPartialItem :: GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId -> CM ()
-    releaseGroupPartialItem gInfo@GroupInfo {groupId} authorId_ forwardedById_ =
-      withStore (\db -> getGroupPartialItem db user gInfo authorId_ forwardedById_) >>= \case
-        Just (CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemLive}, content}) -> do
-          (scopeInfo, ci') <- withStore $ \db -> do
-            scopeInfo <- getGroupChatScopeInfoForItem db cxt user gInfo (chatItemId' ci)
-            let updateContent mc = do
-                  updateLastChatItemVersion db (chatItemId' ci) mc
-                  updateGroupChatItem db user groupId ci (CIRcvMsgContent mc) False (itemLive == Just True) Nothing
-            (scopeInfo,) <$> liftIO (maybe (pure ci) updateContent (lostRestContent content) >>= setItemParts db Nothing)
-          toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci' ci)
-        _ -> pure ()
 
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =
@@ -3974,7 +3956,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               pure $ Just DJSGroup {jobSpec = DJDeliveryJob {includePending = True}}
             Right deletedMember@GroupMember {groupMemberId, memberProfile, memberStatus} ->
               checkRole deletedMember $ do
-                releaseGroupPartialItem gInfo (Just groupMemberId) Nothing `catchAllErrors` eToView
+                releaseGroupPartialItem user gInfo (Just groupMemberId) Nothing `catchAllErrors` eToView
                 -- ? prohibit deleting member if it's the sender - sender should use x.grp.leave
                 let shouldForward = isUserGrpFwdRelay gInfo && not forwarded
                 if shouldForward
@@ -4266,7 +4248,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
             XMsgCont sharedMsgId contText -> void $ continueGroupMessage gInfo author_ rcvMsg msgTs False sharedMsgId contText
             _ -> do
-              when (releasesPartialItem $ toCMEventTag event) $ releaseGroupPartialItem gInfo (groupMemberId' <$> author_) (Just $ groupMemberId' m) `catchAllErrors` eToView
+              when (releasesPartialItem $ toCMEventTag event) $ releaseGroupPartialItem user gInfo (groupMemberId' <$> author_) (Just $ groupMemberId' m) `catchAllErrors` eToView
               case headStart event of
                 XMsgNew mc ->
                   void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True

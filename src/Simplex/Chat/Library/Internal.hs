@@ -2703,6 +2703,25 @@ sendGroupMsgConts gInfo members notification sharedMsgId conts =
       (r :| [], _) -> void $ liftEither r
       _ -> throwChatError $ CEInternalError "sendGroupMsgConts: expected 1 message"
 
+releaseGroupPartialItem :: User -> GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId -> CM ()
+releaseGroupPartialItem user gInfo@GroupInfo {groupId} authorId_ forwardedById_ =
+  withStore (\db -> getGroupPartialItem db user gInfo authorId_ forwardedById_) >>= \case
+    Just (CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemLive}, content}) -> do
+      cxt <- chatStoreCxt
+      (scopeInfo, ci') <- withStore $ \db -> do
+        scopeInfo <- getGroupChatScopeInfoForItem db cxt user gInfo (chatItemId' ci)
+        let updateContent mc = do
+              updateLastChatItemVersion db (chatItemId' ci) mc
+              updateGroupChatItem db user groupId ci (CIRcvMsgContent mc) False (itemLive == Just True) Nothing
+        (scopeInfo,) <$> liftIO (maybe (pure ci) updateContent (lostRestContent content) >>= setItemParts db Nothing)
+      toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci' ci)
+    _ -> pure ()
+
+lostRestContent :: CIContent 'MDRcv -> Maybe MsgContent
+lostRestContent = \case
+  CIRcvMsgContent mc -> withLostRest mc
+  _ -> Nothing
+
 sendGroupMessage' :: MsgEncodingI e => User -> GroupInfoKeys -> [GroupMember] -> ChatMsgEvent e -> CM SndMessage
 sendGroupMessage' user gInfo members chatMsgEvent =
   sendGroupMessages_ user gInfo members False (chatMsgEvent :| []) >>= \case

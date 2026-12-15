@@ -3250,6 +3250,7 @@ processChatCommand cxt nm = \case
       when (any invalidNotice notice) $ throwCmdError "notice ttl must be positive"
       when (isJust notice && any noticeUnsupported (invitedMems <> pendingApprvMems <> pendingRvwMems <> currentMems)) $
         throwCmdError "notice is not supported for moderators, admins, owners, relays, members on old versions and members not in the group"
+      forM_ groupMemberIds $ \gmId -> releaseGroupPartialItem user gInfo (Just gmId) Nothing `catchAllErrors` eToView
       (errs1, deleted1) <- deleteInvitedMems user invitedMems
       let recipients = filter memberCurrent members
       let doBumpRoster = useRelays' gInfo && memberRole' (membership gInfo) == GROwner && anyRosterRemoved
