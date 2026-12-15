@@ -1533,7 +1533,7 @@ instance FromField ACIFileStatus where fromField = fromTextField_ $ eitherToMayb
 instance MsgDirectionI d => FromJSON (CIFile d) where
   parseJSON = $(JQ.mkParseJSON defaultJSON ''CIFile)
 
-instance MsgDirectionI d => ToJSON (CIFile d) where
+instance ToJSON (CIFile d) where
   toJSON = $(JQ.mkToJSON defaultJSON ''CIFile)
   toEncoding = $(JQ.mkToEncoding defaultJSON ''CIFile)
 

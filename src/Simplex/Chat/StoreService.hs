@@ -1,5 +1,6 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PatternSynonyms #-}
@@ -11,7 +12,7 @@ module Simplex.Chat.StoreService
     StoreServiceVersion,
     VersionStoreService,
     VersionRangeStoreService,
-    pattern VersionStoreService,
+    data VersionStoreService,
     initialStoreServiceVersion,
     currentStoreServiceVersion,
     supportedStoreServiceVRange,

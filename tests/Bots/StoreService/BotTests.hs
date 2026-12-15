@@ -1152,7 +1152,7 @@ testMultiUseHoldersRenewApart ps =
         redeemFirstBadge bob code
         ledgerRows (chatController bob) "badge_ledger"
       map (\(_, ch, m, _, _, t) -> (ch, m, t)) bobRows `shouldBe` [(3, 3, Just "code"), (-1, 2, Just "badge")]
-      let (bobFirstUuid, _, _, bobRedeemedAt, _, _) = head bobRows
+      (bobFirstUuid, _, _, bobRedeemedAt, _, _) : _ <- pure bobRows
       bobRedeemedAt `shouldSatisfy` (>= requestAt)
       purchaseLedgerRows cc bobFirstUuid `shouldReturn` bobRows
       issued <- issuedExpiries (chatController alice)
@@ -1160,7 +1160,7 @@ testMultiUseHoldersRenewApart ps =
       alice ##> ("/_redeem_badge_code 1 " <> codeArg code)
       alice <## "badge already redeemed"
       codeUses cc code `shouldReturn` Just (2, 2)
-      let (aliceFirstUuid, _, _, _, _, _) = head renewed
+      (aliceFirstUuid, _, _, _, _, _) : _ <- pure renewed
       ledgerRows (chatController alice) "badge_ledger" `shouldReturn` renewed
       purchaseLedgerRows cc aliceFirstUuid `shouldReturn` renewed
       issuedExpiries (chatController alice) `shouldReturn` issued
@@ -1235,7 +1235,7 @@ testRenewsAfterRestart ps =
       code <- issueCode cc BTSupporter 6
       redeemFirstBadge alice code
       ledgerRows (chatController alice) "badge_ledger"
-    let (_, _, _, anchor, _, _) = head rows
+    (_, _, _, anchor, _, _) : _ <- pure rows
     setClockAt bsClock $ addMonths 4 anchor
     withTestChatCfg ps bsClientCfg "alice" $ \alice -> do
       renewed <- waitLedgerRows (chatController alice) 4
@@ -1706,10 +1706,7 @@ testPresentationCatchesUp ps =
         alice ##> "/_app activate"
         alice <## "ok"
         waitShownIssued (chatController alice)
-        expiries <- issuedExpiries (chatController alice)
-        length expiries `shouldBe` 2
-        let firstMonth = head expiries
-            latestMonth = last expiries
+        [firstMonth, latestMonth] <- issuedExpiries (chatController alice)
         -- The test waits here first so that bob does not receive the presentation after the updates below and keep it.
         waitPeerBadgeExpiry (chatController bob) latestMonth
         setBadgeExpiry (chatController alice) "badge_signature" firstMonth
