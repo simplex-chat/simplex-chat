@@ -68,7 +68,7 @@ longMsgTests = describe "Long messages" $ do
       eventMoreParts headEvt `shouldBe` L.nonEmpty (map msgPart conts)
       all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
       case headStart headEvt of
-        XMsgNew MsgContainer {content} -> msgContentText content <> T.concat conts `shouldBe` msgContentText mc
+        XMsgNew MsgContainer {content = c} -> msgContentText c <> T.concat conts `shouldBe` msgContentText mc
         _ -> expectationFailure "x.msg.new expected"
 
 connectTargetTests :: Spec
