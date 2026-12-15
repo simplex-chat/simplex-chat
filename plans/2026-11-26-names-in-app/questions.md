@@ -195,7 +195,7 @@ flowchart TD
   - b. As a, with no record edits in this version: what a name opens stays as set at purchase until a later version.
   - c. Remove name clears the name's records on chain, a record edit: the name then opens nothing for everyone, and 5·2 shows Opens nothing.
 - Recommendation: a. Part 3 follows it: `APIRemoveOrderName` in PR8, the screens in PR13 and PR14, `NameShownOn`.
-- Answered in part on 2026-12-16 by EP: no Edit links in the app, which works with chats, contact addresses and channels, not with links; a name opens only chats of the app. Then: "I'd limit to attach/detach operation, then there is no need to move". Then: "you always start from entity", and Get SimpleX name, on the address and on a channel, allows: (1) entering a name pointed to the chat from outside (a dApp, simplex.domains): built, I already have a name; (2) entering a name registered in this app, which is attached both ways, the chat's link written into its record and the claim set: to build; (3) registering a new name: built; (4) attaching one of the app's detached names from a list: later; (5) Remove name, which detaches a name of this app, after an alert: to build. "The point is to minimize UX interactions." SimpleX names lists the profile's names with the chats they are attached to: built.
+- Answered in part on 2026-12-16 by EP: no Edit links in the app, which works with chats, contact addresses and channels, not with links; a name opens only chats of the app. Then: "I'd limit to attach/detach operation, then there is no need to move". Then: "you always start from entity", and Get SimpleX name, on the address and on a channel, allows: (1) entering a name pointed to the chat from outside (a dApp, simplex.domains): built, I already have a name; (2) entering a name registered in this app, which is attached both ways, the chat's link written into its record and the claim set: to build; (3) registering a new name: built; (4) attaching one of the app's detached names from a list: later; (5) Remove name, which detaches a name of this app, after an alert: to build. "The point is to minimize UX interactions." SimpleX names lists the profile's names with the chats they are attached to: built. Then: work goes in shippable chunks, first a purchase in the app through the store service, paid on the page or with a code; then a purchase paid in the store; attach and detach after that. Open: whether the first chunk keeps Remove name, which hides a name from its chat.
 
 ### Q49. What do the screens show while the service registers only with codes, or in a downtime?
 
@@ -362,6 +362,7 @@ flowchart TD
   Q64["Q64: a site name that opens a channel"]
   Q65["Q65: how a CI build becomes a test build"]
   Q65 --> PR19["PR19: a registration per app's scripted test"]
+  Q66["Q66: an account path per profile"]
 ```
 
 ### Q60. Does Welcome keep a way to set a name by hand?
@@ -420,3 +421,12 @@ flowchart TD
   - b. PR19's cases run only on the test apps' branch, with its never-merged commit; a pull request's run skips them.
 - Recommendation: a, so that every run with the backend checks a registration end to end.
 - Closed on 2026-12-16 by EP: "we don't - we test via mocks". No build of an app workflow becomes a test build; PR19 is not made, and the apps' registration is tested on the core's recordings (D39).
+
+### Q66. Does each profile derive its names' accounts on a path of its own?
+
+- Open: D41 took the wallet of #7684 as it is: one 24-word phrase per device, one account per name at m/44'/60'/n'/0/0, n from one counter of the device (`next_account_index`, Store/Wallets.hs); the profile is stored beside the account (`wallet_accounts.user_id`), not in the path. A restore (D45) scans n and adds every name found to the active profile.
+- Decisions around it: D41, D45, D51; Q22, Q31.
+- Options, with what people see:
+  - a. As built: one counter for the device; a restore puts every name into the profile in use.
+  - b. A path per profile, m/44'/60'/p'/0/n: a restore can keep the names of each profile apart, when the profiles take the same numbers on the new device; every account index moves, which the code's wallet and orders follow.
+- Asked by EP on 2026-12-16.
