@@ -179,7 +179,7 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | A user of the terminal app who sends a GIF (`/img`) | the fixed preview | a preview of its first frame |
 | A user who picks, pastes or takes with the camera a still picture to send | its file and preview resized by the core, each from its own decode | both from one sandbox call, with master's bytes |
 | A user who shares a still picture from another iOS app | decoded by ImageIO as a thumbnail within 2000 pixels | prepared in the sandbox, fitted within 2000 pixels as ImageIO's thumbnail, within the memory the extension has left less 16 MiB; beyond it, the alert of section 3 |
-| A desktop user who pastes or drops a picture that the source app offers only as a bitmap | decoded by Java | its clipboard bytes decoded in the sandbox: a Windows bitmap as BMP, a macOS one as TIFF; a floating-point TIFF of macOS converted to 8 bits, from linear light to sRGB when its profile is linear |
+| A desktop user who pastes or drops a picture that the source app offers only as a bitmap | decoded by Java | its clipboard bytes decoded in the sandbox: a Windows bitmap as BMP, a macOS one as TIFF; a floating-point TIFF of macOS converted to 8 bits from its profile, to sRGB or, for wider colours, Display P3 |
 
 Decoded by the platform, as in master: picked, pasted and shared files in formats the sandbox does not decode (R12),
 converted before they are sent; videos and their frames, until the video sandbox; icons and preset wallpapers that the
