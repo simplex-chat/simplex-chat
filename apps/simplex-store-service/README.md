@@ -367,7 +367,8 @@ script-src 'self' https://js.stripe.com https://*.js.stripe.com;
 frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com
 ```
 
-The full policies of both sites are in [Caddy](#caddy).
+The badges site's full policy is in [Caddy](#caddy); the names page's build includes its own (its
+README, "Hosting").
 
 **Stripe Link must be disabled in the Dashboard.** Left on, it needs `link.com` in the
 CSP above and reintroduces an email prompt of its own, which this design otherwise avoids.
@@ -615,9 +616,9 @@ badge without paying.
 the repository root), `compose.yml` and the ini template `store_service.ini.example`; `dev/` holds
 the scripts of the dev setup and the webapp's cases. The service
 runs with `+client_postgres` and host networking, and serves the API and the webhooks. A second
-container, `webapps`, copies both built sites into `scripts/store-service/webapps/`, as `badges/`
-and `names/`, at every `docker compose up` and exits; one Caddy serves those folders and proxies
-the API to the service. The service writes no file of either site.
+container, `webapps`, copies the built badges site into `scripts/store-service/webapps/`, as
+`badges/`, at every `docker compose up` and exits; one Caddy serves that folder and proxies the API
+to the service. The service writes no file of the site.
 
 `webapps` is built from the same `Dockerfile` (target `webapps`) and runs
 `rsync -rlpt --delete-after --delay-updates`: every new file is renamed into place at the end, so
@@ -703,7 +704,7 @@ The rename to StoreService changed what the operator runs:
 | the binary `simplex-badge-service` | `simplex-store-service` |
 | `port = 8080` | `badges_port = 8080`, the default, which can be omitted |
 | `static_dir = /srv/web` | `badges_static_dir = /srv/badges`, the image's build and the default, which can be omitted in Docker |
-| `webapp_export_dir = /srv/webapp`, host folder `web` | removed: the `webapps` container writes host folder `webapps`, with `badges` and `names` in it |
+| `webapp_export_dir = /srv/webapp`, host folder `web` | removed: the `webapps` container writes host folder `webapps`, with `badges` in it |
 | `names_hosts`, the hosts that got the names site by `Host` | `names_port = 8081`, the default: the names site on its own port (see [Two sites](#two-sites)) |
 
 The service refuses to start with a key from the left column, naming the key that replaced it.
@@ -758,18 +759,20 @@ in a shape this service does not read. It is upgraded in two steps:
 
 ### Two sites
 
-Both images carry the badges build at `/srv/badges` and the names build at `/srv/names`: the
-`webapps` image to copy them out for Caddy, and the service's for `serve_webapp = on`, where they
-are the defaults of `badges_static_dir` and `names_static_dir`; a run outside the image sets both. The names
-site (simplex.domains) comes from the `apps/simplex-domains` submodule, the simplex.domains
-repository, and is configured beside the badges site in `[listener]`. Fetch the submodule before
-building the image:
+The service's image includes the badges build at `/srv/badges` and the names build at `/srv/names`,
+the defaults of `badges_static_dir` and `names_static_dir` for `serve_webapp = on`; a run outside the
+image sets both. The `webapps` image includes the badges build alone, for Caddy, as GitHub Pages
+serves the names site. The image's names build comes from the `apps/simplex-domains` submodule, the
+simplex.domains repository, while simplex.domains is built from that repository's master by its own
+workflow. The names site is configured beside the badges site in `[listener]`. Fetch the submodule
+before building the image:
 
 ```
 git submodule update --init apps/simplex-domains
 ```
 
-A new names site ships by moving the submodule to its commit and committing that here:
+A new names site is built into the image by moving the submodule to its commit and committing that
+here:
 
 ```
 git -C apps/simplex-domains fetch origin
@@ -777,8 +780,8 @@ git -C apps/simplex-domains checkout <commit>
 git add apps/simplex-domains
 ```
 
-`.gitmodules` names `branch = names`, the simplex.domains branch of the names site; it only sets
-what `git submodule update --remote` fetches. The commit committed here is what builds.
+The commit committed here is what the image builds, while simplex.domains is built from the
+repository's master.
 
 The names site is on when, and only when, the ini has `[names]`. Its `[listener]` keys:
 
@@ -868,9 +871,11 @@ sudo rm -rf data config
 
 ### Caddy
 
-The Caddyfile is not in this repository. Its two host blocks, with `serve_webapp = off` and the
+The Caddyfile is not in this repository. Its three host blocks, with `serve_webapp = off` and the
 service at `127.0.0.1:8080`; `/path/to/webapps` stands for the folder the `webapps` container
-writes, `scripts/store-service/webapps` of the checkout:
+writes, `scripts/store-service/webapps` of the checkout. GitHub Pages serves the names page at
+simplex.domains, from the simplex.domains repository; api.simplex.domains serves the API that the
+page calls, and register.simplex.domains, the page's earlier address, redirects to simplex.domains:
 
 ```
 badges.simplex.chat {
@@ -898,13 +903,7 @@ badges.simplex.chat {
 
 register.simplex.domains {
 	encode zstd gzip
-	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-i5ar+ITNdQiucbmin4/AN6DAY5LbAWeq3at+RiFoUoY=' 'sha256-lxURZtAGLIPkeIfIfFjl4UIJp4ElJWSbFqE1ktKB8hk=' 'sha256-JBoZYwUwSpbUWhdYRqgZX6lBfXYjCGbiFhbuNk+tMkU=' https://js.stripe.com https://*.js.stripe.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; connect-src 'self' https://api.stripe.com; img-src 'self' data: https://*.stripe.com; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action https://chat.us2.list-manage.com"
-		Strict-Transport-Security "max-age=63072000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Cross-Origin-Opener-Policy "same-origin-allow-popups"
-	}
+	header Strict-Transport-Security "max-age=63072000; includeSubDomains"
 
 	@backend path /api /api/*
 	handle @backend {
@@ -912,25 +911,49 @@ register.simplex.domains {
 	}
 
 	handle {
-		@assets path /assets/*
-		header @assets {
-			Cache-Control "public, max-age=31536000, immutable"
-			match status 2xx
-		}
-		@rest not path /assets/*
-		header @rest Cache-Control "no-cache"
-		header /manifest.webmanifest Content-Type "application/manifest+json"
+		redir https://simplex.domains{uri}
+	}
+}
 
-		root * /path/to/webapps/names
-		try_files {path} {path}.html
-		file_server
+api.simplex.domains {
+	encode zstd gzip
+
+	@cors header_regexp Origin ^https://(simplex\.domains|app\.simplex\.domains)$
+	header @cors {
+		Access-Control-Allow-Origin {header.Origin}
+		Access-Control-Expose-Headers "Date, Retry-After"
+		Vary Origin
+		defer
+	}
+
+	@preflight {
+		method OPTIONS
+		header_regexp Origin ^https://(simplex\.domains|app\.simplex\.domains)$
+	}
+	handle @preflight {
+		header Access-Control-Allow-Methods "GET, POST"
+		header Access-Control-Allow-Headers "content-type, simplex-session, simplex-signature"
+		header Access-Control-Max-Age "86400"
+		respond 204
+	}
+
+	@backend path /api /api/* /webhooks/names /webhooks/names/*
+	handle @backend {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	handle {
+		respond 404
 	}
 }
 ```
 
-- Both sites call `/api/*` on their own origin. The pages of app.simplex.domains call
-  `/api/name/check` on badges.simplex.chat, the only route whose answers have a CORS header (see
-  [Unavailable names](#unavailable-names)).
+- The badges site calls `/api/*` on its own origin. The names page calls api.simplex.domains, which
+  answers requests from simplex.domains and app.simplex.domains with `Access-Control-Allow-Origin`,
+  in place of any the service sends (`defer`), exposes `Date` and `Retry-After`, which the page
+  reads, and answers the preflight of the page's signed requests itself. The pages of
+  app.simplex.domains call `/api/name/check` on badges.simplex.chat, the only route whose answers
+  have a CORS header from the service (see [Unavailable names](#unavailable-names)).
 - `/webhooks/*` is proxied on badges.simplex.chat, where the badges BTCPay store and Stripe account
   send their events. The names BTCPay store and Stripe account send theirs to
   `https://api.simplex.domains/webhooks/names/btcpay` and `/webhooks/names/stripe`, so the
@@ -939,23 +962,28 @@ register.simplex.domains {
   missing asset is a 404 that is not cached. Everything else, the shells and `/sw.js` among them, is
   `no-cache`, since the shells name the build's hashed files and Caddy's `file_server` sends no
   `Cache-Control` of its own.
-- The names block tries `{path}.html` after `{path}`: `/register`, `/code` and `/names` are
-  `register.html`, `code.html` and `names.html`, as the service serves them with `serve_webapp = on`.
-  Neither block falls back to `index.html`, which would answer a missing `/assets/*` file with the
-  shell, status 200, kept a year under that asset's URL.
-- `file_server` sends no type for `.webmanifest`, which the names site's manifest needs.
-- The badges policy is `web/README.md`'s. The names policy is the names webapp's (its README,
-  "Hosting"), with `https://*.stripe.com` added to `img-src` beside `data:`, which the link
-  profiles' pictures need. Its hashes are those of the inline scripts in the names `index.html`,
-  and change with them. It allows no inline style.
+- The badges block does not fall back to `index.html`, which would answer a missing `/assets/*` file
+  with the shell, status 200, kept a year under that asset's URL.
+- The badges policy is `web/README.md`'s.
+- register.simplex.domains answers every path but `/api` with a temporary redirect to the same path
+  and query on simplex.domains, and browsers keep the fragment, so an order's link `/?order=…` and a
+  link `/register#…` open the same route there. An order, or a name's Edit links, opens there once
+  its name key is entered in Check your code. Browsers do not cache a temporary redirect, so the
+  host can still be changed for them. `/api` is still proxied for the pages opened there before the
+  redirect, which call it on their own origin. Where register.simplex.domains still
+  serves `webapps/names`, change its block first, then run `docker compose up -d --build webapps`,
+  which deletes that folder, as the `webapps` image no longer includes the names site; it rebuilds
+  and runs the `webapps` container alone, so the store service keeps running.
 - Stripe.js runs on simplex.domains itself, in the document that keeps the owner codes and prepaid
   codes in `localStorage`. The owner accepted this on 2026-10-20, rather than a Checkout redirect
   or a separate card origin. Scripts and frames are allowed only from this origin and Stripe's
   hosts.
 
 With `serve_webapp = on`, the service serves both sites itself, as in development, so each host
-block proxies everything to its site's port, `badges_port` and `names_port`, keeping the security
-headers above:
+block proxies everything to its site's port, `badges_port` and `names_port`, with its site's
+security headers. The names page includes its own policy, a meta element its build writes (its
+README, "Hosting"), so its block's policy holds only what a meta policy cannot set,
+`frame-ancestors`:
 
 ```
 badges.simplex.chat {
@@ -967,7 +995,12 @@ badges.simplex.chat {
 simplex.domains {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8081
-	# the last header { } block, the policy with it, of the simplex.domains block above
+	header {
+		Content-Security-Policy "frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
+	}
 }
 ```
 
@@ -988,8 +1021,9 @@ metrics_port = 9300
 
 Each scrape counts invoices, badges and, with `[names]`, name orders, transactions, balances and
 record edits in the database. With `[names]`, the registrar key's ETH balance, its sponsor
-allowance, the node's latest block and the terms links are read from the node at start and then
-every minute, and a scrape answers the last read, so a slow or failing node never delays a scrape.
+allowance, on mainnet the ETH price, the node's latest block and the terms links are read from the
+node at start and then every minute, and a scrape answers the last read, so a slow or failing node
+never delays a scrape.
 A part that fails keeps its last value, sets `simplex_store_names_chain_read_ok` to 0 and logs a
 warning. When the metrics port cannot be listened on, the failure is logged as an error and, with
 `[group]`, posted in the managed group, and the rest of the service runs on without metrics.
@@ -1013,6 +1047,7 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 | `simplex_store_names_record_edits_oldest_pending_timestamp_seconds` | when the oldest of them was made; absent when none is pending |
 | `simplex_store_names_registrar_balance_wei` | the registrar key's ETH balance, as last read |
 | `simplex_store_names_sponsor_allowance_cents` | its allowance left on the sponsor, in cents, rounded down, as last read |
+| `simplex_store_names_eth_price_cents` | the ETH price in cents, rounded down, of Chainlink's ETH / USD feed `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`, as last read; absent unless `[chain] chain_id` is 1, mainnet |
 | `simplex_store_names_chain_head_block` | the node's latest block number, as last read |
 | `simplex_store_names_chain_head_timestamp_seconds` | that block's time |
 | `simplex_store_names_chain_base_fee_wei` | that block's base fee per gas |
@@ -1247,7 +1282,7 @@ build. Codes for investors come from the group (needs `[group]`, see
 With `sale_start` set and `codes_only = off`:
 
 - before the presale, a paid order answers `403 codes_only`, unless it has the testing token;
-- in the presale, a paid order waits without an invoice, and its page shows its place in the queue. At
+- in the presale, a paid order waits without an invoice, and its page shows that it waits. At
   most 7 orders from one address (an IPv4 address or an IPv6 /64) and 100 from one network (an IPv4 /24
   or an IPv6 /48) wait at once, counted in memory;
 - once the sale is open, the waiting orders get invoices in the order they were placed, and a new order
