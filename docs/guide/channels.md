@@ -126,8 +126,8 @@ Anyone with the channel link can join the channel.
 With **Share via chat**, you choose a chat, and the app adds a channel card to
 your message there. Recipients tap the card to open the channel.
 
-To let people find the channel by a name, the owner taps **Get SimpleX name
-(BETA)** in the chat info, below the channel link. See [Registering a SimpleX
+To let people find the channel by a name, the owner taps **Get SimpleX name**
+in the chat info, below the channel link. See [Registering a SimpleX
 name](./register-simplex-name.md).
 
 To show a preview of the channel on a website, see [Channel
@@ -240,6 +240,7 @@ subscribers.
   history stays on your device. After that, tap **Delete channel** to delete it
   for you.
 - The owner can delete the channel for all subscribers with **Delete channel**.
-  This cannot be undone.
+  This cannot be undone. Turn on **Keep messages** in the next dialog to
+  keep the channel's messages on your device.
 
 See also [Leaving a group](./secret-groups.md#leaving-a-group).

@@ -5,10 +5,15 @@ import chat.simplex.common.views.chatlist.connectionLinkScheme
 import com.sun.jna.NativeLibrary
 import com.sun.jna.WString
 import com.sun.jna.platform.win32.Advapi32Util
+import com.sun.jna.platform.win32.COM.COMUtils
+import com.sun.jna.platform.win32.Ole32
+import com.sun.jna.platform.win32.Shell32
+import com.sun.jna.platform.win32.ShellAPI
 import com.sun.jna.platform.win32.Win32Exception
 import com.sun.jna.platform.win32.WinReg.HKEY
 import com.sun.jna.platform.win32.WinReg.HKEY_CURRENT_USER
 import com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE
+import com.sun.jna.platform.win32.WinUser
 import com.sun.jna.ptr.IntByReference
 import java.io.File
 import java.io.IOException
@@ -27,13 +32,15 @@ private const val WINDOWS_CAPABILITIES_KEY = "Software\\chat.simplex.app\\Capabi
 private const val WINDOWS_REGISTERED_APPLICATIONS_KEY = "Software\\RegisteredApplications"
 private const val APP_DESCRIPTION = "Private and secure open-source messenger - no user IDs (not even random numbers)"
 private const val WINDOWS_FIRST_ICON_INDEX = 0
-// values from shlwapi.h and shlobj_core.h
+// values from shlwapi.h, shlobj_core.h and shellapi.h
 private const val ASSOCF_IS_PROTOCOL = 0x1000
 private const val ASSOCSTR_EXECUTABLE = 2
+private const val ASSOCSTR_FRIENDLYAPPNAME = 4
 private const val S_OK = 0
 private const val S_FALSE = 1
 private const val SHCNE_ASSOCCHANGED = 0x08000000
 private const val SHCNF_IDLIST = 0
+private const val SEE_MASK_FLAG_NO_UI = 0x400
 // the Win32 name of a key's default value
 private const val REGISTRY_DEFAULT_VALUE = ""
 internal const val APPIMAGE_ENTRY_NAME = "chat.simplex.app-links.desktop"
@@ -94,8 +101,11 @@ private fun realPathOrSelf(path: String): Path =
     Path.of(path)
   }
 
+internal fun thisInstallation(): DesktopInstallation =
+  desktopInstallation(desktopPlatform, System.getProperty("jpackage.app-path"), System.getenv())
+
 private fun registerForThisInstallation(): Boolean =
-  when (val installation = desktopInstallation(desktopPlatform, System.getProperty("jpackage.app-path"), System.getenv())) {
+  when (val installation = thisInstallation()) {
     // The bundle's Info.plist and the Flatpak's exported desktop entry register the schemes.
     DesktopInstallation.MacBundle, DesktopInstallation.Flatpak -> true
     is DesktopInstallation.WindowsExe -> registerWindowsSchemes(installation.path, SystemWindowsShell)
@@ -328,7 +338,7 @@ private fun makeAppImageEntryDefault(mimeType: String, entryDirs: List<File>, ru
   return xdgDefaultSchemeHandler(mimeType, run) == APPIMAGE_ENTRY_NAME
 }
 
-private fun xdgDefaultSchemeHandler(mimeType: String, run: (List<String>) -> String?): String? =
+internal fun xdgDefaultSchemeHandler(mimeType: String, run: (List<String>) -> String?): String? =
   run(listOf(XDG_MIME, "query", "default", mimeType))?.trim()?.takeIf { it.isNotEmpty() }
 
 private fun systemApplicationsDirs(): List<File> =
@@ -364,5 +374,28 @@ internal fun runProcess(command: List<String>): String? {
     null
   } finally {
     process.inputStream.close()
+  }
+}
+
+internal fun startProcess(command: List<String>) {
+  ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start().outputStream.close()
+}
+
+internal fun windowsSchemeHasApp(scheme: String): Boolean =
+  NativeLibrary.getInstance("shlwapi").getFunction("AssocQueryStringW")
+    .invokeInt(arrayOf(ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, WString(scheme), null, null, IntByReference(0))) == S_FALSE
+
+internal fun windowsShellOpen(link: String): Boolean {
+  val comInitialized = COMUtils.SUCCEEDED(Ole32.INSTANCE.CoInitializeEx(null, Ole32.COINIT_APARTMENTTHREADED or Ole32.COINIT_DISABLE_OLE1DDE))
+  try {
+    val info = ShellAPI.SHELLEXECUTEINFO().apply {
+      fMask = SEE_MASK_FLAG_NO_UI
+      lpVerb = "open"
+      lpFile = link
+      nShow = WinUser.SW_SHOWNORMAL
+    }
+    return Shell32.INSTANCE.ShellExecuteEx(info)
+  } finally {
+    if (comInitialized) Ole32.INSTANCE.CoUninitialize()
   }
 }

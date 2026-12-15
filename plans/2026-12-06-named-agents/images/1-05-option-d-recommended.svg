@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="902" viewBox="0 0 720 902" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs>
+<symbol id="person" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#cdd3da"/><circle cx="17" cy="13" r="5.6" fill="#fff"/><path d="M6.4 28.4 C8.4 23.4 12.3 20.8 17 20.8 C21.7 20.8 25.6 23.4 27.6 28.4 C24.8 31.1 21.1 32.6 17 32.6 C12.9 32.6 9.2 31.1 6.4 28.4 Z" fill="#fff"/></symbol>
+<symbol id="agent" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff"/><circle cx="17" cy="10.3" r="3.6" fill="#cdd3da"/><circle cx="9.4" cy="21.6" r="3.6" fill="#cdd3da"/><circle cx="24.6" cy="21.6" r="3.6" fill="#cdd3da"/></symbol>
+</defs>
+<rect width="720" height="902" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">D, chosen (D13, D14). Marked messages and one progress message per agent</text>
+<rect x="0" y="40" width="390" height="862" fill="#e8f5ff"/>
+<rect x="0" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="0" y1="92" x2="390" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="134" cy="63" r="3.6" fill="#fff"/><path d="M127.5 74 C127.5 70 130.3 68 134 68 C137.7 68 140.5 70 140.5 74 Z" fill="#fff"/>
+<circle cx="142.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="160" y="72" font-size="17" font-weight="600" fill="#000">1 · my-project</text>
+<use href="#agent" x="10" y="102.5" width="30" height="30"/>
+<text x="50.0" y="122.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="122.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="143.2" font-size="13" fill="#868b92" xml:space="preserve">🤖 @planner · Plan the CI matrix</text>
+<text x="50.0" y="162.2" font-size="13" fill="#868b92" xml:space="preserve">idle since 13:52 UTC · 31 steps · 104k tokens</text>
+<text x="378.0" y="162.2" font-size="12" fill="#8b8786" text-anchor="end">13:52</text>
+<use href="#person" x="10" y="171.7" width="30" height="30"/>
+<text x="50.0" y="192.0" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="192.0" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="215.4" font-size="17" fill="#000" xml:space="preserve">Start a reviewer for the diff of</text>
+<text x="50.0" y="238.8" font-size="17" fill="#000" xml:space="preserve">#8314.</text>
+<text x="378.0" y="238.8" font-size="12" fill="#8b8786" text-anchor="end">14:01</text>
+<use href="#agent" x="10" y="249.7" width="30" height="30"/>
+<text x="50.0" y="270.0" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="270.0" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="293.4" font-size="17" fill="#000" xml:space="preserve">I started reviewer.</text>
+<text x="50.0" y="313.8" font-size="13" fill="#868b92" xml:space="preserve">Done in 21 s · 1.4K output tokens · 88K</text>
+<text x="50.0" y="332.8" font-size="13" fill="#868b92" xml:space="preserve">tokens in context · 5 h: 12% · week: 40%</text>
+<text x="378.0" y="332.8" font-size="12" fill="#8b8786" text-anchor="end">14:02</text>
+<text x="50.0" y="362.6" font-size="17" fill="#000" xml:space="preserve"><tspan font-weight="600">@reviewer:</tspan> Two issues in hub.ts:</text>
+<text x="50.0" y="386.0" font-size="17" fill="#000" xml:space="preserve">the card edit drops its priority,</text>
+<text x="50.0" y="409.4" font-size="17" fill="#000" xml:space="preserve">and endLive skips workflows.</text>
+<text x="378.0" y="409.4" font-size="12" fill="#8b8786" text-anchor="end">14:06</text>
+<use href="#person" x="10" y="420.3" width="30" height="30"/>
+<text x="50.0" y="440.6" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="440.6" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<rect x="50" y="454.8" width="4" height="40" rx="2" fill="rgba(0,0,0,0.16)"/>
+<text x="64.0" y="469.8" font-size="14.3" fill="#0088ff">Claude</text>
+<text x="64.0" y="489.8" font-size="15" fill="rgba(0,0,0,0.7)">@reviewer: Two issues in hub.ts: the…</text>
+<text x="50.0" y="519.6" font-size="17" fill="#000" xml:space="preserve">Is the second one covered by a</text>
+<text x="50.0" y="543.0" font-size="17" fill="#000" xml:space="preserve">test?</text>
+<text x="378.0" y="543.0" font-size="12" fill="#8b8786" text-anchor="end">14:07</text>
+<use href="#agent" x="10" y="553.9" width="30" height="30"/>
+<text x="50.0" y="574.2" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="574.2" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="594.6" font-size="13" fill="#868b92" xml:space="preserve">→ @reviewer: Is the second issue tested?</text>
+<text x="378.0" y="594.6" font-size="12" fill="#8b8786" text-anchor="end">14:07</text>
+<text x="50.0" y="624.4" font-size="17" fill="#000" xml:space="preserve"><tspan font-weight="600">@reviewer:</tspan> No: sessions.test.ts</text>
+<text x="50.0" y="647.8" font-size="17" fill="#000" xml:space="preserve">covers subagents only. I will</text>
+<text x="50.0" y="671.2" font-size="17" fill="#000" xml:space="preserve">add one.</text>
+<text x="378.0" y="671.2" font-size="12" fill="#8b8786" text-anchor="end">14:08</text>
+<text x="50.0" y="699.4" font-size="13" fill="#868b92" xml:space="preserve">→ @tester: Run the iOS snapshot tests</text>
+<text x="378.0" y="699.4" font-size="12" fill="#8b8786" text-anchor="end">14:08</text>
+<text x="50.0" y="726.2" font-size="13" fill="#868b92" xml:space="preserve">🤖 @reviewer · Review the diff of #8314</text>
+<text x="50.0" y="745.2" font-size="13" fill="#868b92" xml:space="preserve">17 steps · 74.2k tokens · 6:05 · now:</text>
+<text x="50.0" y="764.2" font-size="13" fill="#868b92" xml:space="preserve">✏️ Edit sessions.test.ts</text>
+<text x="378.0" y="764.2" font-size="12" fill="#8b8786" text-anchor="end">14:09</text>
+<text x="50.0" y="791.0" font-size="13" fill="#868b92" xml:space="preserve">🤖 @tester · Check the iOS snapshots</text>
+<text x="50.0" y="810.0" font-size="13" fill="#868b92" xml:space="preserve">3 steps · 18.4k tokens · 0:55 · now:</text>
+<text x="50.0" y="829.0" font-size="13" fill="#868b92" xml:space="preserve">💻 Run snapshot tests</text>
+<text x="378.0" y="829.0" font-size="12" fill="#8b8786" text-anchor="end">14:09</text>
+<rect x="0" y="848.0" width="390" height="54.0" fill="#e6eff5"/>
+<line x1="0" y1="848.0" x2="390" y2="848.0" stroke="rgba(0,0,0,0.12)" stroke-width="0.5"/>
+<rect x="50" y="856.0" width="328" height="38" rx="19" fill="#fff" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<text x="14" y="882.0" font-size="21" fill="#0088ff">//</text>
+<path d="M392 117.8 L404 117.8 L408 117.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="117.8" r="9" fill="#d9730d"/>
+<text x="418" y="121.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="434" y="122.3" font-size="13" fill="#3a3a3a">Idle: no clock and no stall warning;</text>
+<text x="434" y="139.3" font-size="13" fill="#3a3a3a">the message stays in place.</text>
+<path d="M392 357.6 L404 357.6 L408 357.6" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="357.6" r="9" fill="#d9730d"/>
+<text x="418" y="361.6" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="434" y="362.1" font-size="13" fill="#3a3a3a">What an agent says: in full,</text>
+<text x="434" y="379.1" font-size="13" fill="#3a3a3a">marked @name by the plugin.</text>
+<path d="M392 435.6 L404 435.6 L408 435.6" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="435.6" r="9" fill="#d9730d"/>
+<text x="418" y="439.6" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="434" y="440.1" font-size="13" fill="#3a3a3a">A reply to an agent's message</text>
+<text x="434" y="457.1" font-size="13" fill="#3a3a3a">reaches Claude, as any message.</text>
+<path d="M392 569.2 L404 569.2 L408 569.2" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="569.2" r="9" fill="#d9730d"/>
+<text x="418" y="573.2" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="434" y="573.7" font-size="13" fill="#3a3a3a">Claude passes it on (D35);</text>
+<text x="434" y="590.7" font-size="13" fill="#3a3a3a">its step line names the agent.</text>
+<path d="M392 694.4 L404 694.4 L408 694.4" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="694.4" r="9" fill="#d9730d"/>
+<text x="418" y="698.4" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">5</text>
+<text x="434" y="698.9" font-size="13" fill="#3a3a3a">Claude's message to an agent:</text>
+<text x="434" y="715.9" font-size="13" fill="#3a3a3a">one small line with its summary.</text>
+<path d="M392 721.2 L404 721.2 L408 740.9" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="740.9" r="9" fill="#d9730d"/>
+<text x="418" y="744.9" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">6</text>
+<text x="434" y="745.4" font-size="13" fill="#3a3a3a">Its work: one message per agent, as</text>
+<text x="434" y="762.4" font-size="13" fill="#3a3a3a">subagents; moved to the end at each edit.</text>
+</svg>

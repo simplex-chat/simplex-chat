@@ -1208,6 +1208,7 @@
     <string name="this_device_version"><![CDATA[<i>(toto zariadenie v%s)</i>]]></string>
     <string name="large_file">Veľký súbor!</string>
     <string name="learn_more">Ďalšie informácie</string>
+    <string name="whats_new_learn_more">Ďalšie informácie.</string>
     <string name="action_button_channel_link">Odkaz</string>
     <string name="content_filter_links">Odkazy</string>
     <string name="list_menu">Zoznam</string>

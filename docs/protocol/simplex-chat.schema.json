@@ -119,6 +119,10 @@
         "file": {"ref": "fileInvitation"},
         "ttl": {"type": "integer"},
         "live": {"type": "boolean"},
+        "priority": {
+          "type": "integer",
+          "metadata": {"comment": "-1 silent, 0 normal, 1 high"}
+        },
         "quote": {
           "properties": {
             "msgRef": {"ref": "msgRef"},
@@ -314,6 +318,16 @@
         "restriction": {"ref": "memberRestrictionStatus"}
       }
     },
+    "linkNotice": {
+      "optionalProperties": {
+        "ttl": {
+          "type": "integer",
+          "metadata": {
+            "format": "positive seconds from the server timestamp of the message, rounded up to a whole hour"
+          }
+        }
+      }
+    },
     "memberRestrictionStatus": {
       "enum": ["blocked", "unrestricted"]
     },
@@ -481,7 +495,15 @@
           },
           "optionalProperties": {
             "ttl": {"type": "integer"},
-            "live": {"type": "boolean"}
+            "live": {"type": "boolean"},
+            "priority": {
+              "type": "integer",
+              "metadata": {"comment": "as in msgContainer"}
+            },
+            "asNew": {
+              "type": "boolean",
+              "metadata": {"comment": "move the item to the time of the update"}
+            }
           }
         }
       }
@@ -552,7 +574,11 @@
       "properties": {
         "msgId": {"ref": "base64url"},
         "params": {
-          "properties": {}
+          "properties": {},
+          "optionalProperties": {
+            "silent": {"type": "boolean"},
+            "notice": {"ref": "linkNotice"}
+          }
         }
       }
     },
@@ -605,6 +631,9 @@
         "params": {
           "properties": {
             "memberInfo": {"ref": "memberInfo"}
+          },
+          "optionalProperties": {
+            "memberRestrictions": {"ref": "memberRestrictions"}
           }
         }
       }
@@ -693,6 +722,12 @@
         "params": {
           "properties": {
             "memberId": {"ref": "base64url"}
+          },
+          "optionalProperties": {
+            "messages": {"type": "boolean"},
+            "rosterVersion": {"type": "integer"},
+            "silent": {"type": "boolean"},
+            "notice": {"ref": "linkNotice"}
           }
         }
       }

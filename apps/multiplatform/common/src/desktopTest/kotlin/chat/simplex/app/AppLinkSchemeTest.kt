@@ -15,6 +15,7 @@ import chat.simplex.common.platform.onlyOwnerCanWrite
 import chat.simplex.common.platform.registerAppImageScheme
 import chat.simplex.common.platform.registerWindowsSchemes
 import chat.simplex.common.platform.runProcess
+import chat.simplex.common.platform.startProcess
 import chat.simplex.common.platform.windowsCommandProgram
 import chat.simplex.common.platform.windowsApplicationValues
 import chat.simplex.common.platform.windowsOpenCommand
@@ -536,6 +537,18 @@ class AppLinkSchemeTest {
   fun runProcessReturnsNothingForAFailedRun() {
     assumeShell()
     assertNull(runProcess(listOf("sh", "-c", "echo x; exit 3")))
+  }
+
+  @Test
+  fun startProcessReturnsWhileTheProcessRuns() {
+    assumeShell()
+    val marker = File.createTempFile("started", null).apply { delete() }
+    startProcess(listOf("sh", "-c", "sleep 1; touch \"$1\"", "sh", marker.path))
+    assertFalse(marker.exists(), "returned before the process ended")
+    val deadline = System.currentTimeMillis() + 10_000
+    while (!marker.exists() && System.currentTimeMillis() < deadline) Thread.sleep(50)
+    assertTrue(marker.exists(), "the process ran")
+    marker.delete()
   }
 
   private fun queryDefault(mimeType: String) = listOf(XDG_MIME, "query", "default", mimeType)

@@ -47,7 +47,8 @@ instance TextEncoding DeliveryWorkerScope where
 -- so jobs don't need this flag.
 data DeliveryTaskContext = DeliveryTaskContext
   { jobScope :: DeliveryJobScope,
-    sentAsGroup :: ShowGroupAsSender
+    sentAsGroup :: ShowGroupAsSender,
+    updateNotification :: Bool
   }
   deriving (Show)
 
@@ -60,11 +61,13 @@ data DeliveryJobScope
 data DeliveryJobSpec
   = DJDeliveryJob {includePending :: Bool}
   | DJRelayRemoved
+  | DJModerators
   deriving (Show)
 
 data DeliveryJobSpecTag
   = DJSTDeliveryJob
   | DJSTRelayRemoved
+  | DJSTModerators
   deriving (Show)
 
 instance FromField DeliveryJobSpecTag where fromField = fromTextField_ textDecode
@@ -75,10 +78,12 @@ instance TextEncoding DeliveryJobSpecTag where
   textDecode = \case
     "delivery_job" -> Just DJSTDeliveryJob
     "relay_removed" -> Just DJSTRelayRemoved
+    "moderators" -> Just DJSTModerators
     _ -> Nothing
   textEncode = \case
     DJSTDeliveryJob -> "delivery_job"
     DJSTRelayRemoved -> "relay_removed"
+    DJSTModerators -> "moderators"
 
 toWorkerScope :: DeliveryJobScope -> DeliveryWorkerScope
 toWorkerScope = \case
@@ -102,9 +107,10 @@ jobSpecImpliedPending :: DeliveryJobSpec -> Bool
 jobSpecImpliedPending = \case
   DJDeliveryJob {includePending} -> includePending
   DJRelayRemoved -> True
+  DJModerators -> False
 
 infoToDeliveryContext :: GroupInfo -> Maybe GroupChatScopeInfo -> ShowGroupAsSender -> DeliveryTaskContext
-infoToDeliveryContext GroupInfo {membership} scopeInfo sentAsGroup = DeliveryTaskContext {jobScope, sentAsGroup}
+infoToDeliveryContext GroupInfo {membership} scopeInfo sentAsGroup = DeliveryTaskContext {jobScope, sentAsGroup, updateNotification = False}
   where
     jobScope = case scopeInfo of
       Nothing -> DJSGroup {jobSpec = DJDeliveryJob {includePending = False}}
@@ -131,11 +137,15 @@ data MessageDeliveryTask = MessageDeliveryTask
     senderGMId :: GroupMemberId,
     fwdSender :: FwdSender,
     brokerTs :: UTCTime,
-    verifiedMsg :: VerifiedMsg 'Json
+    verifiedMsg :: VerifiedMsg 'Json,
+    updateNotification :: Bool
   }
 
 deliveryTaskId :: MessageDeliveryTask -> Int64
 deliveryTaskId = taskId
+
+taskHasNotification :: MessageDeliveryTask -> Bool
+taskHasNotification MessageDeliveryTask {verifiedMsg, updateNotification} = updateNotification || msgHasNotification verifiedMsg
 
 data DeliveryTaskStatus
   = DTSNew -- created for delivery task worker to pick up and convert into a delivery job

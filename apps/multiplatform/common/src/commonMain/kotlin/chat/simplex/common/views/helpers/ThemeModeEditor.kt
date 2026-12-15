@@ -17,7 +17,7 @@ import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.yaml
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.*
-import chat.simplex.common.views.chat.item.LocalTerminalLayout
+import chat.simplex.common.views.chat.item.LocalChatLayout
 import chat.simplex.common.views.usersettings.*
 import chat.simplex.common.views.usersettings.AppearanceScope.WallpaperPresetSelector
 import chat.simplex.common.views.usersettings.AppearanceScope.editColor
@@ -97,13 +97,13 @@ fun ModalData.UserWallpaperEditor(
       }
     }
 
-    val terminal = LocalTerminalLayout.current
+    val layout = LocalChatLayout.current
     val editColor = { name: ThemeColor ->
       editColor(
         name,
         wallpaperType,
         wallpaperImage,
-        terminal,
+        layout,
         onColorChange = { color ->
           preApplyGlobalIfNeeded(themeModeOverride.value.type)
           ThemeManager.applyThemeColor(name, color, themeModeOverride)
@@ -286,7 +286,7 @@ fun ModalData.ChatWallpaperEditor(
       withBGApi { save(applyToMode.value, themeModeOverride.value) }
     }
 
-    val terminal = LocalTerminalLayout.current
+    val layout = LocalChatLayout.current
     val editColor: (ThemeColor) -> Unit = { name: ThemeColor ->
       ModalManager.end.showModal {
         val currentTheme by remember(themeModeOverride.value, CurrentColors.collectAsState().value) {
@@ -310,7 +310,7 @@ fun ModalData.ChatWallpaperEditor(
           ThemeColor.RECEIVED_MESSAGE -> currentTheme.appColors.receivedMessage
           ThemeColor.RECEIVED_QUOTE -> currentTheme.appColors.receivedQuote
         }
-        CompositionLocalProvider(LocalTerminalLayout provides terminal) {
+        CompositionLocalProvider(LocalChatLayout provides layout) {
           AppearanceScope.ColorEditor(
             name,
             initialColor,

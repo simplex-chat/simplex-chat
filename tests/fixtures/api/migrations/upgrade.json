@@ -1,0 +1,13 @@
+{
+  "dbFile": "dbFile",
+  "migrationError": {
+    "type": "upgrade",
+    "upMigrations": [
+      {
+        "upName": "upName",
+        "withDown": true
+      }
+    ]
+  },
+  "type": "errorMigration"
+}

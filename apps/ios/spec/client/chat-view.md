@@ -77,7 +77,12 @@ The main conversation view. Key responsibilities:
 - Search button: toggles in-chat message search
 
 ### Scroll Behavior
-- Auto-scrolls to bottom on new sent/received messages (if already near bottom)
+[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3495) applies each change of the items:
+- At the bottom (the newest message is laid out, `firstVisibleItemIndex == 0` before the change), the list follows new messages, messages moved down and the growth of the newest message
+- Otherwise the top message on the screen stays in place ([`anchorOnTopVisibleItem`](../../Shared/Views/Chat/EndlessScrollView.swift#L302)): a change of a message moves only the messages below it; a removed or moved top message gives its upper edge to the next message, and a top message that shrinks above the screen gives the top of the screen to the next message ([`adaptItems`](../../Shared/Views/Chat/EndlessScrollView.swift#L322))
+- A new sent message scrolls the list by 34 pt when it is not at the bottom
+- During a scroll to an item, changes are applied without keeping the top message
+- A grouped message revealed or collapsed is applied with `updateItems`, and the lowest message on the screen stays in place; Android and desktop keep the top message when the list is not at the bottom
 - "Scroll to bottom" floating button when scrolled up
 - `openAroundItemId` support: scrolls to a specific message (e.g., from search or notification)
 
@@ -336,13 +341,13 @@ Rendering of a chat whose `ChatInfo.activeChatLayout(profileChatLayout(currentUs
 ### Activation
 
 ```
-ChatView.terminal            chat.chatInfo.activeChatLayout(profileChatLayout(currentUser)) == .terminal
-cells                        .environment(\.terminalLayout, terminal)
+ChatView.chatLayout          chat.chatInfo.activeChatLayout(profileChatLayout(currentUser))
+cells                        .environment(\.chatLayout, chatLayout); views compare chatLayout == .terminal where they use it
 layout change                scrollView.updateItems(items, true): visible cells rebuilt
 background                   wallpaper background colour; image omitted
 ```
 
-`EnvironmentValues.terminalLayout` is false outside the chat cells and the theme screens: chat item info and the chat list are drawn classic.
+`EnvironmentValues.chatLayout` is `.classic` outside the chat cells and the theme screens: chat item info and the chat list are drawn classic.
 
 Layout resolution, in [`ChatTypes.swift`](../../SimpleXChat/ChatTypes.swift) and [`ChatModel.swift`](../../Shared/Model/ChatModel.swift):
 
@@ -391,9 +396,9 @@ bottom padding     newest row: 8pt; above a date separator: terminalLevelStep; o
 |----------|------|
 | [`terminalItemShowsSender(item, older)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L118) | Item with a sender (`hasTerminalSender`), and the older item is absent, has no sender, has another sender, or is `terminalNameRepeatInterval` (7.5 minutes) or more older. Same sender: channel as sender on both items, or `CIDirection.sameDirection` when neither item has it |
 | [`terminalRowGap(item, older, separated, largeGap, hasSenderRow)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L130) | `terminalParagraphGap` when the older item exists, the rows are not separated, and one holds: large gap (`getItemSeparation`: another sender, or more than 60 seconds apart), sender row, either item not one-line. Otherwise 0, also below a reactions row |
-| `ChatItem.isOneLine` | Text at the item top (`textAtItemTop`: text content without a quote or header, `hasQuoteOrHeader`), no block markdown, no line break in the text; a large emoji is one-line; reactions do not count. Items without a sender (events) are not one-line |
-| [`terminalItemStartsWithCard(item, revealed)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L137) | The first element of the item is a card: a marked deleted item drawn as a card; a quote without a report, deleted or live header above it (`hasHeaderAboveQuote`). Without a quote or header: content other than a message, except calls (deleted, error and group invitation cards, invalid data); media (`terminalMediaCard`: image, video, voice, file, link preview, chat link); text starting with a code block, table or rule (`MarkdownBlock.isCard`); a large emoji (text content, or `FramedItemView.showsEmoji`) |
-| [`terminalCardTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L150) | `terminalParagraphGap` above media, voice, file and emoji when a quote or header is above them (`hasQuoteOrHeader`), otherwise 0 |
+| `ChatItem.isOneLine(layout: .terminal)` | Text at the item top (`textAtItemTop(layout:)`: text content without a quote or header, `hasQuoteOrHeader(layout:)`), no block markdown, no line break in the text; a large emoji is one-line; reactions do not count. Items without a sender (events) are not one-line |
+| [`terminalItemStartsWithCard(item, revealed)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L137) | The first element of the item is a card: a marked deleted item drawn as a card; a quote without a report or deleted header above it (`hasHeaderAboveQuote(layout:)`). Without a quote or header: content other than a message, except calls (deleted, error and group invitation cards, invalid data); media (`terminalMediaCard`: image, video, voice, file, link preview, chat link); text starting with a code block, table or rule (`MarkdownBlock.isCard`); a large emoji (text content, or `FramedItemView.showsEmoji`) |
+| [`terminalCardTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L150) | `terminalParagraphGap` above media, voice, file and emoji when a quote or header is above them (`hasQuoteOrHeader(layout:)`), otherwise 0 |
 | [`terminalCardBottomGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L154) | `terminalParagraphGap` below a card that ends the item when reactions follow, otherwise 0 |
 | [`terminalTextTopGap(item)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L158) | Above the text of `FramedItemView`: 0 at the item top; `terminalParagraphGap` below a quote or media, or when the text starts with a code block, table or rule (0 when the text starts with empty lines, which are at least as high: `startsWithEmptyLine`; block markdown: `leadingEmptyLines`; other text: a line break at its start, except in reports, whose reason is drawn first); `terminalLevelStep` below a header when the text starts with a heading; otherwise 0 |
 | [`terminalRowsSeparated(olderRow)`](../../Shared/Views/Chat/ChatView.swift#L2186) | The newest item of the older row is the chat banner, or its `getItemSeparation` has a date (against its newer item only for single and revealed rows) |
@@ -422,9 +427,9 @@ Item views start at the text edge `chatItemTextPadding` (12pt):
 
 ```
 FramedItemView        background, quote background and header backgrounds omitted
-                      headers: terminalHeaderTopGap above, terminalHeaderBottomGap below
-                      quote: quoteBar(), text onSurface 70%; above: terminalParagraphGap below a report, deleted or live
-                      header (hasHeaderAboveQuote), otherwise 0; below: none, the content below it has the gap
+                      headers: terminalHeaderTopGap above, terminalHeaderBottomGap below; no LIVE header
+                      quote: quoteBar(), text onSurface 70%; above: terminalParagraphGap below a report or deleted
+                      header (hasHeaderAboveQuote(layout:)), otherwise 0; below: none, the content below it has the gap
                       quote sender: terminalNameSize (13.5 × 17/16 pt, Dynamic Type), no spacing above the text
                       quote thumbnail: 12pt after the quote text; a quote without text and sender: 12pt after the bar (quotedMsgOrGap)
                       quote thumbnail end padding: chatItemTextPadding, as the time's
@@ -461,7 +466,26 @@ MarkdownBlocksView    all gaps have zero width: the column is as wide as its wid
 emoji                 EmojiItemView: 0 above, terminalCardBottomGap below; MessageLastLine
                       FramedItemView: terminalCardTopGap above, terminalCardBottomGap below; MessageLastLine
 voice                 CIVoiceView: received layout for both directions, 0 above, terminalCardBottomGap below
-                      FramedCIVoiceView: terminalCardTopGap above, 0 below, player background
+                      slider 8pt after the time on the line of the controls,
+                      under them when less than 44pt remains beside them;
+                      then the stopped row keeps the slider's 44pt line too (VoiceControlsLayout keepsSliderLine,
+                      iOS 16 and later); with the time hidden it decides with the width of the speed's box
+                      and the caption space that the meta takes while playing (hasMetaGrowth); bubbles keep none
+                      while playing or paused mid-way (VoiceMessagePlaybackState.inProgress):
+                      PlaybackSpeedButton in the meta in place of the time, on its line (TerminalVoiceMeta),
+                      after the status, edited mark and timer (CIMetaView timestampReplaced) and one caption space,
+                      at the start of the time's box, as wide as the time (PlaybackSpeedButton reserve);
+                      a wider speed extends past the box into the padding after the meta, never truncated;
+                      with the time hidden: one caption space before the status, edited mark and timer,
+                      at the end of a box as wide as the widest speed (AllPlaybackSpeeds, SpeedBeforeMeta),
+                      so that they keep their places
+                      FramedCIVoiceView: terminalCardTopGap above, 0 below, player background;
+                      without text (a reply or a forwarded message)
+                      the speed in the meta of FramedItemView as in CIVoiceView (TerminalVoiceMeta);
+                      with the time hidden that meta keeps the speed's box while stopped too (keepsWidth),
+                      so that the quote and the header keep their width when playback starts;
+                      with text no speed (bubbles: the speed 7pt before the meta of a framed voice message without text,
+                      which leaves out its invisible status spacer: CIMetaView statusSpacer)
                       VoiceMessagePlayer circle in the quote colour (chatItemFrameContextColor); classic: the bubble colour
 files                 CIFileView: 0 above, icon without top padding; FramedItemView: terminalCardTopGap above
 events                terminalEventPadding: chatItemTextPadding at the sides, 0 above and below; line box, line limit removed
@@ -505,7 +529,9 @@ row height         at least the meta height
 
 `metaReserved`: content with its own reserve for the time: text with the copy, files, emoji, events.
 
-Status: [`terminalShowsStatus(status, showTimestamp)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L216) draws the status without the time only for a partial delivery (`.partial`) and errors (`sndRcvd(.badMsgHash)`, `sndErrorAuth`, `sndError`, `sndWarning`, `invalid`); a new, completely sent or delivered, unread or read item draws it only with the time, so the copy of an invisible meta takes no line and marking an item read does not move its text. `CIMetaView` and the copies in `MsgContentView` and `CIFileView` apply it in Flat rows; bubbles draw the status in each bubble.
+Status: [`terminalShowsStatus(status, showTimestamp)`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L216) draws the status without the time only for a partial delivery (`.partial`) and errors (`sndRcvd(.badMsgHash)`, `sndErrorAuth`, `sndError`, `sndWarning`, `invalid`); a new, completely sent or delivered, unread or read item draws it only with the time, so the copy of an invisible meta takes no line and marking an item read does not move its text. `CIMetaView` and the copies in `MsgContentView` and `CIFileView` apply it in Flat rows; bubbles draw the status in each bubble. The status of a received important item is the bell ([`CIStatus.statusIcon`](../../SimpleXChat/ChatTypes.swift#L4706)): blue while unread, in the place of the unread circle, gray once read.
+
+LIVE: in Flat rows, a live item draws LIVE before the time, in the size and colour of the time, and alone when the time is hidden; the copies in `MsgContentView` and `CIFileView` include it. Bubbles draw the LIVE header.
 
 [`ChatEventWithMeta(chatItem) { ts in }`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L358) passes the end of the event text, placed after the classic separator: classic `chatItem.timestampText`; terminal `metaCopyJoiner`, two no-break spaces and the transparent unbreakable time in regular weight.
 
@@ -549,8 +575,8 @@ taps               handleTextTaps lays the text out with the same lineSpacing (w
 
 ### Theme Screens
 
-| Screen | `terminalLayout` |
-|--------|------------------|
+| Screen | `chatLayout` |
+|--------|--------------|
 | Appearance: wallpaper presets | `profileChatLayout` of the theme destination: app or current profile |
 | Customize theme | `profileChatLayout(nil)` |
 | Profile theme | `profileChatLayout(currentUser)` |
@@ -563,6 +589,73 @@ background                wallpaper background colour, image omitted; preset til
 WallpaperPresetSelector   custom image tile hidden
 WallpaperSetupView        image scale type, scale slider and wallpaper tint hidden
 ```
+
+---
+
+## GroupChatInfoView and GroupMemberInfoView — Blocks
+
+Rows of the group member list (`GroupChatInfoView` `MemberRowView.memberInfo`) show "blocked" for a member blocked by admin, "hidden" for a member whose messages the user hid, and the role badge otherwise.
+
+Members below moderator get "Hide messages" / "Show messages" (`blockMemberAlert`, `unblockMemberAlert`), which change only the user's `memberSettings.showMessages`. Moderators and above get "Block for all" (`showBanMemberSheet`, which presents `banMemberDialog`), a sheet with "Block" (`BanDialog` with `withDuration` off); admins and owners also get "Block and remove" when `GroupMember.canBanAndRemove` (removal allowed, member current or pending, member below moderator, member supports `LINK_NOTICE_VERSION`), which opens `showRemoveBannedMemberSheet`. The sheet is closed before the chosen action runs. "Unblock for all" (`unblockForAllAlert`) ends a block. Removal of a blocked member that supports `LINK_NOTICE_VERSION` uses `showRemoveBannedMemberSheet` (`removeBannedMemberDialog`); every removal with a block goes through `removeBannedMember`, where Forever asks to type "yes" in "Remove forever?" (`removeForeverAlert`), and calls `removeMember` with a `LinkNotice`. Removal of a blocked member below `LINK_NOTICE_VERSION` shows today's alert with "1 member with the previous version: cannot block" (`cannotBlockWarning`). Choosing moderator or above in the role picker of a blocked member shows "Unblock first" with Cancel and Unblock (`unblockBeforeRoleChangeAlert`) and keeps the role.
+
+---
+
+## ChatInfoView and GroupChatInfoView — Deletion, Archive, Delete and Block
+
+Sheets: `showClosableAppSheet` (`AppSheet.swift`) presents a sheet with `showAppSheet` at the medium and large detents and passes it a `CloseSheet`, which dismisses the sheet and then runs the next step; `BanDialog` and `KeepConversationDialog` close before their action runs.
+
+`KeepConversationDialog` (`ChatInfoView.swift`):
+
+```
+title          optional navigation title
+toggle         Keep conversation, off
+confirmWord    optional field; the action is enabled when the trimmed, lowercased text equals the word
+action         destructive button, actionTitle; delete(keepConversation) after closing
+Cancel         closes
+footer         optional text
+```
+
+`ChatDeleteMode(keepConversation:notify:)` maps the toggle: on gives `.entity(notify:)`, off `.full(notify:)`.
+
+Contact deletion (`deleteContactDialog`):
+
+```
+ready and active    deleteActiveContactDialog: privacyContactDeletionDefault
+  .notify           deleteContactAlert (Alert): Delete, Cancel → dialog 2, notify on
+  .ask              deleteContactActionSheet: Delete and notify, Delete silently → dialog 2
+  dialog 2          deleteContactKeepDialog: Delete; footer "**<name>** will be notified." or "won't be notified.",
+                    with ", and can reconnect via your address." when ChatModel.userAddress is set
+otherwise           deleteNotReadyContact: Confirm contact deletion?
+```
+
+`deleteContactMessage` is the message of both dialog 1 forms: "Contact with **<name>** will be deleted - this cannot be undone!". `deleteContactMaybeErrorAlert` deletes with `deleteContactChat` and an optional `LinkNotice`, then shows `deleteContactNotice` after `.entity`: "Contact deleted!", with "in Archived contacts" for an archived contact (`chatDeleted`) and "in the list of chats" otherwise.
+
+Archive (`archiveContact`): `deleteContactChat` with `.archive` (`/_delete @<id> archive`), then `deleteConversationNotice` through `AlertManager`: "Contact archived!", with the text for an active contact or for a deleted one. For `.entity` and `.archive`, `deleteContactChat` updates the contact in place (`ChatModel.updateContact`), so the chat keeps its items, stats, position and wallpaper files, and moves the chat's preset tag counts from the previous contact to the returned one.
+
+Delete and block (`showDeleteAndBanDialog`), with the name and the deletion line of the contact or the customer:
+
+```
+dialog 1        deleteAndBanDialog: BanDialog "Delete and block?", "Block for", Delete and block, Cancel; the deletion line
+1 day, 1 week   deleteAndBanKeepDialog: "Delete and block?", Keep conversation; "won't be notified, and can't connect to you for <duration>."
+Forever         deleteAndBanKeepDialog: "Delete and block forever?", Keep conversation, field "Type yes"; "won't be notified, and can't connect via your address again, except from another app."
+result          delete(keepConversation, duration.notice)
+```
+
+- contact: `deleteAndBanContactDialog`, shown when `Contact.canDeleteAndBan` (`sndReady`, `active`, `activeConn.viaUserContactLink` set, `peerChatVRange.maxVersion >= LINK_NOTICE_VERSION`): `deleteContactMaybeErrorAlert` with `notify: false` and the notice; entries: `ChatInfoView.deleteAndBanButton`, the chat list "Block", the Archived contacts "Block" (`ContactListNavLink.deletedChatNavLink`)
+- customer: `deleteAndBanCustomerDialog` (`GroupChatInfoView.swift`): `deleteChat` with the notice; `GroupChatInfoView.deleteAndBanButton` is shown when `GroupInfo.canDeleteAndBanCustomer(members)`: `isCustomerChatOwner` (`isOwner`, `membership.memberActive`, `businessChat.chatType == .customer`) and the member with `businessChat.customerId` passes `canBanAndRemove`
+
+Group deletion (`deleteGroupAlert`, `GroupChatInfoView.swift`, also used by the chat list):
+
+```
+alert           "Delete group?", "Delete channel?" or "Delete chat?"; name and deleteGroupAlertMessage
+owner           (isOwner && membership.memberActive && businessChat == nil) || isCustomerChatOwner:
+                deleteGroupKeepDialog, Delete; footer for isCustomerChatOwner "**<name>** will be notified.",
+                with ", and can reconnect via your address." when userAddress.addressSettings.businessAddress
+others          deletion after the alert
+deletion        deleteGroup → deleteChat(chatDeleteMode, notice); afterDeletion on success
+```
+
+`deleteChat` (`SimpleXAPI.swift`) returns whether the deletion succeeded; with `.entity` it updates the group that `apiDeleteChat` returns (membership `memGroupDeleted`), otherwise it removes the chat. From group info, `afterDeletion` dismisses the sheet and closes the chat.
 
 ---
 
