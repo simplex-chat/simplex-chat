@@ -2539,6 +2539,23 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
     }
 
+    func testSharedPictureOverMemoryLeft() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let jpeg = try file("shared.jpg", XCTUnwrap(picture(CGSize(width: 1280, height: 960), .orange).jpegData(compressionQuality: 0.9)))
+        var offered: CryptoFile?
+        let refused = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: jpeg)), User.sampleData.profile, shareMemoryMB: 17) { offered = $0 }
+        guard case let .failure(alert) = refused else { return XCTFail("not refused") }
+        XCTAssertEqual(alert.title, "Picture is too large")
+        let file = try XCTUnwrap(offered)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: getAppFilePath(file.filePath).path))
+        removeFile(file.filePath)
+        let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: jpeg)), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
+        guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared") }
+        XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
+        removeFile(sent.filePath)
+    }
+
     func testFrameTiming() {
         XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
     }

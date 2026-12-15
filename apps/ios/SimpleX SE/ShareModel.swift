@@ -116,7 +116,7 @@ class ShareModel: ObservableObject {
                     }
                     // Process Attachment
                     Task {
-                        switch await getSharedContent(self.itemProvider!, user.profile, tooLarge: { file in await MainActor.run { self.tooLargePicture = file } }) {
+                        switch await getSharedContent(self.itemProvider!, user.profile, shareMemoryMB: shareMemoryLeftMB(), tooLarge: { file in await MainActor.run { self.tooLargePicture = file } }) {
                         case let .success(chatItemContent):
                             await MainActor.run {
                                 self.sharedContent = chatItemContent
@@ -422,13 +422,13 @@ enum SharedContent {
     }
 }
 
-fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, tooLarge: (CryptoFile) async -> Void) async -> Result<SharedContent, ErrorAlert> {
+func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, shareMemoryMB: Int?, tooLarge: (CryptoFile) async -> Void) async -> Result<SharedContent, ErrorAlert> {
     if let type = firstMatching(of: [.image, .movie, .fileURL, .url, .text]) {
         switch type {
             // Prepare Image message
         case .image:
             if let url = try? await inPlaceUrl(type: type) {
-                switch preparePicture(url, previewMaxSize: MAX_DATA_SIZE, shareMemoryMB: shareMemoryLeftMB()) {
+                switch preparePicture(url, previewMaxSize: MAX_DATA_SIZE, shareMemoryMB: shareMemoryMB) {
                 case let .prepared(picture?, preview):
                     return if let data = Data(base64Encoded: picture), let cryptoFile = savePreparedImage(data) {
                         .success(.image(preview: preview, cryptoFile: cryptoFile))

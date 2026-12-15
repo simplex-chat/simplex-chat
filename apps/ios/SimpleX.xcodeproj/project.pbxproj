@@ -268,6 +268,9 @@
 		E5AEC0AB2F91A6EB00270665 /* CIChatLinkHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0AA2F91A6EA00270665 /* CIChatLinkHeader.swift */; };
 		E5AEC0B22F9C000100270665 /* TerminalItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0B12F9C000100270665 /* TerminalItemView.swift */; };
 		E5AEC0C22F9C000100270665 /* SnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0C12F9C000100270665 /* SnapshotTests.swift */; };
+		E5AEC0D12F9C000100270665 /* ShareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEE723F12C3D25ED0009AE93 /* ShareModel.swift */; };
+		E5AEC0D22F9C000100270665 /* ShareAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE1EB0E32C459A660099D896 /* ShareAPI.swift */; };
+		E5AEC0D32F9C000100270665 /* SEChatState.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEDE70212C48FD9500233B1F /* SEChatState.swift */; };
 		4E57A1E70000000000000006 /* NameAlertsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E70000000000000005 /* NameAlertsTests.swift */; };
 		4E57A1E70000000000000023 /* ModerationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E70000000000000022 /* ModerationTests.swift */; };
 		4E57A1E70000000000000014 /* ChatItemUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E70000000000000013 /* ChatItemUpdateTests.swift */; };
@@ -1942,6 +1945,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				E5AEC0C22F9C000100270665 /* SnapshotTests.swift in Sources */,
+				E5AEC0D12F9C000100270665 /* ShareModel.swift in Sources */,
+				E5AEC0D22F9C000100270665 /* ShareAPI.swift in Sources */,
+				E5AEC0D32F9C000100270665 /* SEChatState.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
