@@ -353,9 +353,10 @@ jobs:
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
         working-directory: apps/multiplatform
         run: |
-          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug :android:assembleFossDebugAndroidTest
           mkdir -p "$RUNNER_TEMP/apk"
           cp "android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apk"
+          find android/build -name '*-androidTest.apk' -exec cp {} "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \;
           ls -la "$RUNNER_TEMP/apk"
           unzip -l "$RUNNER_TEMP/apk/$APK" | grep -E ' lib/'
 
@@ -403,11 +404,8 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.smoke.outcome != 'skipped' }}
         timeout-minutes: 20
         run: |
-          (cd apps/multiplatform && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebugAndroidTest)
-          test_apk=$(find apps/multiplatform/android/build -name '*-androidTest.apk' | head -n 1)
-          echo "test APK: $test_apk"
           adb install -r -t "$RUNNER_TEMP/apk/$APK"
-          adb install -r -t "$test_apk"
+          adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
           adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
           grep -q "^OK (" "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
 
