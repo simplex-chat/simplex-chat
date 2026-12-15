@@ -953,6 +953,7 @@ struct ChatView: View {
                         : voiceNoFrame
                         ? (g.size.width - 32)
                         : (g.size.width - 32) * 0.84
+                        let candidate = foldCandidate(itemText(ci), foldLimits(ci.meta))
                         ChatItemWithMenu(
                             im: im,
                             chat: $chat,
@@ -969,7 +970,8 @@ struct ChatView: View {
                             selectedMember: $selectedMember,
                             showChatInfoSheet: $showChatInfoSheet,
                             revealedItems: $revealedItems,
-                            readMore: extendedItems.contains(ci.id) ? nil : { readMore(ci.id) },
+                            isFoldCandidate: candidate,
+                            readMore: candidate && !extendedItems.contains(ci.id) ? { readMore(ci.id) } : nil,
                             selectedChatItems: $selectedChatItems,
                             forwardedChatItems: $forwardedChatItems,
                             searchText: $searchText,
@@ -1763,6 +1765,7 @@ struct ChatView: View {
         @Binding var selectedMember: GMember?
         @Binding var showChatInfoSheet: Bool
         @Binding var revealedItems: Set<Int64>
+        let isFoldCandidate: Bool
         let readMore: (() -> Void)?
 
         @State private var deletingItem: ChatItem? = nil
@@ -1772,8 +1775,6 @@ struct ChatView: View {
         @State private var archivingReports: Set<Int64>? = nil
         @State private var showArchivingReports = false
         @State private var showChatItemInfoSheet: Bool = false
-        @State private var showFullMessageSheet: Bool = false
-        @State private var longText: Bool = false
         @State private var chatItemInfo: ChatItemInfo?
         @State private var chatItemInfoItem: ChatItem?
         @State private var msgWidth: CGFloat = 0
@@ -2312,7 +2313,7 @@ struct ChatView: View {
                         if alignEnd {
                             goToItemButton(true)
                         }
-                        ChatItemView(
+                        let item = ChatItemView(
                             chat: chat,
                             im: im,
                             chatItem: ci,
@@ -2323,12 +2324,19 @@ struct ChatView: View {
                             endButton: chatLayout == .terminal && !searchIsNotBlank && ci.meta.itemForwarded?.chatTypeApiIdMsgId != nil ? AnyView(goToItemButton(false)) : nil
                         )
                         .environment(\.revealed, revealed)
-                        .environment(\.readMore, readMore)
                         .environment(\.showTimestamp, itemSeparation.timestamp)
-                        .onPreferenceChange(LongText.self) { longText = $0 }
                         .if(chatLayout != .terminal) { $0.modifier(ChatItemClipped(ci, tailVisible: itemSeparation.largeGap && (ci.meta.itemDeleted == nil || revealed))) }
-                        .contextMenu { menu(ci, range, live: live) }
-                        .accessibilityLabel("")
+                        if isFoldCandidate {
+                            ReadMoreRow(chat: chat, im: im, chatItem: ci, readMore: readMore) { fullScreen in
+                                item
+                                    .contextMenu { menu(ci, range, live: live, fullScreen: fullScreen) }
+                                    .accessibilityLabel("")
+                            }
+                        } else {
+                            item
+                                .contextMenu { menu(ci, range, live: live) }
+                                .accessibilityLabel("")
+                        }
                         if !alignEnd && (chatLayout != .terminal || searchIsNotBlank || markedDeleted) {
                             goToItemButton(false)
                         }
@@ -2420,9 +2428,6 @@ struct ChatView: View {
                 }) {
                     ChatItemInfoView(ci: chatItemInfoItem ?? ci, userMemberId: chat.chatInfo.groupInfo?.membership.memberId, chatItemInfo: $chatItemInfo)
                 }
-                .appSheet(isPresented: $showFullMessageSheet) {
-                    FullMessageView(chat: chat, im: im, chatItem: ci, close: { showFullMessageSheet = false })
-                }
         }
 
         private func showMemberImage(_ member: GroupMember, _ prevItem: ChatItem?) -> Bool {
@@ -2479,13 +2484,13 @@ struct ChatView: View {
         }
 
         @ViewBuilder
-        private func menu(_ ci: ChatItem, _ range: ClosedRange<Int>?, live: Bool) -> some View {
+        private func menu(_ ci: ChatItem, _ range: ClosedRange<Int>?, live: Bool, fullScreen: (() -> Void)? = nil) -> some View {
             if case let .group(gInfo, _) = chat.chatInfo, ci.isReport, ci.meta.itemDeleted == nil {
                 if ci.chatDir != .groupSnd, gInfo.membership.memberRole >= .moderator {
                     archiveReportButton(ci)
                 }
-                if longText {
-                    fullScreenButton
+                if let fullScreen {
+                    fullScreenButton(fullScreen)
                 }
                 deleteButton(ci, label: "Delete report")
             } else if let mc = ci.content.msgContent, !ci.isReport, ci.meta.itemDeleted == nil || revealed {
@@ -2503,8 +2508,8 @@ struct ChatView: View {
                     shareButton(ci)
                     copyButton(ci)
                 }
-                if longText {
-                    fullScreenButton
+                if let fullScreen {
+                    fullScreenButton(fullScreen)
                 }
                 if let fileSource = fileSource, fileExists {
                     if case .image = ci.content.msgContent, let image = getLoadedImage(ci.file) {
@@ -2607,9 +2612,9 @@ struct ChatView: View {
             }
         }
 
-        var fullScreenButton: Button<some View> {
+        func fullScreenButton(_ show: @escaping () -> Void) -> Button<some View> {
             Button {
-                showFullMessageSheet = true
+                show()
             } label: {
                 Label(
                     NSLocalizedString("Full screen", comment: "chat item action"),
@@ -3550,6 +3555,26 @@ func updateItemsKeepingTop(of id: Int64, _ scrollView: EndlessScrollView<MergedI
     scrollView.updateItems(items, true)
     if let y0, let y1 = top() {
         scrollView.scroll(by: y1 - y0, animated: false)
+    }
+}
+
+struct ReadMoreRow<Content: View>: View {
+    var chat: Chat
+    var im: ItemsModel
+    var chatItem: ChatItem
+    var readMore: (() -> Void)?
+    @ViewBuilder var content: (_ fullScreen: (() -> Void)?) -> Content
+    @State private var long = false
+    @State private var showFullMessage = false
+
+    var body: some View {
+        let fullScreen: (() -> Void)? = long ? { showFullMessage = true } : nil
+        content(fullScreen)
+            .environment(\.readMore, readMore)
+            .onPreferenceChange(LongText.self) { long = $0 }
+            .appSheet(isPresented: $showFullMessage) {
+                FullMessageView(chat: chat, im: im, chatItem: chatItem, close: { showFullMessage = false })
+            }
     }
 }
 

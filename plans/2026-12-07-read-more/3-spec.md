@@ -22,8 +22,8 @@ class FoldLimits(val maxLines: Int, val shownLines: Int)
 // over 24 lines to 16, a silent message over 8 to 4
 fun foldLimits(meta: CIMeta): FoldLimits
 
-// false: a plain text that cannot reach limits.maxLines lines, drawn without ReadMoreFold (6.1)
-fun mayFold(text: String, formattedText: List<FormattedText>?, limits: FoldLimits, fontSizeDp: Float): Boolean
+// line breaks + characters / 16 > limits.maxLines; only such a text is drawn in ReadMoreFold (6.1)
+fun foldCandidate(text: String, limits: FoldLimits): Boolean
 
 // content laid out whole; taller than limits.maxLines lines of lineHeight, with readMore:
 // the height of its first limits.shownLines lines, the last one faded, and readMoreLine below them
@@ -70,7 +70,7 @@ const val Message = "message"
 data class ItemContext(
   val selectionIndex: Int = -1,
   val readMore: (() -> Unit)? = null,                 // null: the message is drawn whole
-  val longText: MutableState<Boolean>? = null         // the text of the row is taller than its fold limit
+  val longText: MutableState<Boolean>? = null         // set for a fold candidate: its text is taller than the limit
 )
 
 // views/chat/item/TextItemView.kt
@@ -121,8 +121,8 @@ struct FoldLimits {
     var shownLines: Int
 }
 func foldLimits(_ meta: CIMeta) -> FoldLimits
-// as Kotlin mayFold, at the body font's size
-func mayFold(_ text: String, _ formattedText: [FormattedText]?, _ limits: FoldLimits) -> Bool
+// as Kotlin foldCandidate, over UTF-16 units
+func foldCandidate(_ text: String, _ limits: FoldLimits) -> Bool
 // whether a text is taller than its fold limit, for the message menu
 struct LongText: PreferenceKey { static var defaultValue: Bool }
 // as Kotlin ReadMoreFold from iOS 16; on iOS 15 folded by foldsByEstimate; folds false: content drawn whole
@@ -154,11 +154,21 @@ func itemText(_ ci: ChatItem) -> String
 
 // Shared/Views/Chat/ChatView.swift
 @State var extendedItems: Set<Int64>                       // ChatView
-let readMore: (() -> Void)?                                // ChatItemWithMenu
-@State private var longText: Bool                          // ChatItemWithMenu: the text is taller than its fold limit
-@State private var showFullMessageSheet: Bool              // ChatItemWithMenu: the full-screen view is shown
-var fullScreenButton: Button<some View>                    // ChatItemWithMenu: "Full screen" in the message menu
+let isFoldCandidate: Bool                                  // ChatItemWithMenu: foldCandidate of the row's item
+let readMore: (() -> Void)?                                // ChatItemWithMenu: nil but for an unextended candidate
+// ChatItemWithMenu: "Full screen" in the message menu
+func fullScreenButton(_ show: @escaping () -> Void) -> Button<some View>
 func updateItemsKeepingTop(of id: Int64, _ scrollView: EndlessScrollView<MergedItem>, _ items: [MergedItem])
+// the row of a fold candidate: the readMore environment, whether its text is long, the full-screen sheet
+struct ReadMoreRow<Content: View>: View {
+    var chat: Chat
+    var im: ItemsModel
+    var chatItem: ChatItem
+    var readMore: (() -> Void)?
+    @ViewBuilder var content: (_ fullScreen: (() -> Void)?) -> Content   // fullScreen: nil while the text is short
+    @State private var long: Bool
+    @State private var showFullMessage: Bool
+}
 
 // Shared/Views/Chat/ChatItemInfoView.swift
 @State var extendedVersions: Set<Int64>                    // ChatItemInfoView; internal, as the snapshot test sets it
@@ -181,8 +191,10 @@ An update is a live message's update, an edit or a change of priority.
 ```
 extendedItems: Set<ItemId>      -- empty when the chat is opened, and when another chat is opened
 line             = the line height of the item's text style
-long(item)       = the height of its text laid out whole > (foldLimits(item.meta).maxLines + 0.5) * line
-readMore(item)   = item.id ∉ extendedItems ? action : null
+candidate(item)  = foldCandidate(itemText(item), foldLimits(item.meta))        -- 6.1
+long(item)       = candidate(item)
+                   && the height of its text laid out whole > (foldLimits(item.meta).maxLines + 0.5) * line
+readMore(item)   = candidate(item) && item.id ∉ extendedItems ? action : null
 folded(item)     = long(item) && readMore(item) != null
                    -- the first foldLimits(item.meta).shownLines * line of the text, the last line faded,
                    -- then "Read more" with the time
@@ -209,7 +221,8 @@ The fold state of a version in item info, while item info is open:
 
 ```
 extendedVersions: Set<VersionId>   -- empty when item info is opened
-folded(version) = long(version) by foldLimits(item.meta) && version.id ∉ extendedVersions
+folded(version) = foldCandidate(version's text, foldLimits(item.meta))
+                  && long(version) by foldLimits(item.meta) && version.id ∉ extendedVersions
 ```
 
 ## 3. Flows
@@ -221,6 +234,7 @@ sequenceDiagram
   participant IV as Item view: ReadMoreFold
   participant MN as Message menu
   participant FS as Full-screen view
+  Note over CV: only for a fold candidate, foldCandidate of the row's item
   CV->>IV: readMore (null when extended), the row's longText
   Note over IV: the layout measures the whole text: long when over 24.5 lines, 8.5 silent
   IV->>CV: longText = long
@@ -266,29 +280,19 @@ fold(text, readMoreLine):
     the last baseline: the last baseline of readMoreLine
 ```
 
-A text that cannot reach the limit skips the fold and is drawn as on master, without `ReadMoreFold`:
+Only a fold candidate is drawn in `ReadMoreFold` (D25). Another text is drawn as on master:
 
 ```
-mayFold(text, formattedText, limits):
-  any formatted segment -> true
-  cpl    = floor(120 / (1.2 * body font size))     // dp in Kotlin, pt in iOS
-  weight = sum over UTF-16 units: 1 for 0x20..0x7E, else 4
-  breaks = units of LF, VT, FF, CR, NEL, LS, PS
-  true when 2 * weight + (breaks + 5) * cpl > maxLines * cpl
+foldCandidate(text, limits):
+  lineBreaks = the LF characters of text
+  characters = the other UTF-16 units of text
+  true when lineBreaks + characters / 16 > maxLines      // as 16 * lineBreaks + characters > 16 * maxLines
 ```
 
-- Callers: `CIMarkdownText` with the report's reason before the text, and each version in item info.
-- Why a skipped text is never folded:
-  - the text column is at least 120 dp or pt wide in the chat and in item info;
-  - a plain text is drawn in the regular body font; a printable ASCII glyph is at most 1.2 em (tested),
-    and any other UTF-16 unit is counted as 4.8 em;
-  - a line breaks only when its next glyph or word does not fit,
-    so two consecutive lines of a paragraph weigh over `cpl`;
-  - so a paragraph of weight w has at most 2w / cpl + 1 lines, and the text at most 2 weight / cpl + breaks + 1;
-  - the reserve of the time adds at most 2 lines, and taller lines of fallback fonts (iOS) at most 2 more;
-  - so the text has at most `maxLines` lines, under the fold's `maxLines + 0.5`.
-- Recorded messages of `tests/fixtures/api`: 34 of 53 skip in Kotlin, 32 in iOS;
-  a single line skips up to 57 ASCII characters in Kotlin at 16 sp, and up to 47 in iOS at 17 pt.
+- `text` is `itemText` of the item, without the reason of a report, or the text of a version in item info.
+- Callers: the chat row, once for its item (6.2), and each version in item info (6.5).
+- A non-candidate drawn over `maxLines` lines is drawn whole, without "Read more" and "Full screen" (D25).
+- The boundaries: 384 and 385 characters, 24 and 25 line breaks; silent 128 and 129, 8 and 9.
 
 - `line`:
   - Kotlin: the `lineHeight` of the style of `CIMarkdownText`, `body1` with `chatTextStyle`; 22 sp in item info;
@@ -378,7 +382,9 @@ The text box of the item view draws the fold. The meta is unchanged (D22).
 
 Kotlin, `views/chat/item/FramedItemView.kt`:
 - `itemText(ci)` is the expression at `:521`, which `CIMarkdownText` uses in its place.
-- `CIMarkdownText` (`:506-550`) draws its `MarkdownText` in `ReadMoreFold`, inside its padding box:
+- `CIMarkdownText` (`:506-550`) draws its `MarkdownText` in `ReadMoreFold`, inside its padding box,
+  when `longText` of `LocalItemContext` is set, which the row sets only for a fold candidate;
+  else it draws the `MarkdownText` of master:
   - `foldLimits(ci.meta)`, and the `lineHeight` of its style, which it names `style`;
   - `readMore` and `longText` of `LocalItemContext`;
   - the Read more line: `MarkdownText` of `MR.strings.whats_new_read_more` as one `Format.Modal(Message)` segment,
@@ -396,7 +402,9 @@ Kotlin, `views/chat/item/TextItemView.kt`:
 
 Kotlin, `views/chat/ChatView.kt`:
 - `:1828`: `extendedItems`, as in section 2. `NotifyChatListOnFinishingComposition` is unchanged.
-- `:2489`: `ItemContext(selectionIndex = index, readMore = ..., longText = longText)`:
+- `:2489`: `remember(itemText(item), item.meta.silent) { foldCandidate(...) }`;
+  for a fold candidate `ItemContext(selectionIndex = index, readMore = ..., longText = longText)`,
+  else master's `ItemContext(selectionIndex = index)`, and no `readMore` or `longText` is remembered:
   - `readMore` is null when `item.id in extendedItems.value`;
   - `longText` is `remember(item.id) { mutableStateOf(false) }`, which the fold sets and the menu reads;
   - `scope` is a `rememberCoroutineScope()` of the list, and `readMore` is:
@@ -429,10 +437,12 @@ iOS:
 - `Shared/Views/Chat/ChatItemView.swift`: the environment key `ReadMore` (nil), as `Revealed` (`:17-19, 30-33`).
 - `Shared/Views/Chat/ChatView.swift`:
   - `@State var extendedItems: Set<Int64> = Set()` beside `revealedItems` (`:50`);
-  - `ChatItemWithMenu` (`:949-970`, declared at `:1736`) is passed
-    `readMore: extendedItems.contains(ci.id) ? nil : { readMore(ci.id) }`;
-  - `chatItemWithMenu` (`:2287`) adds `.environment(\.readMore, readMore)` beside `.environment(\.revealed, revealed)`
-    (`:2314`), and `.onPreferenceChange(LongText.self) { longText = $0 }`, which the menu reads.
+  - `ChatItemWithMenu` (`:949-970`, declared at `:1736`) is passed, with `candidate = foldCandidate(itemText(ci), ...)`,
+    `isFoldCandidate: candidate`
+    and `readMore: candidate && !extendedItems.contains(ci.id) ? { readMore(ci.id) } : nil`;
+  - `chatItemWithMenu` (`:2287`) draws the item of a non-candidate as master;
+    it puts the item of a candidate, with its `contextMenu`, in `ReadMoreRow`, which adds
+    `.environment(\.readMore, readMore)`, `.onPreferenceChange(LongText.self) { long = $0 }` and the full-screen sheet.
 - `ChatView.readMore(id)`:
   - `extendedItems.insert(id)`;
   - `updateItemsKeepingTop(of: id, scrollView, mergedItems.boxedValue.items)`.
@@ -449,7 +459,8 @@ iOS:
 - `Shared/Views/Chat/ChatItem/FramedItemView.swift`:
   - `itemText(ci)` is the expression at `:436`, which `ciMsgContentView` uses in its place;
   - `FramedItemView` reads `@Environment(\.readMore)`.
-- `ciMsgContentView` (`:435-471`) draws its `MsgContentView` in `ReadMoreFold`:
+- `ciMsgContentView` (`:435-471`) draws its `MsgContentView` in `ReadMoreFold` when `foldCandidate(text, limits)`,
+  else as master:
   - `foldLimits(ci.meta)`, the line height of 6.1, and `folds: readMore != nil`;
   - `background`, the colour it passes as `containerBackground` (`:458`);
   - the Read more line: `MsgContentView` of `NSLocalizedString("Read more", comment: "profile description teaser")`
@@ -465,7 +476,8 @@ iOS:
 
 The message menu has "Full screen" when the text of the row is taller than its fold limit, `long` of section 2 (D21).
 - So the item is there on a folded message and on one extended in place: the fold measures both.
-- The menu reads the state that the fold sets: Kotlin `ItemContext.longText`, iOS `ChatItemWithMenu.longText`.
+- The menu reads the state that the fold sets: Kotlin `ItemContext.longText`, iOS `ReadMoreRow.long`.
+  A non-candidate has neither, and its menu is master's.
 - The menu opens as now: a long press on phones, a right click on desktop.
 - The item opens the full-screen view (6.4).
 - The meta has no icon, and its reserve is unchanged (D22).
@@ -489,19 +501,18 @@ Kotlin, `views/chat/item/ChatItemView.kt`:
 - The new string `full_screen_view`, "Full screen", is in `moko-resources/base/strings.xml`.
 
 iOS, `Shared/Views/Chat/ChatView.swift`, in `ChatItemWithMenu`:
-- `menu(ci, range, live:)` (`:2466`) shows `fullScreenButton` when `longText`:
+- `menu(ci, range, live:, fullScreen:)` (`:2466`) shows `fullScreenButton(fullScreen)` when `fullScreen` is set:
   - in the menu of a message, after Copy (`:2485`);
   - in the menu of a report, after "Archive report" (`:2469`).
-- `fullScreenButton`, beside `forwardButton` (`:2577`):
+- `fullScreenButton(show)`, beside `forwardButton` (`:2577`):
   `Label(NSLocalizedString("Full screen", comment: "chat item action"), systemImage: "doc.text")`.
-  It sets `showFullMessageSheet = true`.
-- `@State private var showFullMessageSheet = false` and `@State private var longText = false`,
-  beside `showChatItemInfoSheet` (`:1765`).
-- `chatItemWithMenu` presents the view after the item info sheet (`:2404`):
+  It calls `show`.
+- `ReadMoreRow`, beside `updateItemsKeepingTop`, passes `fullScreen` to the menu while `long`;
+  it sets `showFullMessage = true` and presents the view:
 
   ```swift
-  .appSheet(isPresented: $showFullMessageSheet) {
-      FullMessageView(chat: chat, im: im, chatItem: ci, close: { showFullMessageSheet = false })
+  .appSheet(isPresented: $showFullMessage) {
+      FullMessageView(chat: chat, im: im, chatItem: chatItem, close: { showFullMessage = false })
   }
   ```
   - The sheet takes the chat's theme and layout from the environment of the row, as the item info sheet does.
@@ -645,7 +656,8 @@ Each version is folded with the limits of its item (`foldLimits(ci.meta)`), by i
 
 Kotlin, `views/chat/ChatItemInfoView.kt`:
 - `ChatItemInfoView` (`:49`): `val extendedVersions = remember { mutableStateOf(setOf<Long>()) }`.
-- `ItemVersionView` (`:78-128`) draws its `TextBubble` in `ReadMoreFold`:
+- `ItemVersionView` (`:78-128`) draws its `TextBubble` in `ReadMoreFold`
+  when `remember(text, ci.meta.silent) { foldCandidate(text, limits) }`, else as master:
   - the line height 22 sp, of the default style of `MarkdownText` (`views/chat/item/TextItemView.kt:194`);
   - `readMore` is null when the version is in `extendedVersions`, else it adds the version;
   - `longText` is null: item info has no "Full screen";
@@ -656,7 +668,8 @@ Kotlin, `views/chat/ChatItemInfoView.kt`:
 iOS, `Shared/Views/Chat/ChatItemInfoView.swift`:
 - `@State var extendedVersions: Set<Int64> = []` in `ChatItemInfoView` (`:14-24`).
   The versions are in a `LazyVStack` (`:259-263`), whose rows lose their own state when they are scrolled away.
-- `itemVersionView` (`:277-306`) draws its `textBubble` in `ReadMoreFold`:
+- `itemVersionView` (`:277-306`) draws its `textBubble` in `ReadMoreFold` when `foldCandidate(its text, limits)`,
+  else as master:
   - `lineHeight + leading` of the body font, `background` the bubble's colour,
     `folds` when the version is not in `extendedVersions`;
   - the Read more line: `textBubble` of one `.modal(Format.modalMessage)` segment,
@@ -720,10 +733,8 @@ R1, R2, R7, D23 on the core's items:
   - `foldLimits` of the recorded items:
     - 24 and 16 for the normal and the high-priority message;
     - 8 and 4 for the silent ones;
-  - `mayFold` at 16 dp, each case at its boundary: 57 and 58 ASCII characters, 14 and 15 Cyrillic ones,
-    7 and 8 lines, 9 and 10 silent characters, and any formatted text;
-  - the widest printable ASCII glyph of `body1` is at most 1.2 em.
-- Kotlin, `runComposeUiTest`: `FramedItemView` with `ItemContext(readMore = {})`, in both layouts:
+  - `foldCandidate` at the boundaries of 6.1.
+- Kotlin, `runComposeUiTest`: `FramedItemView` with `ItemContext(readMore = {}, longText)`, in both layouts:
   - of the recorded items, the 30-line messages show 16 lines, the 12-line silent one 4,
     and the 8-line silent one is drawn whole;
   - "Read more" is drawn only on the folded ones; the tests count and tap placed nodes,
@@ -735,9 +746,7 @@ R1, R2, R7, D23 on the core's items:
   - no ink in the link colour right of the time of a folded message (D22).
 - iOS, `ReadMoreTests`:
   - `foldLimits` of the recorded items;
-  - `mayFold` at 17 pt, at its boundaries: 47 and 48 ASCII characters, 11 and 12 Cyrillic ones,
-    6 and 7 lines, 7 and 8 silent characters, and any formatted text;
-    the widest printable ASCII glyph of the body font is at most 1.2 em;
+  - `foldCandidate` at the boundaries of 6.1;
   - `ReadMoreFold` of 24 lines keeps their height, of 30 lines has the height of 16 lines and "Read more",
     in `UIHostingController.sizeThatFits`, so before any frame is drawn;
   - the preference `LongText` is true for 30 lines, folded or not, and false for 10;
@@ -805,7 +814,7 @@ iOS taps and menus have no unit test.
 - The routing of a touch between SwiftUI gestures needs a touch, which the unit-test target that CI runs cannot deliver
   (`scripts/ci/README.md:101`).
 - `ReadMoreTests` checks that "Read more" is drawn as a tappable modal link named `message`.
-- The menu shows "Full screen" by `longText`, which `ReadMoreTests` checks through the preference `LongText`.
+- The menu shows "Full screen" by `ReadMoreRow.long`, which `ReadMoreTests` checks through the preference `LongText`.
 - The taps are cases of the device test plan of the branch (`scripts/ci/ios-sim/device-test-plan.md`).
   The Claude job of the ios-sim workflow runs it when the owner asks for it (`scripts/ci/ios-sim/README.md:3`):
   - RM1: the fold, with nothing right of the time;

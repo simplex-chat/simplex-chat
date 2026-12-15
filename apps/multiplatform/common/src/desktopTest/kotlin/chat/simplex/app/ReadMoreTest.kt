@@ -39,7 +39,6 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.model.*
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -71,35 +70,18 @@ class ReadMoreTest {
   }
 
   @Test
-  fun foldIsSkippedOnlyUnderTheLineBound() {
+  fun foldCandidatesByLineBreaksAndCharacters() {
     val normal = FoldLimits(maxLines = 24, shownLines = 16)
     val silent = FoldLimits(maxLines = 8, shownLines = 4)
-    val formatted = listOf(FormattedText("a", Format.Bold()))
     assertEquals(
-      listOf(false, true, false, true, false, true, false, true, true),
+      listOf(false, true, false, true, false, true, false, true),
       listOf(
-        mayFold("a".repeat(57), null, normal, 16f), mayFold("a".repeat(58), null, normal, 16f),
-        mayFold("ж".repeat(14), null, normal, 16f), mayFold("ж".repeat(15), null, normal, 16f),
-        mayFold("a\n".repeat(7), null, normal, 16f), mayFold("a\n".repeat(8), null, normal, 16f),
-        mayFold("a".repeat(9), null, silent, 16f), mayFold("a".repeat(10), null, silent, 16f),
-        mayFold("a", formatted, normal, 16f)
+        foldCandidate("a".repeat(384), normal), foldCandidate("a".repeat(385), normal),
+        foldCandidate("\n".repeat(24), normal), foldCandidate("\n".repeat(25), normal),
+        foldCandidate("a".repeat(128), silent), foldCandidate("a".repeat(129), silent),
+        foldCandidate("\n".repeat(8), silent), foldCandidate("\n".repeat(9), silent)
       )
     )
-  }
-
-  @Test
-  fun asciiGlyphsAreAtMostTheGateWidth() = runComposeUiTest {
-    var widest = 0f
-    setContent {
-      SimpleXTheme {
-        val measurer = rememberTextMeasurer()
-        val style = MaterialTheme.typography.body1
-        val em = with(LocalDensity.current) { style.fontSize.toPx() }
-        widest = (0x20..0x7E).maxOf { measurer.measure(it.toChar().toString(), style).size.width / em }
-      }
-    }
-    waitForIdle()
-    assertTrue(widest in 0.1f..1.2f, "the widest printable ASCII glyph is $widest em")
   }
 
   @Test
@@ -414,7 +396,7 @@ class ReadMoreTest {
 
 @Composable
 private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, uriHandler: UriHandler? = null, readMore: (() -> Unit)?) = SimpleXTheme {
-  CompositionLocalProvider(LocalChatLayout provides layout, LocalItemContext provides ItemContext(readMore = readMore)) {
+  CompositionLocalProvider(LocalChatLayout provides layout, LocalItemContext provides ItemContext(readMore = readMore, longText = remember { mutableStateOf(false) })) {
     BubblePreview {
       Column {
         for (ci in items) key(ci.id) {

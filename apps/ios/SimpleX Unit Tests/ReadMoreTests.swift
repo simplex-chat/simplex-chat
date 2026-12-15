@@ -20,27 +20,20 @@ final class ReadMoreTests: XCTestCase {
         XCTAssertEqual(height(30), 17 * lineHeight, accuracy: lineHeight / 2)
     }
 
-    func testFoldIsSkippedOnlyUnderTheLineBound() {
+    func testFoldCandidatesByLineBreaksAndCharacters() {
         let normal = FoldLimits(maxLines: 24, shownLines: 16)
         let silent = FoldLimits(maxLines: 8, shownLines: 4)
         let a = { (count: Int) in String(repeating: "a", count: count) }
-        XCTAssertEqual(UIFont.preferredFont(forTextStyle: .body).pointSize, 17)
+        let breaks = { (count: Int) in String(repeating: "\n", count: count) }
         XCTAssertEqual(
             [
-                mayFold(a(47), nil, normal), mayFold(a(48), nil, normal),
-                mayFold(String(repeating: "ж", count: 11), nil, normal), mayFold(String(repeating: "ж", count: 12), nil, normal),
-                mayFold(String(repeating: "a\n", count: 6), nil, normal), mayFold(String(repeating: "a\n", count: 7), nil, normal),
-                mayFold(a(7), nil, silent), mayFold(a(8), nil, silent),
-                mayFold("a", [FormattedText(text: "a", format: .bold(singleStar: false))], normal)
+                foldCandidate(a(384), normal), foldCandidate(a(385), normal),
+                foldCandidate(breaks(24), normal), foldCandidate(breaks(25), normal),
+                foldCandidate(a(128), silent), foldCandidate(a(129), silent),
+                foldCandidate(breaks(8), silent), foldCandidate(breaks(9), silent)
             ],
-            [false, true, false, true, false, true, false, true, true]
+            [false, true, false, true, false, true, false, true]
         )
-    }
-
-    func testAsciiGlyphsAreAtMostTheGateWidth() {
-        let font = UIFont.preferredFont(forTextStyle: .body)
-        let widest = (0x20...0x7E).map { NSAttributedString(string: String(UnicodeScalar(UInt8($0))), attributes: [.font: font]).size().width }.max() ?? 0
-        XCTAssertLessThanOrEqual(widest, 1.2 * font.pointSize)
     }
 
     func testIOS15FoldsOnlyClearlyOverTheLimit() {

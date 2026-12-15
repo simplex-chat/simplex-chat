@@ -460,7 +460,7 @@ struct FramedItemView: View {
             ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0
         )
         let v = Group {
-            if mayFold((txtPrefix?.string ?? "") + text, ft, limits) {
+            if foldCandidate(text, limits) {
                 ReadMoreFold(
                     limits: limits,
                     lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,

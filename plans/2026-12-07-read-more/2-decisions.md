@@ -163,6 +163,17 @@ Some were made for the plan of long messages:
   - "Full screen" is in the menu of any message over 24 drawn lines, folded or not.
 - Note: it replaces the whole message on iOS 15 of D23.
 
+### D25. Fold candidates by line breaks and characters
+- Decision: only a message whose line breaks plus characters / 16 are over 24, 8 for a silent message,
+  is a fold candidate.
+  A candidate is folded by its drawn height, as D23 and D24 state.
+  Other messages are drawn as before Read more, with nothing added to their rows.
+- Date: 2026-12-15
+- Place: the SimpleX group of the Claude Code session, the owner's answer on the cost of the fold.
+- Shapes: R1, R6, R7, R8, part 3 sections 6.1, 6.2 and 7
+- Note: what changes for users: a message drawn over 24 lines with fewer line breaks and characters is drawn whole,
+  without "Read more" and "Full screen", for example a paragraph of 300 characters in a bubble of 12 a line.
+
 ## Extending and the full-screen view
 
 ### D4. The fold extends in place

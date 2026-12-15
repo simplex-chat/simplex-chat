@@ -283,7 +283,7 @@ struct ChatItemInfoView: View {
         let bubble = textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
         return VStack(alignment: .leading, spacing: 4) {
             Group {
-                if mayFold(itemVersion.msgContent.text, itemVersion.formattedText, limits) {
+                if foldCandidate(itemVersion.msgContent.text, limits) {
                     ReadMoreFold(
                         limits: limits,
                         lineHeight: font.lineHeight + font.leading,

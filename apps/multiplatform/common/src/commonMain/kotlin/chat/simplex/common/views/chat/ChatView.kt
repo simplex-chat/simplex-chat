@@ -2487,14 +2487,20 @@ fun BoxScope.ChatItemsList(
         } else {
           prevItemSeparationLargeGap = false
         }
-        val readMore: () -> Unit = remember(item.id) {
-          {
-            val top = listState.value.keepTopOfRow(item.id)
-            extendedItems.value += item.id
-            if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) }
+        val text = itemText(item)
+        val itemContext = if (remember(text, item.meta.silent) { foldCandidate(text, foldLimits(item.meta)) }) {
+          val readMore: () -> Unit = remember(item.id) {
+            {
+              val top = listState.value.keepTopOfRow(item.id)
+              extendedItems.value += item.id
+              if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) }
+            }
           }
+          ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore, longText = remember(item.id) { mutableStateOf(false) })
+        } else {
+          ItemContext(selectionIndex = index)
         }
-        CompositionLocalProvider(LocalItemContext provides ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore, longText = remember(item.id) { mutableStateOf(false) })) {
+        CompositionLocalProvider(LocalItemContext provides itemContext) {
           ChatViewListItem(index == 0, rememberUpdatedState(range), showAvatar, item, itemSeparation, prevItemSeparationLargeGap, terminalGap, isRevealed) {
             if (merged is MergedItem.Grouped) merged.reveal(it, revealedItems)
           }

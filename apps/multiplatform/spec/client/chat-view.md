@@ -130,12 +130,12 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
 - **Pagination:** `PreloadItems` triggers `loadMessages` with `ChatPagination.Before` (older) or `ChatPagination.Last` (newer) when the user scrolls near list boundaries.
 - **Scroll To Item:** `scrollToItem` lambda supports animated scrolling to a specific item ID, used by search result taps and quoted message navigation.
 - **Position on changes:**
-  [`KeepChatPosition`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2577) applies each
+  [`KeepChatPosition`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2583) applies each
   change of the merged items, before the measure that shows it. At the bottom (`firstVisibleItemIndex == 0` before the
   change), the list follows new messages, messages moved down and the growth of the newest message (`scrollToItem(0)`,
   animated on Android). Otherwise, and at the bottom while text is being selected on desktop, the top message on the
   screen stays in place
-  ([`keepTopRowInPlace`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2619),
+  ([`keepTopRowInPlace`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2625),
   `requestScrollToItem`): a change of a message moves only the messages below it; a removed or moved top message gives
   its upper edge to the next message. When the selection stops, the list scrolls to the newest message if it was at the
   bottom when the selection changed and was not scrolled up. A new sent message scrolls the list by 39dp when it is not
@@ -155,7 +155,8 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
   - A folded live message draws its typing dots after "Read more".
   - Screen readers read the whole text. The Read more line of an unfolded text is composed and not placed,
     and Compose's accessibility skips unplaced nodes, on Android and on desktop.
-  - A plain text that cannot reach the limit is drawn as on master, without `ReadMoreFold` (`mayFold`).
+  - Only a fold candidate is folded: line breaks + characters / 16 over 24, 8 silent (`foldCandidate`).
+    The row computes it once; other rows get master's `ItemContext` and text, without `readMore` and `longText`.
   - The message menu of a long message, folded or extended, has "Full screen", by `ItemContext.longText`.
     See `FullScreenItemAction` in `ChatItemView`.
     It opens the whole text in `ModalManager.center` (`showFullMessage`, `fullMessage`).

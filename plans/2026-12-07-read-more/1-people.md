@@ -181,8 +181,11 @@ Principles:
 
 Rules:
 - R1 (U1). A message over 24 lines is shown as its first 16 lines.
-  Source: D1, D2, D3, D7, D22, D23, D24.
+  Source: D1, D2, D3, D7, D22, D23, D24, D25.
   - Lines are the lines drawn: the text is laid out whole, and its height is measured in lines of its text.
+  - Only a message whose line breaks plus characters / 16 are over 24 can be folded (D25).
+    A message drawn over 24 lines with fewer, such as a paragraph in a narrow bubble, is shown whole,
+    without "Read more" and "Full screen".
   - The height of the first 16 lines is shown, and the last of them fades out.
     A taller heading or a code block can be cut across its middle.
   - Below it, on a line of its own, in the style of links: "Read more", with the time on that line.
@@ -208,7 +211,7 @@ Rules:
   - On desktop it is over the chat.
   - On iOS 15 the menu of a message over 24 drawn lines has it also when the message is not folded (D24).
 - R7 (U7). A silent message, sent without notification, is shown as its first 4 lines when it has over 8.
-  It fades and has "Read more" as in R1. Source: D10, D23.
+  It fades and has "Read more" as in R1, with 8 in place of 24 in the count of D25. Source: D10, D23, D25.
   - A message is silent by the priority its sender set, which every item has.
   - Agents' messages in Claude Code sessions are sent silent.
   - Other messages, high priority included, fold as in R1.

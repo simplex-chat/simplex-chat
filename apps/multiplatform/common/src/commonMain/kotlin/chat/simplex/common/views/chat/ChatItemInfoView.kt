@@ -99,7 +99,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
               }
             )
           }
-          if (mayFold(text, ciVersion.formattedText, limits, with(LocalDensity.current) { MaterialTheme.typography.body1.fontSize.toDp().value })) {
+          if (remember(text, ci.meta.silent) { foldCandidate(text, limits) }) {
             ReadMoreFold(limits, 22.sp, readMore, longText = null, readMoreLine = {
               val readMoreText = stringResource(MR.strings.whats_new_read_more)
               MarkdownText(

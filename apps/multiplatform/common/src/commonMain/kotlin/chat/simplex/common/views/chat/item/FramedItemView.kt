@@ -547,7 +547,7 @@ fun CIMarkdownText(
         cardColor = if (ci.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
       )
     }
-    if (mayFold((prefix?.text ?: "") + text, formattedText, limits, with(LocalDensity.current) { style.fontSize.toDp().value })) {
+    if (ctx.longText != null) {
       ReadMoreFold(limits, style.lineHeight, ctx.readMore, ctx.longText, readMoreLine = {
         val readMore = stringResource(MR.strings.whats_new_read_more)
         MarkdownText(

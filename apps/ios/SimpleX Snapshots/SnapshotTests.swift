@@ -1862,6 +1862,7 @@ private struct ChatRows: View {
             selectedMember: .constant(nil),
             showChatInfoSheet: .constant(false),
             revealedItems: .constant([]),
+            isFoldCandidate: foldCandidate(itemText(ci), foldLimits(ci.meta)),
             readMore: extended == nil || extended?.contains(ci.id) == true ? nil : {},
             selectedChatItems: .constant(selected),
             forwardedChatItems: .constant([]),
