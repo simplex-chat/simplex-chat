@@ -48,6 +48,10 @@ module StoreService.Store.Invoices
     screeningInvoices,
     invoiceScreening,
     recordScreening,
+    markPayersDue,
+    payersDueInvoices,
+    recordPayerCheck,
+    claimReport,
   )
 where
 
@@ -743,6 +747,39 @@ recordScreening db (InvoiceId invId) listsAt heldFor now =
       db
       (mkQuery "UPDATE @invoices SET screened_at = ?, sanctions_read_at = ?, held_for = ? WHERE invoice_id = ? AND screening_since IS NOT NULL AND screened_at IS NULL")
       (truncateToSecond now, listsAt, heldFor, invId)
+
+markPayersDue :: DB.Connection -> InvoiceId -> UTCTime -> IO ()
+markPayersDue db (InvoiceId invId) now =
+  DB.execute db (mkQuery "UPDATE @invoices SET payers_due_since = ? WHERE invoice_id = ? AND payers_due_since IS NULL AND screening_since IS NULL") (truncateToSecond now, invId)
+
+payersDueInvoices :: DBStore -> IO [(InvoiceId, InvoiceKind, PaymentProvider, Text, UTCTime)]
+payersDueInvoices st = do
+  rows <- withConnection st $ \db -> DB.query_ db qPayersDueInvoices
+  pure [(InvoiceId i, kind, p, ref, createdAt) | (i, kind, providerTxt, ref, createdAt) <- rows, Just p <- [textDecode providerTxt]]
+
+qPayersDueInvoices :: Query
+qPayersDueInvoices =
+  mkQuery "SELECT invoice_id, product, provider, provider_ref, created_at FROM @invoices WHERE payers_due_since IS NOT NULL ORDER BY payers_due_since, invoice_id"
+
+recordPayerCheck :: DB.Connection -> InvoiceId -> Maybe UTCTime -> UTCTime -> IO ()
+recordPayerCheck db (InvoiceId invId) listsAt now =
+  DB.execute
+    db
+    (mkQuery "UPDATE @invoices SET screened_at = ?, sanctions_read_at = ?, payers_due_since = NULL WHERE invoice_id = ? AND payers_due_since IS NOT NULL")
+    (truncateToSecond now, listsAt, invId)
+
+claimReport :: DB.Connection -> Text -> Text -> Text -> UTCTime -> IO Bool
+claimReport db subject address entries now = do
+  prior <- listToMaybe . map fromOnly <$> DB.query db (mkQuery "SELECT entries FROM @screening_reports WHERE subject = ? AND address = ?") (subject, address)
+  if prior == Just entries
+    then pure False
+    else True <$ DB.execute db qClaimReport (subject, address, entries, truncateToSecond now)
+
+qClaimReport :: Query
+qClaimReport =
+  mkQuery $
+    "INSERT INTO @screening_reports (subject, address, entries, reported_at) VALUES (?,?,?,?) "
+      <> "ON CONFLICT (subject, address) DO UPDATE SET entries = excluded.entries, reported_at = excluded.reported_at"
 
 markCodePaid :: DB.Connection -> ByteString -> UTCTime -> IO ()
 markCodePaid db codeHash expiresAt =

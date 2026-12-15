@@ -5,8 +5,10 @@ module StoreService.Names.Census
   ( RegisteredNames (..),
     NameEntry (..),
     RecordsSet (..),
+    Holding (..),
     recordsLabel,
     registeredNames,
+    holdings,
   )
 where
 
@@ -19,7 +21,7 @@ import qualified Data.Text as T
 import Data.Word (Word64)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.SimplexName (LabelHash (..))
-import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
+import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
 import Simplex.Messaging.Util (toChunks)
 import StoreService.Names.Abi (AbiError, decodeAddress, decodeBytes32, decodeLabels, decodeString, decodeUint256, uint256)
 import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainConfig (..), ChainError, latestBlock)
@@ -42,6 +44,9 @@ data NameEntry = NameEntry {enLevel :: Int, enLength :: Int, enRecords :: Record
   deriving (Eq, Show)
 
 data RegisteredNames = RegisteredNames {rgBlock :: Word64, rgNames :: [NameEntry]}
+  deriving (Eq, Show)
+
+data Holding = Holding {hLabel :: Text, hLabelHash :: LabelHash, hHolder :: Address, hExpires :: SystemSeconds}
   deriving (Eq, Show)
 
 data ReadsAt = ReadsAt
@@ -69,17 +74,35 @@ registeredNames ct = runExceptT $ do
   registry <- ExceptT $ callAt ct at cBaseRegistrar ("ens()", "") decodeAddress
   subnames <- ExceptT $ callAt ct at cBaseRegistrar ("subnameHook()", "") decodeAddress
   base <- ExceptT $ callAt ct at cBaseRegistrar ("baseNode()", "") decodeBytes32
-  total <- ExceptT $ callAt ct at cBaseRegistrar ("totalSupply()", "") decodeUint256
+  live <- liveNames ct at blockTimestamp
   let env = ReadsAt {raContracts = ct, raAt = at, raRegistry = registry, raSubnames = subnames, raResolver = cResolver}
-      registrar :: ByteString -> Integer -> (ByteString -> Either AbiError a) -> IO (Either ChainError a)
-      registrar signature i = readAt env cBaseRegistrar signature (uint256 i)
-  ids <- readAll [registrar "tokenByIndex(uint256)" i decodeUint256 | i <- [0 .. total - 1]]
-  expiries <- readAll [registrar "nameExpires(uint256)" i decodeUint256 | i <- ids]
-  let live = [i | (i, expiry) <- zip ids expiries, expiry > toInteger (roundedSeconds blockTimestamp)]
-  labels <- readAll [registrar "labelOf(uint256)" i decodeString | i <- live]
-  RegisteredNames blockNumber <$> levels env 2 [(childNode base (LabelHash $ uint256 i), label) | (i, label) <- zip live labels]
+  RegisteredNames blockNumber <$> levels env 2 [(childNode base (LabelHash $ uint256 i), label) | (i, _, label) <- live]
   where
     c@ChainClient {ccConfig = ChainConfig {cBaseRegistrar, cResolver}} = ctChain ct
+
+holdings :: Contracts -> IO (Either ChainError [Holding])
+holdings ct = runExceptT $ do
+  Block {blockNumber, blockTimestamp} <- ExceptT $ latestBlock $ ctChain ct
+  let at = AtBlock blockNumber
+  live <- liveNames ct at blockTimestamp
+  holders <- readAll [callAt ct at (registrarOf ct) ("ownerOf(uint256)", uint256 i) decodeAddress | (i, _, _) <- live]
+  pure [Holding {hLabel = label, hLabelHash = LabelHash $ uint256 i, hHolder = holder, hExpires = RoundedSystemTime $ fromInteger expiry} | ((i, expiry, label), holder) <- zip live holders]
+
+liveNames :: Contracts -> BlockTag -> SystemSeconds -> ExceptT ChainError IO [(Integer, Integer, Text)]
+liveNames ct at time = do
+  total <- ExceptT $ callAt ct at registrar ("totalSupply()", "") decodeUint256
+  ids <- readAll [read' "tokenByIndex(uint256)" i decodeUint256 | i <- [0 .. total - 1]]
+  expiries <- readAll [read' "nameExpires(uint256)" i decodeUint256 | i <- ids]
+  let live = [(i, expiry) | (i, expiry) <- zip ids expiries, expiry > toInteger (roundedSeconds time)]
+  labels <- readAll [read' "labelOf(uint256)" i decodeString | (i, _) <- live]
+  pure [(i, expiry, label) | ((i, expiry), label) <- zip live labels]
+  where
+    registrar = registrarOf ct
+    read' :: ByteString -> Integer -> (ByteString -> Either AbiError a) -> IO (Either ChainError a)
+    read' signature i = callAt ct at registrar (signature, uint256 i)
+
+registrarOf :: Contracts -> Address
+registrarOf ct = let ChainClient {ccConfig = ChainConfig {cBaseRegistrar}} = ctChain ct in cBaseRegistrar
 
 levels :: ReadsAt -> Int -> [Node] -> ExceptT ChainError IO [NameEntry]
 levels env level nodes

@@ -22,7 +22,7 @@ where
 
 import StoreService.Catalog (catalogCurrency)
 import StoreService.Config (BTCPayConfig (..), NodeConfig, SpeedPolicy (..))
-import StoreService.Providers.BitcoinNode (payerHashes)
+import StoreService.Providers.BitcoinNode (payerHashes, payerHashesOf)
 import StoreService.Sanctions (ListedHash)
 import StoreService.Providers
   ( Confirmation (..),
@@ -303,17 +303,37 @@ btcpayProvider cfg = do
         pListOpen = listOpen env,
         pCurrentRate = Just (currentRate env),
         pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyBTCPaySig (bWebhookSecret cfg) hdrs body,
-        pPayers = invoicePayers env <$> bNode cfg
+        pPayers = invoicePayers env <$> bNode cfg,
+        pPayersOf = invoicesPayers env <$> bNode cfg
       }
 
 invoicePayers :: BTCPayEnv -> NodeConfig -> Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash]))
 invoicePayers env@BTCPayEnv {beCfg, beManager} node ref since =
+  invoiceTransactions env ref >>= \case
+    Left e -> pure (Left e)
+    Right txids -> payerHashes beManager (bTimeoutMicros beCfg) node since txids
+
+invoicesPayers :: BTCPayEnv -> NodeConfig -> [(Text, UTCTime)] -> IO [Either ProviderError (Maybe [ListedHash])]
+invoicesPayers env@BTCPayEnv {beCfg, beManager} node invoices = do
+  read' <- mapM (\(ref, since) -> fmap (\txids -> (since, txids)) <$> invoiceTransactions env ref) invoices
+  case [i | Right i <- read'] of
+    [] -> pure [Left e | Left e <- read']
+    readable -> do
+      hashes <- payerHashesOf beManager (bTimeoutMicros beCfg) node readable
+      pure $ merge read' hashes
+  where
+    merge (Left e : rest) hs = Left e : merge rest hs
+    merge (Right _ : rest) (h : hs) = h : merge rest hs
+    merge _ _ = []
+
+invoiceTransactions :: BTCPayEnv -> Text -> IO (Either ProviderError [Text])
+invoiceTransactions env ref =
   greenfield env what methodGet ["invoices", ref, "payment-methods"] [] Nothing >>= \case
     Left e -> pure (Left e)
     Right body -> case findMethod what ref btcMethodId body of
       Left e -> pure (Left e)
       Right GPaymentMethod {gpmPayments} -> case mapM gpId gpmPayments of
-        Just ids@(_ : _) -> payerHashes beManager (bTimeoutMicros beCfg) node since [fst (T.breakOn "-" i) | i <- ids]
+        Just ids@(_ : _) -> pure $ Right [fst (T.breakOn "-" i) | i <- ids]
         Just [] -> pure $ Left $ ProviderError $ what <> " " <> ref <> ": BTCPay lists no payment"
         Nothing -> pure $ Left $ ProviderError $ what <> " " <> ref <> ": BTCPay lists a payment without an id"
   where

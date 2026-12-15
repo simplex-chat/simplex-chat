@@ -51,6 +51,7 @@ import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), dolla
 import StoreService.Names.Chain (ChainClient, newChainClient, nodeChainId)
 import StoreService.Names.Contracts (Contracts, Terms (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks)
 import StoreService.Names.Env (NamesEnv (..), newNamesEnv)
+import StoreService.Names.PayerChecks (newPayerChecks, runPayerChecks)
 import StoreService.Names.Orders (closeUnavailableWaiting, ordersEnv)
 import StoreService.Names.Phases (Phases, RegistrationId (..), newPhases)
 import StoreService.Names.Records (runRecordEdits)
@@ -63,7 +64,7 @@ import StoreService.Names.Unavailable (ListRefusal (..), Unavailable, addUnavail
 import StoreService.Names.View (addressText)
 import StoreService.Names.Worker (CloseRefusal (..), Closed (..), closeRegistration, newWorker, runEndedSweep, runMonthEnds, runUnregisteredAlerts, runWorkers)
 import StoreService.Options
-import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk, peReport, peSanctions), newPollerEnv, newReadHints, runPoller, runScreening)
+import StoreService.Poller (PollerEnv (peCreditPassAt, peListedOk, peReport, peSanctions), newPollerEnv, newReadHints, runBitcoinPayerChecks, runPoller, runScreening)
 import StoreService.Providers (Provider (pProvider))
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Providers.Stripe (stripeProvider)
@@ -333,6 +334,7 @@ storeService opts serviceCfg baseCfg env = do
       monthPassAt <- newTVarIO =<< getCurrentTime
       endedPassAt <- newTVarIO =<< getCurrentTime
       nameLanes <- maybe (pure []) (namesLanes monthPassAt endedPassAt) namesEnv
+      payerChecks <- sequence [newPayerChecks neContracts neStore nTLD neReport s | Just NamesEnv {neContracts, neStore, neReport, neConfig = NamesConfig {nTLD}} <- [namesEnv], Just s <- [sanctions]]
       let metricsEnv = MetricsEnv {meStore = chatStore, meProviders = [(IKBadge, pProvider p) | p <- badgeProviders] <> [(IKName, pProvider p) | p <- nameProviders], meListedOk = peListedOk pollerEnv, meWebhookAt = weWebhookAt webEnv, meNames = neContracts <$> namesEnv, meMonthPassAt = monthPassAt, meCreditPassAt = peCreditPassAt pollerEnv, meEndedPassAt = endedPassAt, meReport = report}
           metricsLane = [runMetrics (listener sc) port metricsEnv | Just port <- [lMetricsPort $ listener sc]]
           queueLane = [runInvoiceQueue (ordersEnv ne) (weHttp webEnv) sc nameProviders sale | Just ne@NamesEnv {neConfig = NamesConfig {nCodesOnly = False, nSale}} <- [namesEnv], Just sale <- [maybe (openSale <$ guard (waitingAtStart > 0)) Just nSale]]
@@ -342,7 +344,8 @@ storeService opts serviceCfg baseCfg env = do
         let msg = "sanctions: " <> section <> " sets no node_rpc_url, so the payers of its Bitcoin invoices are not screened"
         logWarn msg
         report msg
-      pure $ [runWebListeners webEnv, runPoller pollerEnv, runScreening pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane
+      let payerLanes = map runPayerChecks payerChecks <> [runBitcoinPayerChecks pollerEnv | isJust sanctions]
+      pure $ [runWebListeners webEnv, runPoller pollerEnv, runScreening pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane <> payerLanes
 
 startNames :: ChatController -> Turns -> Phases -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> Maybe Sanctions -> NamesConfig -> IO NamesEnv
 startNames cc@ChatController {chatStore} turns phases waiters providers report unavailable sanctions nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =

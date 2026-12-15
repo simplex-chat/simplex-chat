@@ -25,7 +25,7 @@ import qualified StoreService.Names.Phases as Phases
 import StoreService.Names.Store (BrokenInvariant (..), InvoiceClose (..), LateSupport (..), NamePhase (..), NameRegistrationOrder (..), OrderPhase (..), VersionWrite (..), creditBalance, getRegistration, labelHolder, namePhase, openInvoicesOfHeldName, queueSettled, reversalRecorded, setLateSupport, setSettledAt, updateRegistration, waitingOfHeldName)
 import StoreService.Providers (Confirmation (..), Confirmed (..), CryptoReceived (..), Funded (..), PaymentSignal (..), Provider (..), Received (..), providerErrorText, providerNamed, receivedAmount, receivedConfirmed)
 import StoreService.Sanctions (ListedAddress (..), Screening (..))
-import StoreService.Store.Invoices (InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), currentSecond, expireOverdueInvoice, lockInvoice, markCodePaid, paymentHolds, paymentStatusText, recordScreening, setScreeningSince, settlementCodeHash, settlementInvoice, truncateToSecond, updateInvoiceStatus, upsertPayment)
+import StoreService.Store.Invoices (InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), currentSecond, expireOverdueInvoice, lockInvoice, markCodePaid, markPayersDue, paymentHolds, paymentStatusText, recordScreening, setScreeningSince, settlementCodeHash, settlementInvoice, truncateToSecond, updateInvoiceStatus, upsertPayment)
 import StoreService.Waiters (Waiters, publish, publishPayment)
 import Control.Concurrent.STM (STM, atomically)
 import Control.Exception (Exception)
@@ -40,7 +40,7 @@ import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime)
-import Simplex.Chat.PaymentService.Types (CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentStatus (..))
+import Simplex.Chat.PaymentService.Types (CryptoCurrency (..), CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentStatus (..), ServicePaymentDestination (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Util (catchOwn', tshow)
@@ -105,6 +105,11 @@ data SettledMoney = SMNone | SMHeld | SMNewPayment
 
 data Release = Release | Screen
   deriving (Eq)
+
+paidInBitcoin :: InvoiceRow -> Bool
+paidInBitcoin InvoiceRow {irDestination} = case irDestination of
+  SPDCrypto CCBtc _ _ -> True
+  _ -> False
 
 settleOrder :: DBStore -> Waiters -> Maybe Phases -> InvoiceId -> PaymentSignal -> UTCTime -> IO InvoiceStatus
 settleOrder = settleOrderAs Release
@@ -194,6 +199,7 @@ settleOrderAs release st waiters phases invId@(InvoiceId invText) signal now' = 
         case sold of
           PName _ -> mapM_ (setLateSupport db invId . LSUncreditable) uncreditable
           PBadge _ -> pure ()
+        when (paidInBitcoin row && fromMaybe irStatus wStatus == ISExpired) $ markPayersDue db invId now
       moved <- maybe (pure True) (\new -> updateInvoiceStatus db invId irStatus new at) wStatus
       if moved
         then do

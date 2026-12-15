@@ -1162,7 +1162,8 @@ stubProvider ref =
         record ref (StubRate cc)
         ssRate <$> readIORef ref,
       pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyRecording ref hdrs body,
-      pPayers = Nothing
+      pPayers = Nothing,
+      pPayersOf = Nothing
     }
 
 -- | 'pVerifyWebhook' is pure by design, so recording its arguments needs 'unsafePerformIO',

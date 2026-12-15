@@ -1424,6 +1424,32 @@ received. Each screened
 invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that cannot be
 read are retried each pass, and each invoice's reason is told to the group once while it lasts.
 
+The payers of a Bitcoin invoice that was not screened at its settlement are checked by a lane of
+their own every 5 minutes: the invoices paid or expired with a payment when the migration
+`20261216_payer_checks` ran, and an expired invoice whenever a new payment figure is written to it.
+Such an invoice has `payers_due_since` until its payers are read; the lane reads the node's
+`getblockchaininfo` and `getindexinfo`, reads each transaction by its id when the node keeps a
+transaction index, and otherwise reads the blocks once for all due invoices, back to the oldest
+one's date. A listed payer is told to the group; the invoice, its badge code and its name order are
+not changed. Each read invoice records `screened_at` and `sanctions_read_at`.
+
+With `[names]`, the service also checks every ether payment for a name and every holder of a name:
+
+- every 5 minutes, the controller's `NameRegistered` and `NameRenewed` logs and its name policy's
+  terms acceptance logs since the last read, from `[chain] payments_from_block`, and those of each
+  of `[chain] earlier_controllers`, in queries of at most `[chain] log_blocks` blocks, at the
+  confirmation depth. A payment with a cost above 0 is stored in `eth_payments` with its payers:
+  the transaction's sender, and a registration's owner or a renewal's holder;
+- with each new version of the lists, and at least once a day, every stored payment again, and
+  every holder of a live name, read by `ownerOf` at the latest block.
+
+A listed payer or holder is told to the group once per payment or name and listed address, and
+again only when that address's list entries change (`screening_reports`). A payment's message
+gives the name, the transaction, its date, its kind, its cost in ETH and, for a registration with a
+dispute period, the end of that period; a holder's gives the name, the date of its last transfer to
+the holder and the name's expiry. Nothing is changed on chain. A read that fails is retried at the
+next pass and told to the group once while it lasts.
+
 A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
 the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk
 absent from the file, and no list read are each told to the group once while they last; sales

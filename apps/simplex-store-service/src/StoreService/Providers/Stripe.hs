@@ -138,7 +138,8 @@ stripeProvider cfg = do
         pListOpen = listOpen env,
         pCurrentRate = Nothing,
         pVerifyWebhook = verifyStripeSig (sWebhookSecret cfg),
-        pPayers = Nothing
+        pPayers = Nothing,
+        pPayersOf = Nothing
       }
 
 listOpen :: StripeEnv -> IO (Either ProviderError ListPass)

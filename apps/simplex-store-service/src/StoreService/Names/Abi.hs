@@ -25,6 +25,8 @@ module StoreService.Names.Abi
     decodeBytes,
     decodeString,
     decodeLabels,
+    uintAt,
+    stringAt,
   )
 where
 
@@ -141,8 +143,11 @@ decodeBytes ret = offsetAt 0 ret >>= bytesAt ret
 {-# INLINE decodeBytes #-}
 
 decodeString :: ByteString -> Either AbiError Text
-decodeString ret = decodeBytes ret >>= first (const AENotUtf8) . decodeUtf8'
+decodeString = stringAt 0
 {-# INLINE decodeString #-}
+
+stringAt :: Int -> ByteString -> Either AbiError Text
+stringAt o ret = offsetAt o ret >>= bytesAt ret >>= first (const AENotUtf8) . decodeUtf8'
 
 -- | A return of a bytes32[] and a string[] of the same length, paired.
 decodeLabels :: ByteString -> Either AbiError [(ByteString, Text)]

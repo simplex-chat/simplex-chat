@@ -165,6 +165,28 @@ ALTER TABLE test_store_service_schema.sx_badge_service_badge_purchases ALTER COL
 
 
 
+CREATE TABLE test_store_service_schema.sx_badge_service_chain_log_cursors (
+    source bytea NOT NULL,
+    last_block bigint NOT NULL
+);
+
+
+
+CREATE TABLE test_store_service_schema.sx_badge_service_eth_payments (
+    tx_hash bytea NOT NULL,
+    log_index bigint NOT NULL,
+    controller bytea NOT NULL,
+    kind text NOT NULL,
+    label text NOT NULL,
+    recorded bytea NOT NULL,
+    sender bytea NOT NULL,
+    cost text NOT NULL,
+    block_number bigint NOT NULL,
+    paid_at timestamp with time zone NOT NULL
+);
+
+
+
 CREATE TABLE test_store_service_schema.sx_badge_service_group (
     group_id bigint NOT NULL,
     group_link text NOT NULL,
@@ -195,7 +217,8 @@ CREATE TABLE test_store_service_schema.sx_badge_service_invoices (
     screening_since timestamp with time zone,
     screened_at timestamp with time zone,
     sanctions_read_at timestamp with time zone,
-    held_for text
+    held_for text,
+    payers_due_since timestamp with time zone
 );
 
 
@@ -458,6 +481,15 @@ CREATE TABLE test_store_service_schema.sx_badge_service_payments (
 
 
 
+CREATE TABLE test_store_service_schema.sx_badge_service_screening_reports (
+    subject text NOT NULL,
+    address text NOT NULL,
+    entries text NOT NULL,
+    reported_at timestamp with time zone NOT NULL
+);
+
+
+
 CREATE TABLE test_store_service_schema.sx_badge_service_subscription_charges (
     charge_id text NOT NULL,
     payment_id text NOT NULL,
@@ -519,6 +551,16 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_badge_purchases
 
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_badge_purchases
     ADD CONSTRAINT sx_badge_service_badge_purchases_purchase_key_key UNIQUE (purchase_key);
+
+
+
+ALTER TABLE ONLY test_store_service_schema.sx_badge_service_chain_log_cursors
+    ADD CONSTRAINT sx_badge_service_chain_log_cursors_pkey PRIMARY KEY (source);
+
+
+
+ALTER TABLE ONLY test_store_service_schema.sx_badge_service_eth_payments
+    ADD CONSTRAINT sx_badge_service_eth_payments_pkey PRIMARY KEY (tx_hash, log_index);
 
 
 
@@ -602,6 +644,11 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_payments
 
 
 
+ALTER TABLE ONLY test_store_service_schema.sx_badge_service_screening_reports
+    ADD CONSTRAINT sx_badge_service_screening_reports_pkey PRIMARY KEY (subject, address);
+
+
+
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_subscription_charges
     ADD CONSTRAINT sx_badge_service_subscription_charges_pkey PRIMARY KEY (charge_id);
 
@@ -673,6 +720,10 @@ CREATE UNIQUE INDEX sx_badge_service_idx_badge_purchases_payment ON test_store_s
 
 
 CREATE INDEX sx_badge_service_idx_invoices_created ON test_store_service_schema.sx_badge_service_invoices USING btree (created_at);
+
+
+
+CREATE INDEX sx_badge_service_idx_invoices_payers_due ON test_store_service_schema.sx_badge_service_invoices USING btree (payers_due_since) WHERE (payers_due_since IS NOT NULL);
 
 
 

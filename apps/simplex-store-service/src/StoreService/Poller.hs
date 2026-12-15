@@ -17,6 +17,8 @@ module StoreService.Poller
     runPoller,
     runScreening,
     screenPass,
+    runBitcoinPayerChecks,
+    bitcoinPayersPass,
     passDelay,
     SkipOwner (..),
     skipOwner,
@@ -44,7 +46,7 @@ import StoreService.Names.Store (CleanupKept (..), CreditAmount (..), LateAlert 
 import StoreService.Orders (Release (..), cancelNameInvoices, decide, expireOverdue, finishScreening, publishRegistration, settleOrderAs, signalReceived)
 import StoreService.Providers (CryptoReceived (..), ListPass (..), PaymentSignal (..), Provider (..), ProviderError (..), Rate (..), Received (..), Uncreditable (..), expiresItself, isTimeout, providerErrorText, providerNamed, settleWindow, unitName)
 import StoreService.Sanctions (ListedAddress (..), Sanctions, Screening (..), screenHashes)
-import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, paymentHolds, productKind, screeningInvoices, unpaidRefs)
+import StoreService.Store.Invoices (InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), OverdueInvoice (..), byKind, claimReport, currentSecond, getInvoice, getInvoiceByProviderRef, overdueInvoices, payersDueInvoices, paymentHolds, productKind, recordPayerCheck, screeningInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, publishPayment, waitingCount, waitingCountSTM)
 import Control.Applicative ((<|>))
 import Control.Concurrent (threadDelay)
@@ -149,7 +151,8 @@ data PollerEnv = PollerEnv
     peRates :: TMap (PaymentProvider, CryptoCurrency) (Either ProviderError Rate),
     peSanctions :: Maybe Sanctions,
     peReport :: Text -> IO (),
-    peScreenAlerted :: TVar (Set Text)
+    peScreenAlerted :: TVar (Set Text),
+    pePayersAlerted :: TVar (Set Text)
   }
 
 newPollerEnv :: DBStore -> Waiters -> Maybe Phases -> ReadHints -> [Provider] -> [Provider] -> PollConfig -> IO PollerEnv
@@ -165,7 +168,8 @@ newPollerEnv peStore peWaiters pePhases peHints peProviders peNameProviders pePo
   peCreditPassAt <- newTVarIO =<< currentSecond
   peRates <- TM.emptyIO
   peScreenAlerted <- newTVarIO S.empty
-  pure PollerEnv {peStore, peWaiters, pePhases, peHints, peProviders, peNameProviders, pePoll, peSkipped, peListedAt, peListedOk, peStrayEvery = strayListInterval, peCancelFailed, peReadFailed, peCleanedAt, peCleanupLeft, peCreditedAt, peCreditPassAt, peRates, peSanctions = Nothing, peReport = \_ -> pure (), peScreenAlerted}
+  pePayersAlerted <- newTVarIO S.empty
+  pure PollerEnv {peStore, peWaiters, pePhases, peHints, peProviders, peNameProviders, pePoll, peSkipped, peListedAt, peListedOk, peStrayEvery = strayListInterval, peCancelFailed, peReadFailed, peCleanedAt, peCleanupLeft, peCreditedAt, peCreditPassAt, peRates, peSanctions = Nothing, peReport = \_ -> pure (), peScreenAlerted, pePayersAlerted}
 
 -- | Read providers before the sweep, and leave out of the sweep every invoice whose read or settlement failed,
 -- so an invoice with money in it is never expired. After a list that cannot account for every invoice, only overdue
@@ -392,6 +396,48 @@ screenPass env@PollerEnv {peStore, pePhases, peSanctions, peReport, peScreenAler
         full = providerErrorText e
         (before, after) = T.breakOn httpFailed full
         httpFailed = " failed: HTTP "
+
+runBitcoinPayerChecks :: PollerEnv -> IO ()
+runBitcoinPayerChecks env = forever $ do
+  (currentSecond >>= bitcoinPayersPass env) `catchOwn'` \e -> logError ("payments: the Bitcoin payer check failed; the next pass will run: " <> tshow e)
+  threadDelay bitcoinChecksInterval
+
+bitcoinChecksInterval :: Int
+bitcoinChecksInterval = 300 * 1000000
+
+bitcoinPayersPass :: PollerEnv -> UTCTime -> IO ()
+bitcoinPayersPass env@PollerEnv {peStore, peSanctions, peReport, pePayersAlerted} now = do
+  due <- payersDueInvoices peStore
+  let accounts' = M.fromListWith (flip (<>)) [((kind, provider), [i]) | i@(_, kind, provider, _, _) <- due]
+  unread <- concat <$> mapM checkAccount (M.toList accounts')
+  new <- atomically $ do
+    seen <- readTVar pePayersAlerted
+    writeTVar pePayersAlerted $ S.fromList unread
+    pure $ filter (`S.notMember` seen) unread
+  forM_ new $ \msg -> logError msg >> peReport msg
+  where
+    checkAccount (account, invoices) = case pPayersOf =<< accountProvider env account of
+      Nothing -> pure [unreadOf i "its provider reads no payers" | i <- invoices]
+      Just payersOf -> do
+        read' <- payersOf [(ref, createdAt) | (_, _, _, ref, createdAt) <- invoices]
+        catMaybes <$> mapM checked (zip invoices read')
+    checked (i@(invId, kind, _, ref, _), read') = case read' of
+      Left e -> pure $ Just $ unreadOf i $ providerErrorText e
+      Right Nothing -> pure Nothing
+      Right (Just hashes) -> do
+        (listsAt, screening) <- screenHashes peSanctions hashes
+        withTransaction peStore $ \db -> recordPayerCheck db invId listsAt now
+        case screening of
+          Listed listed -> forM_ listed $ \ListedAddress {laAddress, laEntries} -> do
+            new <- withTransaction peStore $ \db -> claimReport db ("btc-invoice:" <> invoiceText invId) laAddress laEntries now
+            when new $ do
+              let msg = "sanctions: " <> textEncode kind <> " invoice " <> ref <> " was paid from a listed address: " <> laAddress <> ": " <> laEntries
+              logError msg
+              peReport msg
+          Screened _ -> pure ()
+        pure Nothing
+    unreadOf (_, kind, _, ref, _) reason = "sanctions: the payers of " <> textEncode kind <> " invoice " <> ref <> " could not be read: " <> reason
+    invoiceText (InvoiceId t) = t
 
 serveHint :: PollerEnv -> Text -> IO ()
 serveHint env ref = do

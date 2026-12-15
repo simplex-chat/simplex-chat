@@ -24,7 +24,8 @@ schemaMigrations =
     ("20261013_names", m20261013_names, Just down_m20261013_names),
     ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
     ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions),
-    ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening)
+    ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening),
+    ("20261216_payer_checks", m20261216_payer_checks, Just down_m20261216_payer_checks)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -632,6 +633,57 @@ ALTER TABLE @invoices DROP COLUMN held_for;
 ALTER TABLE @invoices DROP COLUMN sanctions_read_at;
 ALTER TABLE @invoices DROP COLUMN screened_at;
 ALTER TABLE @invoices DROP COLUMN screening_since;
+|]
+
+m20261216_payer_checks :: Text
+m20261216_payer_checks =
+  withPrefix
+    servicePrefix
+    [r|
+CREATE TABLE @chain_log_cursors(
+  source BYTEA NOT NULL PRIMARY KEY,
+  last_block BIGINT NOT NULL
+);
+
+CREATE TABLE @eth_payments(
+  tx_hash BYTEA NOT NULL,
+  log_index BIGINT NOT NULL,
+  controller BYTEA NOT NULL,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL,
+  recorded BYTEA NOT NULL,
+  sender BYTEA NOT NULL,
+  cost TEXT NOT NULL,
+  block_number BIGINT NOT NULL,
+  paid_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (tx_hash, log_index)
+);
+
+CREATE TABLE @screening_reports(
+  subject TEXT NOT NULL,
+  address TEXT NOT NULL,
+  entries TEXT NOT NULL,
+  reported_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (subject, address)
+);
+
+ALTER TABLE @invoices ADD COLUMN payers_due_since TIMESTAMPTZ;
+CREATE INDEX @idx_invoices_payers_due ON @invoices(payers_due_since) WHERE payers_due_since IS NOT NULL;
+UPDATE @invoices SET payers_due_since = now()
+WHERE payment_crypto_currency = 'btc' AND screening_since IS NULL AND status IN ('paid', 'expired')
+  AND invoice_id IN (SELECT invoice_id FROM @payments);
+|]
+
+down_m20261216_payer_checks :: Text
+down_m20261216_payer_checks =
+  withPrefix
+    servicePrefix
+    [r|
+DROP INDEX @idx_invoices_payers_due;
+ALTER TABLE @invoices DROP COLUMN payers_due_since;
+DROP TABLE @screening_reports;
+DROP TABLE @eth_payments;
+DROP TABLE @chain_log_cursors;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

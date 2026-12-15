@@ -832,7 +832,8 @@ testNamesDefaults = do
   nTermStart `shouldBe` UTCTime (fromGregorian 2027 1 1) 0
   nTermSlackSeconds `shouldBe` 3600
   nRevealMarginSeconds `shouldBe` 900
-  let ChainConfig {cRpcUrl, cChainId, cController, cSponsor, cBaseRegistrar, cResolver, cServiceKey, cConfirmations, cGasLimitCap, cMaxFeePerGas} = nChain
+  let ChainConfig {cRpcUrl, cChainId, cController, cSponsor, cBaseRegistrar, cResolver, cServiceKey, cConfirmations, cGasLimitCap, cMaxFeePerGas, cPaymentsFrom, cEarlierControllers, cLogBlocks} = nChain
+  (cPaymentsFrom, cEarlierControllers, cLogBlocks) `shouldBe` (0, [], 1000)
   cRpcUrl `shouldBe` T.unpack rpcUrl
   cChainId `shouldBe` 31337
   (cController, cSponsor, cBaseRegistrar, cResolver) `shouldBe` (address (encodeUtf8 controllerAddr), address (encodeUtf8 sponsorAddr), address (encodeUtf8 registrarAddr), address (encodeUtf8 resolverAddr))
@@ -863,6 +864,11 @@ testNamesWrittenOut = do
   namesRefusal ns (filter (not . ("chain_id" `T.isPrefixOf`)) chainSection) `shouldReturn` "chain.chain_id is required"
   namesRefusal ns (withChainId "") `shouldReturn` "chain.chain_id is required"
   namesRefusal ns (withChainId "0") `shouldReturn` "chain.chain_id must be a whole number of at least 1"
+  NamesConfig {nChain = ChainConfig {cPaymentsFrom, cEarlierControllers, cLogBlocks}} <-
+    parsedNames ns (chainSection <> ["payments_from_block = 26456860", "earlier_controllers = 0x8005011c6e966656cdb9a222e9a4792600a37219:26332359", "log_blocks = 500"])
+  (cPaymentsFrom, cEarlierControllers, cLogBlocks) `shouldBe` (26456860, [(address "0x8005011c6e966656cdb9a222e9a4792600a37219", 26332359)], 500)
+  namesRefusal ns (chainSection <> ["earlier_controllers = 0x8005011c6e966656cdb9a222e9a4792600a37219"]) `shouldReturn` "chain.earlier_controllers must be <address>:<block> entries separated by spaces"
+  namesRefusal ns (chainSection <> ["log_blocks = 0"]) `shouldReturn` "chain.log_blocks must be a whole number of at least 1"
 
 testNamesListenerKeys :: IO ()
 testNamesListenerKeys = do

@@ -146,6 +146,11 @@ module StoreService.Names.Store
     getTermsText,
     setTermsText,
     namesCounts,
+    EthPayment (..),
+    EthPaymentKind (..),
+    logCursor,
+    storeEthPayments,
+    ethPayments,
   )
 where
 
@@ -164,6 +169,7 @@ import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
+import Text.Read (readMaybe)
 import Simplex.Chat.Badges.Code (NameLength, nameLength, nameLengthInt)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.PaymentService.Types (CryptoCurrency, CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider, ServicePaymentMethod)
@@ -2037,6 +2043,75 @@ setTermsText db termsHash text =
     |]
     )
     (termsHash, Binary $ encodeUtf8 text)
+
+data EthPaymentKind = EPRegistration | EPRenewal
+  deriving (Eq, Show)
+
+instance TextEncoding EthPaymentKind where
+  textEncode = \case
+    EPRegistration -> "registration"
+    EPRenewal -> "renewal"
+  textDecode = \case
+    "registration" -> Just EPRegistration
+    "renewal" -> Just EPRenewal
+    _ -> Nothing
+
+instance FromField EthPaymentKind where fromField = fromTextField_ textDecode
+
+instance ToField EthPaymentKind where toField = toField . textEncode
+
+data EthPayment = EthPayment
+  { epKind :: EthPaymentKind,
+    epController :: Address,
+    epLabel :: Text,
+    epRecorded :: Address,
+    epSender :: Address,
+    epCost :: Integer,
+    epTx :: TxHash,
+    epLogIndex :: Word64,
+    epBlock :: Word64,
+    epPaidAt :: UTCTime
+  }
+  deriving (Eq, Show)
+
+logCursor :: DB.Connection -> Address -> IO (Maybe Word64)
+logCursor db source =
+  maybeFirstRow (\(Only lastBlock) -> fromIntegral (lastBlock :: Int64)) $
+    DB.query db (mkQuery "SELECT last_block FROM @chain_log_cursors WHERE source = ?") (Only source)
+
+storeEthPayments :: DB.Connection -> Address -> Word64 -> [EthPayment] -> IO ()
+storeEthPayments db source lastBlock payments = do
+  mapM_ (DB.execute db qInsertEthPayment . ethPaymentRow) payments
+  DB.execute
+    db
+    ( prefixQuery
+        [sql|
+      INSERT INTO @chain_log_cursors (source, last_block) VALUES (?,?)
+      ON CONFLICT (source) DO UPDATE SET last_block = excluded.last_block
+    |]
+    )
+    (source, fromIntegral lastBlock :: Int64)
+  where
+    ethPaymentRow EthPayment {epKind, epController, epLabel, epRecorded, epSender, epCost, epTx, epLogIndex, epBlock, epPaidAt} =
+      (epTx, fromIntegral epLogIndex :: Int64, epController, epKind, epLabel) :. (epRecorded, epSender, tshow epCost, fromIntegral epBlock :: Int64, epPaidAt)
+
+qInsertEthPayment :: Query
+qInsertEthPayment =
+  prefixQuery
+    [sql|
+      INSERT INTO @eth_payments (tx_hash, log_index, controller, kind, label, recorded, sender, cost, block_number, paid_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT (tx_hash, log_index) DO NOTHING
+    |]
+
+ethPayments :: DB.Connection -> IO [EthPayment]
+ethPayments db =
+  mapM ethPayment
+    =<< DB.query_ db (mkQuery "SELECT kind, controller, label, recorded, sender, cost, tx_hash, log_index, block_number, paid_at FROM @eth_payments ORDER BY block_number, log_index")
+  where
+    ethPayment ((kind, controller, label, recorded, sender) :. (cost, tx, logIndex, block, paidAt)) = case readMaybe (T.unpack cost) of
+      Just wei -> pure EthPayment {epKind = kind, epController = controller, epLabel = label, epRecorded = recorded, epSender = sender, epCost = wei, epTx = tx, epLogIndex = fromIntegral (logIndex :: Int64), epBlock = fromIntegral (block :: Int64), epPaidAt = paidAt}
+      Nothing -> E.throwIO $ BrokenInvariant $ "eth payment " <> tshow (tx :: TxHash) <> " has a cost that is not a number"
 
 namesCounts :: DB.Connection -> IO NamesCounts
 namesCounts db = do

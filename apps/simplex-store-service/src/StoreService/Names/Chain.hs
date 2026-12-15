@@ -18,7 +18,10 @@ module StoreService.Names.Chain
     Block (..),
     Receipt (..),
     BlockTag (..),
+    Log (..),
     newChainClient,
+    getLogs,
+    transactionSender,
     ethCallAt,
     latestBlock,
     nodeChainId,
@@ -54,6 +57,7 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as LB
 import Data.Char (isHexDigit)
+import Data.Foldable (toList)
 import Data.List (foldl', sort)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
@@ -88,7 +92,10 @@ data ChainConfig = ChainConfig
     cConfirmations :: Int,
     cGasLimitCap :: Word64,
     -- | wei; no transaction is signed with a higher max fee per gas
-    cMaxFeePerGas :: Word64
+    cMaxFeePerGas :: Word64,
+    cPaymentsFrom :: Word64,
+    cEarlierControllers :: [(Address, Word64)],
+    cLogBlocks :: Word64
   }
   deriving (Eq)
 
@@ -140,6 +147,16 @@ data Block = Block {blockNumber :: Word64, blockTimestamp :: SystemSeconds, bloc
   deriving (Eq, Show)
 
 data Receipt = Receipt {receiptSuccess :: Bool, receiptBlock :: Word64}
+  deriving (Eq, Show)
+
+data Log = Log
+  { logAddress :: Address,
+    logTopics :: [Hex32],
+    logData :: ByteString,
+    logBlock :: Word64,
+    logTx :: TxHash,
+    logIndex :: Word64
+  }
   deriving (Eq, Show)
 
 data BlockTag = Latest | Pending | AtBlock Word64
@@ -213,6 +230,18 @@ transactionKnown :: ChainClient -> TxHash -> IO (Either ChainError Bool)
 transactionKnown c h =
   rpc c "eth_getTransactionByHash" [J.toJSON h] $ fmap isJust . nullable (J.withObject "transaction" $ \_ -> pure ())
 {-# INLINE transactionKnown #-}
+
+transactionSender :: ChainClient -> TxHash -> IO (Either ChainError (Maybe Address))
+transactionSender c h = rpc c "eth_getTransactionByHash" [J.toJSON h] $ nullable $ J.withObject "transaction" (.: "from")
+{-# INLINE transactionSender #-}
+
+getLogs :: ChainClient -> [Address] -> [Maybe [Hex32]] -> Word64 -> Word64 -> IO (Either ChainError [Log])
+getLogs c contracts topics from to =
+  rpc c "eth_getLogs" [J.object ["address" .= contracts, "topics" .= topics, "fromBlock" .= blockTagParam (AtBlock from), "toBlock" .= blockTagParam (AtBlock to)]] $
+    J.withArray "logs" $ fmap toList . traverse log'
+  where
+    log' = J.withObject "log" $ \o ->
+      Log <$> o .: "address" <*> o .: "topics" <*> (bytes =<< o .: "data") <*> (quantity =<< o .: "blockNumber") <*> o .: "transactionHash" <*> (quantity =<< o .: "logIndex")
 
 transactionCount :: ChainClient -> Address -> BlockTag -> IO (Either ChainError Word64)
 transactionCount c a tag = rpc c "eth_getTransactionCount" [J.toJSON a, blockTagParam tag] quantity

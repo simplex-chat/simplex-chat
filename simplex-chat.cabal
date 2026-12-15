@@ -475,6 +475,7 @@ executable simplex-store-service
       StoreService.Names.Label
       StoreService.Names.LateCredits
       StoreService.Names.Orders
+      StoreService.Names.PayerChecks
       StoreService.Names.Phases
       StoreService.Names.Profiles
       StoreService.Names.Records
@@ -820,6 +821,7 @@ test-suite simplex-chat-test
       Bots.StoreService.NamesOrdersTests
       Bots.StoreService.NamesOwnerTests
       Bots.StoreService.NamesPageService
+      Bots.StoreService.NamesPayerChecksTests
       Bots.StoreService.NamesPhasesTests
       Bots.StoreService.NamesProfilesTests
       Bots.StoreService.NamesRecordsTests
@@ -863,6 +865,7 @@ test-suite simplex-chat-test
       StoreService.Names.Label
       StoreService.Names.LateCredits
       StoreService.Names.Orders
+      StoreService.Names.PayerChecks
       StoreService.Names.Phases
       StoreService.Names.Profiles
       StoreService.Names.Records

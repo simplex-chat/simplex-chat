@@ -334,6 +334,9 @@ mainnetChainId = 1
 defaultMaxFeePerGas :: Word64
 defaultMaxFeePerGas = 5_000_000_000
 
+defaultLogBlocks :: Word64
+defaultLogBlocks = 1000
+
 defaultTermStart :: String
 defaultTermStart = "2027-01-01T00:00:00Z"
 
@@ -459,7 +462,7 @@ knownSettings =
     ("names_btcpay", btcpayKeys),
     ("names_stripe", stripeKeys),
     ("sanctions", ["addresses_file"]),
-    ("chain", ["rpc_url", "chain_id", "controller", "sponsor", "base_registrar", "resolver", "service_key", "confirmations", "gas_limit_cap", "max_fee_per_gas"])
+    ("chain", ["rpc_url", "chain_id", "controller", "sponsor", "base_registrar", "resolver", "service_key", "confirmations", "gas_limit_cap", "max_fee_per_gas", "payments_from_block", "earlier_controllers", "log_blocks"])
   ]
 
 btcpayKeys, stripeKeys :: [Text]
@@ -778,7 +781,17 @@ parseConfig now ini = do
       cConfirmations <- num "chain" "confirmations" 1 maxBound 3
       cGasLimitCap <- num "chain" "gas_limit_cap" 1 maxBound 8000000
       cMaxFeePerGas <- num "chain" "max_fee_per_gas" 1 maxBound defaultMaxFeePerGas
-      pure ChainConfig {cRpcUrl, cChainId, cController, cSponsor, cBaseRegistrar, cResolver, cServiceKey, cConfirmations, cGasLimitCap, cMaxFeePerGas}
+      cPaymentsFrom <- num "chain" "payments_from_block" 0 maxBound 0
+      cEarlierControllers <- earlierControllers
+      cLogBlocks <- num "chain" "log_blocks" 1 maxBound defaultLogBlocks
+      pure ChainConfig {cRpcUrl, cChainId, cController, cSponsor, cBaseRegistrar, cResolver, cServiceKey, cConfirmations, cGasLimitCap, cMaxFeePerGas, cPaymentsFrom, cEarlierControllers, cLogBlocks}
+    earlierControllers = mapM earlierController $ maybe [] T.words (present "chain" "earlier_controllers")
+    earlierController entry = case T.breakOn ":" entry of
+      (a, b)
+        | Right controller <- strDecode (encodeUtf8 a) :: Either String Address,
+          Just from <- readMaybe (T.unpack (T.drop 1 b)) ->
+            Right (controller, from)
+      _ -> Left "chain.earlier_controllers must be <address>:<block> entries separated by spaces"
     -- http only to a node on the same machine, as the URL can carry a provider's API key
     rpcUrl = do
       v <- required "chain" "rpc_url"
