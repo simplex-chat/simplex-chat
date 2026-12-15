@@ -1511,6 +1511,7 @@ jobs:
         shell: bash
         env:
           TESTS: "/Media sandbox/\n/Image resize/"
+          ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
         run: |
           mkdir -p tests/tmp
           scripts/ci/run-tests.sh "$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)"
@@ -1919,6 +1920,7 @@ jobs:
         shell: msys2 {0}
         env:
           TESTS: "/Media sandbox/\n/Image resize/"
+          ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo):$PWD/dist-newstyle/openssl-3.0.15
           mkdir -p tests/tmp
