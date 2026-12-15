@@ -16487,7 +16487,7 @@ itemPriority TestCC {chatController = cc} getChatCmd = do
     _ -> fail $ show r
 
 lastItemQuoteId :: TestCC -> IO (Maybe ChatItemId)
-lastItemQuoteId cc = do
+lastItemQuoteId TestCC {chatController = cc} = do
   r <- sendChatCmdStr cc "/_get chat #1 count=1"
   case r of
     Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem}]}) _) -> pure $ quotedItem >>= \CIQuote {itemId = quotedId} -> quotedId
