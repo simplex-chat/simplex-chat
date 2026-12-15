@@ -77,7 +77,7 @@ The main conversation view. Key responsibilities:
 - Search button: toggles in-chat message search
 
 ### Scroll Behavior
-[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3533) applies each change of the items:
+[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3535) applies each change of the items:
 - At the bottom (the newest message is laid out, `firstVisibleItemIndex == 0` before the change), the list follows new messages, messages moved down and the growth of the newest message
 - Otherwise the top message on the screen stays in place ([`anchorOnTopVisibleItem`](../../Shared/Views/Chat/EndlessScrollView.swift#L302)): a change of a message moves only the messages below it; a removed or moved top message gives its upper edge to the next message, and a top message that shrinks above the screen gives the top of the screen to the next message ([`adaptItems`](../../Shared/Views/Chat/EndlessScrollView.swift#L322))
 - A new sent message scrolls the list by 34 pt when it is not at the bottom
@@ -120,7 +120,7 @@ The main conversation view. Key responsibilities:
 
 ---
 
-## [3. ChatItemView](../../Shared/Views/Chat/ChatItemView.swift#L60)
+## [3. ChatItemView](../../Shared/Views/Chat/ChatItemView.swift#L42)
 
 **File**: [`Shared/Views/Chat/ChatItemView.swift`](../../Shared/Views/Chat/ChatItemView.swift)
 
@@ -199,8 +199,9 @@ Read more: a long message text is folded.
 - A folded live message draws its typing dots after "Read more".
 - VoiceOver reads the whole text; the Read more line of an unfolded text is hidden from it.
 - Only a fold candidate is folded: line breaks + characters / 16 over 24, 8 silent (`foldCandidate`).
-  `MergedItems.create` computes it once per item (`foldCandidates`); a candidate row sets `isFoldCandidate`.
-  Other rows are drawn as on master, without the `readMore` environment, `ReadMoreRow` and `ReadMoreFold`.
+  `MergedItems.create` computes it once per item (`foldCandidates`); a candidate row passes `isFoldCandidate`
+  and `readMore` to `ChatItemView` and `FramedItemView`. Other rows are drawn as on master,
+  without `ReadMoreRow`, `ReadMoreFold` and any new environment value.
 - The message menu of a long message, folded or extended, has "Full screen" (`fullScreenButton`),
   by the preference `LongText` that the fold sets and `ReadMoreRow` reads.
   It opens `FullMessageView` with the whole text in a sheet; a report has its reason before the text.
@@ -759,4 +760,4 @@ Sole channel owner cannot leave (only delete). Guard: `members.filter({ $0.wrapp
 | Channel members | [`Shared/Views/Chat/Group/ChannelMembersView.swift`](../../Shared/Views/Chat/Group/ChannelMembersView.swift) | [L12](../../Shared/Views/Chat/Group/ChannelMembersView.swift#L12) |
 | Channel relays | [`Shared/Views/Chat/Group/ChannelRelaysView.swift`](../../Shared/Views/Chat/Group/ChannelRelaysView.swift) | [L12](../../Shared/Views/Chat/Group/ChannelRelaysView.swift#L12) |
 
-[router]: ../../Shared/Views/Chat/ChatItemView.swift#L51
+[router]: ../../Shared/Views/Chat/ChatItemView.swift#L42

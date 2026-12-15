@@ -81,7 +81,6 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
     val showMenu = remember { mutableStateOf(false) }
     val text = ciVersion.msgContent.text
     val itemColor = if (sent) appColors.sentMessage else appColors.receivedMessage
-    val readMore = if (ciVersion.chatItemVersionId in extendedVersions.value) null else { { extendedVersions.value += ciVersion.chatItemVersionId } }
 
     Column {
       Box(
@@ -90,9 +89,9 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
           .onRightClick { showMenu.value = true }
       ) {
         Box(Modifier.padding(vertical = 6.dp, horizontal = 12.dp)) {
-          val limits = foldLimits(ci.meta)
-          if (remember(text, ci.meta.silent) { foldCandidate(text, limits) }) {
-            ReadMoreFold(limits, 22.sp, readMore, longText = null, readMoreLine = {
+          if (remember(text, ci.meta.silent) { foldCandidate(text, foldLimits(ci.meta)) }) {
+            val readMore = if (ciVersion.chatItemVersionId in extendedVersions.value) null else { { extendedVersions.value += ciVersion.chatItemVersionId } }
+            ReadMoreFold(foldLimits(ci.meta), 22.sp, readMore, longText = null, readMoreLine = {
               val readMoreText = stringResource(MR.strings.whats_new_read_more)
               MarkdownText(
                 readMoreText, listOf(FormattedText(readMoreText, Format.Modal(Format.Modal.Message, ""))), toggleSecrets = false,

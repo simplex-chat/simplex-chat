@@ -111,9 +111,9 @@ public static let modalMessage = "message"
 iOS, changed and new declarations:
 
 ```swift
-// Shared/Views/Chat/ChatItemView.swift, EnvironmentValues
-var readMore: (() -> Void)?      // default nil: the message is drawn whole
-var isFoldCandidate: Bool        // default false; true in ReadMoreRow
+// Shared/Views/Chat/ChatItemView.swift, ChatItemView, passed to FramedItemView; FramedItemView, the same with defaults
+var isFoldCandidate: Bool        // init default false: drawn as master
+var readMore: (() -> Void)?      // init default nil: the message is drawn whole
 
 // Shared/Views/Chat/ChatItemsMerger.swift, MergedItems
 let foldCandidates: Set<Int64>   // the items for which foldCandidate is true, computed in create
@@ -154,7 +154,10 @@ struct FullMessageView: View {
 
 // Shared/Views/Chat/ChatItem/FramedItemView.swift
 func itemText(_ ci: ChatItem) -> String
-@Environment(\.readMore) private var readMore                // FramedItemView
+// FramedItemView: the fold of a candidate, with master's modifiers of ciMsgContentView
+@ViewBuilder private func readMoreContentView(
+    _ ci: ChatItem, _ text: String, _ rtl: Bool, _ message: MsgContentView
+) -> some View
 
 // Shared/Views/Chat/ChatView.swift
 @State var extendedItems: Set<Int64>                       // ChatView
@@ -163,13 +166,11 @@ let readMore: (() -> Void)?                                // ChatItemWithMenu: 
 // ChatItemWithMenu: "Full screen" in the message menu
 func fullScreenButton(_ show: @escaping () -> Void) -> Button<some View>
 func updateItemsKeepingTop(of id: Int64, _ scrollView: EndlessScrollView<MergedItem>, _ items: [MergedItem])
-// the row of a fold candidate: isFoldCandidate and readMore in the environment, whether its text is long,
-// the full-screen sheet
+// the row of a fold candidate: whether its text is long, by the preference LongText, and the full-screen sheet
 struct ReadMoreRow<Content: View>: View {
     var chat: Chat
     var im: ItemsModel
     var chatItem: ChatItem
-    var readMore: (() -> Void)?
     @ViewBuilder var content: (_ fullScreen: (() -> Void)?) -> Content   // fullScreen: nil while the text is short
     @State private var long: Bool
     @State private var showFullMessage: Bool
@@ -178,6 +179,11 @@ struct ReadMoreRow<Content: View>: View {
 // Shared/Views/Chat/ChatItemInfoView.swift
 @State var extendedVersions: Set<Int64>                    // ChatItemInfoView; internal, as the snapshot test sets it
 var openModal: ((Format) -> Void)?                         // TextBubble
+// ChatItemInfoView: a candidate version in ReadMoreFold, with the modifiers of master's version bubble
+private func readMoreVersionBubble(
+    _ itemVersion: ChatItemVersion, _ maxWidth: CGFloat, _ backgroundColor: Color
+) -> some View
+@ViewBuilder private func versionMenu(_ itemVersion: ChatItemVersion) -> some View   // master's Share and Copy
 ```
 
 ## 2. State machines
@@ -443,7 +449,8 @@ Kotlin, `views/chat/ChatView.kt`:
   - In a chat longer than the window the top stays (`readMoreKeepsTopAndAnotherChatFoldsAgain`).
 
 iOS:
-- `Shared/Views/Chat/ChatItemView.swift`: the environment key `ReadMore` (nil), as `Revealed` (`:17-19, 30-33`).
+- `Shared/Views/Chat/ChatItemView.swift`: `ChatItemView` takes `isFoldCandidate` (false) and `readMore` (nil)
+  and passes them to `FramedItemView`; no environment value is added.
 - `Shared/Views/Chat/ChatView.swift`:
   - `@State var extendedItems: Set<Int64> = Set()` beside `revealedItems` (`:50`);
   - `MergedItems.create` (`Shared/Views/Chat/ChatItemsMerger.swift:27`) adds each candidate item to `foldCandidates`,
@@ -452,9 +459,8 @@ iOS:
     with `candidate = mergedItems.boxedValue.foldCandidates.contains(ci.id)`,
     `isFoldCandidate: candidate`
     and `readMore: candidate && !extendedItems.contains(ci.id) ? { readMore(ci.id) } : nil`;
-  - `chatItemWithMenu` (`:2287`) draws the item of a non-candidate as master;
+  - `chatItemWithMenu` (`:2287`) passes both to `ChatItemView` and draws the item of a non-candidate as master;
     it puts the item of a candidate, with its `contextMenu`, in `ReadMoreRow`, which adds
-    `.environment(\.isFoldCandidate, true)`, `.environment(\.readMore, readMore)`,
     `.onPreferenceChange(LongText.self) { long = $0 }` and the full-screen sheet.
 - `ChatView.readMore(id)`:
   - `extendedItems.insert(id)`;
@@ -471,9 +477,10 @@ iOS:
   - the scroll by `y1 - y0` restores the top in each of the three cases, and is 0 when the top did not move.
 - `Shared/Views/Chat/ChatItem/FramedItemView.swift`:
   - `itemText(ci)` is the expression at `:436`, which `ciMsgContentView` uses in its place;
-  - `FramedItemView` reads `@Environment(\.readMore)`.
-- `ciMsgContentView` (`:435-471`) draws its `MsgContentView` in `ReadMoreFold`
-  when `isFoldCandidate` of the environment, which `ReadMoreRow` sets; else as master:
+  - `FramedItemView` has the parameters `isFoldCandidate` and `readMore`, and no new environment read.
+- `ciMsgContentView` (`:435-471`) makes its `MsgContentView` in a closure, `message`:
+  - not a candidate: `message()` with master's modifiers, as master;
+  - a candidate: `readMoreContentView` draws `message()` in `ReadMoreFold`, with the same modifiers:
   - `foldLimits(ci.meta)`, the line height of 6.1, and `folds: readMore != nil`;
   - `background`, the colour it passes as `containerBackground` (`:458`);
   - the Read more line: `MsgContentView` of `NSLocalizedString("Read more", comment: "profile description teaser")`
@@ -672,7 +679,8 @@ Kotlin, `views/chat/ChatItemInfoView.kt`:
 - `ItemVersionView` (`:78-128`) draws its `TextBubble` in `ReadMoreFold`
   when `remember(text, ci.meta.silent) { foldCandidate(text, limits) }`, else as master:
   - the line height 22 sp, of the default style of `MarkdownText` (`views/chat/item/TextItemView.kt:194`);
-  - `readMore` is null when the version is in `extendedVersions`, else it adds the version;
+  - `readMore`, made in the candidate branch only, is null when the version is in `extendedVersions`,
+    else it adds the version;
   - `longText` is null: item info has no "Full screen";
   - the Read more line: `MarkdownText` of one `Format.Modal(Message)` segment;
     its long press opens the version's menu.
@@ -681,15 +689,15 @@ Kotlin, `views/chat/ChatItemInfoView.kt`:
 iOS, `Shared/Views/Chat/ChatItemInfoView.swift`:
 - `@State var extendedVersions: Set<Int64> = []` in `ChatItemInfoView` (`:14-24`).
   The versions are in a `LazyVStack` (`:259-263`), whose rows lose their own state when they are scrolled away.
-- `itemVersionView` (`:277-306`) draws its `textBubble` in `ReadMoreFold` when `foldCandidate(its text, limits)`,
-  else as master:
+- `itemVersionView` (`:277-306`) draws master's bubble, unless `foldCandidate(its text, limits)`;
+  then `readMoreVersionBubble` draws its `textBubble` in `ReadMoreFold`, with the same modifiers and menu:
   - `lineHeight + leading` of the body font, `background` the bubble's colour,
     `folds` when the version is not in `extendedVersions`;
   - the Read more line: `textBubble` of one `.modal(Format.modalMessage)` segment,
     with `openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }`.
 - `textBubble` and `TextBubble` (`:308-339`) pass `openModal` to `MarkdownView`.
   It passes it to both `msgTextResultView` calls (`MsgContentView.swift:862, 868`).
-- Share and Copy of a version (`:286-297`) are unchanged.
+- Share and Copy of a version (`:286-297`) are unchanged; both bubbles take them from `versionMenu`.
 
 ### 6.6. Drag selection on desktop
 

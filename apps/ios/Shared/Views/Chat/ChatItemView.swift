@@ -22,14 +22,6 @@ extension EnvironmentValues {
         static let defaultValue: UIColor = .clear
     }
 
-    struct ReadMore: EnvironmentKey {
-        static let defaultValue: (() -> Void)? = nil
-    }
-
-    struct IsFoldCandidate: EnvironmentKey {
-        static let defaultValue: Bool = false
-    }
-
     var showTimestamp: Bool {
         get { self[ShowTimestamp.self] }
         set { self[ShowTimestamp.self] = newValue }
@@ -43,16 +35,6 @@ extension EnvironmentValues {
     var containerBackground: UIColor {
         get { self[ContainerBackground.self] }
         set { self[ContainerBackground.self] = newValue }
-    }
-
-    var readMore: (() -> Void)? {
-        get { self[ReadMore.self] }
-        set { self[ReadMore.self] = newValue }
-    }
-
-    var isFoldCandidate: Bool {
-        get { self[IsFoldCandidate.self] }
-        set { self[IsFoldCandidate.self] = newValue }
     }
 }
 
@@ -69,6 +51,8 @@ struct ChatItemView: View {
     var maxWidth: CGFloat = .infinity
     @Binding var allowMenu: Bool
     var endButton: AnyView?
+    var isFoldCandidate: Bool
+    var readMore: (() -> Void)?
 
     init(
         chat: Chat,
@@ -79,7 +63,9 @@ struct ChatItemView: View {
         showMember: Bool = false,
         maxWidth: CGFloat = .infinity,
         allowMenu: Binding<Bool> = .constant(false),
-        endButton: AnyView? = nil
+        endButton: AnyView? = nil,
+        isFoldCandidate: Bool = false,
+        readMore: (() -> Void)? = nil
     ) {
         self.chat = chat
         self.im = im
@@ -89,6 +75,8 @@ struct ChatItemView: View {
         self.maxWidth = maxWidth
         _allowMenu = allowMenu
         self.endButton = endButton
+        self.isFoldCandidate = isFoldCandidate
+        self.readMore = readMore
     }
 
     var body: some View {
@@ -138,7 +126,9 @@ struct ChatItemView: View {
             imgWidth: adjustedMaxWidth,
             videoWidth: adjustedMaxWidth,
             allowMenu: $allowMenu,
-            endButton: endButton
+            endButton: endButton,
+            isFoldCandidate: isFoldCandidate,
+            readMore: readMore
         )
     }
 }

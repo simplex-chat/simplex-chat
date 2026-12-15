@@ -2321,13 +2321,15 @@ struct ChatView: View {
                             scrollToItemId: $scrollToItemId,
                             maxWidth: maxWidth,
                             allowMenu: $allowMenu,
-                            endButton: chatLayout == .terminal && !searchIsNotBlank && ci.meta.itemForwarded?.chatTypeApiIdMsgId != nil ? AnyView(goToItemButton(false)) : nil
+                            endButton: chatLayout == .terminal && !searchIsNotBlank && ci.meta.itemForwarded?.chatTypeApiIdMsgId != nil ? AnyView(goToItemButton(false)) : nil,
+                            isFoldCandidate: isFoldCandidate,
+                            readMore: readMore
                         )
                         .environment(\.revealed, revealed)
                         .environment(\.showTimestamp, itemSeparation.timestamp)
                         .if(chatLayout != .terminal) { $0.modifier(ChatItemClipped(ci, tailVisible: itemSeparation.largeGap && (ci.meta.itemDeleted == nil || revealed))) }
                         if isFoldCandidate {
-                            ReadMoreRow(chat: chat, im: im, chatItem: ci, readMore: readMore) { fullScreen in
+                            ReadMoreRow(chat: chat, im: im, chatItem: ci) { fullScreen in
                                 item
                                     .contextMenu { menu(ci, range, live: live, fullScreen: fullScreen) }
                                     .accessibilityLabel("")
@@ -3562,7 +3564,6 @@ struct ReadMoreRow<Content: View>: View {
     var chat: Chat
     var im: ItemsModel
     var chatItem: ChatItem
-    var readMore: (() -> Void)?
     @ViewBuilder var content: (_ fullScreen: (() -> Void)?) -> Content
     @State private var long = false
     @State private var showFullMessage = false
@@ -3570,8 +3571,6 @@ struct ReadMoreRow<Content: View>: View {
     var body: some View {
         let fullScreen: (() -> Void)? = long ? { showFullMessage = true } : nil
         content(fullScreen)
-            .environment(\.isFoldCandidate, true)
-            .environment(\.readMore, readMore)
             .onPreferenceChange(LongText.self) { long = $0 }
             .appSheet(isPresented: $showFullMessage) {
                 FullMessageView(chat: chat, im: im, chatItem: chatItem, close: { showFullMessage = false })

@@ -277,50 +277,17 @@ struct ChatItemInfoView: View {
 
     private func itemVersionView(_ itemVersion: ChatItemVersion, _ maxWidth: CGFloat, current: Bool) -> some View {
         let backgroundColor = chatItemFrameColor(ci, theme)
-        let readMore = NSLocalizedString("Read more", comment: "profile description teaser")
-        let font = UIFont.preferredFont(forTextStyle: .body)
-        let limits = foldLimits(ci.meta)
-        let bubble = textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
         return VStack(alignment: .leading, spacing: 4) {
-            Group {
-                if foldCandidate(itemVersion.msgContent.text, limits) {
-                    ReadMoreFold(
-                        limits: limits,
-                        lineHeight: font.lineHeight + font.leading,
-                        background: backgroundColor,
-                        folds: !extendedVersions.contains(itemVersion.chatItemVersionId),
-                        plainText: itemVersion.msgContent.text,
-                        maxTextWidth: maxWidth - 24
-                    ) {
-                        bubble
-                    } readMoreLine: {
-                        textBubble(
-                            readMore, [FormattedText(text: readMore, format: .modal(modalName: Format.modalMessage, text: ""))], nil, nil, backgroundColor: backgroundColor,
-                            openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }
-                        )
-                    }
-                } else {
-                    bubble
-                }
+            if foldCandidate(itemVersion.msgContent.text, foldLimits(ci.meta)) {
+                readMoreVersionBubble(itemVersion, maxWidth, backgroundColor)
+            } else {
+                textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(backgroundColor)
+                    .modifier(ChatItemClipped())
+                    .contextMenu { versionMenu(itemVersion) }
             }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(backgroundColor)
-                .modifier(ChatItemClipped())
-                .contextMenu {
-                    if itemVersion.msgContent.text != "" {
-                        Button {
-                            showShareSheet(items: [itemVersion.msgContent.text])
-                        } label: {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                        }
-                        Button {
-                            UIPasteboard.general.string = itemVersion.msgContent.text
-                        } label: {
-                            Label("Copy", systemImage: "doc.on.doc")
-                        }
-                    }
-                }
             let ts = localTimestamp(itemVersion.itemVersionTs)
             (current ? Text("\(ts) (current)") : Text(ts))
                 .foregroundStyle(.secondary)
@@ -328,6 +295,46 @@ struct ChatItemInfoView: View {
                 .padding(.horizontal, 12)
         }
         .frame(maxWidth: maxWidth, alignment: .leading)
+    }
+
+    private func readMoreVersionBubble(_ itemVersion: ChatItemVersion, _ maxWidth: CGFloat, _ backgroundColor: Color) -> some View {
+        let readMore = NSLocalizedString("Read more", comment: "profile description teaser")
+        let font = UIFont.preferredFont(forTextStyle: .body)
+        return ReadMoreFold(
+            limits: foldLimits(ci.meta),
+            lineHeight: font.lineHeight + font.leading,
+            background: backgroundColor,
+            folds: !extendedVersions.contains(itemVersion.chatItemVersionId),
+            plainText: itemVersion.msgContent.text,
+            maxTextWidth: maxWidth - 24
+        ) {
+            textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
+        } readMoreLine: {
+            textBubble(
+                readMore, [FormattedText(text: readMore, format: .modal(modalName: Format.modalMessage, text: ""))], nil, nil, backgroundColor: backgroundColor,
+                openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }
+            )
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(backgroundColor)
+        .modifier(ChatItemClipped())
+        .contextMenu { versionMenu(itemVersion) }
+    }
+
+    @ViewBuilder private func versionMenu(_ itemVersion: ChatItemVersion) -> some View {
+        if itemVersion.msgContent.text != "" {
+            Button {
+                showShareSheet(items: [itemVersion.msgContent.text])
+            } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                UIPasteboard.general.string = itemVersion.msgContent.text
+            } label: {
+                Label("Copy", systemImage: "doc.on.doc")
+            }
+        }
     }
 
     @ViewBuilder private func textBubble(_ text: String, _ formattedText: [FormattedText]?, _ markdownBlocks: [MarkdownBlock]?, _ sender: String? = nil, backgroundColor: Color, openModal: ((Format) -> Void)? = nil) -> some View {
