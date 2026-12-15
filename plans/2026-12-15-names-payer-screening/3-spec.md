@@ -15,7 +15,7 @@ data Log = Log
     logIndex :: Word64
   }
 
--- StoreService.Names.PayerChecks
+-- StoreService.Names.Store
 data EthPayment = EthPayment
   { epKind :: EthPaymentKind,
     epController :: Address,
@@ -26,28 +26,28 @@ data EthPayment = EthPayment
     epTx :: TxHash,
     epLogIndex :: Word64,
     epBlock :: Word64,
-    epPaidAt :: SystemSeconds
+    epPaidAt :: UTCTime
   }
 
 data EthPaymentKind = EPRegistration | EPRenewal
 
+-- StoreService.Names.Census
 data Holding = Holding {hLabel :: Text, hLabelHash :: LabelHash, hHolder :: Address, hExpires :: SystemSeconds}
 
--- what a report is about; its text form is the subject column of @screening_reports
-data ReportSubject
-  = RSEthPayment TxHash Word64
-  | RSHolding LabelHash
-  | RSBitcoinInvoice InvoiceId
-
 -- StoreService.Providers.BitcoinNode
-data NodeState = NodeState {nsPrunedBelow :: Maybe Word64, nsTxIndex :: Bool}
+data NodeState = NodeState {nsPrunedBelow :: Maybe Int64, nsTxIndex :: Bool}
+
+-- StoreService.Providers, a field of Provider: the payers of many invoices, by reference and creation time
+pPayersOf :: Maybe ([(Text, UTCTime)] -> IO [Either ProviderError (Maybe [ListedHash])])
 ```
+
+- A report's subject in `@screening_reports`: `eth-payment:<tx>:<log index>`, `holding:<label hash>` or `btc-invoice:<invoice id>`.
 
 - `epRecorded`: a registration's owner from the controller's `NameRegistered`; a renewal's holder from `GeneralTermsAccepted` or `CommunityTermsAccepted` of the same transaction; else the transaction's sender.
 - `epSender`: the transaction's sender, from `eth_getTransactionByHash`.
 - `epCost`: wei; a registration's `baseCost` plus `premium`, a renewal's `cost`.
 - `nsPrunedBelow`: `pruneheight` when `pruned` is true. `nsTxIndex`: `getindexinfo`'s `txindex` is present and `synced`.
-- `Address` is `Simplex.Messaging.Eth.Address`, `LabelHash` `Simplex.Messaging.SimplexName.LabelHash`, `TxHash` and `Hex32` `StoreService.Names.Chain`'s, `InvoiceId` `StoreService.Store.Invoices`'.
+- `Address` is `Simplex.Messaging.Eth.Address`, `LabelHash` `Simplex.Messaging.SimplexName.LabelHash`, `TxHash` and `Hex32` `StoreService.Names.Chain`'s.
 
 ## 2. State machines
 
@@ -211,14 +211,16 @@ simplex-chat, `apps/simplex-store-service`:
 |---|---|
 | `Config.hs` | `[chain]` `payments_from_block` (default 0), `earlier_controllers` (`<address>:<block>` entries, default none) and `log_blocks` (default 1000); with the other `[chain]` keys and their checks |
 | `Names/Chain.hs` | `Log`; `getLogs`; `transactionSender`, from `eth_getTransactionByHash`'s `from` |
-| `Names/Abi.hs` | event decoders over `wordAt`, `uintAt`, `offsetAt` and `bytesAt` |
+| `Names/Abi.hs` | `uintAt` exported, and `stringAt`, for the events' data |
 | `Names/PayerChecks.hs`, new | the ether payments' pass, the full checks of payments and holders, their reports |
-| `Names/Census.hs` | the enumeration of `registeredNames` shared with the holders' check, with each name's holder |
+| `Names/Census.hs` | `liveNames`, the enumeration of `registeredNames`, shared with `holdings`, which reads each name's holder |
+| `Names/Store.hs` | `EthPayment`; `logCursor`, `storeEthPayments`, `ethPayments` |
+| `Providers.hs` | `pPayersOf` |
 | `Providers/BitcoinNode.hs` | `nodeState`; `payerHashesOf`, the walk for many transactions at once |
-| `Providers/BTCPay.hs` | `invoicePayers` takes the node's state and the walk |
-| `Store/Invoices.hs` | `payersDueInvoices`, `recordPayerCheck`; the settlement's write of `payers_due_since` |
+| `Providers/BTCPay.hs` | `invoicesPayers`, the payers of many invoices, as `pPayersOf` |
+| `Store/Invoices.hs` | `markPayersDue`, `payersDueInvoices`, `recordPayerCheck`, `claimReport` |
 | `Orders.hs` | the settlement of an expired Bitcoin invoice with a new payment figure marks it due |
-| `Poller.hs` | `runPayerChecks`, its own lane, every 5 minutes |
+| `Poller.hs` | `runBitcoinPayerChecks`, its own lane, every 5 minutes |
 | `Service.hs` | the two lanes in `serviceLanes`, with `[names]` and `[sanctions]` set |
 | `Store/*/Migrations.hs`, `*_schema.sql` | section 5 |
 | README, "Sanctioned addresses"; both `store_service.ini.example` | the checks, their messages and the new keys |
