@@ -28,6 +28,7 @@ import qualified Data.ByteString.Char8 as BS
 import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import qualified Data.Text as T
+import Data.Text.Encoding (decodeLatin1)
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word8, Word32)
 import Database.SQLite.Simple (Only (..))
@@ -48,7 +49,7 @@ import MediaSandboxTests (jpegOfSize, jpegWithExif, jpegWithIcc, tiffWith, webpW
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatDatabase (..))
-import Simplex.Chat.Picture (maxDecodeMemoryMB)
+import Simplex.Chat.Picture (Input (..), PrepareOutput (..), maxDecodeMemoryMB, pickedLimits, prepareOne)
 import Simplex.Chat.Mobile hiding (error)
 import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
@@ -122,6 +123,7 @@ mobileTests = do
       it "should resize image from a file descriptor via C API" testResizeImageFdCApi
       it "should refuse malformed PNG via C API" testResizeMalformedPngCApi
       it "should prepare a picture and its preview in one call via C API" testPrepareImageCApi
+      it "should prepare only a preview, cropped to a square, via C API" testPreparePreviewCApi
       it "should prepare animations and refuse unsupported and too large pictures via C API" testPrepareImageStatusesCApi
       it "should refuse pictures from others above their pixel limit in every format via C API" testOthersPixelLimitCApi
       it "should open pictures and write their frames via C API" testImageOpenCApi
@@ -548,11 +550,18 @@ testPrepareImageCApi :: TestParams -> IO ()
 testPrepareImageCApi _ = do
   picture <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (\path -> cChatResizeImageFile path 261120 (-1))
   preview <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (`cChatResizeImageFileUri` 14000)
-  let prepared = PPPrepared {picture = T.pack picture, preview = T.pack preview}
+  let prepared = PPPrepared {picture = Just $ T.pack picture, preview = T.pack preview}
   prepareImageC (Just "./tests/fixtures/test.jpg") 1 0 0 `shouldReturn` prepared
   jpeg <- FD.fdFD . fst <$> FD.openFile "./tests/fixtures/test.jpg" ReadMode False
-  json <- peekCAString =<< cChatPrepareImage nullPtr jpeg 1 0 261120 (-1) 14000 0
+  json <- peekCAString =<< cChatPrepareImage nullPtr jpeg 1 0 0 261120 (-1) 14000 0
   J.eitherDecode (LB.pack json) `shouldBe` Right prepared
+
+testPreparePreviewCApi :: TestParams -> IO ()
+testPreparePreviewCApi _ = do
+  jpeg <- B.readFile "./tests/fixtures/test.jpg"
+  forM_ [(0, 14000), (1, 12500)] $ \(square, previewMaxSize) -> do
+    Right preview <- prepareOne pickedLimits (InputBytes jpeg) (square /= 0) (PrepareDataUri $ fromIntegral previewMaxSize)
+    preparedC (Just "./tests/fixtures/test.jpg") 1 0 square 0 previewMaxSize 0 `shouldReturn` PPPrepared {picture = Nothing, preview = decodeLatin1 preview}
 
 testPrepareImageStatusesCApi :: TestParams -> IO ()
 testPrepareImageStatusesCApi ps = do
@@ -684,8 +693,11 @@ writeTmp ps name bytes = path <$ B.writeFile path bytes
     path = tmpPath ps </> name
 
 prepareImageC :: Maybe FilePath -> CInt -> CInt -> CInt -> IO PreparedPicture
-prepareImageC path picked share memoryMB = do
-  json <- peekCAString =<< maybe ($ nullPtr) withCString path (\cPath -> cChatPrepareImage cPath (-1) picked share 261120 (-1) 14000 memoryMB)
+prepareImageC path picked share = preparedC path picked share 0 261120 14000
+
+preparedC :: Maybe FilePath -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> IO PreparedPicture
+preparedC path picked share square maxSize previewMaxSize memoryMB = do
+  json <- peekCAString =<< maybe ($ nullPtr) withCString path (\cPath -> cChatPrepareImage cPath (-1) picked share square maxSize (-1) previewMaxSize memoryMB)
   either fail pure $ J.eitherDecode $ LB.pack json
 
 imageOpen :: String -> Maybe String -> CInt -> (CInt, CInt) -> IO ([Int], Ptr ())

@@ -181,7 +181,7 @@ typedef struct {
 void *chat_image_open(const char *source, const char *crypto_args, int picked, int max_w, int max_h, chat_image_info *info);
 int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
 void chat_image_close(void *image);
-char *chat_prepare_image(const char *path, int fd, int picked, int share, int max_size, int png, int preview_max_size, int memory_mb);
+char *chat_prepare_image(const char *path, int fd, int picked, int share, int square, int max_size, int png, int preview_max_size, int memory_mb);
 void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 ```
 
@@ -191,7 +191,7 @@ void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 | `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `crypto_args` is the JSON of `CryptoFileArgs`; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `crypto_args`, with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4 |
 | `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows |
 | `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
-| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL, with `pickedLimits`, or with `othersLimits` when `picked` is 0, as for the website picture of a link preview; with `share` 1, `FittedWithin 2000` and the memory `memory_mb` less 16 MiB, else `HalvedWithin 4320`; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64) and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`; `transient` with `failure` |
+| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL, with `pickedLimits`, or with `othersLimits` when `picked` is 0, as for the website picture of a link preview; with `share` 1, `FittedWithin 2000` and the memory `memory_mb` less 16 MiB, else `HalvedWithin 4320`; with `square` 1, cropped to the centre square, as for a profile picture; with `max_size` 0, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted with `max_size` 0, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`; `transient` with `failure` |
 | `chat_image_bmp_header` | writes the 14-byte file header of a BMP whose remaining `len` bytes are `dib` |
 
 Why the new exports are necessary: master's exports return one encoded output per call and no pixels;
@@ -284,13 +284,13 @@ Host:
 
 | File | Change |
 |---|---|
-| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` 0; `downsampleImage` (:199) used only after status 1 |
+| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` 0 and `max_size` 0; `downsampleImage` (:199) used only after status 1 |
 | `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` | the view of core frames in place of `SwiftyGif` (:52), with the timing of section 2 and at most five playing (R7) |
 | `Shared/Views/Chat/ChatItem/CIImageView.swift`, `FullScreenMediaView.swift` | the core frames view in place of `SwiftyGif` (:110, :128; :127) |
 | `Shared/Views/Chat/ComposeMessage/ComposeView.swift` | `loadFromURL` (:366-381) and the preview (:345) from `chat_prepare_image`; status 1 decoded by `UIImage`, as now; status 3 and 4 as animations; sending (:1669) uses the prepared file |
 | `Shared/Views/Chat/ComposeMessage/NativeTextEditor.swift` | a pasted attachment (:241) kept as a file and prepared as a picked one |
 | `Shared/Views/Helpers/ImagePicker.swift` | `loadObject(ofClass: UIImage.self)` (:71, :99) replaced by the file representation |
-| `Shared/Views/UserSettings/UserProfile.swift`, `Shared/Views/Chat/Group/GroupProfileView.swift` | a pasted picture (:115; :96) written as its data to a temporary file and prepared, in place of `UIPasteboard.general.image` |
+| `Shared/Views/UserSettings/UserProfile.swift`, `Shared/Views/Chat/Group/GroupProfileView.swift` | a pasted picture (:115; :96) written as its data to a temporary file and prepared with `square` 1 and `max_size` 0, in place of `UIPasteboard.general.image` |
 | `Shared/Views/Chat/ChatItem/MarkdownFileView.swift` | each picture of `imagesWithinBudget` (:114-130) opened in the sandbox, at most 100, and re-encoded from its pixels: opaque as JPEG, others as PNG |
 | `SimpleXChat/Theme/ChatWallpaperTypes.swift` | a wallpaper file (:335) through `chat_image_open` with `picked` 1 |
 | `SimpleX SE/ShareModel.swift`, `ShareView.swift` | the picture (:435) through `chat_prepare_image` with `share` 1 and the memory left; `tooLarge` shows the alert of part 1 (D13); the chats listed before their pictures are decoded (:111; :151, :166) |
@@ -308,9 +308,9 @@ Host:
 | `desktopMain/.../platform/AnimatedImage.desktop.kt` | renamed to `commonMain/.../platform/AnimatedImage.kt`, a file rename (D15); frames from the core in place of Skia's `Codec` (:76); at most five playing |
 | `desktopMain/.../item/ImageFullScreenView.desktop.kt` | the still (:42) through `chatImageOpen` |
 | `commonMain/.../chat/ComposeView.kt`, `androidMain/.../chat/ComposeView.android.kt`, `commonMain/.../helpers/Utils.kt` | picked media (:379-393; :25-26) through `chatPrepareImage`; status 1 through the platform, as now; status 3 and 4 as animations; sending (:934; :188-235) uses the prepared file |
-| `androidMain/.../helpers/GetImageView.android.kt`, `desktopMain/.../helpers/GetImageView.desktop.kt` | the profile picture (:151; :38) through `chatPrepareImage` |
+| `androidMain/.../helpers/GetImageView.android.kt`, `desktopMain/.../helpers/GetImageView.desktop.kt` | the profile picture (:151; :38) through `chatPrepareImage` with `square` 1 and `max_size` 0 |
 | `desktopMain/.../platform/PlatformTextField.desktop.kt`, `Modifier.desktop.kt` | a pasted (:178) or dropped (:40-63) picture without a file: the bytes of section 3 |
-| `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1; a website picture (:128) written to a temporary file and prepared with `picked` 0 |
+| `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1; a website picture (:128) written to a temporary file and prepared with `picked` 0 and `max_size` 0 |
 | `commonMain/.../platform/Core.kt`, `commonMain/cpp/android/simplex-api.c`, `commonMain/cpp/desktop/simplex-api.c` | the JNI of the new exports |
 | `common/build.gradle.kts` | Coil removed (:113-114) |
 

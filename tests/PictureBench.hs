@@ -137,7 +137,7 @@ masterSend path = do
 
 branchSend :: FilePath -> IO Int
 branchSend path = withCString path $ \cPath -> do
-  json <- cChatPrepareImage cPath (-1) 1 0 261120 (-1) 14000 0
+  json <- cChatPrepareImage cPath (-1) 1 0 0 261120 (-1) 14000 0
   s <- B.packCString json
   free json
   unless ("\"prepared\"" `B.isInfixOf` s) $ fail $ path <> ": " <> show s

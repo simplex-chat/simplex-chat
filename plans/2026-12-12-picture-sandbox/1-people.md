@@ -117,7 +117,7 @@ flowchart LR
   end
   subgraph Core
     EX["C exports<br>chat_resize_image* (master's)<br>chat_prepare_image<br>chat_image_open, _next_frame, _close<br>chat_image_bmp_header"]
-    IM["Picture.hs"]
+    IM["Picture.hs, Mobile/File.hs"]
   end
   subgraph Package["Sandbox, cbits/media-sandbox"]
     API["Haskell API"]

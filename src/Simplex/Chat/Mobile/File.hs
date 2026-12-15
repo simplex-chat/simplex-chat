@@ -69,7 +69,7 @@ data WriteFileResult
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "WF") ''WriteFileResult)
 
 data PreparedPicture
-  = PPPrepared {picture :: Text, preview :: Text}
+  = PPPrepared {picture :: Maybe Text, preview :: Text}
   | PPAnimation {preview :: Text}
   | PPAnimationBeyondOthers {preview :: Text}
   | PPUnsupported
@@ -215,9 +215,9 @@ cResizeImage encode output input = do
   r <- runCatchExceptT $ ExceptT $ input $ \i -> prepareOne pickedLimits i False output
   newCStringFromBS $ either (const "") encode r
 
-cChatPrepareImage :: CString -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
-cChatPrepareImage cPath fd picked share maxSize png previewMaxSize memoryMB = do
-  r <- withInput (\input -> prepare limits input box False outputs) `catchAll` (pure . Left . FTransient . show)
+cChatPrepareImage :: CString -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> IO CJSONString
+cChatPrepareImage cPath fd picked share square maxSize png previewMaxSize memoryMB = do
+  r <- withInput (\input -> prepare limits input box (square /= 0) outputs) `catchAll` (pure . Left . FTransient . show)
   newCStringFromLazyBS $ J.encode $ preparedPicture r
   where
     withInput = if cPath == nullPtr then readFd fd else readFilePath cPath
@@ -227,11 +227,12 @@ cChatPrepareImage cPath fd picked share maxSize png previewMaxSize memoryMB = do
       | otherwise = pickedLimits
     box = if share /= 0 then shareBox else displayBox
     outputs = \case
-      OpenedStill -> [PrepareFile (prepareFormat png) (fromIntegral maxSize), previewOutput]
+      OpenedStill | maxSize > 0 -> [PrepareFile (prepareFormat png) (fromIntegral maxSize), previewOutput]
       _ -> [previewOutput]
     previewOutput = PrepareDataUri $ fromIntegral previewMaxSize
     preparedPicture = \case
-      Right (OpenedStill, [Right file, Right uri]) -> PPPrepared {picture = decodeLatin1 $ B64.encode file, preview = decodeLatin1 uri}
+      Right (OpenedStill, [Right file, Right uri]) -> PPPrepared {picture = Just $ decodeLatin1 $ B64.encode file, preview = decodeLatin1 uri}
+      Right (OpenedStill, [Right uri]) -> PPPrepared {picture = Nothing, preview = decodeLatin1 uri}
       Right (OpenedBeyondOthers, [Right uri]) -> PPAnimationBeyondOthers {preview = decodeLatin1 uri}
       Right (_, [Right uri]) -> PPAnimation {preview = decodeLatin1 uri}
       Right (_, results) -> PPRefused {refusal = fromLeft "invalid sandbox output" $ sequence results}
