@@ -2,6 +2,7 @@ import {randomBytes} from "crypto"
 import {chmodSync, existsSync, fchmodSync, mkdirSync, linkSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, unlinkSync, writeFileSync} from "fs"
 import {join} from "path"
 import {pathToFileURL} from "url"
+import type {GoalState} from "./claude-code"
 import {ExitError, logError} from "./log"
 import {serviceTokenFile} from "./paths"
 
@@ -21,6 +22,12 @@ export interface SessionFile {
   model?: string
   effort?: string
   hostDeclined?: boolean
+  account?: string
+  transcript?: string
+  goal?: GoalState
+  recap?: string
+  title?: string
+  claudeProcess?: {pid: number; started?: string}
 }
 
 export interface ServerFile {
@@ -44,6 +51,16 @@ export function isSessionId(id: string): boolean {
 export function sessionFolder(root: string, id: string): string {
   if (!isSessionId(id)) throw new ExitError(`Not a Claude Code session ID: ${id}`, 2)
   return join(sessionsFolder(root), id.toLowerCase())
+}
+
+// spec: spec/architecture.md#files-withdrawalsfile
+export function withdrawalsFile(root: string, id: string): string {
+  return join(sessionFolder(root, id), "withdrawals")
+}
+
+// spec: spec/architecture.md#files-withdrawalsfile
+export function touchWithdrawalsFile(file: string): void {
+  writePrivateFile(file, `${process.hrtime.bigint()}\n`)
 }
 
 // spec: spec/architecture.md#files-sessionfile

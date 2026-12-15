@@ -6,7 +6,7 @@ module ChatTests.Names where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel', prepareChannel1Relay, waitQueuedLinkUpdates)
+import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel', prepareChannel1Relay, waitConnectedContactsSettled, waitQueuedLinkUpdates, waitRosterApplied)
 import ChatTests.Utils
 import Control.Concurrent.Async (concurrently_)
 import Data.Int (Int64)
@@ -16,6 +16,7 @@ import Data.Time.Clock (UTCTime)
 import NameResolver
 import Simplex.Chat.Controller (NamePrice (..), NameWarning (..))
 import Simplex.Chat.Library.Commands (nameRecordOrWarning)
+import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Names.Record (NamePricing (..), NameRecord, NameRegistration (..), NameReservedReason (..), USDCents (..))
 import Simplex.Messaging.SimplexName (SimplexDomain (..), SimplexNameInfo (..), SimplexNameType (..), SimplexTLD (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), roundedToUTCTime)
@@ -54,6 +55,7 @@ chatNamesTests = do
     it "own channel expired, joined channel moved to a new channel, new channel joined" testPlanChannelNameMoved
     it "joined channel moved to a channel with no relays" testPlanChannelNameMovedNoRelays
     it "no local chat, the channel has no relays" testPlanNameChannelNoRelays
+    it "no local chat, removed from the channel with a notice" testPlanChannelNameNotice
     it "known chats, the name's link differs only in its key hash" testPlanNameLinkKeyHash
     it "known chats, the name's link differs only in its server address" testPlanNameLinkServer
     it "local chats, before and after the name expired" testPlanLocalChats
@@ -322,6 +324,8 @@ testChannelDomainVerify ps = withSmpServerAndNames ps $ \reg ->
         alice ##> "/_verify domain #1"
         alice <## "SimpleX name #team verified"
         memberJoinChannel "team" [cath] [alice] shortLink fullLink bob
+        waitRosterApplied bob
+        waitQueuedLinkUpdates alice
         settleTeamJoin alice cath bob
         bob ##> "/_verify domain #1"
         bob <## "SimpleX name #team verified"
@@ -700,6 +704,9 @@ testPlanKnownNameStale = withAliceName $ \reg (shortLink, _) alice bob -> do
   bob ##> "/_connect plan 1 @alice.simplex"
   knownAlicePlan bob
   nameFixture "plan-known" bob "@alice.simplex"
+  apiFixture "names/plan-known-link" bob [] FixtureRequests {frMarkdown = nameLinks, frUris = [], frCommands = map ("/_connect plan 1 " <>) nameLinks}
+  where
+    nameLinks = ["simplex:/name@alice.simplex", "simplex:name@alice.simplex"]
 
 testPlanNameResolvedEveryCall :: HasCallStack => TestParams -> IO ()
 testPlanNameResolvedEveryCall = withAliceName $ \reg (shortLink, _) _alice bob -> do
@@ -798,6 +805,7 @@ testPlanKnownNameMovedToKnownChat = withKnownAliceName $ \reg alice bob cath -> 
   concurrently_
     (bob <## "cath (Catherine): contact is connected")
     (cath <## "bob (Bob): contact is connected")
+  waitConnectedContactsSettled bob
   bob ##> "/_connect plan 1 @alice.simplex"
   knownContactPlan "cath" "alice.simplex" bob
   bob <## "known contact @alice"
@@ -853,6 +861,7 @@ testPlanKnownNameLinkFailed = withKnownAliceName $ \reg alice bob cath -> do
   cath ##> "/da"
   cath <## "Your chat address is deleted - accepted contacts will remain connected."
   cath <## "To create a new chat address use /ad"
+  (withCCAgentTransaction cath $ \db -> DB.query_ db "SELECT count(1) FROM connections" :: IO [[Int]]) `shouldEventuallyReturn` [[0]]
   bob ##> "/_connect plan 1 @alice.simplex"
   knownAlicePlan bob
   alice ##> "/_connect plan 1 @alice.simplex"
@@ -938,6 +947,27 @@ testPlanNameChannelNoRelays = withChannelChats $ \reg alice cath bob -> do
   bob ##> "/_connect plan 1 @nobody.simplex resolve=never"
   bob <## "no matching chat found, name resolution is disabled"
 
+testPlanChannelNameNotice :: HasCallStack => TestParams -> IO ()
+testPlanChannelNameNotice = withChannelChats $ \reg alice cath bob -> do
+  (shortLink, fullLink) <- prepareChannel1Relay "team" alice cath
+  alice ##> "/ad"
+  (contactLink, _) <- getContactLinks alice True
+  registerName reg teamSimplexName (contactAndChannelNameRecord "team.simplex" (T.pack contactLink) (T.pack shortLink))
+  setChannelDomain alice cath "alice" "team" "team.simplex"
+  alice ##> "/_set domain 1 team.simplex"
+  alice <## "new contact address set"
+  memberJoinChannel "team" [cath] [alice] shortLink fullLink bob
+  alice ##> "/rm #team bob notice={\"ttl\":86400}"
+  alice <## "#team: you removed bob from the group (signed)"
+  cath <## "#team: alice removed bob from the group (signed)"
+  linkNoticesCount bob `shouldEventuallyReturn` 1
+  bob <// 50000
+  leaveDeleteGroup bob "team"
+  bob ##> "/_connect plan 1 team.simplex"
+  bob <##. "group link: blocked until "
+  bob <## "You can also connect to @team.simplex in direct chat"
+  apiFixture "names/plan-channel-notice" bob [] FixtureRequests {frMarkdown = ["team.simplex", "@team.simplex"], frUris = [], frCommands = ["/_connect plan 1 team.simplex", "/_connect plan 1 @team.simplex"]}
+
 testPlanNameLinkKeyHash :: HasCallStack => TestParams -> IO ()
 testPlanNameLinkKeyHash = withTeamChats $ \reg contactLink channelLink _alice bob -> do
   registerName reg teamSimplexName (contactAndChannelNameRecord "team.simplex" (T.pack contactLink <> "?c=LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI") (T.pack channelLink))
@@ -1008,6 +1038,8 @@ joinVerifiedTeam reg alice cath bob = do
   registerName reg teamSimplexName (channelNameRecord "team.simplex" (T.pack shortLink))
   setChannelDomain alice cath "alice" "team" "team.simplex"
   memberJoinChannel "team" [cath] [alice] shortLink fullLink bob
+  waitRosterApplied bob
+  waitQueuedLinkUpdates alice
   settleTeamJoin alice cath bob
   bob ##> "/_verify domain #1"
   bob <## "SimpleX name #team verified"
@@ -1096,6 +1128,8 @@ joinChannelByName g alice cath bob = do
         cath <## ("#" <> g <> ": bob joined the group"),
       alice <### [EndsWith "(Bob) in the channel"]
     ]
+  waitRosterApplied bob
+  waitQueuedLinkUpdates alice
 
 withTeamChats :: HasCallStack => (NameRegistry -> String -> String -> TestCC -> TestCC -> IO ()) -> TestParams -> IO ()
 withTeamChats test = withChannelChats $ \reg alice cath bob -> do
@@ -1134,7 +1168,7 @@ utc :: Int64 -> UTCTime
 utc = roundedToUTCTime . RoundedSystemTime
 
 nameHowToUri :: String
-nameHowToUri = "https://simplex.domains/#testing"
+nameHowToUri = "https://simplex.domains"
 
 simplexTeamUri :: String
 simplexTeamUri = "simplex:/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw?h=smp6.simplex.im"

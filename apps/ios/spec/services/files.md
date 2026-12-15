@@ -185,6 +185,25 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - Shows waveform visualization and play/pause control
 - `ChatModel.stopPreviousRecPlay` ensures only one audio source plays at a time
 - Playback position and progress tracked
+- While a message plays or is paused mid-way, `CIVoiceView` shows `PlaybackSpeedButton` on the line of the message time:
+  8 pt after the time in received bubbles, 7 pt before the status and time in sent bubbles,
+  so that both visible gaps are equal; in the flat layout in the time's own box,
+  after the status, edited mark and timer of `CIMetaView(timestampReplaced: true)`: the box is as wide as the time,
+  the speed starts where the time started, and a wider speed extends past the box into the padding after the meta,
+  so that the status and the slider keep their places; with the time hidden, one caption space before the status,
+  edited mark and timer, at the end of a box as wide as the widest speed, so that they keep their places.
+  A framed voice message without text (a reply or a forwarded message) shows it in the meta of `FramedItemView`,
+  which holds the playback state of its `FramedCIVoiceView`: in a bubble 7 pt before the meta,
+  which then leaves out its invisible status spacer (`CIMetaView` `statusSpacer`);
+  in the flat layout as a voice message without a frame (`TerminalVoiceMeta`),
+  and with the time hidden the meta keeps the speed's box while stopped too (`keepsWidth`),
+  so that the quote and the header keep their width when playback starts.
+  The chat list, framed voice messages with text and the recording preview show none.
+  A tap sets 1× → 1.4× → 0.7× → 1×;
+  a long press opens 0.5×, 0.7×, 1×, 1.4×, 2× and "More…"
+  with the nine speeds of `PlaybackSpeed`, 2^(k/4) for k = -4...4.
+  The speed holds for one playback and is set back to 1× when playback stops
+- `AudioPlayer` sets `enableRate` before `prepareToPlay()` and plays at `PlaybackSpeed.rate`, which keeps the pitch
 
 ---
 
@@ -270,6 +289,10 @@ func getWallpaperDirectory() -> URL   // Documents/wallpapers/
    - ChatEvent.sndFileCompleteXFTP (upload done)
    - ChatEvent.sndFileError (on failure)
 ```
+
+Each XFTP file of a sent item has a background task from the response to the send until `sndFileCompleteXFTP`, `sndFileError`, the cancellation of the file, the deletion of its item, or the task's expiration ([`beginFileUploadTasks`](../../Shared/Model/SimpleXAPI.swift#L606-L615), [`endFileUploadTask`](../../Shared/Model/SimpleXAPI.swift#L617-L620)). For a direct chat, the core sends `sndFileCompleteXFTP` after the file description is sent; for a group, after the file descriptions are queued.
+
+While the chat is suspending, the agent continues the XFTP uploads started in foreground by this app process. The chat deletes the agent file of each upload after handling its completion or error, queueing the file descriptions of a completed upload first. The core sends `chatSuspended` after these deletions and the delivery of the queued messages, or at the suspend timeout. Uploads started while suspending or resumed from an earlier process are not awaited.
 
 ### Receiving
 

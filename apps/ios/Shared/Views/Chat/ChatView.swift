@@ -102,8 +102,8 @@ struct ChatView: View {
 
     let userSupportScopeInfo: GroupChatScopeInfo = .memberSupport(groupMember_: nil)
 
-    private var terminal: Bool {
-        chat.chatInfo.activeChatLayout(profileChatLayout(ChatModel.shared.currentUser)) == .terminal
+    private var chatLayout: ChatLayout {
+        chat.chatInfo.activeChatLayout(profileChatLayout(ChatModel.shared.currentUser))
     }
 
     // Spec: spec/client/chat-view.md#body
@@ -132,12 +132,12 @@ struct ChatView: View {
             let backgroundColor = theme.wallpaper.background ?? wallpaperType.defaultBackgroundColor(theme.base, theme.colors.background)
             let tintColor = theme.wallpaper.tint ?? wallpaperType.defaultTintColor(theme.base)
             Color.clear.ignoresSafeArea(.all)
-                .if(!terminal && wallpaperImage != nil && im.secondaryIMFilter == nil) { view in
+                .if(chatLayout != .terminal && wallpaperImage != nil && im.secondaryIMFilter == nil) { view in
                     view.modifier(
                         ChatViewBackground(image: wallpaperImage!, imageType: wallpaperType, background: backgroundColor, tint: tintColor)
                     )
             }
-                .if(terminal && im.secondaryIMFilter == nil) { $0.background(backgroundColor) }
+                .if(chatLayout == .terminal && im.secondaryIMFilter == nil) { $0.background(backgroundColor) }
             VStack(spacing: 0) {
                 ZStack(alignment: .bottomTrailing) {
                     if userMemberKnockingChat {
@@ -973,7 +973,7 @@ struct ChatView: View {
                 // crashes on Cell size calculation without this line
                 .environmentObject(ChatModel.shared)
                 .environmentObject(theme) // crashes without this line when scrolling to the first unread in EndlessScrollVIew
-                .environment(\.terminalLayout, terminal)
+                .environment(\.chatLayout, chatLayout)
                 .id(ci.id) // Required to trigger `onAppear` on iOS15
             }
             .onAppear {
@@ -988,14 +988,9 @@ struct ChatView: View {
             }
             .onChange(of: im.reversedChatItems) { items in
                 mergedItems.boxedValue = MergedItems.create(im, revealedItems)
-                scrollView.updateItems(mergedItems.boxedValue.items)
+                updateItemsKeepingPosition(scrollView, mergedItems.boxedValue.items, itemAdded: im.itemAdded)
                 if im.itemAdded {
                     im.itemAdded = false
-                    if scrollView.listState.firstVisibleItemIndex < 2 {
-                        scrollView.scrollToBottomAnimated()
-                    } else {
-                        scrollView.scroll(by: 34)
-                    }
                 }
             }
             .onChange(of: revealedItems) { revealed in
@@ -1006,7 +1001,7 @@ struct ChatView: View {
                 mergedItems.boxedValue = MergedItems.create(im, revealedItems)
                 scrollView.updateItems(mergedItems.boxedValue.items, true)
             }
-            .onChange(of: terminal) { _ in
+            .onChange(of: chatLayout) { _ in
                 scrollView.updateItems(mergedItems.boxedValue.items, true)
             }
             .onChange(of: chat.id) { _ in
@@ -1258,7 +1253,7 @@ struct ChatView: View {
                             circleButton {
                                 unreadCountText(model.unreadAbove)
                                     .font(.callout)
-                                    .foregroundColor(theme.colors.primary)
+                                    .foregroundColor(onlySilentUnread ? theme.colors.secondary : theme.colors.primary)
                             }
                             .onTapGesture {
                                 if loadingTopItems {
@@ -1289,7 +1284,7 @@ struct ChatView: View {
                                     if model.unreadBelow > 0 {
                                         unreadCountText(model.unreadBelow)
                                             .font(.callout)
-                                            .foregroundColor(theme.colors.primary)
+                                            .foregroundColor(onlySilentUnread ? theme.colors.secondary : theme.colors.primary)
                                     } else {
                                         Image(systemName: "chevron.down").foregroundColor(theme.colors.primary)
                                     }
@@ -1355,6 +1350,10 @@ struct ChatView: View {
             }
         }
 
+        private var onlySilentUnread: Bool {
+            chat.chatStats.allUnreadSilent
+        }
+
         private func circleButton<Content: View>(_ content: @escaping () -> Content) -> some View {
             ZStack {
                 Circle()
@@ -1362,6 +1361,24 @@ struct ChatView: View {
                     .frame(width: 44, height: 44)
                 content()
             }
+        }
+    }
+
+    struct FloatingButtonsPreview: View {
+        @EnvironmentObject var theme: AppTheme
+        let label: String
+        let chatStats: ChatStats
+
+        var body: some View {
+            let im = ItemsModel(secondaryIMFilter: nil)
+            let scrollView = EndlessScrollView<MergedItem>(frame: .zero)
+            let model = FloatingButtonModel(im: im)
+            model.unreadAbove = chatStats.unreadCount
+            return ZStack(alignment: .topLeading) {
+                FloatingButtons(im: im, theme: theme, scrollView: scrollView, chat: Chat(chatInfo: ChatInfo.sampleData.direct, chatItems: [], chatStats: chatStats), loadingMoreItems: .constant(false), loadingTopItems: .constant(false), requestedTopScroll: .constant(false), loadingBottomItems: .constant(false), requestedBottomScroll: .constant(false), animatedScrollingInProgress: .constant(false), listState: scrollView.listState, model: model, reloadItems: {})
+                Text(verbatim: label).padding()
+            }
+            .frame(height: 76)
         }
     }
 
@@ -1720,7 +1737,7 @@ struct ChatView: View {
         @ObservedObject var im: ItemsModel
         @EnvironmentObject var m: ChatModel
         @EnvironmentObject var theme: AppTheme
-        @Environment(\.terminalLayout) private var terminal
+        @Environment(\.chatLayout) private var chatLayout
         @Environment(\.dynamicTypeSize) private var userFont
         @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var profileRadius = defaultProfileImageCorner
         @Binding @ObservedObject var chat: Chat
@@ -1798,7 +1815,7 @@ struct ChatView: View {
             let prevDeleted = prevItem.meta.itemDeleted != nil || prevItem.isDeletedContent
 
             return ItemSeparation(
-                timestamp: largeGap || (terminal && prevDeleted) || formatTimestampMeta(chatItem.meta.itemTs) != formatTimestampMeta(prevItem.meta.itemTs),
+                timestamp: largeGap || (chatLayout == .terminal && prevDeleted) || formatTimestampMeta(chatItem.meta.itemTs) != formatTimestampMeta(prevItem.meta.itemTs),
                 largeGap: largeGap,
                 date: Calendar.current.isDate(chatItem.meta.itemTs, inSameDayAs: prevItem.meta.itemTs) ? nil : prevItem.meta.itemTs
             )
@@ -1814,7 +1831,7 @@ struct ChatView: View {
             } else {
                 nil
             }
-            let showAvatar = terminal ? terminalItemShowsSender(item, merged.oldest().nextItem) : shouldShowAvatar(item, merged.oldest().nextItem)
+            let showAvatar = chatLayout == .terminal ? terminalItemShowsSender(item, merged.oldest().nextItem) : shouldShowAvatar(item, merged.oldest().nextItem)
             let single = switch merged {
             case .single: true
             default: false
@@ -1848,15 +1865,15 @@ struct ChatView: View {
                     markedRead = true
                 }
                 if let range {
-                    let (itemIds, unreadMentions) = unreadItemIds(range)
+                    let (itemIds, unreadMentions, unreadSilent, unreadHighPriority) = unreadItemIds(range)
                     if !itemIds.isEmpty {
                         waitToMarkRead {
-                            await apiMarkChatItemsRead(im, chat.chatInfo, itemIds, mentionsRead: unreadMentions)
+                            await apiMarkChatItemsRead(im, chat.chatInfo, itemIds, mentionsRead: unreadMentions, silentRead: unreadSilent, highPriorityRead: unreadHighPriority)
                         }
                     }
                 } else if chatItem.isRcvNew  {
                     waitToMarkRead {
-                        await apiMarkChatItemsRead(im, chat.chatInfo, [chatItem.id], mentionsRead: chatItem.meta.userMention ? 1 : 0)
+                        await apiMarkChatItemsRead(im, chat.chatInfo, [chatItem.id], mentionsRead: chatItem.meta.userMention ? 1 : 0, silentRead: chatItem.meta.silent ? 1 : 0, highPriorityRead: chatItem.meta.highPriority ? 1 : 0)
                     }
                 }
             }
@@ -1877,9 +1894,11 @@ struct ChatView: View {
             }
         }
 
-        private func unreadItemIds(_ range: ClosedRange<Int>) -> ([ChatItem.ID], Int) {
+        private func unreadItemIds(_ range: ClosedRange<Int>) -> ([ChatItem.ID], Int, Int, Int) {
             var unreadItems: [ChatItem.ID] = []
             var unreadMentions: Int = 0
+            var unreadSilent: Int = 0
+            var unreadHighPriority: Int = 0
 
             for i in range {
                 if i < 0 || i >= im.reversedChatItems.count {
@@ -1891,10 +1910,16 @@ struct ChatView: View {
                     if ci.meta.userMention {
                         unreadMentions += 1
                     }
+                    if ci.meta.silent {
+                        unreadSilent += 1
+                    }
+                    if ci.meta.highPriority {
+                        unreadHighPriority += 1
+                    }
                 }
             }
 
-            return (unreadItems, unreadMentions)
+            return (unreadItems, unreadMentions, unreadSilent, unreadHighPriority)
         }
 
         private func waitToMarkRead(_ op: @Sendable @escaping () async -> Void) {
@@ -1967,7 +1992,7 @@ struct ChatView: View {
             _ itemSeparation: ItemSeparation
         ) -> some View {
             let bottomPadding: Double = itemSeparation.largeGap ? 10 : 2
-            if terminal {
+            if chatLayout == .terminal {
                 terminalItemRow(range, showAvatar, ci, itemSeparation)
             } else if case .channelRcv = ci.chatDir,
                case let .group(groupInfo, _) = chat.chatInfo {
@@ -2260,7 +2285,7 @@ struct ChatView: View {
         }
 
         func chatItemWithMenu(_ ci: ChatItem, _ range: ClosedRange<Int>?, _ maxWidth: CGFloat, _ itemSeparation: ItemSeparation) -> some View {
-            let alignEnd = ci.chatDir.sent && !terminal
+            let alignEnd = ci.chatDir.sent && chatLayout != .terminal
             let alignment: Alignment = alignEnd ? .trailing : .leading
             let markedDeleted = ci.meta.itemDeleted != nil && (!revealed || ci.isDeletedContent)
             let live = composeState.liveMessage != nil
@@ -2271,7 +2296,7 @@ struct ChatView: View {
                     .foregroundColor(.secondary)
                     .opacity(min(1, -swipeOffset / 30))
                     .offset(x: swipeOffset + 40)
-                VStack(alignment: alignment.horizontal, spacing: terminal ? 0 : 3) {
+                VStack(alignment: alignment.horizontal, spacing: chatLayout == .terminal ? 0 : 3) {
                     HStack {
                         if alignEnd {
                             goToItemButton(true)
@@ -2284,21 +2309,21 @@ struct ChatView: View {
                             scrollToItemId: $scrollToItemId,
                             maxWidth: maxWidth,
                             allowMenu: $allowMenu,
-                            endButton: terminal && !searchIsNotBlank && ci.meta.itemForwarded?.chatTypeApiIdMsgId != nil ? AnyView(goToItemButton(false)) : nil
+                            endButton: chatLayout == .terminal && !searchIsNotBlank && ci.meta.itemForwarded?.chatTypeApiIdMsgId != nil ? AnyView(goToItemButton(false)) : nil
                         )
                         .environment(\.revealed, revealed)
                         .environment(\.showTimestamp, itemSeparation.timestamp)
-                        .if(!terminal) { $0.modifier(ChatItemClipped(ci, tailVisible: itemSeparation.largeGap && (ci.meta.itemDeleted == nil || revealed))) }
+                        .if(chatLayout != .terminal) { $0.modifier(ChatItemClipped(ci, tailVisible: itemSeparation.largeGap && (ci.meta.itemDeleted == nil || revealed))) }
                         .contextMenu { menu(ci, range, live: live) }
                         .accessibilityLabel("")
-                        if !alignEnd && (!terminal || searchIsNotBlank || markedDeleted) {
+                        if !alignEnd && (chatLayout != .terminal || searchIsNotBlank || markedDeleted) {
                             goToItemButton(false)
                         }
                     }
                     if ci.content.msgContent != nil && (ci.meta.itemDeleted == nil || revealed) && ci.reactions.count > 0 {
                         chatItemReactions(ci)
-                            .padding(.leading, terminal ? chatItemTextPadding - 6 : 0)
-                            .padding(.bottom, terminal ? 0 : 4)
+                            .padding(.leading, chatLayout == .terminal ? chatItemTextPadding - 6 : 0)
+                            .padding(.bottom, chatLayout == .terminal ? 0 : 4)
                     }
                 }
                 .coordinateSpace(name: swipeExclusionSpace)
@@ -2374,7 +2399,7 @@ struct ChatView: View {
                         }
                     }
                 }
-                .frame(maxWidth: terminal ? .infinity : maxWidth, maxHeight: .infinity, alignment: alignment)
+                .frame(maxWidth: chatLayout == .terminal ? .infinity : maxWidth, maxHeight: .infinity, alignment: alignment)
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: alignment)
                 .sheet(isPresented: $showChatItemInfoSheet, onDismiss: {
                     chatItemInfo = nil
@@ -3467,6 +3492,23 @@ enum ContentFilter: CaseIterable {
     }
 }
 
+func updateItemsKeepingPosition(_ scrollView: EndlessScrollView<MergedItem>, _ items: [MergedItem], itemAdded: Bool) {
+    let listState = scrollView.listState
+    let atBottom = listState.firstVisibleItemIndex == 0
+    let sent = items.first?.id != listState.items.first?.id && items.first?.newest().item.chatDir.sent == true
+    if !atBottom && !listState.isScrolling && !listState.isAnimatedScrolling {
+        scrollView.anchorOnTopVisibleItem(items)
+    }
+    scrollView.updateItems(items)
+    if itemAdded {
+        if atBottom {
+            scrollView.scrollToBottomAnimated()
+        } else if sent {
+            scrollView.scroll(by: 34)
+        }
+    }
+}
+
 struct ChatView_Previews: PreviewProvider {
     static var previews: some View {
         let chatModel = ChatModel()
@@ -3492,5 +3534,14 @@ struct ChatView_Previews: PreviewProvider {
             scrollToItemId: Binding.constant(nil)
         )
         .environmentObject(chatModel)
+    }
+}
+
+struct ChatViewFloatingButtons_Previews: PreviewProvider {
+    static var previews: some View {
+        VStack(spacing: 0) {
+            ChatView.FloatingButtonsPreview(label: "Normal unread", chatStats: ChatStats(unreadCount: 5))
+            ChatView.FloatingButtonsPreview(label: "Silent only", chatStats: ChatStats(unreadCount: 5, unreadSilent: 5))
+        }
     }
 }

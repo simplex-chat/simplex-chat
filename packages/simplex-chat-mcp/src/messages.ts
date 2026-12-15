@@ -1,12 +1,13 @@
 import {existsSync} from "fs"
 import {extname, join} from "path"
-import {T} from "@simplex-chat/types"
+import {CC, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
-import {fileError} from "./log"
+import {fileError, oneLine} from "./log"
 
 const progressInterval = 60_000
 const maxTimer = 2_147_483_647
 const pageSize = 100
+const searchPages = 10
 const maxCollected = 100
 const prohibitedNameChars = ".,;/\\#@'\"`~"
 export const maxNameLength = 50
@@ -16,8 +17,15 @@ const edgeSpace = /^[\s\u0085]+|[\s\u0085]+$/g
 const bidiControls = /[\u{202A}-\u{202E}\u{2066}-\u{2069}]/gu
 const graphemes = new Intl.Segmenter(undefined, {granularity: "grapheme"})
 const receivingStatuses: T.CIFileStatus["type"][] = ["rcvAccepted", "rcvTransfer", "rcvWarning"]
+const maxNote = 200
 // spec: spec/api.md#tool-download
 export const missingFile = "The received file is not in the agent's files folder."
+// spec: spec/api.md#session-groups
+export const liveLineMs = 23 * 3_600_000
+// spec: spec/architecture.md#hook-limitstop
+export const stopMark = "⛔"
+// spec: spec/api.md#named-agents
+export const usageLimit = "rate_limit"
 
 // spec: spec/api.md#message-object
 export interface Message {
@@ -333,8 +341,19 @@ function itemSender(chatInfo: T.ChatInfo, chatDir: T.CIDirection, self: Sender):
 }
 
 // spec: spec/architecture.md#messages-getchat
-export async function getChat(chat: api.ChatApi, ref: string, pagination: T.ChatPagination | number): Promise<T.AChat> {
-  return chat.apiGetChat(chatType(ref), chatNumber(ref), pagination)
+export async function getChat(chat: api.ChatApi, ref: string, pagination: T.ChatPagination | number, search?: string): Promise<T.AChat> {
+  const chatPagination: T.ChatPagination = typeof pagination === "number" ? {type: "last", count: pagination} : pagination
+  const r = await chat.sendChatCmd(CC.APIGetChat.cmdString({chatRef: {chatType: chatType(ref), chatId: chatNumber(ref)}, chatPagination, search}))
+  if (r.type === "apiChat") return r.chat
+  throw new api.ChatCommandError("error getting chat", r)
+}
+
+// spec: spec/architecture.md#messages-followedbyothers
+export function followedByOthers(chat: api.ChatApi, ref: string, itemId: number, block: number[]): Promise<boolean> {
+  return getChat(chat, ref, {type: "after", chatItemId: itemId, count: block.length + 1}).then(
+    ({chatItems}) => chatItems.some(({meta}) => !block.includes(meta.itemId)),
+    () => true,
+  )
 }
 
 // spec: spec/architecture.md#messages-getchat
@@ -377,6 +396,17 @@ export async function historyItems(chat: api.ChatApi, ref: string, before: numbe
     const page: T.ChatItem[] = (await getChat(chat, ref, pagination)).chatItems
     items.unshift(...page.filter(item => isMessageItem(item) && !isNew(item) && !isLive(item) && item.meta.itemDeleted === undefined))
     if (items.length >= count || page.length < pageSize) return items.slice(-count)
+    pagination = {type: "before", chatItemId: page[0].meta.itemId, count: pageSize}
+  }
+}
+
+// spec: spec/architecture.md#messages-matchingitems
+export async function matchingItems(chat: api.ChatApi, ref: string, search: string, before: number | undefined, count: number): Promise<T.ChatItem[]> {
+  const items: T.ChatItem[] = []
+  for (let pagination: T.ChatPagination = before === undefined ? {type: "last", count: pageSize} : {type: "before", chatItemId: before, count: pageSize}, pages = 1; ; pages++) {
+    const page: T.ChatItem[] = (await getChat(chat, ref, pagination, search)).chatItems
+    items.unshift(...page.filter(item => isMessageItem(item) && item.meta.itemDeleted === undefined))
+    if (items.length >= count || page.length < pageSize || pages === searchPages) return items.slice(-count)
     pagination = {type: "before", chatItemId: page[0].meta.itemId, count: pageSize}
   }
 }
@@ -429,6 +459,27 @@ export function duration(exact: number): string {
   if (seconds < 60) return `${seconds} s`
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`
   return `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`
+}
+
+// spec: spec/architecture.md#messages-small
+export function small(text: string): string {
+  return `!- ${text.replaceAll("!", "ǃ")}!`
+}
+
+// spec: spec/architecture.md#hook-noteof
+export function firstLine(text: string): string {
+  return text.split("\n").map(line => oneLine(line).trim()).find(line => line !== "") ?? ""
+}
+
+// spec: spec/architecture.md#hook-noteof
+export function shortened(note: string): string {
+  const chars = [...note]
+  return chars.length <= maxNote ? note : `${chars.slice(0, maxNote - 1).join("")}…`
+}
+
+// spec: spec/architecture.md#hook-limitstop
+export function teammateStopLine(name: string, reason: string): string {
+  return `${stopMark} Teammate "${oneLine(name)}" stopped${reason === "" ? "" : `: ${reason}`}`
 }
 
 // spec: spec/architecture.md#messages-validname

@@ -920,6 +920,66 @@ private func showInvitationLinkConnectingAlert(cleanup: (() -> Void)?) {
     )
 }
 
+enum LinkNoticeTarget {
+    case group
+    case channel
+    case contact
+    case business
+
+    init(_ linkType: SimplexLinkType?) {
+        self = switch linkType {
+        case .group: .group
+        case .channel: .channel
+        default: .contact
+        }
+    }
+
+    init(_ connLink: CreatedConnLink) {
+        self = if case let .link(_, linkType, _) = strConnectTarget(connLink.connShortLink ?? connLink.connFullLink) { LinkNoticeTarget(linkType) } else { .contact }
+    }
+
+    init(_ groupInfo: GroupInfo) {
+        self = groupInfo.businessChat != nil ? .business : groupInfo.isChannel ? .channel : .group
+    }
+}
+
+func showLinkNoticeAlert(_ target: LinkNoticeTarget, expiresAt: Date?, cleanup: (() -> Void)? = nil, connectOther: (title: String, action: () -> Void)? = nil) {
+    getTopViewController()?.present(linkNoticeAlert(target, expiresAt: expiresAt, cleanup: cleanup, connectOther: connectOther), animated: true)
+}
+
+func linkNoticeAlert(_ target: LinkNoticeTarget, expiresAt: Date?, cleanup: (() -> Void)?, connectOther: (title: String, action: () -> Void)? = nil) -> UIAlertController {
+    let (banned, bannedUntil) = switch target {
+    case .group: (
+        NSLocalizedString("Blocked by the admins of this group.", comment: "alert message"),
+        NSLocalizedString("Blocked by the admins of this group until %@.", comment: "alert message")
+    )
+    case .channel: (
+        NSLocalizedString("Blocked by the owners of this channel.", comment: "alert message"),
+        NSLocalizedString("Blocked by the owners of this channel until %@.", comment: "alert message")
+    )
+    case .contact: (
+        NSLocalizedString("Blocked by this contact.", comment: "alert message"),
+        NSLocalizedString("Blocked by this contact until %@.", comment: "alert message")
+    )
+    case .business: (
+        NSLocalizedString("Blocked by this business.", comment: "alert message"),
+        NSLocalizedString("Blocked by this business until %@.", comment: "alert message")
+    )
+    }
+    return alertController(
+        NSLocalizedString("Not allowed", comment: "alert title"),
+        message: expiresAt.map { String.localizedStringWithFormat(bannedUntil, $0.formatted(date: .abbreviated, time: .shortened)) } ?? banned,
+        actions: [
+            okCleanupAlertAction(cleanup: cleanup),
+            connectOther.map { c in UIAlertAction(title: c.title, style: .default) { _ in c.action() } },
+            UIAlertAction(title: NSLocalizedString("How it works", comment: "alert button"), style: .default) { _ in
+                cleanup?()
+                UIApplication.shared.open(bansGuideLink)
+            }
+        ].compactMap { $0 }
+    )
+}
+
 private func showGroupLinkConnectingAlert(groupInfo: GroupInfo?, cleanup: (() -> Void)?) {
     if let groupInfo = groupInfo {
         if groupInfo.businessChat == nil {
@@ -1297,11 +1357,6 @@ private func showOpenKnownGroupAlert(
     )
 }
 
-private func namePrice(_ price: NamePrice) -> String {
-    let dollars = "$\(price.amount / 100)" + (price.amount % 100 == 0 ? "" : String(format: ".%02lld", price.amount % 100))
-    return String.localizedStringWithFormat(NSLocalizedString("%1$@ for %2$d years", comment: "name price"), dollars, price.years)
-}
-
 func showNameWarningAlert(
     domain: SimplexDomain,
     warning: NameWarning,
@@ -1317,11 +1372,11 @@ func showNameWarningAlert(
             okCleanupAlertAction(cleanup: cleanup)
         ].compactMap { $0 }})
     }
-    let openHowTo = { openBrowserAlert(uri: "https://simplex.domains/#testing") }
+    let openHowTo = { openBrowserAlert(uri: "https://simplex.domains") }
     switch warning {
     case let .expired(expiredAt, graceUntil) where !own:
         let message = if let graceUntil {
-            String.localizedStringWithFormat(NSLocalizedString("%1$@ expired on %2$@. Its owner can renew it until %3$@.", comment: "alert message"), nameStr, badgeDateText(expiredAt), badgeDateText(graceUntil))
+            String.localizedStringWithFormat(NSLocalizedString("%1$@ expired on %2$@. It can be renewed until %3$@.", comment: "alert message"), nameStr, badgeDateText(expiredAt), badgeDateText(graceUntil))
         } else {
             String.localizedStringWithFormat(NSLocalizedString("%1$@ expired on %2$@.", comment: "alert message"), nameStr, badgeDateText(expiredAt))
         }
@@ -1333,16 +1388,16 @@ func showNameWarningAlert(
             String.localizedStringWithFormat(NSLocalizedString("Your name %1$@ expired on %2$@.", comment: "alert message"), nameStr, badgeDateText(expiredAt))
         }
         alert(NSLocalizedString("Your name has expired", comment: "alert title"), message, action: (NSLocalizedString("Renew", comment: "alert action"), openHowTo))
-    case let .available(price) where !own:
+    case .available where !own:
         alert(
             openExistingChat == nil ? NSLocalizedString("Name not registered", comment: "alert title") : NSLocalizedString("Name no longer registered", comment: "alert title"),
-            String.localizedStringWithFormat(NSLocalizedString("%1$@ is available for registration for %2$@.", comment: "alert message"), nameStr, namePrice(price)),
+            String.localizedStringWithFormat(NSLocalizedString("%@ is available for registration.", comment: "alert message"), nameStr),
             action: (NSLocalizedString("Register", comment: "alert action"), openHowTo)
         )
-    case let .available(price):
+    case .available:
         alert(
             NSLocalizedString("Your name has expired", comment: "alert title"),
-            String.localizedStringWithFormat(NSLocalizedString("Your name %1$@ is no longer registered. It is available for registration for %2$@.", comment: "alert message"), nameStr, namePrice(price)),
+            String.localizedStringWithFormat(NSLocalizedString("Your name %@ is no longer registered. It is available for registration.", comment: "alert message"), nameStr),
             action: (NSLocalizedString("Re-register", comment: "alert action"), openHowTo)
         )
     case .reservedForCommunity:
@@ -1585,6 +1640,11 @@ func planAndConnect(
                                 showOpenKnownContactAlert(contact, theme: theme, dismiss: dismiss, planSimplexName: planSimplexName, connectOtherButton: connectOtherButton, connectOtherLink: connectOtherLink, onOpen: onOpen)
                             }
                         }
+                    case let .linkNotice(expiresAt, contactSLinkData_):
+                        logger.debug("planAndConnect, .contactAddress, .linkNotice")
+                        await MainActor.run {
+                            showLinkNoticeAlert(contactSLinkData_?.business == true ? .business : .contact, expiresAt: expiresAt, cleanup: cleanup, connectOther: connectOther)
+                        }
                     }
                 case let .groupLink(glp, _):
                     switch glp {
@@ -1721,6 +1781,15 @@ func planAndConnect(
                                 )
                                 cleanup?()
                             }
+                        }
+                    case let .linkNotice(expiresAt):
+                        logger.debug("planAndConnect, .groupLink, .linkNotice")
+                        let target: LinkNoticeTarget =
+                            if case let .link(_, linkType, _) = strConnectTarget(shortOrFullLink) { LinkNoticeTarget(linkType) }
+                            else if planSimplexName?.nameType == .publicGroup { .channel }
+                            else { .group }
+                        await MainActor.run {
+                            showLinkNoticeAlert(target, expiresAt: expiresAt, cleanup: cleanup, connectOther: connectOther)
                         }
                     }
                 case let .error(chatError):
