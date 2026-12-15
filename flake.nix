@@ -130,13 +130,13 @@
         echo "file binary-dist \"$(echo $out/*.zip)\"" \
             > $out/nix-support/hydra-build-products
       ''; in
-      let iosOverrides = bundleName: {
+      let iosOverrides = bundleName: p: {
         smallAddressSpace = true;
         enableShared = false;
         # we need threaded here, otherwise all the queing logic doesn't work properly.
         # for iOS we also use -staticlib, to get one rolled up library.
         # still needs mac2ios patching of the archives.
-        ghcOptions = [ "-staticlib" "-threaded" "-DIOS" ];
+        ghcOptions = p.component.ghcOptions ++ [ "-staticlib" "-threaded" "-DIOS" ];
         postInstall = iosPostInstall bundleName;
       }; in
       rec {

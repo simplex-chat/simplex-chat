@@ -40,7 +40,11 @@ Results:
 
 ### Scopes
 
-The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
+The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core,
+the Linux job test-postgres (ubuntu-22.04 x86_64) for core,
+and the macOS job build-ios (macos-latest) for ios and ios-core.
+The reduced build and the full matrix run an app workflow for its scope: android-emu for android,
+desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
 
 #### core
 
@@ -105,6 +109,22 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   A render that differs from its reference fails the job;
   the renders and diff images are in the artifact `ios-sim-smoke-test`, in `snapshots/` and `snapshots-diff/`.
 - Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app" and "Run iOS unit tests" of build-ios.
+
+#### ios-core
+
+- Globs: `BUILD_CHANGES["ios-core"]` in packages_release.py:
+  the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the iOS core.
+- CI, in build-ios: Nix 2.35.6 with the zw3rk Hydra's cache,
+  then `aarch64-darwin-ios:lib:simplex-chat` of flake.nix, the iOS core that Hydra builds for releases
+  (step "Build iOS core with Nix").
+  The build fails when the core has an instruction that the A7 lacks
+  (`checkCpu` in flake.nix, scripts/nix/check-cpu.awk).
+  The core is uploaded as the artifact `ios-core-nix` (14 days),
+  the package that scripts/ios/prepare.sh takes for a build on a device.
+- Local, on an Apple-silicon Mac with Nix:
+  ```sh
+  nix build '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
+  ```
 
 #### app workflows
 
