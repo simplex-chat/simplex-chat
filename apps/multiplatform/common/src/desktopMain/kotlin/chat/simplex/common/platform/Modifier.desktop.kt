@@ -9,10 +9,6 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draganddrop.*
 import androidx.compose.ui.draganddrop.DragData
 import androidx.compose.ui.input.pointer.*
-import java.awt.Image
-import java.awt.datatransfer.DataFlavor
-import java.awt.datatransfer.Transferable
-import java.awt.image.BufferedImage
 import java.io.File
 import java.net.URI
 
@@ -36,19 +32,14 @@ actual fun Modifier.desktopOnExternalDrag(
               onFiles(files.map { URI.create(it).toFile() })
             } else {
               try {
-                val transferable = event.awtTransferable
-                if (transferable.isDataFlavorSupported(DataFlavor.imageFlavor)) {
-                  onImage(DragDataImageImpl(transferable).bufferedImage().saveInTmpFile() ?: return false)
-                } else {
-                  return false
-                }
+                onImage(transferredPictureFile(event.awtTransferable) ?: return false)
               } catch (e: Exception) {
                 Log.e(TAG, e.stackTraceToString())
                 return false
               }
             }
           }
-          is DragData.Image -> onImage(DragDataImageImpl(event.awtTransferable).bufferedImage().saveInTmpFile() ?: return false)
+          is DragData.Image -> onImage(transferredPictureFile(event.awtTransferable) ?: return false)
           is DragData.Text -> onText(data.readText())
         }
         return true
@@ -56,26 +47,6 @@ actual fun Modifier.desktopOnExternalDrag(
     }
   }
   return dragAndDropTarget(shouldStartDragAndDrop = { true }, target = callback)
-}
-
-// Copied from AwtDragData and modified
-private class DragDataImageImpl(private val transferable: Transferable) {
-  fun bufferedImage(): BufferedImage = (transferable.getTransferData(DataFlavor.imageFlavor) as Image).bufferedImage()
-  private fun Image.bufferedImage(): BufferedImage {
-    if (this is BufferedImage && hasAlpha()) {
-      // Such image cannot be drawn as JPG, only PNG
-      return this
-    }
-    // Creating non-transparent image which can be drawn as JPG
-    val bufferedImage = BufferedImage(getWidth(null), getHeight(null), BufferedImage.TYPE_INT_RGB)
-    val g2 = bufferedImage.createGraphics()
-    try {
-      g2.drawImage(this, 0, 0, null)
-    } finally {
-      g2.dispose()
-    }
-    return bufferedImage
-  }
 }
 
 actual fun Modifier.onRightClick(action: () -> Unit): Modifier = contextMenuOpenDetector { action() }

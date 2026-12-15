@@ -1,8 +1,11 @@
 package chat.simplex.app
 
 import androidx.compose.runtime.mutableStateOf
+import chat.simplex.common.platform.DIB_EXTENSION
 import chat.simplex.common.platform.chatPrepareImage
+import chat.simplex.common.platform.mapPictureFormatsToBytes
 import chat.simplex.common.platform.toFile
+import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
@@ -10,6 +13,11 @@ import chat.simplex.common.views.helpers.UploadContent
 import chat.simplex.common.views.helpers.profileImageFromUri
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.SystemFlavorMap
+import java.awt.datatransfer.Transferable
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.Base64
 import kotlin.test.AfterTest
@@ -17,6 +25,9 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PickedPicturesTest {
   private val prepare = chatPrepareImage
@@ -68,9 +79,79 @@ class PickedPicturesTest {
     assertEquals(Json.parseToJsonElement("""{"picked": true, "square": true, "previewMaxSize": 12500}"""), Json.parseToJsonElement(options.single()))
   }
 
-  private fun pickMedia(picked: File): Pair<List<String>, List<UploadContent>> {
+  @Test
+  fun aPastedOrDroppedWindowsBitmapIsPreparedAsADib() = withTempDir { dir ->
+    val dib = File(dir.toFile(), "image.dib").apply { writeBytes(png) }
+    val (images, content) = pickMedia(dib, transferred = true)
+    assertEquals(listOf(preview), images)
+    assertContentEquals(png, (content.single() as UploadContent.PreparedImage).uri.toFile().readBytes())
+    assertEquals(
+      Json.parseToJsonElement("""{"picked": true, "square": false, "picture": {"maxSize": 261120, "format": "auto"}, "previewMaxSize": 14000, "dib": true}"""),
+      Json.parseToJsonElement(options.single())
+    )
+  }
+
+  @Test
+  fun aPastedOrDroppedPictureInAnotherFormatIsPreparedAsItsBytes() = withTempDir { dir ->
+    val tiff = File(dir.toFile(), "image.tiff").apply { writeBytes(png) }
+    assertEquals(listOf(preview), pickMedia(tiff, transferred = true).first)
+    assertEquals(
+      Json.parseToJsonElement("""{"picked": true, "square": false, "picture": {"maxSize": 261120, "format": "auto"}, "previewMaxSize": 14000}"""),
+      Json.parseToJsonElement(options.single())
+    )
+  }
+
+  @Test
+  fun aBitmapOfTheClipboardIsTakenAsItsBytes() {
+    val bmp = byteArrayOf(0x42, 0x4D, 1, 2, 3)
+    val file = assertNotNull(transferredPictureFile(transferable(DataFlavor("image/bmp; class=java.io.InputStream") to { ByteArrayInputStream(bmp) })))
+    assertTrue(file.name.endsWith(".bmp"))
+    assertContentEquals(bmp, file.readBytes())
+    file.delete()
+  }
+
+  @Test
+  fun aPngOrJpegOfTheWindowsOrMacosClipboardIsTakenAsItsBytes() {
+    for ((native, ext) in listOf("PNG" to "png", "JFIF" to "jpg")) {
+      val file = assertNotNull(transferredPictureFile(offeredAs(native, png)))
+      assertTrue(file.name.endsWith(".$ext"))
+      assertContentEquals(png, file.readBytes())
+      file.delete()
+    }
+  }
+
+  @Test
+  fun aWindowsBitmapIsTakenAsItsDibWithoutThePaletteOfTheJdk() {
+    val dib = byteArrayOf(40, 0, 0, 0, 1, 2, 3)
+    val paletteEntries = 2
+    val jdkBitmap = byteArrayOf(0x00, 0x03, paletteEntries.toByte(), 0x00) + ByteArray(4 + 4 * paletteEntries) + dib
+    val file = assertNotNull(transferredPictureFile(offeredAs("DIB", jdkBitmap)))
+    assertTrue(file.name.endsWith(".$DIB_EXTENSION"))
+    assertContentEquals(dib, file.readBytes())
+    file.delete()
+  }
+
+  @Test
+  fun aPictureOfferedOnlyAsPixelsOrTextIsNotTaken() {
+    assertNull(transferredPictureFile(transferable(DataFlavor.imageFlavor to { BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB) })))
+    assertNull(transferredPictureFile(transferable(DataFlavor.stringFlavor to { "text" })))
+  }
+
+  private fun transferable(vararg offered: Pair<DataFlavor, () -> Any>): Transferable = object : Transferable {
+    override fun getTransferDataFlavors(): Array<DataFlavor> = offered.map { it.first }.toTypedArray()
+    override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = offered.any { it.first == flavor }
+    override fun getTransferData(flavor: DataFlavor): Any = offered.first { it.first == flavor }.second()
+  }
+
+  private fun offeredAs(native: String, bytes: ByteArray): Transferable {
+    mapPictureFormatsToBytes()
+    val flavors = (SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap).getFlavorsForNative(native)
+    return transferable(*flavors.map { flavor -> flavor to { if (flavor.isRepresentationClassInputStream) ByteArrayInputStream(bytes) else error("decoded by the platform") } }.toTypedArray())
+  }
+
+  private fun pickMedia(picked: File, transferred: Boolean = false): Pair<List<String>, List<UploadContent>> {
     val state = mutableStateOf(ComposeState(useLinkPreviews = false))
-    runBlocking { state.processPickedMedia(listOf(picked.toURI()), null) }
+    runBlocking { state.processPickedMedia(listOf(picked.toURI()), null, transferred) }
     val media = state.value.preview as ComposePreview.MediaPreview
     return media.images to media.content
   }

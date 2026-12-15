@@ -367,16 +367,17 @@ fun MutableState<ComposeState>.processPickedFile(uri: URI?, text: String?) {
   }
 }
 
-suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text: String?) {
+suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text: String?, transferred: Boolean = false) {
   val maxFileSize = value.maxFileSize
   val content = ArrayList<UploadContent>()
   val imagesPreview = ArrayList<String>()
   uris.forEach { uri ->
     var preview: String? = null
     val uploadContent: UploadContent? = when {
-      isImage(uri) -> {
+      transferred || isImage(uri) -> {
         // Image
-        val picture = prepareImageFile(uri, PrepareImageOptions(picked = true, square = false, picture = PictureOptions(MAX_IMAGE_SIZE.toInt(), "auto"), previewMaxSize = 14000))
+        val dib = if (transferred && uri.path.endsWith(".$DIB_EXTENSION")) true else null
+        val picture = prepareImageFile(uri, PrepareImageOptions(picked = true, square = false, picture = PictureOptions(MAX_IMAGE_SIZE.toInt(), "auto"), previewMaxSize = 14000, dib = dib))
         // Do not show alert in case it's already shown from the function above
         fun bitmapPreview() = getBitmapFromUri(uri, withAlertOnException = !AlertManager.shared.hasAlertsShown())?.let { resizeImageToStrSize(it, maxDataSize = 14000) }
         fun animation(animationPreview: String, animation: UploadContent): UploadContent? {

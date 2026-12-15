@@ -5,9 +5,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import boofcv.io.image.ConvertBufferedImage
 import boofcv.struct.image.GrayU8
+import chat.simplex.common.views.helpers.MAX_FILE_SIZE_XFTP
+import chat.simplex.common.views.helpers.copyInputStreamToFile
 import chat.simplex.res.*
 import org.jetbrains.skia.ColorType
 import java.awt.RenderingHints
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.SystemFlavorMap
+import java.awt.datatransfer.Transferable
 import java.awt.geom.AffineTransform
 import java.awt.image.AffineTransformOp
 import java.awt.image.BufferedImage
@@ -156,6 +162,54 @@ actual fun resizeImageFileData(uri: URI, maxSize: Int): String = chatResizeImage
 
 actual fun prepareImageFile(uri: URI, options: PrepareImageOptions): PreparedPicture = prepareImage(uri.toFile().absolutePath, -1, options)
 
+private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp", "image/bmp" to "bmp", "image/tiff" to "tiff")
+
+private val windowsBitmapFlavor = DataFlavor("image/x-dib; class=java.io.InputStream")
+
+fun mapPictureFormatsToBytes() {
+  (SystemFlavorMap.getDefaultFlavorMap() as SystemFlavorMap).run {
+    addFlavorForUnencodedNative("PNG", DataFlavor("image/png; class=java.io.InputStream"))
+    addFlavorForUnencodedNative("JFIF", DataFlavor("image/jpeg; class=java.io.InputStream"))
+    addFlavorForUnencodedNative("DIB", windowsBitmapFlavor)
+    addFlavorForUnencodedNative("TIFF", DataFlavor("image/tiff; class=java.io.InputStream"))
+  }
+}
+
+fun clipboardPictureFile(): File? = transferredPictureFile(Toolkit.getDefaultToolkit().systemClipboard.getContents(null))
+
+fun transferredPictureFile(transferable: Transferable?): File? {
+  if (transferable == null) return null
+  val bytes = transferredPictureTypes.firstNotNullOfOrNull { (mimeType, ext) ->
+    transferable.transferDataFlavors.firstOrNull { it.isMimeTypeEqual(mimeType) && InputStream::class.java.isAssignableFrom(it.representationClass) }?.let { it to ext }
+  }
+  return try {
+    when {
+      bytes != null -> transferredFile(bytes.second).also { file -> (transferable.getTransferData(bytes.first) as InputStream).use { copyInputStreamToFile(it, file, MAX_FILE_SIZE_XFTP) } }
+      transferable.isDataFlavorSupported(windowsBitmapFlavor) -> transferredFile(DIB_EXTENSION).also { file ->
+        file.writeBytes((transferable.getTransferData(windowsBitmapFlavor) as InputStream).use(::dibAfterPalette))
+      }
+      else -> null
+    }
+  } catch (e: Exception) {
+    Log.e(TAG, "Unable to read the transferred picture: ${e.stackTraceToString()}")
+    null
+  }
+}
+
+private fun transferredFile(ext: String): File {
+  tmpDir.mkdirs()
+  return File.createTempFile("image", ".$ext", tmpDir).also {
+    it.deleteOnExit()
+    chatModel.filesToDelete.add(it)
+  }
+}
+
+private fun dibAfterPalette(stream: InputStream): ByteArray {
+  val palette = stream.readNBytes(8)
+  stream.skipNBytes(4L * ((palette[2].toInt() and 0xFF) or ((palette[3].toInt() and 0xFF) shl 8)))
+  return stream.readBytes()
+}
+
 // https://stackoverflow.com/a/68926993
 fun BufferedImage.rotate(angle: Double): BufferedImage {
   val sin = Math.abs(Math.sin(Math.toRadians(angle)))
@@ -188,36 +242,4 @@ fun BufferedImage.flip(vertically: Boolean, horizontally: Boolean): BufferedImag
     tx.translate(-width.toDouble(), 0.0)
   }
   return AffineTransformOp(tx, AffineTransformOp.TYPE_NEAREST_NEIGHBOR).filter(this, null)
-}
-
-fun BufferedImage.saveInTmpFile(): File? {
-  val formats = arrayOf("jpg", "png")
-  for (format in formats) {
-    val tmpFile = File.createTempFile("image", ".$format", tmpDir)
-    try {
-      // May fail on JPG, using PNG as an alternative
-      val success = ImageIO.write(this, format, tmpFile)
-      if (success) {
-        tmpFile.deleteOnExit()
-        chatModel.filesToDelete.add(tmpFile)
-        return tmpFile
-      } else {
-        tmpFile.delete()
-      }
-    } catch (e: Exception) {
-      Log.e(TAG, e.stackTraceToString())
-      tmpFile.delete()
-      return null
-    }
-  }
-  return null
-}
-
-fun BufferedImage.hasAlpha(): Boolean {
-  for (x in 0 until width) {
-    for (y in 0 until height) {
-      if (getRGB(x, y) == 0) return true
-    }
-  }
-  return false
 }

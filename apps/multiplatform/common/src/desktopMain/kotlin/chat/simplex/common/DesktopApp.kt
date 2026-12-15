@@ -45,6 +45,7 @@ fun showApp() {
       override fun systemAwoke(e: SystemSleepEvent) = clearRefusedPictures()
     })
   }
+  mapPictureFormatsToBytes()
   while (true) {
     val closedByError = mutableStateOf(false)
     application(exitProcessOnExit = false) {

@@ -2,8 +2,9 @@
 
 # Starts the desktop app on a virtual display and runs the scripted UI cases with the ui helper: onboarding to the
 # chat list, a local group, then the chat list with the toolbar at the bottom (the default) and at the top, then
-# tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog, test.jpg pasted and dropped as a file
-# and gif/animated.gif picked, sent in the group, where the animation plays.
+# tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog, test.jpg pasted and dropped as a file,
+# logo-large-rgba.png pasted as a bitmap without a file and gif/animated.gif picked, sent in the group, where the
+# animation plays.
 # Usage: scripts/ci/desktop-linux/smoke-test.sh <app dir> <output dir> [start|onboarding|layouts|setup|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list.
 # "setup" creates the group, makes the test SMP server (backend.sh) the one that resolves SimpleX names, and stops;
@@ -431,6 +432,22 @@ paste_image() {
   "$ui" shot sent-paste
 }
 
+paste_bitmap() {
+  local sent
+  sent=$(sent_files png)
+  "$ui" shot before-paste-bitmap
+  DISPLAY=${UI_DISPLAY:-:99} xclip -selection clipboard -t image/png -i "$fixtures/logo-large-rgba.png"
+  "$ui" click "$message_x" "$compose_y"
+  "$ui" key ctrl+v
+  sleep 3
+  "$ui" shot preview-paste-bitmap
+  check "pasted png bitmap: the compose area shows the pasted picture" compose_changed before-paste-bitmap preview-paste-bitmap
+  "$ui" click "$message_x" "$compose_y"
+  "$ui" key Return
+  check "pasted png bitmap: the picture is sent as a .png file" sent_file png "$sent"
+  "$ui" shot sent-paste-bitmap
+}
+
 drag_file() {
   local display=${UI_DISPLAY:-:99} window i WINDOW X Y WIDTH HEIGHT SCREEN
   DISPLAY=$display timeout 120 java "$(dirname "$0")/DragFile.java" "$1" 40 680 > "$UI_OUT/drag-source.log" 2>&1 &
@@ -473,6 +490,7 @@ send_images() {
   send_image test.jpg jpg
   send_image logo-large-rgba.png png
   paste_image
+  paste_bitmap
   drop_image
   send_image gif/animated.gif gif
   sleep 2

@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 class PlatformDecodersTest {
   @Test
   fun testPicturesAreDecodedByThePlatformOnlyAtTheseSites() {
-    assertEquals((bundledPictures + pickedPicturesOfOtherFormats + pastedAndDroppedBitmaps + videoFrames).sorted(), platformDecodes().sorted())
+    assertEquals((bundledPictures + pickedPicturesOfOtherFormats + videoFrames).sorted(), platformDecodes().sorted())
   }
 
   private fun platformDecodes(): List<String> {
@@ -36,12 +36,6 @@ class PlatformDecodersTest {
     "common/src/androidMain/kotlin/chat/simplex/common/views/helpers/Utils.android.kt: ImageDecoder.decodeBitmap",
     "common/src/androidMain/kotlin/chat/simplex/common/views/helpers/Utils.android.kt: BitmapFactory.decodeFile",
     "common/src/desktopMain/kotlin/chat/simplex/common/views/helpers/Utils.desktop.kt: ImageIO.read",
-  )
-
-  private val pastedAndDroppedBitmaps = listOf(
-    "common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt: DataFlavor.imageFlavor",
-    "common/src/desktopMain/kotlin/chat/simplex/common/platform/Modifier.desktop.kt: DataFlavor.imageFlavor",
-    "common/src/desktopMain/kotlin/chat/simplex/common/platform/Modifier.desktop.kt: DataFlavor.imageFlavor",
   )
 
   private val videoFrames = listOf(

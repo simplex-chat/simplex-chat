@@ -134,8 +134,10 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
 fun decodeBase64Image(dataUri: String, width: Int): ImageBitmap? =
   (decodePicture(dataUri, null, picked = false, IntSize(width, MAX_PICTURE_SIDE)) as? PictureResult.Opened)?.value?.first
 
+const val DIB_EXTENSION = "dib"
+
 @Serializable
-class PrepareImageOptions(val picked: Boolean, val square: Boolean, val picture: PictureOptions? = null, val previewMaxSize: Int)
+class PrepareImageOptions(val picked: Boolean, val square: Boolean, val picture: PictureOptions? = null, val previewMaxSize: Int, val dib: Boolean? = null)
 
 @Serializable
 class PictureOptions(val maxSize: Int, val format: String)
