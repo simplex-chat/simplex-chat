@@ -148,6 +148,7 @@
               let
                   androidPkgs = pkgs.pkgsCross.aarch64-android-prebuilt;
                   android32Pkgs = pkgs.pkgsCross.armv7a-android-prebuilt;
+                  libsimplexExports = pkgs.writeText "libsimplex.map" "{ global: chat_*; hs_init*; local: *; };";
                   # For some reason building libiconv with nixpgks android setup produces
                   # LANGINFO_CODESET to be found, which is not compatible with android sdk 23;
                   # so we'll patch up iconv to not include that.
@@ -306,6 +307,7 @@
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.unix-time.configureFlags = [ "--configure-option=ac_cv_func_strptime_l=no" ];
                   packages.entropy.package.buildType = pkgs.lib.mkForce "Simple";
+                  configureFlags = pkgs.lib.mkForce [ ];
                 }];
               }).simplex-chat.components.library.override (p: {
                 smallAddressSpace = true; enableShared = false;
@@ -314,7 +316,7 @@
                 # template haskell cross compilation. Thus we just pass them as linker options (-optl).
                 # 32-bit ARM only: processAgentMessageConn is too large for ARM's PC-relative constant-pool
                 # range at -O2; -O1 is appended after the cabal -O2 here, so it wins (aarch64 stays -O2).
-                setupBuildFlags = p.component.setupBuildFlags ++ map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-threaded" "-optl-lffi" "-j1" "-O1"];
+                setupBuildFlags = p.component.setupBuildFlags ++ map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-threaded" "-optl-lffi" "-optl-Wl,--version-script=${libsimplexExports}" "-optl-Wl,--gc-sections" "-optl-Wl,--pack-dyn-relocs=android" "-j1" "-O1"];
                 postInstall = ''
                   set -x
                   ${pkgs.tree}/bin/tree $out
@@ -388,6 +390,7 @@
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.unix-time.configureFlags = [ "--configure-option=ac_cv_func_strptime_l=no" ];
                   packages.entropy.package.buildType = pkgs.lib.mkForce "Simple";
+                  configureFlags = pkgs.lib.mkForce [ ];
                 }];
               }).simplex-chat.components.library.override (p: {
                 smallAddressSpace = true;
@@ -409,6 +412,9 @@
                   # "-debug"
                   "-optl-lffi"
                   "-optl-Wl,-z,max-page-size=16384"
+                  "-optl-Wl,--version-script=${libsimplexExports}"
+                  "-optl-Wl,--gc-sections"
+                  "-optl-Wl,--pack-dyn-relocs=android"
                   "-j1"
                 ]
                 # This is fairly idiotic. LLD will strip out foreign exported
