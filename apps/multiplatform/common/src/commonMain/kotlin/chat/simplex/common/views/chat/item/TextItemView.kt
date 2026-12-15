@@ -227,8 +227,12 @@ fun foldLimits(meta: CIMeta): FoldLimits =
   if (meta.silent) FoldLimits(maxLines = 8, shownLines = 4) else FoldLimits(maxLines = 24, shownLines = 16)
 
 fun foldCandidate(text: String, limits: FoldLimits): Boolean {
-  val lineBreaks = text.count { it == '\n' }
-  return 16 * lineBreaks + text.length - lineBreaks > 16 * limits.maxLines
+  var weight = 0
+  for (c in text) {
+    weight += if (c == '\n') 16 else 1
+    if (weight > 16 * limits.maxLines) return true
+  }
+  return false
 }
 
 @Composable

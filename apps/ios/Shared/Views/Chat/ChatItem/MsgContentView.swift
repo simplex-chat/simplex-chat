@@ -570,8 +570,12 @@ func foldLimits(_ meta: CIMeta) -> FoldLimits {
 }
 
 func foldCandidate(_ text: String, _ limits: FoldLimits) -> Bool {
-    let lineBreaks = text.utf16.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 }
-    return 16 * lineBreaks + text.utf16.count - lineBreaks > 16 * limits.maxLines
+    var weight = 0
+    for unit in text.utf16 {
+        weight += unit == 0x0A ? 16 : 1
+        if weight > 16 * limits.maxLines { return true }
+    }
+    return false
 }
 
 struct LongText: PreferenceKey {

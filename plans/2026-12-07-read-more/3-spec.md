@@ -292,6 +292,9 @@ foldCandidate(text, limits):
   lineBreaks = the LF characters of text
   characters = the other UTF-16 units of text
   true when lineBreaks + characters / 16 > maxLines      // as 16 * lineBreaks + characters > 16 * maxLines
+
+  one pass over the UTF-16 units: weight += 16 for LF, else 1;
+  true once weight > 16 * maxLines, so at most 16 * maxLines + 1 units are read
 ```
 
 - `text` is `itemText` of the item, without the reason of a report, or the text of a version in item info.
