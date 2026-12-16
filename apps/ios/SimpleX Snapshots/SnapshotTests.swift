@@ -2553,6 +2553,38 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(shownImage(views[5]) !== firstFrames[5])
     }
 
+    @MainActor
+    func testStoppedAnimationClosesItsPicture() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "slow-\(UUID().uuidString).gif"
+        try animatedGif(delays: [60, 0.5]).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9300, fileName: name, filePath: name)))
+        let lock = NSLock()
+        var closed = 0
+        let close = chatImageClose
+        chatImageClose = { handle in
+            lock.lock()
+            closed += 1
+            lock.unlock()
+            close(handle)
+        }
+        defer { chatImageClose = close }
+        let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
+        let window = UIWindow(windowScene: windowScene)
+        window.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.addSubview(view)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        view.removeFromSuperview()
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        lock.lock()
+        defer { lock.unlock() }
+        XCTAssertEqual(closed, 1)
+    }
+
     func testReplacedSignalHandler() throws {
         let jpeg = try file("handler.jpg", XCTUnwrap(picture(CGSize(width: 8, height: 8), .red).jpegData(compressionQuality: 0.9)))
         XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
@@ -2619,13 +2651,13 @@ final class PictureSandboxTests: XCTestCase {
         }
     }
 
-    private func animatedGif() throws -> Data {
+    private func animatedGif(delays: [Double] = [0.5, 0.5, 0.5]) throws -> Data {
         let data = NSMutableData()
-        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, 3, nil))
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, delays.count, nil))
         CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFLoopCount as String: 0]] as CFDictionary)
-        for color in [UIColor.red, .green, .blue] {
+        for (color, delay) in zip([UIColor.red, .green, .blue], delays) {
             let frame = try XCTUnwrap(picture(CGSize(width: 32, height: 32), color).cgImage)
-            CGImageDestinationAddImage(destination, frame, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFDelayTime as String: 0.5]] as CFDictionary)
+            CGImageDestinationAddImage(destination, frame, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFDelayTime as String: delay]] as CFDictionary)
         }
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return data as Data

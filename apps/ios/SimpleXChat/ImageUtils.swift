@@ -57,6 +57,8 @@ public enum OpenedPicture {
     case failed
 }
 
+public var chatImageClose: (UnsafeMutableRawPointer) -> Void = { chat_image_close($0) }
+
 public final class PictureFrames {
     public let width: Int
     public let height: Int
@@ -79,7 +81,7 @@ public final class PictureFrames {
     }
 
     deinit {
-        chat_image_close(handle)
+        chatImageClose(handle)
     }
 
     public func nextFrame() -> (image: CGImage, durationMs: Int)? {
