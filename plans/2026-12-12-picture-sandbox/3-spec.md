@@ -325,6 +325,14 @@ Memory added by animations shown at once, 480 × 360, 30 frames, in MB, master's
 The desktop rows are the RSS that the test JVM adds, which moved by up to 61 MB between runners for the same
 player. The core's player added less than master's in every row but the first desktop run's 10 animations.
 
+The iOS previews' cache of 64 MiB, measured in an x86_64 iPhone simulator on macos-15-intel (run 49749155074):
+the app's memory and the time of each scroll step over a chat of 60 received pictures, the median of 3 rounds:
+
+| App | Peak, MB | Step median, ms | Step p95, ms |
+|---|---|---|---|
+| master | 250.3 | 7.8 | 51.8 |
+| previews within 64 MiB | 233.7 | 6.9 | 53.1 |
+
 Readers, by the signature of the bytes:
 
 | Format | Reads | Decode size | Behaviour |
