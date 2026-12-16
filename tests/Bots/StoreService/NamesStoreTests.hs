@@ -11,7 +11,7 @@ import Control.Arrow ((&&&))
 import Control.Monad (forM, forM_, void)
 import qualified Data.ByteString as B
 import Data.List (sort)
-import Data.Maybe (fromJust, mapMaybe)
+import Data.Maybe (fromJust, listToMaybe, mapMaybe)
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -282,7 +282,7 @@ testStoredTags = do
     roundTrip :: (Eq a, Show a, TextEncoding a) => [a] -> Expectation
     roundTrip vs = do
       map (textDecode . textEncode) vs `shouldBe` map Just vs
-      (textDecode "unknown" `asTypeOf` Just (head vs)) `shouldBe` Nothing
+      (textDecode "unknown" `asTypeOf` listToMaybe vs) `shouldBe` Nothing
 
 testStoredPhase :: IO ()
 testStoredPhase = forM_ unfit $ \columns -> withServiceStore $ \st -> do

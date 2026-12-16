@@ -427,7 +427,16 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
         switch type {
             // Prepare Image message
         case .image:
-            if let url = try? await inPlaceUrl(type: type) {
+            var url = try? await inPlaceUrl(type: type)
+            var temporary: URL?
+            if url == nil {
+                temporary = await dataFile(type: type)
+                url = temporary
+            }
+            defer {
+                if let temporary { try? FileManager.default.removeItem(at: temporary) }
+            }
+            if let url {
                 switch preparePicture(url, previewMaxSize: MAX_DATA_SIZE, shareMemoryMB: shareMemoryMB) {
                 case let .prepared(picture?, preview):
                     return if let data = Data(base64Encoded: picture), let cryptoFile = savePreparedImage(data) {
@@ -438,10 +447,12 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
                         .success(.image(preview: preview, cryptoFile: cryptoFile))
                     } else { .failure(ErrorAlert("Error preparing message")) }
                 case .animationBeyondOthers:
+                    if let alert = largeFileAlert(url) { return .failure(alert) }
                     return if let cryptoFile = saveFileFromURL(url) {
                         .success(.data(cryptoFile: cryptoFile))
                     } else { .failure(ErrorAlert("Error preparing file")) }
                 case .tooLarge:
+                    if let alert = largeFileAlert(url) { return .failure(alert) }
                     guard let cryptoFile = saveFileFromURL(url) else { return .failure(ErrorAlert("Error preparing file")) }
                     await tooLarge(cryptoFile)
                     return .failure(ErrorAlert(title: "Picture is too large", message: "It is too large to prepare here. You can send it as a picture from SimpleX."))
@@ -450,7 +461,8 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
                     return .failure(ErrorAlert("Error preparing message"))
                 }
             }
-            return if let image = await staticImage(),
+            return if let url,
+                      let image = downsampleImage(at: url, to: MAX_DOWNSAMPLE_SIZE),
                       let cryptoFile = saveImage(image),
                       let preview = await resizeImageToStrSize(image, maxDataSize: MAX_DATA_SIZE) {
                 .success(.image(preview: preview, cryptoFile: cryptoFile))
@@ -470,16 +482,7 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
         // Prepare Data message
         case .fileURL:
             if let url = try? await inPlaceUrl(type: .data) {
-                let size = Int64(fileSize(url) ?? 0)
-                let maxSize = getMaxFileSize(.xftp, senderProfile)
-                if size > maxSize {
-                    return .failure(
-                        ErrorAlert(
-                            title: "Large file!",
-                            message: LocalizedStringKey(largeFileMessage(size, badgeIssue: expiredBadgeReason(size, senderProfile)))
-                        )
-                    )
-                }
+                if let alert = largeFileAlert(url) { return .failure(alert) }
                 if let file = saveFileFromURL(url) {
                     return .success(.data(cryptoFile: file))
                 }
@@ -524,6 +527,13 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
         }
     }
 
+    func largeFileAlert(_ url: URL) -> ErrorAlert? {
+        let size = Int64(fileSize(url) ?? 0)
+        return size > getMaxFileSize(.xftp, senderProfile)
+            ? ErrorAlert(title: "Large file!", message: LocalizedStringKey(largeFileMessage(size, badgeIssue: expiredBadgeReason(size, senderProfile))))
+            : nil
+    }
+
     func firstMatching(of types: Array<UTType>) -> UTType? {
         for type in types {
             if ip.hasItemConformingToTypeIdentifier(type.identifier) { return type }
@@ -531,14 +541,16 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
         return nil
     }
 
-    func staticImage() async -> UIImage? {
-        if let url = try? await inPlaceUrl(type: .image),
-           let downsampledImage = downsampleImage(at: url, to: MAX_DOWNSAMPLE_SIZE) {
-            downsampledImage
-        } else {
-            /// Fallback to loading image directly from `ItemProvider`
-            /// in case loading from disk is not possible. Required for sharing screenshots.
-            try? await ip.loadItem(forTypeIdentifier: UTType.image.identifier) as? UIImage
+    func dataFile(type: UTType) async -> URL? {
+        await withCheckedContinuation { cont in
+            let _ = ip.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "shared", "data", fullPath: true))
+                if let data, (try? data.write(to: url)) != nil {
+                    cont.resume(returning: url)
+                } else {
+                    cont.resume(returning: nil)
+                }
+            }
         }
     }
 }

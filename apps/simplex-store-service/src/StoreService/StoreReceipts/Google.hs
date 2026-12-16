@@ -12,6 +12,7 @@ import StoreService.StoreReceipts (StoreCharge (..), StoreRefusal (..), Subscrip
 import Control.Concurrent.STM
 import Control.Exception (IOException, try)
 import Control.Monad (forM)
+import Crypto.Hash (hashWith)
 import Crypto.Hash.Algorithms (SHA256 (..))
 import qualified Crypto.PubKey.RSA as RSA
 import qualified Crypto.PubKey.RSA.PKCS15 as RSA
@@ -316,7 +317,7 @@ instance J.FromJSON GrantedToken where
 
 signedAssertion :: ServiceAccount -> Text -> UTCTime -> IO (Maybe ByteString)
 signedAssertion ServiceAccount {clientEmail, privateKey} audience now =
-  either (const Nothing) (\sig -> Just $ signingInput <> "." <> B64U.encodeUnpadded sig) <$> RSA.signSafer (Just SHA256) privateKey signingInput
+  either (const Nothing) (\sig -> Just $ signingInput <> "." <> B64U.encodeUnpadded sig) <$> RSA.signSaferDigest privateKey (hashWith SHA256 signingInput)
   where
     issuedAt = floor (utcTimeToPOSIXSeconds now) :: Int64
     signingInput = segment (J.object ["alg" J..= ("RS256" :: Text), "typ" J..= ("JWT" :: Text)]) <> "." <> segment claims

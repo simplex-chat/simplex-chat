@@ -93,15 +93,13 @@ struct AppearanceSettings: View {
                     .padding(.bottom, 10)
                     .listRowInsets(.init())
                     .listRowBackground(Color.clear)
-                    .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { image in
-                        if let filename = saveWallpaperFile(image: image) {
-                            if themeUserDestination == nil, case let WallpaperType.image(filename, _, _) = theme.wallpaper.type {
-                                removeWallpaperFile(fileName: filename)
-                            } else if let type = perUserTheme.type, case let WallpaperType.image(filename, _, _) = type {
-                                removeWallpaperFile(fileName: filename)
-                            }
-                            onTypeChange(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
+                    .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { filename in
+                        if themeUserDestination == nil, case let WallpaperType.image(filename, _, _) = theme.wallpaper.type {
+                            removeWallpaperFile(fileName: filename)
+                        } else if let type = perUserTheme.type, case let WallpaperType.image(filename, _, _) = type {
+                            removeWallpaperFile(fileName: filename)
                         }
+                        onTypeChange(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
                     }))
 
                     if case let WallpaperType.image(filename, _, _) = theme.wallpaper.type, (themeUserDestination == nil || perUserTheme.wallpaper?.imageFile != nil) {
@@ -1112,12 +1110,12 @@ struct ColorPickerView: View {
 
 struct WallpaperImporter: ViewModifier {
     @Binding var showImageImporter: Bool
-    var onChooseImage: (UIImage) -> Void
+    var onChooseImage: (String) -> Void
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $showImageImporter) {
             // LALAL TODO: limit by 5 mb
-            LibraryMediaListPicker(addMedia: { onChooseImage($0.uiImage) }, selectionLimit: 1, filter: .images, pictureMaxSize: MAX_WALLPAPER_SIZE, finishedPreprocessing: { }) { itemsSelected in
+            LibraryMediaListPicker(addMedia: { if let filename = saveWallpaper($0) { onChooseImage(filename) } }, selectionLimit: 1, filter: .images, pictureMaxSize: MAX_WALLPAPER_SIZE, finishedPreprocessing: { }) { itemsSelected in
                 await MainActor.run {
                     showImageImporter = false
                 }
@@ -1153,6 +1151,15 @@ struct WallpaperImporter: ViewModifier {
         //                }
         //            }
         //        }
+    }
+}
+
+func saveWallpaper(_ content: UploadContent) -> String? {
+    switch content {
+    case let .preparedImage(picture?, _): saveWallpaperFile(data: picture)
+    case let .animatedImage(url, _), let .animationFile(url, _): loadPickedImage(url.path).flatMap(saveWallpaperFile(image:))
+    case let .simpleImage(image): saveWallpaperFile(image: image)
+    case .preparedImage(nil, _), .video: nil
     }
 }
 

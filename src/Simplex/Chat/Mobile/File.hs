@@ -303,10 +303,10 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info =
       FTransient _ -> 5
       _ -> 2
 
-cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> IO CInt
-cChatImageNextFrame image pixels rowBytes bgra = do
+cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> CInt -> IO CInt
+cChatImageNextFrame image pixels rowBytes height bgra = do
   frames <- deRefStablePtr $ castPtrToStablePtr image
-  either (const (-1)) fromIntegral <$> nextFrame frames (if bgra /= 0 then PremultipliedBGRA else PremultipliedRGBA) pixels (fromIntegral rowBytes)
+  either (const (-1)) fromIntegral <$> nextFrame frames (if bgra /= 0 then PremultipliedBGRA else PremultipliedRGBA) pixels (fromIntegral rowBytes) (fromIntegral height)
 
 cChatImageClose :: Ptr () -> IO ()
 cChatImageClose image = do

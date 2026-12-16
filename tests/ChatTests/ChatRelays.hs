@@ -518,7 +518,7 @@ testWebPreviewReactions ps =
     alice <## "added 👍"
     relay <# "#react alice> > hello"
     relay <## "    + 👍"
-    p <- waitPreviewWith webDir (\p -> not (null (messages p)) && not (null (reactions (head (messages p)))))
+    p <- waitPreviewWith webDir (\p -> case messages p of m : _ -> not (null (reactions m)); [] -> False)
     length (messages p) `shouldBe` 1
     length (reactions (messages p !! 0)) `shouldSatisfy` (>= 1)
 
@@ -556,9 +556,8 @@ testWebPreviewChannelDeleted ps =
     alice #> "#del hello"
     relay <# "#del> hello"
     _ <- waitPreviewWith webDir (\p -> not (null (messages p)))
-    jsonFiles <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
-    length jsonFiles `shouldBe` 1
-    let previewFile = webDir </> head jsonFiles
+    [jsonFile] <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
+    let previewFile = webDir </> jsonFile
     alice ##> "/d #del"
     alice <## "#del: you deleted the group (signed)"
     relay <## "#del: alice deleted the group (signed)"

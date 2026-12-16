@@ -64,8 +64,8 @@ extern char *chat_prepare_image(char *path, int fd, char *options);
 // chat_image_open returns the handle of a picture's frames, or NULL unless info's status is 0, 3 or 4
 extern void *chat_image_open(char *source, char *key, char *nonce, int picked, int maxWidth, int maxHeight, chat_image_info *info);
 
-// chat_image_next_frame writes the next frame's pixels and returns its duration in ms, 0 for a still, or -1
-extern int chat_image_next_frame(void *image, uint8_t *pixels, int rowBytes, int bgra);
+// chat_image_next_frame writes the next frame's pixels into a buffer of height rows and returns its duration in ms, 0 for a still, or -1
+extern int chat_image_next_frame(void *image, uint8_t *pixels, int rowBytes, int height, int bgra);
 
 extern void chat_image_close(void *image);
 

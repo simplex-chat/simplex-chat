@@ -108,7 +108,7 @@ struct GroupProfileView: View {
             }
         }
         .sheet(isPresented: $showImagePicker) {
-            LibraryImagePicker(image: $chosenImage) { _ in
+            LibraryImagePicker(image: $groupProfile.image) { _ in
                 await MainActor.run {
                     showImagePicker = false
                 }

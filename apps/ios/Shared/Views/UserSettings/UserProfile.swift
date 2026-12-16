@@ -127,7 +127,7 @@ struct UserProfile: View {
             }
         }
         .sheet(isPresented: $showImagePicker) {
-            LibraryImagePicker(image: $chosenImage) { _ in
+            LibraryImagePicker(image: $profile.image) { _ in
                 await MainActor.run {
                     showImagePicker = false
                 }

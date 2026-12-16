@@ -141,6 +141,8 @@ private final class AnimationPlayback {
     private let queue = DispatchQueue(label: "chat.simplex.app.animation", qos: .userInitiated)
     private let lock = NSLock()
     private var cancelled = false
+    private var frames: PictureFrames?
+    private var pending: DispatchWorkItem?
 
     init(_ source: PictureSource) {
         self.source = source
@@ -148,11 +150,12 @@ private final class AnimationPlayback {
 
     func start(show: @escaping (UIImage) -> Void, ended: @escaping () -> Void) {
         queue.async { [self] in
-            guard !isCancelled, case let .opened(frames) = openPicture(source), frames.animated else {
+            guard !isCancelled, case let .opened(opened) = openPicture(source), opened.animated else {
                 DispatchQueue.main.async(execute: ended)
                 return
             }
-            playFrame(frames, frame: 0, loopsLeft: frames.loopCount, debt: 0, show: show, ended: ended)
+            frames = opened
+            playFrame(frame: 0, loopsLeft: opened.loopCount, debt: 0, show: show, ended: ended)
         }
     }
 
@@ -160,6 +163,11 @@ private final class AnimationPlayback {
         lock.lock()
         cancelled = true
         lock.unlock()
+        queue.async { [self] in
+            pending?.cancel()
+            pending = nil
+            frames = nil
+        }
     }
 
     private var isCancelled: Bool {
@@ -168,33 +176,47 @@ private final class AnimationPlayback {
         return cancelled
     }
 
-    private func playFrame(_ frames: PictureFrames, frame: Int, loopsLeft: Int, debt: Int, show: @escaping (UIImage) -> Void, ended: @escaping () -> Void) {
-        guard !isCancelled else { return }
+    private func playFrame(frame: Int, loopsLeft: Int, debt: Int, show: @escaping (UIImage) -> Void, ended: @escaping () -> Void) {
+        guard !isCancelled, let frames else { return }
         let started = DispatchTime.now().uptimeNanoseconds
         guard let next = frames.nextFrame() else {
             DispatchQueue.main.async(execute: ended)
             return
         }
         let costMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
-        let debt = max(0, debt + (costMs > MAX_FRAME_DECODE_MS ? SLOW_FRAME_COST : -1))
+        let debt = slowFrameDebt(debt, tooSlow: costMs > MAX_FRAME_DECODE_MS)
         let image = UIImage(cgImage: next.image)
         DispatchQueue.main.async { [weak self] in
             if self?.isCancelled == false { show(image) }
         }
         let lastFrame = frame + 1 == frames.frameCount
-        if debt >= MAX_SLOW_FRAME_DEBT || costMs > MAX_WAITED_FRAME_COST_MS || (lastFrame && loopsLeft == 1) {
+        if animationStops(debt: debt, costMs: costMs, lastFrame: lastFrame, loopsLeft: loopsLeft) {
             DispatchQueue.main.async(execute: ended)
             return
         }
-        let wait = max(frameDuration(next.durationMs), min(costMs, MAX_WAITED_FRAME_COST_MS))
-        queue.asyncAfter(deadline: .now() + .milliseconds(wait)) { [self] in
-            playFrame(frames, frame: lastFrame ? 0 : frame + 1, loopsLeft: lastFrame && loopsLeft > 0 ? loopsLeft - 1 : loopsLeft, debt: debt, show: show, ended: ended)
+        let wait = frameWait(frameDuration(next.durationMs), costMs)
+        let step = DispatchWorkItem { [self] in
+            playFrame(frame: lastFrame ? 0 : frame + 1, loopsLeft: lastFrame && loopsLeft > 0 ? loopsLeft - 1 : loopsLeft, debt: debt, show: show, ended: ended)
         }
+        pending = step
+        queue.asyncAfter(deadline: .now() + .milliseconds(wait), execute: step)
     }
 }
 
 func frameDuration(_ declaredMs: Int) -> Int {
     declaredMs <= MAX_UNSPECIFIED_FRAME_DURATION_MS ? DEFAULT_FRAME_DURATION_MS : max(declaredMs, MIN_FRAME_DURATION_MS)
+}
+
+func frameWait(_ delayMs: Int, _ costMs: Int) -> Int {
+    max(delayMs, min(costMs, MAX_WAITED_FRAME_COST_MS))
+}
+
+func slowFrameDebt(_ debt: Int, tooSlow: Bool) -> Int {
+    max(0, debt + (tooSlow ? SLOW_FRAME_COST : -1))
+}
+
+func animationStops(debt: Int, costMs: Int, lastFrame: Bool, loopsLeft: Int) -> Bool {
+    debt >= MAX_SLOW_FRAME_DEBT || costMs > MAX_WAITED_FRAME_COST_MS || (lastFrame && loopsLeft == 1)
 }
 
 struct AnimatedPictureView: UIViewRepresentable {

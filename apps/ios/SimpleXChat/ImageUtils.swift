@@ -57,6 +57,12 @@ public enum OpenedPicture {
     case failed
 }
 
+public var chatImageOpen: (UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CChar>?, Int32, Int32, Int32, UnsafeMutablePointer<chat_image_info>?) -> UnsafeMutableRawPointer? = {
+    chat_image_open($0, $1, $2, $3, $4, $5, $6)
+}
+
+public var chatImageClose: (UnsafeMutableRawPointer) -> Void = { chat_image_close($0) }
+
 public final class PictureFrames {
     public let width: Int
     public let height: Int
@@ -79,14 +85,14 @@ public final class PictureFrames {
     }
 
     deinit {
-        chat_image_close(handle)
+        chatImageClose(handle)
     }
 
     public func nextFrame() -> (image: CGImage, durationMs: Int)? {
         let rowBytes = width * 4
         let size = rowBytes * height
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
-        let duration = chat_image_next_frame(handle, pixels, Int32(rowBytes), 1)
+        let duration = chat_image_next_frame(handle, pixels, Int32(rowBytes), Int32(height), 1)
         guard duration >= 0,
               let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
         else {
@@ -119,13 +125,13 @@ public func openPicture(_ source: PictureSource, picked: Bool = false, box: CGSi
     switch source {
     case let .dataUri(uri):
         var cUri = uri.cString(using: .utf8)!
-        handle = chat_image_open(&cUri, nil, nil, cPicked, width, height, &info)
+        handle = chatImageOpen(&cUri, nil, nil, cPicked, width, height, &info)
     case let .file(path, cryptoArgs):
         var cPath = path.cString(using: .utf8)!
         if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
-            handle = chat_image_open(&cPath, &cKey, &cNonce, cPicked, width, height, &info)
+            handle = chatImageOpen(&cPath, &cKey, &cNonce, cPicked, width, height, &info)
         } else {
-            handle = chat_image_open(&cPath, nil, nil, cPicked, width, height, &info)
+            handle = chatImageOpen(&cPath, nil, nil, cPicked, width, height, &info)
         }
     }
     if let handle {
@@ -182,6 +188,7 @@ public func preparePicture(_ url: URL, picked: Bool = true, square: Bool = false
 
 public func clearRefusedPictures() {
     refusedPicturesLock.lock()
+    pictureWakes += 1
     refusedPictures.removeAll()
     refusedPicturesLock.unlock()
 }
@@ -197,6 +204,8 @@ private func pictureBox(_ box: CGSize?) -> (Int32, Int32) {
 private let refusedPicturesLock = NSLock()
 
 private var refusedPictures = Set<String>()
+
+private var pictureWakes = 0
 
 private final class CachedPicture {
     let picture: LoadedPicture
@@ -215,6 +224,7 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
 private func loadPicture(_ source: PictureSource, key: String, box: CGSize? = nil) -> LoadedPicture? {
     refusedPicturesLock.lock()
     let refused = refusedPictures.contains(key)
+    let wakes = pictureWakes
     refusedPicturesLock.unlock()
     if refused { return nil }
     switch openPicture(source, box: box) {
@@ -226,12 +236,14 @@ private func loadPicture(_ source: PictureSource, key: String, box: CGSize? = ni
     case .failed: return nil
     }
     refusedPicturesLock.lock()
-    refusedPictures.insert(key)
+    if pictureWakes == wakes {
+        refusedPictures.insert(key)
+    }
     refusedPicturesLock.unlock()
     return nil
 }
 
-func loadPickedImage(_ path: String) -> UIImage? {
+public func loadPickedImage(_ path: String) -> UIImage? {
     switch openPicture(.file(path, nil), picked: true) {
     case let .opened(frames): frames.nextFrame().map { UIImage(cgImage: $0.image) }
     case .unsupported: UIImage(contentsOfFile: path)
@@ -456,11 +468,13 @@ public func saveWallpaperFile(url: URL) -> String? {
 }
 
 public func saveWallpaperFile(image: UIImage) -> String? {
-    let hasAlpha = imageHasAlpha(image)
-    let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", hasAlpha ? "png" : "jpg", fullPath: true))
-    guard let dataResized = resizeImageToDataSize(image, maxDataSize: MAX_WALLPAPER_SIZE, hasAlpha: hasAlpha) else { return nil }
+    resizeImageToDataSize(image, maxDataSize: MAX_WALLPAPER_SIZE, hasAlpha: imageHasAlpha(image)).flatMap(saveWallpaperFile(data:))
+}
+
+public func saveWallpaperFile(data: Data) -> String? {
+    let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", ImageFileType.png.matches(data) ? "png" : "jpg", fullPath: true))
     do {
-        try dataResized.write(to: destFile)
+        try data.write(to: destFile)
         return destFile.lastPathComponent
     } catch {
         logger.error("FileUtils.saveWallpaperFile error: \(error.localizedDescription)")

@@ -5,6 +5,7 @@ import AVFoundation
 import CallKit
 import ImageIO
 import PushKit
+import UniformTypeIdentifiers
 import WebRTC
 import LZString
 @testable import SimpleX
@@ -2400,9 +2401,9 @@ final class PictureSandboxTests: XCTestCase {
         let image = try XCTUnwrap(open(jpeg.path, picked: 1, &info))
         XCTAssertEqual([info.status, info.width, info.height, info.frame_count, info.has_alpha], [0, 64, 32, 1, 0])
         var pixels = [UInt8](repeating: 0, count: 64 * 32 * 4)
-        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 1), 0)
+        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 32, 1), 0)
         XCTAssertEqual(pixels[3], 255)
-        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 1), -1)
+        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 32, 1), -1)
         chat_image_close(image)
         let png = try XCTUnwrap(picture(CGSize(width: 16, height: 8), .blue).pngData())
         var uriInfo = chat_image_info()
@@ -2417,7 +2418,8 @@ final class PictureSandboxTests: XCTestCase {
         let image = try XCTUnwrap(open(gif.path, picked: 0, &info))
         XCTAssertEqual([info.status, info.width, info.height, info.frame_count], [4, 32, 32, 3])
         var pixels = [UInt8](repeating: 0, count: 32 * 32 * 4)
-        XCTAssertEqual((1...4).map { _ in chat_image_next_frame(image, &pixels, 32 * 4, 1) }, [500, 500, 500, 500])
+        XCTAssertEqual((1...4).map { _ in chat_image_next_frame(image, &pixels, 32 * 4, 32, 1) }, [500, 500, 500, 500])
+        XCTAssertEqual(chat_image_next_frame(image, &pixels, 32 * 4, 31, 1), -1)
         chat_image_close(image)
     }
 
@@ -2452,7 +2454,7 @@ final class PictureSandboxTests: XCTestCase {
                 return
             }
             var pixels = [UInt8](repeating: 0, count: Int(info.width * info.height * 4))
-            results[i] = chat_image_next_frame(image, &pixels, info.width * 4, 0)
+            results[i] = chat_image_next_frame(image, &pixels, info.width * 4, info.height, 0)
             chat_image_close(image)
         }
         XCTAssertEqual(Array(results), (0..<32).map { $0 % 2 == 0 ? 0 : 500 })
@@ -2503,23 +2505,96 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
     }
 
+    func testRefusedPictureIsNotOpenedAgainUntilTheForeground() {
+        let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        var opens = 0
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            opens += 1
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertEqual(opens, 1)
+        clearRefusedPictures()
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertEqual(opens, 2)
+    }
+
+    func testRefusalAcrossTheClearingIsNotKept() {
+        let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        var opens = 0
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            opens += 1
+            if opens == 1 { clearRefusedPictures() }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertEqual(opens, 2)
+    }
+
     func testComposedPictures() throws {
         let jpeg = try file("compose.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
         guard case let .prepared(sent?, preview) = preparePicture(jpeg, previewMaxSize: 14000) else { return XCTFail("not prepared") }
         XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
-        guard case let .preparedImage(image, data, contentPreview)? = UploadContent.loadImageFileFromURL(url: jpeg) else { return XCTFail("no prepared content") }
-        XCTAssertEqual([Int(image.size.width), Int(image.size.height)], [640, 480])
+        guard case let .preparedImage(data?, contentPreview)? = UploadContent.loadImageFileFromURL(url: jpeg) else { return XCTFail("no prepared content") }
         XCTAssertEqual(data, Data(base64Encoded: sent))
         XCTAssertEqual(contentPreview, preview)
         guard case let .prepared(nil, square) = preparePicture(jpeg, square: true, maxSize: nil, previewMaxSize: 12500) else { return XCTFail("no square preview") }
         XCTAssertEqual(imageFromBase64(square).map { $0.size.width == $0.size.height }, true)
+        XCTAssertEqual(UploadContent.loadImageFileFromURL(url: jpeg, maxSize: nil, square: true), .preparedImage(picture: nil, preview: square))
         let gif = try file("compose.gif", animatedGif())
         guard case .animation = preparePicture(gif, previewMaxSize: 14000) else { return XCTFail("not an animation") }
-        guard case let .animatedImage(_, url, _)? = UploadContent.loadImageFileFromURL(url: gif) else { return XCTFail("no animated content") }
+        guard case let .animatedImage(url, _)? = UploadContent.loadImageFileFromURL(url: gif) else { return XCTFail("no animated content") }
         XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: gif))
         let broken = try file("compose-broken.jpg", Data([0xFF, 0xD8, 0xFF, 0xD9]))
         guard case .refused = preparePicture(broken, previewMaxSize: 14000) else { return XCTFail("not refused") }
+        AlertManager.shared.presentAlert = false
         XCTAssertNil(UploadContent.loadImageFileFromURL(url: broken))
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        XCTAssertTrue(AlertManager.shared.presentAlert)
+        AlertManager.shared.presentAlert = false
+    }
+
+    func testWallpaperOfPreparedBytesAndOfAnAnimationsFirstFrame() throws {
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let jpeg = try file("wallpaper.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
+        let prepared = try XCTUnwrap(UploadContent.loadImageFileFromURL(url: jpeg, maxSize: MAX_WALLPAPER_SIZE))
+        guard case let .preparedImage(data?, _) = prepared else { return XCTFail("not prepared") }
+        let saved = try XCTUnwrap(saveWallpaper(prepared))
+        defer { removeWallpaperFile(fileName: saved) }
+        XCTAssertEqual(try Data(contentsOf: getWallpaperFilePath(saved)), data)
+        let animation = try XCTUnwrap(UploadContent.loadImageFileFromURL(url: file("wallpaper.gif", animatedGif()), maxSize: MAX_WALLPAPER_SIZE))
+        let frame = try XCTUnwrap(saveWallpaper(animation))
+        defer { removeWallpaperFile(fileName: frame) }
+        XCTAssertEqual(loadPickedImage(getWallpaperFilePath(frame).path)?.size, CGSize(width: 32, height: 32))
+    }
+
+    @MainActor
+    func testWallpaperLoadsOffTheMainThread() throws {
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let name = try XCTUnwrap(saveWallpaperFile(data: XCTUnwrap(picture(CGSize(width: 64, height: 48), .green).jpegData(compressionQuality: 0.9))))
+        var loaded = false
+        let imageLoaded = WallpaperType.imageLoaded
+        WallpaperType.imageLoaded = { loaded = true }
+        defer {
+            WallpaperType.imageLoaded = imageLoaded
+            removeWallpaperFile(fileName: name)
+        }
+        let wallpaper = WallpaperType.image(name, 1, .fill)
+        XCTAssertNil(wallpaper.uiImage)
+        let deadline = Date.now.addingTimeInterval(5)
+        while !loaded && Date.now < deadline {
+            RunLoop.main.run(until: Date.now.addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(loaded)
+        XCTAssertEqual(wallpaper.uiImage?.size, CGSize(width: 64, height: 48))
     }
 
     @MainActor
@@ -2553,6 +2628,38 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(shownImage(views[5]) !== firstFrames[5])
     }
 
+    @MainActor
+    func testStoppedAnimationClosesItsPicture() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "slow-\(UUID().uuidString).gif"
+        try animatedGif(delays: [60, 0.5]).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9300, fileName: name, filePath: name)))
+        let lock = NSLock()
+        var closed = 0
+        let close = chatImageClose
+        chatImageClose = { handle in
+            lock.lock()
+            closed += 1
+            lock.unlock()
+            close(handle)
+        }
+        defer { chatImageClose = close }
+        let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
+        let window = UIWindow(windowScene: windowScene)
+        window.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.addSubview(view)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        view.removeFromSuperview()
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        lock.lock()
+        defer { lock.unlock() }
+        XCTAssertEqual(closed, 1)
+    }
+
     func testReplacedSignalHandler() throws {
         let jpeg = try file("handler.jpg", XCTUnwrap(picture(CGSize(width: 8, height: 8), .red).jpegData(compressionQuality: 0.9)))
         XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
@@ -2578,8 +2685,55 @@ final class PictureSandboxTests: XCTestCase {
         removeFile(sent.filePath)
     }
 
+    func testSharedScreenshotWithoutAFile() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let png = try XCTUnwrap(picture(CGSize(width: 640, height: 480), .orange).pngData())
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            completion(png, nil)
+            return nil
+        }
+        let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
+        guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared") }
+        XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
+        removeFile(sent.filePath)
+    }
+
     func testFrameTiming() {
         XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
+        XCTAssertEqual([0, 2, 70].map { frameWait(70, $0) }, [70, 70, 70])
+        XCTAssertEqual([85, 500, 1000].map { frameWait(20, $0) }, [85, 500, 1000])
+        XCTAssertEqual([30_000, 8 * 60 * 60 * 1000].map { frameWait(20, $0) }, [1000, 1000])
+        XCTAssertEqual(frameWait(5000, 30_000), 5000)
+    }
+
+    func testSlowFramesStopTheAnimation() {
+        func stops(_ debt: Int) -> Bool { animationStops(debt: debt, costMs: 0, lastFrame: false, loopsLeft: 0) }
+        let oneSlow = slowFrameDebt(0, tooSlow: true)
+        XCTAssertFalse(stops(oneSlow))
+        XCTAssertTrue(stops(slowFrameDebt(oneSlow, tooSlow: true)))
+        XCTAssertEqual((0..<4).reduce(oneSlow) { debt, _ in slowFrameDebt(debt, tooSlow: false) }, 0)
+        var debt = 0
+        var frames = 0
+        while !stops(debt) && frames < 100 {
+            debt = slowFrameDebt(debt, tooSlow: frames % 2 == 0)
+            frames += 1
+        }
+        XCTAssertEqual(frames, 5)
+        let cheap = (0..<1000).reduce(0) { debt, _ in slowFrameDebt(debt, tooSlow: false) }
+        XCTAssertEqual(cheap, 0)
+        XCTAssertTrue(stops(slowFrameDebt(slowFrameDebt(cheap, tooSlow: true), tooSlow: true)))
+    }
+
+    func testAnimationStopsAfterAStallAndAfterItsLastLoop() {
+        XCTAssertFalse(animationStops(debt: 0, costMs: 1000, lastFrame: false, loopsLeft: 0))
+        XCTAssertTrue(animationStops(debt: 0, costMs: 1001, lastFrame: false, loopsLeft: 0))
+        XCTAssertTrue(animationStops(debt: 0, costMs: 0, lastFrame: true, loopsLeft: 1))
+        XCTAssertFalse(animationStops(debt: 0, costMs: 0, lastFrame: false, loopsLeft: 1))
+        XCTAssertFalse(animationStops(debt: 0, costMs: 0, lastFrame: true, loopsLeft: 2))
+        XCTAssertFalse(animationStops(debt: 0, costMs: 0, lastFrame: true, loopsLeft: 0))
     }
 
     private func statusWithIgnored(_ signal: Int32?, _ jpeg: URL) -> Int32 {
@@ -2619,13 +2773,13 @@ final class PictureSandboxTests: XCTestCase {
         }
     }
 
-    private func animatedGif() throws -> Data {
+    private func animatedGif(delays: [Double] = [0.5, 0.5, 0.5]) throws -> Data {
         let data = NSMutableData()
-        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, 3, nil))
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, delays.count, nil))
         CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFLoopCount as String: 0]] as CFDictionary)
-        for color in [UIColor.red, .green, .blue] {
+        for (color, delay) in zip([UIColor.red, .green, .blue], delays) {
             let frame = try XCTUnwrap(picture(CGSize(width: 32, height: 32), color).cgImage)
-            CGImageDestinationAddImage(destination, frame, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFDelayTime as String: 0.5]] as CFDictionary)
+            CGImageDestinationAddImage(destination, frame, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFDelayTime as String: delay]] as CFDictionary)
         }
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return data as Data

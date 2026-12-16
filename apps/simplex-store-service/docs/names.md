@@ -119,7 +119,7 @@ How a request flows:
 | Names dApp | app.simplex.domains, from simplex-chat/simplex-domains-app-v3, outside this repository. On the register page and before the commit and the register, the label and the name's owner are sent to `POST /api/name/check`, the only route whose answers have a CORS header, which answers whether the unavailable list or a paid order holds the label, or it is over 63 characters, and whether the owner is on the sanctions lists. | [`Web/Names.hs`](../src/StoreService/Web/Names.hs) `nameCheckApp` |
 | BTCPay | Name orders use the store of `[names_btcpay]`, badge orders that of `[btcpay]`, each with its own webhook route and secret. Bitcoin and Monero invoices through Greenfield: create, read, list, cancel (status `Invalid`), store rates; webhooks signed with `BTCPay-Sig`. Each call, its body read included, fails after 10 s, 30 s when it creates an invoice; the host-name lookup is outside that bound. An invoice whose address cannot be read after it was created is cancelled. | [`Providers/BTCPay.hs:269-371`](../src/StoreService/Providers/BTCPay.hs#L269-L371), [`Providers/BTCPay.hs:529-543`](../src/StoreService/Providers/BTCPay.hs#L529-L543), [`Providers/BTCPay.hs:560-583`](../src/StoreService/Providers/BTCPay.hs#L560-L583), [`Providers/BTCPay.hs:585-623`](../src/StoreService/Providers/BTCPay.hs#L585-L623) |
 | Stripe | Name orders use the account of `[names_stripe]`, badge orders that of `[stripe]`. Card PaymentIntents: create with an `Idempotency-Key`, read, list, cancel, also after 3 declined charges; webhooks signed with `Stripe-Signature`, within 15 minutes. Each call, its body read included, fails after 10 s, 30 s when it creates a payment; the host-name lookup is outside that bound. | [`Providers/Stripe.hs:103-304`](../src/StoreService/Providers/Stripe.hs#L103-L304), [`Providers/Stripe.hs:378-424`](../src/StoreService/Providers/Stripe.hs#L378-L424) |
-| Ethereum node and names contracts | `[chain] rpc_url`: https, or http to a node on loopback. Controller, sponsor, base registrar and resolver are set in `[chain]`; the registry is read from `ens()`, the name policy from `namePolicy()`. The registrar key's USD allowance on the sponsor is raised outside the service with `setRegistrarAllowance`; on an `InsufficientAllowance` revert the order waits and an error is logged. | [`Config.hs:186-198`](../src/StoreService/Config.hs#L186-L198), [`Config.hs:698-703`](../src/StoreService/Config.hs#L698-L703), [`Names/Contracts.hs:150-220`](../src/StoreService/Names/Contracts.hs#L150-L220), [`Names/Worker.hs:341`](../src/StoreService/Names/Worker.hs#L341) |
+| Ethereum node and names contracts | `[chain] rpc_url`: https, or http to a node on loopback. Controller, sponsor, base registrar and resolver are set in `[chain]`; the registry is read from `ens()`, the name policy from `namePolicy()`. The registrar key's credits on the sponsor, one per name-year, are raised outside the service with `setRegistrarCredits`, and its USD allowance on a sponsor not yet upgraded to credits with `setRegistrarAllowance`; on an `InsufficientCredits` or `InsufficientAllowance` revert the order waits and an error is logged. | [`Config.hs:186-198`](../src/StoreService/Config.hs#L186-L198), [`Config.hs:698-703`](../src/StoreService/Config.hs#L698-L703), [`Names/Contracts.hs:150-220`](../src/StoreService/Names/Contracts.hs#L150-L220), [`Names/Worker.hs:341`](../src/StoreService/Names/Worker.hs#L341) |
 | SMP servers and proxy | Hold the bot address, the group's queues and the data of buyers' short links. Private routing for unknown servers, with a protected fallback, is preset by `terminalChatConfig`. | [`Chat/Terminal.hs:41-63`](../../../src/Simplex/Chat/Terminal.hs#L41-L63), [`Chat/Library/Internal.hs:1723-1726`](../../../src/Simplex/Chat/Library/Internal.hs#L1723-L1726) |
 | git.simplex.chat or raw.githubusercontent.com | Hosts the terms files the name policy links to, at a fixed commit, optionally with the sha256 in the link. A loopback link, always with the sha256, is taken only on chain 31337. | [`Names/Contracts.hs:292-324`](../src/StoreService/Names/Contracts.hs#L292-L324) |
 
@@ -256,10 +256,10 @@ Notes:
   A failed commit, acceptance or register is stored as an attempt and judged by its reason, as 3.5 says
   (`submitTransactionIf` in [`Names/Sender.hs`](../src/StoreService/Names/Sender.hs),
   `failedAttempt` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)).
-- The resolution price is spent from the registrar key's allowance on the sponsor. The code comments and the log line
-  of an `InsufficientAllowance` revert state it
-  ([`Names/Contracts.hs:227-229`](../src/StoreService/Names/Contracts.hs#L227-L229),
-  [`Names/Worker.hs:220`](../src/StoreService/Names/Worker.hs#L220)).
+- A register spends the registrar key's credits on the sponsor, one per whole year of its duration; a sponsor not yet
+  upgraded to credits spends the resolution price from the key's allowance instead. The log line of an
+  `InsufficientAllowance` or `InsufficientCredits` revert names the guardian's call that raises them
+  ([`Names/Worker.hs:222-223`](../src/StoreService/Names/Worker.hs#L222-L223)).
 - `RegisterName` is signed in the EIP-712 domain `SimplexSponsor`, the acceptance in `SimplexNamePolicy`, as `AcceptGeneralTerms` or `AcceptCommunityTerms` ([`Names/Registration.hs:80-111`](../src/StoreService/Names/Registration.hs#L80-L111)).
 - `RegisterName` covers the order's dispute days, set when the order is made: 120 for a card payment, 14 for a BTCPay payment and for a code; a name selected after a reset keeps the order's days. The view gives them as `disputeDays`, and a reveal signed over other days is refused as not the owner's signature (`methodDisputeDays` in [`Names/Registration.hs`](../src/StoreService/Names/Registration.hs), `orderChecked` in [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs); README, Dispute days).
 - The registered phase gives `disputeUntil`, the registrar's `disputeUntil(id)` read with the expiry at the confirmed block, absent for a registration without a dispute period. A register whose block is above the confirmed block is checked again later, and an order whose `disputeUntil(id)` there is not the end its register set, its block's time plus its days, is set `ended` instead, as T28 says (`checkLanded` in [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs)).
@@ -403,7 +403,7 @@ sequenceDiagram
     K->>D: attempt stored, counted#59; phase committed with its reveal, sent again#59; failed at max_sent_failures
   else name available, dry run reverted for a permanent reason
     K->>D: attempt stored, counted#59; retried every 15 s#59; failed at max_dry_run_failures
-  else name available, dry run reverted for any other reason, InsufficientAllowance included
+  else name available, dry run reverted for any other reason, InsufficientCredits and InsufficientAllowance included
     K->>D: attempt stored, uncounted#59; retried every 15 s, logged once, reported after 10 minutes of failures in a row
   end
 ```
@@ -411,13 +411,27 @@ sequenceDiagram
 Notes:
 
 - Whether the name was registered after all is checked first: on a register mined with status 1, or with the name held by the owner at the confirmation depth, the order is set `registered`, or `ended` when the registrar's `disputeUntil` at the confirmed block is not the end set by its register ([`Names/Orders.hs:365-400`](../src/StoreService/Names/Orders.hs#L365-L400), [`Names/Worker.hs:329-336`](../src/StoreService/Names/Worker.hs#L329-L336)).
-- An `InsufficientAllowance` revert waits for the registrar key's allowance on the sponsor to be raised outside the service, also past the commitment's lapse, as the sponsor checks the allowance before the commitment. The reveal is cleared once its intent's deadline passes, and the page signs again ([`Names/Worker.hs:359`](../src/StoreService/Names/Worker.hs#L359), [`Names/Worker.hs:307-321`](../src/StoreService/Names/Worker.hs#L307-L321)).
+- An `InsufficientCredits` or `InsufficientAllowance` revert waits for the registrar key's credits or allowance on
+  the sponsor to be raised outside the service, also past the commitment's lapse, as the sponsor checks them before
+  the commitment. The reveal is cleared once its intent's deadline passes, and the page signs again
+  ([`Names/Worker.hs:359`](../src/StoreService/Names/Worker.hs#L359),
+  [`Names/Worker.hs:307-321`](../src/StoreService/Names/Worker.hs#L307-L321)).
 - A stored intent within its deadline that no longer verifies, as after a change of `[chain] chain_id`, `sponsor` or `resolver`, or of `[names] tld`, fails the order with the reason `signatureRefused` before its acceptance relay or its register is sent, logged as an error and reported in the managed group (`intentRefused` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)). No name is selected for such an order: `POST /api/registration/ID/name` with other fields answers `400 bad_request`, as for any order that is not `taken`, and support settles it.
-- `CommitmentTooOld` is reverted only after the intent's and the allowance's checks. The order is set `committing` with its reveal kept, or, while `revealBefore` has not passed by the service's clock, the dry run is tried again a second later; the commit is sent again, and the register follows once it has aged, with no new signature while the signature's week lasts (3.2) ([`Names/Worker.hs:356-358`](../src/StoreService/Names/Worker.hs#L356-L358), [`Names/Worker.hs:199-215`](../src/StoreService/Names/Worker.hs#L199-L215)).
+- `CommitmentTooOld` is reverted only after the checks of the intent and of the credits or allowance. The order is
+  set `committing` with its reveal kept, or, while `revealBefore` has not passed by the service's clock, the dry run
+  is tried again a second later; the commit is sent again, and the register follows once it has aged, with no new
+  signature while the signature's week lasts (3.2)
+  ([`Names/Worker.hs:356-358`](../src/StoreService/Names/Worker.hs#L356-L358),
+  [`Names/Worker.hs:199-215`](../src/StoreService/Names/Worker.hs#L199-L215)).
 - On `CommitmentTooNew` the register is retried 1 s later. While the name is taken only above the confirmation depth, or is reported gone by the dry run while `available(label)` is true, the order is retried every 15 s ([`Names/Worker.hs:340-352`](../src/StoreService/Names/Worker.hs#L340-L352)).
 - A code order reset to `taken` keeps its code reserved, and no balance is credited ([`Names/Worker.hs:361-368`](../src/StoreService/Names/Worker.hs#L361-L368)).
 - The permanent reasons are `InvalidSignature`, `DurationTooLong`, `DurationTooShort`, `ResolverRequiredWhenDataSupplied`, `ReverseRecordNotSupported`, `NameTooShort`, `LabelTooLong` and `ReentrantCall`. Both caps count per commitment, so they start again at a selection of a name; at a cap the order fails with the reason `registryRefused`, logged as an error and reported in the managed group (`revertClass` and `failedAttempt` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)).
-- A failure after which the order's phase is kept is logged at the first time of its reason in a row. It is reported once, with the latest reason, after 10 minutes of consecutive temporary failures of any reasons, such as an unanswered node read, funds, the fee cap, the allowance, an unexpected revert or an exception in the step; progress ends the streak, and a permanent failure is never reported this way. A step that throws is run again as after such a failure, in 15 s (`failureNotice` and `follow` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)).
+- A failure after which the order's phase is kept is logged at the first time of its reason in a row. It is reported
+  once, with the latest reason, after 10 minutes of consecutive temporary failures of any reasons, such as an
+  unanswered node read, funds, the fee cap, the credits or the allowance, an unexpected revert or an exception in the
+  step; progress ends the streak, and a permanent failure is never reported this way. A step that throws is run
+  again as after such a failure, in 15 s (`failureNotice` and `follow` in
+  [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)).
 - The order's row keeps the last failed attempt of its commitment, its transaction, stage, reason and time, for the caps, the logs and the reports; the order's view does not show it. A failure that is not counted is written only when its transaction, stage or reason differs from the stored one (`failedAttempt` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs), `recordAttempt` in [`Names/Store.hs`](../src/StoreService/Names/Store.hs)).
 
 ---

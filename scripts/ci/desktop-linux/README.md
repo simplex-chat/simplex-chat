@@ -1,10 +1,10 @@
 # Desktop app CI on Linux
 
-`.github/workflows/desktop-linux.yml` builds the desktop app from the branch on a GitHub runner (Ubuntu 24.04), runs its JVM tests (`:common:desktopTest`), and drives the app on a virtual display: onboarding to the chat list, then the chat list with the toolbar at the bottom (the default) and at the top. On request it also runs Claude Code driving the same path, a test backend, and the latest release as a baseline.
+`.github/workflows/desktop-linux.yml` builds the desktop app from the branch on a GitHub runner (Ubuntu 24.04), starts it twice in Debian 13 with Mesa's OpenGL ([OpenGL](#opengl)), runs its JVM tests (`:common:desktopTest`), and drives the app on a virtual display: onboarding to the chat list, then the chat list with the toolbar at the bottom (the default) and at the top. On request it also runs Claude Code driving the same path, a test backend, and the latest release as a baseline.
 
 ## Running it
 
-build.yml runs the workflow for a pull request that changes it or its scripts ([app workflows](../README.md#app-workflows)). Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`: [CI on GitHub's runners](../README.md) says how and lists the inputs.
+build.yml runs the workflow for a pull request that changes it, its scripts or cabal.project ([app workflows](../README.md#app-workflows)). Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`: [CI on GitHub's runners](../README.md) says how and lists the inputs.
 
 Every run builds the core library, and the backend when it's asked for, from the branch's own Haskell code. It reuses an earlier build only when the sources are unchanged, as an artifact of the same branch named after a hash of its sources (30 days): for the core `src/**`, `cbits/**`, `.gitmodules`, `cabal.project`, `simplex-chat.cabal`, `PRIVACY.md` and the build scripts, for the backend `src/**`, `cbits/**`, `.gitmodules`, the CLI's and the directory's sources, `cabal.project`, `simplex-chat.cabal` and its build script. So a branch that changes core and app code together tests both. The workflow saves no Actions caches, which this repository evicts within hours and shares with `build.yml`.
 
@@ -14,22 +14,31 @@ Every run builds the core library, and the backend when it's asked for, from the
 |---|---|---|
 | `plan` | chooses the jobs, finds earlier core and backend builds | 10 s |
 | `core` | `scripts/desktop/build-lib-linux.sh` via `build-core.sh`, which fails when `nm -D --defined-only` lists a symbol of the picture sandbox (`host_`, `sandbox_`, `w2c_`, `wasm2c_`, `wasm_rt_`, `media_sandbox_`) among the symbols libsimplex.so exports | skipped when reused, about 24 min not |
-| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, desktopTest with the snapshots and with the core's library for `PictureSandboxTest`, `smoke-test.sh`; with `bench`, desktopTest's `PictureBenchTest` also times pictures shown by master's ImageIO decode and by the core, the wait of a preview while the core's host threads are busy, and the memory of the pictures and of 10, 20 and 40 animations shown at once, into the job summary | about 12 min: build 4.5, desktopTest 0.7, smoke test 3.5 |
+| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `opengl-test.sh`, desktopTest with the snapshots and with the core's library for `PictureSandboxTest`, `smoke-test.sh`; with `bench`, desktopTest's `PictureBenchTest` also times pictures shown by master's ImageIO decode and by the core, the wait of a preview while the core's host threads are busy, and the memory of the pictures and of 10, 20 and 40 animations shown at once, into the job summary | 13–16 min: build 3.5–4.7, OpenGL test 1.7, desktopTest 1.6–2.2, smoke test 3.9–5.2, the other steps 2–3 |
 | `claude` (opt-in) | after `app` passed: its distributable at the first screen, then Claude Code drives it | about 4 min, Claude 3 |
 | `backend` (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
 | `release` (opt-in) | the latest release's .deb for this Ubuntu, onboarding only, to tell a branch's failure from the runner's | 1.5 min |
 
-Queueing for a runner adds from under a minute to 20 minutes. Results are artifacts: `desktop-smoke-test` (numbered screenshots, the text OCR read from each, `steps.log`, `checks.txt`, `app.log`), `desktop-test-report`, `desktop-snapshots` (below), `desktop-claude-test`, and the backend's logs; `desktop-app`, the distributable for manual tests and the Claude job, is kept 14 days. The job summaries list the checks, the desktopTest results and the Claude usage.
+Queueing for a runner adds from under a minute to 20 minutes. Results are artifacts: `desktop-smoke-test` (numbered screenshots, the text OCR read from each, `steps.log`, `checks.txt`, `app.log`), `desktop-test-report`, `desktop-snapshots` (below), `desktop-opengl-test` ([OpenGL](#opengl)), `desktop-claude-test`, and the backend's logs; `desktop-app`, the distributable for manual tests and the Claude job, is kept 14 days. The job summaries list the checks, the desktopTest results and the Claude usage.
 
 ## Scripts
 
 - `ui`: the UI driver. Compose for Desktop has no accessibility tree on Linux, so it finds text on screenshots by OCR (tesseract) and acts with xdotool on an Xvfb display. `ui` alone prints its commands: start (with app settings), shot, text, find, wait, click, right-click, click-text, scroll, type, key, avatar (a profile image's colour), ink (a text's height), do (several in a row), stop. `screen-text.py`, `screen-colour.py` and `screen-ink.py` are its helpers.
 - `smoke-test.sh <app dir> <out dir> [start|onboarding|setup|backend]`: the scripted cases; the default is onboarding, a local group, both layouts, and `tests/fixtures/test.jpg` and `logo-large-rgba.png` picked in the file dialog, resized by the core, previewed and sent in the group, then test.jpg pasted as a file path from the clipboard (xclip) and dropped from `DragFile.java`, a drag source over XDND, `logo-large-rgba.png` pasted as an `image/png` bitmap of the clipboard, sent as the core prepares its bytes, and `gif/animated.gif` sent, which must play in the chat. `setup` also creates a local group and makes the test SMP server the app's only names server; `backend` does that, connects to the seeded name, and checks both layouts.
+- `opengl-test.sh <app dir> <out dir>`: two starts of the app with Mesa's OpenGL, in a Debian 13 container ([OpenGL](#opengl)).
 - `backend.sh start <tar.gz> <dir>` / `stop <dir>`: the test backend, below.
 - `claude-test.sh`, `claude-test.md` (the prompt), `claude-scope` (whether the prompt uses the test backend, and optionally the session's turns and budget), `claude-guard.py`, `claude-usage.py`: the Claude job.
 - `build-core.sh`, `install-core.sh`, `build-backend.sh`, `earlier-run.sh`, `release-app.sh`, `test-summary.py`: builds, reuse and reports.
 - `DragFile.java <file> <x> <y>`: a window at x,y from which a drag offers the file, run by `java` as a source file; it prints whether the drop was accepted and exits.
 - `picture-profile.sh <out dir>`, with the input `profile`: `scripts/ci/picture-profile.c`, linked to the job's core, opens, draws and closes the preview of test.jpg, test.jpg at its full size and a 1 x 1 PNG in rounds and prints the median, 90th percentile and maximum of each call; then `perf stat` per round, `perf record` by library and symbol, and `bpftrace` with the wall time of the host's and the module's functions and of the mmap, mprotect, munmap, madvise and futex calls; the tables go to the job summary and the artifact `desktop-picture-profile`.
+
+## OpenGL
+
+The app job's step "Start app with OpenGL on Debian 13" runs `opengl-test.sh` in a `debian:trixie` container, with the distributable, Xvfb and Mesa's llvmpipe. The app starts twice with one home directory, for 40 s each, as the crash without the hidden zstd symbols (`package zstd` in cabal.project) occurs only at the second start, when Mesa's shader cache exists in that directory. The step fails when the app stops within 40 s, and prints the crashing frame and thread from the JVM's crash report, or when the last renderer info in the app's log names a graphics API other than `OPENGL`. With `-Dskiko.hardwareInfo.enabled=true`, a renderer info is printed by skiko for each graphics context, also after a fallback to software rendering. For each start, skiko's renderer info is printed in the job log: the graphics API, the vendor and the renderer's name. The step is limited to 5 minutes. The artifact `desktop-opengl-test` holds the app's logs and crash reports.
+
+- skiko renders with software when the OpenGL renderer is named `llvmpipe` (`notSupportedAdapters` in skiko's GraphicsApi.jvm.kt); Mesa's option `force_gl_renderer`, set in the environment, renames it.
+- The distributable loads the system's libcrypto.so.3, as the .deb does; Debian 13's requires libzstd.so.1, which is then loaded with the core's libraries.
+- The smoke test renders with software (`-Dskiko.renderApi=SOFTWARE` in `ui`).
 
 ## Snapshots
 

@@ -1,6 +1,6 @@
 # CI on GitHub's runners
 
-Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files and, `ios-sim` only, for one in the ios scope or with a core change ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
+Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files or cabal.project, `android-emu` also for one that changes the Nix files, and `ios-sim` also for one in the ios scope or with a core change ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
 
 ## Reduced build
 
@@ -66,7 +66,7 @@ a 5120 × 2880 PNG screenshot and a 2000 × 2000 PNG with alpha, and three of te
 A picture that master cannot decode is shown only, in a second table:
 the 2048 × 396 lossless WebP of the libwebp submodule, webp_js/test_webp_wasm.webp (1.3 MB).
 Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's alternating,
-and each in a child process for its peak RSS, with the apps' RTS options `-A64m -H64m -xn`:
+and each in a child process for its peak RSS, with the apps' RTS options `-A4m -kc4k -xn`:
 VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, and `ru_maxrss` on macOS.
 The table is written to the job summary, after the line "Patches:" with the variant's `SANDBOX_PATCHES`.
 The A/B of a patch compares tables of one runner, with `none` or the patches before it among its variants,
@@ -82,7 +82,7 @@ for a variant, `SANDBOX_PATCHES='<patterns>' cbits/media-sandbox/tools/prepare.s
 
 ### Scopes
 
-The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, build-linux on ubuntu-24.04-arm (aarch64) and the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
+The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core, build-linux on ubuntu-24.04-arm (aarch64) and the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios and ios-core. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
 
 #### core
 
@@ -166,10 +166,30 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   the renders and diff images are in the artifact `ios-sim-smoke-test`, in `snapshots/` and `snapshots-diff/`.
 - Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app" and "Run iOS unit tests" of build-ios.
 
+#### ios-core
+
+- Globs: `BUILD_CHANGES["ios-core"]` in packages_release.py:
+  the Nix files (flake.nix, flake.lock, scripts/nix/**), cabal.project and simplex-chat.cabal,
+  which set the C code of the iOS core and its compiler flags.
+- CI, in build-ios: Nix 2.35.6 with the zw3rk Hydra's cache,
+  then `aarch64-darwin-ios:lib:simplex-chat` of flake.nix, the iOS core that Hydra builds for releases
+  (step "Build iOS core with Nix"),
+  and `aarch64-darwin:lib:simplex-chat`, the same core with tagged JSON
+  (step "Build iOS core with tagged JSON with Nix").
+  Each build fails when its C compiler output has an instruction that the A7 lacks
+  (`checkCpu` in flake.nix, scripts/nix/check-cpu.awk;
+  code outside the check: [plan](../../plans/2026-12-14-ios-core-cpu.md#decisions)).
+  The core with Swift JSON is uploaded as the artifact `ios-core-nix` (14 days),
+  the package that scripts/ios/prepare.sh takes for a build on a device.
+- Local, on an Apple-silicon Mac with Nix:
+  ```sh
+  nix build '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"' '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
+  ```
+
 #### app workflows
 
-- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core.
-- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
+- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
+- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds and tests the 32-bit core and app (`armv7a`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
 #### packages
@@ -335,7 +355,7 @@ The scope commands run in build-linux after the core tests, with Node 22 and Pyt
 
 ## Starting a run
 
-Pushes start none of the app workflows. build.yml runs each for a pull request that changes its CI files, and ios-sim also for one in the [ios](#ios) scope or with a core change ([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
+Pushes start none of the app workflows. build.yml runs each for a pull request that changes its CI files or cabal.project, android-emu also for one that changes the Nix files, and ios-sim also for one in the [ios](#ios) scope or with a core change ([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
 
 | Input | iOS | Desktop | Android |
 |---|---|---|---|
@@ -343,7 +363,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `claude` | scripted test, then Claude | scripted test, then Claude | scripted test, then Claude |
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
-| `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), and the picture sandbox tests with them in an emulator of API 30 |
+| `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), with the scripted test on API 30, without images, then the picture sandbox tests in the same emulator |
 | `bench` | — | also the time and memory of pictures shown through the core against master's decoders, in the job summary | also the time and memory of pictures shown through the core against master's decoders, in the job summary |
 | `profile` | — | also the core's open, frame and close of a preview and of test.jpg at its full size timed, and of the preview profiled with perf and bpftrace, in the job summary | also the same calls timed in the emulator, also pinned to its fastest and slowest CPUs, with simpleperf; the harness and the core as the artifact `android-picture-profile` |
 | `bench_patches` | — | — | with `bench`: also a core for each line, a `SANDBOX_PATCHES` value (`\n` in JSON), such as `hs-jpeg-turbo/* mozjpeg/*` for all patches but stb's; the times of sending and showing pictures with each, after the default's, in the same emulator; the APKs as the artifact `android-bench-apps` |
@@ -370,7 +390,7 @@ An agent that runs these workflows in a fork follows [app-tests-agent.md](app-te
 
 | Run | iOS | Desktop | Android |
 |---|---|---|---|
-| Scripted test, builds reused | about 25 min, plus the wait for a macOS runner, which the team's builds share (minutes to an hour) | about 10 min | about 15 min |
+| Scripted test, builds reused | about 25 min, plus the wait for a macOS runner, which the team's builds share (minutes to an hour) | about 13 min | about 15 min |
 | The core rebuilt, after Haskell changes | 30–45 min more | about 25 min more | about 27 min more |
 | With the test backend | 20–45 min more when it is rebuilt, then about 10 min to start | about 30 min more when it is rebuilt, then a few minutes to start | as desktop, whose backend it shares |
 | With Claude on the smoke plan | 10–15 min more | about 4 min more | about 5 min more |

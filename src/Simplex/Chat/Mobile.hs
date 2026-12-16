@@ -62,7 +62,7 @@ import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), BasicAuth (..), ProtoServerWithAuth (..), ProtocolServer (..))
 import Simplex.Messaging.Util (AnyError (..), catchAll, catchAllErrors, liftEitherWith, safeDecodeUtf8)
-import System.IO (utf8)
+import System.IO (BufferMode (..), hSetBuffering, stderr, stdout, utf8)
 import System.Timeout (timeout)
 import qualified URI.ByteString as U
 #if !defined(dbPostgres)
@@ -183,7 +183,7 @@ foreign export ccall "chat_prepare_image" cChatPrepareImage :: CString -> CInt -
 
 foreign export ccall "chat_image_open" cChatImageOpen :: CString -> CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
 
-foreign export ccall "chat_image_next_frame" cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> IO CInt
+foreign export ccall "chat_image_next_frame" cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> CInt -> IO CInt
 
 foreign export ccall "chat_image_close" cChatImageClose :: Ptr () -> IO ()
 
@@ -207,6 +207,8 @@ cChatMigrateInit_ fp key keepKey conf background queueSize ctrl = do
   setLocaleEncoding utf8
   setFileSystemEncoding utf8
   setForeignEncoding utf8
+  hSetBuffering stdout LineBuffering
+  hSetBuffering stderr LineBuffering
 
   chatDbOpts <- mobileDbOpts fp key
   confirm <- peekCAString conf

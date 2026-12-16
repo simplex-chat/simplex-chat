@@ -1519,7 +1519,7 @@ int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t 
   return 0;
 }
 
-int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration)
+int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t height, uint32_t *duration)
 {
   Next call = {0};
   int status;
@@ -1527,7 +1527,7 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
   *duration = 0;
   if (session->frames_failure)
     return session->frames_failure;
-  if (session->frame_width == 0 || order > PIXELS_BGRA || !pixels || row_bytes < (size_t)session->frame_width * 4 ||
+  if (session->frame_width == 0 || order > PIXELS_BGRA || !pixels || row_bytes < (size_t)session->frame_width * 4 || height < session->frame_height ||
       row_bytes > SIZE_MAX / session->frame_height || !deadline_ns)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
   session->env.deadline_ns = deadline_ns;
