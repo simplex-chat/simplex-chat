@@ -2471,11 +2471,13 @@ final class PictureSandboxTests: XCTestCase {
         let gifName = "funnel-\(UUID().uuidString).gif"
         try FileManager.default.createDirectory(at: getAppFilePath(gifName).deletingLastPathComponent(), withIntermediateDirectories: true)
         try animatedGif().write(to: getAppFilePath(gifName))
+        defer { removeFile(gifName) }
         let gif = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9001, fileName: gifName, filePath: gifName)))
         XCTAssertEqual([gif.frameCount, Int(gif.image.size.width)], [3, 32])
         XCTAssertTrue(gif.animated)
         let jpegName = "funnel-\(UUID().uuidString).jpg"
         try XCTUnwrap(picture(CGSize(width: 40, height: 30), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(jpegName))
+        defer { removeFile(jpegName) }
         let still = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9002, fileName: jpegName, filePath: jpegName)))
         XCTAssertEqual([still.frameCount, Int(still.image.size.width), Int(still.image.size.height)], [1, 40, 30])
         XCTAssertFalse(still.animated)
@@ -2506,8 +2508,9 @@ final class PictureSandboxTests: XCTestCase {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let gif = try animatedGif()
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
-        let views = try (0..<6).map { (i: Int) -> AnimatedImageView in
-            let name = "playing-\(i)-\(UUID().uuidString).gif"
+        let names = (0..<6).map { "playing-\($0)-\(UUID().uuidString).gif" }
+        defer { names.forEach(removeFile) }
+        let views = try names.enumerated().map { (i, name) -> AnimatedImageView in
             try gif.write(to: getAppFilePath(name))
             let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: Int64(9100 + i), fileName: name, filePath: name)))
             return AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
