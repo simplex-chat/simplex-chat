@@ -233,7 +233,7 @@ private func loadPicture(_ source: PictureSource, key: String, box: CGSize? = ni
     return nil
 }
 
-func loadPickedImage(_ path: String) -> UIImage? {
+public func loadPickedImage(_ path: String) -> UIImage? {
     switch openPicture(.file(path, nil), picked: true) {
     case let .opened(frames): frames.nextFrame().map { UIImage(cgImage: $0.image) }
     case .unsupported: UIImage(contentsOfFile: path)
@@ -458,11 +458,13 @@ public func saveWallpaperFile(url: URL) -> String? {
 }
 
 public func saveWallpaperFile(image: UIImage) -> String? {
-    let hasAlpha = imageHasAlpha(image)
-    let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", hasAlpha ? "png" : "jpg", fullPath: true))
-    guard let dataResized = resizeImageToDataSize(image, maxDataSize: MAX_WALLPAPER_SIZE, hasAlpha: hasAlpha) else { return nil }
+    resizeImageToDataSize(image, maxDataSize: MAX_WALLPAPER_SIZE, hasAlpha: imageHasAlpha(image)).flatMap(saveWallpaperFile(data:))
+}
+
+public func saveWallpaperFile(data: Data) -> String? {
+    let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", ImageFileType.png.matches(data) ? "png" : "jpg", fullPath: true))
     do {
-        try dataResized.write(to: destFile)
+        try data.write(to: destFile)
         return destFile.lastPathComponent
     } catch {
         logger.error("FileUtils.saveWallpaperFile error: \(error.localizedDescription)")

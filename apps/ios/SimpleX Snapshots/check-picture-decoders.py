@@ -32,10 +32,6 @@ CAMERA_PHOTOS = [
     "Shared/Views/Helpers/ImagePicker.swift: as? UIImage",
 ]
 
-PICTURES_PREPARED_IN_THE_SANDBOX = [
-    "Shared/Views/Chat/ComposeMessage/ComposeView.swift: UIImage(data:",
-]
-
 VIDEO_FRAMES = [
     "SimpleXChat/ImageUtils.swift: copyCGImage",
 ]
@@ -51,7 +47,7 @@ for path in sorted(ios.rglob("*.swift")):
     for line in path.read_text().splitlines():
         if not line.lstrip().startswith("//"):
             found += [f"{name.as_posix()}: {m.group(0)}" for m in DECODE.finditer(line)]
-allowed = BUNDLED_PICTURES + PICKED_PICTURES_OF_OTHER_FORMATS + SHARED_SCREENSHOTS + CAMERA_PHOTOS + PICTURES_PREPARED_IN_THE_SANDBOX + VIDEO_FRAMES
+allowed = BUNDLED_PICTURES + PICKED_PICTURES_OF_OTHER_FORMATS + SHARED_SCREENSHOTS + CAMERA_PHOTOS + VIDEO_FRAMES
 unexpected = [f for f in sorted(set(found)) if found.count(f) > allowed.count(f)]
 missing = [a for a in sorted(set(allowed)) if found.count(a) < allowed.count(a)]
 for site in unexpected:

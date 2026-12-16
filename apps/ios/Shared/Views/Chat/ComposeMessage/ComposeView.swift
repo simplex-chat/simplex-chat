@@ -327,41 +327,32 @@ func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
 // Spec: spec/client/compose.md#UploadContent
 enum UploadContent: Equatable {
     case simpleImage(image: UIImage)
-    case preparedImage(image: UIImage, picture: Data, preview: String)
-    case animatedImage(image: UIImage, url: URL, preview: String)
-    case animationFile(image: UIImage, url: URL, preview: String)
+    case preparedImage(picture: Data?, preview: String)
+    case animatedImage(url: URL, preview: String)
+    case animationFile(url: URL, preview: String)
     case video(image: UIImage, url: URL, duration: Int)
-
-    var uiImage: UIImage {
-        switch self {
-        case let .simpleImage(image): return image
-        case let .preparedImage(image, _, _): return image
-        case let .animatedImage(image, _, _): return image
-        case let .animationFile(image, _, _): return image
-        case let .video(image, _, _): return image
-        }
-    }
 
     func imagePreview() async -> String? {
         switch self {
-        case let .preparedImage(_, _, preview), let .animatedImage(_, _, preview), let .animationFile(_, _, preview): return preview
-        default: return await resizeImageToStrSize(uiImage, maxDataSize: 14000)
+        case let .preparedImage(_, preview), let .animatedImage(_, preview), let .animationFile(_, preview): return preview
+        case let .simpleImage(image), let .video(image, _, _): return await resizeImageToStrSize(image, maxDataSize: 14000)
         }
     }
 
-    static func loadImageFileFromURL(url: URL, maxSize: Int64 = MAX_IMAGE_SIZE) -> UploadContent? {
-        switch preparePicture(url, maxSize: maxSize, previewMaxSize: 14000) {
-        case let .prepared(picture?, preview):
-            if let data = Data(base64Encoded: picture), let image = UIImage(data: data) {
-                return .preparedImage(image: image, picture: data, preview: preview)
+    static func loadImageFileFromURL(url: URL, maxSize: Int64? = MAX_IMAGE_SIZE, square: Bool = false) -> UploadContent? {
+        switch preparePicture(url, square: square, maxSize: maxSize, previewMaxSize: square ? 12500 : 14000) {
+        case let .prepared(picture, preview):
+            let data = picture.flatMap { Data(base64Encoded: $0) }
+            if data != nil || maxSize == nil {
+                return .preparedImage(picture: data, preview: preview)
             }
         case let .animation(preview):
-            if let image = imageFromBase64(preview), let tempUrl = copyToTempFile(url) {
-                return .animatedImage(image: image, url: tempUrl, preview: preview)
+            if let tempUrl = copyToTempFile(url) {
+                return .animatedImage(url: tempUrl, preview: preview)
             }
         case let .animationBeyondOthers(preview):
-            if let image = imageFromBase64(preview), let tempUrl = copyToTempFile(url) {
-                return .animationFile(image: image, url: tempUrl, preview: preview)
+            if let tempUrl = copyToTempFile(url) {
+                return .animationFile(url: tempUrl, preview: preview)
             }
         case .unsupported:
             if let image = UIImage(contentsOfFile: url.path) {
@@ -371,7 +362,7 @@ enum UploadContent: Equatable {
             logger.error("UploadContent: picture refused: \(refusal)")
         case let .transient(failure):
             logger.error("UploadContent: picture not prepared: \(failure)")
-        case .prepared(nil, _), .tooLarge: ()
+        case .tooLarge: ()
         }
         return nil
     }
@@ -1673,11 +1664,11 @@ struct ComposeView: View {
             return switch uploadContent {
             case let .simpleImage(image):
                 (saveImage(image), .image(text: text, image: previewImage))
-            case let .preparedImage(_, picture, _):
-                (savePreparedImage(picture), .image(text: text, image: previewImage))
-            case let .animatedImage(_, url, _):
+            case let .preparedImage(picture, _):
+                (picture.flatMap(savePreparedImage), .image(text: text, image: previewImage))
+            case let .animatedImage(url, _):
                 (animationCryptoFile(url), .image(text: text, image: previewImage))
-            case let .animationFile(_, url, _):
+            case let .animationFile(url, _):
                 (animationCryptoFile(url), .file(text))
             case let .video(_, url, duration):
                 (moveTempFileFromURL(url), .video(text: text, image: previewImage, duration: duration))

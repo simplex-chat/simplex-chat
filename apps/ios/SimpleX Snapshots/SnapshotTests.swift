@@ -2507,19 +2507,33 @@ final class PictureSandboxTests: XCTestCase {
         let jpeg = try file("compose.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
         guard case let .prepared(sent?, preview) = preparePicture(jpeg, previewMaxSize: 14000) else { return XCTFail("not prepared") }
         XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
-        guard case let .preparedImage(image, data, contentPreview)? = UploadContent.loadImageFileFromURL(url: jpeg) else { return XCTFail("no prepared content") }
-        XCTAssertEqual([Int(image.size.width), Int(image.size.height)], [640, 480])
+        guard case let .preparedImage(data?, contentPreview)? = UploadContent.loadImageFileFromURL(url: jpeg) else { return XCTFail("no prepared content") }
         XCTAssertEqual(data, Data(base64Encoded: sent))
         XCTAssertEqual(contentPreview, preview)
         guard case let .prepared(nil, square) = preparePicture(jpeg, square: true, maxSize: nil, previewMaxSize: 12500) else { return XCTFail("no square preview") }
         XCTAssertEqual(imageFromBase64(square).map { $0.size.width == $0.size.height }, true)
+        XCTAssertEqual(UploadContent.loadImageFileFromURL(url: jpeg, maxSize: nil, square: true), .preparedImage(picture: nil, preview: square))
         let gif = try file("compose.gif", animatedGif())
         guard case .animation = preparePicture(gif, previewMaxSize: 14000) else { return XCTFail("not an animation") }
-        guard case let .animatedImage(_, url, _)? = UploadContent.loadImageFileFromURL(url: gif) else { return XCTFail("no animated content") }
+        guard case let .animatedImage(url, _)? = UploadContent.loadImageFileFromURL(url: gif) else { return XCTFail("no animated content") }
         XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: gif))
         let broken = try file("compose-broken.jpg", Data([0xFF, 0xD8, 0xFF, 0xD9]))
         guard case .refused = preparePicture(broken, previewMaxSize: 14000) else { return XCTFail("not refused") }
         XCTAssertNil(UploadContent.loadImageFileFromURL(url: broken))
+    }
+
+    func testWallpaperOfPreparedBytesAndOfAnAnimationsFirstFrame() throws {
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let jpeg = try file("wallpaper.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
+        let prepared = try XCTUnwrap(UploadContent.loadImageFileFromURL(url: jpeg, maxSize: MAX_WALLPAPER_SIZE))
+        guard case let .preparedImage(data?, _) = prepared else { return XCTFail("not prepared") }
+        let saved = try XCTUnwrap(saveWallpaper(prepared))
+        defer { removeWallpaperFile(fileName: saved) }
+        XCTAssertEqual(try Data(contentsOf: getWallpaperFilePath(saved)), data)
+        let animation = try XCTUnwrap(UploadContent.loadImageFileFromURL(url: file("wallpaper.gif", animatedGif()), maxSize: MAX_WALLPAPER_SIZE))
+        let frame = try XCTUnwrap(saveWallpaper(animation))
+        defer { removeWallpaperFile(fileName: frame) }
+        XCTAssertEqual(loadPickedImage(getWallpaperFilePath(frame).path)?.size, CGSize(width: 32, height: 32))
     }
 
     @MainActor

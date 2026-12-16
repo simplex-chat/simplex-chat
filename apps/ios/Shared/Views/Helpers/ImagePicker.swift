@@ -11,19 +11,24 @@ import PhotosUI
 import SimpleXChat
 
 struct LibraryImagePicker: View {
-    @Binding var image: UIImage?
+    @Binding var image: String?
     var didFinishPicking: (_ didSelectImage: Bool) async -> Void
     @State var mediaAdded = false
 
     var body: some View {
-        LibraryMediaListPicker(addMedia: addMedia, selectionLimit: 1, didFinishPicking: didFinishPicking)
+        LibraryMediaListPicker(addMedia: addMedia, selectionLimit: 1, pictureMaxSize: nil, square: true, didFinishPicking: didFinishPicking)
     }
 
     private func addMedia(_ content: UploadContent) async {
         if mediaAdded { return }
+        let picked: String?
+        switch content {
+        case let .preparedImage(_, preview), let .animatedImage(_, preview), let .animationFile(_, preview): picked = preview
+        case let .simpleImage(image), let .video(image, _, _): picked = await resizeImageToStrSize(cropToSquare(image), maxDataSize: 12500)
+        }
         await MainActor.run {
             mediaAdded = true
-            image = content.uiImage
+            image = picked
         }
     }
 }
@@ -33,7 +38,8 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
     var addMedia: (_ content: UploadContent) async -> Void
     var selectionLimit: Int
     var filter: PHPickerFilter = .any(of: [.images, .videos])
-    var pictureMaxSize = MAX_IMAGE_SIZE
+    var pictureMaxSize: Int64? = MAX_IMAGE_SIZE
+    var square = false
     var finishedPreprocessing: () -> Void = {}
     var didFinishPicking: (_ didSelectItems: Bool) async -> Void
 
@@ -75,7 +81,7 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
             await withCheckedContinuation { cont in
                 loadFileURL(p, type: imageFileType(p)) { url in
                     if let url = url {
-                        let img = UploadContent.loadImageFileFromURL(url: url, maxSize: self.parent.pictureMaxSize)
+                        let img = UploadContent.loadImageFileFromURL(url: url, maxSize: self.parent.pictureMaxSize, square: self.parent.square)
                         cont.resume(returning: img)
                     } else {
                         cont.resume(returning: nil)
