@@ -227,7 +227,7 @@ class CustomUITextField: UITextView, UITextViewDelegate {
     func textViewDidChange(_ textView: UITextView) {
         placeholderLabel.isHidden = !text.isEmpty
         if textView.markedTextRange == nil {
-            var images: [UploadContent] = []
+            var attachments: [Data] = []
             var rangeDiff = 0
             let newAttributedText = NSMutableAttributedString(attributedString: textView.attributedText)
             textView.attributedText.enumerateAttribute(
@@ -236,9 +236,7 @@ class CustomUITextField: UITextView, UITextViewDelegate {
                 options: [],
                 using: { value, range, _ in
                     if let attachment = (value as? NSTextAttachment)?.fileWrapper?.regularFileContents {
-                        if let content = UploadContent.loadImageData(attachment) {
-                            images.append(content)
-                        }
+                        attachments.append(attachment)
                         newAttributedText.replaceCharacters(in: NSMakeRange(range.location - rangeDiff, range.length), with: "")
                         rangeDiff += range.length
                     }
@@ -247,7 +245,15 @@ class CustomUITextField: UITextView, UITextViewDelegate {
             if textView.attributedText != newAttributedText {
                 textView.attributedText = newAttributedText
             }
-            onTextChanged(textView.text, images)
+            onTextChanged(textView.text, [])
+            if !attachments.isEmpty {
+                Task.detached(priority: .userInitiated) {
+                    let images = attachments.compactMap(UploadContent.loadImageData)
+                    if !images.isEmpty {
+                        await MainActor.run { self.onTextChanged(self.text, images) }
+                    }
+                }
+            }
         }
     }
     

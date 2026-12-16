@@ -2537,6 +2537,27 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testWallpaperLoadsOffTheMainThread() throws {
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let name = try XCTUnwrap(saveWallpaperFile(data: XCTUnwrap(picture(CGSize(width: 64, height: 48), .green).jpegData(compressionQuality: 0.9))))
+        var loaded = false
+        let imageLoaded = WallpaperType.imageLoaded
+        WallpaperType.imageLoaded = { loaded = true }
+        defer {
+            WallpaperType.imageLoaded = imageLoaded
+            removeWallpaperFile(fileName: name)
+        }
+        let wallpaper = WallpaperType.image(name, 1, .fill)
+        XCTAssertNil(wallpaper.uiImage)
+        let deadline = Date.now.addingTimeInterval(5)
+        while !loaded && Date.now < deadline {
+            RunLoop.main.run(until: Date.now.addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(loaded)
+        XCTAssertEqual(wallpaper.uiImage?.size, CGSize(width: 64, height: 48))
+    }
+
+    @MainActor
     func testSixthAnimationShowsItsFirstFrame() throws {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let gif = try animatedGif()
