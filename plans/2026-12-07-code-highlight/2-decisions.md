@@ -128,7 +128,7 @@ its D1 to D7 in that order, and merged into this plan by D3.
 
 ### D16 (Q6). Rules written here, in Haskell, in the core
 - Decision: highlighting is built as rules written here, in Haskell, in the core, for the 8 languages in real use.
-  It is option A of Q6, chosen from four ways measured on GHC 9.14.2 ([1-06](images/1-06-build-options.svg)).
+  It is option A of Q6.
 - Date: 2026-12-16
 - Place: the SimpleX group of this session, at about 12:40 UTC, an answer to the recommendation.
 - Shapes: R1, R5, the system design, part 3

@@ -305,7 +305,6 @@ flowchart LR
 ```
 
 The message protocol is unchanged: the tokens are found from the text where the text is parsed today.
-D16 chose this way of the four measured: [1-06](images/1-06-build-options.svg).
 
 Diffs: the plugin's hook makes the step's final text, and the service posts it as today.
 It is sent as a long message when the text is longer than a message is today.
