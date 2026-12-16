@@ -297,6 +297,34 @@ The phone benchmarks of parts 4 and 5 decide D11 for these sends.
 
 The stb patches are kept as one unit until the phone benchmarks of part 4, which decide whether they stay.
 
+The phone benchmark of part 5, on 16 Dec: a Samsung Galaxy A34 (Dimensity 1080, Android 13) in Device Farm,
+one session, android-emu's `android-bench-apps` of run 49735962601 in this order: all patches, without stb's,
+all patches with `-O3` in simplex-chat's C options (`bench_cc`), all patches again.
+`chat_prepare_image` of a picked picture, the median of 7 rounds after 2, in ms:
+
+| Core | Photo 4032 × 3024 JPEG | Photo 1600 × 1200 JPEG | Screenshot 1179 × 2556 PNG |
+|---|---|---|---|
+| all patches, first | 2550.7 | 824.2 | 1356.8 |
+| without stb's | 2502.4 | 805.9 | 1368.2 |
+| all patches, `-O3` | 2551.1 | 814.8 | 1364.3 |
+| all patches, last | 2545.1 | 813.0 | 1371.1 |
+
+Against the mean of the two rounds with all patches, which differ by up to 1.4%, the sends without stb's patches
+change by -1.8%, -1.6% and +0.3%, and with `-O3` by +0.1%, -0.5% and 0.0%.
+
+Memory added by animations shown at once, 480 × 360, 30 frames, in MB, master's player against the core's:
+
+| Run | 10 | 20 | 40 |
+|---|---|---|---|
+| desktop, run 49651557296 | 29 / 41 | 75 / 47 | 110 / 48 |
+| desktop, run 49705938492 | 66 / 20 | 131 / 47 | 171 / 76 |
+| Android emulator, run 49705935815 | 28 / 20 | 49 / 25 | 100 / 45 |
+| Android emulator, run 49716645381 | 26 / 16 | 51 / 33 | 96 / 44 |
+| Galaxy A34 | 27 / 16 | 50 / 24 | 99 / 37 |
+
+The desktop rows are the RSS that the test JVM adds, which moved by up to 37 MB between runners for the same
+player; at 5 playing animations the core's memory stays near 50 MB on desktop and 40 MB on the phone for any count.
+
 Readers, by the signature of the bytes:
 
 | Format | Reads | Decode size | Behaviour |
