@@ -631,6 +631,11 @@ container runs as: `install -d webapps`.
 service account key when `[apple]` and `[google]` are configured. The folder must exist before
 `docker compose up`: compose refuses to start rather than create it empty.
 
+`compose.yml` also mounts the folder `scripts/store-service/data/store-service/`, writable, at
+`/var/lib/simplex-store-service`, for `[sanctions] payments_block_file` (see
+[Sanctioned addresses](#sanctioned-addresses)). It must exist before `docker compose up`, owned by
+`USER_UID`: `install -d data/store-service`.
+
 On PostgreSQL the service holds an advisory lock on its database for as long as it runs, so a second
 process on the same database, `--run-cli` included, stops at start with `another store service holds
 this database`: two would send with the gas key's nonces and run the chat agent's queues together. Stop
@@ -819,7 +824,7 @@ git clone https://github.com/simplex-chat/simplex-chat && cd simplex-chat
 git submodule update --init apps/simplex-domains
 cd scripts/store-service
 printf '%s\n' COMPOSE_FILE=compose.yml:compose.dev.yml BADGE_DB_CONN=postgresql://simplex@127.0.0.1:5433/store_service > .env
-install -d webapps
+install -d webapps data/store-service
 docker compose up -d --build
 ```
 
@@ -1425,19 +1430,20 @@ invoice records `screened_at` and the list's read time, `sanctions_read_at`. Pay
 read are retried each pass, and each invoice's reason is told to the group once while it lasts.
 
 With `[names]` and `addresses_file`, and with `payments_from_block` and `payments_block_file`, set
-together, the service screens the payers of the ether paid for names to `[chain] controller`. Every 10
-minutes it reads the controller's `NameRegistered` and `NameRenewed` logs, 100 blocks a query, up to
-the block at the confirmation depth: from the block after the one in `payments_block_file`, or,
-without the file, from `payments_from_block`, the controller's creation block (26456860 on mainnet, 0
-on a dev chain). The payers of a registration whose base cost plus premium is above 0 are its
+together, the service screens the payers of the ether paid for names to `[chain] controller`; it
+refuses to start with the two set but without `[names]` or `addresses_file`. Every 10 minutes, once
+a list has been read from `addresses_file`, it reads the controller's `NameRegistered` and
+`NameRenewed` logs, 100 blocks a query, up to the block at the confirmation depth: from the block
+after the one in `payments_block_file`, or, without the file, from `payments_from_block`, the
+controller's creation block (26456860 on mainnet, 0 on a dev chain). The payers of a registration whose base cost plus premium is above 0 are its
 transaction's sender and the name's owner, and of a renewal whose cost is above 0 its sender;
 registrations and renewals through `[chain] sponsor`, as the service's are, cost 0 there. A payment
 with a listed payer is logged and told to the group with the name, the transaction, the payment's
 date and the listed addresses with their entries; then the query's last block is written to the
 file. A failed read is logged, and its blocks are read again at the next pass. Each payment is
 screened once, against the list read at that time. The file's folder must be writable by the service
-and kept across restarts, as a mounted folder in Docker: without the file, every payment is screened
-and told again.
+and kept across restarts, as `/var/lib/simplex-store-service` of [Deployment](#deployment) is: without
+the file, every payment is screened and told again.
 
 A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
 the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk

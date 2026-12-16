@@ -184,7 +184,8 @@ private_key = replace-me
 ;addresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt
 ; with [names], both or neither: every 10 minutes the payers of the ether paid for names to [chain]
 ; controller are screened, from this block, the controller's creation block, and the last block
-; screened is kept in the file, in a folder the service can write, kept across restarts
+; screened is kept in the file, in /var/lib/simplex-store-service, which compose.yml mounts from
+; ./data/store-service
 ;payments_from_block = 26456860
 ;payments_block_file = /var/lib/simplex-store-service/payments-block
 
