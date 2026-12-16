@@ -2503,6 +2503,22 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
     }
 
+    func testRefusalAcrossTheClearingIsNotKept() {
+        let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        var opens = 0
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            opens += 1
+            if opens == 1 { clearRefusedPictures() }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertEqual(opens, 2)
+    }
+
     func testComposedPictures() throws {
         let jpeg = try file("compose.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
         guard case let .prepared(sent?, preview) = preparePicture(jpeg, previewMaxSize: 14000) else { return XCTFail("not prepared") }
