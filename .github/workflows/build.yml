@@ -60,7 +60,7 @@ jobs:
   variables:
     runs-on: ubuntu-latest
     outputs:
-      GHC_VER: 9.6.3
+      GHC_VER: 9.14.2
       JAVA_VER: 17
     steps:
       - name: Dummy job when we have just simple variables
@@ -91,6 +91,7 @@ jobs:
       haskell: ${{ steps.changes.outputs.haskell }}
       kotlin: ${{ steps.changes.outputs.kotlin }}
       ios: ${{ steps.changes.outputs.ios }}
+      ios-core: ${{ steps.changes.outputs.ios-core }}
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
@@ -247,7 +248,6 @@ jobs:
       packages: write
     env:
       image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
-      source_hashes: dist-newstyle/sources.sha256
     concurrency: &linux-concurrency
       group: ${{ github.workflow }}-${{ github.ref }}-linux-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.ghc }}${{ matrix.postgres && '-postgres' || '' }}-${{ needs.maybe-release.outputs.libs_tag }}
       cancel-in-progress: ${{ github.event_name != 'push' }}
@@ -273,12 +273,6 @@ jobs:
         uses: actions/checkout@v3
         with:
           submodules: recursive
-
-      - name: Setup swap
-        if: matrix.ghc == '8.10.7' && matrix.should_run == true
-        uses: ./.github/actions/swap
-        with:
-          swap-size-gb: 30
 
       - name: Get UID and GID
         id: ids
@@ -433,10 +427,6 @@ jobs:
         if: steps.restore-build-lib.outcome == 'success' && steps.restore-build-lib.outputs.cache-matched-key == ''
         run: echo "::warning title=Cache miss::${{ steps.keys.outputs.dist_lib }}-${{ env.branch }}"
 
-      - name: Set old timestamps on unchanged sources (GHC 8.10.7)
-        if: matrix.ghc == '8.10.7' && steps.restore-build.outputs.cache-matched-key != '' && hashFiles(env.source_hashes) != ''
-        run: scripts/ci/source-timestamps.sh restore ${{ env.source_hashes }}
-
       - name: Prepare cabal.project.local
         if: matrix.should_run == true
         shell: bash
@@ -476,11 +466,6 @@ jobs:
           mkdir -p release-libs/$name/libs
           find apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-${{ matrix.arch }} -maxdepth 1 -type f -exec cp {} release-libs/$name/libs/ \;
           (cd release-libs/$name && zip -r ../$name.zip libs)
-
-      - name: Record source hashes (GHC 8.10.7)
-        if: matrix.should_run == true && matrix.ghc == '8.10.7'
-        shell: docker exec -t builder sh -eu {0}
-        run: scripts/ci/source-timestamps.sh record ${{ env.source_hashes }}
 
       - name: Compute dependency cache key
         id: hash-deps
@@ -697,6 +682,7 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         shell: bash
         run: |
+          git add --intent-to-add tests/fixtures
           git diff > "$RUNNER_TEMP/generated-files.patch"
           git diff --stat --exit-code
 
@@ -832,10 +818,6 @@ jobs:
             ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-
             ${{ steps.keys.outputs.dist }}-O0-
 
-      - name: Set old timestamps on unchanged sources for -O0 build (GHC 8.10.7)
-        if: ${{ !cancelled() && matrix.ghc == '8.10.7' && steps.restore-build-o0.outputs.cache-matched-key != '' && hashFiles(env.source_hashes) != '' }}
-        run: scripts/ci/source-timestamps.sh restore ${{ env.source_hashes }}
-
       - name: Build at -O0 for pull request caches
         id: build-o0
         if: ${{ !cancelled() && steps.remove-o2.outcome == 'success' }}
@@ -843,11 +825,6 @@ jobs:
         run: |
           scripts/ci/prune-old-builds.sh dist-newstyle
           cabal build -j --enable-tests --ghc-options=-O0
-
-      - name: Record source hashes for -O0 build (GHC 8.10.7)
-        if: ${{ !cancelled() && matrix.ghc == '8.10.7' && steps.build-o0.outcome == 'success' }}
-        shell: docker exec -t builder sh -eu {0}
-        run: scripts/ci/source-timestamps.sh record ${{ env.source_hashes }}
 
       - name: Save -O0 build directory to cache
         if: ${{ !cancelled() && steps.build-o0.outcome == 'success' && steps.restore-build-o0.outputs.cache-hit != 'true' }}
@@ -868,7 +845,6 @@ jobs:
       packages: write
     env:
       image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
-      source_hashes: dist-newstyle/sources.sha256
     concurrency: *linux-concurrency
     strategy:
       fail-fast: false
@@ -895,7 +871,6 @@ jobs:
       packages: write
     env:
       image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
-      source_hashes: dist-newstyle/sources.sha256
       cache_o0: false
     concurrency: *linux-concurrency
     strategy:
@@ -920,35 +895,6 @@ jobs:
             hash: 'sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab'
             kotlin: false
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check audio' || '' }}
-    steps: *linux-steps
-
-  build-linux-ghc8:
-    name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
-    needs: [maybe-release, variables]
-    if: ${{ needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true' && !(github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) }}
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: write
-      packages: write
-    env:
-      image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
-      source_hashes: dist-newstyle/sources.sha256
-      opt: O0
-      ghc_options: --ghc-options=-O0
-      cache_o0: false
-    concurrency: *linux-concurrency
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: 22.04
-            os_underscore: 22_04
-            arch: x86_64
-            runner: "ubuntu-22.04"
-            ghc: "8.10.7"
-            hash: 'sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5'
-            should_run: true
-            kotlin: false
     steps: *linux-steps
 
 # =================================
@@ -1080,7 +1026,6 @@ jobs:
       packages: write
     env:
       image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
-      source_hashes: dist-newstyle/sources.sha256
       opt: O0
       ghc_options: --ghc-options=-O0
       cache_o0: false
@@ -1154,7 +1099,7 @@ jobs:
         id: toolchain-key
         if: matrix.should_run == true && env.release != 'true'
         shell: bash
-        run: echo "key=ghcup-${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}-cabal3.10.2.0-$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=ghcup-${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}-cabal3.16.1.0-$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore toolchain from cache
         id: restore-toolchain
@@ -1164,7 +1109,7 @@ jobs:
           path: |
             ~/.ghcup/ghc/${{ matrix.ghc }}
             ~/.ghcup/bin/*-${{ matrix.ghc }}
-            ~/.ghcup/bin/cabal-3.10.2.0
+            ~/.ghcup/bin/cabal-3.16.1.0
           key: ${{ steps.toolchain-key.outputs.key }}
 
       - name: Warn if toolchain not in cache
@@ -1187,7 +1132,7 @@ jobs:
           path: |
             ~/.ghcup/ghc/${{ matrix.ghc }}
             ~/.ghcup/bin/*-${{ matrix.ghc }}
-            ~/.ghcup/bin/cabal-3.10.2.0
+            ~/.ghcup/bin/cabal-3.16.1.0
           key: ${{ steps.toolchain-key.outputs.key }}
 
       - name: Install OpenSSL
@@ -1394,6 +1339,7 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         shell: bash
         run: |
+          git add --intent-to-add tests/fixtures
           git diff > "$RUNNER_TEMP/generated-files.patch"
           git diff --stat --exit-code
 
@@ -1523,7 +1469,7 @@ jobs:
   build-ios:
     name: "macos-latest (iOS)"
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios == 'true'
+    if: needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.ios-core == 'true'
     runs-on: macos-latest
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-ios
@@ -1533,14 +1479,17 @@ jobs:
         uses: actions/checkout@v3
 
       - name: Point Command Line Tools SDK to Xcode SDK
+        if: needs.maybe-release.outputs.ios == 'true'
         shell: bash
         run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 
       - name: Check the previews listed in the snapshot tests
+        if: needs.maybe-release.outputs.ios == 'true'
         shell: bash
         run: python3 "apps/ios/SimpleX Snapshots/check-previews.py"
 
       - name: Build iOS app
+        if: needs.maybe-release.outputs.ios == 'true'
         timeout-minutes: 60
         shell: bash
         run: |
@@ -1557,6 +1506,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Run iOS unit tests
+        if: needs.maybe-release.outputs.ios == 'true'
         timeout-minutes: 30
         shell: bash
         run: |
@@ -1578,6 +1528,42 @@ jobs:
             CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER=
+
+      - name: Build iOS core with Nix
+        id: ios-core
+        if: ${{ !cancelled() && needs.maybe-release.outputs.ios-core == 'true' }}
+        timeout-minutes: 300
+        shell: bash
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/install" https://releases.nixos.org/nix/nix-2.35.6/install
+          echo "6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e  $RUNNER_TEMP/install" | shasum -a 256 -c
+          cat > "$RUNNER_TEMP/nix.conf" << EOF
+          experimental-features = nix-command flakes
+          max-jobs = auto
+          cores = 0
+          substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+          trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+          EOF
+          sh "$RUNNER_TEMP/install" --daemon --yes --no-channel-add --nix-extra-conf-file "$RUNNER_TEMP/nix.conf"
+          /nix/var/nix/profiles/default/bin/nix build -L --out-link "$RUNNER_TEMP/result" '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
+          mkdir "$RUNNER_TEMP/core"
+          cp "$RUNNER_TEMP"/result/pkg-ios-aarch64-swift-json.zip "$RUNNER_TEMP/core"
+
+      - name: Upload iOS core
+        if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-core-nix
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Build iOS core with tagged JSON with Nix
+        if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
+        timeout-minutes: 120
+        shell: bash
+        run: /nix/var/nix/profiles/default/bin/nix build -L --no-link '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
 
 # =========================
 #      App workflows
@@ -2133,7 +2119,7 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-ghc8, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
+    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:

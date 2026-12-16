@@ -4,8 +4,8 @@
 # cache and needs about 15 GB.
 
 ARG UBUNTU=24.04
-ARG GHC=9.6.3
-ARG CABAL=3.10.2.0
+ARG GHC=9.14.2
+ARG CABAL=3.16.1.0
 ARG NODE=24
 
 # The checkout page's dist/ is gitignored, so this stage builds it.
@@ -25,17 +25,15 @@ WORKDIR /names/webapp
 COPY apps/simplex-domains/webapp/package.json apps/simplex-domains/webapp/package-lock.json ./
 RUN npm ci
 COPY apps/simplex-domains /names
-ARG VITE_MOVED_TO=https://simplex.domains
 RUN npm run build
 
-# The webapps service: copies the two builds into the folder Caddy serves, mounted at /out.
+# The webapps service: copies the badges build into the folder Caddy serves, mounted at /out.
 FROM ubuntu:${UBUNTU} AS webapps
 
 RUN apt-get update && apt-get install -y --no-install-recommends rsync && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=badges /badges/dist /srv/badges
-COPY --from=names /names/webapp/dist /srv/names
 
 # --delay-updates renames every new file into place at the end, so a shell never precedes its assets.
 ENTRYPOINT ["rsync", "-rlpt", "--delete-after", "--delay-updates", "/srv/", "/out/"]

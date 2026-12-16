@@ -2765,7 +2765,7 @@
     <string name="simplex_name_no_valid_link">Nincs érvényes hivatkozás</string>
     <string name="simplex_name_no_valid_link_desc">A(z) %1$s SimpleX-név regisztrálva van, de nem rendelkezik érvényes hivatkozással.</string>
     <string name="simplex_name_unconfirmed">Megerősítetlen név</string>
-    <string name="simplex_name_unconfirmed_desc">A(z) %1$s SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Adja hozzá a címéhez vagy a csatornaprofiljához, amennyiben Ön a tulajdonosa.</string>
+    <string name="simplex_name_unconfirmed_desc">A(z) %1$s SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Ha Ön regisztrálta, adja hozzá a címéhez vagy a csatornaprofiljához.</string>
     <string name="verify_simplex_name_action">Név ellenőrzése</string>
     <string name="verify_simplex_names">SimpleX-nevek ellenőrzése</string>
     <string name="simplex_name_not_verified">Nincs ellenőrizve a SimpleX-név</string>
@@ -2793,8 +2793,8 @@
     <string name="signature_missing_alert_title">Hiányzik az aláírás</string>
     <string name="signature_missing_alert_desc">A csatorna aláírásának bevezetése előtt küldték, vagy hamis.</string>
     <string name="channel_simplex_name">Csatorna SimpleX-neve</string>
-    <string name="get_simplex_name_beta">SimpleX-név beszerzése (béta)</string>
-    <string name="register_test_name">Útmutató egy név regisztrálásához tesztelési céllal</string>
+    <string name="get_simplex_name_beta">SimpleX-név beállítása</string>
+    <string name="names_registered_at">A nevek itt regisztrálhatók:</string>
     <string name="remove_name">Név eltávolítása</string>
     <string name="save_simplex_name_question">Menti a SimpleX-nevet?</string>
     <string name="to_verify_channel_member_key">A kulcsok ellenőrzéséhez ezzel a feliratkozóval hasonlítsa össze (vagy olvassa be) az eszközökön található kódot.</string>
@@ -2814,11 +2814,6 @@
     <string name="share_text_file_servers">Fájlkiszolgálók: %s</string>
     <string name="group_invitations">Meghívások csoportokba</string>
     <string name="forwarded_from">továbbítva innen</string>
-    <string name="countdown_hrs_min_sec">%1$02d óra %2$02d perc %3$02d mp</string>
-    <string name="simplex_name_sales_footer">A közösségi finanszírozásban részt vevő befektetők már az értékesítés megkezdése előtt lefoglalhatnak SimpleX-neveket:</string>
-    <string name="simplex_name_sales">SimpleX-nevek értékesítésének kezdete:</string>
-    <string name="until_register_simplex_domain">egy SimpleX-domainnév regisztrációjáig</string>
-    <string name="update_app_register_simplex_domain">Frissítse az alkalmazást egy SimpleX-domainnév regisztrálásához</string>
     <string name="info_row_file_expires">Eddig érhető el a fájl</string>
     <string name="file_expired">Már nem érhető el a fájl</string>
     <string name="info_row_file_expired">Eddig volt elérhető a fájl</string>
@@ -3051,11 +3046,12 @@
     <string name="badges_investor_offer_legend">Fektessen be legalább 1000 dollárt, és szerezzen egy ingyenes legendás kitűzőt.</string>
     <string name="badges_investor_offer_supporter">Fektessen be legalább 100 dollárt, és szerezzen egy ingyenes kitűzőt.</string>
     <string name="v7_1_supporter_badge_descr">A nagyméretű fájlok hosszabb ideig érhetők el az átjátszókon.</string>
-    <string name="whats_new_learn_more">Tudjon meg többet</string>
+    <string name="whats_new_learn_more">Tudjon meg többet.</string>
     <string name="badges_investor_offer_learn_more">Tudjon meg többet a Wefunder oldalon</string>
     <string name="v7_1_invest">Legyen az Öné a SimpleX egy része! 🚀</string>
     <string name="v7_1_channels">Biztonságosabb csatornák</string>
-    <string name="v7_1_simplex_names_descr">Az akció december 12-én kezdődik.</string>
+    <string name="v7_1_simplex_names_descr">A regisztráció december 12-én indul.</string>
+    <string name="v7_1_simplex_names_open_descr">A regisztráció megnyílt.</string>
     <string name="v7_1_simplex_names">Nyilvános SimpleX-nevek</string>
     <string name="v7_1_supporter_badge_get">Támogassa a SimpleXet és szerezzen egy kitűzőt.</string>
     <string name="v7_1_supporter_badge_have">Önnek már van egy kitűzője!</string>

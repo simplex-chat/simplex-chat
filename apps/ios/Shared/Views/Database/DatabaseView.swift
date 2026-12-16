@@ -21,6 +21,7 @@ enum DatabaseAlert: Identifiable {
     case chatDeleted
     case deleteLegacyDatabase
     case deleteFilesAndMedia
+    case deleteDatabaseBackup
     case setChatItemTTL(ttl: ChatItemTTL)
     case error(title: String, error: String = "")
 
@@ -36,6 +37,7 @@ enum DatabaseAlert: Identifiable {
         case .chatDeleted: return "chatDeleted"
         case .deleteLegacyDatabase: return "deleteLegacyDatabase"
         case .deleteFilesAndMedia: return "deleteFilesAndMedia"
+        case .deleteDatabaseBackup: return "deleteDatabaseBackup"
         case .setChatItemTTL: return "setChatItemTTL"
         case let .error(title, _): return "error \(title)"
         }
@@ -59,6 +61,7 @@ struct DatabaseView: View {
     @State private var legacyDatabase = hasLegacyDatabase()
     @State private var useKeychain = storeDBPassphraseGroupDefault.get()
     @State private var appFilesCountAndSize: (Int, Int)?
+    @State private var databaseBackup: DatabaseBackup?
 
     @State private var showDatabaseEncryptionView = false
 
@@ -239,6 +242,12 @@ struct DatabaseView: View {
             }
             .disabled(progressIndicator)
 
+            if let backup = databaseBackup {
+                DatabaseBackupSection(backup: backup, disabled: progressIndicator) {
+                    alert = .deleteDatabaseBackup
+                }
+            }
+
             if case .group = dbContainer, legacyDatabase {
                 Section(header: Text("Old database").foregroundColor(theme.colors.secondary)) {
                     settingsRow("trash", color: theme.colors.secondary) {
@@ -256,6 +265,9 @@ struct DatabaseView: View {
             if progressIndicator {
                 ProgressView().scaleEffect(2)
             }
+        }
+        .onAppear {
+            databaseBackup = readDatabaseBackup()
         }
     }
 
@@ -340,6 +352,16 @@ struct DatabaseView: View {
                         deleteFiles()
                         return true
                     }
+                },
+                secondaryButton: .cancel()
+            )
+        case .deleteDatabaseBackup:
+            return Alert(
+                title: Text("Delete database backup?"),
+                message: Text("This backup is the way back if an app update breaks your data."),
+                primaryButton: .destructive(Text("Delete")) {
+                    deleteDatabaseBackups()
+                    databaseBackup = readDatabaseBackup()
                 },
                 secondaryButton: .cancel()
             )
@@ -457,6 +479,7 @@ struct DatabaseView: View {
                     deleteDatabaseBackups()
                     shouldDeleteDatabaseBackupsDefault.set(false)
                 }
+                deleteOldDatabaseBackups()
             } catch let error {
                 runChat.wrappedValue = false
                 showAlert(NSLocalizedString("Error starting chat", comment: ""), message: responseError(error))
@@ -667,10 +690,38 @@ func deleteChatAsync() async throws {
     }
 }
 
+struct DatabaseBackupSection: View {
+    @EnvironmentObject var theme: AppTheme
+    var backup: DatabaseBackup
+    var disabled: Bool
+    var delete: () -> Void
+
+    var body: some View {
+        Section {
+            Button("Delete database backup", role: .destructive, action: delete)
+                .disabled(disabled)
+        } header: {
+            Text("Database backup")
+                .foregroundColor(theme.colors.secondary)
+        } footer: {
+            Text("Made on \(backup.madeAt.formatted(date: .abbreviated, time: .omitted)), size \(ByteCountFormatter.string(fromByteCount: backup.size, countStyle: .binary)). Deleted automatically after 7 days.")
+                .foregroundColor(theme.colors.secondary)
+        }
+    }
+}
+
 struct DatabaseView_Previews: PreviewProvider {
     @Environment(\.dismiss) static var mockDismiss
 
     static var previews: some View {
         DatabaseView(dismissSettingsSheet: mockDismiss, chatItemTTL: .none)
+    }
+}
+
+struct DatabaseBackupSection_Previews: PreviewProvider {
+    static var previews: some View {
+        List {
+            DatabaseBackupSection(backup: DatabaseBackup(size: 1_551_233_024, madeAt: previewDate), disabled: false) {}
+        }
     }
 }

@@ -72,7 +72,7 @@ import Bots.StoreService.FakeHttp (nextFakeId)
 import Bots.StoreService.NamesContractsTests (alice, answerRegistered, answerRegistrar, minPriceCentsPerYear, nameExpiresCall, noncesCall, registrarOf, reservedNamesCall, resolutionPriceAnswer, resolutionPriceCall)
 import Bots.StoreService.NamesStoreTests (btc, codeReg, commitFixture, hashFixture, order, ownerA, ownerB, placeCode, placePaid, reveal, t0)
 import Bots.StoreService.WebTests
-import Control.Concurrent (ThreadId, myThreadId, threadDelay)
+import Control.Concurrent (ThreadId, threadDelay)
 import Control.Concurrent.Async (async, concurrently, wait)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
@@ -561,9 +561,6 @@ withSettings change ctx action = do
 
 ordersApp :: WebEnv -> OrdersEnv -> Application
 ordersApp web orders req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) (codeRoutes orders (weNameProviders web) (weWaiters web)) req respond)
-
-recordingHandlers :: TVar [ThreadId] -> Application -> Application
-recordingHandlers handlers app req respond = myThreadId >>= \t -> atomically (modifyTVar' handlers (t :)) >> app req respond
 
 blockedRequests :: HasCallStack => Ctx -> Int -> IO ()
 blockedRequests Ctx {cHandlers} = blockedInSTM (readTVarIO cHandlers)
@@ -2601,7 +2598,7 @@ readToSignOf ct NameRegistrationOrder {nrOwner, nrLabelHash} = readToSign ct "th
 testViewReadsBounded :: IO ()
 testViewReadsBounded = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   g <- C.newRandom
-  ct <- (\c -> c {ctDeadline = viewDeadline}) <$> (newContracts st TLDSimplex minPriceCentsPerYear =<< fakeChainClient g node)
+  ct <- newContracts st TLDSimplex minPriceCentsPerYear =<< fakeChainClient g node
   answerCall node fakeSponsor noncesCall $ Returns $ uint256 (4 :: Int)
   answerCall node fakeNamePolicy noncesCall $ Returns $ uint256 (2 :: Int)
   Right () <- placePaid st "paid" ownerA (order "alicebakery" 1) (addUTCTime 3600 t0)
@@ -2609,12 +2606,12 @@ testViewReadsBounded = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   Written _ <- withTransaction st $ \db -> updateRegistration db paid {nrPhase = OCommitted commitFixture} t0
   committed <- withTransaction st $ \db -> fromJust <$> getRegistration db (RegistrationId "paid")
   atomically $ writeTVar (ctViewSlots ct) 0
-  readToSignOf ct committed `shouldReturn` TSUnread
+  readToSignOf ct {ctDeadline = viewDeadline} committed `shouldReturn` TSUnread
   atomically $ writeTVar (ctViewSlots ct) 1
   (\case TSRead n _ -> Just n; TSUnread -> Nothing) <$> readToSignOf ct committed `shouldReturn` Just 4
   setFault node "eth_call" Hang
   started <- getCurrentTime
-  readToSignOf ct committed `shouldReturn` TSUnread
+  readToSignOf ct {ctDeadline = viewDeadline} committed `shouldReturn` TSUnread
   elapsed <- (`diffUTCTime` started) <$> getCurrentTime
   elapsed `shouldSatisfy` (< 2)
   readTVarIO (ctViewSlots ct) `shouldReturn` 1

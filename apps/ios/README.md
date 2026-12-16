@@ -37,7 +37,7 @@ Swift wrappers in `SimpleXChat/API.swift`:
 - `recvSimpleXMsg<R>()` - Receive typed messages
 
 Haskell runtime initialization (`SimpleXChat/hs_init.c`) uses different memory configurations:
-- Main app: 64MB heap
+- Main app: 4MB allocation area
 - NSE: 512KB heap (minimal footprint for background processing)
 - SE: 1MB heap
 
