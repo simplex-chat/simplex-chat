@@ -9,49 +9,62 @@
 
 #define SCALEBITS  16
 #define ONE_HALF  (1 << (SCALEBITS - 1))
-#define F_1_402  91881
-#define F_1_772  116130
-#define F_0_714  46802
+#define F_0_228  14942
+#define F_0_285  18734
 #define F_0_344  22554
+#define F_0_402  26345
 
-static inline v128_t quarter(v128_t x, int i)
+typedef struct {
+  v128_t low, high;
+} Wide;
+
+static inline Wide widened(const JSAMPLE *samples, int center)
 {
-  const v128_t half = i < 2 ? wasm_u16x8_extend_low_u8x16(x) : wasm_u16x8_extend_high_u8x16(x);
+  const v128_t x = wasm_v128_load(samples), c = wasm_i16x8_splat(center);
+  Wide w = { wasm_i16x8_sub(wasm_u16x8_extend_low_u8x16(x), c), wasm_i16x8_sub(wasm_u16x8_extend_high_u8x16(x), c) };
 
-  return i % 2 ? wasm_u32x4_extend_high_u16x8(half) : wasm_u32x4_extend_low_u16x8(half);
+  return w;
 }
 
-static inline v128_t descaled(v128_t x)
+static inline v128_t scaled(Wide chroma_pairs, int16_t cb_factor, int16_t cr_factor)
 {
-  return wasm_i32x4_shr(wasm_i32x4_add(x, wasm_i32x4_splat(ONE_HALF)), SCALEBITS);
+  const v128_t factors = wasm_i16x8_make(cb_factor, cr_factor, cb_factor, cr_factor, cb_factor, cr_factor, cb_factor, cr_factor);
+  const v128_t half = wasm_i32x4_splat(ONE_HALF);
+
+  return wasm_i16x8_narrow_i32x4(wasm_i32x4_shr(wasm_i32x4_add(wasm_i32x4_dot_i16x8(chroma_pairs.low, factors), half), SCALEBITS),
+                                 wasm_i32x4_shr(wasm_i32x4_add(wasm_i32x4_dot_i16x8(chroma_pairs.high, factors), half), SCALEBITS));
 }
 
-static inline v128_t placed(v128_t luma, v128_t chroma, int position)
+static __attribute__((always_inline)) inline void colours(v128_t y, v128_t cb, v128_t cr, v128_t rgb[3])
 {
-  const v128_t sample = wasm_i32x4_min(wasm_i32x4_max(wasm_i32x4_add(luma, chroma), wasm_i32x4_splat(0)), wasm_i32x4_splat(MAXJSAMPLE));
+  const Wide pairs = { wasm_i16x8_shuffle(cb, cr, 0, 8, 1, 9, 2, 10, 3, 11), wasm_i16x8_shuffle(cb, cr, 4, 12, 5, 13, 6, 14, 7, 15) };
 
-  return wasm_i32x4_shl(sample, 8 * position);
-}
-
-static __attribute__((always_inline)) inline v128_t pixels(v128_t y, v128_t cb, v128_t cr, int red, int green, int blue)
-{
-  const v128_t b = wasm_i32x4_sub(cb, wasm_i32x4_splat(CENTERJSAMPLE)), r = wasm_i32x4_sub(cr, wasm_i32x4_splat(CENTERJSAMPLE));
-  const v128_t g = wasm_i32x4_add(wasm_i32x4_mul(b, wasm_i32x4_splat(-F_0_344)), wasm_i32x4_mul(r, wasm_i32x4_splat(-F_0_714)));
-
-  return wasm_v128_or(wasm_v128_or(placed(y, descaled(wasm_i32x4_mul(r, wasm_i32x4_splat(F_1_402))), red), placed(y, descaled(g), green)),
-                      wasm_v128_or(placed(y, descaled(wasm_i32x4_mul(b, wasm_i32x4_splat(F_1_772))), blue),
-                                   wasm_u32x4_splat((uint32_t)MAXJSAMPLE << 8 * (6 - red - green - blue))));
+  rgb[0] = wasm_i16x8_add(wasm_i16x8_add(y, cr), scaled(pairs, 0, F_0_402));
+  rgb[1] = wasm_i16x8_add(wasm_i16x8_sub(y, cr), scaled(pairs, -F_0_344, F_0_285));
+  rgb[2] = wasm_i16x8_add(wasm_i16x8_add(y, wasm_i16x8_add(cb, cb)), scaled(pairs, -F_0_228, 0));
 }
 
 static __attribute__((always_inline)) inline void convert16(const JSAMPLE *inptr0, const JSAMPLE *inptr1, const JSAMPLE *inptr2, JSAMPLE *outptr,
                                                             int pixel_size, int red, int green, int blue)
 {
-  const v128_t y = wasm_v128_load(inptr0), cb = wasm_v128_load(inptr1), cr = wasm_v128_load(inptr2);
-  v128_t quarters[4];
+  const Wide y = widened(inptr0, 0), cb = widened(inptr1, CENTERJSAMPLE), cr = widened(inptr2, CENTERJSAMPLE);
+  v128_t low[3], high[3], channels[4], first, second, third, fourth, quarters[4];
   int i;
 
-  for (i = 0; i < 4; i++)
-    quarters[i] = pixels(quarter(y, i), quarter(cb, i), quarter(cr, i), red, green, blue);
+  colours(y.low, cb.low, cr.low, low);
+  colours(y.high, cb.high, cr.high, high);
+  channels[red] = wasm_u8x16_narrow_i16x8(low[0], high[0]);
+  channels[green] = wasm_u8x16_narrow_i16x8(low[1], high[1]);
+  channels[blue] = wasm_u8x16_narrow_i16x8(low[2], high[2]);
+  channels[6 - red - green - blue] = wasm_u8x16_splat(MAXJSAMPLE);
+  first = wasm_i8x16_shuffle(channels[0], channels[1], 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23);
+  second = wasm_i8x16_shuffle(channels[0], channels[1], 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31);
+  third = wasm_i8x16_shuffle(channels[2], channels[3], 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23);
+  fourth = wasm_i8x16_shuffle(channels[2], channels[3], 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31);
+  quarters[0] = wasm_i16x8_shuffle(first, third, 0, 8, 1, 9, 2, 10, 3, 11);
+  quarters[1] = wasm_i16x8_shuffle(first, third, 4, 12, 5, 13, 6, 14, 7, 15);
+  quarters[2] = wasm_i16x8_shuffle(second, fourth, 0, 8, 1, 9, 2, 10, 3, 11);
+  quarters[3] = wasm_i16x8_shuffle(second, fourth, 4, 12, 5, 13, 6, 14, 7, 15);
   if (pixel_size == 4) {
     for (i = 0; i < 4; i++)
       wasm_v128_store(outptr + 16 * i, quarters[i]);
