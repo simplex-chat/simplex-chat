@@ -84,6 +84,7 @@ mediaSandboxTests = do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
     it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
     it "should write a PNG still scaled by a fraction as the alpha-weighted average of the area of each pixel" testScaledFrames
+    it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
   describe "prepare" $ do
@@ -552,22 +553,43 @@ testHalvedFrames =
 testScaledFrames :: IO ()
 testScaledFrames = do
   png <- either fail (pure . BL.toStrict) $ encodeDynamicPng image
-  framesOf defaultLimits (16, 16) (InputBytes png) `shouldReturn` Right (ImageHeader PNG 37 23 1 1 1, (16, 10), premultipliedSamples averaged)
+  framesOf defaultLimits (16, 16) (InputBytes png) `shouldReturn` Right (ImageHeader PNG 37 23 1 1 1, (16, 10), premultipliedSamples $ areaAverage (37, 23) (rgba8 image) (16, 10))
   where
     image = ImageRGBA8 $ gradient (37, 23)
-    source = rgba8 image
-    averaged = V.fromList [fromIntegral (average x y c) | y <- [0 .. 9], x <- [0 .. 15], c <- [0 .. 3]]
-    average x y c
-      | c == 3 = (alpha + area `div` 2) `div` area
-      | alpha == 0 = 0
-      | otherwise = (weighted c + alpha `div` 2) `div` alpha
-      where
-        covered = [(overlap 37 16 sx x * overlap 23 10 sy y, (sy * 37 + sx) * 4) | sy <- [0 .. 22], sx <- [0 .. 36]]
-        sample i = fromIntegral (source V.! i) :: Integer
-        alpha = sum [k * sample (i + 3) | (k, i) <- covered]
-        weighted channel = sum [k * sample (i + channel) * sample (i + 3) | (k, i) <- covered]
-    area = 37 * 23
-    overlap side scaled i o = fromIntegral (max 0 (min ((i + 1) * scaled) ((o + 1) * side) - max (i * scaled) (o * side))) :: Integer
+
+testScaledBenchFrames :: IO ()
+testScaledBenchFrames = do
+  screenshot <- encoded $ ImageRGB8 $ photo (5120, 64)
+  transparent <- encoded $ ImageRGBA8 $ gradient (2000, 64)
+  logo <- B.readFile "tests/fixtures/logo-large-rgba.png"
+  preview <- B.readFile "tests/fixtures/preview-issue1.png"
+  forM_
+    [ (screenshot, (1080, 1920), (1080, 14)),
+      (screenshot, (4320, 4320), (4320, 54)),
+      (transparent, (1080, 1920), (1080, 35)),
+      (logo, (1080, 1920), (1080, 309)),
+      (preview, (1080, 1920), (1080, 540))
+    ]
+    \(png, box, size) -> do
+      image <- either fail pure $ decodePng png
+      let expected = premultipliedSamples $ areaAverage (dynamicMap (\i -> (imageWidth i, imageHeight i)) image) (rgba8 image) size
+      Right (_, scaled, pixels) <- framesOf defaultLimits box (InputBytes png)
+      (box, scaled, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (box, size, 0)
+  where
+    encoded = either fail (pure . BL.toStrict) . encodeDynamicPng
+
+areaAverage :: (Int, Int) -> V.Vector Word8 -> (Int, Int) -> V.Vector Word8
+areaAverage (w, h) rgba (sw, sh) = V.fromList [fromIntegral v | ys <- map (covering h sh) [0 .. sh - 1], xs <- columns, v <- average xs ys]
+  where
+    columns = map (covering w sw) [0 .. sw - 1]
+    covering side scaled o =
+      [(i, k) | i <- [o * side `div` scaled .. ((o + 1) * side - 1) `div` scaled], let k = min ((i + 1) * scaled) ((o + 1) * side) - max (i * scaled) (o * side), k > 0]
+    average xs ys =
+      let covered = [(kx * ky, (y * w + x) * 4) | (y, ky) <- ys, (x, kx) <- xs]
+          alpha = sum [k * at (i + 3) | (k, i) <- covered]
+          channel c = if alpha == 0 then 0 else (sum [k * at (i + 3) * at (i + c) | (k, i) <- covered] + alpha `div` 2) `div` alpha
+       in map channel [0, 1, 2] <> [(alpha + w * h `div` 2) `div` (w * h)]
+    at i = fromIntegral (rgba V.! i) :: Int
 
 testGifFrames :: IO ()
 testGifFrames = do
