@@ -106,6 +106,8 @@ static void premultiply(uint8_t *p, uint32_t layout, size_t count)
   switch (layout) {
   case LAYOUT_RGBA8:
     for (i = 0; i < count; i++, p += 4) {
+      if (p[3] == 255)
+        continue;
       p[0] = premultiplied(p[0], p[3]);
       p[1] = premultiplied(p[1], p[3]);
       p[2] = premultiplied(p[2], p[3]);

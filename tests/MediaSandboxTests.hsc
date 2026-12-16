@@ -83,6 +83,7 @@ mediaSandboxTests = do
   describe "frames" $ do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
     it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
+    it "should write a PNG still with opaque, transparent and partly transparent pixels in one row, premultiplied" testOpaqueAndTransparentPixels
     it "should write a PNG still scaled by a fraction as the alpha-weighted average of the area of each pixel" testScaledFrames
     it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
@@ -549,6 +550,18 @@ testHalvedFrames =
   where
     pngHeader = ImageHeader PNG 32 32 1 1 1
     averaged v = V.fromList [fromIntegral ((sum [fromIntegral (v V.! (((2 * y + dy) * 32 + 2 * x + dx) * 4 + c)) | dy <- [0, 1], dx <- [0, 1]] + 2) `div` (4 :: Int)) | y <- [0 .. 15], x <- [0 .. 15], c <- [0 .. 3]]
+
+testOpaqueAndTransparentPixels :: IO ()
+testOpaqueAndTransparentPixels = do
+  png <- either fail (pure . BL.toStrict) $ encodeDynamicPng image
+  pixelsOf png `shouldReturn` Right (premultipliedImage image)
+  where
+    image = ImageRGBA8 $ generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 16 + 7) (fromIntegral $ 255 - x * 13) (fromIntegral $ x * 5 + y * 40) (alpha x y)) 16 3
+    alpha :: Int -> Int -> Word8
+    alpha x y = fromIntegral $ case y of
+      0 -> 255
+      1 -> if even x then 255 else x * 16 + 1
+      _ -> x * 17
 
 testScaledFrames :: IO ()
 testScaledFrames = do
