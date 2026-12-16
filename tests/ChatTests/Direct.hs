@@ -70,6 +70,7 @@ import System.Terminal (Key (TabKey))
 import Control.Concurrent.Async (async)
 import Control.Concurrent.STM (check, readTVar, swapTVar, writeTVar)
 import Simplex.Chat.Core (sendChatCmdStr)
+import Simplex.Chat.Messages (AChatItem (..))
 import Simplex.Messaging.Agent (getConnectionsVerifyCodes)
 import Simplex.Messaging.Util (whenM)
 import System.Timeout (timeout)
@@ -1944,15 +1945,25 @@ testStoreTxAborted =
 testSuspendDuringHandling :: HasCallStack => TestParams -> IO ()
 testSuspendDuringHandling ps = do
   (holdHandling, releaseHandling, cfg) <- holdStoreTxCfg $ \ChatController {smpAgent} -> void . runExceptT $ getConnectionsVerifyCodes smpAgent []
+  helloEmitted <- newTVarIO False
+  let recordHello _ ev = do
+        case ev of
+          Right (CEvtNewChatItems _ items) | any isHello items -> atomically $ writeTVar helloEmitted True
+          _ -> pure ()
+        pure ev
+      isHello (AChatItem _ _ _ ChatItem {meta = CIMeta {itemText}}) = itemText == "hello"
+      cfg' = cfg {chatHooks = (chatHooks cfg) {eventHook = Just recordHello}}
   withNewTestChat ps "alice" aliceProfile $ \alice ->
-    withNewTestChatCfg ps cfg "bob" bobProfile $ \bob -> do
+    withNewTestChatCfg ps cfg' "bob" bobProfile $ \bob@TestCC {chatController = cc} -> do
       connectUsers bob alice
       holdHandling $ alice #> "@bob hello"
-      bob ##> "/_app suspend 0"
-      bob <// 500000
+      suspension <- async $ sendChatCmdStr cc "/_app suspend 0"
+      threadDelay 500000
+      (isNothing <$> poll suspension) `shouldReturn` True
       releaseHandling
+      (isRight <$> wait suspension) `shouldReturn` True
+      readTVarIO helloEmitted `shouldReturn` True
       bob <# "alice> hello"
-      bob <## "ok"
       handling <- async $ runInStoreTx bob False (pure ())
       threadDelay 500000
       (isNothing <$> poll handling) `shouldReturn` True
