@@ -1147,9 +1147,6 @@ cd simplex-chat
 git checkout stable
 DOCKER_BUILDKIT=1 docker build --output ~/.local/bin .
 </code></pre>
-<blockquote>
-<p><strong>Please note:</strong> If you encounter <code>version `GLIBC_2.28' not found</code> error, rebuild it with <code>haskell:8.10.7-stretch</code> base image (change it in your local <a href="https://github.com/simplex-chat/simplex-chat/blob/stable/Dockerfile">Dockerfile</a>).</p>
-</blockquote>
 <h4 id="in-any-os" tabindex="-1">In any OS</h4>
 <ol>
 <li>Install <a href="https://www.haskell.org/ghcup/">Haskell GHCup</a>, GHC 9.6.3 and cabal 3.10.1.0:</li>
