@@ -10,7 +10,8 @@ module StoreService.Names.ControllerPayments
 where
 
 import Control.Concurrent (threadDelay)
-import Control.Logger.Simple (logError)
+import Control.Concurrent.STM (readTVarIO)
+import Control.Logger.Simple (logError, logWarn)
 import Control.Monad (forM_, forever)
 import Control.Monad.Except (ExceptT (..), liftEither, runExceptT)
 import Control.Monad.IO.Class (liftIO)
@@ -31,7 +32,7 @@ import Simplex.Messaging.Util (catchOwn', safeDecodeUtf8, tshow, ($>>=))
 import StoreService.Names.Abi (AbiError (..), abiWordSize, decodeAddress, decodeString, uintAt)
 import StoreService.Names.Chain (Block (..), ChainClient (..), ChainConfig (..), ChainError (..), Hex32 (..), Log (..), TxHash, blockAt, confirmedNumber, getLogs, latestBlock, transactionSender)
 import StoreService.Names.Registration (tldLabel)
-import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions, Screening (..), screenHashes)
+import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), SanctionsList (..), Screening (..), screenHashes)
 import System.Directory (doesFileExist, renameFile)
 import Text.Read (readMaybe)
 
@@ -47,9 +48,13 @@ rangeBlocks :: Word64
 rangeBlocks = 100
 
 screenPayments :: ChainClient -> SimplexTLD -> Sanctions -> (Text -> IO ()) -> (Word64, FilePath) -> IO ()
-screenPayments c@ChainClient {ccConfig = ChainConfig {cController}} tld s report (fromBlock, file) = do
-  start <- maybe fromBlock (+ 1) <$> screenedBlock
-  runExceptT (screenFrom start) >>= either (\e -> logError $ "names: the controller's payments could not be read, they are read again at the next pass: " <> tshow e) pure
+screenPayments c@ChainClient {ccConfig = ChainConfig {cController}} tld s@Sanctions {sList} report (fromBlock, file) = do
+  SanctionsList {slSources} <- readTVarIO sList
+  if null slSources
+    then logWarn "names: the controller's payments are not read, as no sanctions list is read"
+    else do
+      start <- maybe fromBlock (+ 1) <$> screenedBlock
+      runExceptT (screenFrom start) >>= either (\e -> logError $ "names: the controller's payments could not be read, they are read again at the next pass: " <> tshow e) pure
   where
     screenedBlock =
       doesFileExist file >>= \case
