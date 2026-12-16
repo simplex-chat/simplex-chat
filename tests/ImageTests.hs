@@ -418,11 +418,13 @@ deflatedBits (Copy l d) = literalCode (257 + li) <> extraBits (lengthExtra !! li
     lengthExtra = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
     distanceBase = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
     distanceExtra = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
-    literalCode s
-      | s <= 143 = codeBits 8 (0x30 + s)
-      | s <= 255 = codeBits 9 (0x190 + s - 144)
-      | s <= 279 = codeBits 7 (s - 256)
-      | otherwise = codeBits 8 (0xC0 + s - 280)
+
+literalCode :: Int -> [Bool]
+literalCode s
+  | s <= 143 = codeBits 8 (0x30 + s)
+  | s <= 255 = codeBits 9 (0x190 + s - 144)
+  | s <= 279 = codeBits 7 (s - 256)
+  | otherwise = codeBits 8 (0xC0 + s - 280)
 
 codeBits :: Int -> Int -> [Bool]
 codeBits n v = [testBit v i | i <- [n - 1, n - 2 .. 0]]
