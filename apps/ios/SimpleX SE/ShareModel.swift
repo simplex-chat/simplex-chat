@@ -447,10 +447,12 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
                         .success(.image(preview: preview, cryptoFile: cryptoFile))
                     } else { .failure(ErrorAlert("Error preparing message")) }
                 case .animationBeyondOthers:
+                    if let alert = largeFileAlert(url) { return .failure(alert) }
                     return if let cryptoFile = saveFileFromURL(url) {
                         .success(.data(cryptoFile: cryptoFile))
                     } else { .failure(ErrorAlert("Error preparing file")) }
                 case .tooLarge:
+                    if let alert = largeFileAlert(url) { return .failure(alert) }
                     guard let cryptoFile = saveFileFromURL(url) else { return .failure(ErrorAlert("Error preparing file")) }
                     await tooLarge(cryptoFile)
                     return .failure(ErrorAlert(title: "Picture is too large", message: "It is too large to prepare here. You can send it as a picture from SimpleX."))
@@ -480,16 +482,7 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
         // Prepare Data message
         case .fileURL:
             if let url = try? await inPlaceUrl(type: .data) {
-                let size = Int64(fileSize(url) ?? 0)
-                let maxSize = getMaxFileSize(.xftp, senderProfile)
-                if size > maxSize {
-                    return .failure(
-                        ErrorAlert(
-                            title: "Large file!",
-                            message: LocalizedStringKey(largeFileMessage(size, badgeIssue: expiredBadgeReason(size, senderProfile)))
-                        )
-                    )
-                }
+                if let alert = largeFileAlert(url) { return .failure(alert) }
                 if let file = saveFileFromURL(url) {
                     return .success(.data(cryptoFile: file))
                 }
@@ -532,6 +525,13 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
                 }
             }
         }
+    }
+
+    func largeFileAlert(_ url: URL) -> ErrorAlert? {
+        let size = Int64(fileSize(url) ?? 0)
+        return size > getMaxFileSize(.xftp, senderProfile)
+            ? ErrorAlert(title: "Large file!", message: LocalizedStringKey(largeFileMessage(size, badgeIssue: expiredBadgeReason(size, senderProfile))))
+            : nil
     }
 
     func firstMatching(of types: Array<UTType>) -> UTType? {

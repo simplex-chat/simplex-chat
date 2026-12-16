@@ -358,12 +358,14 @@ enum UploadContent: Equatable {
             if let image = UIImage(contentsOfFile: url.path) {
                 return .simpleImage(image: image)
             }
+            return nil
         case let .refused(refusal):
             logger.error("UploadContent: picture refused: \(refusal)")
         case let .transient(failure):
             logger.error("UploadContent: picture not prepared: \(failure)")
         case .tooLarge: ()
         }
+        AlertManager.shared.showAlertMsg(title: "Decoding error", message: "The image cannot be decoded. Please, try a different image or contact developers.")
         return nil
     }
 
@@ -711,7 +713,7 @@ struct ComposeView: View {
         .onChange(of: chosenMedia) { selected in
             Task {
                 var media: [(String, UploadContent)] = []
-                for content in selected {
+                for content in selected where withinMaxFileSize(content) {
                     if let img = await content.imagePreview() {
                         media.append((img, content))
                         await MainActor.run {
@@ -1324,8 +1326,21 @@ struct ComposeView: View {
     }
 
     // Spec: spec/client/compose.md#addMediaContent
+    private func withinMaxFileSize(_ content: UploadContent) -> Bool {
+        switch content {
+        case let .animatedImage(url, _), let .animationFile(url, _):
+            let size = Int64(fileSize(url) ?? 0)
+            if size <= maxFileSize { return true }
+            let (incognito, profile) = (sendIncognito, sendProfile)
+            DispatchQueue.main.async { showLargeFileAlert(size, incognito: incognito, senderProfile: profile) }
+            return false
+        default:
+            return true
+        }
+    }
+
     private func addMediaContent(_ content: UploadContent) async {
-        if let img = await content.imagePreview() {
+        if withinMaxFileSize(content), let img = await content.imagePreview() {
             var newMedia: [(String, UploadContent?)] = []
             if case var .mediaPreviews(media) = composeState.preview {
                 media.append((img, content))
