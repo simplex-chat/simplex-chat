@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 CORE_LIBS = ("libsimplex.so", "libapp-lib.so")
-SYSTEM_LIBS = ("libc.so", "libm.so", "libdl.so", "liblog.so")
+SYSTEM_LIBS = ("libc.so", "libm.so", "libdl.so", "liblog.so", "libjnigraphics.so")
 SHT_DYNSYM = 11
 STB_GLOBAL = 1
 STB_WEAK = 2
