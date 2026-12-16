@@ -39,7 +39,8 @@
       # `appendOverlays` with a singleton is identical to `extend`.
       let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
       let pkgs8107 = haskellNix-ghc8107.legacyPackages.${system}.appendOverlays [android26]; in
-      let mediaSandbox = import ./scripts/nix/media-sandbox.nix { inherit pkgs; }; in
+      let mediaSandbox = import ./scripts/nix/media-sandbox.nix { inherit pkgs; patches = builtins.getEnv "SANDBOX_PATCHES"; }; in
+      let sandboxCC = builtins.filter (option: option != "") (pkgs.lib.splitString " " (builtins.getEnv "SANDBOX_CC")); in
       let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
         index-state = "2023-12-12T00:00:00Z";
@@ -68,7 +69,7 @@
           })
 
           ({ pkgs,lib, ... }: lib.mkIf (pkgs.stdenv.hostPlatform.isAndroid) {
-            packages.simplex-chat.components.library.ghcOptions = [ "-pie" ];
+            packages.simplex-chat.components.library.ghcOptions = [ "-pie" ] ++ map (option: "-optc${option}") sandboxCC;
           })
 
           ({ lib, ... }: {

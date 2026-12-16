@@ -1,4 +1,4 @@
-{ pkgs }:
+{ pkgs, patches ? "" }:
 let
   lib = pkgs.lib;
   sources = builtins.fromJSON (builtins.readFile ../../cbits/media-sandbox/tools/sources.json);
@@ -54,7 +54,7 @@ let
     cp -R ${../../cbits/media-sandbox} sandbox
     chmod -R u+w sandbox
     ${copyLibraries "sandbox"}
-    WASI_SDK=${wasiSdk} WASM2C=${wasm2c}/bin/wasm2c bash sandbox/tools/generate.sh
+    ${lib.optionalString (patches != "") "SANDBOX_PATCHES=${lib.escapeShellArg patches} "}WASI_SDK=${wasiSdk} WASM2C=${wasm2c}/bin/wasm2c bash sandbox/tools/generate.sh
     mkdir -p $out
     cp sandbox/generated/image-wasm.c sandbox/generated/image-wasm.h sandbox/generated/profiles.h $out/
   '';

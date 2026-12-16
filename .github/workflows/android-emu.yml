@@ -23,6 +23,14 @@ on:
         description: Also measure showing pictures through the core against master's decoders
         type: boolean
         default: false
+      bench_patches:
+        description: With bench, also a core with each of these SANDBOX_PATCHES values, one per line, measured after the default in the same emulator
+        type: string
+        default: ''
+      bench_cc:
+        description: With bench, also a core with these C options for simplex-chat, such as -O3, and all patches
+        type: string
+        default: ''
   workflow_call:
     inputs:
       armv7a:
@@ -58,6 +66,7 @@ jobs:
       run-release: ${{ steps.jobs.outputs.release }}
       run-armv7a: ${{ steps.jobs.outputs.armv7a }}
       run-bench: ${{ steps.jobs.outputs.bench }}
+      variants: ${{ steps.variants.outputs.variants }}
       claude-backend: ${{ steps.scope.outputs.backend }}
       core: ${{ steps.names.outputs.core }}
       core-run: ${{ steps.core.outputs.run-id }}
@@ -112,6 +121,32 @@ jobs:
           echo "core=android-core-$core_hash" >> "$GITHUB_OUTPUT"
           echo "core32=android-core-armeabi-v7a-$core_hash" >> "$GITHUB_OUTPUT"
           echo "backend=desktop-linux-backend-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/desktop-linux/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Core variants
+        id: variants
+        env:
+          BENCH: ${{ steps.jobs.outputs.bench }}
+          PATCHES: ${{ inputs.bench_patches }}
+          CC: ${{ inputs.bench_cc }}
+          CORE: ${{ steps.names.outputs.core }}
+        run: |
+          variants='[]'
+          add() {
+            local hash
+            hash=$(printf '%s|%s' "$1" "$2" | sha256sum | cut -c 1-12)
+            variants=$(jq -c --arg patches "$1" --arg cc "$2" --arg label "$3" --arg name "$CORE-$hash" '. + [{patches: $patches, cc: $cc, label: $label, name: $name}]' <<< "$variants")
+          }
+          if [ "$BENCH" = true ]; then
+            while IFS= read -r patches; do
+              if [ -n "$patches" ]; then
+                add "$patches" "" "SANDBOX_PATCHES=$patches"
+              fi
+            done <<< "$PATCHES"
+            if [ -n "$CC" ]; then
+              add "" "$CC" "C options $CC"
+            fi
+          fi
+          echo "variants=$variants" | tee -a "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core
@@ -203,6 +238,46 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ needs.plan.outputs.core }}
+          path: ~/core/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  variant-core:
+    name: core library for Android arm64, ${{ matrix.label }}
+    needs: plan
+    if: needs.plan.outputs.variants != '[]' && needs.plan.outputs.variants != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.variants || '[]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Find core library
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ matrix.name }}"
+
+      - name: Build core library
+        if: steps.find.outputs.run-id == ''
+        env:
+          SANDBOX_PATCHES: ${{ matrix.patches }}
+          SANDBOX_CC: ${{ matrix.cc }}
+        run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Upload core library
+        if: steps.find.outputs.run-id == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
           path: ~/core/${{ env.CORE_PKG }}
           compression-level: 0
           retention-days: 30
@@ -321,11 +396,11 @@ jobs:
 
   app:
     name: Android app in the emulator
-    needs: [plan, core, backend]
+    needs: [plan, core, backend, variant-core]
     # core and backend are skipped when an earlier run built them, and backend also when the run doesn't start it
-    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && needs.core.result != 'cancelled' && needs.backend.result != 'cancelled' }}
+    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && needs.core.result != 'cancelled' && needs.backend.result != 'cancelled' && needs.variant-core.result != 'cancelled' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: ${{ needs.plan.outputs.variants != '[]' && 120 || 75 }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -450,6 +525,26 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.smoke.outcome != 'skipped' && needs.plan.outputs.run-bench == 'true' }}
         timeout-minutes: 30
         run: scripts/ci/android/picture-bench.sh "$RUNNER_TEMP/smoke-test/picture-bench.md"
+
+      - name: Run picture benchmark of core variants
+        id: variants
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.smoke.outcome != 'skipped' && needs.plan.outputs.run-bench == 'true' && needs.plan.outputs.variants != '[]' }}
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARIANTS: ${{ needs.plan.outputs.variants }}
+        run: scripts/ci/android/bench-variants.sh "$VARIANTS" "$RUNNER_TEMP/smoke-test"
+
+      - name: Upload benchmark apps
+        if: ${{ !cancelled() && steps.variants.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-bench-apps
+          path: |
+            ${{ runner.temp }}/apk/*.apk
+            ${{ runner.temp }}/apk/*.txt
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Emulator state after a failed smoke test
         if: ${{ !cancelled() && steps.smoke.outcome == 'failure' }}

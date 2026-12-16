@@ -30,6 +30,7 @@ class PictureBenchTest {
     val variant = InstrumentationRegistry.getArguments().getString("variant") ?: ""
     val animations = case.removePrefix("animations-").toIntOrNull()
     val lines = when {
+      case == "send" -> sendRows()
       case == "display" -> displayRows()
       case == "wait" -> waitRows()
       case == "memory" -> listOf("| shown pictures | $variant | ${displayMemory(variant)} |")
@@ -101,6 +102,15 @@ class PictureBenchTest {
       (System.nanoTime() - start) / 1e6
     }
     return times.sorted()[times.size / 2] to size
+  }
+
+  private fun sendRows(): List<String> = pictures().map { picture ->
+    val (ms, sizes) = timed {
+      val prepared = JSONObject(chatPrepareImage(picture.file.path, -1, """{"picked":true,"square":false,"picture":{"maxSize":261120,"format":"auto"},"previewMaxSize":14000}"""))
+      check(prepared.getString("type") == "prepared") { "${picture.name}: $prepared" }
+      Base64.decode(prepared.getString("picture"), Base64.DEFAULT).size to prepared.getString("preview").length
+    }
+    "| ${picture.name} | ${"%.1f".format(ms)} | ${sizes.first} | ${sizes.second} |"
   }
 
   private fun displayRows(): List<String> = pictures().flatMap { picture ->

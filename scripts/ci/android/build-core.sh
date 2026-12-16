@@ -12,6 +12,11 @@ nix_ver=nix-2.22.0
 nix_hash=4fed7db867186c01ce2a2077da4a6950ed16232efbf78d0cd19700cff80559f9
 arch=${2:-aarch64}
 jobs=(".#hydraJobs.x86_64-linux.$arch-android:lib:simplex-chat" ".#hydraJobs.x86_64-linux.$arch-android:lib:support")
+evaluation=()
+if [ -n "${SANDBOX_PATCHES:-}" ] || [ -n "${SANDBOX_CC:-}" ]; then
+  evaluation=(--impure)
+  echo "sandbox variant: SANDBOX_PATCHES='${SANDBOX_PATCHES:-}' SANDBOX_CC='${SANDBOX_CC:-}'"
+fi
 
 install_nix() {
   local tmp
@@ -45,7 +50,7 @@ pkg=$(mktemp -d)
 for job in "${jobs[@]}"; do
   echo "::group::nix build $job"
   started=$SECONDS
-  nix build -L --out-link "$RUNNER_TEMP/result" "$job"
+  nix build -L ${evaluation[@]+"${evaluation[@]}"} --out-link "$RUNNER_TEMP/result" "$job"
   echo "::endgroup::"
   echo "$job built in $(((SECONDS - started) / 60)) min"
   unzip -o "$RUNNER_TEMP"/result/pkg-*.zip -d "$pkg"

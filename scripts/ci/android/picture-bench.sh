@@ -2,11 +2,12 @@
 
 # Runs PictureBenchTest of android/src/androidTest in the emulator, one app process per case, and writes its tables to
 # the given file and to the job summary. The app and its test APK must be installed.
-# Usage: scripts/ci/android/picture-bench.sh <report file>
+# Usage: scripts/ci/android/picture-bench.sh <report file> [<core variant>]
 
 set -euo pipefail
 
 report=$1
+variant=${2:-}
 log=$report.log
 : > "$log"
 
@@ -19,6 +20,14 @@ run() {
 }
 
 {
+  echo "## Core: ${variant:-default}"
+  echo
+  echo "### Pictures sent: the core's chat_prepare_image of a picked picture, the picture and its preview"
+  echo
+  echo "| Picture | Core, ms | Picture, bytes | Preview, characters |"
+  echo "|---|---|---|---|"
+  run -e case send
+  echo
   echo "### Pictures shown on Android: master's BitmapFactory against the core"
   echo
   echo "The app runs under ARM translation in the x86_64 emulator: the core's code is translated, BitmapFactory's is not."
@@ -32,16 +41,18 @@ run() {
   echo "| Load | Median, ms | 95th percentile, ms | Max, ms |"
   echo "|---|---|---|---|"
   run -e case wait
-  echo
-  echo "### Memory: peak RSS of an app process that shows the pictures above, and RSS added by animations shown at once"
-  echo
-  echo "| Shown | Decoder | MB |"
-  echo "|---|---|---|"
-  for case in memory animations-10 animations-20 animations-40; do
-    for variant in master core; do
-      run -e case "$case" -e variant "$variant"
+  if [ -z "$variant" ]; then
+    echo
+    echo "### Memory: peak RSS of an app process that shows the pictures above, and RSS added by animations shown at once"
+    echo
+    echo "| Shown | Decoder | MB |"
+    echo "|---|---|---|"
+    for case in memory animations-10 animations-20 animations-40; do
+      for decoder in master core; do
+        run -e case "$case" -e variant "$decoder"
+      done
     done
-  done
+  fi
 } > "$report"
 
 cat "$report"
