@@ -274,6 +274,22 @@ static const char *resize_to_size(Image *image, uint32_t *width, uint32_t *heigh
   return NULL;
 }
 
+const char *resize_premultiplied(uint8_t **pixels, uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height)
+{
+  const Size from = {width, height}, to = {resized_width, resized_height};
+  uint8_t *output = malloc((size_t)resized_width * resized_height * 4 + 1);
+
+  if (!output)
+    return "image is too large";
+  if (!resize(*pixels, from, output, to, 4, 3, STBIR_FLAG_ALPHA_PREMULTIPLIED, STBIR_FILTER_DEFAULT)) {
+    free(output);
+    return "Codec.Picture.STBIR.resize returned an error";
+  }
+  free(*pixels);
+  *pixels = output;
+  return NULL;
+}
+
 static int field(const uint8_t *tiff, size_t size, int little_endian, uint64_t at, int n, uint64_t *value)
 {
   int i;

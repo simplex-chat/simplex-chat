@@ -49,7 +49,7 @@ mediaSandboxTests = do
   describe "readers" $ do
     it "should decode JPEG, PNG, GIF, BMP and TIFF as JuicyPixels does" testSameAsJuicyPixels
     it "should decode or refuse every test image of mozjpeg, libspng and libtiff" testLibraryImages
-    it "should decode JPEG at the scale of the box, 1/8 to 1" testJpegScales
+    it "should decode JPEG at the DCT scale, 1/8 to 1, that covers the box, then fit it to the box" testJpegScales
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
@@ -154,15 +154,19 @@ testLibraryImages = do
 testJpegScales :: IO ()
 testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
   jpeg <- encodeRGB 100 Nothing (generateImage (\_ _ -> PixelRGB8 200 100 50) w h)
-  forM_ [1, 2, 4, 8] \eighths -> do
+  forM_ [1, 2, 3, 4, 6, 8] \eighths -> do
     let size = ((w * eighths + 7) `div` 8, (h * eighths + 7) `div` 8)
     framesOf defaultLimits size (InputBytes jpeg) >>= \case
       Right (_, frameSize, pixels) -> do
-        frameSize `shouldBe` size
+        frameSize `shouldBe` fittedTo size (w, h)
         and (zipWith closeEnough (V.toList pixels) (cycle [200, 100, 50, 255])) `shouldBe` True
       Left e -> expectationFailure $ show e
   where
     closeEnough a b = abs (fromIntegral a - b :: Int) <= 2
+    fittedTo (bw, bh) (pw, ph) =
+      let scale = minimum [1, fromIntegral bw / fromIntegral pw, fromIntegral bh / fromIntegral ph] :: Double
+          side v = max 1 (floor (fromIntegral v * scale + 0.5))
+       in (side pw, side ph)
 
 testCutOff :: IO ()
 testCutOff = do
@@ -551,6 +555,10 @@ testOrientedFrames = do
     Right (pixels, 0) <- readFrame frames PremultipliedRGBA size
     closeFrames frames
     (orientation, quadrants size pixels) `shouldBe` (orientation, colours)
+  (_, fitted) <- either (fail . show) pure =<< open defaultLimits (InputBytes $ jpegWithExif 6 jpeg) (24, 48)
+  framesSize fitted `shouldBe` (24, 48)
+  fmap snd <$> readFrame fitted PremultipliedRGBA (24, 48) `shouldReturn` Right 0
+  closeFrames fitted
   where
     quadrant x y = case (x < 32, y < 16) of
       (True, True) -> PixelRGB8 255 0 0

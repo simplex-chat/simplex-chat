@@ -164,8 +164,10 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - The website picture of a link preview is written to a temporary file and prepared in the sandbox as a picture from
   others, its preview only (`getLinkPreview`); a wallpaper file is decoded in the sandbox as a picked picture
   (`WallpaperType.uiImage`)
-- `CIImageView` renders images in chat bubbles with aspect-fit sizing
-- Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities
+- `CIImageView` renders images in chat bubbles with aspect-fit sizing, decoded within the pixels of the bubble's width
+  (`pictureBox`), or of the square of the chat list, as the preview's aspect ratio gives them
+- Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities, with the picture decoded at full size
+- Decoded pictures are cached by file and box in at most 128 MiB, previews in at most 64 MiB
 - Thumbnail is displayed immediately; full-size loaded on demand for XFTP images
 
 ### Animated Images

@@ -125,7 +125,9 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
 const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t orientation, int square,
                           int fitted, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
 
-const char *frames_still(Image *image, uint32_t width, uint32_t height, uint32_t orientation);
+const char *resize_premultiplied(uint8_t **pixels, uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height);
+
+const char *frames_still(Image *image, uint32_t decode_width, uint32_t decode_height, uint32_t width, uint32_t height, uint32_t orientation);
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, uint32_t orientation,
                            Image *metadata);

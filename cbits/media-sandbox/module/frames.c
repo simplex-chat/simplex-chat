@@ -181,13 +181,17 @@ void frames_close(void)
   memset(&frames, 0, sizeof(frames));
 }
 
-const char *frames_still(Image *image, uint32_t width, uint32_t height, uint32_t orientation)
+const char *frames_still(Image *image, uint32_t decode_width, uint32_t decode_height, uint32_t width, uint32_t height, uint32_t orientation)
 {
+  const char *error;
+
   memset(&frames, 0, sizeof(frames));
   frames.width = width;
   frames.height = height;
+  premultiply(image->pixels, image->layout, (size_t)decode_width * decode_height);
+  if ((decode_width != width || decode_height != height) && (error = resize_premultiplied(&image->pixels, decode_width, decode_height, width, height)))
+    return error;
   frames.pixels = image->pixels;
-  premultiply(image->pixels, image->layout, (size_t)width * height);
   image->pixels = NULL;
   if (orientation >= 2) {
     if (!(frames.oriented = orient(frames.pixels, &width, &height, 4, (int)orientation)))

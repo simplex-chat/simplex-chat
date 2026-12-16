@@ -13,6 +13,7 @@ import SimpleXChat
 // Spec: spec/client/chat-view.md#CIImageView
 struct CIImageView: View {
     @EnvironmentObject var m: ChatModel
+    @Environment(\.displayScale) private var displayScale
     let chatItem: ChatItem
     var scrollToItem: ((ChatItem.ID) -> Void)? = nil
     var preview: UIImage?
@@ -25,11 +26,11 @@ struct CIImageView: View {
     var body: some View {
         let file = chatItem.file
         VStack(alignment: .center, spacing: 6) {
-            if let picture = getLoadedPicture(file) {
+            if let picture = getLoadedPicture(file, box: pictureBox(displayScale)) {
                 let animation = picture.animated ? picture : nil
                 Group { if smallView { smallViewImageView(picture.image, animation: animation) } else { imageView(picture.image, animation: animation) } }
                 .fullScreenCover(isPresented: $showFullScreenImage) {
-                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: picture, showView: $showFullScreenImage)
+                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: getLoadedPicture(file) ?? picture, showView: $showFullScreenImage)
                 }
                 .if(!smallView) { view in
                     view.modifier(PrivacyBlur(blurred: $blurred))
@@ -96,6 +97,14 @@ struct CIImageView: View {
         .onDisappear {
             showFullScreenImage = false
         }
+    }
+
+    func pictureBox(_ scale: CGFloat) -> CGSize {
+        let ratio = preview.map { $0.size.width > 0 ? $0.size.height / $0.size.width : 1 }
+        if smallView {
+            return CGSize(width: maxWidth * scale * max(1, 1 / (ratio ?? 1)), height: maxWidth * scale * max(1, ratio ?? 1))
+        }
+        return CGSize(width: (ratio ?? 0) >= 1 ? maxWidth * 0.75 * scale : maxWidth * scale, height: .infinity)
     }
 
     private func imageView(_ img: UIImage, animation: LoadedPicture?) -> some View {
