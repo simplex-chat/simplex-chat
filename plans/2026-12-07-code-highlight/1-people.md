@@ -19,24 +19,24 @@ Highlighting today:
 | What | Today | Code |
 |---|---|---|
 | A fenced block | The core parses ```` ``` ```` and `~~~` fences. The language is the first word after the opening fence. Code lines are not parsed for other markdown. | [Markdown.hs:88](../../src/Simplex/Chat/Markdown.hs#L88), [:98](../../src/Simplex/Chat/Markdown.hs#L98), [:251](../../src/Simplex/Chat/Markdown.hs#L251), [:674-683](../../src/Simplex/Chat/Markdown.hs#L674-L683), [:830-837](../../src/Simplex/Chat/Markdown.hs#L830-L837) |
-| The language in the apps | Decoded with the block, unused by the views | Kotlin [model/ChatModel.kt:5619](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L5619); iOS [MsgContentView.swift:962](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L962) |
-| The code card, Android and desktop | Monospace at 0.875 of the text size, unwrapped, scrolled sideways; padding 12 × 8; corners 12 × the roundness setting; a copy button on hover or tap; the card in the quote colour of a sent or received message | [views/chat/item/MarkdownBlocks.kt:71](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/MarkdownBlocks.kt#L71), [:134-137](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/MarkdownBlocks.kt#L134-L137), [:233-272](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/MarkdownBlocks.kt#L233-L272), [views/chat/item/FramedItemView.kt:528-529](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L528-L529) |
-| The code card, iOS | SF Mono at 0.875 of the text size; the same card; in the terminal layout as wide as the code | [MsgContentView.swift:962-966](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L962-L966), [:1123-1125](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L1123-L1125), [:1135-1170](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L1135-L1170), [FramedItemView.swift:439-440](../../apps/ios/Shared/Views/Chat/ChatItem/FramedItemView.swift#L439-L440) |
+| The language in the apps | Decoded with the block, unused by the views | Kotlin [model/ChatModel.kt:5651](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L5651); iOS [MsgContentView.swift:962](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L962) |
+| The code card, Android and desktop | Monospace at 0.875 of the text size, unwrapped, scrolled sideways; padding 12 × 8; corners 12 × the roundness setting; a copy button on hover or tap; the card in the quote colour of a sent or received message | [views/chat/item/MarkdownBlocks.kt:71](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/MarkdownBlocks.kt#L71), [:134-137](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/MarkdownBlocks.kt#L134-L137), [:233-272](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/MarkdownBlocks.kt#L233-L272), [views/chat/item/FramedItemView.kt:546-547](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L546-L547) |
+| The code card, iOS | SF Mono at 0.875 of the text size; the same card; in the terminal layout as wide as the code | [MsgContentView.swift:962-966](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L962-L966), [:1123-1125](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L1123-L1125), [:1135-1170](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L1135-L1170), [FramedItemView.swift:452-453](../../apps/ios/Shared/Views/Chat/ChatItem/FramedItemView.swift#L452-L453) |
 | Card colours of received messages | Light `#ececee`, dark `#373739`, SimpleX `#36394a`, black `#29292b`; user themes and wallpapers have their own | [ui/theme/Theme.kt:683-758](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/ui/theme/Theme.kt#L683-L758), [views/helpers/ChatWallpaper.kt:44-239](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/ChatWallpaper.kt#L44-L239) |
-| Inline code, `like this` | Monospace at the text size, in the text colour, without a background | [Markdown.hs:407-415](../../src/Simplex/Chat/Markdown.hs#L407-L415); Kotlin [model/ChatModel.kt:5518](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L5518); iOS [MsgContentView.swift:659-661](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L659-L661) |
+| Inline code, `like this` | Monospace at the text size, in the text colour, without a background | [Markdown.hs:407-415](../../src/Simplex/Chat/Markdown.hs#L407-L415); Kotlin [model/ChatModel.kt:5550](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L5550); iOS [MsgContentView.swift:659-661](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L659-L661) |
 | The same card elsewhere | Message versions in item info, the profile description, the welcome message | Kotlin [views/chat/ChatItemInfoView.kt:67-68](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatItemInfoView.kt#L67-L68), [views/chat/item/TextItemView.kt:75-96](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L75-L96), [views/chat/group/WelcomeMessageView.kt:158](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/WelcomeMessageView.kt#L158); iOS [ChatItemInfoView.swift:334](../../apps/ios/Shared/Views/Chat/ChatItemInfoView.swift#L334), [MsgContentView.swift:472](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L472), [GroupWelcomeView.swift:63](../../apps/ios/Shared/Views/Chat/Group/GroupWelcomeView.swift#L63) |
-| Session groups | Created in the terminal layout; Claude's answers are posted as Claude wrote them | [hub.ts:1739](../../packages/simplex-chat-mcp/src/hub.ts#L1739), [:1148-1156](../../packages/simplex-chat-mcp/src/hub.ts#L1148-L1156), [:1871-1873](../../packages/simplex-chat-mcp/src/hub.ts#L1871-L1873) |
-| Libraries | The Kotlin app's Markdown renderer draws Markdown files, and the iOS app's Ink parses operator conditions. A highlighter is new code or a new dependency in every option of Q6. | [common/build.gradle.kts:79-81](../../apps/multiplatform/common/build.gradle.kts#L79-L81), [SimpleX.xcodeproj/project.pbxproj:1605-1611](../../apps/ios/SimpleX.xcodeproj/project.pbxproj#L1605-L1611) |
+| Session groups | Created in the terminal layout; Claude's answers are posted as Claude wrote them | [hub.ts:2107](../../packages/simplex-chat-mcp/src/hub.ts#L2107), [:1479-1487](../../packages/simplex-chat-mcp/src/hub.ts#L1479-L1487), [:2282-2284](../../packages/simplex-chat-mcp/src/hub.ts#L2282-L2284) |
+| Libraries | The Kotlin app's Markdown renderer draws Markdown files, and the iOS app's Ink parses operator conditions. A highlighter is new code or a new dependency in every option of Q6. | [common/build.gradle.kts:79-81](../../apps/multiplatform/common/build.gradle.kts#L79-L81), [SimpleX.xcodeproj/project.pbxproj:1617-1623](../../apps/ios/SimpleX.xcodeproj/project.pbxproj#L1617-L1623) |
 
 Diffs today:
 
 | What | Today | Code |
 |---|---|---|
 | The line of a step | Posted live, in small print and silent, when a tool use of the main conversation starts; completed with its duration, ❌ or ⏹️ when it ends | [src/hook.ts:641-648](../../packages/simplex-chat-mcp/src/hook.ts#L641-L648), [src/hub.ts:1159-1178](../../packages/simplex-chat-mcp/src/hub.ts#L1159-L1178), [:1435-1448](../../packages/simplex-chat-mcp/src/hub.ts#L1435-L1448), [REFERENCE.md:687-694](../../packages/simplex-chat-mcp/REFERENCE.md#L687-L694) |
-| Edit, Write, NotebookEdit | `✏️ Edit PATH`, `✏️ Write PATH`, the path relative to the session's folder | [src/hook.ts:711-716](../../packages/simplex-chat-mcp/src/hook.ts#L711-L716) |
+| Edit, Write, NotebookEdit | `✏️ Edit PATH`, `✏️ Write PATH`, the path relative to the session's folder | [src/hook.ts:769-774](../../packages/simplex-chat-mcp/src/hook.ts#L769-L774) |
 | A subagent's edits | Named in its one progress message, `now: ✏️ Edit PATH`, and counted in its steps at its end | [src/hook.ts:355](../../packages/simplex-chat-mcp/src/hook.ts#L355), [:667-671](../../packages/simplex-chat-mcp/src/hook.ts#L667-L671), [src/agents.ts:173-185](../../packages/simplex-chat-mcp/src/agents.ts#L173-L185) |
 | A subagent's edits in Claude Code's terminal | One line per tool use, without the diff, while it works and after its end, also with ctrl+o; the main conversation's edits are drawn with their diffs (D13) | Claude Code 2.1.311, its terminal UI |
-| What the hook gets at the end of a step | The PostToolUse hook gets the tool's result as `tool_response`; the plugin reads the results of Agent and Workflow from it today. Claude Code 2.1.311 declares `structuredPatch` in the results of Edit and Write: the hunks of the change. In the transcripts, a hunk contains the 3 unchanged lines around a change that git shows. For a new file, the hunks are empty and `content` contains the file. | [src/hook.ts:674-683](../../packages/simplex-chat-mcp/src/hook.ts#L674-L683), [hooks/hooks.json:9-10](../../packages/simplex-chat-mcp/hooks/hooks.json#L9-L10) |
+| What the hook gets at the end of a step | The PostToolUse hook gets the tool's result as `tool_response`; the plugin reads the results of Agent and Workflow from it today. Claude Code 2.1.311 declares `structuredPatch` in the results of Edit and Write: the hunks of the change. In the transcripts, a hunk contains the 3 unchanged lines around a change that git shows. For a new file, the hunks are empty and `content` contains the file. | [src/hook.ts:720-729](../../packages/simplex-chat-mcp/src/hook.ts#L720-L729), [hooks/hooks.json:9-10](../../packages/simplex-chat-mcp/hooks/hooks.json#L9-L10) |
 | The size of a message | About 15,000 bytes | [src/tools.ts:193](../../packages/simplex-chat-mcp/src/tools.ts#L193), [:2007-2010](../../packages/simplex-chat-mcp/src/tools.ts#L2007-L2010) |
 
 Real use, from the Claude Code transcripts of the owner's agent machine:
@@ -141,7 +141,7 @@ flowchart LR
 
 ## 6. System design
 
-Highlighting (Q6, A recommended; the choice waits for GHC 9.14, D6):
+Highlighting (Q6, A recommended):
 
 ```mermaid
 flowchart LR
@@ -161,7 +161,10 @@ flowchart LR
   S --> A["Apps: the line and a code card, in colours (R1)"]
 ```
 
-Order of work: the tags (R7) are a sentence in the plugin and wait for nothing. Highlighting waits for the move to GHC 9.14 and the answer to Q6 (D6). The diffs wait for long messages (branch `ep/message-parts`, `plans/2026-12-05-message-parts/`) and for the plugin to send them (D12).
+Order of work: the tags (R7) are a sentence in the plugin and wait for nothing.
+Highlighting waits for the answer to Q6; the move to GHC 9.14, which D6 waited for, is merged.
+The diffs wait for long messages (branch `ep/message-parts`, `plans/2026-12-05-message-parts/`)
+and for the plugin to send them (D12).
 
 ```mermaid
 flowchart LR
@@ -190,7 +193,7 @@ data CodeToken
 
 A block without a tag and inline code use only `Comment` and `StringLiteral` (D15). How a code segment of the formatted text is marked with its class is decided in part 3.
 
-The type that crosses the plugin's hook and service is unchanged; the final `text` of a step contains the diff ([src/protocol.ts:171-175](../../packages/simplex-chat-mcp/src/protocol.ts#L171-L175)):
+The type that crosses the plugin's hook and service is unchanged; the final `text` of a step contains the diff ([src/protocol.ts:193-197](../../packages/simplex-chat-mcp/src/protocol.ts#L193-L197)):
 
 ```typescript
 interface Step {
