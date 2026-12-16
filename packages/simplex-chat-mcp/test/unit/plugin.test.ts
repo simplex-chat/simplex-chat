@@ -1,6 +1,7 @@
 import {spawn} from "child_process"
 import {readFileSync} from "fs"
 import {join} from "path"
+import {register} from "../../hooks/plugin"
 import {configVariables, defaultConfig} from "../../src/config"
 
 const read = (file: string): any => JSON.parse(readFileSync(join(__dirname, "../..", file), "utf8"))
@@ -67,6 +68,14 @@ describe("plugin", () => {
       child.on("close", () => resolve(text))
     })
     expect(JSON.parse(stdout)).toEqual({hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "allow"}})
+  })
+
+  it("names the one hooks module, which registers the hooks of the plan's weekly usage and of withdrawn prompts, in the hooks folder that the package ships", () => {
+    expect(read("hooks/hooks.json").modules).toEqual(["./plugin.ts"])
+    const events: string[] = []
+    register((event: string, _hook: unknown) => (events.push(event), {catch: () => undefined}))
+    expect(events).toEqual(["session.measure", "prompt.submit", "turn.start", "turn.complete"])
+    expect(packageJson.files).toContain("hooks")
   })
 
   it("lists the plugin in the marketplace with an npm source", () => {

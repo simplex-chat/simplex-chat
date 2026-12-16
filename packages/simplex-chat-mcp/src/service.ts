@@ -48,6 +48,7 @@ export interface SessionLike {
   readonly number: number
   readonly displayName: string
   open: boolean
+  project: string
   record?: string
   globalConfig?: string
   configDir?: string
@@ -257,6 +258,7 @@ export class Service {
     entry.seen = Date.now()
     if (request.pid !== undefined) this.registered.emit(String(request.pid))
     const agent = await entry.opening
+    agent.project = request.project
     agent.record = request.record
     agent.globalConfig = request.globalConfig
     agent.configDir = request.configDir

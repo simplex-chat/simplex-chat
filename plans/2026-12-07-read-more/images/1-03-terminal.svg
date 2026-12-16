@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="874" height="544" viewBox="0 0 874 544">
+<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000" stop-opacity="0.1"/></linearGradient></defs>
+<rect width="874" height="544" fill="#ffffff"/>
+<text x="20.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">Android and desktop app</text><text x="452.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">iOS app</text>
+<rect x="20" y="44" width="402" height="414" rx="8" fill="#ffffff" stroke="#D6D9E0"/><rect x="452" y="44" width="402" height="414" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<text x="67.00" y="68.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 1 - relay forwards edits</text>
+<text x="67.00" y="90.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 2 - relay keeps the order</text>
+<text x="67.00" y="112.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 3 - relay signs its batches</text>
+<text x="67.00" y="134.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 4 - relay retries a failed send</text>
+<text x="67.00" y="156.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 5 - relay limits a member's rate</text>
+<text x="67.00" y="178.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 6 - relay forwards deletions</text>
+<text x="67.00" y="200.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 7 - relay forwards reactions</text>
+<text x="67.00" y="222.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 8 - relay stores the history</text>
+<text x="67.00" y="244.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 9 - relay sends history to joiners</text>
+<text x="67.00" y="266.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 10 - relay skips blocked members</text>
+<text x="67.00" y="288.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 11 - relay resends on restart</text>
+<text x="67.00" y="310.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 12 - relay drops duplicates</text>
+<text x="67.00" y="332.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 13 - relay limits the queue</text>
+<text x="67.00" y="354.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 14 - relay closes idle links</text>
+<text x="67.00" y="376.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 15 - relay reports its version</text>
+<text x="67.00" y="398.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="url(#fade)">ok 16 - relay rejects old clients</text>
+<text x="67.00" y="420.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="408.50" y="420.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="503.00" y="68.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 1 - relay forwards edits</text>
+<text x="503.00" y="91.38" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 2 - relay keeps the order</text>
+<text x="503.00" y="114.75" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 3 - relay signs its batches</text>
+<text x="503.00" y="138.12" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 4 - relay retries a failed send</text>
+<text x="503.00" y="161.50" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 5 - relay limits a member's rate</text>
+<text x="503.00" y="184.88" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 6 - relay forwards deletions</text>
+<text x="503.00" y="208.25" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 7 - relay forwards reactions</text>
+<text x="503.00" y="231.62" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 8 - relay stores the history</text>
+<text x="503.00" y="255.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 9 - relay sends history to joiners</text>
+<text x="503.00" y="278.38" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 10 - relay skips blocked members</text>
+<text x="503.00" y="301.75" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 11 - relay resends on restart</text>
+<text x="503.00" y="325.12" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 12 - relay drops duplicates</text>
+<text x="503.00" y="348.50" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 13 - relay limits the queue</text>
+<text x="503.00" y="371.88" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 14 - relay closes idle links</text>
+<text x="503.00" y="395.25" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">ok 15 - relay reports its version</text>
+<text x="503.00" y="418.62" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="url(#fade)">ok 16 - relay rejects old clients</text>
+<text x="503.00" y="442.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="839.62" y="442.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="20.00" y="484.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A 600-line answer of Claude in a Claude Code session, folded to its first 16 lines, the last one fading out, as in the classic layout (R2, D12, D23);</text><text x="20.00" y="502.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">"Read more" and the time, at the end of the line (D22).</text><text x="20.00" y="520.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Terminal layout, light theme: text at 47 dp (Android) and 51 pt (iOS) from the left, as in the apps.</text>
+</svg>

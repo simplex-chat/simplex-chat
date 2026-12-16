@@ -315,7 +315,7 @@ statusVerdict AppleApi {roots, ourBundleId} originalId body = do
   item <- maybe (Left $ SRUnreachable "Apple's answer names no such subscription") Right $ find ((== Just originalId) . itemOriginalId) items
   LastTransaction {status, signedTransactionInfo, signedRenewalInfo} <-
     either (const $ failed "could not read Apple's subscription status") Right $ JT.parseEither J.parseJSON item
-  SubscriptionTransaction {transactionId, txOriginalId, productId, bundleId, environment, purchaseDate, expiresDate, revoked, offer, familyShared, price, currency} <-
+  SubscriptionTransaction {transactionId, txOriginalId, productId, bundleId, environment, purchaseDate, expiresDate, revocationDate, offer, familyShared, price, currency} <-
     verifiedItem signedTransactionInfo subscriptionTransactionP
   RenewalInfo {renewalOriginalId, autoRenewStatus} <- verifiedItem signedRenewalInfo renewalInfoP
   when (bundleId /= ourBundleId) $ failed "another app's bundle id, or ours misconfigured"
@@ -345,7 +345,7 @@ statusVerdict AppleApi {roots, ourBundleId} originalId body = do
                 periodStart = fromMillis purchaseDate,
                 periodEnd = fromMillis expiresDate,
                 chargePaid = paidOf price currency,
-                revoked,
+                revokedAt = fromMillis <$> revocationDate,
                 offer
               }
       }
@@ -386,7 +386,7 @@ data SubscriptionTransaction = SubscriptionTransaction
     environment :: Text,
     purchaseDate :: Int64,
     expiresDate :: Int64,
-    revoked :: Bool,
+    revocationDate :: Maybe Int64,
     offer :: Bool, -- any offerType: a free trial, an introductory or promotional price, an offer code
     familyShared :: Bool,
     price :: Maybe Integer,
@@ -402,12 +402,12 @@ subscriptionTransactionP o = do
   environment <- o J..: "environment"
   purchaseDate <- o J..: "purchaseDate"
   expiresDate <- o J..: "expiresDate"
-  revoked <- isJust <$> (o J..:? "revocationDate" :: JT.Parser (Maybe J.Value))
+  revocationDate <- o J..:? "revocationDate"
   offer <- isJust <$> (o J..:? "offerType" :: JT.Parser (Maybe J.Value))
   familyShared <- (== Just ("FAMILY_SHARED" :: Text)) <$> o J..:? "inAppOwnershipType"
   price <- o J..:? "price"
   currency <- o J..:? "currency"
-  pure SubscriptionTransaction {transactionId, txOriginalId, productId, bundleId, environment, purchaseDate, expiresDate, revoked, offer, familyShared, price, currency}
+  pure SubscriptionTransaction {transactionId, txOriginalId, productId, bundleId, environment, purchaseDate, expiresDate, revocationDate, offer, familyShared, price, currency}
 
 data RenewalInfo = RenewalInfo {renewalOriginalId :: Text, autoRenewStatus :: Int}
 

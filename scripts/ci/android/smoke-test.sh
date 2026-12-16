@@ -2,7 +2,7 @@
 
 # Installs the APK in the booted emulator (emulator.sh) and runs the scripted UI cases with the ui helper: onboarding to
 # the chat list, a local group, then the chat list with the reachable toolbar (the default) and with the top bar, then
-# tests/fixtures/test.jpg and logo-large-rgba.png picked in the system's image picker and sent in the group.
+# tests/fixtures/test.jpg and logo-large-rgba.png picked in the system's image picker of API 34 and sent in the group.
 # Usage: scripts/ci/android/smoke-test.sh <apk> <output dir> [start|onboarding|layouts|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list. "backend"
 # also adds the test SMP server (NAMES_SERVER, from backend.sh, reached through emulator.sh reverse) under Your servers
@@ -24,7 +24,7 @@ case "$cases" in
     exit 1
     ;;
 esac
-package=chat.simplex.app
+package=${APP_PACKAGE:-chat.simplex.app}
 local_chat="seeded notes"
 search_field="Search or paste SimpleX link"
 ui=$(dirname "$0")/ui
@@ -133,13 +133,17 @@ first_screen() {
 }
 
 # After Your network Android asks about instant notifications, in front of the conditions: the app's alert, then the
-# system's battery dialog, each with "Allow". The conditions show for a moment between the two.
+# system's battery dialog, each with "Allow"; on API 30, the app's alert alone, with "OK". The conditions show for a
+# moment between the two.
 allow_notifications_and_accept() {
   local deadline=$((SECONDS + 120))
   until "$ui" find "Talk to someone" > /dev/null 2>&1; do
     if "$ui" find "Allow" > /dev/null 2>&1; then
       "$ui" shot notifications
       "$ui" click-text "Allow"
+    elif "$ui" find "Instant notifications" > /dev/null 2>&1 && "$ui" find "OK" > /dev/null 2>&1; then
+      "$ui" shot notifications-ok
+      "$ui" click-text "OK"
     elif "$ui" find "Accept" > /dev/null 2>&1; then
       "$ui" shot network-commitments
       "$ui" click-text "Accept"
@@ -352,7 +356,11 @@ if [ "$cases" != onboarding ]; then
   check_layout reachable
   "$ui" layout top
   check_layout top
-  send_images
+  if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 34 ]; then
+    send_images
+  else
+    echo "NOTE images not sent: the image pickers of this Android version are not scripted" | tee -a "$checks"
+  fi
 fi
 check "the app is running and logged no crash" app_running
 

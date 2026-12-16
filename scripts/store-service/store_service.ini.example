@@ -3,8 +3,8 @@
 host = 127.0.0.1
 ; the API and the webhooks; Caddy proxies /api and /webhooks of both sites here
 badges_port = 8080
-; off: Caddy serves both sites from ./webapps, which the webapps service writes. On, this
-; service serves them itself from the image's /srv/badges and /srv/names, the names site (with
+; off: Caddy serves the badges site from ./webapps, which the webapps service writes. On, this
+; service serves both sites itself from the image's /srv/badges and /srv/names, the names site (with
 ; [names] only) on names_port (default 8081)
 serve_webapp = off
 ; Prometheus metrics of the store, on 127.0.0.1 whatever host is; Caddy proxies them on the host's
@@ -78,7 +78,7 @@ private_key = replace-me
 ;[group]
 ;display_name = SimpleX Badges
 ;description = Welcome to the badges group
-; name codes the group issues in 24 hours; each registers at the sponsor allowance's cost, 0 issues none
+; name codes the group issues in 24 hours; each registers at the sponsor credits' cost, 0 issues none
 ;name_codes_per_day = 10
 
 ; the names store: omit [names] and [chain] together to turn it off.
@@ -176,6 +176,18 @@ private_key = replace-me
 ; the most wei per gas any transaction may pay (5 gwei), and never more than 0.01 ETH in all; a
 ; transaction that needs more waits
 ;max_fee_per_gas = 5000000000
+
+; the hashes of the wallet addresses on the SECO, OFAC and UK sanctions lists, which a timer on the
+; server writes; read at startup and within 5 minutes of each change. A name order whose owner is
+; listed is answered 403 address_refused before any invoice. Unset, no address is screened
+;[sanctions]
+;addresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt
+; with [names], both or neither: every 10 minutes the payers of the ether paid for names to [chain]
+; controller are screened, from this block, the controller's creation block, and the last block
+; screened is kept in the file, in /var/lib/simplex-store-service, which compose.yml mounts from
+; ./data/store-service
+;payments_from_block = 26456860
+;payments_block_file = /var/lib/simplex-store-service/payments-block
 
 ; the lowest level of the lines printed: trace, debug, info, note, warn or error. The service's
 ; routine lines are note, so warn and error hide them, the group's join link included. The level
