@@ -47,7 +47,7 @@ external fun chatResizeImageFdUri(fd: Int, maxSize: Int): String
 external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
 @JvmName("chatPrepareImage") external fun nativeChatPrepareImage(path: String?, fd: Int, options: String): String
 @JvmName("chatImageOpen") external fun nativeChatImageOpen(source: String, key: String?, nonce: String?, picked: Int, maxWidth: Int, maxHeight: Int, info: IntArray): Long
-external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, bgra: Int): Int
+external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, height: Int, bgra: Int): Int
 external fun chatImageNextFrameBitmap(image: Long, bitmap: Any): Int
 @JvmName("chatImageClose") external fun nativeChatImageClose(image: Long)
 var chatSendCmdRetry: (ChatCtrl, String, Int) -> String = ::nativeChatSendCmdRetry

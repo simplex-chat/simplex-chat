@@ -8,7 +8,7 @@
 extern void hs_init_with_rtsopts(int *argc, char **argv[]);
 extern char *chat_prepare_image(const char *path, int fd, const char *options);
 extern void *chat_image_open(const char *source, const char *key, const char *nonce, int picked, int max_w, int max_h, int32_t *info);
-extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
+extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int height, int bgra);
 extern void chat_image_close(void *image);
 
 static const char *tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -72,7 +72,7 @@ static void measure(const char *name, const char *source, int count)
       capacity = needed;
     }
     const double t2 = now_us();
-    chat_image_next_frame(image, pixels, info[1] * 4, 0);
+    chat_image_next_frame(image, pixels, info[1] * 4, info[2], 0);
     const double t3 = now_us();
     chat_image_close(image);
     const double t4 = now_us();

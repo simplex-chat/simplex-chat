@@ -52,7 +52,7 @@ extern char *chat_resize_image_file_uri(const char *path, int max_size);
 extern char *chat_resize_image_file(const char *path, int max_size, int png);
 extern char *chat_prepare_image(const char *path, int fd, const char *options);
 extern void *chat_image_open(const char *source, const char *key, const char *nonce, int picked, int max_w, int max_h, int32_t *info);
-extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
+extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int height, int bgra);
 extern void chat_image_close(void *image);
 
 // As a reference: https://stackoverflow.com/a/60002045
@@ -338,8 +338,8 @@ Java_chat_simplex_common_platform_CoreKt_chatImageOpen(JNIEnv *env, jclass clazz
 }
 
 JNIEXPORT jint JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatImageNextFramePixels(JNIEnv *env, jclass clazz, jlong image, jlong pixels, jint rowBytes, jint bgra) {
-    return chat_image_next_frame((void *) (intptr_t) image, (uint8_t *) (intptr_t) pixels, rowBytes, bgra);
+Java_chat_simplex_common_platform_CoreKt_chatImageNextFramePixels(JNIEnv *env, jclass clazz, jlong image, jlong pixels, jint rowBytes, jint height, jint bgra) {
+    return chat_image_next_frame((void *) (intptr_t) image, (uint8_t *) (intptr_t) pixels, rowBytes, height, bgra);
 }
 
 JNIEXPORT void JNICALL
