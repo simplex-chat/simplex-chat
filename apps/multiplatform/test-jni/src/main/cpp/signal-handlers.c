@@ -1,3 +1,4 @@
+#include <dlfcn.h>
 #include <jni.h>
 #include <signal.h>
 #include <string.h>
@@ -6,7 +7,14 @@ static struct sigaction saved;
 
 JNIEXPORT jint JNICALL
 Java_chat_simplex_testjni_SignalHandlers_deadlineSignal(JNIEnv *env, jobject self) {
-  return SIGRTMAX - 4;
+  struct sigaction installed;
+  Dl_info info;
+  int number;
+  for (number = SIGRTMIN; number <= SIGRTMAX; number++)
+    if (sigaction(number, NULL, &installed) == 0 && dladdr((void *) installed.sa_sigaction, &info) != 0 && info.dli_fname != NULL &&
+        strstr(info.dli_fname, "libsimplex") != NULL)
+      return number;
+  return -1;
 }
 
 JNIEXPORT jboolean JNICALL
