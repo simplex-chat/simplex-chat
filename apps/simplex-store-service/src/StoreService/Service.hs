@@ -1262,7 +1262,7 @@ issueBadgeCmd key cc verifier purchaseKey upgrade_ BadgeBalance {lastEntry} = do
                         Left _ -> Nothing <$ forM_ latestCharge (\charge -> insertSubscriptionCharge db paymentId newChargeId charge now)
                       setSubscriptionState db paymentId subscriptionState now
                       pure bankedMonths
-                    else pure Nothing
+                    else Nothing <$ when ended (forM_ latestCharge $ \charge -> insertSubscriptionCharge db paymentId newChargeId charge now)
                 (ended, banked,) <$> getLedgerTip db badgePurchaseId
               case r of
                 Left _ -> pure $ errorResponse STEInternal
@@ -1286,7 +1286,7 @@ issueBadgeCmd key cc verifier purchaseKey upgrade_ BadgeBalance {lastEntry} = do
                   r <- withDB' "recordSubscriptionCheck" cc $ \db -> do
                     ended <- coverageEnded db paymentId checked
                     -- a new charge is only recorded: it is granted once coverage ends, as a renewal
-                    unless ended $ forM_ latestCharge $ \charge -> insertSubscriptionCharge db paymentId chargeId charge now
+                    forM_ latestCharge $ \charge -> insertSubscriptionCharge db paymentId chargeId charge now
                     setSubscriptionState db paymentId (if ended then SSEnded else subscriptionState) now
                     pure ended
                   case r of

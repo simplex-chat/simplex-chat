@@ -4024,20 +4024,23 @@ endedInSecondMonth ps reports paymentOf planId endedWith =
 
 testRevokedChargeRefunded :: HasCallStack => TestParams -> IO ()
 testRevokedChargeRefunded ps =
-  withStoreServiceEnv ps $ \env@StoreServiceEnv {bsClock, bsStore = store} -> do
+  withStoreServiceEnv ps $ \env@StoreServiceEnv {bsClock, bsController = cc, bsStore = store} -> do
     (purchaseKey, firstStart, purchased) <- subscribedTo env "subscr-badge-supporter-year-01" 12
     let granted = storeCharge "subscr-badge-supporter-year-01" firstStart 12
         changes = map (\e -> let (c, m, _) = entryOf e in (c, m)) . fst . statementOf
+        revokedCharges = rowCount cc "sx_badge_service_subscription_charges WHERE revoked = 1"
     storeReports store $ subscriptionCheck SSRenewing $ Just granted {chargeRef = "GPA.never-granted", revoked = True}
     setClockAt bsClock $ addUTCTime 600 (addMonths 1 firstStart)
     second <- assertBalance env purchaseKey (last purchased)
     map entryTag (fst $ statementOf second) `shouldBe` ["badge"]
     credentialOf second `shouldSatisfy` isJust
+    revokedCharges `shouldReturn` 1
     storeReports store $ subscriptionCheck SSRenewing $ Just granted {revoked = True}
     setClockAt bsClock $ addUTCTime 600 (addMonths 2 firstStart)
     refunded <- assertBalance env purchaseKey (last $ fst $ statementOf second)
     map entryTag (fst $ statementOf refunded) `shouldBe` ["refund"]
     changes refunded `shouldBe` [(-10, 0)]
+    revokedCharges `shouldReturn` 2
     (credentialOf refunded, subscriptionOf refunded) `shouldBe` (Nothing, Just SSEnded)
     -- what follows within the hour is answered ended from the record
     checks <- subscriptionChecks store

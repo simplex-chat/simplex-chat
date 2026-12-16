@@ -50,7 +50,7 @@ sequenceDiagram
 | R5 (U1, U2, U3) | Sales are counted by product.<br>Sales are counted by provider.<br>Sales are counted by kind.<br>Amounts are also summed by currency. |
 | R6 (U3) | Amounts are in the currency's minor units, as paid.<br>Google Play sales are counted without an amount. |
 | R7 (U4) | Kind `new` is the first payment.<br>Kind `renewal` is a subscription charge after the first. |
-| R8 (U1, U2, U3) | A charge revoked by the store is left out, also when it is revoked after it is recorded.<br>Charges recorded before the migration are counted. |
+| R8 (U1, U2, U3) | A charge revoked by the store is left out, also when it is revoked after it is recorded.<br>A store purchase whose first charge is revoked is left out.<br>Charges recorded before the migration are counted. |
 | R9 (U1, U2) | A period without sales is 0 for a series with sales in another period shown. |
 | R10 (U3) | Refunds of settled payments are not subtracted. |
 | R11 (U3) | Amounts are published in the metrics. |

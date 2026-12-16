@@ -53,6 +53,14 @@ insertSubscriptionCharge:
     DO UPDATE SET revoked = excluded.revoked WHERE excluded.revoked = 1
 ```
 
+The service records the store's latest charge at every subscription check, also when the check ends the coverage:
+
+| Check | Records the latest charge |
+|---|---|
+| `renewSubscription` | always |
+| `checkStoreBeforeMonth` | always |
+| `checkStoreDuringCoverage` | when the charge is granted<br>when it is not grantable<br>when the check ends the coverage |
+
 ## 3. Flows
 
 ```mermaid
@@ -125,6 +133,10 @@ SELECT CASE WHEN p.invoice_id IS NULL THEN p.created_at ELSE p.updated_at END,
 FROM sx_badge_service_payments p
 LEFT JOIN sx_badge_service_invoices i ON i.invoice_id = p.invoice_id
 WHERE p.status = 'settled'
+  AND NOT EXISTS (
+    SELECT 1 FROM sx_badge_service_subscription_charges c
+    WHERE c.payment_id = p.payment_id AND c.created_at = p.created_at AND c.revoked = 1
+  )
 ```
 
 Renewals:
@@ -144,6 +156,7 @@ A store payment's first charge has the payment's `created_at`.
 | Module | Change |
 |---|---|
 | `StoreService.Store` | `SaleKind`<br>`Sale`<br>`sales`<br>`insertSubscriptionCharge` stores `revoked` |
+| `StoreService.Service` | `checkStoreDuringCoverage` and `checkStoreBeforeMonth` record the latest charge when the check ends the coverage |
 | `StoreService.Metrics` | `salesText`<br>`metricsApp` reads `sales` in the scrape's transaction |
 | `StoreService.Store.SQLite.Migrations` | `20261215_charge_revoked` |
 | `StoreService.Store.Postgres.Migrations` | `20261215_charge_revoked` |
@@ -161,7 +174,7 @@ A store payment's first charge has the payment's `created_at`.
 | R5 | `testSales`: the samples by product, provider, kind and currency |
 | R6 | `testSales`: euro amounts in cents<br>the Google purchase in the counts only |
 | R7 | `testSales`: the Apple purchase as `new`<br>its renewal as `renewal` |
-| R8 | `testSales`: a renewal recorded, then reported revoked, left out<br>a repeated report counted once<br>schema dumps: `DEFAULT 0` for rows before the migration |
+| R8 | `testSales`: a renewal recorded, then reported revoked, left out<br>a store purchase whose first charge is reported revoked, left out<br>a repeated report counted once<br>`testRevokedChargeRefunded`: a granted charge revoked while coverage runs is marked<br>schema dumps: `DEFAULT 0` for rows before the migration |
 | R9 | `testSales`: periods without sales at 0<br>no output for an empty list |
 | R10 | none: refunds are outside the queries of `sales` |
 | R11 | `testSales`: the amount gauges |

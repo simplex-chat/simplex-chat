@@ -255,6 +255,7 @@ testSales :: IO ()
 testSales = withServiceStore $ \st -> do
   (appleKey, appleMaster) <- newPurchaseKeys
   (googleKey, googleMaster) <- newPurchaseKeys
+  (refundedKey, refundedMaster) <- newPurchaseKeys
   withTransaction st $ \db -> do
     insertProviderInvoice db "crypto" "n-paid" (at 60) "paid"
     insertProviderInvoice db "stripe" "b-paid" (at 60) "paid"
@@ -269,7 +270,10 @@ testSales = withServiceStore $ \st -> do
     insertSubscriptionCharge db "a1" "a1-first" (storeCharge "a1-c1" (dayAt 2026 10 25 7) applePrice) (dayAt 2026 10 25 8)
     createStorePurchase db (storePurchase "g1" PPGoogle Nothing googleKey googleMaster (Just "token-g1")) (dayAt 2026 11 1 8) >>= (`shouldSatisfy` isJust)
     insertSubscriptionCharge db "g1" "g1-first" (storeCharge "g1-c1" (dayAt 2026 11 1 7) Nothing) (dayAt 2026 11 1 8)
+    createStorePurchase db (storePurchase "a2" PPApple applePrice refundedKey refundedMaster Nothing) (dayAt 2026 11 8 8) >>= (`shouldSatisfy` isJust)
+    insertSubscriptionCharge db "a2" "a2-first" (storeCharge "a2-c1" (dayAt 2026 11 8 7) applePrice) (dayAt 2026 11 8 8)
   withTransaction st $ \db -> do
+    insertSubscriptionCharge db "a2" "a2-refund" (storeCharge "a2-c1" (dayAt 2026 11 8 7) applePrice) {revoked = True} (dayAt 2026 11 10 9)
     stampSubscriptionCheck db "a1" (dayAt 2026 11 21 9)
     insertSubscriptionCharge db "a1" "a1-renewal" (storeCharge "a1-c2" (dayAt 2026 11 20 7) applePrice) (dayAt 2026 11 21 9)
     insertSubscriptionCharge db "a1" "a1-again" (storeCharge "a1-c2" (dayAt 2026 11 20 7) applePrice) (dayAt 2026 11 21 10)

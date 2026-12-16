@@ -698,6 +698,10 @@ sales db = do
         FROM sx_badge_service_payments p
         LEFT JOIN sx_badge_service_invoices i ON i.invoice_id = p.invoice_id
         WHERE p.status = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM sx_badge_service_subscription_charges c
+            WHERE c.payment_id = p.payment_id AND c.created_at = p.created_at AND c.revoked = 1
+          )
       |]
       (IKBadge, paymentStatusText PSSettled)
   renewals <-
