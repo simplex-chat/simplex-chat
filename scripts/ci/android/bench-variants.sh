@@ -23,6 +23,7 @@ for i in $(seq "$(jq length <<< "$variants")"); do
   core=$(mktemp -d)
   gh run download "$run_id" -n "$name" -D "$core"
   scripts/ci/android/install-core.sh "$core/$CORE_PKG"
+  touch apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/*.so
   rm -rf apps/multiplatform/android/.cxx apps/multiplatform/android/build/intermediates/cxx
   (cd apps/multiplatform && ANDROID_HOME=$BUILD_ANDROID_HOME ANDROID_SDK_ROOT=$BUILD_ANDROID_HOME ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug)
   apk=$apk_dir/variant-$i.apk
