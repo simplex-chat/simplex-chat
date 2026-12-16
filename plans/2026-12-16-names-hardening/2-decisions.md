@@ -10,3 +10,5 @@
 - D7 (Q3). The name address and its link to the SimpleX Names app are a later step of their own. 2026-12-15, on the plan's page.
 - D8 (Q5). The badge page's card form is left as it is. 2026-12-15, on the plan's page.
 - D9. The page holds no terms, prices, years or term start, and compares no answer of the service with them; they are taken from the service as before (R9). 2026-12-15, conversation.
+- D10. While a card payment is confirmed, the card frame covers the window, the card page's background transparent, so the names page shows under Stripe's own overlay for 3-D Secure, as before the frame; at the outcome the frame returns to the form's size. 2026-12-16, conversation.
+- D11. The live Stripe publishable key that `MAINNET` holds is the names Stripe account's. 2026-12-16, conversation.

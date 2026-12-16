@@ -24,7 +24,7 @@ export interface Deployment {
   pageOrigins: string[]    // the names page's origins, whose messages the card page takes
 }
 
-export const MAINNET: Deployment   // pk_live_ of the names Stripe account, https://pay.simplex.domains, https://simplex.domains
+export const MAINNET: Deployment   // pk_live_ of the names Stripe account (D11), https://pay.simplex.domains, https://simplex.domains
 export const LOCAL: Deployment     // no key, the card page's dev server on 127.0.0.1:5180, the loopback origins
 export const SITE: Deployment      // MAINNET in a production build, LOCAL in any other build, the dev server and unit tests
 ```
@@ -35,7 +35,9 @@ export const SITE: Deployment      // MAINNET in a production build, LOCAL in an
 export type ToCard =
   | { type: "mount"; clientSecret: string; amount: number; currency: "usd"; dark: boolean }
   | { type: "theme"; dark: boolean }
-  | { type: "confirm" }
+  | { type: "confirm"; at: FormPlace }
+
+export interface FormPlace { top: number; left: number; width: number }   // the frame's place in the window
 
 export type FromCard =
   | { type: "mounted" }
@@ -96,11 +98,12 @@ The card frame, in the names page:
 |---|---|---|
 | framed | `mounted` from the card page's origin and frame | mounted |
 | framed | `failed`, or no answer in 25 s | failed: the card-not-confirmed page |
-| mounted | Pay: `confirm` sent | confirming |
+| mounted | Pay: the frame covers the window; `confirm` sent with the frame's former place | confirming |
+| confirming | `height` | confirming: the form's height kept for the outcome |
 | confirming | `paid` | submitted |
-| confirming | `invalid` or `declined` | mounted, with the note |
+| confirming | `invalid` or `declined` | mounted: the frame the form's size again, with the note |
 
-The card page draws nothing until a `mount` from one of `SITE.pageOrigins`, from its parent; then it takes messages only from that origin.
+The card page draws nothing until a `mount` from one of `SITE.pageOrigins`, from its parent; then it takes messages only from that origin. At `confirm` it places its form where the frame was, its background transparent, so the form stays in place and Stripe's 3-D Secure overlay covers the window (D10); at the outcome the form is in the flow again.
 
 A mismatched payee, per coin, in the names BTCPay provider:
 
@@ -134,9 +137,12 @@ sequenceDiagram
   alt read, amount and currency equal
     C->>C: Payment Element mounted
     C-->>N: mounted, height
-    N->>C: confirm
-    C->>T: confirmPayment, 3-D Secure in the frame
+    N->>N: frame covers the window
+    N->>C: confirm, the frame's former place
+    C->>C: form placed there
+    C->>T: confirmPayment, 3-D Secure over the whole window
     C-->>N: paid, invalid or declined
+    N->>N: frame the form's size again
   else unread by the key, or another amount or currency
     C-->>N: failed
   end
@@ -222,10 +228,10 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 | `webapp/src/site.ts` | new: `Deployment`, `MAINNET`, `LOCAL`, `SITE` |
 | `webapp/src/config.ts` | the service's Stripe key no longer read |
 | `webapp/src/stripe.ts` | the PaymentIntent read with the key and compared with the mount's amount and currency before the form is mounted; the message types; the key no longer kept here |
-| `webapp/src/card-frame.ts` | new: the frame from `SITE.cardOrigin`, the messages, `MountedCard` for the order's page |
+| `webapp/src/card-frame.ts` | new: the frame from `SITE.cardOrigin`, the messages, `MountedCard` for the order's page; the frame covering the window while a payment is confirmed (D10) |
 | `webapp/card/` | new: `index.html`, `main.ts`, `card.css`, `vite.config.ts`; the card page and the dev server's stand-in form |
 | `webapp/src/views/order.ts` | the frame in place of Stripe's form; the stand-in removed |
-| `webapp/src/styles.css` | the frame's box; the stand-in's styles moved to `card/card.css` |
+| `webapp/src/styles.css` | the frame's box, and the frame over the window while it covers it; the stand-in's styles moved to `card/card.css` |
 | `webapp/vite.config.ts` | `__MAINNET__`; the CSP without Stripe's hosts, `frame-src` `SITE.cardOrigin` |
 | `webapp/index.html` | the preload's comment without the Stripe key |
 | `webapp/package.json`, `tsconfig.json`, `.gitignore`, `compose.yaml`, `playwright.config.ts` | `dev:card`, `build:card` into `dist-card/`; the card page's dev server for the tests and compose |
@@ -291,6 +297,7 @@ The card page of `LOCAL`, `http://127.0.0.1:5180`, is the card page's dev server
 |---|---|
 | R2 | `test/stripe.test.ts`: a PaymentIntent of another amount or currency, or one the key cannot read, leaves the form unmounted; a Stripe outage, unloaded. `e2e/card.spec.ts`: a PaymentIntent of another amount leads to the card-not-confirmed page. |
 | R3 | `test/build.test.ts`: the names page's production build includes no Stripe host, and its CSP frames `MAINNET.cardOrigin` alone; the card page's build loads Stripe.js. `e2e/card.spec.ts`: a mount from another origin draws nothing; `paid` or `height` from another origin or from the names page is ignored; the built page's CSP admits no Stripe host. |
+| D10 | `e2e/card.spec.ts`: while a payment is confirmed, the frame covers the window with the form in its place, and at the outcome it is the form's size again. |
 | R11, PR 1 | pay.simplex.domains: the card page built from the pin on each pull request. |
 | R1 | `test/config.test.ts`: another chain, sponsor, resolver or TLD in `/api/config` changes nothing signed; `test/flow.test.ts`: the digests over `SITE`; `test/build.test.ts`: a production build includes `MAINNET`'s addresses alone. |
 | R4 | Service: BIP-32 vector 1, BIP-84 and BIP-173 vectors, monero-python's stagenet subaddresses; the view proof verified by an implementation in the tests; another address cancelled and answered 503, told once at checkout and in the queue; another wallet type refused at start; a badge crypto invoice unchanged; fixtures `invoice-btc-open.json`, `invoice-xmr-open.json`, `vectors-address-proofs.json`, `deployment.json`. |
@@ -304,10 +311,12 @@ Every screen a change alters is recorded in `webapp/e2e/screens/`.
 ```mermaid
 flowchart LR
   A["1a simplex.domains: card page"] --> B["1b pay.simplex.domains: pinned to 1a's head"]
-  B --> C["1a merged"]
+  B --> C["1a and 1d merged"]
+  A2["1d simplex-chat: docs of the card page"] --> C
   C --> D["1c pay.simplex.domains: pinned to 1a's merge"]
   E["2a simplex-chat: proofs, cleared reveal, page pinned to 2b's head"] --> F["2a merged, service released"]
-  F --> G["2b simplex.domains: held values merged"]
+  F --> W["every name invoice made before the release closed: expiry_minutes after the last"]
+  W --> G["2b simplex.domains: held values merged"]
   G --> H["2c simplex-chat: page pinned to 2b's merge"]
   D --> E
 ```
@@ -338,5 +347,5 @@ Not taken: the downtime, the signed order requests, the GitHub Pages hosting and
 
 ### Release
 
-1. 1a's head deployed at pay.simplex.domains by 1b, then 1a and PR 1's simplex-chat docs merged; the names page frames the card page from that merge's deploy on. 1c pins the merge.
+1. 1a's head deployed at pay.simplex.domains by 1b, then 1a and 1d, PR 1's simplex-chat docs, merged; the names page frames the card page from that merge's deploy on. 1c pins the merge.
 2. 2a merged and the service released with `[names_btcpay]`'s keys; the start line's values entered in `MAINNET` in 2b; 2b merged once every name invoice made before that release has closed, `expiry_minutes` after the last one, so an open invoice keeps its payment details (R11). 2c pins the merge.

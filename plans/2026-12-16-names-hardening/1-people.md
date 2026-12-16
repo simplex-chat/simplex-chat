@@ -15,7 +15,7 @@ A buyer on simplex.domains signs a registration with the name key and pays by ca
 
 ## 3. Product surface
 
-- The card form: drawn as now, inside a frame served from pay.simplex.domains.
+- The card form: drawn as now, inside a frame served from pay.simplex.domains. While a payment is confirmed, the frame covers the window, so 3-D Secure draws over the whole page, as now (D10).
 - A card payment whose details the card page refuses: the existing card-not-confirmed page.
 - A Bitcoin or Monero invoice whose address the page cannot prove: the payment details and the QR code withheld, with "Sorry, the payment details of this order could not be checked, so they are not shown. Please contact support with the order reference."
 - An order whose signature is cleared after a value changed: the page loads its new release, and the buyer signs the committed order again.
@@ -39,8 +39,13 @@ sequenceDiagram
   C->>T: PaymentIntent read with the held Stripe key
   alt account, amount and currency match
     C->>C: card form drawn
-    B->>C: card details, 3-D Secure in the frame
+    B->>C: card details
+    B->>N: Pay
+    N->>N: frame covers the window
+    N->>C: confirm
+    B->>C: 3-D Secure, over the whole window
     C-->>N: paid
+    N->>N: frame back to the form's size
   else they differ
     C-->>N: failed
     N->>B: card-not-confirmed page
