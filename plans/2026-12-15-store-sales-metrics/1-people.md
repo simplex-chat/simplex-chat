@@ -68,7 +68,7 @@ sequenceDiagram
 | R7 (U4) | Kind `new` is the first payment.<br>Kind `renewal` is a subscription charge after the first. |
 | R8 (U1, U2, U5) | A refunded sale stays counted on its own day. |
 | R9 (U1, U2, U5) | A period without sales or refunds is 0 for a series with them in another period shown. |
-| R10 (U5) | A refund is dated by the day it was made.<br>An App Store refund by Apple's revocation date.<br>A name order's card refund or dispute by Stripe's notice.<br>A name order's crypto refund by support's record.<br>A card order's balance refund by Stripe's notice only. |
+| R10 (U5) | A refund is dated by the day it was made.<br>An App Store refund by Apple's revocation date.<br>A name order's card refund or dispute by Stripe's notice.<br>A name order's crypto refund by support's record.<br>A card order's balance refund by Stripe's notice only.<br>Google Play refunds, badge card and crypto refunds, and refunds before the migration are not counted. |
 | R11 (U3) | Amounts are published in the metrics. |
 | R12 (U5) | Refund kinds are `refund` and `dispute`.<br>Net sales are sales less refunds, in Grafana. |
 

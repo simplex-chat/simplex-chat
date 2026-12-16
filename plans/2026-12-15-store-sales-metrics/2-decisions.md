@@ -40,7 +40,7 @@ The user's decisions, made in conversation with the agent on 2026-12-15 and 2026
 - Shapes: R8
 
 ### D7. Store refunds the service sees
-- Decision: the revoked mark is written at every subscription check, also one that ends the coverage. A store purchase whose first charge is revoked is left out of the sales.
+- Decision: the revoked mark is written at each subscription check that records the latest charge, and also at one that ends the coverage. A store purchase whose first charge is revoked is left out of the sales.
 - Words: "fix", to the proposal of these fixes
 - Shapes: R8
 - Its second sentence is replaced by D8.
