@@ -246,6 +246,19 @@ jobs:
           distribution: corretto
           java-version: ${{ env.JAVA_VER }}
 
+      - name: Restore Gradle cache
+        id: gradle-cache
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-desktop-${{ hashFiles('apps/multiplatform/**/*.gradle.kts', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-desktop-
+            gradle-
+
       # the Kotlin compiler daemon otherwise gets gradle.properties' 2 GB, which compiling :common runs out of
       - name: Build app
         id: build
@@ -285,11 +298,21 @@ jobs:
             debian:trixie /scripts/opengl-test.sh /app /out
 
       - name: Run desktop tests
+        id: desktop-tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: apps/multiplatform
         env:
           SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
         run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopTest
+
+      - name: Save Gradle cache
+        if: ${{ !cancelled() && steps.desktop-tests.outcome != 'skipped' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - name: Report desktop tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

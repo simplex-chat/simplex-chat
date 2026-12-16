@@ -259,7 +259,20 @@ jobs:
           distribution: corretto
           java-version: ${{ env.JAVA_VER }}
 
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('apps/multiplatform/**/*.gradle.kts', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-android-
+            gradle-
+
       - name: Build app
+        id: build
         working-directory: apps/multiplatform
         run: |
           printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
@@ -268,6 +281,15 @@ jobs:
           ls -la android/build/intermediates/apk/foss/debug
           cp "android/build/intermediates/apk/foss/debug/$APK32" "$RUNNER_TEMP/apk"
           unzip -l "$RUNNER_TEMP/apk/$APK32" | grep -E ' lib/'
+
+      - name: Save Gradle cache
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - name: Upload app
         uses: actions/upload-artifact@v7
@@ -371,6 +393,19 @@ jobs:
           distribution: corretto
           java-version: ${{ env.JAVA_VER }}
 
+      - name: Restore Gradle cache
+        id: gradle-cache
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('apps/multiplatform/**/*.gradle.kts', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-android-
+            gradle-
+
       # the injected ABI builds only arm64-v8a, whose core the job has, and puts the APK under build/intermediates
       - name: Build app
         id: build
@@ -382,6 +417,15 @@ jobs:
           cp "android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apk"
           ls -la "$RUNNER_TEMP/apk"
           unzip -l "$RUNNER_TEMP/apk/$APK" | grep -E ' lib/'
+
+      - name: Save Gradle cache
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - name: Upload app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

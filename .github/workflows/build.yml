@@ -331,7 +331,7 @@ jobs:
         if: matrix.should_run == true || matrix.kotlin == true
         shell: bash
         run: |
-          mkdir -p ~/.cabal
+          mkdir -p ~/.cabal ~/.gradle
           docker run -t -d \
             --device /dev/fuse \
             --cap-add SYS_ADMIN \
@@ -339,6 +339,7 @@ jobs:
             --name builder \
             -e CABAL_DIR=/home/builder/.cabal \
             -v ~/.cabal:/home/builder/.cabal \
+            -v ~/.gradle:/home/builder/.gradle \
             -v /home/runner/work/_temp:/home/runner/work/_temp \
             -v ${{ github.workspace }}:/project \
             build/${{ matrix.os }}:latest
@@ -695,7 +696,21 @@ jobs:
 
       # Compiling the desktop and Android targets of :common in parallel exceeds the 2 GB Kotlin daemon heap.
       # cmakeBuildAndCopy links the JNI library against libsimplex, which this job does not build.
+      - name: Restore Gradle cache
+        id: gradle-cache
+        if: ${{ !cancelled() && matrix.kotlin == true }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-kotlin-${{ hashFiles('apps/multiplatform/**/*.gradle.kts', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-kotlin-
+            gradle-
+
       - name: Build and test Kotlin apps
+        id: kotlin
         if: ${{ !cancelled() && matrix.kotlin == true }}
         timeout-minutes: 90
         shell: docker exec -t builder sh -eu {0}
@@ -706,6 +721,15 @@ jobs:
             :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy \
             :android:compileGoogleDebugKotlin \
             :android:testFossDebugUnitTest
+
+      - name: Save Gradle cache
+        if: ${{ !cancelled() && steps.kotlin.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - name: Compare desktop snapshots
         id: snapshots
