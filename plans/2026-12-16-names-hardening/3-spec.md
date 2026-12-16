@@ -15,7 +15,7 @@ Sources: the commits of simplex.domains #33 and simplex-chat #8344, rebuilt on m
 
 ### Pull request 1
 
-`webapp/src/config.ts`, the values the build holds, chosen by the build's mode:
+`webapp/src/site.ts`, new, the values the build holds, chosen by the build's mode:
 
 ```ts
 export interface Deployment {
@@ -70,7 +70,7 @@ export type FromCard =
 // api.ts
 export type AddressProof = { type: "btc"; keyTweak: string } | { type: "xmr"; spendTweak: string; viewProof: ViewProof }
 // InvoiceView gains addressProof?: AddressProof
-// store.ts, OrderRecord gains payee?: { address: string; addressProof?: AddressProof }
+// store.ts, OrderRecord gains payee?: { invoiceId: string; address: string; addressProof?: AddressProof }
 ```
 
 Service, `StoreService.Providers.AddressProof` (#8344, unchanged):
@@ -86,7 +86,7 @@ data BitcoinKey   -- the receiving branch of btc_xpub, with btc_hrp
 data MoneroKey    -- xmr_address's keys, with xmr_view_key
 ```
 
-- `BTCPayConfig` gains `bPayees :: Maybe Payees`, `data Payees = Payees {payBitcoin :: BitcoinKey, payMonero :: MoneroKey}`: required in `[names_btcpay]`, refused in `[btcpay]`.
+- `BTCPayConfig` gains `bPayees :: Maybe Payees`, `data Payees = Payees {payBitcoin :: BitcoinKey, payMonero :: MoneroKey}`: required in `[names_btcpay]`, unknown keys of `[btcpay]`.
 - `ProviderInvoice` gains `piAddressProof :: Maybe AddressProof`; `NewNameInvoice` and `InvoiceRow` gain the proof.
 
 ## 2. State machines
@@ -192,7 +192,7 @@ xmr_address = 4…        ; the store's Monero wallet's primary address
 xmr_view_key = …        ; its private view key, 64 hex digits, as BTCPay's view-only wallet has it
 ```
 
-- All four are required with `[names_btcpay]`, and refused in `[btcpay]`. A value that does not parse stops the start: an xpub of another wallet type, a view key of another address.
+- All four are required with `[names_btcpay]`. In `[btcpay]` they are unknown keys, which the start warns of and ignores. A value that does not parse stops the start: an xpub of another wallet type, a view key of another address.
 - At start: `btcpay: the names page holds: bitcoin receive key <hex>; monero primary address <address>`, the values the operators put in `MAINNET`.
 
 ### Derivations
@@ -220,7 +220,8 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 
 | File | Change |
 |---|---|
-| `webapp/src/config.ts` | `Deployment`, `MAINNET`, `LOCAL`, `SITE`; the service's Stripe key no longer read |
+| `webapp/src/site.ts` | new: `Deployment`, `MAINNET`, `LOCAL`, `SITE` |
+| `webapp/src/config.ts` | the service's Stripe key no longer read |
 | `webapp/src/stripe.ts` | the PaymentIntent read with the key and compared with the mount's amount and currency before the form is mounted; the message types; the key no longer kept here |
 | `webapp/src/card-frame.ts` | new: the frame from `SITE.cardOrigin`, the messages, `MountedCard` for the order's page |
 | `webapp/card/` | new: `index.html`, `main.ts`, `card.css`, `vite.config.ts`; the card page and the dev server's stand-in form |
@@ -245,14 +246,16 @@ Repository settings, made by the owner: Pages source GitHub Actions; Enforce HTT
 
 | File | Change |
 |---|---|
-| `webapp/src/config.ts` | the R1 values in `MAINNET` and `LOCAL`; `/api/config` read for the mode, the term start and the methods |
+| `webapp/src/site.ts` | the R1 values in `MAINNET` and `LOCAL` |
+| `webapp/src/config.ts` | `/api/config` read for the mode, the term start and the methods |
 | `webapp/src/api.ts` | `ChainInfo` removed; `AddressProof` parsed in an invoice |
 | `webapp/src/crypto/payees.ts` | new: `bitcoinProven`, `moneroProven` |
 | `webapp/src/flow.ts` | the registration, the acceptance and the link edits signed over `SITE`'s chain id, sponsor, name policy, resolver and TLD |
 | `webapp/src/session.ts`, `index.html` | `Checkout.chain` removed, and its test in the first-frame script |
 | `webapp/src/views/*.ts` | `SITE` in place of the service's chain values |
-| `webapp/src/screens/order.ts`, `views/order.ts`, `store.ts` | the address and QR code drawn only when proven, else the warning of part 1; the address and proof kept in the order's record; one reload for a refused reveal |
-| `webapp/dev/mock/*`, `dev/deploy.ts` | addresses and proofs derived from the dev keys, a control for another wallet's address; the deploy compared with `LOCAL` |
+| `webapp/src/screens/order.ts`, `views/order.ts`, `store.ts` | the address and QR code drawn only when proven, else the warning of part 1; the address and proof kept in the order's record |
+| `webapp/src/views/served-mode.ts` | one reload for a refused reveal, kept in the tab's session storage |
+| `webapp/dev/mock/*`, `dev/deploy.ts` | addresses and proofs derived from the dev keys, `otherWallet` of `/control/search` for another wallet's address; the deploy compared with `LOCAL` |
 | `webapp/package.json` | `@scure/base` |
 | `webapp/README.md` | the held values, the proofs, the reload |
 
@@ -264,11 +267,12 @@ Repository settings, made by the owner: Pages source GitHub Actions; Enforce HTT
 | `Config.hs` | the four keys of `[names_btcpay]` |
 | `Providers.hs`, `Providers/Stripe.hs` | `piAddressProof` |
 | `Providers/BTCPay.hs` | the payment method's indices read; each name invoice proven or cancelled; told once while it lasts; the start line |
-| `Web/Names/Orders.hs`, `Names/Store.hs`, `Store/Invoices.hs`, migrations | the proof stored and answered |
+| `Web/Names/Orders.hs`, `Store/Invoices.hs`, migrations | the proof stored and answered |
 | `Names/Worker.hs` | `intentRefused`: reveal cleared, or the order failed and told |
-| `Service.hs` | the report function to the names BTCPay provider; the start line |
+| `Service.hs` | the report function to the names BTCPay provider |
 | `README.md`, `docs/names.md`, both `store_service.ini.example` | the keys, the proof, the cleared reveal, how a held value changes |
-| `scripts/store-service/Dockerfile`, `dev/contract-run.sh` | the page built with `--mode devchain`; the dev keys in `[names_btcpay]` |
+| `scripts/store-service/dev/contract-run.sh` | the page built with `--mode devchain`; the page's cases that only the mock's controls reach left out |
+| `tests/Bots/StoreService/NamesPageService.hs` | the fake BTCPay paying to the dev keys of `[names_btcpay]` |
 | `apps/simplex-domains` | the page's pull request head, then its merged commit |
 
 ## 7. Tests
