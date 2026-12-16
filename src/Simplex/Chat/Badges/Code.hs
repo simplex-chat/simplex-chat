@@ -48,7 +48,7 @@ import qualified Data.Attoparsec.ByteString.Char8 as A
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import Data.Char (digitToInt, isAlphaNum, toUpper)
-import Data.List (elemIndex, foldl')
+import Data.List (elemIndex)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
