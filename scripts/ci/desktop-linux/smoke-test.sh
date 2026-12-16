@@ -398,24 +398,22 @@ screen_area() {
   DISPLAY=${UI_DISPLAY:-:99} import -window root -crop "$chat_area" +repage "$UI_OUT/$1.png"
 }
 
-# animated.gif shows each of its two frames for 500 ms
 animation_plays() {
-  local i changed
+  local frame_ms=500 grab_ms=300 i changed
   for i in 1 2 3 4; do
     screen_area "animation-$i"
-    sleep 0.3
+    sleep "0.$grab_ms"
   done
   for i in 1 2 3; do
     changed=$(compare -metric AE -fuzz 10% "$UI_OUT/animation-$i.png" "$UI_OUT/animation-$((i + 1)).png" null: 2>&1 || true)
     changed=${changed%% *}
-    echo "pixels changed in the chat between grabs $i and $((i + 1)): $changed"
+    echo "pixels changed in the chat between grabs $i and $((i + 1)), $grab_ms ms apart over frames of $frame_ms ms: $changed"
     [ "${changed%%.*}" -gt 500 ] && return 0
   done
   return 1
 }
 
-# a file path in the clipboard is pasted as the file
-paste_image() {
+paste_file_path() {
   local file=$UI_OUT/pasted.jpg sent
   cp "$fixtures/test.jpg" "$file"
   sent=$(sent_files jpg)
@@ -489,7 +487,7 @@ send_images() {
   "$ui" click "$x" "$y"
   send_image test.jpg jpg
   send_image logo-large-rgba.png png
-  paste_image
+  paste_file_path
   paste_bitmap
   drop_image
   send_image gif/animated.gif gif
