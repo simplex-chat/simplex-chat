@@ -86,10 +86,18 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 - Globs: `BUILD_CHANGES["kotlin"]` in packages_release.py.
 - CI: Gradle in the Docker container of build-linux (step "Build and test Kotlin apps", matrix field `kotlin`), then step "Compare desktop snapshots": a preview render that differs from its reference ([desktop snapshots](../../docs/contributing/TESTS.md#desktop-snapshots)) fails the job, and the renders and diff images are uploaded as `desktop-snapshots-ubuntu-<os>`, in `snapshots/` and `snapshots-diff/`.
+- CI, R8: step "Shrink and obfuscate the Android app" runs R8 on the release builds of both flavors,
+  as releases are built, and fails on an R8 error.
+  On a `v*` tag it runs in build-linux without the other Kotlin steps,
+  and step "Upload Android mappings" adds R8's mappings to the release:
+  `simplex-android-foss-mapping.txt.gz` for the APKs and F-Droid, `simplex-android-google-mapping.txt.gz` for Google Play.
+  A mapping decodes the stack traces of its release: `retrace <mapping.txt> <trace>`,
+  with retrace of the Android SDK's command-line tools.
 - Local:
   ```sh
   cd apps/multiplatform
   ./gradlew --no-daemon --max-workers=1 -Psimplex.assets.dir=../../assets :common:desktopTest :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy :android:compileGoogleDebugKotlin :android:testFossDebugUnitTest
+  ./gradlew --no-daemon --max-workers=1 -Psimplex.assets.dir=../../assets :android:minifyFossReleaseWithR8 :android:minifyGoogleReleaseWithR8
   ```
   JDK 17 and an Android SDK in ANDROID_HOME are required, and on Linux fontconfig's `fc-cache` for `FallbackFontTest` and, for the snapshots, the fonts of desktop-linux's app job, as installed by Dockerfile.build.
 
@@ -317,7 +325,7 @@ gh workflow run android-emu.yml --ref <branch> -f claude=true
 
 A newer run of a workflow on the same branch cancels the older one.
 
-Each run uploads the app it built, for manual tests, as an artifact kept 14 days: `ios-sim-app` (SimpleX.app.tar.gz, for the iOS simulator on an Apple-silicon Mac), `desktop-app` (desktop-app.tar.gz, for Linux x86-64) and `android-app` (the debug APK, arm64-v8a only), with `armv7a` also `android-app-armeabi-v7a` (the debug APK, armeabi-v7a only, installed beside the released app as SimpleX Debug). The run's page lists it under Artifacts; `gh run download <run id> -n <artifact>` downloads it.
+Each run uploads the app it built, for manual tests, as an artifact kept 14 days: `ios-sim-app` (SimpleX.app.tar.gz, for the iOS simulator on an Apple-silicon Mac), `desktop-app` (desktop-app.tar.gz, for Linux x86-64) and `android-app` (the release APK, shrunk and obfuscated by R8 and signed with a key made for the run, arm64-v8a only), with `armv7a` also `android-app-armeabi-v7a` (the debug APK, armeabi-v7a only, installed beside the released app as SimpleX Debug). The run's page lists it under Artifacts; `gh run download <run id> -n <artifact>` downloads it.
 
 `scripts/ci/wait-runs.py [<commit>]` waits until every run for a commit, HEAD by default, has completed, then prints each run and the jobs that did not succeed. If the commit has no runs, it waits for the first one, without a time limit.
 
