@@ -65,12 +65,11 @@ static void add_pixels4(struct scaler *s, const unsigned char *row)
   for (x = 0; x < s->width; x++, pixel += 4) {
     uint32_t *sum = s->row_sums + (size_t)s->columns[x].first * 4;
     uint32_t weight = s->columns[x].weight, rest = s->scaled_width - weight;
-    v128_t value = wasm_i32x4_mul(wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(pixel))),
-                                  wasm_i32x4_replace_lane(wasm_i32x4_splat(pixel[3]), 3, 1));
+    v128_t value = wasm_i16x8_mul(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(pixel)), wasm_i16x8_replace_lane(wasm_i16x8_splat(pixel[3]), 3, 1));
 
-    wasm_v128_store(sum, wasm_i32x4_add(wasm_v128_load(sum), wasm_i32x4_mul(wasm_i32x4_splat((int32_t)weight), value)));
+    wasm_v128_store(sum, wasm_i32x4_add(wasm_v128_load(sum), wasm_u32x4_extmul_low_u16x8(value, wasm_i16x8_splat((int16_t)weight))));
     if (rest)
-      wasm_v128_store(sum + 4, wasm_i32x4_add(wasm_v128_load(sum + 4), wasm_i32x4_mul(wasm_i32x4_splat((int32_t)rest), value)));
+      wasm_v128_store(sum + 4, wasm_i32x4_add(wasm_v128_load(sum + 4), wasm_u32x4_extmul_low_u16x8(value, wasm_i16x8_splat((int16_t)rest))));
   }
 }
 
