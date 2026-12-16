@@ -848,12 +848,13 @@ Every new preview is listed in `previewScenes` (SnapshotTest.kt:60; SnapshotTest
 
 D70 sets one pull request per phase; Q33 is whether each phase lands as the pull requests below. Under D70 as it stands, each row is a commit of its phase's pull request, tested on its own, and the streams are branches merged into the phase branch in the fork. Android with desktop and iOS are built at once, the command line first (phase 1), in place of Q21's default order of the platforms: Q34. "Into" follows Q35's recommendation: PR1 and PR2 into master, as #8379 went into master before #8376 (RS 3-spec section 8); the others into app-names. "After" lists what a PR needs to compile and test; within a stream, PRs are merged in the order of 8.4.
 
-Built so far, as D70's phases (Q59): one pull request per phase into app-names, phase 2 holding phase 1's changes until phase 1 merges.
+Built so far, as one pull request, #8439, the first shippable chunk (EP, 16 December; #8558, phase 1, closed into it):
 
-| Phase | Rows of this table |
+| Part of #8439 | Rows of this table |
 |---|---|
-| 1, the core, the store service and the command line | PR1 to PR8; PR15's core part (the browser order, its find and its cancel) and PR21's name code and its wallet (`Simplex.Chat.Names.Code`), in the same core functions as phase 1's |
-| 2, the apps (#8439) | PR9 and PR10, taken over from #8249 and #8223; PR11, PR13, PR17 and PR23 for Android and desktop; PR12, PR14, PR18 and PR24 for iOS; PR15's app part; PR20 and PR21; the channel entry point. PR16 and PR22 are simplex.domains#75, on the page's master; PR31 and PR32 follow its merge; PR19 waits for Q65, PR33 to PR36 for Q48 |
+| The core, the store service and the command line | PR1 to PR8; PR15's core part (the browser order, its find and its cancel) and PR21's name code and its wallet (`Simplex.Chat.Names.Code`) |
+| The apps | PR9 and PR10, taken over from #8249 and #8223; PR11, PR13, PR17 and PR23 for Android and desktop; PR12, PR14, PR18 and PR24 for iOS; PR15's app part; PR20 and PR21; the channel entry point |
+| Elsewhere or not made | PR16 and PR22 are simplex.domains#75, on the page's master; PR31 and PR32 follow its merge; PR19 is not made (Q65); PR33 to PR36 give way to attach and detach after the store payment chunk (Q48) |
 
 | PR | Title | Stream | Phase | Into | After | Continues |
 |---|---|---|---|---|---|---|
