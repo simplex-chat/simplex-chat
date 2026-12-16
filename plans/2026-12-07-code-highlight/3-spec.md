@@ -269,7 +269,7 @@ At each position, the first rule that matches:
    Token `StringLiteral`, the quotes included.
 7. Another character: no token.
 
-Each line is read once: when a quote of one kind has no closing on its line,
+Each line is read in time linear in its length: when a quote of one kind has no closing on its line,
 no later quote of that kind on that line opens a string. The tokens are those of rules 5 and 6.
 
 ### 2.5. Where the spans are made
@@ -280,8 +280,10 @@ In `Markdown.hs`, where the segments are made:
   with its spans, or without a format when it has none. The segments are as today, so the range of `CodeBlock`
   (`blockOf`, `:251`) is unchanged.
 - `codeSpanP` (`:407-415`): `Snippet` with the spans of `stringsAndComments` of its text.
-- `insertBreaks` (`:793-800`): where it splits a segment at a line feed, a `Snippet`'s spans are cut there,
-  and those of the second part are moved to its start.
+- `insertBreaks` (`:793-800`): where it splits a `Snippet` at a line feed, its spans are cut there.
+  - The spans of the second part move back by the UTF-16 length of the first part plus 1, for the line feed.
+  - A span across the line feed, a `/* … */` of rule 4 of section 2.4, is cut into both parts.
+  - A part left without spans gets `codeSpans = Nothing`.
 - `breakAsText` (`:213`): in a text of more than 2000 markup tokens or without blocks, a `CodeLine` becomes
   a segment without a format, as `Markup` does.
 
@@ -386,9 +388,8 @@ fun AnnotatedString.Builder.appendCode(text: String, spans: List<CodeSpan>?, lig
 - `segmentDisplayText` (`:117-140`), `codeText` (`views/chat/item/MarkdownBlocks.kt:224-231`) and
   `hideSecrets` (`platform/NtfManager.kt:134-144`) take the text of a `CodeLine` as of any other format.
 
-`views/chat/ChatView.kt`, beside `sessionPreview` (`:4188`): a `@Preview` of a chat with Claude's answer
+The snapshot scene of section 7, in desktopTest, where it reads the fixture, draws a chat with Claude's answer
 (a tagged block, a block without a tag, a diff, inline code) and a message with inline code only.
-Its formatted text is the fixture's parse of the same texts (section 7). It is added to `previewScenes`.
 
 ### 6.3. iOS
 
@@ -429,7 +430,8 @@ and dark:
   and a message with inline code only, which `msgContentView` draws;
 - a `MarkdownView` with inline code only.
 
-Their parsed markdown is the fixture's parse of the same texts (section 7).
+The core parses their texts when they render, with `parseSimpleXMarkdownText`, so that `markdownBlocks` is set,
+as the chain address previews parse theirs (`SimpleX Snapshots/SnapshotTests.swift:2330-2335`).
 
 `SimpleX.xcodeproj/project.pbxproj`: `CodeHighlightTests.swift` in SimpleX Unit Tests:
 its PBXBuildFile, PBXFileReference, the target's group and Sources phase (`docs/contributing/TESTS.md:245`).
@@ -462,16 +464,20 @@ which also check that `markdownText` gives the text back (R2):
   - a block comment across lines;
   - `'s` inside a word, not a string;
   - output lines (`Finished in 0.2341 seconds`) without spans.
-- "strings and comments of inline code" (R5): a snippet with a string, one with a comment, one with neither;
-  inline code across a line break, its spans cut there (2.5).
+- "strings and comments of inline code" (R5): a snippet with a string, one with a comment, one with neither.
+- "inline code across a line break" (2.5):
+  - a string on each side of the break, for the shift of the second part's spans;
+  - `/*` on the first line and `*/` on the second, for the cut of a span into both parts.
 - "spans in UTF-16 code units" (2.5): an emoji before a string in a line and in inline code.
 - "a token across lines" (2.5): a block comment and a `"""` string cut into the spans of each line.
 - The expectations of `codeBlocks`, `liveMessages` and other specs that parse code with `parsedMarkdown` change
   where their code now has tokens; `Snippet` in the specs becomes `Snippet Nothing`.
 
 `linearTimeParsing` (`tests/MarkdownTests.hs:1325-1344`):
-- "large adversarial texts": lines of `"` followed by `\"` pairs, and of ` 'a` repeated,
-  in inline code, in a block without a tag and in a TypeScript block;
+- "code is parsed in linear time" (2.2, 2.4): a line of 100,000 characters of `"` followed by `\"` pairs,
+  and one of ` 'a` repeated, each in inline code, in a block without a tag and in a TypeScript block.
+  Each parse runs under `System.Timeout.timeout` of 5 seconds and completes: linear, a line takes about 10⁵ steps;
+  quadratic, more than 10⁹.
 - "a text with more than 2000 markup tokens has no blocks": with a fence, the code lines have no `CodeLine`.
 
 `parseTime` (`tests/MarkdownTests.hs:1346`): texts with a Haskell block, a block without a tag and inline code.
@@ -499,9 +505,14 @@ iOS, `SimpleX Unit Tests/CodeHighlightTests.swift`, on the fixture
   with each `.foregroundColor` resolved for `UITraitCollection(userInterfaceStyle: .light)` and `.dark`;
 - "no colours in the chat list": `messageText` with `preview: true` and without `blockLayout` has none.
 
-Previews (section 6.2, 6.3), rendered in light and dark; their references come from
-`scripts/ci/snapshots-remote.py desktop record` and `ios record`. They show D2's colours in the pull request,
-and they draw the two iOS calls that pass `blockLayout: true`.
+Snapshots, rendered in light and dark:
+- desktop: a scene in `CodeHighlightTest.kt`, as `ChainAddressMessages` (`ChainAddressesTest.kt:366-376`),
+  drawn with `PreviewChatItemView` from `recordedMarkdown` of `code/highlight`; listed in `codeScenes`
+  beside `chainAddressScenes` (`SnapshotTest.kt:217-223`), and `codeScenes` in the scenes that it renders (`:289`);
+- iOS: the previews of section 6.3.
+
+Their references come from `scripts/ci/snapshots-remote.py desktop record` and `ios record`.
+They show D2's colours in the pull request, and they draw the two iOS calls that pass `blockLayout: true`.
 
 The pull request states:
 - the times that `parseTime` prints for its code texts, on master and on the branch;
@@ -511,8 +522,8 @@ The pull request states:
 |---|---|
 | R1 | core "tokens of each language", "lines of a diff", "tags of the languages"; Kotlin and iOS colours |
 | R2 | the core cases, by `<===>` and `<<==>>`; Kotlin and iOS, the drawn text |
-| R3 | Kotlin's four calls pass `blockLayout` today; the previews draw the two iOS calls |
-| R4 | Kotlin and iOS colours in light and dark themes; the previews |
+| R3 | Kotlin's four calls pass `blockLayout` today; the iOS previews draw the two iOS calls |
+| R4 | Kotlin and iOS colours in light and dark themes; the snapshots |
 | R5 | core "blocks in other languages…", "strings and comments…"; Kotlin and iOS "…have no colours" |
 | R6 | the same fixture in the Kotlin and the iOS tests |
 | R7 | plugin `test/unit/session.test.ts:301`, merged in simplex-chat#8534 |
@@ -523,9 +534,9 @@ The pull request states:
 2. One pull request, `core, ios, android, desktop: code in messages in colours`, its steps in this order:
    1. core: sections 1.1, 2, 6.1; the core tests and the fixture test; the API docs entries;
    2. the fixture and the generated API files from CI's patch, and the CI guide (6.5);
-   3. Kotlin: sections 1.2, 1.4, 6.2, its tests and its preview;
+   3. Kotlin: sections 1.2, 1.4, 6.2, its tests and its snapshot scene;
    4. iOS: sections 1.3, 1.4, 6.3, its tests and its previews;
-   5. the references of the previews, from `snapshots-remote.py … record`.
+   5. the references of the snapshots, from `snapshots-remote.py … record`.
 
    The reduced build runs the `ci-tests` patterns `/code highlighting/`, `/SimpleX chat markdown/`,
    `/API types/`, `/TypeScript/` and `/Python/`; the kotlin and ios scopes run for the fixture.
