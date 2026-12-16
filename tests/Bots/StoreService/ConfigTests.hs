@@ -88,7 +88,7 @@ badgeConfigTests = describe "store service config" $ do
   it "refuses an App Store Server API key missing a setting, or an http host" testAppleServerApiIncomplete
   it "refuses the App Store Sandbox or any other host but production with credit_test_purchases off" testAppleHostWithoutCredit
   it "refuses accept_unverified_store_receipts beside a real store verifier, also with credit_test_purchases = on" testDevUnverifiedBesideVerifier
-  it "reads [sanctions] addresses_file, absent by default, and refuses a key nothing reads" testSanctionsFile
+  it "reads [sanctions] addresses_file and the controller's payments, absent by default, the payments' two keys together with [names] and addresses_file, and refuses a key nothing reads" testSanctionsFile
   it "reads the bitcoin node of [btcpay], set whole or not at all, at an https URL or on loopback" testBitcoinNode
   groupConfigTests
 
@@ -642,10 +642,18 @@ parseIni t = withIni t readServiceConfig
 
 testSanctionsFile :: IO ()
 testSanctionsFile = do
-  Right ServiceConfig {sanctionsFile = absent} <- parseIni fullIni
+  Right ServiceConfig {sanctionsFile = absent, controllerPayments = noPayments} <- parseIni fullIni
   absent `shouldBe` Nothing
+  noPayments `shouldBe` Nothing
   Right ServiceConfig {sanctionsFile} <- parseIni (fullIni <> "[sanctions]\naddresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt\n")
   sanctionsFile `shouldBe` Just "/var/lib/sanctioned-addresses/sanctioned-addresses.txt"
+  let paymentsOf ini ks = fmap controllerPayments <$> parseIni (ini <> T.unlines ("[sanctions]" : ks <> ["payments_from_block = 26456860", "payments_block_file = /var/lib/simplex-store-service/payments-block"]))
+      withList = ["addresses_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt"]
+      namesOn = namesIni namesSection chainSection
+  paymentsOf namesOn withList `shouldReturn` Right (Just (26456860, "/var/lib/simplex-store-service/payments-block"))
+  paymentsOf fullIni withList `shouldReturn` Left "sanctions.payments_from_block and payments_block_file are set but [names] is absent, so nothing would use them"
+  paymentsOf namesOn [] `shouldReturn` Left "sanctions.payments_from_block and payments_block_file are set but sanctions.addresses_file is not set, so nothing would use them"
+  void <$> parseIni (fullIni <> "[sanctions]\npayments_from_block = 0\n") `shouldReturn` Left "sanctions.payments_from_block and payments_block_file are set together or not at all"
   Left e <- parseIni (fullIni <> "[sanctions]\naddress_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt\n")
   e `shouldBe` "nothing reads sanctions.address_file, and a mistyped [names], [chain] or [sanctions] setting would change what is sold: correct or remove it"
 

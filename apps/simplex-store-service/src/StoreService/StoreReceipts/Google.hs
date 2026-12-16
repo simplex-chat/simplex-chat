@@ -175,7 +175,7 @@ subscriptionVerdict SubscriptionPurchase {subscriptionStateName, testSubscriptio
           plan_ ->
             let periodStart = maybe periodEnd (\(_, (_, months)) -> addMonths (negate $ toInteger months) periodEnd) plan_
              -- hashed so the row does not show the order id; unkeyed, so a holder of the buyer's receipt can still find it
-             in Right StoreCharge {chargeRef = googlePurchaseRef orderId, planId, periodStart, periodEnd, chargePaid = Nothing, revoked = False, offer = inOffer}
+             in Right StoreCharge {chargeRef = googlePurchaseRef orderId, planId, periodStart, periodEnd, chargePaid = Nothing, revokedAt = Nothing, offer = inOffer}
         _ -> Left $ SRVerifierFailed "Play answered a charge without its expiryTime, product or base plan"
 
 data SubscriptionPurchase = SubscriptionPurchase
