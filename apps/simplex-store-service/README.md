@@ -981,8 +981,9 @@ api.simplex.domains {
   and runs the `webapps` container alone, so the store service keeps running.
 - Stripe.js runs only in the card page on pay.simplex.domains, which the names page frames, apart
   from the document that keeps the owner codes and prepaid codes in `localStorage`;
-  simplex-chat/pay.simplex.domains deploys the card page. The names page's policy allows scripts
-  only from its own origin and frames only from the card page's.
+  simplex.domains's workflow builds the card page and pushes it to pay.simplex.domains's branch,
+  which GitHub Pages serves. The names page's policy allows scripts only from its own origin and
+  frames only from the card page's.
 
 With `serve_webapp = on`, the service serves both sites itself, as in development, so each host
 block proxies everything to its site's port, `badges_port` and `names_port`, with its site's
