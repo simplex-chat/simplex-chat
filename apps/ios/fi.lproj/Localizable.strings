@@ -1759,6 +1759,9 @@ server test error */
 /* badge alert button */
 "Learn more" = "Lue lisää";
 
+/* No comment provided by engineer. */
+"Learn more." = "Lue lisää.";
+
 /* swipe action */
 "Leave" = "Poistu";
 

@@ -1,7 +1,8 @@
+import {spawn} from "child_process"
 import {appendFileSync, mkdtempSync, rmSync, utimesSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
-import {AccountReader, TranscriptReader, lastApiError, lastUsage, tailLines} from "../../src/claude-code"
+import {AccountReader, TranscriptReader, killOnClose, lastApiError, lastUsage, tailLines} from "../../src/claude-code"
 
 let folder: string
 
@@ -26,6 +27,16 @@ describe("Claude Code account", () => {
     writeFileSync(config, JSON.stringify({oauthAccount: {emailAddress: "bob@example.com"}}))
     utimesSync(config, new Date(), new Date(Date.now() + 2_000))
     expect([first, partial, await reader.read(config)]).toEqual(["alice@example.com", "alice@example.com", "bob@example.com"])
+  })
+})
+
+describe("sign-in watcher", () => {
+  it("kills its process with SIGKILL at the end of its stdin, also when the process ignores SIGTERM", async () => {
+    const child = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1_000)"], {stdio: "ignore"})
+    const signal = new Promise(resolve => child.once("exit", (_, received) => resolve(received)))
+    const watcher = spawn(process.execPath, ["-e", killOnClose, String(child.pid)], {stdio: ["pipe", "ignore", "ignore"]})
+    watcher.stdin.end()
+    expect(await signal).toBe("SIGKILL")
   })
 })
 

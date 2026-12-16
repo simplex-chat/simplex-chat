@@ -386,14 +386,15 @@ agentFileError = \case
       e -> srvErr . SrvErrOther $ tshow e
 
 processAgentMsgRcvFile :: ACorrId -> RcvFileId -> AEvent 'AERcvFile -> CM ()
-processAgentMsgRcvFile _corrId aFileId msg = do
-  (cRef_, fileId) <- withStore (`getXFTPRcvFileDBIds` AgentRcvFileId aFileId)
-  withEntityLock_ cRef_ . withFileLock "processAgentMsgRcvFile" fileId $
-    withStore' (`getUserByARcvFileId` AgentRcvFileId aFileId) >>= \case
-      Just user -> process user fileId `catchAllErrors` eToView
-      _ -> do
-        lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
-        throwChatError $ CENoRcvFileUser $ AgentRcvFileId aFileId
+processAgentMsgRcvFile _corrId aFileId msg =
+  withStore' (\db -> runExceptT $ getXFTPRcvFileDBIds db $ AgentRcvFileId aFileId) >>= \case
+    Left SERcvFileNotFoundXFTP {} -> pure ()
+    Left e -> throwError $ ChatErrorStore e
+    Right (cRef_, fileId) ->
+      withEntityLock_ cRef_ . withFileLock "processAgentMsgRcvFile" fileId $
+        withStore' (`getUserByARcvFileId` AgentRcvFileId aFileId) >>= \case
+          Just user -> process user fileId `catchAllErrors` eToView
+          _ -> lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
   where
     withEntityLock_ :: Maybe ChatRef -> CM a -> CM a
     withEntityLock_ = \case

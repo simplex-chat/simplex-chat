@@ -811,7 +811,6 @@
     <string name="restart_chat_button">Siḧbetê ji nû ve veke</string>
     <string name="migrate_from_device_stopping_chat">Siḧbet tê sekinandin</string>
     <string name="migrate_from_device_start_chat">Siḧbetê bide destpêkirin</string>
-    <string name="countdown_hrs_min_sec">%1$02d st %2$02d dq %3$02d sn</string>
     <string name="chat_link_from_owner">(ji xwedî)</string>
     <string name="only_stored_on_members_devices">(tenê ji endamên komê tê qeydkirin)</string>
     <string name="callstate_received_answer">cewab stand…</string>
