@@ -22,9 +22,6 @@ Results: the job logs, the Claude job's summary (Claude's usage) and the artifac
 A run with reused builds and no extras takes about 25 minutes plus the wait for a macOS runner. Everything but the Claude sessions runs on one macOS runner, so a run waits for one runner, not one per build. Hosted minutes are free for this public repository; the limit is the repository's five concurrent macOS jobs, shared with PR builds (each `build.yml` run takes two), so queue waits can be long. The workflow saves no Actions caches, which this repository evicts within hours and shares with `build.yml`: builds are reused only as the artifacts above, and a core or backend rebuild compiles its dependencies too.
 
 The macOS jobs run on `macos-26`, the image with Xcode 26 and the iPhone 17 simulator; `macos-latest` moves to each new macOS and its Xcode.
-A run started by hand can take the input `runner: macos-15-intel`, for when the queue of Apple-silicon runners is long:
-the core library, the backend and the app are then built for the x86_64 simulator, in artifacts whose names end
-in `-x86_64`, with the image's newest Xcode 26 (`use-xcode26.sh`); runs for pull requests stay on `macos-26`.
 
 ## The Claude session
 

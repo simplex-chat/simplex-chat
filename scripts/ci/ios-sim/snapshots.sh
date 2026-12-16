@@ -17,7 +17,7 @@ xcode=(
   -skipPackagePluginValidation
   -skipMacroValidation
   "${tests[@]/#/-only-testing:}"
-  ARCHS="${SIM_ARCH:-arm64}"
+  ARCHS=arm64
   CODE_SIGN_STYLE=Manual
   CODE_SIGN_IDENTITY=-
   DEVELOPMENT_TEAM=
