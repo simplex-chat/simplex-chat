@@ -15,6 +15,8 @@ so the linker keeps the whole code of each Haskell module that it links, GHC's o
   so that a proc, its info tables and its continuations are one atom.
 - flake.nix and flake.lock pin that pull request's branch; after its merge, they pin simplex-chat/haskell.nix `simplex`.
   The derivations of the other platforms are unchanged.
+- scripts/nix/check-cpu.awk: GHC's objects, now flagged as the C compiler's are, are recognised by their
+  dead strip preventer labels (`_dsp__…_dsp`), so their info tables are not read as instructions.
 
 ```mermaid
 flowchart LR

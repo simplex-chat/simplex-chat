@@ -5,7 +5,7 @@ FNR == 1 { pass++ }
 /^Disassembly of section/ { symbol = "" }
 /^[0-9a-f]+ <.*>:$/ {
   symbol = $NF
-  if (macho && (symbol ~ /\$def>:$/ || symbol ~ /_info>:$/ && (ghc || !checked))) { ghc = 1; stub = 0; n = 0 }
+  if (macho && (symbol ~ /\$def>:$/ || symbol ~ /^<_dsp__.*_dsp>:$/ || symbol ~ /_info>:$/ && (ghc || !checked))) { ghc = 1; stub = 0; n = 0 }
   else if (ghc && symbol !~ /^<l[0-9]+>:$/) stub = 1
 }
 pass == 1 && /<unknown>/ { undecoded[files[1], $1] = 1 }
