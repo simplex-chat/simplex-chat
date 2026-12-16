@@ -126,7 +126,7 @@ data StoreCharge = StoreCharge
     periodStart :: UTCTime,
     periodEnd :: UTCTime,
     chargePaid :: Maybe (CurrencyAmount, Text), -- in minor units; Play reports no price
-    revoked :: Bool, -- refunded or revoked
+    revokedAt :: Maybe UTCTime, -- refunded or revoked
     -- Apple: any offerType, so an introductory offer (free trial, pay as you go, pay up front), a promotional offer,
     -- an offer code or a win-back offer; Play: a free-trial or introductory-price phase
     offer :: Bool
