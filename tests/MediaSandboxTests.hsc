@@ -24,7 +24,7 @@ import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
-import Data.List (foldl', isPrefixOf, isSuffixOf, sort)
+import Data.List (isPrefixOf, isSuffixOf, sort)
 import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
@@ -132,7 +132,7 @@ testSameAsJuicyPixels = do
   size `shouldBe` (37, 23)
   V.and (V.zipWith (\a b -> abs (fromIntegral a - fromIntegral b :: Int) <= 3) actual (rgba8 expected)) `shouldBe` True
   forM_
-    [ ("PNG", BL.toStrict $ encodePng rgba, ImageRGBA8 rgba),
+    [ ("PNG" :: String, BL.toStrict $ encodePng rgba, ImageRGBA8 rgba),
       ("BMP", BL.toStrict $ encodeBitmap rgb, ImageRGB8 rgb),
       ("TIFF", BL.toStrict $ encodeTiff rgb, ImageRGB8 rgb)
     ]
@@ -543,7 +543,7 @@ testGifFrames = do
   decoded <- replicateM 4 $ readFrame opened PremultipliedRGBA size
   closeFrames opened
   map (fmap fst) decoded `shouldBe` map (Right . premultipliedImage) expected
-  map (fmap snd) decoded `shouldBe` map (Right . (* 10) . fromIntegral) delays
+  map (fmap snd) decoded `shouldBe` map (Right . (* 10)) delays
   where
     greyPalette = generateImage (\x _ -> let v = fromIntegral (x * 85) in PixelRGB8 v v v) 4 1
 

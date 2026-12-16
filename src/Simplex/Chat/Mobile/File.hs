@@ -251,7 +251,7 @@ cChatPrepareImage cPath fd cOptions = do
           | otherwise = maybe pickedLimits (\mb -> pickedWithin $ min 4096 $ max 0 $ mb - 16) shareMemoryMB
         box = maybe displayBox (const shareBox) shareMemoryMB
         outputs = \case
-          OpenedStill | Just (PictureOptions size fileFormat) <- picture -> [PrepareFile fileFormat size, previewOutput]
+          OpenedStill | Just PictureOptions {maxSize = size, format = fileFormat} <- picture -> [PrepareFile fileFormat size, previewOutput]
           _ -> [previewOutput]
         previewOutput = PrepareDataUri previewMaxSize
     preparedPicture = \case
