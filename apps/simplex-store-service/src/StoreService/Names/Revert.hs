@@ -32,6 +32,7 @@ data RevertName
   | RNDurationTooLong
   | RNDurationTooShort
   | RNInsufficientAllowance
+  | RNInsufficientCredits
   | RNInvalidNonce
   | RNInvalidSignature
   | RNLabelTooLong
@@ -58,6 +59,7 @@ revertSignature = \case
   RNDurationTooLong -> "DurationTooLong(uint256)"
   RNDurationTooShort -> "DurationTooShort(uint256)"
   RNInsufficientAllowance -> "InsufficientAllowance(uint256,uint256)"
+  RNInsufficientCredits -> "InsufficientCredits(uint256,uint256)"
   RNInvalidNonce -> "InvalidNonce()"
   RNInvalidSignature -> "InvalidSignature()"
   RNLabelTooLong -> "LabelTooLong(uint256,uint256)"
@@ -80,6 +82,7 @@ actedReverts =
     RNDurationTooLong,
     RNDurationTooShort,
     RNInsufficientAllowance,
+    RNInsufficientCredits,
     RNInvalidNonce,
     RNInvalidSignature,
     RNLabelTooLong,
@@ -141,6 +144,7 @@ instance TextEncoding RevertName where
     "DurationTooLong" -> Just RNDurationTooLong
     "DurationTooShort" -> Just RNDurationTooShort
     "InsufficientAllowance" -> Just RNInsufficientAllowance
+    "InsufficientCredits" -> Just RNInsufficientCredits
     "InvalidNonce" -> Just RNInvalidNonce
     "InvalidSignature" -> Just RNInvalidSignature
     "LabelTooLong" -> Just RNLabelTooLong

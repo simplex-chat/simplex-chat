@@ -59,7 +59,7 @@ storeMetricsTests = describe "StoreService: metrics" $ do
   g <- runIO C.newRandom
   it "counts open invoices by provider with those the sweep would expire, badge purchases by status, subscriptions by state and open badge codes, with the providers' last list and webhook, and 0 for a provider, status or state without rows" testServiceCounts
   it "counts name orders by phase, the oldest change among the orders the service moves on, pending transactions by nonce, open name invoices and pending record edits" testNamesCounts
-  it "reads the registrar's funds, the ETH price on mainnet only, the latest block and which terms texts are held, and keeps each part while a read fails" $ testChainRead g
+  it "reads the registrar's funds, with its credits on the sponsor or, while their read reverts, its allowance, the ETH price on mainnet only, the latest block and which terms texts are held, and keeps each part while a read fails" $ testChainRead g
   it "answers GET /metrics with the service metrics alone without names, and with the names metrics while the node holds the chain read" $ testScrape g
   it "counts live names and owned subnames by level and records, with their label lengths, and keeps the last read while one fails" $ testRegisteredNames g
   it "runs on when its port is taken, and reports the failure once" testPortTaken
@@ -305,6 +305,8 @@ testChainRead :: TVar ChaChaDRG -> IO ()
 testChainRead g = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   ct <- newContracts st TLDSimplex minPriceCentsPerYear =<< fakeChainClient g node
   registrar <- addressFromPrivateKey g fakeRegistrarKey
+  let creditsCall = selector "registrarCredits(address)" <> addressWord registrar
+  answerCall node fakeSponsor creditsCall $ Reverts ""
   answerCall node fakeSponsor (selector "registrarAllowance(address)" <> addressWord registrar) $ Returns $ uint256 (123456 * 10 ^ (16 :: Int) + 5 :: Integer)
   setFault node "eth_getBalance" $ Answers $ J.String "0x15af1d78b58c40000"
   v <- newTVarIO noChainRead
@@ -347,6 +349,13 @@ testChainRead g = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   readChain mainnet onMainnet
   priceAndBalance <$> readTVarIO onMainnet
     `shouldReturn` ["simplex_store_names_registrar_balance_wei 1000000000000000000", "simplex_store_names_eth_price_cents 145391", "simplex_store_names_chain_read_ok 0"]
+  let sponsorFunds = filter (\l -> any (`T.isPrefixOf` l) ["simplex_store_names_sponsor_", "simplex_store_names_chain_read_ok"]) . chainSamples
+  answerCall node fakeSponsor creditsCall $ Returns $ uint256 (327 :: Int)
+  readChain ct v
+  sponsorFunds <$> readTVarIO v `shouldReturn` ["simplex_store_names_sponsor_credits 327", "simplex_store_names_chain_read_ok 1"]
+  forgetCall node fakeSponsor creditsCall
+  readChain ct v
+  sponsorFunds <$> readTVarIO v `shouldReturn` ["simplex_store_names_sponsor_credits 327", "simplex_store_names_chain_read_ok 0"]
 
 testScrape :: TVar ChaChaDRG -> IO ()
 testScrape g = withServiceStore $ \st -> withFakeEthNode $ \node -> do
