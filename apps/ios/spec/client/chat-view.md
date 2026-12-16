@@ -194,7 +194,7 @@ Read more: a long message text is folded.
 - The fold: `ReadMoreFold` and `foldLimits` in `MsgContentView.swift`; it decides in its `Layout`, before drawing.
   From iOS 16. iOS 15 decides by `foldsByEstimate` before drawing: the plain text in the body font,
   at the widest width of the text, is over 28 lines (12 silent); else the text is drawn whole.
-- "Read more" adds the item to `ChatView.extendedItems` (environment `readMore`).
+- "Read more" adds the item to `ChatView.extendedItems` (`readMore`, passed to `ChatItemView` and `FramedItemView`).
   The top of its cell stays in place (`updateItemsKeepingTop`).
 - A folded live message draws its typing dots after "Read more".
 - VoiceOver reads the whole text; the Read more line of an unfolded text is hidden from it.
