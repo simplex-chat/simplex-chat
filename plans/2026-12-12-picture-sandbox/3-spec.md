@@ -322,8 +322,8 @@ Memory added by animations shown at once, 480 × 360, 30 frames, in MB, master's
 | Android emulator, run 49716645381 | 26 / 16 | 51 / 33 | 96 / 44 |
 | Galaxy A34 | 27 / 16 | 50 / 24 | 99 / 37 |
 
-The desktop rows are the RSS that the test JVM adds, which moved by up to 37 MB between runners for the same
-player; at 5 playing animations the core's memory stays near 50 MB on desktop and 40 MB on the phone for any count.
+The desktop rows are the RSS that the test JVM adds, which moved by up to 61 MB between runners for the same
+player. The core's player added less than master's in every row but the first desktop run's 10 animations.
 
 Readers, by the signature of the bytes:
 
