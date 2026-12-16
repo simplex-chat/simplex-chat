@@ -48,7 +48,7 @@ import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (NetworkTimeout (..), defaultNetworkConfig)
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Crypto.Ratchet (pattern PQEncOn)
+import Simplex.Messaging.Crypto.Ratchet (data PQEncOn)
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Protocol (MsgFlags (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
