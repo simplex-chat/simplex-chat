@@ -66,7 +66,7 @@ a 5120 × 2880 PNG screenshot and a 2000 × 2000 PNG with alpha, and three of te
 A picture that master cannot decode is shown only, in a second table:
 the 2048 × 396 lossless WebP of the libwebp submodule, webp_js/test_webp_wasm.webp (1.3 MB).
 Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's alternating,
-and each in a child process for its peak RSS, with the apps' RTS options `-A64m -H64m -xn`:
+and each in a child process for its peak RSS, with the apps' RTS options `-A4m -kc4k -xn`:
 VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, and `ru_maxrss` on macOS.
 The table is written to the job summary, after the line "Patches:" with the variant's `SANDBOX_PATCHES`.
 The A/B of a patch compares tables of one runner, with `none` or the patches before it among its variants,
