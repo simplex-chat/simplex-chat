@@ -7,8 +7,10 @@ whose Q7 is open there; Q4 and Q5 were questions of MCP over service RPC, which 
 ## Q8. A bound on a response, at the requester
 
 Today: a reply is one message, so its size is bounded by the message.
-With streamed replies, a reply is bounded only by the exchange's 180 s: at 1 s a round trip,
-about 175 messages of 13.5 KB each. A line is at most 65,536 bytes (R9).
+With streamed replies, a reply of lines is bounded only by the exchange's 180 s, at a message for each round trip:
+about 180 messages and 2.4 MB at 1 s a round trip;
+about 1,800 messages and 24 MB at 100 ms.
+A line is at most 65,536 bytes (R9); a reply of one object stays one message (R14).
 
 | Option | Requester's core | A service that sends more |
 |---|---|---|

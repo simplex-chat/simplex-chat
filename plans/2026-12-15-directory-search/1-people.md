@@ -105,7 +105,7 @@ sequenceDiagram
 - **R13** (U1, U2; Q9). After an error inside a page, the results found stay with Retry.
   Retry repeats the page, and entries already shown are not repeated.
 - **R14** (U5). A reply is lines only to a request of a protocol whose requesters read lines,
-  as the directory's search; any other request is answered with one JSON object.
+  as the directory's search; any other request is answered with one JSON object in one message, as today.
 
 ## 6. System design
 
@@ -178,9 +178,11 @@ Design choices, each with its reason:
   the next page is read as `/next` reads it, and the directory keeps no session, because a service request
   has no contact to keep it for ([Service.hs:99][ds99]).
 - **Lines asked for by the request.** With `stream=`, the core reads more than one part and decodes lines;
-  a reply that starts with `{` (or `X` as in #7939) is read as one object and passed as one line.
-  Without `stream=`, the reply is one JSON object, joined from its parts. What a requester reads is not known
-  from the agent version, as R9 of the streamed replies plan states, so it is set by the request's protocol.
+  a reply that starts with `{` (or `X` as in #7939) is one object in one message, passed as one line.
+  Without `stream=`, the reply is one JSON object in one message, as today; a reply in more parts is cancelled.
+  A bot's reply of one object is compressed to one message, as #7939 compresses it, so every requester reads it.
+  What a requester reads is not known from the agent version, as R9 of the streamed replies plan states,
+  so it is set by the request's protocol.
 - **The stream reference given by the app.** The app matches events to the search, and cancels it, by it.
 - **Pictures: Q6.** Recommended A: each entry has the group's picture, shown as #7939 shows it.
 
