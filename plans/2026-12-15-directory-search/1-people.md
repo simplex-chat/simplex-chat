@@ -141,7 +141,10 @@ zstd at level 3, as the core compresses today; times at 1 s a round trip, the fi
 - A later message contains 1.6 entries on average; 307 of the 532 entries are split between two messages.
 - The pictures are JPEG and PNG in base64; with compression its overhead is removed, and lines are 28% smaller.
 - A page compressed as one stream is 5.3% smaller, and one message shorter on 12 of 54 pages.
+- Without pictures, the entries compressed alone are 2.17 times one stream a page: 180,020 against 82,967 bytes
+  for all pages; a page of 10 fits the first message either way.
 - With a dictionary trained on the listing's text, the text is 61% smaller, but whole entries only 2% smaller.
+- With thumbnails of up to 4,000 bytes, a page would take 4 messages, and all 10 would be shown at 5.5 s.
 
 What the directory learns of a search: the text and the cursor; the time; the host of the reply router.
 Profiles and IP addresses stay unknown to it; two searches can be linked only by their text and cursor.
@@ -167,7 +170,8 @@ Design choices, each with its reason:
 - **A stream asked for by the request.** With `stream=`, the core accepts more than one blob and decodes lines,
   as R9 of the streamed replies plan requires. Without it, a request gets one JSON object as today.
 - **The stream reference given by the app.** The app matches events to the search, and cancels it, by it.
-- **Pictures as the groups have them (Q6).** The apps show them as #7939 does.
+- **Pictures as in #7939.** Each entry has the group's picture, and the apps show it as #7939 does,
+  so the look of the results is the look of #7939.
 
 ## 7. Core types
 

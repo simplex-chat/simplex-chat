@@ -64,7 +64,7 @@
 <rect x="740.0" y="176" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
 <circle cx="735.0" cy="200" r="3" fill="#0a64d6"/>
 <rect x="20" y="240" width="860" height="64" rx="6" fill="#f6f7f9" stroke="#9aa3ae"/>
-<text x="32" y="262" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Page 1, thumbnails (Q6, B)</text>
+<text x="32" y="262" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Page 1, thumbnails</text>
 <text x="32" y="282" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">3 messages · all 10 at 4.5 s</text>
 <rect x="356.0" y="248" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
 <circle cx="351.0" cy="272" r="3" fill="#0a64d6"/>
