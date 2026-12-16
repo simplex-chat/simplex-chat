@@ -24,10 +24,6 @@ PICKED_PICTURES_OF_OTHER_FORMATS = [
     "SimpleXChat/ImageUtils.swift: CGImageSourceCreateThumbnailAtIndex",
 ]
 
-SHARED_SCREENSHOTS = [
-    "SimpleX SE/ShareModel.swift: as? UIImage",
-]
-
 CAMERA_PHOTOS = [
     "Shared/Views/Helpers/ImagePicker.swift: as? UIImage",
 ]
@@ -47,7 +43,7 @@ for path in sorted(ios.rglob("*.swift")):
     for line in path.read_text().splitlines():
         if not line.lstrip().startswith("//"):
             found += [f"{name.as_posix()}: {m.group(0)}" for m in DECODE.finditer(line)]
-allowed = BUNDLED_PICTURES + PICKED_PICTURES_OF_OTHER_FORMATS + SHARED_SCREENSHOTS + CAMERA_PHOTOS + VIDEO_FRAMES
+allowed = BUNDLED_PICTURES + PICKED_PICTURES_OF_OTHER_FORMATS + CAMERA_PHOTOS + VIDEO_FRAMES
 unexpected = [f for f in sorted(set(found)) if found.count(f) > allowed.count(f)]
 missing = [a for a in sorted(set(allowed)) if found.count(a) < allowed.count(a)]
 for site in unexpected:

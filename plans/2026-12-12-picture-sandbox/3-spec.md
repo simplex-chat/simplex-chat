@@ -380,7 +380,7 @@ Host:
 | `Shared/Views/UserSettings/UserProfile.swift`, `Shared/Views/Chat/Group/GroupProfileView.swift` | a pasted picture (:115; :96) written as its data to a temporary file and prepared with `square` true and without `picture`, in place of `UIPasteboard.general.image` |
 | `Shared/Views/Chat/ChatItem/MarkdownFileView.swift` | each picture of `imagesWithinBudget` (:114-130) opened in the sandbox, at most 100, and re-encoded from its pixels: opaque as JPEG, others as PNG |
 | `SimpleXChat/Theme/ChatWallpaperTypes.swift` | a wallpaper file (:335) through `chat_image_open` with `picked` 1, off the main thread: the chat shows its background colour until the picture is ready |
-| `SimpleX SE/ShareModel.swift`, `ShareView.swift` | the picture (:435) through `chat_prepare_image` with the memory left as `shareMemoryMB`; `tooLarge` shows the alert of part 1 (D13); the chats listed before their pictures are decoded (:111; :151, :166) |
+| `SimpleX SE/ShareModel.swift`, `ShareView.swift` | the picture (:435) through `chat_prepare_image` with the memory left as `shareMemoryMB`; a picture shared without a file, such as a screenshot, written from its data representation to a temporary file and prepared alike, in place of `loadItem` as `UIImage` (:541); `tooLarge` shows the alert of part 1 (D13); the chats listed before their pictures are decoded (:111; :151, :166) |
 | `SimpleX SE/SimpleX SE.entitlements` | `com.apple.developer.kernel.extended-virtual-addressing` (D7) |
 | `SimpleXChat/SimpleX.h`, `SimpleX.xcodeproj` | the exports; SwiftyGif removed |
 

@@ -5,6 +5,7 @@ import AVFoundation
 import CallKit
 import ImageIO
 import PushKit
+import UniformTypeIdentifiers
 import WebRTC
 import LZString
 @testable import SimpleX
@@ -2656,6 +2657,22 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: getAppFilePath(file.filePath).path))
         removeFile(file.filePath)
         let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: jpeg)), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
+        guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared") }
+        XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
+        removeFile(sent.filePath)
+    }
+
+    func testSharedScreenshotWithoutAFile() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let png = try XCTUnwrap(picture(CGSize(width: 640, height: 480), .orange).pngData())
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            completion(png, nil)
+            return nil
+        }
+        let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
         guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared") }
         XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
         removeFile(sent.filePath)
