@@ -51,7 +51,7 @@ import Simplex.Messaging.Util (catchOwn', raceAny_, tshow)
 import StoreService.Config (ListenerConfig, mainnetChainId)
 import StoreService.Names.Census (NameEntry (..), RegisteredNames (..), recordsLabel, registeredNames)
 import StoreService.Names.Chain (Block (..), ChainClient (..), ChainConfig (..), latestBlock)
-import StoreService.Names.Contracts (Contracts (..), RegistrarFunds (..), ethPriceCents, registrarFunds, termsHeld)
+import StoreService.Names.Contracts (Contracts (..), RegistrarFunds (..), SponsorFunds (..), ethPriceCents, registrarFunds, termsHeld)
 import StoreService.Names.Store (FailReason, NamePhase (..), NamesCounts (..), namesCounts)
 import StoreService.Poller (expiryGrace)
 import StoreService.Store (BadgeCounts (..), badgeCounts)
@@ -192,7 +192,8 @@ namesText maxFeePerGas NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTran
       gauge "simplex_store_names_record_edits_pending" "Record edits relayed and not settled" (Just $ value ncPendingEdits),
       gauge "simplex_store_names_record_edits_oldest_pending_timestamp_seconds" "When the oldest pending record edit was made" (timestamp <$> ncOldestEdit),
       gauge "simplex_store_names_registrar_balance_wei" "The registrar key's ETH balance, as last read" (value . rfBalanceWei <$> crFunds),
-      gauge "simplex_store_names_sponsor_allowance_cents" "The registrar key's allowance left on the sponsor, as last read" (value . rfAllowanceCents <$> crFunds),
+      gauge "simplex_store_names_sponsor_credits" "The registrar key's credits left on the sponsor, one per name-year, as last read" [value credits | Just RegistrarFunds {rfSponsor = SponsorCredits credits} <- [crFunds]],
+      gauge "simplex_store_names_sponsor_allowance_cents" "The registrar key's allowance left on the sponsor, as last read" [value cents | Just RegistrarFunds {rfSponsor = SponsorAllowanceCents cents} <- [crFunds]],
       gauge "simplex_store_names_eth_price_cents" "The ETH price in cents of Chainlink's ETH / USD feed on mainnet, as last read" (value <$> crEthPrice),
       gauge "simplex_store_names_chain_head_block" "The node's latest block number, as last read" (value . blockNumber <$> crHead),
       gauge "simplex_store_names_chain_head_timestamp_seconds" "The node's latest block time, as last read" (value . roundedSeconds . blockTimestamp <$> crHead),
