@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wasm_simd128.h>
 #include "png_rows.h"
 
 struct span {
@@ -56,15 +57,49 @@ static void write_row(struct scaler *s)
   s->row++;
 }
 
+static void add_pixels4(struct scaler *s, const unsigned char *row)
+{
+  const unsigned char *pixel = row;
+  uint32_t x;
+
+  for (x = 0; x < s->width; x++, pixel += 4) {
+    uint32_t *sum = s->row_sums + (size_t)s->columns[x].first * 4;
+    uint32_t weight = s->columns[x].weight, rest = s->scaled_width - weight;
+    v128_t value = wasm_i32x4_mul(wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(pixel))),
+                                  wasm_i32x4_replace_lane(wasm_i32x4_splat(pixel[3]), 3, 1));
+
+    wasm_v128_store(sum, wasm_i32x4_add(wasm_v128_load(sum), wasm_i32x4_mul(wasm_i32x4_splat((int32_t)weight), value)));
+    if (rest)
+      wasm_v128_store(sum + 4, wasm_i32x4_add(wasm_v128_load(sum + 4), wasm_i32x4_mul(wasm_i32x4_splat((int32_t)rest), value)));
+  }
+}
+
+static void add_weighted(uint64_t *sums, const uint32_t *row_sums, size_t samples, uint32_t weight)
+{
+  const v128_t w = wasm_i32x4_splat((int32_t)weight);
+  size_t i;
+
+  for (i = 0; i + 4 <= samples; i += 4) {
+    v128_t r = wasm_v128_load(row_sums + i);
+
+    wasm_v128_store(sums + i, wasm_i64x2_add(wasm_v128_load(sums + i), wasm_u64x2_extmul_low_u32x4(r, w)));
+    wasm_v128_store(sums + i + 2, wasm_i64x2_add(wasm_v128_load(sums + i + 2), wasm_u64x2_extmul_high_u32x4(r, w)));
+  }
+  for (; i < samples; i++)
+    sums[i] += (uint64_t)weight * row_sums[i];
+}
+
 static void add_row(struct scaler *s, const unsigned char *row, uint32_t y)
 {
-  size_t samples = (size_t)s->scaled_width * s->channels, i;
+  size_t samples = (size_t)s->scaled_width * s->channels;
   struct span rows = span_of(y, s->height, s->scaled_height);
   uint32_t x;
   int c;
 
   memset(s->row_sums, 0, samples * sizeof(uint32_t));
-  for (x = 0; x < s->width; x++) {
+  if (s->channels == 4)
+    add_pixels4(s, row);
+  for (x = 0; s->channels != 4 && x < s->width; x++) {
     const unsigned char *pixel = row + (size_t)x * s->channels;
     uint32_t *sum = s->row_sums + (size_t)s->columns[x].first * s->channels;
     uint32_t weight = s->columns[x].weight, rest = s->scaled_width - weight;
@@ -79,11 +114,9 @@ static void add_row(struct scaler *s, const unsigned char *row, uint32_t y)
   }
   if (rows.first > s->row)
     write_row(s);
-  for (i = 0; i < samples; i++)
-    s->sums[i] += (uint64_t)rows.weight * s->row_sums[i];
+  add_weighted(s->sums, s->row_sums, samples, rows.weight);
   if (rows.weight < s->scaled_height)
-    for (i = 0; i < samples; i++)
-      s->next_sums[i] += (uint64_t)(s->scaled_height - rows.weight) * s->row_sums[i];
+    add_weighted(s->next_sums, s->row_sums, samples, s->scaled_height - rows.weight);
 }
 
 int png_scaled_rows(spng_ctx *ctx, int fmt, unsigned char *out, uint32_t width, uint32_t height)
