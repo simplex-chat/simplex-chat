@@ -18,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class AnimationPlayerTest {
@@ -73,6 +74,19 @@ class AnimationPlayerTest {
       waitUntil(timeoutMillis = 10_000) { pictures.frames.size == 2 && pictures.openPictures == 0 }
       Thread.sleep(1_500)
       assertEquals(2, pictures.frames.size)
+    }
+  }
+
+  @Test
+  fun aFrameBitmapIsRewrittenOnlyAfterTheNextFrameIsComposed() = runComposeUiTest {
+    FakePictures().use { pictures ->
+      val still = ImageBitmap(1, 1)
+      setContent { rememberAnimatedImage(gif, still) }
+      waitUntil(timeoutMillis = 10_000) { pictures.frames.size == 2 }
+      mainClock.autoAdvance = false
+      val written = pictures.frames.size
+      Thread.sleep(1_600)
+      assertTrue(pictures.frames.size <= written + 1, "${pictures.frames.size - written} frames written without a composition")
     }
   }
 

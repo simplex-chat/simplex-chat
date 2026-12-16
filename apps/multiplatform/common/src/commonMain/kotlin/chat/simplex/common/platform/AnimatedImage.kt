@@ -31,27 +31,30 @@ fun rememberAnimatedImage(file: CryptoFile, still: ImageBitmap, hidden: () -> Bo
   // Keyed as the decoding is, so frames are not written into a replaced state, and hidden is not a key so it
   // pauses instead of restarting. Every frame is a new wrapper, and only its identity says the image changed.
   val frame = remember(file, still) { mutableStateOf(still, neverEqualPolicy()) }
+  val composed = remember(file, still) { mutableStateOf<ImageBitmap?>(null, referentialEqualityPolicy()) }
   LaunchedEffect(file, still) {
     do {
       awaitFramesAreSeen(hidden)
       val ended = playingAnimations.withPermit {
         withContext(animationDecoder) {
           when (val picture = openPicture(file.filePath, file.cryptoArgs, picked = false, pictureBox)) {
-            is PictureResult.Opened -> picture.value.use { frames -> playFrames(frames, hidden) { frame.value = it } }
+            is PictureResult.Opened -> picture.value.use { frames -> playFrames(frames, hidden, { composed.value }) { frame.value = it } }
             else -> true
           }
         }
       }
     } while (!ended)
   }
-  return frame.value
+  val shown = frame.value
+  SideEffect { composed.value = shown }
+  return shown
 }
 
 // Decoding several large animations must not starve the long running calls that share this pool
 @OptIn(ExperimentalCoroutinesApi::class)
 private val animationDecoder = Dispatchers.Default.limitedParallelism(2)
 
-private suspend fun playFrames(frames: PictureFrames, hidden: () -> Boolean, showFrame: (ImageBitmap) -> Unit): Boolean {
+private suspend fun playFrames(frames: PictureFrames, hidden: () -> Boolean, composed: () -> ImageBitmap?, showFrame: (ImageBitmap) -> Unit): Boolean {
   try {
     val bitmaps = arrayOf(frames.newFrame(), frames.newFrame())
     var shown = 0
@@ -59,6 +62,7 @@ private suspend fun playFrames(frames: PictureFrames, hidden: () -> Boolean, sho
     var debt = 0
     while (true) {
       repeat(frames.frameCount) {
+        if (shown > 0) awaitComposedOrUnseen(bitmaps[(shown - 1) % 2], composed, hidden)
         if (!framesAreSeen(hidden)) return false
         val bitmap = bitmaps[shown++ % 2]
         val startedDecoding = System.nanoTime()
@@ -92,6 +96,10 @@ private suspend fun awaitFramesAreSeen(hidden: () -> Boolean) {
 }
 
 private fun framesAreSeen(hidden: () -> Boolean): Boolean = isAppVisible() && !hidden()
+
+private suspend fun awaitComposedOrUnseen(last: ImageBitmap, composed: () -> ImageBitmap?, hidden: () -> Boolean) {
+  snapshotFlow { composed() === last || !framesAreSeen(hidden) }.first { it }
+}
 
 // Waiting out the cost as well as the delay leaves an animation about half a decoder thread. The cost is
 // wall time, so a stall is only waited out so far.
