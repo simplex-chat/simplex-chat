@@ -1945,14 +1945,15 @@ testStoreTxAborted =
 testSuspendDuringHandling :: HasCallStack => TestParams -> IO ()
 testSuspendDuringHandling ps = do
   (holdHandling, releaseHandling, cfg) <- holdStoreTxCfg $ \ChatController {smpAgent} -> void . runExceptT $ getConnectionsVerifyCodes smpAgent []
-  helloEmitted <- newTVarIO False
-  let recordHello _ ev = do
+  helloEmitted <- newEmptyMVar
+  releaseHello <- newEmptyMVar
+  let holdHello _ ev = do
         case ev of
-          Right (CEvtNewChatItems _ items) | any isHello items -> atomically $ writeTVar helloEmitted True
+          Right (CEvtNewChatItems _ items) | any isHello items -> putMVar helloEmitted () >> readMVar releaseHello
           _ -> pure ()
         pure ev
       isHello (AChatItem _ _ _ ChatItem {meta = CIMeta {itemText}}) = itemText == "hello"
-      cfg' = cfg {chatHooks = (chatHooks cfg) {eventHook = Just recordHello}}
+      cfg' = cfg {chatHooks = (chatHooks cfg) {eventHook = Just holdHello}}
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfg ps cfg' "bob" bobProfile $ \bob@TestCC {chatController = cc} -> do
       connectUsers bob alice
@@ -1961,8 +1962,11 @@ testSuspendDuringHandling ps = do
       threadDelay 500000
       (isNothing <$> poll suspension) `shouldReturn` True
       releaseHandling
+      timeout 20000000 (readMVar helloEmitted) `shouldReturn` Just ()
+      threadDelay 500000
+      (isNothing <$> poll suspension) `shouldReturn` True
+      putMVar releaseHello ()
       (isRight <$> wait suspension) `shouldReturn` True
-      readTVarIO helloEmitted `shouldReturn` True
       bob <# "alice> hello"
       handling <- async $ runInStoreTx bob False (pure ())
       threadDelay 500000
