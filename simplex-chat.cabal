@@ -966,6 +966,7 @@ test-suite simplex-chat-test
     , vector ==0.13.*
     , wai ==3.2.*
     , warp ==3.3.*
+    , zlib >=0.6 && <0.8
   default-language: Haskell2010
   if flag(client_postgres)
     other-modules:

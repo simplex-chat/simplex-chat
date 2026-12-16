@@ -8,19 +8,23 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
+import qualified Codec.Compression.Zlib as Z
 import Control.Exception (bracket)
 import Control.Monad (forM_, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
-import Data.Bits (complement, shiftR, testBit, xor)
+import Data.Bits (complement, setBit, shiftR, testBit, xor)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
+import Data.Foldable (toList)
+import Data.List (nub)
+import qualified Data.Sequence as Seq
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
-import Data.Word (Word32)
-import MediaSandboxTests (jpegOfSize, jpegWithExif)
+import Data.Word (Word32, Word8)
+import MediaSandboxTests (jpegOfSize, jpegWithExif, pixelsOf)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
@@ -77,6 +81,7 @@ imageTests = do
   describe "PNG decoding" $ do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
+    it "should inflate PNG pixels in the sandbox as zlib does: literals, runs, and matches at distances 1 to 40 of lengths 3 to 258" testSandboxInflate
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -319,6 +324,112 @@ pngSideAbove16384 = pngWithSides 65537 65537 $ blankPng 1 1
 blankPng :: Int -> Int -> B.ByteString
 blankPng w h = LB.toStrict $ encodePng (generateImage (\_ _ -> 0) w h :: Image Pixel8)
 
+testSandboxInflate :: IO ()
+testSandboxInflate = do
+  forM_ [1, 6, 9] $ \level ->
+    sameAsZlib ("zlib level " <> show level) 300 craftedRows $
+      LB.toStrict $ Z.compressWith Z.defaultCompressParams {Z.compressLevel = Z.compressionLevel level} $ LB.fromStrict craftedRows
+  sameAsZlib "stored and fixed Huffman blocks" 511 handBuiltRows $
+    "\x78\x01" <> packBits (replicate 8 False <> bytesBits (B.pack [0, 4, 255, 251] <> handBuiltStored) <> [True, True, False] <> concatMap deflatedBits handBuiltTokens <> codeBits 7 0) <> adler32 handBuiltRows
+  where
+    bytesBits = concatMap (extraBits 8 . fromIntegral) . B.unpack
+    packBits [] = B.empty
+    packBits bits = let (byte, rest) = splitAt 8 bits in B.cons (foldl' (\acc (i, bit) -> if bit then setBit acc i else acc) 0 (zip [0 ..] byte)) (packBits rest)
+
+sameAsZlib :: String -> Int -> B.ByteString -> B.ByteString -> IO ()
+sameAsZlib name width rows stream = do
+  (name, inflated == rows) `shouldBe` (name, True)
+  Right pixels <- pixelsOf png
+  (name, V.length pixels, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (name, V.length expected, 0)
+  where
+    inflated = LB.toStrict $ Z.decompress $ LB.fromStrict stream
+    ihdr = bigEndian 4 width <> bigEndian 4 (B.length inflated `div` (width + 1)) <> B.pack [8, 0, 0, 0, 0]
+    png = "\137PNG\r\n\26\n" <> pngChunk "IHDR" ihdr <> pngChunk "IDAT" stream <> pngChunk "IEND" ""
+    expected = V.fromList $ concatMap (\g -> [g, g, g, 255]) $ unfilteredGrey width inflated
+
+unfilteredGrey :: Int -> B.ByteString -> [Word8]
+unfilteredGrey width inflated = concat $ drop 1 $ scanl unfilterRow (replicate width 0) scanlines
+  where
+    stride = width + 1
+    scanlines = [(B.index inflated (r * stride), B.unpack $ B.take width $ B.drop (r * stride + 1) inflated) | r <- [0 .. B.length inflated `div` stride - 1]]
+    unfilterRow prior (kind, pixels) = reverse $ foldl' (\done (x, b, c) -> x + predicted kind (lastOf done) b c : done) [] (zip3 pixels prior (0 : prior))
+    lastOf (a : _) = a
+    lastOf [] = 0
+    predicted :: Word8 -> Word8 -> Word8 -> Word8 -> Word8
+    predicted kind a b c = case kind of
+      1 -> a
+      2 -> b
+      3 -> fromIntegral ((fromIntegral a + fromIntegral b :: Int) `div` 2)
+      4 -> paeth a b c
+      _ -> 0
+    paeth a b c =
+      let p = toInt a + toInt b - toInt c
+          (pa, pb, pc) = (abs (p - toInt a), abs (p - toInt b), abs (p - toInt c))
+       in if pa <= pb && pa <= pc then a else if pb <= pc then b else c
+    toInt = fromIntegral :: Word8 -> Int
+
+craftedRows :: B.ByteString
+craftedRows = B.concat [B.cons (fromIntegral $ r `mod` 5) (scanline r) | r <- [0 .. 299]]
+  where
+    scanline :: Int -> B.ByteString
+    scanline r = case r `mod` 6 of
+      0 -> B.replicate 300 0
+      1 -> B.take 300 $ B.concat $ replicate 150 $ noise r (2 + r `mod` 39)
+      2 -> scanline (r - 1)
+      3 -> noise r 300
+      4 -> B.replicate 150 (fromIntegral r) <> noise r 150
+      _ -> let block = noise r (9 + r `mod` 32) in B.take 300 $ B.concat $ block : B.take (B.length block - 1) block : replicate 40 block
+    noise r n = B.pack [fromIntegral (i * i * 31 + r * 7 + i) | i <- [0 .. n - 1]]
+
+data Deflated = Literal Word8 | Copy Int Int
+
+handBuiltStored :: B.ByteString
+handBuiltStored = B.concat [B.cons 0 $ B.pack [fromIntegral (i * 73 + r * 29) | i <- [0 .. 510]] | r <- [0, 1 :: Int]]
+
+handBuiltTokens :: [Deflated]
+handBuiltTokens = concatMap scanline [2 .. 159]
+  where
+    scanline :: Int -> [Deflated]
+    scanline r
+      | r == 63 = Literal 0 : literals r 253 <> [Copy 258 1]
+      | r == 127 = Literal 2 : literals r 253 <> [Copy 258 9]
+      | otherwise = Literal (fromIntegral $ r `mod` 5) : fill r 511 (drop (r * 7 `mod` length cases) $ cycle cases)
+    cases = [(l, d) | d <- [1 .. 40], l <- nub [3, d - 1, d, d + 1, 2 * d + 1, 258], l >= 3]
+    fill r n ((l, d) : rest)
+      | n < 4 = literals r n
+      | l < n = Literal (fromIntegral $ r + n) : Copy l d : fill r (n - l - 1) rest
+      | otherwise = [Literal (fromIntegral $ r + n), Copy (n - 1) d]
+    fill r n [] = literals r n
+    literals r n = [Literal (fromIntegral $ r * 11 + i * 23) | i <- [1 .. n]]
+
+handBuiltRows :: B.ByteString
+handBuiltRows = B.pack $ toList $ foldl' add (Seq.fromList $ B.unpack handBuiltStored) handBuiltTokens
+  where
+    add out (Literal b) = out Seq.|> b
+    add out (Copy l d) = foldl' (\o _ -> o Seq.|> Seq.index o (Seq.length o - d)) out [1 .. l]
+
+deflatedBits :: Deflated -> [Bool]
+deflatedBits (Literal b) = literalCode (fromIntegral b)
+deflatedBits (Copy l d) = literalCode (257 + li) <> extraBits (lengthExtra !! li) (l - lengthBase !! li) <> codeBits 5 di <> extraBits (distanceExtra !! di) (d - distanceBase !! di)
+  where
+    li = length (takeWhile (<= l) lengthBase) - 1
+    di = length (takeWhile (<= d) distanceBase) - 1
+    lengthBase = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+    lengthExtra = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+    distanceBase = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+    distanceExtra = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+    literalCode s
+      | s <= 143 = codeBits 8 (0x30 + s)
+      | s <= 255 = codeBits 9 (0x190 + s - 144)
+      | s <= 279 = codeBits 7 (s - 256)
+      | otherwise = codeBits 8 (0xC0 + s - 280)
+
+codeBits :: Int -> Int -> [Bool]
+codeBits n v = [testBit v i | i <- [n - 1, n - 2 .. 0]]
+
+extraBits :: Int -> Int -> [Bool]
+extraBits n v = [testBit v i | i <- [0 .. n - 1]]
+
 pngWithSides :: Int -> Int -> B.ByteString -> B.ByteString
 pngWithSides w h png = B.take 8 png <> pngChunk "IHDR" (bigEndian 4 w <> bigEndian 4 h <> B.take 5 (B.drop 24 png)) <> B.drop 33 png
 
@@ -334,9 +445,13 @@ crc32 = complement . B.foldl' (\c b -> iterate step (c `xor` fromIntegral b) !! 
     step c = if testBit c 0 then 0xedb88320 `xor` shiftR c 1 else shiftR c 1
 
 zlibStored :: B.ByteString -> B.ByteString
-zlibStored s = "\x78\x01\x01" <> B.reverse (bigEndian 2 n) <> B.reverse (bigEndian 2 $ 65535 - n) <> s <> bigEndian 4 (b * 65536 + a)
+zlibStored s = "\x78\x01\x01" <> B.reverse (bigEndian 2 n) <> B.reverse (bigEndian 2 $ 65535 - n) <> s <> adler32 s
   where
     n = B.length s
+
+adler32 :: B.ByteString -> B.ByteString
+adler32 s = bigEndian 4 (b * 65536 + a)
+  where
     (a, b) = B.foldl' (\(x, y) w -> let x' = (x + fromIntegral w) `mod` 65521 in (x', (y + x') `mod` 65521)) (1, 0) s
 
 withIccProfile :: [B.ByteString] -> B.ByteString -> B.ByteString
