@@ -96,8 +96,8 @@ stateDiagram-v2
 ```
 
 A refused picture in a funnel (R6): the funnel keeps the key (data URI, or file and box) in a set;
-a key in the set returns the error placeholder without a call. The set is cleared when the iOS app returns to the
-foreground and when the system wakes (Android, desktop); a refusal during a decode across a sleep is not kept.
+a key in the set returns the error placeholder without a call. The set is cleared when the app returns to the
+foreground (Android, iOS) and when the system wakes (desktop); a refusal during a decode across a sleep is not kept.
 
 ## 3. Flows
 
