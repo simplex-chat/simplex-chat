@@ -98,16 +98,18 @@ int main(int argc, char **argv)
   char **rts = rts_argv;
 
   if (argc < 3) {
-    fprintf(stderr, "usage: %s <picture> <rounds> [preview|tiny|both]\n", argv[0]);
+    fprintf(stderr, "usage: %s <picture> <rounds> [preview|full|tiny|all]\n", argv[0]);
     return 2;
   }
   hs_init_with_rtsopts(&rts_argc, &rts);
   const int count = atoi(argv[2]);
-  const char *which = argc > 3 ? argv[3] : "both";
+  const char *which = argc > 3 ? argv[3] : "all";
   char *preview = preview_of(argv[1]);
-  if (strcmp(which, "tiny") != 0)
+  if (strcmp(which, "all") == 0 || strcmp(which, "preview") == 0)
     measure("preview", preview, count);
-  if (strcmp(which, "preview") != 0)
+  if (strcmp(which, "all") == 0 || strcmp(which, "full") == 0)
+    measure("full size", argv[1], count);
+  if (strcmp(which, "all") == 0 || strcmp(which, "tiny") == 0)
     measure("1 x 1 PNG", tiny_png, count);
   fflush(stdout);
   _exit(0);

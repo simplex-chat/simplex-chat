@@ -40,7 +40,7 @@ adb shell chmod 755 "$remote/picture-profile"
 cpus > "$out/cpus.txt"
 
 {
-  echo "### A preview of test.jpg and a 1 x 1 PNG, opened, drawn and closed by the core, $rounds rounds"
+  echo "### A preview of test.jpg, test.jpg at its full size and a 1 x 1 PNG, opened, drawn and closed by the core, $rounds rounds"
   echo
   for property in ro.product.model ro.soc.model ro.build.version.release ro.dalvik.vm.native.bridge; do
     echo "- $property: $(adb shell getprop "$property" | tr -d '\r')"

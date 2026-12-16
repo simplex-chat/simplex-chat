@@ -63,7 +63,7 @@ trace_script() {
 
 "$harness" "$picture" "$rounds" > "$out/phases.txt"
 {
-  echo "### A preview of test.jpg and a 1 x 1 PNG, opened, drawn and closed by the core, $rounds rounds"
+  echo "### A preview of test.jpg, test.jpg at its full size and a 1 x 1 PNG, opened, drawn and closed by the core, $rounds rounds"
   echo
   phases "$out/phases.txt"
 } > "$report"

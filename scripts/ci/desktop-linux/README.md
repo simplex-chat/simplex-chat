@@ -29,7 +29,7 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 - `claude-test.sh`, `claude-test.md` (the prompt), `claude-scope` (whether the prompt uses the test backend, and optionally the session's turns and budget), `claude-guard.py`, `claude-usage.py`: the Claude job.
 - `build-core.sh`, `install-core.sh`, `build-backend.sh`, `earlier-run.sh`, `release-app.sh`, `test-summary.py`: builds, reuse and reports.
 - `DragFile.java <file> <x> <y>`: a window at x,y from which a drag offers the file, run by `java` as a source file; it prints whether the drop was accepted and exits.
-- `picture-profile.sh <out dir>`, with the input `profile`: `scripts/ci/picture-profile.c`, linked to the job's core, opens, draws and closes the preview of test.jpg and a 1 x 1 PNG in rounds and prints the median, 90th percentile and maximum of each call; then `perf stat` per round, `perf record` by library and symbol, and `bpftrace` with the wall time of the host's and the module's functions and of the mmap, mprotect, munmap, madvise and futex calls; the tables go to the job summary and the artifact `desktop-picture-profile`.
+- `picture-profile.sh <out dir>`, with the input `profile`: `scripts/ci/picture-profile.c`, linked to the job's core, opens, draws and closes the preview of test.jpg, test.jpg at its full size and a 1 x 1 PNG in rounds and prints the median, 90th percentile and maximum of each call; then `perf stat` per round, `perf record` by library and symbol, and `bpftrace` with the wall time of the host's and the module's functions and of the mmap, mprotect, munmap, madvise and futex calls; the tables go to the job summary and the artifact `desktop-picture-profile`.
 
 ## Snapshots
 
