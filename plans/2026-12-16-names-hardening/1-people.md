@@ -35,9 +35,9 @@ sequenceDiagram
   S-->>N: invoice: amount, client secret
   N->>C: frame loaded from the held card origin
   C-->>N: ready
-  N->>C: mount: client secret, amount
+  N->>C: mount: client secret
   C->>T: PaymentIntent read with the held Stripe key
-  alt account, amount and currency match
+  alt the key reads it: the held account's
     C->>C: card form drawn
     B->>C: card details
     B->>N: Pay
@@ -46,7 +46,7 @@ sequenceDiagram
     B->>C: 3-D Secure, over the whole window
     C-->>N: paid
     N->>N: frame back to the form's size
-  else they differ
+  else another account's, which the key cannot read
     C-->>N: failed
     N->>B: card-not-confirmed page
   end
@@ -110,7 +110,7 @@ sequenceDiagram
 The card page's Stripe key and its checks are all in PR 1, so the card page is released once.
 
 - R1 (U1, U6). The names page holds the chain id, the TLD, the addresses of the sponsor, the name policy and the resolver, the address of app.simplex.domains that Pay with ETH opens, and the payee keys: the receiving public keys of SimpleX's Bitcoin wallets and the primary addresses of its Monero wallets. It signs a registration, a terms acceptance and a link edit with these values only. The registrar and the controller need not be held: the sponsor and the name policy are each bound to one controller by an immutable.
-- R2 (U2). The card page holds SimpleX's Stripe publishable key and the names page's origin. It draws the card form only for a PaymentIntent of that account, with the amount and the currency that the names page sends. A new Stripe key is a release of the card page.
+- R2 (U2). The card page holds SimpleX's Stripe publishable key and the names page's origin. It draws the card form only for a PaymentIntent of that account (D12). A new Stripe key is a release of the card page.
 - R3 (U3). The names page loads no script from Stripe and frames only the card page's origin. The two pages accept each other's messages only from each other's origins.
 - R4 (U6). The service derives each name invoice's Bitcoin or Monero address from the payee keys of its BTCPay settings for names and compares it with BTCPay's: a Bitcoin address from the wallet's public key; a Monero subaddress from the wallet's primary address and its private view key, which the service holds as BTCPay's view-only wallet does (D6). It answers the invoice with the address's proof. An invoice whose address differs is cancelled and refused, and the operators are told once while it lasts, also when a queued order's invoice is refused and retried at each pass. Another wallet type stops the service's start with a report. Badge invoices are unchanged.
 - R5 (U6). The names page draws a Bitcoin or Monero address only when the proof derives it from one of its held payee keys.
@@ -152,7 +152,7 @@ flowchart LR
 
 The work is two pull requests in each repository it changes, from the existing commits of simplex-chat #8344 and simplex.domains #33:
 
-1. The card form on pay.simplex.domains: the card page in simplex.domains, with its Stripe key and its account, amount and currency checks, deployed by the repository simplex-chat/pay.simplex.domains from a pinned simplex.domains commit.
+1. The card form on pay.simplex.domains: the card page in simplex.domains, with its Stripe key and its account check, deployed by the repository simplex-chat/pay.simplex.domains from a pinned simplex.domains commit.
 2. The payment and chain hardening: the held signature values and payee keys in the names page, the address proofs and the cleared signature in the service, and the page's reload on a refused signature.
 
 The changes of wording made in the earlier hardening work (simplex.domains #33: 63624a85, its wording part; 6bce459b; c430224e; 7a79bf5c) are left for the language review of the page's texts.

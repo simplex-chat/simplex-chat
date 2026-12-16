@@ -33,7 +33,7 @@ export const SITE: Deployment      // MAINNET in a production build, LOCAL in an
 
 ```ts
 export type ToCard =
-  | { type: "mount"; clientSecret: string; amount: number; currency: "usd"; dark: boolean }
+  | { type: "mount"; clientSecret: string; dark: boolean }
   | { type: "theme"; dark: boolean }
   | { type: "confirm"; at: FormPlace }
 
@@ -47,8 +47,6 @@ export type FromCard =
   | { type: "declined"; message: string }
   | { type: "failed" }
 ```
-
-`amount` is the invoice's amount in cents, as Pay shows it; `currency` is the currency of every amount the page shows (`format.ts` `dollars`).
 
 ### Pull request 2
 
@@ -98,10 +96,11 @@ The card frame, in the names page:
 |---|---|---|
 | framed | `mounted` from the card page's origin and frame | mounted |
 | framed | `failed`, or no answer in 25 s | failed: the card-not-confirmed page |
-| mounted | Pay: the frame covers the window; `confirm` sent with the frame's former place | confirming |
+| mounted | Pay: the frame covers the window and the page does not scroll; `confirm` sent with the box's place | confirming |
 | confirming | `height` | confirming: the form's height kept for the outcome |
 | confirming | `paid` | submitted |
 | confirming | `invalid` or `declined` | mounted: the frame the form's size again, with the note |
+| confirming | a load of the frame, as a redirect away | mounted: the frame the form's size again, with "not accepted" |
 
 The card page draws nothing until a `mount` from one of `SITE.pageOrigins`, from its parent; then it takes messages only from that origin. At `confirm` it places its form where the frame was, its background transparent, so the form stays in place and Stripe's 3-D Secure overlay covers the window (D10); at the outcome the form is in the flow again.
 
@@ -132,9 +131,9 @@ sequenceDiagram
   participant C as Card page
   participant T as Stripe
   N->>C: iframe from SITE.cardOrigin
-  N->>C: mount at the frame's load: clientSecret, amount, currency, dark
+  N->>C: mount at the frame's load: clientSecret, dark
   C->>T: retrievePaymentIntent with SITE.stripeKey
-  alt read, amount and currency equal
+  alt read: the held account's (D12)
     C->>C: Payment Element mounted
     C-->>N: mounted, height
     N->>N: frame covers the window
@@ -143,7 +142,7 @@ sequenceDiagram
     C->>T: confirmPayment, 3-D Secure over the whole window
     C-->>N: paid, invalid or declined
     N->>N: frame the form's size again
-  else unread by the key, or another amount or currency
+  else unread by the key: another account's
     C-->>N: failed
   end
 ```
@@ -227,7 +226,7 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 |---|---|
 | `webapp/src/site.ts` | new: `Deployment`, `MAINNET`, `LOCAL`, `SITE` |
 | `webapp/src/config.ts` | the service's Stripe key no longer read |
-| `webapp/src/stripe.ts` | the PaymentIntent read with the key and compared with the mount's amount and currency before the form is mounted; the message types; the key no longer kept here |
+| `webapp/src/stripe.ts` | the PaymentIntent read with the key before the form is mounted; the message types; the key no longer kept here |
 | `webapp/src/card-frame.ts` | new: the frame from `SITE.cardOrigin`, the messages, `MountedCard` for the order's page; the frame covering the window while a payment is confirmed (D10) |
 | `webapp/card/` | new: `index.html`, `main.ts`, `card.css`, `vite.config.ts`; the card page and the dev server's stand-in form |
 | `webapp/src/views/order.ts` | the frame in place of Stripe's form; the stand-in removed |
@@ -295,9 +294,9 @@ The card page of `LOCAL`, `http://127.0.0.1:5180`, is the card page's dev server
 
 | Rule | Test |
 |---|---|
-| R2 | `test/stripe.test.ts`: a PaymentIntent of another amount or currency, or one the key cannot read, leaves the form unmounted; a Stripe outage, unloaded. `e2e/card.spec.ts`: a PaymentIntent of another amount leads to the card-not-confirmed page. |
+| R2 | `test/stripe.test.ts`: a PaymentIntent the key cannot read, as another account's, leaves the form unmounted; a Stripe outage, unloaded. `e2e/card.spec.ts`: a PaymentIntent the key cannot read leads to the card-not-confirmed page. |
 | R3 | `test/build.test.ts`: the names page's production build includes no Stripe host, and its CSP frames `MAINNET.cardOrigin` alone; the card page's build loads Stripe.js. `e2e/card.spec.ts`: a mount from another origin draws nothing; `paid` or `height` from another origin or from the names page is ignored; the built page's CSP admits no Stripe host. |
-| D10 | `e2e/card.spec.ts`: while a payment is confirmed, the frame covers the window with the form in its place, and at the outcome it is the form's size again. |
+| D10 | `e2e/card.spec.ts`: while a payment is confirmed, the frame covers the window with the form over its box and the page does not scroll, and at the outcome it is the form's size again; a load of the frame during a confirmation ends it. |
 | R11, PR 1 | pay.simplex.domains: the card page built from the pin on each pull request. |
 | R1 | `test/config.test.ts`: another chain, sponsor, resolver or TLD in `/api/config` changes nothing signed; `test/flow.test.ts`: the digests over `SITE`; `test/build.test.ts`: a production build includes `MAINNET`'s addresses alone. |
 | R4 | Service: BIP-32 vector 1, BIP-84 and BIP-173 vectors, monero-python's stagenet subaddresses; the view proof verified by an implementation in the tests; another address cancelled and answered 503, told once at checkout and in the queue; another wallet type refused at start; a badge crypto invoice unchanged; fixtures `invoice-btc-open.json`, `invoice-xmr-open.json`, `vectors-address-proofs.json`, `deployment.json`. |
@@ -325,9 +324,9 @@ flowchart LR
 
 From simplex.domains #33: 633842ec, 6ac65f50, 443e3ea2; the card parts of 631c5a45 (`CONFIRM_FAILED` shared), 5dc2b25b (production origins matched exactly) and 109cdb98 (a Stripe outage read as an unloaded form). Changed for master:
 - `SITE` has the card's three values alone;
-- a PaymentIntent of another amount or currency leads to the card-not-confirmed page, as a form that does not load, so no new screen;
-- `mount` includes the currency, as R2 states; `paid` includes no id, which no code reads;
-- the PaymentIntent's `livemode` and payment method types are not compared, as R2 names the account, the amount and the currency.
+- a PaymentIntent the key cannot read leads to the card-not-confirmed page, as a form that does not load, so no new screen;
+- `paid` includes no id, which no code reads;
+- the PaymentIntent's amount, currency, `livemode` and payment method types are not compared, as the account alone is checked (D12).
 
 ### Pull request 2
 

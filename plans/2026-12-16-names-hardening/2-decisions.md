@@ -12,3 +12,4 @@
 - D9. The page holds no terms, prices, years or term start, and compares no answer of the service with them; they are taken from the service as before (R9). 2026-12-15, conversation.
 - D10. While a card payment is confirmed, the card frame covers the window, the card page's background transparent, so the names page shows under Stripe's own overlay for 3-D Secure, as before the frame; at the outcome the frame returns to the form's size. 2026-12-16, conversation.
 - D11. The live Stripe publishable key that `MAINNET` holds is the names Stripe account's. 2026-12-16, conversation.
+- D12. The card page checks the Stripe account alone: its key must read the PaymentIntent; the amount, the currency and the payment method types are not compared. 2026-12-16, conversation.
