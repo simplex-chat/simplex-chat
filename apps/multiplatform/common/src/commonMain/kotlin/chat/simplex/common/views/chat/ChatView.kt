@@ -3602,7 +3602,7 @@ fun Modifier.chatViewBackgroundModifier(
   drawWallpaper: Boolean,
   drawWallpaperImage: Boolean
 ): Modifier {
-  val wallpaperImage = if (drawWallpaperImage) wallpaper.type.image else null
+  val wallpaperImage = if (drawWallpaperImage) wallpaper.type.loadedImage() else null
   val wallpaperType = wallpaper.type
   val backgroundColor = if (drawWallpaper) wallpaper.background ?: wallpaperType.defaultBackgroundColor(CurrentColors.value.base, colors.background) else colors.background
   val tintColor = wallpaper.tint ?: wallpaperType.defaultTintColor(CurrentColors.value.base)

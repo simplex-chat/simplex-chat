@@ -17,6 +17,8 @@ import chat.simplex.common.ui.theme.ThemeManager.colorFromReadableHex
 import chat.simplex.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.StringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -271,7 +273,7 @@ enum class WallpaperScaleType(val contentScale: ContentScale, val text: StringRe
 sealed class WallpaperType {
   abstract val scale: Float?
 
-  val image by lazy {
+  private val decodedImage = lazy {
     val filename = when (this) {
       is Preset -> filename
       is Image -> filename
@@ -302,6 +304,13 @@ sealed class WallpaperType {
       res
     }
   }
+
+  val image by decodedImage
+
+  @Composable
+  fun loadedImage(): ImageBitmap? =
+    if (this is Image) produceState(if (decodedImage.isInitialized()) image else null, this) { value = withContext(Dispatchers.IO) { image } }.value
+    else image
 
   fun sameType(other: WallpaperType?): Boolean =
     if (this is Preset && other is Preset) this.filename == other.filename

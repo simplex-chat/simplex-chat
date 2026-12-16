@@ -41,7 +41,7 @@ fun ModalData.UserWallpaperEditor(
     val currentTheme by CurrentColors.collectAsState()
 
     AppBarTitle(stringResource(MR.strings.settings_section_title_user_theme))
-    val wallpaperImage = MaterialTheme.wallpaper.type.image
+    val wallpaperImage = MaterialTheme.wallpaper.type.loadedImage()
     val wallpaperType = MaterialTheme.wallpaper.type
 
     val onTypeCopyFromSameTheme = { type: WallpaperType? ->

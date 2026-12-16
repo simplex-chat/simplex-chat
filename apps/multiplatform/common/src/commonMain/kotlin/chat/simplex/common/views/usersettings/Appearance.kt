@@ -384,7 +384,7 @@ object AppearanceScope {
             SimpleXThemeOverride(remember(background, selectedWallpaper, CurrentColors.collectAsState().value) { currentColors(type) }) {
               ChatThemePreview(
                 baseTheme,
-                type.image,
+                type.loadedImage(),
                 type,
                 withMessages = false,
                 backgroundColor = if (checked) activeBackgroundColor ?: MaterialTheme.wallpaper.background else MaterialTheme.wallpaper.background,
@@ -403,7 +403,7 @@ object AppearanceScope {
         val appWallpaper = overrides.wallpaper
         val backgroundColor = appWallpaper.background
         val tintColor = appWallpaper.tint
-        val wallpaperImage = appWallpaper.type.image
+        val wallpaperImage = appWallpaper.type.loadedImage()
         val checked = type is WallpaperType.Image && wallpaperImage != null
         val remoteHostConnected = chatModel.remoteHostId != null
         Box(
@@ -448,7 +448,7 @@ object AppearanceScope {
     SimpleXThemeOverride(remember(selectedWallpaper, CurrentColors.collectAsState().value) { currentColors(selectedWallpaper) }) {
       ChatThemePreview(
         baseTheme,
-        MaterialTheme.wallpaper.type.image,
+        MaterialTheme.wallpaper.type.loadedImage(),
         selectedWallpaper,
         backgroundColor = activeBackgroundColor ?: MaterialTheme.wallpaper.background,
         tintColor = activeTintColor ?: MaterialTheme.wallpaper.tint,
@@ -662,7 +662,7 @@ object AppearanceScope {
       val currentTheme by CurrentColors.collectAsState()
 
       AppBarTitle(stringResource(MR.strings.customize_theme_title))
-      val wallpaperImage = MaterialTheme.wallpaper.type.image
+      val wallpaperImage = MaterialTheme.wallpaper.type.loadedImage()
       val wallpaperType = MaterialTheme.wallpaper.type
       val baseTheme = CurrentColors.collectAsState().value.base
 
