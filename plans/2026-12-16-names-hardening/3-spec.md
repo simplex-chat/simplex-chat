@@ -235,7 +235,7 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 | `webapp/vite.config.ts` | `__MAINNET__`; the CSP without Stripe's hosts, `frame-src` `SITE.cardOrigin` |
 | `webapp/index.html` | the preload's comment without the Stripe key |
 | `webapp/package.json`, `tsconfig.json`, `.gitignore`, `compose.yaml`, `playwright.config.ts` | `dev:card`, `build:card` into `dist-card/`; the card page's dev server for the tests and compose |
-| `.github/workflows/webapp.yml` | the built page's tests on `vite build --mode devchain`, with the card tests; the job `card`, on a push to master: `npm run build:card`, then `dist-card/` pushed to the master branch of simplex-chat/pay.simplex.domains with the deploy key in the secret `PAY_DEPLOY_KEY`, its `CNAME` and `README.md` kept; `pages` waits for `card` (D13) |
+| `.github/workflows/webapp.yml` | the built page's tests on `vite build --mode devchain`, with the card tests; the job `card`, on a push to master, with read-only contents: `npm run build:card`, then simplex-chat/pay.simplex.domains checked out with the deploy key in the secret `PAY_DEPLOY_KEY`, and `dist-card/` pushed to its master branch, its `CNAME` and `README.md` kept; `pages` waits for `card` (D13), so a missing, revoked or wrong key fails `card` and skips `pages`, and no change of the names page deploys until the key is fixed |
 | `webapp/README.md` | the card page, its messages and checks; the `card` job; Hosting |
 
 pay.simplex.domains keeps no code: its master holds `CNAME`, `README.md` and the built card page, which GitHub Pages serves from that branch (legacy Pages) with HTTPS enforced. Made by the owner before PR 1 is merged:
