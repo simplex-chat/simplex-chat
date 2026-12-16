@@ -334,6 +334,18 @@ the app's memory and the time of each scroll step over a chat of 60 received pic
 | master | 250.3 | 7.8 | 51.8 |
 | previews within 64 MiB | 233.7 | 6.9 | 53.1 |
 
+The same chat with its 60 pictures received, in an arm64 iPhone 17 simulator, iOS 26.5, on macos-26
+(run 49871708851, attempt 5), the median of 3 rounds. The branch is 0e55c10c01 with previews read for their size
+(as 8492fc2abc) and the cache of decoded pictures replaced by a weak map. Memory is phys_footprint, sampled every
+millisecond. The branch's frames are the pixel buffers of the core's frames that are alive, counted where they are
+allocated and released. The sandbox's dirty memory is (pages_dirtied + pages_swapped_out) × vm_page_size of the
+pages committed in live reservations of 4 GiB and 2 MiB.
+
+| App | Peak, MB | End of the scroll, MB | Step median, ms | Step p95, ms | Step max, ms | Frames alive at the end | Sandbox dirty, MB |
+|---|---|---|---|---|---|---|---|
+| master | 292.5 | 271.8 | 4.0 | 65.9 | 138.7 | – | 0 |
+| branch, weak map | 993.2 | 974.7 | 4.2 | 113.2 | 185.6 | 60 of 1744 × 1308, 59 of 933 × 700: 669.1 MiB | 0 |
+
 Readers, by the signature of the bytes:
 
 | Format | Reads | Decode size | Behaviour |
