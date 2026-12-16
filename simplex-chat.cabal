@@ -5,7 +5,7 @@ cabal-version: 1.12
 -- see: https://github.com/sol/hpack
 
 name:           simplex-chat
-version:        7.1.4.0
+version:        7.2.0.0
 category:       Web, System, Services, Cryptography
 homepage:       https://github.com/simplex-chat/simplex-chat#readme
 author:         simplex.chat
@@ -43,11 +43,11 @@ library
       Simplex.Chat.Badges.CLI
       Simplex.Chat.Badges.Code
       Simplex.Chat.Badges.Ledger
-      Simplex.Chat.Badges.Service
       Simplex.Chat.Badges.StorePlan
       Simplex.Chat.Badges.Types
       Simplex.Chat.Names
       Simplex.Chat.Call
+      Simplex.Chat.ChainAddress
       Simplex.Chat.Controller
       Simplex.Chat.Delivery
       Simplex.Chat.Files
@@ -97,6 +97,7 @@ library
       Simplex.Chat.Store.RelayRequests
       Simplex.Chat.Store.Remote
       Simplex.Chat.Store.Shared
+      Simplex.Chat.StoreService
       Simplex.Chat.Styled
       Simplex.Chat.Types
       Simplex.Chat.Types.MemberRelations
@@ -177,6 +178,9 @@ library
           Simplex.Chat.Store.Postgres.Migrations.M20261016_badge_store_receipts
           Simplex.Chat.Store.Postgres.Migrations.M20261019_chat_layout
           Simplex.Chat.Store.Postgres.Migrations.M20261021_badge_subscriptions
+          Simplex.Chat.Store.Postgres.Migrations.M20261107_link_notices
+          Simplex.Chat.Store.Postgres.Migrations.M20261113_item_priority
+          Simplex.Chat.Store.Postgres.Migrations.M20261124_chat_list_indexes
   else
       exposed-modules:
           Simplex.Chat.Archive
@@ -361,51 +365,58 @@ library
           Simplex.Chat.Store.SQLite.Migrations.M20261018_autoincrement_ids
           Simplex.Chat.Store.SQLite.Migrations.M20261019_chat_layout
           Simplex.Chat.Store.SQLite.Migrations.M20261021_badge_subscriptions
+          Simplex.Chat.Store.SQLite.Migrations.M20261107_link_notices
+          Simplex.Chat.Store.SQLite.Migrations.M20261113_item_priority
+          Simplex.Chat.Store.SQLite.Migrations.M20261124_chat_list_indexes
   other-modules:
       Paths_simplex_chat
   hs-source-dirs:
       src
   default-extensions:
       StrictData
-  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing
   build-depends:
       aeson ==2.2.*
     , ansi-terminal >=0.10 && <0.12
     , async ==2.2.*
     , attoparsec ==0.14.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , base64-bytestring >=1.0 && <1.3
+    , bytestring ==0.12.*
     , composition ==1.0.*
-    , constraints >=0.12 && <0.14
-    , containers ==0.6.*
-    , crypton ==0.34.*
-    , crypton-x509 ==1.7.*
+    , constraints ==0.14.*
+    , containers ==0.8.*
+    , crypton ==2.3.*
+    , crypton-x509 ==1.11.*
     , data-default ==0.7.*
     , directory ==1.3.*
     , email-validate ==2.3.*
     , exceptions ==0.10.*
     , file-embed ==0.0.15.*
-    , filepath ==1.4.*
+    , filepath ==1.5.*
     , http-types ==0.12.*
     , http2 >=4.2.2 && <4.3
     , JuicyPixels ==3.3.*
     , JuicyPixels-jpeg-turbo ==0.1.*
     , JuicyPixels-spng ==0.1.*
     , JuicyPixels-stbir ==0.1.*
-    , memory ==0.18.*
     , mtl >=2.3.1 && <3.0
-    , network >=3.1.2.7 && <3.2
-    , network-transport ==0.5.6
+    , network >=3.2.13 && <3.3
+    , network-transport ==0.5.*
     , optparse-applicative >=0.15 && <0.17
+    , process ==1.6.*
+    , ram ==0.22.*
     , random >=1.1 && <1.3
     , record-hasfield ==1.0.*
     , simple-logger ==0.1.*
     , simplexmq >=6.3
     , socks ==0.6.*
     , stm ==2.5.*
+    , template-haskell ==2.24.*
     , terminal ==0.2.*
-    , time ==1.12.*
-    , tls >=1.9.0 && <1.10
+    , text ==2.1.*
+    , time ==1.15.*
+    , tls ==2.6.*
     , unliftio ==0.2.*
     , unliftio-core ==0.2.*
     , uri-bytestring >=0.3.3.1 && <0.4
@@ -428,102 +439,122 @@ library
     build-depends:
         direct-sqlcipher ==2.3.*
       , sqlcipher-simple ==0.4.*
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        bytestring ==0.11.*
-      , process ==1.6.*
-      , template-haskell ==2.20.*
-      , text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        bytestring ==0.10.*
-      , process >=1.6 && <1.6.18
-      , template-haskell ==2.16.*
-      , text >=1.2.4.0 && <1.3
 
-executable simplex-badge-service
+executable simplex-store-service
   if flag(client_library)
       buildable: False
   main-is: Main.hs
   hs-source-dirs:
-      apps/simplex-badge-service
-      apps/simplex-badge-service/src
+      apps/simplex-store-service
+      apps/simplex-store-service/src
   default-extensions:
       StrictData
   other-modules:
-      BadgeService.Catalog
-      BadgeService.Codes
-      BadgeService.Config
-      BadgeService.Group
-      BadgeService.Group.Command
-      BadgeService.Log
-      BadgeService.Options
-      BadgeService.Orders
-      BadgeService.Poller
-      BadgeService.Providers
-      BadgeService.Providers.BTCPay
-      BadgeService.Providers.Stripe
-      BadgeService.Service
-      BadgeService.Store
-      BadgeService.Store.Invoices
-      BadgeService.Store.Migrate
-      BadgeService.StoreReceipts
-      BadgeService.StoreReceipts.Apple
-      BadgeService.StoreReceipts.Google
-      BadgeService.StoreReceipts.Mock
-      BadgeService.Waiters
-      BadgeService.Web.Server
+      StoreService.Catalog
+      StoreService.Codes
+      StoreService.Config
+      StoreService.Group
+      StoreService.Group.Command
+      StoreService.Metrics
+      StoreService.Names.Abi
+      StoreService.Names.Balances
+      StoreService.Names.Census
+      StoreService.Names.Chain
+      StoreService.Names.Codes
+      StoreService.Names.Community
+      StoreService.Names.Contracts
+      StoreService.Names.Env
+      StoreService.Names.EthPayments
+      StoreService.Names.Label
+      StoreService.Names.LateCredits
+      StoreService.Names.Orders
+      StoreService.Names.Phases
+      StoreService.Names.Profiles
+      StoreService.Names.Records
+      StoreService.Names.Registration
+      StoreService.Names.Reveal
+      StoreService.Names.Revert
+      StoreService.Names.Sale
+      StoreService.Names.Sender
+      StoreService.Names.Signatures
+      StoreService.Names.Store
+      StoreService.Names.Turns
+      StoreService.Names.Unavailable
+      StoreService.Names.View
+      StoreService.Names.Worker
+      StoreService.Options
+      StoreService.Orders
+      StoreService.Poller
+      StoreService.Providers
+      StoreService.Providers.BitcoinNode
+      StoreService.Providers.BTCPay
+      StoreService.Providers.Stripe
+      StoreService.Sanctions
+      StoreService.Service
+      StoreService.Store
+      StoreService.Store.Invoices
+      StoreService.Store.Migrate
+      StoreService.StoreReceipts
+      StoreService.StoreReceipts.Apple
+      StoreService.StoreReceipts.Google
+      StoreService.StoreReceipts.Mock
+      StoreService.Waiters
+      StoreService.Web.Http
+      StoreService.Web.Names
+      StoreService.Web.Names.Codes
+      StoreService.Web.Names.Orders
+      StoreService.Web.Names.Owner
+      StoreService.Web.Names.Queue
+      StoreService.Web.Names.Records
+      StoreService.Web.Names.Registration
+      StoreService.Web.Names.Search
+      StoreService.Web.Server
       Paths_simplex_chat
-  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
   build-depends:
       aeson ==2.2.*
+    , async ==2.2.*
     , attoparsec ==0.14.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , base64-bytestring >=1.0 && <1.3
-    , containers ==0.6.*
-    , crypton ==0.34.*
-    , crypton-x509 ==1.7.*
-    , crypton-x509-store ==1.6.*
-    , crypton-x509-validation ==1.6.*
+    , bytestring ==0.12.*
+    , containers ==0.8.*
+    , crypton ==2.3.*
+    , crypton-x509 ==1.11.*
+    , crypton-x509-store ==1.10.*
+    , crypton-x509-validation ==1.11.*
     , directory ==1.3.*
-    , filepath ==1.4.*
+    , filepath ==1.5.*
     , http-client ==0.7.*
-    , http-client-tls ==0.3.*
+    , http-client-tls ==0.4.*
     , http-types ==0.12.*
-    , ini ==0.4.1
-    , memory ==0.18.*
     , mtl >=2.3.1 && <3.0
-    , network ==3.1.*
+    , network ==3.2.*
     , optparse-applicative >=0.15 && <0.17
+    , ram ==0.22.*
     , scientific ==0.3.*
     , simple-logger ==0.1.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
-    , time ==1.12.*
+    , text ==2.1.*
+    , time ==1.15.*
+    , time-hourglass ==0.3.*
     , wai ==3.2.*
     , warp ==3.3.*
   default-language: Haskell2010
   if flag(client_postgres)
     other-modules:
-        BadgeService.Store.Postgres.Migrations
+        StoreService.Store.Postgres.Migrations
     build-depends:
         postgresql-simple ==0.7.*
         , raw-strings-qq ==1.1.*
     cpp-options: -DdbPostgres
   else
     other-modules:
-        BadgeService.Store.SQLite.Migrations
+        StoreService.Store.SQLite.Migrations
     build-depends:
         sqlcipher-simple ==0.4.*
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        bytestring ==0.11.*
-      , text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        bytestring ==0.10.*
-      , text >=1.2.4.0 && <1.3
 
 executable simplex-bot
   if flag(client_library)
@@ -535,9 +566,9 @@ executable simplex-bot
       apps/simplex-bot
   default-extensions:
       StrictData
-  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded
   build-depends:
-      base >=4.7 && <5
+      base >=4.22 && <5
     , directory ==1.3.*
     , simplex-chat
   default-language: Haskell2010
@@ -554,23 +585,18 @@ executable simplex-bot-advanced
       apps/simplex-bot-advanced
   default-extensions:
       StrictData
-  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded
   build-depends:
       async ==2.2.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , directory ==1.3.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
+    , text ==2.1.*
   default-language: Haskell2010
   if flag(client_postgres)
     cpp-options: -DdbPostgres
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        text >=1.2.4.0 && <1.3
 
 executable simplex-broadcast-bot
   if flag(client_library)
@@ -585,24 +611,19 @@ executable simplex-broadcast-bot
       Broadcast.Bot
       Broadcast.Options
       Paths_simplex_chat
-  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
   build-depends:
       async ==2.2.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , directory ==1.3.*
     , optparse-applicative >=0.15 && <0.17
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
+    , text ==2.1.*
   default-language: Haskell2010
   if flag(client_postgres)
     cpp-options: -DdbPostgres
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        text >=1.2.4.0 && <1.3
 
 executable simplex-chat
   if flag(client_library)
@@ -615,27 +636,22 @@ executable simplex-chat
       apps/simplex-chat
   default-extensions:
       StrictData
-  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
   build-depends:
       aeson ==2.2.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , directory ==1.3.*
     , mtl >=2.3.1 && <3.0
-    , network ==3.1.*
+    , network ==3.2.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
+    , text ==2.1.*
     , unliftio ==0.2.*
-    , websockets ==0.12.*
+    , websockets ==0.13.*
   default-language: Haskell2010
   if flag(client_postgres)
     cpp-options: -DdbPostgres
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        text >=1.2.4.0 && <1.3
 
 executable simplex-directory-service
   if flag(client_library)
@@ -657,28 +673,30 @@ executable simplex-directory-service
       Directory.Store
       Directory.Store.Migrate
       Paths_simplex_chat
-  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts
   build-depends:
       aeson ==2.2.*
     , async ==2.2.*
     , attoparsec ==0.14.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , base64-bytestring >=1.0 && <1.3
+    , bytestring ==0.12.*
     , composition ==1.0.*
-    , containers ==0.6.*
-    , crypton ==0.34.*
+    , containers ==0.8.*
+    , crypton ==2.3.*
     , directory ==1.3.*
-    , filepath ==1.4.*
-    , memory ==0.18.*
+    , filepath ==1.5.*
     , mtl >=2.3.1 && <3.0
     , optparse-applicative >=0.15 && <0.17
-    , process >=1.6 && <1.6.18
+    , process ==1.6.*
+    , ram ==0.22.*
     , random >=1.1 && <1.3
     , simple-logger ==0.1.*
     , simplex-chat
     , simplexmq >=6.3
     , stm ==2.5.*
-    , time ==1.12.*
+    , text ==2.1.*
+    , time ==1.15.*
     , unicode-transforms ==0.4.*
   default-language: Haskell2010
   if flag(client_postgres)
@@ -693,14 +711,6 @@ executable simplex-directory-service
         Directory.Store.SQLite.Migrations
     build-depends:
         sqlcipher-simple ==0.4.*
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        bytestring ==0.11.*
-      , text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        bytestring ==0.10.*
-      , text >=1.2.4.0 && <1.3
 
 test-suite simplex-chat-test
   if flag(swift)
@@ -750,43 +760,48 @@ test-suite simplex-chat-test
       API.Docs.Syntax.Types
       API.Docs.Types
       API.TypeInfo
-      BadgeService.Catalog
-      BadgeService.Codes
-      BadgeService.Config
-      BadgeService.Group
-      BadgeService.Group.Command
-      BadgeService.Log
-      BadgeService.Options
-      BadgeService.Orders
-      BadgeService.Poller
-      BadgeService.Providers
-      BadgeService.Providers.BTCPay
-      BadgeService.Providers.Stripe
-      BadgeService.Service
-      BadgeService.Store
-      BadgeService.Store.Invoices
-      BadgeService.Store.Migrate
-      BadgeService.StoreReceipts
-      BadgeService.StoreReceipts.Apple
-      BadgeService.StoreReceipts.Google
-      BadgeService.StoreReceipts.Mock
-      BadgeService.Waiters
-      BadgeService.Web.Server
-      Bots.BadgeService.BTCPayTests
-      Bots.BadgeService.BotTests
-      Bots.BadgeService.CatalogTests
-      Bots.BadgeService.ConfigTests
-      Bots.BadgeService.FakeAppStore
-      Bots.BadgeService.FakeBTCPay
-      Bots.BadgeService.FakePlay
-      Bots.BadgeService.FakeStore
-      Bots.BadgeService.FakeStripe
-      Bots.BadgeService.GroupIntegrationTests
-      Bots.BadgeService.GroupTests
-      Bots.BadgeService.StoreVerifierTests
-      Bots.BadgeService.StripeTests
-      Bots.BadgeService.WaitersTests
-      Bots.BadgeService.WebTests
+      Bots.StoreService.BTCPayTests
+      Bots.StoreService.BotTests
+      Bots.StoreService.CatalogTests
+      Bots.StoreService.ConfigTests
+      Bots.StoreService.FakeAppStore
+      Bots.StoreService.FakeBTCPay
+      Bots.StoreService.FakeEthNode
+      Bots.StoreService.FakeHttp
+      Bots.StoreService.FakePlay
+      Bots.StoreService.FakeStore
+      Bots.StoreService.FakeStripe
+      Bots.StoreService.GroupIntegrationTests
+      Bots.StoreService.GroupTests
+      Bots.StoreService.MetricsTests
+      Bots.StoreService.NameRegistrationTests
+      Bots.StoreService.NamesBalancesTests
+      Bots.StoreService.NamesChainTests
+      Bots.StoreService.NamesCodesTests
+      Bots.StoreService.NamesCommunityTests
+      Bots.StoreService.NamesContractsTests
+      Bots.StoreService.NamesEthPaymentsTests
+      Bots.StoreService.NamesLabelTests
+      Bots.StoreService.NamesLateCreditTests
+      Bots.StoreService.NamesLinksTests
+      Bots.StoreService.NamesOrdersTests
+      Bots.StoreService.NamesOwnerTests
+      Bots.StoreService.NamesPageService
+      Bots.StoreService.NamesPhasesTests
+      Bots.StoreService.NamesProfilesTests
+      Bots.StoreService.NamesRecordsTests
+      Bots.StoreService.NamesRevealTests
+      Bots.StoreService.NamesSearchTests
+      Bots.StoreService.NamesSenderTests
+      Bots.StoreService.NamesSignatureTests
+      Bots.StoreService.NamesStoreTests
+      Bots.StoreService.NamesWiringTests
+      Bots.StoreService.NamesWorkerTests
+      Bots.StoreService.StoreVerifierTests
+      Bots.StoreService.StripeTests
+      Bots.StoreService.WaitersTests
+      Bots.StoreService.WebTests
+      Bots.StoreService.WebUIMock
       Broadcast.Bot
       Broadcast.Options
       Directory.BlockedWords
@@ -798,6 +813,65 @@ test-suite simplex-chat-test
       Directory.Service
       Directory.Store
       Directory.Store.Migrate
+      StoreService.Catalog
+      StoreService.Codes
+      StoreService.Config
+      StoreService.Group
+      StoreService.Group.Command
+      StoreService.Metrics
+      StoreService.Names.Abi
+      StoreService.Names.Balances
+      StoreService.Names.Census
+      StoreService.Names.Chain
+      StoreService.Names.Codes
+      StoreService.Names.Community
+      StoreService.Names.Contracts
+      StoreService.Names.Env
+      StoreService.Names.EthPayments
+      StoreService.Names.Label
+      StoreService.Names.LateCredits
+      StoreService.Names.Orders
+      StoreService.Names.Phases
+      StoreService.Names.Profiles
+      StoreService.Names.Records
+      StoreService.Names.Registration
+      StoreService.Names.Reveal
+      StoreService.Names.Revert
+      StoreService.Names.Sale
+      StoreService.Names.Sender
+      StoreService.Names.Signatures
+      StoreService.Names.Store
+      StoreService.Names.Turns
+      StoreService.Names.Unavailable
+      StoreService.Names.View
+      StoreService.Names.Worker
+      StoreService.Options
+      StoreService.Orders
+      StoreService.Poller
+      StoreService.Providers
+      StoreService.Providers.BitcoinNode
+      StoreService.Providers.BTCPay
+      StoreService.Providers.Stripe
+      StoreService.Sanctions
+      StoreService.Service
+      StoreService.Store
+      StoreService.Store.Invoices
+      StoreService.Store.Migrate
+      StoreService.StoreReceipts
+      StoreService.StoreReceipts.Apple
+      StoreService.StoreReceipts.Google
+      StoreService.StoreReceipts.Mock
+      StoreService.Waiters
+      StoreService.Web.Http
+      StoreService.Web.Names
+      StoreService.Web.Names.Codes
+      StoreService.Web.Names.Orders
+      StoreService.Web.Names.Owner
+      StoreService.Web.Names.Queue
+      StoreService.Web.Names.Records
+      StoreService.Web.Names.Registration
+      StoreService.Web.Names.Search
+      StoreService.Web.Server
       Paths_simplex_chat
   if flag(client_postgres)
       other-modules:
@@ -812,13 +886,13 @@ test-suite simplex-chat-test
   hs-source-dirs:
       bots/src
       tests
-      apps/simplex-badge-service/src
+      apps/simplex-store-service/src
       apps/simplex-broadcast-bot/src
       apps/simplex-directory-service/src
   default-extensions:
       StrictData
   -- add -fhpc to ghc-options below to run tests with coverage
-  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts "-with-rtsopts=-N"
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts "-with-rtsopts=-N"
   build-depends:
       JuicyPixels ==3.3.*
     , JuicyPixels-jpeg-turbo ==0.1.*
@@ -827,27 +901,28 @@ test-suite simplex-chat-test
     , ansi-terminal >=0.10 && <0.12
     , async ==2.2.*
     , attoparsec ==0.14.*
-    , base >=4.7 && <5
+    , base >=4.22 && <5
     , base64-bytestring >=1.0 && <1.3
+    , bytestring ==0.12.*
     , composition ==1.0.*
-    , containers ==0.6.*
-    , crypton ==0.34.*
-    , crypton-x509 ==1.7.*
-    , crypton-x509-store ==1.6.*
-    , crypton-x509-validation ==1.6.*
-    , deepseq ==1.4.*
+    , containers ==0.8.*
+    , crypton ==2.3.*
+    , crypton-x509 ==1.11.*
+    , crypton-x509-store ==1.10.*
+    , crypton-x509-validation ==1.11.*
+    , deepseq ==1.5.*
     , directory ==1.3.*
-    , filepath ==1.4.*
+    , filepath ==1.5.*
     , generic-random ==1.5.*
-    , hourglass ==0.2.*
+    , hspec ==2.11.*
     , http-client ==0.7.*
-    , http-client-tls ==0.3.*
+    , http-client-tls ==0.4.*
     , http-types ==0.12.*
-    , ini ==0.4.1
-    , memory ==0.18.*
     , mtl >=2.3.1 && <3.0
-    , network ==3.1.*
+    , network ==3.2.*
     , optparse-applicative >=0.15 && <0.17
+    , process ==1.6.*
+    , ram ==0.22.*
     , random >=1.1 && <1.3
     , scientific ==0.3.*
     , silently ==1.2.*
@@ -856,7 +931,9 @@ test-suite simplex-chat-test
     , simplexmq >=6.3
     , stm ==2.5.*
     , terminal ==0.2.*
-    , time ==1.12.*
+    , text ==2.1.*
+    , time ==1.15.*
+    , time-hourglass ==0.3.*
     , unicode-transforms ==0.4.*
     , unliftio ==0.2.*
     , uri-bytestring >=0.3.3.1 && <0.4
@@ -865,7 +942,7 @@ test-suite simplex-chat-test
   default-language: Haskell2010
   if flag(client_postgres)
     other-modules:
-        BadgeService.Store.Postgres.Migrations
+        StoreService.Store.Postgres.Migrations
         Directory.Store.Postgres.Migrations
     build-depends:
         postgresql-simple ==0.7.*
@@ -873,20 +950,7 @@ test-suite simplex-chat-test
     cpp-options: -DdbPostgres
   else
     other-modules:
-        BadgeService.Store.SQLite.Migrations
+        StoreService.Store.SQLite.Migrations
         Directory.Store.SQLite.Migrations
     build-depends:
         sqlcipher-simple ==0.4.*
-  if impl(ghc >= 9.6.2)
-    build-depends:
-        bytestring ==0.11.*
-      , hspec ==2.11.*
-      , process ==1.6.*
-      , text >=2.0.1 && <2.2
-  if impl(ghc < 9.6.2)
-    build-depends:
-        bytestring ==0.10.*
-      , hspec ==2.7.*
-      , hspec-core ==2.7.*
-      , process >=1.6 && <1.6.18
-      , text >=1.2.4.0 && <1.3

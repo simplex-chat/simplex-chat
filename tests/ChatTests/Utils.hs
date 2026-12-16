@@ -1,14 +1,13 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE RankNTypes #-}
 
 module ChatTests.Utils where
 
-import APIDocs (testGenerate)
 import ChatClient
 import ChatTests.DBUtils
 import Control.Concurrent (forkIO, newEmptyMVar, putMVar, takeMVar, threadDelay)
@@ -26,10 +25,12 @@ import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Char (isDigit)
 import Data.Foldable (toList)
-import Data.List (foldl', isPrefixOf, isSuffixOf)
+import Data.Int (Int64)
+import Data.List (elemIndex, isPrefixOf, isSuffixOf, nub)
 import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
+import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import qualified Network.Socket as N
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
@@ -53,9 +54,8 @@ import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (BBSPresHeader (..))
-import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff)
+import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, data PQEncOff, data PQEncOn, data PQSupportOff)
 import Simplex.Messaging.Encoding.String
-import Simplex.Messaging.Util (safeDecodeUtf8)
 import Simplex.Messaging.Version
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
@@ -66,7 +66,9 @@ import UnliftIO (timeout)
 #if defined(dbPostgres)
 import Database.PostgreSQL.Simple (Only (..))
 #else
+import APIDocs (testGenerate)
 import Database.SQLite.Simple (Only (..))
+import Simplex.Messaging.Util (safeDecodeUtf8)
 #endif
 
 defaultPrefs :: Maybe Preferences
@@ -694,6 +696,11 @@ createCCNoteFolder cc =
     withCCUser cc $ \user ->
       runExceptT (createNoteFolder db user) >>= either (fail . show) pure
 
+linkNoticesCount :: TestCC -> IO Int
+linkNoticesCount cc =
+  withCCTransaction cc $ \db ->
+    fromMaybe 0 <$> maybeFirstRow fromOnly (DB.query_ db "SELECT count(1) FROM link_notices")
+
 shouldEventuallyReturn :: (HasCallStack, Eq a, Show a) => IO a -> a -> Expectation
 shouldEventuallyReturn action expected = go (200 :: Int)
   where
@@ -849,6 +856,14 @@ createGroup2' gName cc1 (cc2, role2) doConnectUsers = do
   concurrently_
     (cc1 <## ("#" <> gName <> ": " <> name2 <> " joined the group"))
     (cc2 <## ("#" <> gName <> ": you joined the group"))
+
+leaveDeleteGroup :: HasCallStack => TestCC -> String -> IO ()
+leaveDeleteGroup cc gName = do
+  cc ##> ("/l #" <> gName)
+  cc <## ("#" <> gName <> ": you left the group")
+  cc <## ("use /d #" <> gName <> " to delete the group")
+  cc ##> ("/d #" <> gName)
+  cc <## ("#" <> gName <> ": you deleted your local copy of the group")
 
 disableFullDeletion2 :: HasCallStack => String -> TestCC -> TestCC -> IO ()
 disableFullDeletion2 gName cc1 cc2 = do
@@ -1010,12 +1025,16 @@ data FixtureRequests = FixtureRequests {frMarkdown :: [String], frUris :: [Strin
 nameFixture :: String -> TestCC -> String -> IO ()
 nameFixture fixture cc name = apiFixture ("names/" <> fixture) cc [] FixtureRequests {frMarkdown = [name], frUris = [], frCommands = ["/_connect plan 1 " <> name]}
 
+bansFixture :: String -> TestCC -> [String] -> IO ()
+bansFixture fixture cc cmds = apiFixture ("bans/" <> fixture) cc [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = cmds}
+
 apiFixture :: String -> TestCC -> [(String, String)] -> FixtureRequests -> IO ()
-apiFixture fixture TestCC {chatController = cc} placeholders FixtureRequests {frMarkdown, frUris, frCommands} = do
+apiFixture fixture tc@TestCC {chatController = cc} placeholders FixtureRequests {frMarkdown, frUris, frCommands} = do
+  waitSettled tc
   responses <- mapM (\cmd -> (JK.fromString cmd J..=) <$> (decodeJSON =<< chatSendCmd cc (B.pack cmd))) frCommands
   parses <- mapM (\text -> (JK.fromString text J..=) <$> decodeJSON (chatParseMarkdown $ B.pack text)) frMarkdown
   uris <- mapM (\uri -> (JK.fromString uri J..=) <$> decodeJSON (chatParseUri False $ B.pack uri)) frUris
-  writeFixture fixture . withPlaceholders . stableJSON $ J.object ["commands" J..= J.object responses, "markdown" J..= J.object parses, "uris" J..= J.object uris]
+  writeFixture ("api/" <> fixture) . withPlaceholders . stableJSON $ J.object ["commands" J..= J.object responses, "markdown" J..= J.object parses, "uris" J..= J.object uris]
   where
     decodeJSON :: LB.ByteString -> IO J.Value
     decodeJSON = either fail pure . J.eitherDecode
@@ -1026,11 +1045,24 @@ apiFixture fixture TestCC {chatController = cc} placeholders FixtureRequests {fr
       v -> v
     replaced s = foldl' (\t (actual, placeholder) -> T.replace (T.pack actual) (T.pack placeholder) t) s placeholders
 
+dropOutputs :: [TestCC] -> IO ()
+dropOutputs = mapConcurrently_ dropOutput
+  where
+    dropOutput cc = timeout 2000000 (getTermLine cc) >>= mapM_ (\_ -> dropOutput cc)
+
+waitSettled :: HasCallStack => TestCC -> IO ()
+waitSettled cc =
+  withCCTransaction cc (\db -> (,) <$> DB.query_ db connecting <*> DB.query_ db rosterPending :: IO ([[Int]], [[Int]]))
+    `shouldEventuallyReturn` ([[0]], [[0]])
+  where
+    connecting = "SELECT COUNT(1) FROM connections WHERE conn_type = 'contact' AND conn_status = 'ready' AND contact_conn_initiated = 1"
+    rosterPending = "SELECT COUNT(1) FROM groups g WHERE g.use_relays = 1 AND g.roster_version IS NULL AND EXISTS (SELECT 1 FROM group_members r WHERE r.group_id = g.group_id AND r.member_role = 'relay' AND r.member_status = 'connected')"
+
 nameMovedFixture :: String -> TestCC -> [ContactName] -> [GroupName] -> IO ()
 nameMovedFixture fixture cc contacts groups = withCCUser cc $ \user -> do
   ids <- withCCTransaction cc $ \db -> runExceptT $ (,) <$> mapM (getContactIdByName db user) contacts <*> mapM (getGroupIdByName db user) groups
   case ids of
-    Right (contactIds, groupIds) -> writeFixture ("names/" <> fixture) $ stableJSON $ J.toJSON (eitherToResult Nothing (Right $ CEvtNameMoved user contactIds groupIds :: Either ChatError ChatEvent))
+    Right (contactIds, groupIds) -> writeFixture ("api/names/" <> fixture) $ stableJSON $ J.toJSON (eitherToResult Nothing (Right $ CEvtNameMoved user contactIds groupIds :: Either ChatError ChatEvent))
     Left e -> error $ show e
 
 recordItemEvent :: TVar [J.Value] -> Either ChatError ChatEvent -> IO ()
@@ -1052,13 +1084,13 @@ eventsFixture :: String -> TVar [J.Value] -> IO () -> IO ()
 eventsFixture fixture events steps = do
   atomically $ writeTVar events []
   steps
-  readTVarIO events >>= writeFixture fixture . stableJSON . J.toJSON
+  readTVarIO events >>= writeFixture ("api/" <> fixture) . stableJSON . J.toJSON
 
 writeFixture :: String -> J.Value -> IO ()
 #if defined(dbPostgres)
 writeFixture _ _ = pure ()
 #else
-writeFixture fixture = testGenerate ("tests/fixtures/api/" <> fixture <> ".json") . prettyJSON
+writeFixture fixture = testGenerate ("tests/fixtures/" <> fixture <> ".json") . prettyJSON
   where
     prettyJSON = (<> "\n") . pretty ""
     pretty indent = \case
@@ -1070,13 +1102,38 @@ writeFixture fixture = testGenerate ("tests/fixtures/api/" <> fixture <> ".json"
 #endif
 
 stableJSON :: J.Value -> J.Value
-stableJSON = \case
-  J.Object o -> J.Object $ JM.mapWithKey stableField o
-  J.Array a -> J.Array $ fmap stableJSON a
-  v -> v
+stableJSON value = stable value
   where
+    stable = \case
+      J.Object o -> J.Object $ JM.mapWithKey stableField o
+      J.Array a -> J.Array $ fmap stable a
+      v -> v
     stableField k v
-      | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "itemTs", "deletedTs", "fileExpires"] = J.String "1970-01-01T00:00:00Z"
-      | k `elem` ["agentConnId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "simplexUri", "memberId", "memberPubKey", "publicGroupId", "businessId", "customerId", "itemSharedMsgId", "fileDescrText", "agentSndFileId", "privateSndFileDescr", "errorMessage"] = J.String $ JK.toText k
+      | k `elem` ["itemTs", "itemVersionTs"], J.String ts <- v = J.String $ "1970-01-01T00:00:00" <> secondFraction ts
+      | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "deletedTs", "fileExpires"] = J.String "1970-01-01T00:00:00Z"
+      | k == "expiresAt", J.String _ <- v = J.String "2099-01-01T12:00:00Z"
+      | k `elem` memberIdKeys, J.String s <- v = J.String $ maybe (JK.toText k) (\i -> "memberId" <> T.pack (show i)) (elemIndex s memberIds)
+      | k `elem` ["agentConnId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "simplexUri", "memberPubKey", "publicGroupId", "groupLinkId", "relayLink", "itemSharedMsgId", "fileDescrText"], J.String _ <- v = J.String $ JK.toText k
+      | k `elem` ["agentSndFileId", "privateSndFileDescr", "errorMessage", "dbFile", "upName"] = J.String $ JK.toText k
       | k == "groupRelays", J.Array a <- v = J.Array $ J.String "groupRelay" <$ a
-      | otherwise = stableJSON v
+      | k == "authErrCounter", J.Number _ <- v = J.Number 0
+      | otherwise = stable v
+    secondFraction ts = case T.breakOn "." ts of
+      (_, "") -> "Z"
+      (_, fraction) -> fraction
+    memberIdKeys = ["memberId", "businessId", "customerId"]
+    memberIds = nub $ memberIdValues value
+    memberIdValues = \case
+      J.Object o -> concat [if k `elem` memberIdKeys then [s | J.String s <- [v]] else memberIdValues v | (k, v) <- JM.toList o]
+      J.Array a -> concatMap memberIdValues $ toList a
+      _ -> []
+
+getItemText :: TestCC -> String -> IO String
+getItemText cc i = do
+  [Only t] <- withCCTransaction cc $ \db -> DB.query db "SELECT item_text FROM chat_items WHERE chat_item_id = ?" (Only (read i :: Int64))
+  pure t
+
+setItemAge :: TestCC -> String -> NominalDiffTime -> IO ()
+setItemAge cc ciId age = do
+  ts <- addUTCTime (negate age) <$> getCurrentTime
+  withCCTransaction cc $ \db -> DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE chat_item_id = ?" (ts, ts, read ciId :: Int64)

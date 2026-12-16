@@ -23,7 +23,7 @@
 module Simplex.Chat.Protocol where
 
 import Control.Applicative ((<|>))
-import Control.Monad (when, (<=<))
+import Control.Monad (mfilter, when, (<=<))
 import Data.Aeson (FromJSON (..), ToJSON (..), (.:), (.:?), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Encoding as JE
@@ -90,12 +90,13 @@ import Simplex.Messaging.Version hiding (version)
 -- 20 - p2p group member keys for signing (2026-07-26)
 -- 21 - command keywords with any characters (2026-09-27)
 -- 22 - owner-signed relay invitations, group invitations via member connections (2026-10-10)
+-- 23 - link notices restricting reconnection via links, chain address links, message priority, updates as new, edit time limits (2026-10-20)
 
 -- This should not be used directly in code, instead use `maxVersion chatVRange` from ChatConfig.
 -- This indirection is needed for backward/forward compatibility testing.
 -- Testing with real app versions is still needed, as tests use the current code with different version ranges, not the old code.
 currentChatVersion :: VersionChat
-currentChatVersion = VersionChat 22
+currentChatVersion = VersionChat 23
 
 -- This should not be used directly in code, instead use `chatVRange` from ChatConfig (see comment above)
 supportedChatVRange :: VersionRangeChat
@@ -148,6 +149,9 @@ anyTextCommandsVersion = VersionChat 21
 
 groupInvVersion :: VersionChat
 groupInvVersion = VersionChat 22
+
+linkNoticeVersion :: VersionChat
+linkNoticeVersion = VersionChat 23
 
 data ConnectionEntity
   = RcvDirectMsgConnection {entityConnection :: Connection, contact :: Maybe Contact}
@@ -309,6 +313,25 @@ instance ToJSON ReportReason where
   toJSON = strToJSON
   toEncoding = strToJEncoding
 
+data LinkNotice = LinkNotice
+  { ttl :: Maybe Int64
+  }
+  deriving (Eq, Show)
+
+$(JQ.deriveJSON defaultJSON ''LinkNotice)
+
+invalidNotice :: LinkNotice -> Bool
+invalidNotice LinkNotice {ttl} = maybe False (<= 0) ttl
+
+data GrpMemDel = GrpMemDel
+  { memberId :: MemberId,
+    messages :: Bool,
+    rosterVersion :: Maybe VersionRoster,
+    silent :: Bool,
+    notice :: Maybe LinkNotice
+  }
+  deriving (Eq, Show)
+
 data ChatMessage e = ChatMessage
   { chatVRange :: VersionRangeChat,
     msgId :: Maybe SharedMsgId,
@@ -461,7 +484,7 @@ signChatMsgBody MsgSigning {bindingTag, bindingData, keyRef, privKey} msgBody =
 data ChatMsgEvent (e :: MsgEncoding) where
   XMsgNew :: MsgContainer -> ChatMsgEvent 'Json
   XMsgFileDescr :: {msgId :: SharedMsgId, fileDescr :: FileDescr, fileExpires :: Maybe UTCTime, fileBadge :: Maybe BadgeProof} -> ChatMsgEvent 'Json
-  XMsgUpdate :: {msgId :: SharedMsgId, content :: MsgContent, mentions :: Map MemberName MsgMention, ttl :: Maybe Int, live :: Maybe Bool, scope :: Maybe MsgScope, asGroup :: Maybe Bool} -> ChatMsgEvent 'Json
+  XMsgUpdate :: {msgId :: SharedMsgId, content :: MsgContent, mentions :: Map MemberName MsgMention, ttl :: Maybe Int, live :: Maybe Bool, scope :: Maybe MsgScope, asGroup :: Maybe Bool, priority :: MsgPriority, asNew :: Maybe Bool} -> ChatMsgEvent 'Json
   XMsgDel :: {msgId :: SharedMsgId, memberId :: Maybe MemberId, scope :: Maybe MsgScope, onlyHistory :: Bool} -> ChatMsgEvent 'Json
   XMsgDeleted :: ChatMsgEvent 'Json
   XMsgReact :: {msgId :: SharedMsgId, memberId :: Maybe MemberId, scope :: Maybe MsgScope, reaction :: MsgReaction, add :: Bool} -> ChatMsgEvent 'Json
@@ -472,7 +495,7 @@ data ChatMsgEvent (e :: MsgEncoding) where
   XInfo :: {profile :: Profile, memberKey :: Maybe MemberKey} -> ChatMsgEvent 'Json
   XContact :: {profile :: Profile, memberKey :: Maybe MemberKey, contactReqId :: Maybe XContactId, welcomeMsgId :: Maybe SharedMsgId, requestMsg :: Maybe (SharedMsgId, MsgContent)} -> ChatMsgEvent 'Json
   XMember :: {profile :: Profile, newMemberId :: MemberId, newMemberKey :: MemberKey, viaRelay :: Maybe MemberId} -> ChatMsgEvent 'Json
-  XDirectDel :: ChatMsgEvent 'Json
+  XDirectDel :: {silent :: Bool, notice :: Maybe LinkNotice} -> ChatMsgEvent 'Json
   XGrpInv :: GroupInvitation -> ChatMsgEvent 'Json
   XGrpAcpt :: MemberId -> Maybe MemberKey -> Maybe Profile -> ChatMsgEvent 'Json
   XGrpLinkInv :: GroupLinkInvitation -> ChatMsgEvent 'Json
@@ -485,7 +508,7 @@ data ChatMsgEvent (e :: MsgEncoding) where
   XGrpRelayNew :: ShortLinkContact -> ChatMsgEvent 'Json
   XGrpRelayReject :: RelayRejectionReason -> ChatMsgEvent 'Json
   XGrpRelayCap :: RelayCapabilities -> ChatMsgEvent 'Json
-  XGrpMemNew :: MemberInfo -> Maybe MsgScope -> ChatMsgEvent 'Json
+  XGrpMemNew :: MemberInfo -> Maybe MsgScope -> Maybe MemberRestrictions -> ChatMsgEvent 'Json
   XGrpMemIntro :: MemberInfo -> Maybe MemberRestrictions -> ChatMsgEvent 'Json
   XGrpMemInv :: MemberId -> IntroInvitation -> ChatMsgEvent 'Json
   XGrpMemFwd :: MemberInfo -> IntroInvitation -> ChatMsgEvent 'Json
@@ -494,7 +517,7 @@ data ChatMsgEvent (e :: MsgEncoding) where
   XGrpMemRestrict :: MemberId -> MemberRestrictions -> ChatMsgEvent 'Json
   XGrpMemCon :: MemberId -> ChatMsgEvent 'Json
   XGrpMemConAll :: MemberId -> ChatMsgEvent 'Json -- TODO not implemented
-  XGrpMemDel :: MemberId -> Bool -> Maybe VersionRoster -> ChatMsgEvent 'Json
+  XGrpMemDel :: GrpMemDel -> ChatMsgEvent 'Json
   XGrpLeave :: ChatMsgEvent 'Json
   XGrpDel :: ChatMsgEvent 'Json
   XGrpInfo :: GroupProfile -> ChatMsgEvent 'Json
@@ -638,6 +661,50 @@ cmToQuotedMsg = \case
   ACME _ (XMsgNew MsgContainer {quote = Just quotedMsg}) -> Just quotedMsg
   _ -> Nothing
 
+data MsgPriority = MPSilent | MPNormal | MPHigh
+  deriving (Eq, Show)
+
+toMsgPriority :: Int64 -> MsgPriority
+toMsgPriority p = case compare p 0 of
+  LT -> MPSilent
+  EQ -> MPNormal
+  GT -> MPHigh
+
+msgPriorityInt :: MsgPriority -> Int
+msgPriorityInt = \case
+  MPSilent -> -1
+  MPNormal -> 0
+  MPHigh -> 1
+
+instance FromJSON MsgPriority where
+  parseJSON = \case
+    J.Null -> pure MPNormal
+    v -> toMsgPriority <$> parseJSON v
+  omittedField = Just MPNormal
+
+instance ToJSON MsgPriority where
+  toJSON = toJSON . msgPriorityInt
+  toEncoding = toEncoding . msgPriorityInt
+  omitField = (== MPNormal)
+
+instance FromField MsgPriority where fromField = fromIntField_ (Just . toMsgPriority)
+
+instance ToField MsgPriority where toField = toField . msgPriorityInt
+
+allowedPriority :: Bool -> MsgPriority -> MsgPriority
+allowedPriority highAllowed = \case
+  MPHigh | not highAllowed -> MPNormal
+  p -> p
+
+eventPriority :: ChatMsgEvent e -> MsgPriority
+eventPriority = \case
+  XMsgNew MsgContainer {priority} -> priority
+  XMsgUpdate {priority} -> priority
+  _ -> MPNormal
+
+cmPriority :: AChatMsgEvent -> MsgPriority
+cmPriority (ACME _ ev) = eventPriority ev
+
 data MsgContentTag
   = MCText_
   | MCLink_
@@ -700,6 +767,7 @@ data MsgContainer = MsgContainer
     live :: Maybe Bool,
     scope :: Maybe MsgScope,
     asGroup :: Maybe Bool,
+    priority :: MsgPriority,
     quote :: Maybe QuotedMsg,
     parent :: Maybe MsgRef,
     forward :: Maybe Bool,
@@ -726,6 +794,7 @@ mcSimple content =
       live = Nothing,
       scope = Nothing,
       asGroup = Nothing,
+      priority = MPNormal,
       quote = Nothing,
       parent = Nothing,
       forward = Nothing,
@@ -1003,10 +1072,9 @@ parseChatMessages msg = checkBatchLimit $ case B.head msg of
     checkBatchLimit ms
       | ms `lengthLE` maxBatchElementCount = ms
       | otherwise = [Left "too many messages in batch"]
-    -- defined prefix: GHC 8.10 does not parse a bang operand in an infix definition
     lengthLE :: [a] -> Int -> Bool
-    lengthLE [] !n = n >= 0
-    lengthLE (_ : xs) !n = n > 0 && lengthLE xs (n - 1)
+    [] `lengthLE` !n = n >= 0
+    (_ : xs) `lengthLE` !n = n > 0 && xs `lengthLE` (n - 1)
     parseUncompressed c s = case c of
       '[' -> case J.eitherDecodeStrict' s of
         Right v -> map (fmap plainMsg . parseItem) v
@@ -1276,7 +1344,7 @@ toCMEventTag msg = case msg of
   XInfo {} -> XInfo_
   XContact {} -> XContact_
   XMember {} -> XMember_
-  XDirectDel -> XDirectDel_
+  XDirectDel {} -> XDirectDel_
   XGrpInv _ -> XGrpInv_
   XGrpAcpt {} -> XGrpAcpt_
   XGrpLinkInv _ -> XGrpLinkInv_
@@ -1347,10 +1415,20 @@ hasNotification = \case
   XCallInv_ -> True
   _ -> False
 
+eventHasNotification :: ChatMsgEvent e -> Bool
+eventHasNotification = \case
+  XMsgNew MsgContainer {priority} -> priority /= MPSilent
+  ev -> hasNotification $ toCMEventTag ev
+
 msgHasNotification :: VerifiedMsg e -> Bool
-msgHasNotification verifiedMsg = hasNotification $ toCMEventTag chatMsgEvent
+msgHasNotification verifiedMsg = eventHasNotification chatMsgEvent
   where
     ChatMessage {chatMsgEvent} = verifiedChatMsg verifiedMsg
+
+updateHasNotification :: Bool -> MsgPriority -> Maybe MsgPriority -> Bool
+updateHasNotification asNew priority prevPriority
+  | asNew = priority /= MPSilent
+  | otherwise = priority == MPHigh && prevPriority /= Just MPHigh
 
 hasDeliveryReceipt :: CMEventTag e -> Bool
 hasDeliveryReceipt = \case
@@ -1432,7 +1510,9 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
         live <- opt "live"
         scope <- opt "scope"
         asGroup <- opt "asGroup"
-        pure XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup}
+        priority <- fromMaybe MPNormal <$> opt "priority"
+        asNew <- opt "asNew"
+        pure XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup, priority, asNew}
       XMsgDel_ -> XMsgDel <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> (fromMaybe False <$> opt "onlyHistory")
       XMsgDeleted_ -> pure XMsgDeleted
       XMsgReact_ -> XMsgReact <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> p "reaction" <*> p "add"
@@ -1451,7 +1531,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
         let requestMsg = (,) <$> reqMsgId <*> reqContent
         pure XContact {profile, memberKey, contactReqId, welcomeMsgId, requestMsg}
       XMember_ -> XMember <$> p "profile" <*> p "newMemberId" <*> p "newMemberKey" <*> opt "viaRelay"
-      XDirectDel_ -> pure XDirectDel
+      XDirectDel_ -> XDirectDel <$> Right (fromRight False $ p "silent") <*> Right (fromRight Nothing $ opt "notice")
       XGrpInv_ -> XGrpInv <$> p "groupInvitation"
       XGrpAcpt_ -> XGrpAcpt <$> p "memberId" <*> opt "memberKey" <*> opt "profile"
       XGrpLinkInv_ -> XGrpLinkInv <$> p "groupLinkInvitation"
@@ -1467,7 +1547,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
         pure $ XGrpRelayTest challenge sig_
       XGrpRelayNew_ -> XGrpRelayNew <$> p "relayLink"
       XGrpRelayReject_ -> XGrpRelayReject <$> p "reason"
-      XGrpMemNew_ -> XGrpMemNew <$> p "memberInfo" <*> opt "scope"
+      XGrpMemNew_ -> XGrpMemNew <$> p "memberInfo" <*> opt "scope" <*> opt "memberRestrictions"
       XGrpMemIntro_ -> XGrpMemIntro <$> p "memberInfo" <*> opt "memberRestrictions"
       XGrpMemInv_ -> XGrpMemInv <$> p "memberId" <*> p "memberIntro"
       XGrpMemFwd_ -> XGrpMemFwd <$> p "memberInfo" <*> p "memberIntro"
@@ -1476,7 +1556,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
       XGrpMemRestrict_ -> XGrpMemRestrict <$> p "memberId" <*> p "memberRestrictions"
       XGrpMemCon_ -> XGrpMemCon <$> p "memberId"
       XGrpMemConAll_ -> XGrpMemConAll <$> p "memberId"
-      XGrpMemDel_ -> XGrpMemDel <$> p "memberId" <*> Right (fromRight False $ p "messages") <*> opt "rosterVersion"
+      XGrpMemDel_ -> fmap XGrpMemDel $ GrpMemDel <$> p "memberId" <*> Right (fromRight False $ p "messages") <*> opt "rosterVersion" <*> Right (fromRight False $ p "silent") <*> Right (fromRight Nothing $ opt "notice")
       XGrpLeave_ -> pure XGrpLeave
       XGrpDel_ -> pure XGrpDel
       XGrpInfo_ -> XGrpInfo <$> p "groupProfile"
@@ -1517,7 +1597,7 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
         J.Object obj -> obj
         _ -> JM.empty
       XMsgFileDescr msgId' fileDescr fileExpires fileBadge -> o $ ("fileExpires" .=? fileExpires) $ ("fileBadge" .=? fileBadge) ["msgId" .= msgId', "fileDescr" .= fileDescr]
-      XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup} -> o $ ("asGroup" .=? asGroup) $ ("ttl" .=? ttl) $ ("live" .=? live) $ ("scope" .=? scope) $ ("mentions" .=? nonEmptyMap mentions) ["msgId" .= msgId', "content" .= content]
+      XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup, priority, asNew} -> o $ ("asNew" .=? asNew) $ ("priority" .=? mfilter (/= MPNormal) (Just priority)) $ ("asGroup" .=? asGroup) $ ("ttl" .=? ttl) $ ("live" .=? live) $ ("scope" .=? scope) $ ("mentions" .=? nonEmptyMap mentions) ["msgId" .= msgId', "content" .= content]
       XMsgDel msgId' memberId scope onlyHistory -> o $ ("memberId" .=? memberId) $ ("scope" .=? scope) $ ("onlyHistory" .=? justTrue onlyHistory) ["msgId" .= msgId']
       XMsgDeleted -> JM.empty
       XMsgReact msgId' memberId scope reaction add -> o $ ("memberId" .=? memberId) $ ("scope" .=? scope) ["msgId" .= msgId', "reaction" .= reaction, "add" .= add]
@@ -1528,7 +1608,7 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
       XInfo {profile, memberKey} -> o $ ("memberKey" .=? memberKey) ["profile" .= profile]
       XContact {profile, memberKey, contactReqId, welcomeMsgId, requestMsg} -> o $ ("contactReqId" .=? contactReqId) $ ("welcomeMsgId" .=? welcomeMsgId) $ ("msgId" .=? (fst <$> requestMsg)) $ ("content" .=? (snd <$> requestMsg)) $ ("memberKey" .=? memberKey) $ ["profile" .= profile]
       XMember {profile, newMemberId, newMemberKey, viaRelay} -> o $ ("viaRelay" .=? viaRelay) ["profile" .= profile, "newMemberId" .= newMemberId, "newMemberKey" .= newMemberKey]
-      XDirectDel -> JM.empty
+      XDirectDel silent notice -> o $ ("silent" .=? justTrue silent) $ ("notice" .=? notice) []
       XGrpInv groupInv -> o ["groupInvitation" .= groupInv]
       XGrpAcpt memId memberKey profile -> o $ ("profile" .=? profile) $ ("memberKey" .=? memberKey) ["memberId" .= memId]
       XGrpLinkInv groupLinkInv -> o ["groupLinkInvitation" .= groupLinkInv]
@@ -1543,7 +1623,7 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
         ["challenge" .= B64UrlByteString challenge]
       XGrpRelayNew relayLink -> o ["relayLink" .= relayLink]
       XGrpRelayReject reason -> o ["reason" .= reason]
-      XGrpMemNew memInfo scope -> o $ ("scope" .=? scope) ["memberInfo" .= memInfo]
+      XGrpMemNew memInfo scope memRestrictions -> o $ ("memberRestrictions" .=? memRestrictions) $ ("scope" .=? scope) ["memberInfo" .= memInfo]
       XGrpMemIntro memInfo memRestrictions -> o $ ("memberRestrictions" .=? memRestrictions) ["memberInfo" .= memInfo]
       XGrpMemInv memId memIntro -> o ["memberId" .= memId, "memberIntro" .= memIntro]
       XGrpMemFwd memInfo memIntro -> o ["memberInfo" .= memInfo, "memberIntro" .= memIntro]
@@ -1552,7 +1632,7 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
       XGrpMemRestrict memId memRestrictions -> o ["memberId" .= memId, "memberRestrictions" .= memRestrictions]
       XGrpMemCon memId -> o ["memberId" .= memId]
       XGrpMemConAll memId -> o ["memberId" .= memId]
-      XGrpMemDel memId messages rosterVersion -> o $ ("rosterVersion" .=? rosterVersion) $ ("messages" .=? if messages then Just True else Nothing) ["memberId" .= memId]
+      XGrpMemDel (GrpMemDel memId messages rosterVersion silent notice) -> o $ ("notice" .=? notice) $ ("silent" .=? justTrue silent) $ ("rosterVersion" .=? rosterVersion) $ ("messages" .=? if messages then Just True else Nothing) ["memberId" .= memId]
       XGrpLeave -> JM.empty
       XGrpDel -> JM.empty
       XGrpInfo p -> o ["groupProfile" .= p]
@@ -1618,7 +1698,7 @@ data ContactShortLinkData = ContactShortLinkData
     -- never part of the published link data (the link carries the proof inside profile).
     localBadge :: Maybe LocalBadge
   }
-  deriving (Show)
+  deriving (Eq, Show)
 
 data PublicGroupData = PublicGroupData
   { publicMemberCount :: Int64
@@ -1629,7 +1709,7 @@ data GroupShortLinkData = GroupShortLinkData
   { groupProfile :: GroupProfile,
     publicGroupData :: Maybe PublicGroupData
   }
-  deriving (Show)
+  deriving (Eq, Show)
 
 $(JQ.deriveJSON defaultJSON ''ContactShortLinkData)
 

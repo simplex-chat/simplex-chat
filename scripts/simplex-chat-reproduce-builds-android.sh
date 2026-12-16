@@ -1,10 +1,10 @@
 #!/usr/bin/env sh
 set -eu
 
-SIMPLEX_KEY='3C:52:C4:FD:3C:AD:1C:07:C9:B0:0A:70:80:E3:58:FA:B9:FE:FC:B8:AF:5A:EC:14:77:65:F1:6D:0F:21:AD:85'
+SIMPLEX_KEY="${3:-3C:52:C4:FD:3C:AD:1C:07:C9:B0:0A:70:80:E3:58:FA:B9:FE:FC:B8:AF:5A:EC:14:77:65:F1:6D:0F:21:AD:85}"
 
 REPO_NAME="simplex-chat"
-REPO="https://github.com/simplex-chat/${REPO_NAME}"
+REPO="https://github.com/${2:-simplex-chat}/${REPO_NAME}"
 
 IMAGE_NAME='sx-local-android'
 CONTAINER_NAME='sx-builder-android'
@@ -119,14 +119,13 @@ check_apk() {
 verify_apk() {
   apk_name="$1"
 
-  # Release APKs are packaged by AGP (gradle :android:assembleFossRelease; AGP version is
-  # gradle.plugin.version in apps/multiplatform/gradle.properties), which zero-pads ZIP
-  # alignment. Do NOT add --pad-like-apksigner (standalone apksigner >= 35.0.0-rc1 uses
-  # the 0xd935 extra-field padding) unless AGP is bumped to a packager that uses it —
-  # otherwise apksigcopier aborts with "APK Signing Block offset < central directory offset".
-  # https://github.com/obfusk/apksigcopier?tab=readme-ov-file#what-about-signatures-made-by-apksigner-from-build-tools--3500-rc1
-  docker exec "${CONTAINER_NAME}" repro-apk zipalign --page-size 16 --replace "${DOCKER_PATH_VERIFY}/${apk_name}.${SUFFIX_BUILT}" \
-                                                                              "${DOCKER_PATH_VERIFY}/${apk_name}.aligned"
+  padding_option=''
+  if docker exec "${CONTAINER_NAME}" repro-apk zipalignment "${DOCKER_PATH_VERIFY}/${apk_name}.${SUFFIX_DOWNLOADED}" | grep -q 'files with apksigner padding *: [1-9]'; then
+    padding_option='--pad-like-apksigner'
+  fi
+
+  docker exec "${CONTAINER_NAME}" repro-apk zipalign --page-size 16 $padding_option --replace "${DOCKER_PATH_VERIFY}/${apk_name}.${SUFFIX_BUILT}" \
+                                                                                              "${DOCKER_PATH_VERIFY}/${apk_name}.aligned"
   docker exec "${CONTAINER_NAME}" mv "${DOCKER_PATH_VERIFY}/${apk_name}.aligned" \
                                      "${DOCKER_PATH_VERIFY}/${apk_name}.${SUFFIX_BUILT}"
 

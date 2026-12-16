@@ -2,12 +2,12 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TemplateHaskell #-}
@@ -41,17 +41,17 @@ import Numeric (showFFloat)
 import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Help
-import Simplex.Chat.Library.Commands (badgeServiceErrorText, maxImageSize)
+import Simplex.Chat.Library.Commands (maxImageSize, storeServiceErrorText)
 import Simplex.Chat.Markdown
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeStatus (..), BadgeType (..), LocalBadge, localBadgeInfo, localBadgeStatus)
 import Simplex.Chat.Badges.Ledger (creditTypeTag, debitTypeTag)
-import Simplex.Chat.Badges.Service (StatementEntry (..), StatementEntryType (..))
+import Simplex.Chat.StoreService (StatementEntry (..), StatementEntryType (..))
 import Simplex.Chat.Badges.Types (BadgeAlert (..), BadgeIssueError (..), BadgeState (..), BadgeSubscription (..), OpenStorePurchase (..))
 import Simplex.Chat.Messages hiding (NewChatItem (..))
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Operators
 import Simplex.Chat.Protocol
-import Simplex.Chat.Remote.AppVersion (AppVersion (..), pattern AppVersionRange)
+import Simplex.Chat.Remote.AppVersion (AppVersion (..), data AppVersionRange)
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Store (AddressSettings (..), AutoAccept (..), StoreError (..), UserContactLink (..))
 import Simplex.Chat.Styled
@@ -742,7 +742,7 @@ viewChatItem chat ci@ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, forwa
           CISndMsgContent mc -> hideLive meta $ withSndFile to $ sndMsg to context mc
           _ -> showSndItem to
           where
-            to = ttyToGroup g scopeInfo
+            to = ttyToGroup g scopeInfo <> ttyToPriority meta
         CIGroupRcv m -> rcvGroupItem (Just m)
         CIChannelRcv -> rcvGroupItem Nothing
         where
@@ -754,7 +754,7 @@ viewChatItem chat ci@ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, forwa
             CIRcvBlocked {} -> receivedWithTime_ ts tz (ttyFromGroup g scopeInfo m_) context meta [plainContent content] False
             _ -> showRcvItem from
             where
-              from = ttyFromGroupAttention g scopeInfo m_ userMention
+              from = ttyFromGroupAttention g scopeInfo m_ $ if highPriority meta then "!!" else if userMention then "!" else ""
           context =
             maybe
               (maybe [] forwardedFrom itemForwarded)
@@ -777,8 +777,6 @@ viewChatItem chat ci@ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, forwa
             from = "* "
         where
           context = maybe [] forwardedFrom itemForwarded
-      ContactRequest {} -> []
-      ContactConnection {} -> []
       CInfoInvalidJSON {} -> ["invalid chat info"]
     withItemDeleted item = case chatItemDeletedText ci (chatInfoMembership chat) of
       Nothing -> item
@@ -895,7 +893,7 @@ viewItemUpdate chat ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, itemEd
       CISndMsgContent mc -> hideLive meta $ viewSentMessage to context mc ts tz meta
       _ -> []
       where
-        to = if itemEdited then ttyToGroupEdited g scopeInfo else ttyToGroup g scopeInfo
+        to = ttyToGroup g scopeInfo <> ttyToPriority meta <> (if itemEdited then ttyTo "[edited] " else "")
     where
       updGroupItem :: Maybe GroupMember -> [StyledString]
       updGroupItem m_ = case content of
@@ -904,7 +902,7 @@ viewItemUpdate chat ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, itemEd
           | otherwise -> viewReceivedUpdatedMessage from context mc ts tz meta
         _ -> []
         where
-          from = if itemEdited then ttyFromGroupEdited g scopeInfo m_ else ttyFromGroup g scopeInfo m_
+          from = (if itemEdited then ttyFromGroupEdited else ttyFromGroupAttention) g scopeInfo m_ $ if highPriority meta then "!!" else ""
       context =
         maybe
           (maybe [] forwardedFrom itemForwarded)
@@ -1476,7 +1474,7 @@ viewGroupMembers (Group GroupInfo {membership} members) = map groupMember . filt
       GSMemCreator -> ["created group"]
       _ -> []
     muted m
-      | blockedByAdmin m = ["blocked by admin"]
+      | blockedByAdmin m && memberRole' membership >= GRModerator = ["blocked by admin"]
       | not (showMessages $ memberSettings m) = ["blocked"]
       | otherwise = []
 
@@ -1898,6 +1896,9 @@ day = T.pack . formatTime defaultTimeLocale "%Y-%m-%d"
 dayTime :: UTCTime -> Text
 dayTime = T.pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M"
 
+viewLinkNotice :: Maybe UTCTime -> Text
+viewLinkNotice = maybe "blocked permanently" (("blocked until " <>) . dayTime)
+
 viewContactInfo :: Contact -> Maybe ConnectionStats -> Maybe Profile -> [StyledString]
 viewContactInfo ct@Contact {contactId, profile = LocalProfile {localAlias, contactLink, localBadge, contactDomain, contactDomainVerified, description}, activeConn, uiThemes, chatLayout, customData} stats incognitoProfile =
   ["contact ID: " <> sShow contactId]
@@ -2140,7 +2141,7 @@ viewGroupUpdated
         | null prefs = []
         | otherwise = bold' "updated group preferences:" : prefs
         where
-          prefs = mapMaybe viewPref (if useRelays' g' then channelGroupFeatures else regularGroupFeatures)
+          prefs = mapMaybe viewPref ((if useRelays' g' then channelGroupFeatures else regularGroupFeatures) <> [AGF SGFMsgPriority])
           viewPref (AGF f)
             | pref gps == pref gps' = Nothing
             | otherwise = Just . plain $ groupPreferenceText (pref gps')
@@ -2172,7 +2173,7 @@ viewGroupProfile g@GroupInfo {groupProfile = GroupProfile {shortDescr, descripti
     <> maybe [] (const ["has profile image"]) image
     <> maybe [] ((bold' "welcome message:" :) . map plain . T.lines) description
     <> viewChatLayout chatLayout
-    <> (bold' "group preferences:" : map viewPref (if useRelays' g then channelGroupFeatures else regularGroupFeatures))
+    <> (bold' "group preferences:" : map viewPref ((if useRelays' g then channelGroupFeatures else regularGroupFeatures) <> [AGF SGFMsgPriority]))
   where
     viewPref (AGF f) = plain $ groupPreferenceText (pref gps)
       where
@@ -2293,6 +2294,7 @@ viewConnectionPlan ChatConfig {logLevel, testView} _connLink planSimplexName = \
             <> contactDomainLine ct
             <> ["use " <> ttyToContact' ct <> highlight' "<message>" <> " to send messages"]
     CAPContactViaAddress ct -> [ctAddr ("known contact without connection " <> ttyContact' ct)] <> contactDomainLine ct
+    CAPLinkNotice expiresAt _ -> [ctAddr $ plain $ viewLinkNotice expiresAt]
     where
       ctAddr = ("contact address: " <>)
       addrOrBiz = \case
@@ -2327,6 +2329,7 @@ viewConnectionPlan ChatConfig {logLevel, testView} _connLink planSimplexName = \
         knownGroup prepared = grpOrBizLink g <> ": known " <> prepared <> grpOrBiz g <> " " <> ttyGroup' g
     GLPNoRelays _ -> [grpLink "channel has no active relays, please try to join later"]
     GLPUpdateRequired _ -> [grpLink "this group requires a newer version of the app, please upgrade"]
+    GLPLinkNotice expiresAt -> [grpLink $ plain $ viewLinkNotice expiresAt]
     where
       connecting g = [grpOrBizLink g <> ": connecting to " <> grpOrBiz g <> " " <> ttyGroup' g]
       grpLink = ("group link: " <>)
@@ -2870,6 +2873,7 @@ viewChatError isCmd logLevel testView = \case
             <> maybe "" (\MsgMetaJSON {rcvId} -> ", agent msg rcv id: " <> show rcvId) msgMeta_
       ]
     CEConnReqMessageProhibited -> ["message is not allowed with this connection link"]
+    CELinkNotice expiresAt -> ["connection link: " <> plain (viewLinkNotice expiresAt)]
     CEContactNotFound cName m_ -> viewContactNotFound cName m_
     CEContactNotReady c -> [ttyContact' c <> ": not ready"]
     CEContactDisabled ct -> [ttyContact' ct <> ": disabled, to enable: " <> highlight ("/enable " <> viewContactName ct) <> ", to delete: " <> highlight ("/d " <> viewContactName ct)]
@@ -2930,10 +2934,10 @@ viewChatError isCmd logLevel testView = \case
       let reason = case e of
             BREInvalidCode -> "invalid code"
             BREInvalidReceipt -> "invalid store receipt"
-            BREServiceNotConfigured -> "badge service not configured"
+            BREServiceNotConfigured -> "store service not configured"
             BREBadgeActive -> "badge already active"
             BREStorePurchaseOpen -> "store purchase open"
-            BREServiceError code -> "badge service error: " <> T.unpack (badgeServiceErrorText code)
+            BREServiceError code -> "store service error: " <> T.unpack (storeServiceErrorText code)
             BREInvalidResponse m -> "invalid service response: " <> m
             BREUnknownKeyIndex -> "credential names an unknown badge key index"
             BRECredentialNotVerified -> "credential does not verify against configured key"
@@ -3158,28 +3162,27 @@ ttyFullGroup GroupInfo {localDisplayName = g, groupProfile = GroupProfile {fullN
   ttyGroup g <> optFullName g fullName shortDescr
 
 ttyFromGroup :: GroupInfo -> Maybe GroupChatScopeInfo -> Maybe GroupMember -> StyledString
-ttyFromGroup g scopeInfo m_ = ttyFromGroupAttention g scopeInfo m_ False
+ttyFromGroup g scopeInfo m_ = ttyFromGroupAttention g scopeInfo m_ ""
 
-ttyFromGroupAttention :: GroupInfo -> Maybe GroupChatScopeInfo -> Maybe GroupMember -> Bool -> StyledString
-ttyFromGroupAttention g scopeInfo m_ attention = membershipIncognito g <> ttyFrom (fromGroupAttention_ g scopeInfo m_ attention)
+ttyFromGroupAttention :: GroupInfo -> Maybe GroupChatScopeInfo -> Maybe GroupMember -> Text -> StyledString
+ttyFromGroupAttention g scopeInfo m_ attn = membershipIncognito g <> ttyFrom (fromGroupAttention_ g scopeInfo m_ attn)
 
-ttyFromGroupEdited :: GroupInfo -> Maybe GroupChatScopeInfo -> Maybe GroupMember -> StyledString
-ttyFromGroupEdited g scopeInfo m_ = membershipIncognito g <> ttyFrom (fromGroup_ g scopeInfo m_ <> "[edited] ")
+ttyFromGroupEdited :: GroupInfo -> Maybe GroupChatScopeInfo -> Maybe GroupMember -> Text -> StyledString
+ttyFromGroupEdited g scopeInfo m_ attn = membershipIncognito g <> ttyFrom (fromGroupAttention_ g scopeInfo m_ attn <> "[edited] ")
 
 ttyFromGroupDeleted :: GroupInfo -> Maybe GroupChatScopeInfo -> Maybe GroupMember -> Maybe Text -> StyledString
 ttyFromGroupDeleted g scopeInfo m_ deletedText_ =
   membershipIncognito g <> ttyFrom (fromGroup_ g scopeInfo m_ <> maybe "" (\t -> "[" <> t <> "] ") deletedText_)
 
 fromGroup_ :: GroupInfo -> Maybe GroupChatScopeInfo -> Maybe GroupMember -> Text
-fromGroup_ g scopeInfo m_ = fromGroupAttention_ g scopeInfo m_ False
+fromGroup_ g scopeInfo m_ = fromGroupAttention_ g scopeInfo m_ ""
 
-fromGroupAttention_ :: GroupInfo -> Maybe GroupChatScopeInfo -> Maybe GroupMember -> Bool -> Text
-fromGroupAttention_ g scopeInfo m_ attention =
-  let attn = if attention then "!" else ""
-   in "#" <> viewGroupName g
-        <> maybe "" (" " <>) (groupScopeInfoStr scopeInfo)
-        <> maybe "" ((" " <>) . viewMemberName) m_
-        <> attn <> "> "
+fromGroupAttention_ :: GroupInfo -> Maybe GroupChatScopeInfo -> Maybe GroupMember -> Text -> Text
+fromGroupAttention_ g scopeInfo m_ attn =
+  "#" <> viewGroupName g
+    <> maybe "" (" " <>) (groupScopeInfoStr scopeInfo)
+    <> maybe "" ((" " <>) . viewMemberName) m_
+    <> attn <> "> "
 
 ttyFrom :: Text -> StyledString
 ttyFrom = styled $ colored Yellow
@@ -3190,8 +3193,8 @@ ttyTo = styled $ colored Cyan
 ttyToGroup :: GroupInfo -> Maybe GroupChatScopeInfo -> StyledString
 ttyToGroup g scopeInfo = membershipIncognito g <> ttyTo ("#" <> viewGroupName g <> maybe "" (" " <>) (groupScopeInfoStr scopeInfo) <> " ")
 
-ttyToGroupEdited :: GroupInfo -> Maybe GroupChatScopeInfo -> StyledString
-ttyToGroupEdited g scopeInfo = membershipIncognito g <> ttyTo ("#" <> viewGroupName g <> maybe "" (" " <>) (groupScopeInfoStr scopeInfo) <> " [edited] ")
+ttyToPriority :: CIMeta c d -> StyledString
+ttyToPriority meta = if highPriority meta then ttyTo "!! " else ""
 
 groupScopeInfoStr :: Maybe GroupChatScopeInfo -> Maybe Text
 groupScopeInfoStr = \case
