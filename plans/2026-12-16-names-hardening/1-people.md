@@ -9,7 +9,6 @@ A buyer on simplex.domains signs a registration with the name key and pays by ca
 - U1. A buyer's registration, terms acceptance and link edits are signed only for SimpleX's contracts on Ethereum mainnet.
 - U2. A buyer's card payment goes only to SimpleX's Stripe account.
 - U3. A buyer's name codes are kept apart from the scripts that Stripe serves.
-- U4. A buyer whose order is open when one of these values changes completes the order by signing again; the order does not fail.
 - U5. The operators change one of these values with a page release, together with the service's release.
 - U6. A buyer who pays in Bitcoin or Monero pays only to an address of SimpleX's wallets.
 
@@ -18,7 +17,6 @@ A buyer on simplex.domains signs a registration with the name key and pays by ca
 - The card form: drawn as now, inside a frame served from pay.simplex.domains. While a payment is confirmed, the frame covers the window, so 3-D Secure draws over the whole page, as now (D10).
 - A card payment whose details the card page refuses: the existing card-not-confirmed page.
 - A Bitcoin or Monero invoice whose address the page cannot prove: the payment details and the QR code withheld, with "Sorry, the payment details of this order could not be checked, so they are not shown. Please contact support with the order reference."
-- An order whose signature is cleared after a value changed: the page loads its new release, and the buyer signs the committed order again.
 - Every other screen: unchanged.
 
 ## 4. Flows
@@ -83,16 +81,13 @@ sequenceDiagram
   participant S as Store service
   participant C as Card page
   participant N as Names page
-  participant B as Buyer's open page
   O->>S: /sale off: new paid orders wait in the queue
+  opt a contract that signatures name replaced at a new address
+    O->>S: wait until no signed order waits to be registered
+  end
   O->>S: service released with the new values
   O->>C: card page released, for a new Stripe key
   O->>N: names page released with the new values
-  B->>S: stored signature refused under the new values
-  S->>S: signature cleared, order committed
-  S-->>B: refused for changed values
-  B->>N: bundle loaded again from its own host
-  B->>S: signed again with the new values
   O->>S: /sale on
 ```
 
@@ -100,9 +95,10 @@ sequenceDiagram
 
 | Rule | Pull request |
 |---|---|
-| R1, R5, R6, R7 | 2 |
+| R1, R5, R6 | 2 |
 | R2, R3 | 1 |
 | R4 | 2 |
+| R7 | 2: the service's docs |
 | R8 | 1 for the card page's values, 2 for the others |
 | R9, R10 | both: unchanged behaviour |
 | R11 | each |
@@ -115,7 +111,7 @@ The card page's Stripe key and its checks are all in PR 1, so the card page is r
 - R4 (U6). The service derives each name invoice's Bitcoin or Monero address from the payee keys of its BTCPay settings for names and compares it with BTCPay's: a Bitcoin address from the wallet's public key; a Monero subaddress from the wallet's primary address and its private view key, which the service holds as BTCPay's view-only wallet does (D6). It answers the invoice with the address's proof. An invoice whose address differs is cancelled and refused, and the operators are told once while it lasts, also when a queued order's invoice is refused and retried at each pass. Another wallet type stops the service's start with a report. Badge invoices are unchanged.
 - R5 (U6). The names page draws a Bitcoin or Monero address only when the proof derives it from one of its held payee keys.
 - R6 (U6). A payee key stays in the page's list until the last invoice paying to it has closed, so a new key is added by a page release before BTCPay uses it.
-- R7 (U4). A stored registration signature that the service's current values refuse is cleared, and the order waits, committed, for its page to sign again. A page that the service answers so loads its bundle again from its own host, so an open tab or the service worker does not sign with the old values. An order whose commitment the current values no longer make fails and is told to the operators.
+- R7 (U5). Before a contract that buyers' signatures name is replaced at a new address, by a new deployment or by an upgrade that changes the sponsor's EIP-712 domain or the `RegisterName` type, the operators wait until no signed order is waiting to be registered (D14). A stored signature that the service's current values refuse fails its order, as now.
 - R8 (U5). A held value changes only with a release of the page that holds it: the card page for the Stripe key, the names page for the others. The operators hold new paid orders with `/sale off` while the service and the pages are released. A switch to another Stripe account waits until the old account's open card invoices have closed; a new key of the same account needs no wait.
 - R9. Everything else that the page shows is taken from the service as before: availability, prices, terms, the term start, years, codes-only and the amount to pay.
 - R10. The dispute days that a registration signs follow the order's method as the service answers it, as now: they decide how long a registration can be ended, not where a signature or a payment goes.
@@ -153,6 +149,6 @@ flowchart LR
 The work is two pull requests in each repository it changes, from the existing commits of simplex-chat #8344 and simplex.domains #33:
 
 1. The card form on pay.simplex.domains: the card page in simplex.domains, with its Stripe key and its account check, published at pay.simplex.domains by simplex.domains's own workflow.
-2. The payment and chain hardening: the held signature values and payee keys in the names page, the address proofs and the cleared signature in the service, and the page's reload on a refused signature.
+2. The payment and chain hardening: the held signature values and payee keys in the names page, and the address proofs in the service.
 
 The changes of wording made in the earlier hardening work (simplex.domains #33: 63624a85, its wording part; 6bce459b; c430224e; 7a79bf5c) are left for the language review of the page's texts.

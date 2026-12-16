@@ -14,3 +14,4 @@
 - D11. The live Stripe publishable key that `MAINNET` holds is the names Stripe account's. 2026-12-16, conversation.
 - D12. The card page checks the Stripe account alone: its key must read the PaymentIntent; the amount, the currency and the payment method types are not compared. 2026-12-16, conversation.
 - D13. simplex.domains's own workflow builds the card page and pushes the built files to pay.simplex.domains, which GitHub Pages serves from its branch; pay.simplex.domains keeps no code, and a deploy key with write access to it is a secret of simplex.domains. 2026-12-16, conversation.
+- D14. A stored signature that changed values refuse is not signed again: it fails its order, as now. Before a contract that buyers' signatures name is replaced at a new address, by a new deployment or by an upgrade that changes the sponsor's EIP-712 domain or the `RegisterName` type, the operators wait until no signed order is waiting to be registered. 2026-12-16, conversation.

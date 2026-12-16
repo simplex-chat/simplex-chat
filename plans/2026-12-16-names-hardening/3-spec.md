@@ -113,17 +113,6 @@ A mismatched payee, per coin, in the names BTCPay provider:
 | mismatched | another one differs | mismatched: invoice cancelled |
 | mismatched | an invoice of the coin proven | matching |
 
-A stored reveal under changed values:
-
-```
-worker: stored RegisterName refused under the current chain id or sponsor
-  if the order's commitment is the one the current values make    -> reveal cleared; committed, awaiting
-  else                                                            -> failed, signatureRefused; operators told
-page: a reveal refused (400 bad_request)
-  if the page has not loaded again for this reveal key, and a reload loses nothing  -> loaded again from its own host
-  else                                                                               -> refusal counted, as master counts it
-```
-
 ## 3. Flows
 
 ```mermaid
@@ -261,10 +250,9 @@ pay.simplex.domains keeps no code: its master holds `CNAME`, `README.md` and the
 | `webapp/src/session.ts`, `index.html` | `Checkout.chain` removed, and its test in the first-frame script |
 | `webapp/src/views/*.ts` | `SITE` in place of the service's chain values |
 | `webapp/src/screens/order.ts`, `views/order.ts` | the address and QR code drawn only when proven, else the warning of part 1 |
-| `webapp/src/views/served-mode.ts` | one reload for a refused reveal, kept in the tab's session storage |
 | `webapp/dev/mock/*`, `dev/deploy.ts` | addresses and proofs derived from the dev keys, `otherWallet` of `/control/search` for another wallet's address; the deploy compared with `LOCAL` |
 | `webapp/package.json` | `@scure/base` |
-| `webapp/README.md` | the held values, the proofs, the reload |
+| `webapp/README.md` | the held values, the proofs |
 
 ### Pull request 2, simplex-chat
 
@@ -275,9 +263,8 @@ pay.simplex.domains keeps no code: its master holds `CNAME`, `README.md` and the
 | `Providers.hs`, `Providers/Stripe.hs` | `piAddressProof` |
 | `Providers/BTCPay.hs` | the payment method's indices read; each name invoice proven or cancelled; told once while it lasts; the start line |
 | `Web/Names/Orders.hs`, `Store/Invoices.hs`, migrations | the proof stored and answered |
-| `Names/Worker.hs` | `intentRefused`: reveal cleared, or the order failed and told |
 | `Service.hs` | the report function to the names BTCPay provider |
-| `README.md`, `docs/names.md`, both `store_service.ini.example` | the keys, the proof, the cleared reveal, how a held value changes |
+| `README.md`, `docs/names.md`, both `store_service.ini.example` | the keys, the proof, how a held value changes, the wait before a contract is replaced (R7) |
 | `scripts/store-service/dev/contract-run.sh` | the page built with `--mode devchain`; the page's cases that only the mock's controls reach left out |
 | `scripts/store-service/Dockerfile` | the image's names page built with `--mode devchain`, so the dev deployment (`dev/chain.sh`, `serve_webapp = on`) holds `LOCAL` |
 | `tests/Bots/StoreService/NamesPageService.hs` | the fake BTCPay paying to the dev keys of `[names_btcpay]` |
@@ -296,7 +283,6 @@ The card page of `LOCAL`, `http://127.0.0.1:5180`, is the card page's dev server
 | R1 | `test/config.test.ts`: another chain, sponsor, resolver or TLD in `/api/config` changes nothing signed; `test/flow.test.ts`: the digests over `SITE`; `test/build.test.ts`: a production build includes `MAINNET`'s addresses alone. |
 | R4 | Service: BIP-32 vector 1, BIP-84 and BIP-173 vectors, monero-python's stagenet subaddresses; the view proof verified by an implementation in the tests; another address cancelled and answered 503, told once at checkout and in the queue; another wallet type refused at start; a badge crypto invoice unchanged; fixtures `invoice-btc-open.json`, `invoice-xmr-open.json`, `vectors-address-proofs.json`, `deployment.json`. |
 | R5, R6 | Page: `test/payees.test.ts` on the service's vectors, a second key in the list included; `test/contract/store.test.ts`: the recorded invoices proven with `deployment.json`; e2e: an address of another wallet withheld, with the warning; the screen recorded. |
-| R7 | Service: a stored reveal over another sponsor cleared and the order committed; a new reveal accepted; a commitment the values no longer make failed and told. Page: e2e, a refused reveal loads the page again once, then the reveal is signed again. |
 
 Every screen a change alters is recorded in `webapp/e2e/screens/`.
 
@@ -308,7 +294,7 @@ flowchart LR
   A["1a simplex.domains: card page, card job"] --> C
   A2["1d simplex-chat: docs of the card page"] --> C
   C --> D["card job: card page pushed to pay.simplex.domains, then the names page deployed"]
-  E["2a simplex-chat: proofs, cleared reveal, page pinned to 2b's head"] --> F["2a merged, service released"]
+  E["2a simplex-chat: proofs, page pinned to 2b's head"] --> F["2a merged, service released"]
   F --> W["every name invoice made before the release closed: expiry_minutes after the last"]
   W --> G["2b simplex.domains: held values merged"]
   G --> H["2c simplex-chat: page pinned to 2b's merge"]
@@ -325,7 +311,7 @@ From simplex.domains #33: 633842ec, 6ac65f50, 443e3ea2; the card parts of 631c5a
 
 ### Pull request 2
 
-From simplex-chat #8344: 187c7cfd1e, e8de730995, 607babf7cd, df7938a4cd, fd3da4b843, 3b8c90ef10, 83b6fbff20, 8e9d3bd676, 001700ccb0, 9401bf1d15, 9ef42e408c, d0626dfbbd, the proof parts of c3b67b3d3d, cc2cda4cc2, 6e36de7f70 (R4); e468a71842, b470786acb, add91b8fc2, f7ad14e16f, 5d51544d4e (R7); the payee keys of c2f3ce7686, and the page builds and case exclusions of add683eefa, b2c8e345ce, 90957fab6c. Changed for master:
+From simplex-chat #8344: 187c7cfd1e, e8de730995, 607babf7cd, df7938a4cd, fd3da4b843, 3b8c90ef10, 83b6fbff20, 8e9d3bd676, 001700ccb0, 9401bf1d15, 9ef42e408c, d0626dfbbd, the proof parts of c3b67b3d3d, cc2cda4cc2, 6e36de7f70 (R4); the payee keys of c2f3ce7686, and the page builds and case exclusions of add683eefa, b2c8e345ce, 90957fab6c. Changed for master:
 - the keys are read from `[names_btcpay]` (#8464), whose provider serves name invoices alone, so `InvoiceKind` is not passed to the providers;
 - the keys are required there, so 7ea770a995 and 7c0b047cee, the refusal of a coin without keys, are not taken;
 - a mismatch is told to the operators' group, once while it lasts, by the provider, which both the checkout and the queue call.
@@ -334,10 +320,9 @@ From simplex.domains #33: fa7e15ab, 3669bc53, 748713c2, b8804e3c, 243ea8a8 for t
 - `SITE` holds R1's values; the terms, prices, years, term start and codes-only are read from the service as before;
 - `paymentChecked` is the address proof alone;
 - the order's record keeps no payee, which no code reads;
-- the proof stays out of the order reference given for support, so 8d956625, 3d76411b and the support copy of da99289e are not taken;
-- a refused reveal loads the page again once, in place of the downtime's reload, as `/sale off` replaces the downtime (R8).
+- the proof stays out of the order reference given for support, so 8d956625, 3d76411b and the support copy of da99289e are not taken.
 
-Not taken: the downtime, the signed order requests, the GitHub Pages hosting and the API's CORS (master has them), the dispute days of the order's own method (R10), the name address and app link (D7), the wording (the language review), the comparison of `MAINNET` with the chain (24cb8c11).
+Not taken: the cleared reveal and the page's reload for a refused signature, #8344's e468a71842, b470786acb, add91b8fc2, f7ad14e16f and 5d51544d4e (D14), the downtime, the signed order requests, the GitHub Pages hosting and the API's CORS (master has them), the dispute days of the order's own method (R10), the name address and app link (D7), the wording (the language review), the comparison of `MAINNET` with the chain (24cb8c11).
 
 ### Release
 
