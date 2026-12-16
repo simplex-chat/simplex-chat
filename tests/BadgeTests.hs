@@ -644,7 +644,8 @@ testMonthEndClipping = do
   map bStart (granted : issued) `shouldBe` [at 2027 1 31, at 2027 2 28, at 2027 3 31, at 2027 4 30]
   -- the issued period start is the previous balance start, never periodEnd minus a month, which
   -- clipping would answer as 28 Jan
-  addMonths (-1) (bStart (head issued)) `shouldNotBe` bStart granted
+  firstIssued : _ <- pure issued
+  addMonths (-1) (bStart firstIssued) `shouldNotBe` bStart granted
   -- across a leap day
   let leap = grant (at 2028 1 29) 2 (newBalance (at 2028 1 29))
   map bStart (issueAll leap) `shouldBe` [at 2028 2 29, at 2028 3 29]
@@ -1059,7 +1060,7 @@ testRetryBackoff = do
         let elapsed' = elapsed + delay
          in (elapsed', nextRetryDelay elapsed' delay ri)
       delays = map snd $ take 40 $ iterate advance (0, initialInterval)
-  head delays `shouldBe` initialInterval
+  take 1 delays `shouldBe` [initialInterval]
   delays `shouldSatisfy` all (\d -> d >= initialInterval && d <= maxInterval)
   delays `shouldSatisfy` nonDecreasing
   -- it reaches the cap rather than creeping towards it, and stays there
@@ -1331,7 +1332,7 @@ testChargePeriodOver :: IO ()
 testChargePeriodOver = do
   let startsAt = UTCTime (fromGregorian 2026 10 20) 43200
       endsAt = addUTCTime 300 startsAt
-      charge = StoreCharge {chargeRef = "2000000900000002", planId = "SUBSCR_BADGE_SUPPORTER_MONTH_01", periodStart = startsAt, periodEnd = endsAt, chargePaid = Nothing, revoked = False, offer = False}
+      charge = StoreCharge {chargeRef = "2000000900000002", planId = "SUBSCR_BADGE_SUPPORTER_MONTH_01", periodStart = startsAt, periodEnd = endsAt, chargePaid = Nothing, revokedAt = Nothing, offer = False}
       grantAt t = grantableCharge PPApple t SubscriptionCheck {subscriptionState = SSRenewing, testSubscription = False, latestCharge = Just charge}
       periodOver = \case
         Left NGPeriodOver -> True

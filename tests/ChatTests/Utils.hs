@@ -1,14 +1,13 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE RankNTypes #-}
 
 module ChatTests.Utils where
 
-import APIDocs (testGenerate)
 import ChatClient
 import ChatTests.DBUtils
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar, threadDelay)
@@ -26,7 +25,7 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Char (isDigit)
 import Data.Foldable (toList)
 import Data.Int (Int64)
-import Data.List (elemIndex, foldl', isPrefixOf, isSuffixOf, nub)
+import Data.List (elemIndex, isPrefixOf, isSuffixOf, nub)
 import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
@@ -53,9 +52,8 @@ import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (BBSPresHeader (..))
-import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff)
+import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, data PQEncOff, data PQEncOn, data PQSupportOff)
 import Simplex.Messaging.Encoding.String
-import Simplex.Messaging.Util (safeDecodeUtf8)
 import Simplex.Messaging.Version
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
@@ -66,7 +64,9 @@ import UnliftIO (timeout)
 #if defined(dbPostgres)
 import Database.PostgreSQL.Simple (Only (..))
 #else
+import APIDocs (testGenerate)
 import Database.SQLite.Simple (Only (..))
+import Simplex.Messaging.Util (safeDecodeUtf8)
 #endif
 
 defaultPrefs :: Maybe Preferences
