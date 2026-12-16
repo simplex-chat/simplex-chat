@@ -21,6 +21,7 @@ Maven Central refused Gradle downloads (429) in four pull requests on 15 Dec.
 |---|---|---|
 | PostgreSQL tests | each client's database is a copy of a migrated template database, in place of its own schemas migrated per client | tests/ChatClient.hs, tests/Test.hs |
 | Build image | the GHC, cabal and ghcup arguments follow the apt steps, so a GHC change keeps the apt layers | Dockerfile.build |
+| Android cores | the Nix store of each core's build kept in the Actions cache as a binary cache, keyed by the Nix files and cabal.project, with an older entry as fallback; the core jobs use it as a substituter; a workflow on master saves it when those files change and weekly | android-emu.yml, nix-cache.yml, scripts/ci/android/build-core.sh |
 | Gradle | the downloaded dependencies and the wrapper (~/.gradle/caches/modules-2, ~/.gradle/wrapper) restored in each Gradle job, keyed by the job kind (kotlin, desktop, android) and the Gradle files' hash, with any older Gradle entry as fallback; saved when the key missed; build-linux mounts ~/.gradle into its container | build.yml, android-emu.yml, desktop-linux.yml |
 
 ```mermaid
