@@ -10,6 +10,7 @@ report=$1
 variant=${2:-}
 log=$report.log
 : > "$log"
+native_bridge=$(adb shell getprop ro.dalvik.vm.native.bridge | tr -d '\r')
 
 run() {
   local output
@@ -30,8 +31,10 @@ run() {
   echo
   echo "### Pictures shown on Android: master's BitmapFactory against the core"
   echo
-  echo "The app runs under ARM translation in the x86_64 emulator: the core's code is translated, BitmapFactory's is not."
-  echo
+  if [ -n "$native_bridge" ] && [ "$native_bridge" != 0 ]; then
+    echo "The app runs under ARM translation ($native_bridge): the core's code is translated, BitmapFactory's is not."
+    echo
+  fi
   echo "| Picture | Shown as | Master, ms | Core, ms | Master's size | Core's size |"
   echo "|---|---|---|---|---|---|"
   run -e case display
