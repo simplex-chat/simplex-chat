@@ -62,7 +62,7 @@ import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), BasicAuth (..), ProtoServerWithAuth (..), ProtocolServer (..))
 import Simplex.Messaging.Util (AnyError (..), catchAll, catchAllErrors, liftEitherWith, safeDecodeUtf8)
-import System.IO (utf8)
+import System.IO (BufferMode (..), hSetBuffering, stderr, stdout, utf8)
 import System.Timeout (timeout)
 import qualified URI.ByteString as U
 #if !defined(dbPostgres)
@@ -207,6 +207,8 @@ cChatMigrateInit_ fp key keepKey conf background queueSize ctrl = do
   setLocaleEncoding utf8
   setFileSystemEncoding utf8
   setForeignEncoding utf8
+  hSetBuffering stdout LineBuffering
+  hSetBuffering stderr LineBuffering
 
   chatDbOpts <- mobileDbOpts fp key
   confirm <- peekCAString conf

@@ -46,8 +46,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GHC_VER: 9.6.3
-  CABAL_VER: 3.10.2.0
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
   JAVA_VER: 17
   CORE_PKG: android-core-arm64-v8a.tar.gz
   CORE32_PKG: android-core-armeabi-v7a.tar.gz
@@ -216,7 +216,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.core-run == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 360
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -288,7 +288,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run-armv7a == 'true' && needs.plan.outputs.core32-run == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 360
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -320,7 +320,7 @@ jobs:
     needs: [plan, core-armv7a]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-armv7a == 'true' && needs.core-armv7a.result != 'cancelled' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 65
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -365,6 +365,9 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Check core imports
+        run: python3 scripts/ci/android/check-imports.py "$RUNNER_TEMP/apk/$APK32" armeabi-v7a "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/26"
+
       - name: Install tools
         run: |
           sudo apt-get update
@@ -375,22 +378,29 @@ jobs:
         run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
 
       - name: Boot emulator
-        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/picture-sandbox-armv7a"
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/smoke-test"
+
+      - name: Run smoke test
+        id: smoke
+        env:
+          APP_PACKAGE: chat.simplex.app.debug
+        run: scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK32" "$RUNNER_TEMP/smoke-test"
 
       - name: Run picture sandbox tests
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
         timeout-minutes: 20
         run: |
           adb install -r -t "$RUNNER_TEMP/apk/$APK32"
           adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
-          adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/picture-sandbox-armv7a/picture-sandbox-tests.txt"
-          grep -q "^OK (" "$RUNNER_TEMP/picture-sandbox-armv7a/picture-sandbox-tests.txt"
+          adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
+          grep -q "^OK (" "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
 
-      - name: Upload picture sandbox test results
+      - name: Upload smoke test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: android-armeabi-v7a-picture-sandbox-tests
-          path: ${{ runner.temp }}/picture-sandbox-armv7a
+          name: android-armv7a-smoke-test
+          path: ${{ runner.temp }}/smoke-test
           retention-days: 3
           if-no-files-found: warn
 

@@ -104,7 +104,7 @@ workerTests = describe "StoreService names: worker" $ do
     it "waits while the name reads taken only above the confirmation depth, and ends taken once it reads so at the depth" testTakenAtDepth
     it "keeps the phase on NameNotAvailable while the name still reads available, as for a pending competitor" testPendingCompetitor
     it "stores each failed dry run, fails an order at the fifth for a permanent reason, keeping a code, and retries one without data past the lapse, storing it once" testRevertFailed
-    it "keeps an order committed while the sponsor allowance is used up, and registers it after a top-up" testAllowanceUsedUp
+    it "keeps an order committed, counting no failure, while the sponsor allowance or credits are used up, and registers it after a top-up" testAllowanceUsedUp
     it "keeps an order waiting on the allowance past its commitment's lapse, sending nothing, then commits again and registers with its stored intent" testAllowanceAcrossLapse
     it "fails an order at its fifth register mined with status 0 for its commitment, sending nothing, and refuses its Try again and a selection of a name" testSendsCapped
     it "clears the reveal on InvalidNonce or TermsNotAccepted, staying committed, and reads the name policy again on TermsNotAccepted" testInvalidNonce
@@ -813,14 +813,14 @@ attemptsOf Ctx {cStore} NameRegistrationOrder {nrId = rid@(RegistrationId ridTex
   (dryRuns,sends,) . (>>= fmap (\NameAttempt {naTx, naStage, naReason} -> (naTx, naStage, naReason)) . nrLastAttempt) <$> getRegistration db rid
 
 testAllowanceUsedUp :: IO ()
-testAllowanceUsedUp = withWorker $ \w@W {wCtx = ctx@Ctx {cNode}} -> do
+testAllowanceUsedUp = forM_ [("InsufficientAllowance(uint256,uint256)", SFAllowanceUsedUp, "InsufficientAllowance"), ("InsufficientCredits(uint256,uint256)", SFCreditsUsedUp, "InsufficientCredits")] $ \(revert, usedUp, reason) -> withWorker $ \w@W {wCtx = ctx} -> do
   r <- paidIn ctx aliceOrder openPhase >>= revealed ctx keyA "alicebakery"
   answerAvailable w True
-  -- viem's encodeErrorResult of InsufficientAllowance(10000, 2500)
-  setFault cNode "eth_estimateGas" $ revertFault $ unhex "2a1b2dd8000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000009c4"
-  steps w r >>= stalled >>= (`shouldBe` SFAllowanceUsedUp)
+  dryRunsRevert w revert $ uint256 (10000 :: Int) <> uint256 (2500 :: Int)
+  replicateM_ 5 $ steps w r >>= stalled >>= (`shouldBe` usedUp)
   x <- stored ctx r
   (nrPhase x, nrVersion x) `shouldBe` (nrPhase r, nrVersion r)
+  attemptsOf ctx r `shouldReturn` (0, 0, Just (RTRegister, ASDryRun, reason))
   sent w `shouldReturn` []
   dryRunsPass w
   void $ steps w r >>= awaiting
