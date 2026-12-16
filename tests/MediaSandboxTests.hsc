@@ -77,7 +77,7 @@ mediaSandboxTests = do
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should decode and trap in concurrent calls" testConcurrent
   describe "frames" $ do
-    it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA, and free it after its frame" testStillFrames
+    it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
     it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
@@ -516,6 +516,9 @@ testStillFrames = do
       (_, again) <- either (fail . show) pure =<< open defaultLimits (InputBytes input) size
       bgra <- readFrame again PremultipliedBGRA size
       closeFrames again
+      (_, short) <- either (fail . show) pure =<< open defaultLimits (InputBytes input) size
+      fmap snd <$> readFrame short PremultipliedRGBA (fst size, snd size - 1) `shouldReturn` Left "invalid argument"
+      closeFrames short
       fmap snd rgba `shouldBe` Right 0
       fmap (swapRedBlue . fst) rgba `shouldBe` fmap fst bgra
 
@@ -807,7 +810,7 @@ timed action = do
 readFrame :: Frames -> PixelFormat -> (Int, Int) -> IO (Either String (V.Vector Word8, Int))
 readFrame frames pixelFormat (w, h) = do
   buffer <- VM.new (w * h * 4)
-  duration <- VM.unsafeWith buffer \p -> nextFrame frames pixelFormat p (w * 4)
+  duration <- VM.unsafeWith buffer \p -> nextFrame frames pixelFormat p (w * 4) h
   pixels <- V.freeze buffer
   pure $ (pixels,) <$> duration
 

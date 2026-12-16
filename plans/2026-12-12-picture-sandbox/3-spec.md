@@ -181,7 +181,7 @@ typedef struct {
 } chat_image_info;
 
 void *chat_image_open(const char *source, const char *key, const char *nonce, int picked, int max_w, int max_h, chat_image_info *info);
-int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
+int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int height, int bgra);
 void chat_image_close(void *image);
 char *chat_prepare_image(const char *path, int fd, const char *options);
 ```
@@ -190,7 +190,7 @@ char *chat_prepare_image(const char *path, int fd, const char *options);
 |---|---|
 | `chat_resize_image*` (Mobile.hs:170-180) | kept: one `prepare` call with one output and `pickedLimits`; same arguments and results |
 | `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `key` and `nonce` as `chat_read_file` takes them (both NULL for a file that is not encrypted, status 2 when only one is NULL), with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4; for 0 and 3 the app shows one frame, for 4 it plays the frames |
-| `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows; a still's instance is freed after its frame, and a later call returns -1 |
+| `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes` into a buffer of `height` rows, -1 when `height` is below the frame's; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows; a still's instance is freed after its frame, and a later call returns -1 |
 | `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
 | `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL; `options` is the JSON of `PrepareImageOptions` below; with `picked` true, `pickedLimits`, with false `othersLimits`, as for the website picture of a link preview; with `shareMemoryMB`, the share extension's call: `FittedWithin 2000` and the memory `shareMemoryMB` less 16 MiB, else `HalvedWithin 4320`; with `square` true, cropped to the centre square, as for a profile picture; with `dib` true, the file is a DIB of the Windows clipboard, a BMP without its file header, which the module writes; without `picture`, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted without the option `picture`, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`, also for options that do not parse; `transient` with `failure` |
 

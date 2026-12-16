@@ -728,7 +728,7 @@ imageOpen source keyNonce picked (maxWidth, maxHeight) =
 
 nextImageFrame :: Ptr () -> (Int, Int) -> CInt -> IO (Int, ByteString)
 nextImageFrame image (w, h) bgra = allocaBytes (w * h * 4) $ \pixels -> do
-  duration <- cChatImageNextFrame image pixels (fromIntegral $ w * 4) bgra
+  duration <- cChatImageNextFrame image pixels (fromIntegral $ w * 4) (fromIntegral h) bgra
   (\frame -> (fromIntegral duration, frame)) <$> B.packCStringLen (castPtr pixels, w * h * 4)
 
 cBuffer :: ByteString -> IO (Ptr Word8, CInt)

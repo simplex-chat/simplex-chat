@@ -92,7 +92,7 @@ public final class PictureFrames {
         let rowBytes = width * 4
         let size = rowBytes * height
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
-        let duration = chat_image_next_frame(handle, pixels, Int32(rowBytes), 1)
+        let duration = chat_image_next_frame(handle, pixels, Int32(rowBytes), Int32(height), 1)
         guard duration >= 0,
               let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
         else {

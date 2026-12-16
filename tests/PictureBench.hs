@@ -148,7 +148,7 @@ branchShow path = withCString path $ \cPath -> allocaArray 7 $ \info -> do
   image <- cChatImageOpen cPath nullPtr nullPtr 0 1080 1920 info
   status : w : h : _ <- map fromIntegral <$> peekArray 3 info
   when (image == nullPtr || status /= (0 :: Int)) $ fail $ path <> ": status " <> show status
-  duration <- allocaBytes (w * h * 4) $ \pixels -> cChatImageNextFrame image pixels (fromIntegral $ w * 4) 0
+  duration <- allocaBytes (w * h * 4) $ \pixels -> cChatImageNextFrame image pixels (fromIntegral $ w * 4) (fromIntegral h) 0
   cChatImageClose image
   when (duration < 0) $ fail $ path <> ": no frame"
   pure $ w * h

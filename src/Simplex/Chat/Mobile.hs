@@ -183,7 +183,7 @@ foreign export ccall "chat_prepare_image" cChatPrepareImage :: CString -> CInt -
 
 foreign export ccall "chat_image_open" cChatImageOpen :: CString -> CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
 
-foreign export ccall "chat_image_next_frame" cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> IO CInt
+foreign export ccall "chat_image_next_frame" cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> CInt -> IO CInt
 
 foreign export ccall "chat_image_close" cChatImageClose :: Ptr () -> IO ()
 

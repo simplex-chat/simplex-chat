@@ -190,13 +190,13 @@ openedAs fileBytes ImageHeader {format, frameCount, width, height}
     memory = toInteger initialMemoryBytes + toInteger fileBytes + canvasBuffers * 4 * pixels
     canvasBuffers = if format == GIF then 1 else 2
 
-nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int)
-nextFrame Frames {framesStill, framesSession, framesTimeoutMs} pixelFormat pixels rowBytes = modifyMVar framesSession \case
+nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> Int -> IO (Either String Int)
+nextFrame Frames {framesStill, framesSession, framesTimeoutMs} pixelFormat pixels rowBytes height = modifyMVar framesSession \case
   Nothing -> pure (Nothing, Left "image is closed")
   Just session -> do
     r <- withForeignPtr session \s -> with 0 \duration -> do
       deadline <- deadlineAfter framesTimeoutMs
-      status <- sandboxNext s deadline (pixelCode pixelFormat) pixels (fromIntegral rowBytes) duration
+      status <- sandboxNext s deadline (pixelCode pixelFormat) pixels (fromIntegral rowBytes) (fromIntegral $ max 0 height) duration
       if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left <$> statusMessage s status
     if framesStill then (Nothing, r) <$ finalizeForeignPtr session else pure (Just session, r)
   where
@@ -401,7 +401,7 @@ foreign import ccall safe "sandbox_prepare" sandboxPrepare :: Ptr Sandbox -> Wor
 
 foreign import ccall safe "sandbox_start" sandboxStart :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Word64 -> Ptr () -> IO CInt
 
-foreign import ccall safe "sandbox_next" sandboxNext :: Ptr Sandbox -> Word64 -> Word32 -> Ptr Word8 -> CSize -> Ptr Word32 -> IO CInt
+foreign import ccall safe "sandbox_next" sandboxNext :: Ptr Sandbox -> Word64 -> Word32 -> Ptr Word8 -> CSize -> Word32 -> Ptr Word32 -> IO CInt
 
 foreign import ccall "&sandbox_close" sandboxCloseFinalizer :: FinalizerPtr Sandbox
 

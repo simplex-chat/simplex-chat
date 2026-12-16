@@ -2401,9 +2401,9 @@ final class PictureSandboxTests: XCTestCase {
         let image = try XCTUnwrap(open(jpeg.path, picked: 1, &info))
         XCTAssertEqual([info.status, info.width, info.height, info.frame_count, info.has_alpha], [0, 64, 32, 1, 0])
         var pixels = [UInt8](repeating: 0, count: 64 * 32 * 4)
-        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 1), 0)
+        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 32, 1), 0)
         XCTAssertEqual(pixels[3], 255)
-        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 1), -1)
+        XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 32, 1), -1)
         chat_image_close(image)
         let png = try XCTUnwrap(picture(CGSize(width: 16, height: 8), .blue).pngData())
         var uriInfo = chat_image_info()
@@ -2418,7 +2418,8 @@ final class PictureSandboxTests: XCTestCase {
         let image = try XCTUnwrap(open(gif.path, picked: 0, &info))
         XCTAssertEqual([info.status, info.width, info.height, info.frame_count], [4, 32, 32, 3])
         var pixels = [UInt8](repeating: 0, count: 32 * 32 * 4)
-        XCTAssertEqual((1...4).map { _ in chat_image_next_frame(image, &pixels, 32 * 4, 1) }, [500, 500, 500, 500])
+        XCTAssertEqual((1...4).map { _ in chat_image_next_frame(image, &pixels, 32 * 4, 32, 1) }, [500, 500, 500, 500])
+        XCTAssertEqual(chat_image_next_frame(image, &pixels, 32 * 4, 31, 1), -1)
         chat_image_close(image)
     }
 
@@ -2453,7 +2454,7 @@ final class PictureSandboxTests: XCTestCase {
                 return
             }
             var pixels = [UInt8](repeating: 0, count: Int(info.width * info.height * 4))
-            results[i] = chat_image_next_frame(image, &pixels, info.width * 4, 0)
+            results[i] = chat_image_next_frame(image, &pixels, info.width * 4, info.height, 0)
             chat_image_close(image)
         }
         XCTAssertEqual(Array(results), (0..<32).map { $0 % 2 == 0 ? 0 : 500 })

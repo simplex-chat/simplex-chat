@@ -125,7 +125,8 @@ SANDBOX_HIDDEN int sandbox_open_reader(sandbox_reader reader, void *context, uin
 SANDBOX_HIDDEN int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns,
                                  sandbox_frames *frames);
 
-SANDBOX_HIDDEN int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
+SANDBOX_HIDDEN int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t height,
+                                uint32_t *duration);
 
 SANDBOX_HIDDEN int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint32_t count, const sandbox_prepare_request *requests,
                                    uint64_t deadline_ns, sandbox_prepared *prepared);
