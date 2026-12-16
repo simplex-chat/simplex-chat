@@ -1859,7 +1859,7 @@ testCloseRollback = withWorker $ \W {wCtx = ctx} -> do
 testCloseReversed :: IO ()
 testCloseReversed = withWorker $ \W {wCtx = ctx@Ctx {cStore}} -> do
   r <- paidIn ctx aliceOrder failedPhase
-  withTransaction cStore (\db -> recordReversal db "evt_1" (fromJust $ paymentInvoice $ nrPayment r) (RVDispute "dp_1" $ CurrencyAmount 10000)) `shouldReturn` Just 10000
+  withTransaction cStore (\db -> recordReversal db "evt_1" (fromJust $ paymentInvoice $ nrPayment r) (RVDispute "dp_1" $ CurrencyAmount 10000) orderTime) `shouldReturn` Just 10000
   closeOf ctx r `shouldReturn` CLRefused CFReversed
   stored ctx r `shouldReturn` r
   figuresOf ctx r `shouldReturn` Nothing

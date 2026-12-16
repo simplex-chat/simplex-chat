@@ -26,6 +26,11 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ./data/store-service
+        target: /var/lib/simplex-store-service
+        bind:
+          create_host_path: false
     stop_grace_period: 10s
 
   webapps:

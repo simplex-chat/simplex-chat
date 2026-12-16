@@ -1332,7 +1332,7 @@ testChargePeriodOver :: IO ()
 testChargePeriodOver = do
   let startsAt = UTCTime (fromGregorian 2026 10 20) 43200
       endsAt = addUTCTime 300 startsAt
-      charge = StoreCharge {chargeRef = "2000000900000002", planId = "SUBSCR_BADGE_SUPPORTER_MONTH_01", periodStart = startsAt, periodEnd = endsAt, chargePaid = Nothing, revoked = False, offer = False}
+      charge = StoreCharge {chargeRef = "2000000900000002", planId = "SUBSCR_BADGE_SUPPORTER_MONTH_01", periodStart = startsAt, periodEnd = endsAt, chargePaid = Nothing, revokedAt = Nothing, offer = False}
       grantAt t = grantableCharge PPApple t SubscriptionCheck {subscriptionState = SSRenewing, testSubscription = False, latestCharge = Just charge}
       periodOver = \case
         Left NGPeriodOver -> True
