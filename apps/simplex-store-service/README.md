@@ -1434,7 +1434,7 @@ transaction's sender and the name's owner, and of a renewal whose cost is above 
 registrations and renewals through `[chain] sponsor`, as the service's are, cost 0 there. A payment
 with a listed payer is logged and told to the group with the name, the transaction, the payment's
 date and the listed addresses with their entries; then the query's last block is written to the
-file. A failed read is logged, and the next pass reads again from the same block. Each payment is
+file. A failed read is logged, and its blocks are read again at the next pass. Each payment is
 screened once, against the list read at that time. The file's folder must be writable by the service
 and kept across restarts, as a mounted folder in Docker: without the file, every payment is screened
 and told again.

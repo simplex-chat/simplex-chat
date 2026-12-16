@@ -49,7 +49,7 @@ rangeBlocks = 100
 screenPayments :: ChainClient -> SimplexTLD -> Sanctions -> (Text -> IO ()) -> (Word64, FilePath) -> IO ()
 screenPayments c@ChainClient {ccConfig = ChainConfig {cController}} tld s report (fromBlock, file) = do
   start <- maybe fromBlock (+ 1) <$> screenedBlock
-  runExceptT (screenFrom start) >>= either (\e -> logError $ "names: the controller's payments could not be read; the next pass reads them again: " <> tshow e) pure
+  runExceptT (screenFrom start) >>= either (\e -> logError $ "names: the controller's payments could not be read, they are read again at the next pass: " <> tshow e) pure
   where
     screenedBlock =
       doesFileExist file >>= \case
