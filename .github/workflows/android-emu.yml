@@ -466,6 +466,7 @@ jobs:
         working-directory: apps/multiplatform
         run: |
           ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug :android:assembleFossDebugAndroidTest
+          echo "android-home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/apk"
           cp "android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apk"
           find android/build -name '*-androidTest.apk' -exec cp {} "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \;
@@ -533,6 +534,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VARIANTS: ${{ needs.plan.outputs.variants }}
+          BUILD_ANDROID_HOME: ${{ steps.build.outputs.android-home }}
         run: scripts/ci/android/bench-variants.sh "$VARIANTS" "$RUNNER_TEMP/smoke-test"
 
       - name: Upload benchmark apps
