@@ -184,17 +184,17 @@ private final class AnimationPlayback {
             return
         }
         let costMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
-        let debt = max(0, debt + (costMs > MAX_FRAME_DECODE_MS ? SLOW_FRAME_COST : -1))
+        let debt = slowFrameDebt(debt, tooSlow: costMs > MAX_FRAME_DECODE_MS)
         let image = UIImage(cgImage: next.image)
         DispatchQueue.main.async { [weak self] in
             if self?.isCancelled == false { show(image) }
         }
         let lastFrame = frame + 1 == frames.frameCount
-        if debt >= MAX_SLOW_FRAME_DEBT || costMs > MAX_WAITED_FRAME_COST_MS || (lastFrame && loopsLeft == 1) {
+        if animationStops(debt: debt, costMs: costMs, lastFrame: lastFrame, loopsLeft: loopsLeft) {
             DispatchQueue.main.async(execute: ended)
             return
         }
-        let wait = max(frameDuration(next.durationMs), min(costMs, MAX_WAITED_FRAME_COST_MS))
+        let wait = frameWait(frameDuration(next.durationMs), costMs)
         let step = DispatchWorkItem { [self] in
             playFrame(frame: lastFrame ? 0 : frame + 1, loopsLeft: lastFrame && loopsLeft > 0 ? loopsLeft - 1 : loopsLeft, debt: debt, show: show, ended: ended)
         }
@@ -205,6 +205,18 @@ private final class AnimationPlayback {
 
 func frameDuration(_ declaredMs: Int) -> Int {
     declaredMs <= MAX_UNSPECIFIED_FRAME_DURATION_MS ? DEFAULT_FRAME_DURATION_MS : max(declaredMs, MIN_FRAME_DURATION_MS)
+}
+
+func frameWait(_ delayMs: Int, _ costMs: Int) -> Int {
+    max(delayMs, min(costMs, MAX_WAITED_FRAME_COST_MS))
+}
+
+func slowFrameDebt(_ debt: Int, tooSlow: Bool) -> Int {
+    max(0, debt + (tooSlow ? SLOW_FRAME_COST : -1))
+}
+
+func animationStops(debt: Int, costMs: Int, lastFrame: Bool, loopsLeft: Int) -> Bool {
+    debt >= MAX_SLOW_FRAME_DEBT || costMs > MAX_WAITED_FRAME_COST_MS || (lastFrame && loopsLeft == 1)
 }
 
 struct AnimatedPictureView: UIViewRepresentable {

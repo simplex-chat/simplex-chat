@@ -2505,6 +2505,24 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
     }
 
+    func testRefusedPictureIsNotOpenedAgainUntilTheForeground() {
+        let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        var opens = 0
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            opens += 1
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertEqual(opens, 1)
+        clearRefusedPictures()
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertEqual(opens, 2)
+    }
+
     func testRefusalAcrossTheClearingIsNotKept() {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         var opens = 0
@@ -2681,6 +2699,37 @@ final class PictureSandboxTests: XCTestCase {
 
     func testFrameTiming() {
         XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
+        XCTAssertEqual([0, 2, 70].map { frameWait(70, $0) }, [70, 70, 70])
+        XCTAssertEqual([85, 500, 1000].map { frameWait(20, $0) }, [85, 500, 1000])
+        XCTAssertEqual([30_000, 8 * 60 * 60 * 1000].map { frameWait(20, $0) }, [1000, 1000])
+        XCTAssertEqual(frameWait(5000, 30_000), 5000)
+    }
+
+    func testSlowFramesStopTheAnimation() {
+        func stops(_ debt: Int) -> Bool { animationStops(debt: debt, costMs: 0, lastFrame: false, loopsLeft: 0) }
+        let oneSlow = slowFrameDebt(0, tooSlow: true)
+        XCTAssertFalse(stops(oneSlow))
+        XCTAssertTrue(stops(slowFrameDebt(oneSlow, tooSlow: true)))
+        XCTAssertEqual((0..<4).reduce(oneSlow) { debt, _ in slowFrameDebt(debt, tooSlow: false) }, 0)
+        var debt = 0
+        var frames = 0
+        while !stops(debt) && frames < 100 {
+            debt = slowFrameDebt(debt, tooSlow: frames % 2 == 0)
+            frames += 1
+        }
+        XCTAssertEqual(frames, 5)
+        let cheap = (0..<1000).reduce(0) { debt, _ in slowFrameDebt(debt, tooSlow: false) }
+        XCTAssertEqual(cheap, 0)
+        XCTAssertTrue(stops(slowFrameDebt(slowFrameDebt(cheap, tooSlow: true), tooSlow: true)))
+    }
+
+    func testAnimationStopsAfterAStallAndAfterItsLastLoop() {
+        XCTAssertFalse(animationStops(debt: 0, costMs: 1000, lastFrame: false, loopsLeft: 0))
+        XCTAssertTrue(animationStops(debt: 0, costMs: 1001, lastFrame: false, loopsLeft: 0))
+        XCTAssertTrue(animationStops(debt: 0, costMs: 0, lastFrame: true, loopsLeft: 1))
+        XCTAssertFalse(animationStops(debt: 0, costMs: 0, lastFrame: false, loopsLeft: 1))
+        XCTAssertFalse(animationStops(debt: 0, costMs: 0, lastFrame: true, loopsLeft: 2))
+        XCTAssertFalse(animationStops(debt: 0, costMs: 0, lastFrame: true, loopsLeft: 0))
     }
 
     private func statusWithIgnored(_ signal: Int32?, _ jpeg: URL) -> Int32 {
