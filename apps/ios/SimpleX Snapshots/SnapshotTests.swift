@@ -2555,7 +2555,11 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: gif))
         let broken = try file("compose-broken.jpg", Data([0xFF, 0xD8, 0xFF, 0xD9]))
         guard case .refused = preparePicture(broken, previewMaxSize: 14000) else { return XCTFail("not refused") }
+        AlertManager.shared.presentAlert = false
         XCTAssertNil(UploadContent.loadImageFileFromURL(url: broken))
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        XCTAssertTrue(AlertManager.shared.presentAlert)
+        AlertManager.shared.presentAlert = false
     }
 
     func testWallpaperOfPreparedBytesAndOfAnAnimationsFirstFrame() throws {

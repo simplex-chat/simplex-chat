@@ -358,7 +358,6 @@ enum UploadContent: Equatable {
             if let image = UIImage(contentsOfFile: url.path) {
                 return .simpleImage(image: image)
             }
-            return nil
         case let .refused(refusal):
             logger.error("UploadContent: picture refused: \(refusal)")
         case let .transient(failure):
@@ -1325,7 +1324,6 @@ struct ComposeView: View {
         }
     }
 
-    // Spec: spec/client/compose.md#addMediaContent
     private func withinMaxFileSize(_ content: UploadContent) -> Bool {
         switch content {
         case let .animatedImage(url, _), let .animationFile(url, _):
@@ -1339,6 +1337,7 @@ struct ComposeView: View {
         }
     }
 
+    // Spec: spec/client/compose.md#addMediaContent
     private func addMediaContent(_ content: UploadContent) async {
         if withinMaxFileSize(content), let img = await content.imagePreview() {
             var newMedia: [(String, UploadContent?)] = []
