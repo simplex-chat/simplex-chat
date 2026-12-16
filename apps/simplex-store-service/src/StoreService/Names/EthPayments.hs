@@ -3,7 +3,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TupleSections #-}
 
-module StoreService.Names.ControllerPayments
+module StoreService.Names.EthPayments
   ( runPaymentScreening,
     screenPayments,
   )

@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Bots.StoreService.NamesControllerPaymentsTests (namesControllerPaymentsTests) where
+module Bots.StoreService.NamesEthPaymentsTests (namesEthPaymentsTests) where
 
 import Bots.StoreService.FakeEthNode
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO)
@@ -16,7 +16,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.SimplexName (SimplexTLD (..))
 import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, addressWord, hex, uint256)
-import StoreService.Names.ControllerPayments (screenPayments)
+import StoreService.Names.EthPayments (screenPayments)
 import StoreService.Names.View (addressText)
 import StoreService.Sanctions (newSanctions, sanctionsPass)
 import System.Directory (createDirectoryIfMissing)
@@ -24,8 +24,8 @@ import System.FilePath ((</>))
 import Test.Hspec
 import UnliftIO.Temporary (withTempDirectory)
 
-namesControllerPaymentsTests :: Spec
-namesControllerPaymentsTests = describe "StoreService names: controller payments" $ do
+namesEthPaymentsTests :: Spec
+namesEthPaymentsTests = describe "StoreService names: eth payments" $ do
   g <- runIO C.newRandom
   it "tells a registration paid by its base cost or premium from a listed sender or owner, and a paid renewal from a listed sender, in every range" $ testListedPayers g
   it "tells nothing of a sponsored registration or renewal" $ testSponsored g
