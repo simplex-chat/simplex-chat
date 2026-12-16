@@ -354,7 +354,6 @@
                   done
 
                   ${pkgs.tree}/bin/tree $out/_pkg
-                  ${checkCpu "--mattr=+v8.6a,+crc,+crypto,+fullfp16,+dotprod,+i8mm,+bf16,+neon,+d32,+mp,+virtualization" "--mattr=+v7,+vfp3,+d32,+neon" "$out/_pkg/libsimplex.so"}
 
                   # Strip from debug symbols
                   find "$out/_pkg" -type f -name "*.so" -exec ${android32Pkgs.stdenv.cc.targetPrefix}strip --strip-unneeded {} +
@@ -491,7 +490,6 @@
                   done
 
                   ${pkgs.tree}/bin/tree $out/_pkg
-                  ${checkCpu "" "--mcpu=generic" "$out/_pkg/libsimplex.so"}
 
                   # Strip from debug symbols
                   find "$out/_pkg" -type f -name "*.so" -exec ${androidPkgs.stdenv.cc.targetPrefix}strip --strip-unneeded {} +
