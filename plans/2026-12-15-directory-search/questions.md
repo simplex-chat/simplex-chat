@@ -48,6 +48,9 @@ Today: #7939 by spaced4ndy is a draft, at 95283ac3a of 2026-11-06. This plan bui
 | A. Continue #7939 | `ep/directory-search` from its head, then this plan's work | reviewed with this pull request |
 | B. Wait for #7939 to be merged | from master after it | merged first, as it is |
 
+- B: this plan's changes to #7939's response and its apps' model come in a second pull request,
+  after #7939 is merged, and are reviewed there.
+
 Recommendation: A. This plan changes #7939's response and its apps' model, so one pull request reviews them once.
 
 ## Q6. The pictures of search results
