@@ -73,8 +73,7 @@ unless you have just exported the chat database.
 
 ### Database backup
 
-The app saves a copy of the chat database on the device before it upgrades the database after an app update,
-and before a database import.
+The app saves a copy of the chat database on the device before it upgrades the database after an app update.
 The copy is kept for 7 days, then deleted when the chat starts.
 While the copy exists, the section **Database backup** is shown here, with the date and the size of the copy.
 To delete the copy earlier and free the space, tap **Delete database backup**.
