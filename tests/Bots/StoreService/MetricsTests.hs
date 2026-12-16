@@ -201,11 +201,11 @@ testServiceCounts = withServiceStore $ \st -> do
         db
         "INSERT INTO sx_badge_service_payments (payment_id, provider, status, subscription_state, created_at, updated_at) VALUES (?,?,?,?,?,?)"
         (pid :: Text, "google" :: Text, "paid" :: Text, textEncode state, t0, t0)
-    forM_ codes $ \(n, paymentStatus, (redeemLimit, redeemCount), revokedAt, expiresAt) ->
+    forM_ codes $ \(n, paymentStatus, (redeemLimit, redeemCount), revocation, expiresAt) ->
       DB.execute
         db
         "INSERT INTO sx_badge_service_badge_codes (code_hash, badge_type, months, code_payment_status, redeem_limit, redeem_count, revoked_at, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)"
-        (Binary $ digestFixture n, "supporter" :: Text, 1 :: Int, paymentStatus, redeemLimit, redeemCount, revokedAt, expiresAt, t0)
+        (Binary $ digestFixture n, "supporter" :: Text, 1 :: Int, paymentStatus, redeemLimit, redeemCount, revocation, expiresAt, t0)
   (invoices, badges) <- withTransaction st $ \db -> (,) <$> openInvoiceCounts db (at 10) <*> badgeCounts db (at 10)
   invoices `shouldBe` [(IKName, PPCrypto, 2, 1), (IKName, PPStripe, 1, 0)]
   let times = ProviderTimes {ptListedOk = M.fromList [((IKName, PPCrypto), at 11), ((IKName, PPStripe), at 12)], ptWebhookAt = M.fromList [((IKName, PPStripe), at 13)]}

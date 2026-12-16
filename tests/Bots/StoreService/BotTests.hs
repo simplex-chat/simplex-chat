@@ -22,7 +22,7 @@ import Bots.StoreService.FakeStore
 import Bots.StoreService.StoreVerifierTests (TestChain (..), basePlan, lineItem, ourBundleId, purchaseRecord, signedBy, subscriptionPayload, subscriptionRecord, transactionPayload, trustedChain)
 import StoreService.Options
 import StoreService.Service
-import StoreService.Store (IssuedCode (..), getBadgeCode)
+import StoreService.Store (IssuedCode (IssuedCode, redeemCount, redeemLimit), getBadgeCode)
 import StoreService.Store.Invoices (markCodePaid, truncateToSecond)
 import StoreService.StoreReceipts (StoreCharge (..), StoreChecks (..), StoreRefusal (..), StoreVerifier (..), SubscriptionCheck (..), SubscriptionRef (..), checkStoreSubscription, noStoreVerifier)
 import StoreService.StoreReceipts.Mock (newMockStoreVerifier)
