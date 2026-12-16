@@ -2221,7 +2221,7 @@ subscriptionCheck subscriptionState latestCharge = SubscriptionCheck {subscripti
 
 storeCharge :: Text -> UTCTime -> Integer -> StoreCharge
 storeCharge planId periodStart months =
-  StoreCharge {chargeRef = "GPA.3301-1234-5678-90123", planId, periodStart, periodEnd = addMonths months periodStart, chargePaid = Nothing, revoked = False, offer = False}
+  StoreCharge {chargeRef = "GPA.3301-1234-5678-90123", planId, periodStart, periodEnd = addMonths months periodStart, chargePaid = Nothing, revokedAt = Nothing, offer = False}
 
 subscriptionOf :: HasCallStack => StoreServiceResponse -> Maybe SubscriptionState
 subscriptionOf = \case
@@ -2302,7 +2302,7 @@ testSubscriptionPurchaseNotGrantable ps =
     -- Play gives a subscription bought again a new token, so this one can never be credited
     play (subscriptionCheck SSEnded $ Just monthly) `shouldReturn` (STEReceiptInvalid, Nothing)
     -- a later charge could still credit this receipt
-    play (subscriptionCheck SSRenewing $ Just monthly {revoked = True}) `shouldReturn` (STEPaymentPending, aDay)
+    play (subscriptionCheck SSRenewing $ Just monthly {revokedAt = Just now}) `shouldReturn` (STEPaymentPending, aDay)
     play (subscriptionCheck SSRenewing $ Just monthly {offer = True}) `shouldReturn` (STEPaymentPending, aDay)
     play (subscriptionCheck SSBillingRetry Nothing) `shouldReturn` (STEPaymentPending, aDay)
     play (subscriptionCheck SSBillingRetry $ Just $ monthlyFrom $ addMonths (-2) now) `shouldReturn` (STEPaymentPending, aDay)
@@ -2415,7 +2415,7 @@ testSubscriptionChargeNotGranted ps =
     let monthly = "subscr-badge-supporter-month-02"
         checkedAt i = addUTCTime (3 * nominalDay + fromIntegral (i :: Int) * 3700) (addMonths 1 firstStart)
         notGranted =
-          [ (monthlyCharge monthly firstStart 1) {revoked = True},
+          [ (monthlyCharge monthly firstStart 1) {revokedAt = Just firstStart},
             (monthlyCharge monthly firstStart 1) {offer = True, chargeRef = "GPA.offer"},
             (monthlyCharge monthly firstStart 4) {periodStart = addUTCTime nominalDay (checkedAt 3), periodEnd = addMonths 1 (addUTCTime nominalDay (checkedAt 3))},
             (monthlyCharge monthly firstStart 5) {periodStart = firstStart, periodEnd = addMonths 1 firstStart},
@@ -3408,7 +3408,7 @@ testRestoreLeavesResumeHold ps =
       let resubscribedAt = addUTCTime 7200 requestAt
           resubscription = SPApple {jws = appleTransactionDated "2000000812345695" resubscribedAt (addMonths 1 resubscribedAt)}
       setClockAt bsClock resubscribedAt
-      appleStoreReports store $ subscriptionCheck SSRenewing $ Just (storeCharge "SUBSCR_BADGE_SUPPORTER_MONTH_01" resubscribedAt 1) {chargeRef = "apple.revoked", revoked = True}
+      appleStoreReports store $ subscriptionCheck SSRenewing $ Just (storeCharge "SUBSCR_BADGE_SUPPORTER_MONTH_01" resubscribedAt 1) {chargeRef = "apple.revoked", revokedAt = Just resubscribedAt}
       dan `send` ("/_badge purchase 1 " <> paymentArg resubscription)
       heldStoreReceiptErrors (chatController dan) `shouldEventuallyReturn` ["service_error retry payment_pending"]
       dan `send` "/create user daniel"
@@ -3985,8 +3985,8 @@ testSubscriptionEndsWhileCovered ps =
 testAppleRevokedWhileCovered :: HasCallStack => TestParams -> IO ()
 testAppleRevokedWhileCovered ps =
   -- Apple answers a refunded subscription as revoked, which its verifier maps to ended
-  endedInSecondMonth ps appleStoreReports (\FakeStore {appleSubscriptionJWS} -> SPApple {jws = appleSubscriptionJWS}) "SUBSCR_BADGE_SUPPORTER_YEAR_01" $ \charge ->
-    subscriptionCheck SSEnded $ Just charge {revoked = True}
+  endedInSecondMonth ps appleStoreReports (\FakeStore {appleSubscriptionJWS} -> SPApple {jws = appleSubscriptionJWS}) "SUBSCR_BADGE_SUPPORTER_YEAR_01" $ \charge@StoreCharge {periodStart} ->
+    subscriptionCheck SSEnded $ Just charge {revokedAt = Just $ addMonths 1 periodStart}
 
 testPlayExpiredWhileCovered :: HasCallStack => TestParams -> IO ()
 testPlayExpiredWhileCovered ps =
@@ -4028,14 +4028,14 @@ testRevokedChargeRefunded ps =
     (purchaseKey, firstStart, purchased) <- subscribedTo env "subscr-badge-supporter-year-01" 12
     let granted = storeCharge "subscr-badge-supporter-year-01" firstStart 12
         changes = map (\e -> let (c, m, _) = entryOf e in (c, m)) . fst . statementOf
-        revokedCharges = rowCount cc "sx_badge_service_subscription_charges WHERE revoked = 1"
-    storeReports store $ subscriptionCheck SSRenewing $ Just granted {chargeRef = "GPA.never-granted", revoked = True}
+        revokedCharges = rowCount cc "sx_badge_service_subscription_charges WHERE revoked_at IS NOT NULL"
+    storeReports store $ subscriptionCheck SSRenewing $ Just granted {chargeRef = "GPA.never-granted", revokedAt = Just firstStart}
     setClockAt bsClock $ addUTCTime 600 (addMonths 1 firstStart)
     second <- assertBalance env purchaseKey (last purchased)
     map entryTag (fst $ statementOf second) `shouldBe` ["badge"]
     credentialOf second `shouldSatisfy` isJust
     revokedCharges `shouldReturn` 1
-    storeReports store $ subscriptionCheck SSRenewing $ Just granted {revoked = True}
+    storeReports store $ subscriptionCheck SSRenewing $ Just granted {revokedAt = Just $ addMonths 1 firstStart}
     setClockAt bsClock $ addUTCTime 600 (addMonths 2 firstStart)
     refunded <- assertBalance env purchaseKey (last $ fst $ statementOf second)
     map entryTag (fst $ statementOf refunded) `shouldBe` ["refund"]
@@ -4456,7 +4456,7 @@ testAppleResubscribeResumesWithinCoverage ps =
       inAnyOrder alice [[openPurchase ""], ["1: supporter"]]
       waitWakeArmed (chatController alice)
       rows <- ledgerRows (chatController alice) "badge_ledger"
-      appleStoreReports store $ subscriptionCheck SSEnded $ Just yearly {revoked = True}
+      appleStoreReports store $ subscriptionCheck SSEnded $ Just yearly {revokedAt = Just firstStart}
       let requestAt = fst $ renewalMoments rows
       setClockAt bsClock requestAt
       alice `send` "/_app activate"
@@ -4624,7 +4624,7 @@ testAppleResubscribeBounded ps =
             expectLinesWithin 30 alice ["1: supporter", "badge alert: subscription_ended ", openPurchase ""] ["subscribed "]
             heldStoreReceiptErrors (chatController alice) `shouldEventuallyReturn` ["service_error retry payment_pending"]
       setClockAt bsClock resubscribedAt
-      appleStoreReports store $ subscriptionCheck SSRenewing $ Just (storeCharge "SUBSCR_BADGE_SUPPORTER_MONTH_01" resubscribedAt 1) {chargeRef = "apple.revoked", revoked = True}
+      appleStoreReports store $ subscriptionCheck SSRenewing $ Just (storeCharge "SUBSCR_BADGE_SUPPORTER_MONTH_01" resubscribedAt 1) {chargeRef = "apple.revoked", revokedAt = Just resubscribedAt}
       -- a charge whose paid period ends while it is held is refused before it is sent again
       handOverHeld $ appleTransactionDated "2000000812345695" resubscribedAt (addUTCTime 7200 resubscribedAt)
       checks <- subscriptionChecks store

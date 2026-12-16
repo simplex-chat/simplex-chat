@@ -26,7 +26,7 @@ schemaMigrations =
     ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
     ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions),
     ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening),
-    ("20261215_charge_revoked", m20261215_charge_revoked, Just down_m20261215_charge_revoked)
+    ("20261215_refunds", m20261215_refunds, Just down_m20261215_refunds)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -636,20 +636,32 @@ ALTER TABLE @invoices DROP COLUMN screened_at;
 ALTER TABLE @invoices DROP COLUMN screening_since;
 |]
 
-m20261215_charge_revoked :: Query
-m20261215_charge_revoked =
+m20261215_refunds :: Query
+m20261215_refunds =
   withPrefix
     servicePrefix
     [sql|
-ALTER TABLE @subscription_charges ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE @subscription_charges ADD COLUMN revoked_at TEXT;
+
+CREATE TABLE @name_refunds(
+  name_refund_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  registration_id TEXT NOT NULL REFERENCES @name_registrations(registration_id),
+  source TEXT NOT NULL,
+  cents INTEGER NOT NULL CHECK (cents > 0),
+  created_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX @idx_name_refunds_registration ON @name_refunds(registration_id);
 |]
 
-down_m20261215_charge_revoked :: Query
-down_m20261215_charge_revoked =
+down_m20261215_refunds :: Query
+down_m20261215_refunds =
   withPrefix
     servicePrefix
     [sql|
-ALTER TABLE @subscription_charges DROP COLUMN revoked;
+DROP INDEX @idx_name_refunds_registration;
+DROP TABLE @name_refunds;
+ALTER TABLE @subscription_charges DROP COLUMN revoked_at;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

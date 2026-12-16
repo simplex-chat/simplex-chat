@@ -1,6 +1,6 @@
 # Store sales in the metrics: decisions
 
-The user's decisions. All were made in conversation with the agent on 2026-12-15.
+The user's decisions, made in conversation with the agent on 2026-12-15 and 2026-12-16.
 
 ## Scope
 
@@ -32,6 +32,7 @@ The user's decisions. All were made in conversation with the agent on 2026-12-15
 - Decision: a migration adds a revoked mark to subscription charges, for SQLite and Postgres. Revoked charges are left out of the sales. Charges recorded before the migration are counted.
 - Words: "ok, add"
 - Shapes: R8
+- Replaced by D8.
 
 ### D6. Charges without an offer mark
 - Decision: subscription charges are recorded without an offer mark.
@@ -42,3 +43,11 @@ The user's decisions. All were made in conversation with the agent on 2026-12-15
 - Decision: the revoked mark is written at every subscription check, also one that ends the coverage. A store purchase whose first charge is revoked is left out of the sales.
 - Words: "fix", to the proposal of these fixes
 - Shapes: R8
+- Its second sentence is replaced by D8.
+
+## Refunds
+
+### D8. Refunds as gauges of their own, on the refund's day
+- Decision: a refunded sale stays counted on its own day. Refunds are gauges of their own, dated by the day of the refund. A migration records each refund's date: Apple's revocation date on the charge, and a dated row for each name refund. A name order's card refund or dispute is counted from Stripe's notice, and its crypto refund from support's record.
+- Words: "What's the correct way? Can you research the internet?", then "yes", to the recommendation of refund gauges with a migration that records refund dates
+- Shapes: R8, R10, R12

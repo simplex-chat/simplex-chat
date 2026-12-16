@@ -3,7 +3,7 @@
 ## Q1. The sales read at each scrape
 
 Under D3, the store service computes the gauges from the database at each scrape.
-Every settled payment and every later charge is read at each scrape.
+Every settled payment, every later charge and every refund is read at each scrape.
 A local scrape of 31 seeded sales took 6 ms.
 
 | Option | Consequence for owners |

@@ -16,6 +16,7 @@ module StoreService.Metrics
     readRegisteredNames,
     serviceText,
     salesText,
+    refundsText,
     namesText,
     registeredNamesText,
     metricsApp,
@@ -58,7 +59,7 @@ import StoreService.Names.Chain (Block (..), ChainClient (..), ChainConfig (..),
 import StoreService.Names.Contracts (Contracts (..), RegistrarFunds (..), SponsorFunds (..), ethPriceCents, registrarFunds, termsHeld)
 import StoreService.Names.Store (FailReason, NamePhase (..), NamesCounts (..), namesCounts)
 import StoreService.Poller (expiryGrace)
-import StoreService.Store (BadgeCounts (..), Sale (..), SaleKind (..), badgeCounts, sales)
+import StoreService.Store (BadgeCounts (..), RefundKind (..), Sale (..), SaleKind (..), badgeCounts, refunds, sales)
 import StoreService.Store.Invoices (InvoiceKind, openInvoiceCounts)
 import StoreService.Web.Http (notFound, only)
 import StoreService.Web.Server (webSettings)
@@ -185,15 +186,26 @@ subscriptionStates = map textEncode [SSRenewing, SSCancelled, SSBillingRetry, SS
 salesDays :: Integer
 salesDays = 30
 
-salesText :: UTCTime -> [Sale] -> Text
-salesText now sold =
+salesText :: UTCTime -> [Sale SaleKind] -> Text
+salesText = periodText "sales" "Sales" $ \case
+  SKNew -> "new"
+  SKRenewal -> "renewal"
+
+refundsText :: UTCTime -> [Sale RefundKind] -> Text
+refundsText = periodText "refunds" "Refunds" $ \case
+  RKRefund -> "refund"
+  RKDispute -> "dispute"
+
+periodText :: Text -> Text -> (k -> Text) -> UTCTime -> [Sale k] -> Text
+periodText metric noun kindLabel now sold =
   T.concat
-    [ gauge "simplex_store_sales_daily" ("Sales by UTC day " <> lastDays <> ", by product, provider and kind") dailyCounts,
-      gauge "simplex_store_sales_daily_amount" ("Sales amounts in the currency's minor units by UTC day " <> lastDays <> ", by product, provider, kind and currency") dailyAmounts,
-      gauge "simplex_store_sales_monthly" "Sales by UTC calendar month since the first sale, by product, provider and kind" monthlyCounts,
-      gauge "simplex_store_sales_monthly_amount" "Sales amounts in the currency's minor units by UTC calendar month since the first sale, by product, provider, kind and currency" monthlyAmounts
+    [ gauge (name "daily") (noun <> " by UTC day " <> lastDays <> ", by product, provider and kind") dailyCounts,
+      gauge (name "daily_amount") (noun <> " amounts in the currency's minor units by UTC day " <> lastDays <> ", by product, provider, kind and currency") dailyAmounts,
+      gauge (name "monthly") (noun <> " by UTC calendar month since the first one, by product, provider and kind") monthlyCounts,
+      gauge (name "monthly_amount") (noun <> " amounts in the currency's minor units by UTC calendar month since the first one, by product, provider, kind and currency") monthlyAmounts
     ]
   where
+    name period = "simplex_store_" <> metric <> "_" <> period
     lastDays = "for the last " <> tshow salesDays <> " days"
     today = utctDay now
     days = [addDays (1 - salesDays) today .. today]
@@ -211,9 +223,6 @@ salesText now sold =
         filled :: (Num n, Show n) => Map ([(Text, Text)], Text) n -> [(Text, Text)]
         filled m = [withLabels ((label, p) : ls) (value $ M.findWithDefault 0 (ls, p) m) | ls <- S.toList $ S.map fst $ M.keysSet m, p <- periods]
     saleLabels Sale {saleProduct, saleProvider, saleKind} = [("product", textEncode saleProduct), ("provider", textEncode saleProvider), ("kind", kindLabel saleKind)]
-    kindLabel = \case
-      SKNew -> "new"
-      SKRenewal -> "renewal"
 
 monthStart :: Day -> Day
 monthStart d = let (y, m, _) = toGregorian d in fromGregorian y m 1
@@ -314,13 +323,13 @@ metricsApp :: MetricsEnv -> TVar ChainRead -> TVar RegisteredNamesRead -> Applic
 metricsApp MetricsEnv {meStore, meProviders, meListedOk, meWebhookAt, meNames, meMonthPassAt, meCreditPassAt, meEndedPassAt} v registered req respond = case pathInfo req of
   ["metrics"] -> only "GET" req respond $ do
     now <- getCurrentTime
-    (invoices, badges, sold, names) <- withTransaction meStore $ \db ->
-      (,,,) <$> openInvoiceCounts db (addUTCTime (negate expiryGrace) now) <*> badgeCounts db now <*> sales db <*> mapM (\ct -> (feeCapOf ct,) <$> namesCounts db) meNames
+    (invoices, badges, (sold, refunded), names) <- withTransaction meStore $ \db ->
+      (,,,) <$> openInvoiceCounts db (addUTCTime (negate expiryGrace) now) <*> badgeCounts db now <*> ((,) <$> sales db <*> refunds db) <*> mapM (\ct -> (feeCapOf ct,) <$> namesCounts db) meNames
     times <- ProviderTimes <$> readTVarIO meListedOk <*> readTVarIO meWebhookAt
     passes <- PassTimes <$> readTVarIO meMonthPassAt <*> readTVarIO meCreditPassAt <*> readTVarIO meEndedPassAt
     chain <- readTVarIO v
     counted <- readTVarIO registered
-    let text = serviceText meProviders invoices badges times <> salesText now sold <> foldMap (\(cap, n) -> namesText cap n chain passes <> registeredNamesText counted) names
+    let text = serviceText meProviders invoices badges times <> salesText now sold <> refundsText now refunded <> foldMap (\(cap, n) -> namesText cap n chain passes <> registeredNamesText counted) names
     respond $ responseLBS status200 [(hContentType, "text/plain; version=0.0.4; charset=utf-8")] $ LB.fromStrict $ encodeUtf8 text
   _ -> respond notFound
 

@@ -53,7 +53,7 @@ import StoreService.Names.Chain (ChainClient (..), ChainConfig (..), TxHash (..)
 import StoreService.Names.Contracts (newContracts, termsOf, termsText)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Store
-import StoreService.Store (NewStorePurchase (..), badgeCounts, createStorePurchase, insertSubscriptionCharge, sales, setSubscriptionState, stampSubscriptionCheck)
+import StoreService.Store (NewStorePurchase (..), badgeCounts, createStorePurchase, insertSubscriptionCharge, refunds, sales, setSubscriptionState, stampSubscriptionCheck)
 import StoreService.StoreReceipts (StoreCharge (..))
 import StoreService.Store.Invoices (InvoiceKind (..), openInvoiceCounts, paymentStatusText)
 import System.Timeout (timeout)
@@ -69,7 +69,7 @@ storeMetricsTests :: Spec
 storeMetricsTests = describe "StoreService: metrics" $ do
   g <- runIO C.newRandom
   it "counts open invoices by provider with those the sweep would expire, badge purchases by status, subscriptions by state and open badge codes, with the providers' last list and webhook, and 0 for a provider, status or state without rows" testServiceCounts
-  it "counts settled payments and later subscription charges as sales by UTC day for 30 days and by month since the first, with their amounts by currency, and 0 for a period without" testSales
+  it "counts settled payments and later subscription charges as sales, refunded ones included, and store refunds by Apple's revocation date, by UTC day for 30 days and by month since the first, with their amounts by currency, and 0 for a period without" testSales
   it "counts name orders by phase, the oldest change among the orders the service moves on, pending transactions by nonce, open name invoices and pending record edits" testNamesCounts
   it "reads the registrar's funds, with its credits on the sponsor or, while their read reverts, its allowance, the ETH price on mainnet only, the latest block and which terms texts are held, and keeps each part while a read fails" $ testChainRead g
   it "answers GET /metrics with the service metrics alone without names, and with the names metrics while the node holds the chain read" $ testScrape g
@@ -273,15 +273,17 @@ testSales = withServiceStore $ \st -> do
     createStorePurchase db (storePurchase "a2" PPApple applePrice refundedKey refundedMaster Nothing) (dayAt 2026 11 8 8) >>= (`shouldSatisfy` isJust)
     insertSubscriptionCharge db "a2" "a2-first" (storeCharge "a2-c1" (dayAt 2026 11 8 7) applePrice) (dayAt 2026 11 8 8)
   withTransaction st $ \db -> do
-    insertSubscriptionCharge db "a2" "a2-refund" (storeCharge "a2-c1" (dayAt 2026 11 8 7) applePrice) {revoked = True} (dayAt 2026 11 10 9)
+    insertSubscriptionCharge db "a2" "a2-refund" (storeCharge "a2-c1" (dayAt 2026 11 8 7) applePrice) {revokedAt = Just (dayAt 2026 11 10 9)} (dayAt 2026 11 12 9)
     stampSubscriptionCheck db "a1" (dayAt 2026 11 21 9)
     insertSubscriptionCharge db "a1" "a1-renewal" (storeCharge "a1-c2" (dayAt 2026 11 20 7) applePrice) (dayAt 2026 11 21 9)
     insertSubscriptionCharge db "a1" "a1-again" (storeCharge "a1-c2" (dayAt 2026 11 20 7) applePrice) (dayAt 2026 11 21 10)
     insertSubscriptionCharge db "a1" "a1-refunded" (storeCharge "a1-c3" (dayAt 2026 11 5 7) applePrice) (dayAt 2026 11 21 9)
-    insertSubscriptionCharge db "a1" "a1-refund" (storeCharge "a1-c3" (dayAt 2026 11 5 7) applePrice) {revoked = True} (dayAt 2026 11 21 10)
+    insertSubscriptionCharge db "a1" "a1-refund" (storeCharge "a1-c3" (dayAt 2026 11 5 7) applePrice) {revokedAt = Just (dayAt 2026 11 6 12)} (dayAt 2026 11 21 10)
+    insertSubscriptionCharge db "a1" "a1-refund-again" (storeCharge "a1-c3" (dayAt 2026 11 5 7) applePrice) {revokedAt = Just (dayAt 2026 11 20 12)} (dayAt 2026 11 21 11)
     setSubscriptionState db "a1" SSRenewing (dayAt 2026 11 21 10)
-  sold <- withTransaction st sales
-  let samples = typedSamples $ salesText (dayAt 2026 11 21 12) sold
+  (sold, refunded) <- withTransaction st $ \db -> (,) <$> sales db <*> refunds db
+  let now = dayAt 2026 11 21 12
+      samples = typedSamples $ salesText now sold <> refundsText now refunded
       family metric = filter ((metric <> "{") `T.isPrefixOf`) samples
       nonZero = filter (not . (" 0" `T.isSuffixOf`))
       daily = family "simplex_store_sales_daily"
@@ -291,22 +293,37 @@ testSales = withServiceStore $ \st -> do
   filter ("day=\"2026-10-22\"" `T.isInfixOf`) samples `shouldBe` []
   nonZero daily
     `shouldBe` [ "simplex_store_sales_daily{day=\"2026-10-25\",product=\"badge\",provider=\"apple\",kind=\"new\"} 1",
+                 "simplex_store_sales_daily{day=\"2026-11-08\",product=\"badge\",provider=\"apple\",kind=\"new\"} 1",
+                 "simplex_store_sales_daily{day=\"2026-11-05\",product=\"badge\",provider=\"apple\",kind=\"renewal\"} 1",
                  "simplex_store_sales_daily{day=\"2026-11-20\",product=\"badge\",provider=\"apple\",kind=\"renewal\"} 1",
                  "simplex_store_sales_daily{day=\"2026-11-01\",product=\"badge\",provider=\"google\",kind=\"new\"} 1",
                  "simplex_store_sales_daily{day=\"2026-11-20\",product=\"name\",provider=\"crypto\",kind=\"new\"} 1"
                ]
   nonZero dailyAmounts
     `shouldBe` [ "simplex_store_sales_daily_amount{day=\"2026-10-25\",product=\"badge\",provider=\"apple\",kind=\"new\",currency=\"eur\"} 499",
+                 "simplex_store_sales_daily_amount{day=\"2026-11-08\",product=\"badge\",provider=\"apple\",kind=\"new\",currency=\"eur\"} 499",
+                 "simplex_store_sales_daily_amount{day=\"2026-11-05\",product=\"badge\",provider=\"apple\",kind=\"renewal\",currency=\"eur\"} 499",
                  "simplex_store_sales_daily_amount{day=\"2026-11-20\",product=\"badge\",provider=\"apple\",kind=\"renewal\",currency=\"eur\"} 499",
                  "simplex_store_sales_daily_amount{day=\"2026-11-20\",product=\"name\",provider=\"crypto\",kind=\"new\",currency=\"usd\"} 20000"
                ]
   family "simplex_store_sales_monthly"
-    `shouldBe` monthly "simplex_store_sales_monthly" [(apple "new", [0, 1, 0]), (apple "renewal", [0, 0, 1]), (badge "google" "new", [0, 0, 1]), (badge "stripe" "new", [1, 0, 0]), (name "crypto", [0, 0, 1])]
+    `shouldBe` monthly "simplex_store_sales_monthly" [(apple "new", [0, 1, 1]), (apple "renewal", [0, 0, 2]), (badge "google" "new", [0, 0, 1]), (badge "stripe" "new", [1, 0, 0]), (name "crypto", [0, 0, 1])]
   family "simplex_store_sales_monthly_amount"
     `shouldBe` monthly
       "simplex_store_sales_monthly_amount"
-      [(apple "new" <> eur, [0, 499, 0]), (apple "renewal" <> eur, [0, 0, 499]), (badge "stripe" "new" <> usd, [500, 0, 0]), (name "crypto" <> usd, [0, 0, 20000])]
-  typedSamples (salesText (dayAt 2026 11 21 12) []) `shouldBe` []
+      [(apple "new" <> eur, [0, 499, 499]), (apple "renewal" <> eur, [0, 0, 998]), (badge "stripe" "new" <> usd, [500, 0, 0]), (name "crypto" <> usd, [0, 0, 20000])]
+  length (family "simplex_store_refunds_daily") `shouldBe` 30
+  nonZero (family "simplex_store_refunds_daily")
+    `shouldBe` [ "simplex_store_refunds_daily{day=\"2026-11-06\",product=\"badge\",provider=\"apple\",kind=\"refund\"} 1",
+                 "simplex_store_refunds_daily{day=\"2026-11-10\",product=\"badge\",provider=\"apple\",kind=\"refund\"} 1"
+               ]
+  nonZero (family "simplex_store_refunds_daily_amount")
+    `shouldBe` [ "simplex_store_refunds_daily_amount{day=\"2026-11-06\",product=\"badge\",provider=\"apple\",kind=\"refund\",currency=\"eur\"} 499",
+                 "simplex_store_refunds_daily_amount{day=\"2026-11-10\",product=\"badge\",provider=\"apple\",kind=\"refund\",currency=\"eur\"} 499"
+               ]
+  family "simplex_store_refunds_monthly" `shouldBe` ["simplex_store_refunds_monthly{month=\"2026-11\",product=\"badge\",provider=\"apple\",kind=\"refund\"} 2"]
+  family "simplex_store_refunds_monthly_amount" `shouldBe` ["simplex_store_refunds_monthly_amount{month=\"2026-11\",product=\"badge\",provider=\"apple\",kind=\"refund\",currency=\"eur\"} 998"]
+  typedSamples (salesText now [] <> refundsText now []) `shouldBe` []
   where
     dayAt :: Integer -> Int -> Int -> Integer -> UTCTime
     dayAt y m d h = UTCTime (fromGregorian y m d) (fromInteger $ h * 3600)
@@ -321,7 +338,7 @@ testSales = withServiceStore $ \st -> do
     storePurchase pid provider_ amountPaid key master token =
       NewStorePurchase {paymentId = pid, provider = provider_, providerRef = "ref-" <> pid, paid = amountPaid, purchaseKey = key, masterKey = master, badgeType = BTSupporter, subscriptionState = Just SSRenewing, providerToken = token}
     storeCharge ref start amountPaid =
-      StoreCharge {chargeRef = ref, planId = "monthly", periodStart = start, periodEnd = addUTCTime (30 * 86400) start, chargePaid = amountPaid, revoked = False, offer = False}
+      StoreCharge {chargeRef = ref, planId = "monthly", periodStart = start, periodEnd = addUTCTime (30 * 86400) start, chargePaid = amountPaid, revokedAt = Nothing, offer = False}
     badge source kind = [("product", "badge"), ("provider", source), ("kind", kind)]
     apple = badge "apple"
     name source = [("product", "name"), ("provider", source), ("kind", "new")]
