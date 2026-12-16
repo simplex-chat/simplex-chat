@@ -400,10 +400,19 @@ createDatabase :: TestParams -> CoreChatOpts -> String -> IO (Either MigrationEr
 #if defined(dbPostgres)
 createDatabase ps CoreChatOpts {dbOptions} dbPrefix = do
   let dbName = testSchemaPrefix ps dbPrefix
+  createClientDB dbName
+  createChatDatabase dbOptions {dbConnstr = clientDBConnstr dbName} (MigrationConfig MCError Nothing)
+
+createClientDB :: String -> IO ()
+createClientDB dbName =
   withPostgresAdmin $ \db -> do
     [PSQL.Only exists] <- PSQL.query db "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = ?)" (PSQL.Only dbName)
     unless exists $ void $ PSQL.execute_ db $ fromString $ "CREATE DATABASE \"" <> dbName <> "\" TEMPLATE " <> testTemplateDB <> " OWNER test_chat_user"
-  createChatDatabase dbOptions {dbConnstr = clientDBConnstr dbName} (MigrationConfig MCError Nothing)
+
+testClientDBOpts :: HasTestParams a => a -> String -> ChatDbOpts
+testClientDBOpts p dbPrefix =
+  let CoreChatOpts {dbOptions} = testCoreOpts
+   in dbOptions {dbConnstr = clientDBConnstr $ testSchemaPrefix p dbPrefix}
 
 testSchemaPrefix :: HasTestParams a => a -> String -> String
 testSchemaPrefix p dbPrefix = "client_" <> takeFileName (tmpDir p) <> "_" <> dbPrefix
