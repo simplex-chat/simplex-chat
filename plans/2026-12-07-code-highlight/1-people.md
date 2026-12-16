@@ -204,7 +204,8 @@ A long diff (D10), and a new file (D11):
 
 ![A new file](images/1-12-diffs-new-file.svg)
 
-GitHub's colours (D2) in light and dark themes: [1-03](images/1-03-colours-light.svg), [1-04](images/1-04-colours-dark.svg).
+GitHub's colours (D2) in light and dark themes:
+[1-03](images/1-03-colours-light.svg), [1-04](images/1-04-colours-dark.svg).
 
 ## 4. Flows
 
@@ -337,7 +338,7 @@ flowchart LR
 
 ## 7. Core types
 
-The classes of tokens, sent from the core to the apps, in core `Markdown/Code.hs` (D16):
+The classes of tokens, sent from the core to the apps, beside `BlockToken` in core `Markdown.hs` (D16):
 
 ```haskell
 data CodeToken

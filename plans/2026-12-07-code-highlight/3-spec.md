@@ -15,17 +15,17 @@ Lines are of master 676efa9bc.
 
 ## 1. Types
 
-### 1.1. The tokenizer, core `Markdown/Code.hs` (new)
+### 1.1. Core, `Markdown.hs`
 
 ```haskell
-module Simplex.Chat.Markdown.Code
-  ( CodeToken (..),
-    CodeLanguage (..),
-    codeLanguage,
-    codeTokens,
-    stringsAndComments,
-  )
-where
+data Format
+  = ...
+  | Snippet {codeSpans :: Maybe (NonEmpty CodeSpan)}
+  | ...
+  | Escape
+  | CodeLine {spans :: NonEmpty CodeSpan}
+  | Markup {token :: BlockToken}
+  | Unknown {json :: J.Value}
 
 data CodeToken
   = Comment
@@ -38,22 +38,20 @@ data CodeToken
   | HunkHeader
   deriving (Eq, Show)
 
-data CodeLanguage = CLShell | CLHaskell | CLJSON | CLTypeScript | CLDiff | CLSwift | CLKotlin | CLYAML
+data CodeSpan = CodeSpan {from :: Int, to :: Int, token :: CodeToken}
   deriving (Eq, Show)
 
-codeLanguage :: Text -> Maybe CodeLanguage
-
-codeTokens :: CodeLanguage -> Text -> [(Int, Int, CodeToken)]
-
-stringsAndComments :: Text -> [(Int, Int, CodeToken)]
-
 $(JQ.deriveJSON (enumJSON fstToLower) ''CodeToken)
+
+$(JQ.deriveJSON defaultJSON ''CodeSpan)
 ```
 
-- `codeLanguage`: the language of a fence tag (section 2.1).
-- `codeTokens` (sections 2.2, 2.3) and `stringsAndComments` (section 2.4):
-  the tokens of a text, each its start and end in characters, in order, without overlaps.
-- The module imports neither `Markdown.hs` nor other core modules.
+- `CodeToken` and `CodeSpan` are beside `BlockToken`; the highlighting functions are in `Markdown.hs` too.
+- `CodeSpan`: a part of its segment's text, from `from` to `to`, in UTF-16 code units, as Kotlin and Swift count them.
+  `SegmentRange`, with the same field names, counts segments.
+- `CodeLine`: a line of a code block that has tokens. A line without tokens keeps no format, as today.
+- `Snippet`: inline code; `codeSpans` only when it has a string or a comment.
+- The JSON of `Format` stays derived as today (`Markdown.hs:1074-1077`).
 - JSON of `CodeToken`:
   - `comment`;
   - `keyword`;
@@ -64,30 +62,7 @@ $(JQ.deriveJSON (enumJSON fstToLower) ''CodeToken)
   - `removedLine`;
   - `hunkHeader`.
 
-### 1.2. Formatted text, core `Markdown.hs`
-
-```haskell
-data Format
-  = ...
-  | Snippet {codeSpans :: Maybe (NonEmpty CodeSpan)}
-  | ...
-  | Escape
-  | CodeLine {spans :: NonEmpty CodeSpan}
-  | Markup {token :: BlockToken}
-  | Unknown {json :: J.Value}
-
-data CodeSpan = CodeSpan {from :: Int, to :: Int, token :: CodeToken}
-  deriving (Eq, Show)
-
-$(JQ.deriveJSON defaultJSON ''CodeSpan)
-```
-
-- `CodeSpan`: a part of its segment's text, from `from` to `to`, in UTF-16 code units, as Kotlin and Swift count them.
-- `CodeLine`: a line of a code block that has tokens. A line without tokens keeps no format, as today.
-- `Snippet`: inline code; `codeSpans` only when it has a string or a comment.
-- The JSON of `Format` stays derived as today (`Markdown.hs:1074-1077`).
-
-### 1.3. Kotlin, `model/ChatModel.kt`
+### 1.2. Kotlin, `model/ChatModel.kt`
 
 ```kotlin
 @Serializable @SerialName("snippet") class Snippet(val codeSpans: List<CodeSpan>? = null): Format()
@@ -109,7 +84,7 @@ enum class CodeToken {
 }
 ```
 
-### 1.4. iOS, `SimpleXChat/ChatTypes.swift`
+### 1.3. iOS, `SimpleXChat/ChatTypes.swift`
 
 ```swift
 case snippet(codeSpans: [CodeSpan]? = nil)
@@ -133,7 +108,7 @@ public enum CodeToken: String, Decodable, Hashable {
 }
 ```
 
-### 1.5. Colours (D2, R4)
+### 1.4. Colours (D2, R4)
 
 | Class | Light themes | Dark themes |
 |---|---|---|
@@ -146,58 +121,75 @@ public enum CodeToken: String, Decodable, Hashable {
 | `RemovedLine` | `#d1242f` | `#f85149` |
 | `HunkHeader` | `#6e7781` | `#8b949e` |
 
-The colours of the mockups of D2: [1-03](images/1-03-colours-light.svg), [1-04](images/1-04-colours-dark.svg).
+The colours of D2's mockups, [1-03](images/1-03-colours-light.svg) and [1-04](images/1-04-colours-dark.svg);
+the header lines of R1 take the colour of the mockups' `@@` line.
 A theme is light or dark by its base:
 - Kotlin: `MaterialTheme.colors.isLight`;
 - iOS: the interface style that `Shared/Theme/ThemeManager.swift:136-145` sets for the theme.
 
 ## 2. State machines
 
+The prototypes, `.github/measure/CodeTokens.hs` and `CodeGeneric.hs` on `ep/code-highlight-sizes`,
+fix the behaviour of sections 2.2 to 2.4, with the changes that these sections state.
+They do not fix the structure of the code.
+
 ### 2.1. The language of a code block
 
-The tag of a block is the first word after its fence (core `Markdown.hs:830-837`), compared without case:
+The tag of a block is the first word after its fence (`Markdown.hs:830-837`).
+One `case` on the lowercased tag selects the function of its language:
 
-| Tag | Language |
+| Tag | Function |
 |---|---|
-| `bash` | shell |
-| `console` | shell |
-| `diff` | diff |
-| `haskell` | Haskell |
-| `hs` | Haskell |
-| `javascript` | TypeScript |
-| `js` | TypeScript |
-| `json` | JSON |
-| `jsx` | TypeScript |
-| `kotlin` | Kotlin |
-| `kt` | Kotlin |
-| `patch` | diff |
-| `sh` | shell |
-| `shell` | shell |
-| `swift` | Swift |
-| `ts` | TypeScript |
-| `tsx` | TypeScript |
-| `typescript` | TypeScript |
-| `yaml` | YAML |
-| `yml` | YAML |
-| `zsh` | shell |
+| `bash` | `shellCode` |
+| `console` | `shellCode` |
+| `diff` | `diffCode` |
+| `haskell` | `haskellCode` |
+| `hs` | `haskellCode` |
+| `javascript` | `typeScriptCode` |
+| `js` | `typeScriptCode` |
+| `json` | `jsonCode` |
+| `jsx` | `typeScriptCode` |
+| `kotlin` | `kotlinCode` |
+| `kt` | `kotlinCode` |
+| `patch` | `diffCode` |
+| `sh` | `shellCode` |
+| `shell` | `shellCode` |
+| `swift` | `swiftCode` |
+| `ts` | `typeScriptCode` |
+| `tsx` | `typeScriptCode` |
+| `typescript` | `typeScriptCode` |
+| `yaml` | `yamlCode` |
+| `yml` | `yamlCode` |
+| `zsh` | `shellCode` |
 
 ```
-tag in the table  -> codeTokens of its language (2.2, 2.3)
-no tag            -> stringsAndComments (2.4)
-any other tag     -> no tokens: the block is drawn as today (R5); `text` is such a tag
+no tag     -> stringsAndComments (2.4)
+other tag  -> no spans: the block is drawn as today (R5); `text` is such a tag
 ```
 
-### 2.2. The scanner of a language
+Each of these functions takes the code of a block and returns its spans, in UTF-16 code units of that text.
 
-`codeTokens` of every language but diff. The state is the position and the character before it,
-a line feed at the start. At each position, the first rule that matches:
+### 2.2. The code of a language
+
+`shellCode`, `haskellCode`, `jsonCode`, `typeScriptCode`, `swiftCode`, `kotlinCode` and `yamlCode`.
+Each is a plain function that reads the text once. At each position it dispatches with one `case` on the character
+there to small steps that the languages share:
+- a line comment, to the line feed;
+- a quoted string, with the character after `\` skipped, to the closing quote on the line or to the line feed;
+- a block comment between an opening and a closing; with nesting, a separate step;
+- a `"""` string, across lines;
+- a number;
+- a word, then its token: a keyword by the language's keyword `Set`, a type by its first letter.
+
+The steps take the characters they read, such as the quote or the comment markers, and no flags.
+The keyword sets are data. The result, by the first rule that matches at a position:
 1. A line comment marker of the language; in shell and YAML only after a space, a tab, `;` or a line feed.
    Token `Comment`, to the line feed.
 2. The opening of the block comment of the language.
    Token `Comment`, to its closing; openings inside count where the language nests them; to the text end when unclosed.
 3. `"""`, where the language has them.
    Token `StringLiteral`, to the next `"""`, across lines; to the text end when unclosed.
-4. A quote of the language; in Haskell, `'` only when the character before is not a name character.
+4. A quote of the language; in Haskell and YAML, `'` only when the character before is not a name character.
    Token `StringLiteral`, to the same quote on the line, with the character after `\` skipped;
    to the line feed when unclosed.
 5. A digit, when the character before is not a name character.
@@ -207,7 +199,8 @@ a line feed at the start. At each position, the first rule that matches:
    `TypeName` when it starts with an upper-case letter and the language has types; no token otherwise.
 7. Another character: no token.
 
-After a token, the character before the position is the token's last character.
+The character before the start is a line feed; after a token, it is the token's last character.
+An unclosed string ends at the line feed, an unclosed comment or `"""` at the text end, so each text is read once.
 
 | Language | Line comment | Block comment | Quotes | `"""` | Types |
 |---|---|---|---|---|---|
@@ -243,14 +236,15 @@ Kotlin:     abstract annotation as break by catch class companion const construc
 YAML:       true false null
 ```
 
-The prototype that these rules describe: `.github/measure/CodeTokens.hs` on `ep/code-highlight-sizes`.
-It differs in two places, which this section decides:
+The changes to the prototype:
 - YAML's keywords are `true false null`, so that keys such as `on:` are not coloured;
-- `#` starts a comment in YAML only at a word start, as in shell.
+- `#` starts a comment in YAML only at a word start, as in shell;
+- `'` opens a string in YAML only after a character that is not a name character, as in Haskell,
+  so that `it's fine` is not coloured.
 
 ### 2.3. Diff lines
 
-`codeTokens CLDiff`, line by line; the token covers the line without its line feed:
+`diffCode`, line by line; the token covers the line without its line feed:
 
 ```
 starts with "@@", "diff " or "index "              -> HunkHeader
@@ -275,32 +269,40 @@ At each position, the first rule that matches:
    Token `StringLiteral`, the quotes included.
 7. Another character: no token.
 
-The prototype: `.github/measure/CodeGeneric.hs` on `ep/code-highlight-sizes`.
+Each line is read once: when a quote of one kind has no closing on its line,
+no later quote of that kind on that line opens a string. The tokens are those of rules 5 and 6.
 
-### 2.5. From tokens to the spans of segments
+### 2.5. Where the spans are made
 
-In core `Markdown.hs`, after the segments and blocks are parsed:
-- a code block: its text is its line segments, joined by a line feed for each `HardBreak` segment in its range;
-  `Indent` segments, the indentation of the fence, are left out;
-- each line segment gets the parts of the tokens within it, from its own start, as `CodeLine` spans;
-  a token across lines is cut at each line feed;
-- an inline code segment, `Snippet`, gets the tokens of `stringsAndComments` of its text, as `codeSpans`;
-- the positions in characters become UTF-16 code units: a character above U+FFFF counts 2.
+In `Markdown.hs`, where the segments are made:
+- `fenceP` (`:674-683`): it joins the code of its lines, after `dropColumns`, with line feeds,
+  and takes the spans of the block's tag (2.1). It cuts them at each line feed and emits each line as `CodeLine`
+  with its spans, or without a format when it has none. The segments are as today, so the range of `CodeBlock`
+  (`blockOf`, `:251`) is unchanged.
+- `codeSpanP` (`:407-415`): `Snippet` with the spans of `stringsAndComments` of its text.
+- `insertBreaks` (`:793-800`): where it splits a segment at a line feed, a `Snippet`'s spans are cut there,
+  and those of the second part are moved to its start.
+- `breakAsText` (`:213`): in a text of more than 2000 markup tokens or without blocks, a `CodeLine` becomes
+  a segment without a format, as `Markup` does.
+
+`parseMarkdown` and `markdownP` reach `codeSpanP`, so the terminal's parse (`View.hs:2525`) also computes the spans
+of inline code; with `StrictData` (`simplex-chat.cabal:375-376`), they are computed when the segment is built.
+`fenceP` is reached only from `documentP`, which only `parsedMarkdown` runs (`:211`).
+A message without code runs nothing new.
 
 ## 3. Flows
 
 ```mermaid
 sequenceDiagram
   participant P as Core: parsedMarkdown
-  participant H as Core: highlighted
+  participant F as Core: fenceP, codeSpanP
   participant A as App: message view
-  P->>P: segments and blocks, as today (Markdown.hs:195-213)
-  P->>H: segments, blocks
-  H->>H: each code block: language (2.1), tokens (2.2 to 2.4), spans of its lines (2.5)
-  H->>H: each inline code segment: strings and comments (2.4, 2.5)
-  H-->>P: segments with CodeLine and Snippet spans
+  P->>F: the text, parsed as today (Markdown.hs:195-213)
+  F->>F: a code block: the spans of its tag (2.1 to 2.4), cut per line (2.5)
+  F->>F: inline code: strings and comments (2.4)
+  F-->>P: segments with CodeLine and Snippet spans
   P-->>A: formattedText and markdownBlocks, in the item's JSON
-  A->>A: each segment: the style of its format, then the colour of each span (1.5)
+  A->>A: each segment: the style of its format, then the colour of each span (1.4)
 ```
 
 The core parses an item's text when it loads or updates the item; nothing is stored.
@@ -322,15 +324,16 @@ A snippet without strings or comments is `{"type": "snippet"}`, as today.
 
 Between versions:
 - the apps and the core of one release are built together;
-- a desktop app with an older version, controlling a newer mobile app, gets the items through its own core.
-  That core decodes `codeLine` as `unknown` (core `Markdown.hs:1076-1077`): the line is drawn in one colour.
-  The older apps skip `codeSpans` (Kotlin `ignoreUnknownKeys`, `model/SimpleXAPI.kt:6737-6742`);
+- a desktop app with an older version, controlling a newer mobile app, gets the items through its own core
+  (`Remote/Protocol.hs:186`). That core decodes `codeLine` as `unknown` (`Markdown.hs:1076-1077`): the line is drawn
+  in one colour. It decodes a `snippet` with `codeSpans` as its `Snippet`, without the spans;
 - the website draws `codeLine` as text (`website/src/js/simplex-lib.jsc:292-293`) and a snippet as today.
 
 The bot API docs (`bots/src/API/Docs/Types.hs`):
 - `CodeSpan`, a record, and `CodeToken`, an enum, in their alphabetical places, each with `deriving instance Generic`;
 - the description of `Format`: the format `codeLine` is a line of a code block with the classes of its parts;
-  `snippet` `codeSpans`: the classes of the parts of inline code; positions in UTF-16 code units.
+  `snippet` `codeSpans`: the classes of the parts of inline code;
+  positions in UTF-16 code units, where Python's string indices count code points.
 
 The generated files come from CI's patch only (`docs/CONTRIBUTING.md:99`):
 - `bots/api/TYPES.md`;
@@ -341,24 +344,11 @@ The generated files come from CI's patch only (`docs/CONTRIBUTING.md:99`):
 
 ### 6.1. Core
 
-`simplex-chat.cabal`: `Simplex.Chat.Markdown.Code` in the library's modules.
-
-`Markdown/Code.hs` (new): section 1.1 and the rules of sections 2.1 to 2.4.
-- A record of the rules of a language: its line comments, its block comment and whether it nests,
-  its quotes, `"""`, primes in names, its keywords as a `Set Text`, its types.
-- One scanner for the languages of section 2.2, one for diff (2.3), one for strings and comments (2.4).
-
 `Markdown.hs`:
-- `Format`: `Snippet` with `codeSpans`, and `CodeLine` (1.2); `CodeSpan` and its JSON.
-- `codeSpanP` (`:407-415`): `markdown (Snippet Nothing)`.
-- `parsedMarkdown` (`:195-213`): `highlighted` on the segments that it returns, with the blocks or without them:
-  ```haskell
-  highlighted :: Maybe (NonEmpty MarkdownBlock) -> MarkdownList -> MarkdownList
-  ```
-  It applies section 2.5: for each `CodeBlock`, its language (2.1) and its range of segments;
-  for each `Snippet` segment, strings and comments.
-- `markdownText` (`:998-1039`): `Snippet _` as today, `CodeLine _ -> t`.
-- `parseMarkdown` and `markdownP` are unchanged: highlighting is only in `parsedMarkdown`.
+- section 1.1;
+- the functions of sections 2.1 to 2.4, and the producers of section 2.5;
+- `markdownText` (`:998-1039`): `Snippet _` as today, `CodeLine _ -> t`;
+- `codeSpanP` and the specs build `Snippet` with its field.
 
 `Styled.hs:44`: `styleFormat (Just f@Snippet {}) s = '`' `wrap` styled f s`.
 `CodeLine` falls into the other formats there (`:46`, `:79`): the terminal draws it without colour.
@@ -368,10 +358,10 @@ The generated files come from CI's patch only (`docs/CONTRIBUTING.md:99`):
 ### 6.2. Kotlin
 
 `model/ChatModel.kt`:
-- section 1.3;
+- section 1.2;
 - `Format.style` (`:5546-5567`): `is CodeLine -> SpanStyle()`.
 
-`ui/theme/Theme.kt`: the colours of section 1.5.
+`ui/theme/Theme.kt`: the colours of section 1.4.
 ```kotlin
 fun codeTokenColor(token: CodeToken, light: Boolean): Color
 ```
@@ -396,24 +386,31 @@ fun AnnotatedString.Builder.appendCode(text: String, spans: List<CodeSpan>?, lig
 - `segmentDisplayText` (`:117-140`), `codeText` (`views/chat/item/MarkdownBlocks.kt:224-231`) and
   `hideSecrets` (`platform/NtfManager.kt:134-144`) take the text of a `CodeLine` as of any other format.
 
+`views/chat/ChatView.kt`, beside `sessionPreview` (`:4188`): a `@Preview` of a chat with Claude's answer
+(a tagged block, a block without a tag, a diff, inline code) and a message with inline code only.
+Its formatted text is the fixture's parse of the same texts (section 7). It is added to `previewScenes`.
+
 ### 6.3. iOS
 
-`SimpleXChat/ChatTypes.swift`: section 1.4.
+`SimpleXChat/ChatTypes.swift`: section 1.3.
 
-`Shared/Views/Chat/ChatItem/MsgContentView.swift`, `messageText` (`:552-821`), a parameter `blockLayout: Bool = false`:
-- `case let .snippet(codeSpans)`: the monospaced font as today, and the spans when `blockLayout`;
-- `case let .codeLine(spans)`: the spans when `blockLayout`;
+`Shared/Views/Chat/ChatItem/MsgContentView.swift`, `messageText` (`:552-821`):
+- a parameter `blockLayout: Bool = false`: the text is drawn in a message view;
+  code is coloured when `blockLayout` is on or `range` is given, as in Kotlin;
+- `case let .snippet(codeSpans)`: the monospaced font as today, and the spans where code is coloured;
+- `case let .codeLine(spans)`: the spans where code is coloured;
 - the text of the segment is appended with the `.foregroundColor` of each span, as `NSRange(from, to - from)`,
   clamped to the text's UTF-16 length;
-- the colour of a span, resolved by `userInterfaceStyle`; dark themes take the dark column of section 1.5:
+- the colour of a span, resolved by `userInterfaceStyle`; dark themes take the dark column of section 1.4:
   ```swift
   private func codeTokenColor(_ token: CodeToken) -> UIColor
   ```
 
-`blockLayout: true` where `messageText` draws a message view, the places of R3:
-- `MsgContentView.blockTextView` (`:131-163`);
+The calls that draw a message view's block pass `range` already:
+`MsgContentView.blockTextView` (`:131-163`) and `MarkdownView`'s blocks (`:857-861`).
+Two calls pass `blockLayout: true`, for text without blocks:
 - `MsgContentView.msgContentView` (`:173-202`), with the view's own `blockLayout`;
-- `MarkdownView` (`:835-870`), both of its calls: item info, the profile description and the welcome message.
+- `MarkdownView` without blocks (`:867`): item info, the profile description and the welcome message.
 
 The chat list (`Shared/Views/ChatList/ChatPreviewView.swift:307`), quotes and the compose box
 (`Shared/Views/Chat/ComposeMessage/ContextItemView.swift:74`) keep the default, without colours, as today.
@@ -425,6 +422,17 @@ as of any other format.
 - `SimpleX Snapshots/SnapshotTests.swift:473`;
 - `SimpleX Snapshots/SnapshotTests.swift:493`;
 - `SimpleX Snapshots/SnapshotTests.swift:1885`.
+
+`SimpleX Snapshots/SnapshotTests.swift`, beside the code previews (`:2012`, `:2030`), previews rendered in light
+and dark:
+- a chat with Claude's answer (a tagged block, a block without a tag, a diff, inline code)
+  and a message with inline code only, which `msgContentView` draws;
+- a `MarkdownView` with inline code only.
+
+Their parsed markdown is the fixture's parse of the same texts (section 7).
+
+`SimpleX.xcodeproj/project.pbxproj`: `CodeHighlightTests.swift` in SimpleX Unit Tests:
+its PBXBuildFile, PBXFileReference, the target's group and Sources phase (`docs/contributing/TESTS.md:245`).
 
 ### 6.4. R7, merged in simplex-chat#8534
 
@@ -440,25 +448,33 @@ as of any other format.
 
 ## 7. Tests
 
-`tests/MarkdownTests.hs`, a spec "code highlighting" beside `codeBlocks`:
+`tests/MarkdownTests.hs`, a spec "code highlighting" beside `codeBlocks`, each case with `<===>` or `<<==>>`,
+which also check that `markdownText` gives the text back (R2):
 - "tokens of each language" (R1): a block of each language of section 2.2, with each class it has.
 - "lines of a diff" (R1, 2.3):
   - `@@` lines, added and removed lines;
   - a `diff -u` header (`---` then `+++`);
   - a removed line `-x` alone.
-- "tags of the languages" (R1, 2.1): `sh` and `SH`; `ts` and `js` as TypeScript; `kt`.
+- "tags of the languages" (R1, 2.1): `sh` and `SH`; `ts` and `js`; `kt`.
 - "blocks in other languages are drawn as today" (R5): `text`, `python`, with strings and comments, have no spans.
 - "strings and comments without a tag" (R5, 2.4):
   - each rule of section 2.4;
   - a block comment across lines;
   - `'s` inside a word, not a string;
   - output lines (`Finished in 0.2341 seconds`) without spans.
-- "strings and comments of inline code" (R5): a snippet with a string, one with a comment, one with neither.
+- "strings and comments of inline code" (R5): a snippet with a string, one with a comment, one with neither;
+  inline code across a line break, its spans cut there (2.5).
 - "spans in UTF-16 code units" (2.5): an emoji before a string in a line and in inline code.
-- "a token across lines" (2.5): a block comment and a `"""` string split into the spans of each line.
-- "the text is unchanged" (R2): `T.concat (map markdownText ft)` is the message text for each case above.
+- "a token across lines" (2.5): a block comment and a `"""` string cut into the spans of each line.
 - The expectations of `codeBlocks`, `liveMessages` and other specs that parse code with `parsedMarkdown` change
   where their code now has tokens; `Snippet` in the specs becomes `Snippet Nothing`.
+
+`linearTimeParsing` (`tests/MarkdownTests.hs:1325-1344`):
+- "large adversarial texts": lines of `"` followed by `\"` pairs, and of ` 'a` repeated,
+  in inline code, in a block without a tag and in a TypeScript block;
+- "a text with more than 2000 markup tokens has no blocks": with a fence, the code lines have no `CodeLine`.
+
+`parseTime` (`tests/MarkdownTests.hs:1346`): texts with a Haskell block, a block without a tag and inline code.
 
 `tests/ChatTests/Direct.hs`, beside "phone link" (`:97`):
 - "code highlighting recorded for the apps" (R1, R4, R5, R6): `apiFixture "code/highlight"`.
@@ -470,29 +486,33 @@ as of any other format.
 
 Kotlin, `apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/CodeHighlightTest.kt`, on the fixture
 (as `ChainAddressesTest.kt:128-147` renders `MarkdownText` with recorded markdown):
-- "colours of each class in light themes" and "in dark themes" (R1, R4):
-  the texts of the spans with each colour of section 1.5, in a light and in a dark `MaterialTheme`.
+- "colours of each class in light themes" and "in dark themes" (R1, R2, R4): the texts of the spans with each colour
+  of section 1.4, in a light and in a dark `MaterialTheme`; the drawn text equals the segments' text.
 - "a block in another language and plain output have no colours" (R5).
 - "inline code keeps its font with the colours" (R5): the snippet's spans are monospaced.
-- "the text is unchanged" (R2): the drawn text equals the segments' text.
 - "a span at an emoji" (2.5): the coloured text is the string after the emoji.
 - "no colours in the chat list" (product surface): `MarkdownText` without `blockLayout` and `range` has none.
 
-iOS, `SimpleX Unit Tests/CodeHighlightTests.swift`, on the recorded fixture
+iOS, `SimpleX Unit Tests/CodeHighlightTests.swift`, on the fixture
 (as `ChainAddressesTests.swift:234` reads recorded markdown):
 - the cases of the Kotlin tests (R1, R2, R4, R5, R6), on the attributed string of `messageText`,
   with each `.foregroundColor` resolved for `UITraitCollection(userInterfaceStyle: .light)` and `.dark`;
 - "no colours in the chat list": `messageText` with `preview: true` and without `blockLayout` has none.
 
-R3 has no test of its own: messages, item info, the profile description and the welcome message draw
-the code card with the same `MarkdownText` (Kotlin) and `messageText` (iOS), which these tests cover.
+Previews (section 6.2, 6.3), rendered in light and dark; their references come from
+`scripts/ci/snapshots-remote.py desktop record` and `ios record`. They show D2's colours in the pull request,
+and they draw the two iOS calls that pass `blockLayout: true`.
+
+The pull request states:
+- the times that `parseTime` prints for its code texts, on master and on the branch;
+- the size of the fixture's parses, with the spans and without them.
 
 | Rule | Tests |
 |---|---|
 | R1 | core "tokens of each language", "lines of a diff", "tags of the languages"; Kotlin and iOS colours |
-| R2 | core "the text is unchanged"; Kotlin and iOS "the text is unchanged" |
-| R3 | the shared views, above |
-| R4 | Kotlin and iOS colours in light and dark themes |
+| R2 | the core cases, by `<===>` and `<<==>>`; Kotlin and iOS, the drawn text |
+| R3 | Kotlin's four calls pass `blockLayout` today; the previews draw the two iOS calls |
+| R4 | Kotlin and iOS colours in light and dark themes; the previews |
 | R5 | core "blocks in other languages…", "strings and comments…"; Kotlin and iOS "…have no colours" |
 | R6 | the same fixture in the Kotlin and the iOS tests |
 | R7 | plugin `test/unit/session.test.ts:301`, merged in simplex-chat#8534 |
@@ -501,10 +521,11 @@ the code card with the same `MarkdownText` (Kotlin) and `messageText` (iOS), whi
 
 1. R7: merged, simplex-chat#8534.
 2. One pull request, `core, ios, android, desktop: code in messages in colours`, its steps in this order:
-   1. core: sections 1.1, 1.2, 2, 6.1; the core tests and the fixture test; the API docs entries;
+   1. core: sections 1.1, 2, 6.1; the core tests and the fixture test; the API docs entries;
    2. the fixture and the generated API files from CI's patch, and the CI guide (6.5);
-   3. Kotlin: sections 1.3, 1.5, 6.2, and its tests;
-   4. iOS: sections 1.4, 1.5, 6.3, and its tests.
+   3. Kotlin: sections 1.2, 1.4, 6.2, its tests and its preview;
+   4. iOS: sections 1.3, 1.4, 6.3, its tests and its previews;
+   5. the references of the previews, from `snapshots-remote.py … record`.
 
    The reduced build runs the `ci-tests` patterns `/code highlighting/`, `/SimpleX chat markdown/`,
    `/API types/`, `/TypeScript/` and `/Python/`; the kotlin and ios scopes run for the fixture.
