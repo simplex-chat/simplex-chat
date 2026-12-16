@@ -9,12 +9,14 @@ module MediaSandboxTests where
 import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8 (..), PixelRGB8 (..), PixelRGBA8 (..), convertRGBA8, dynamicMap, generateImage, pixelMap)
 import Codec.Picture.Bitmap (encodeBitmap)
 import Codec.Picture.Gif (GifDelay, GifLooping (..), decodeGif, decodeGifImages, encodeGifImage, encodeGifImages)
-import Codec.Picture.JPEGTurbo (encodeRGB)
+import Codec.Picture.JPEGTurbo (DecodeOptions (DecodeOptions), JpegHeader (..), Scale (..), encodeRGB, readJpegHeader)
+import qualified Codec.Picture.JPEGTurbo as JPEGTurbo
 import Codec.Picture.Jpg (decodeJpeg, encodeDirectJpegAtQualityWithMetadata)
 import Codec.Picture.Png (decodePng, encodeDynamicPng, encodePng)
 import Codec.Picture.Tiff (encodeTiff)
 import Control.Concurrent (forkIO, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar, takeMVar)
+import Control.Exception (bracket)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, void, when)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bits (complement, shiftR)
@@ -29,7 +31,7 @@ import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, peek, with)
+import Foreign (Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, nullPtr, peek, with)
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
@@ -41,6 +43,7 @@ import System.Info (os)
 import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import qualified System.Timeout as T
 import Test.Hspec
+import qualified TurboJPEG2 as TJ2
 
 #include "sandbox.h"
 
@@ -50,6 +53,7 @@ mediaSandboxTests = do
     it "should decode JPEG, PNG, GIF, BMP and TIFF as JuicyPixels does" testSameAsJuicyPixels
     it "should decode or refuse every test image of mozjpeg, libspng and libtiff" testLibraryImages
     it "should decode JPEG at the DCT scale, 1/8 to 1, that covers the box, then fit it to the box" testJpegScales
+    it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale that divides its sides" testSameAsJpegTurbo
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
@@ -167,6 +171,19 @@ testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
       let scale = minimum [1, fromIntegral bw / fromIntegral pw, fromIntegral bh / fromIntegral ph] :: Double
           side v = max 1 (floor (fromIntegral v * scale + 0.5))
        in (side pw, side ph)
+
+testSameAsJpegTurbo :: IO ()
+testSameAsJpegTurbo = do
+  files <- forM (["tests/fixtures/test.jpg", "tests/fixtures/logo.jpg"] <> map (jpegDir </>) ["testorig.jpg", "testimgint.jpg", "testimgari.jpg"]) \path -> (path,) <$> B.readFile path
+  generated <- sequence [(name <> " " <> show size,) <$> subsampledJpeg subsampling (photo size) | (name, subsampling) <- subsamplings, size <- [(5, 3), (33, 31), (129, 67), (136, 72)]]
+  forM_ (files <> generated) \(name, jpeg) -> do
+    Right JpegHeader {jpegWidth = w, jpegHeight = h} <- readJpegHeader jpeg
+    forM_ [(d, scale) | (d, scale) <- [(1, Full), (2, Half), (4, Quarter), (8, Eighth)], w `mod` d == 0, h `mod` d == 0] \(d, scale) -> do
+      Right expected <- JPEGTurbo.decodeJpeg (DecodeOptions scale maxImagePixels 128) jpeg
+      Right (_, size, pixels) <- framesOf defaultLimits (w `div` d, h `div` d) (InputBytes jpeg)
+      (name, d, size, V.length $ V.filter id $ V.zipWith (/=) pixels (rgba8 expected)) `shouldBe` (name, d, (w `div` d, h `div` d), 0)
+  where
+    subsamplings = [("4:4:4", TJ2.TJSAMP_444), ("4:2:2", TJ2.TJSAMP_422), ("4:2:0", TJ2.TJSAMP_420), ("4:4:0", TJ2.TJSAMP_440), ("4:1:1", TJ2.TJSAMP_411), ("grey", TJ2.TJSAMP_GRAY)]
 
 testCutOff :: IO ()
 testCutOff = do
@@ -701,6 +718,14 @@ scanStart :: ByteString -> Int
 scanStart jpeg = sos + 2 + fromIntegral (B.index jpeg (sos + 2)) * 256 + fromIntegral (B.index jpeg (sos + 3))
   where
     sos = B.length $ fst $ B.breakSubstring "\xFF\xDA" jpeg
+
+subsampledJpeg :: TJ2.TJSAMP -> Image PixelRGB8 -> IO ByteString
+subsampledJpeg subsampling Image {imageWidth, imageHeight, imageData} =
+  bracket TJ2.tjInitCompress TJ2.tjDestroy \compressor -> V.unsafeWith imageData \pixels -> with nullPtr \buffer -> with 0 \size -> do
+    0 <- TJ2.tjCompress2 compressor (castPtr pixels) (fromIntegral imageWidth) 0 (fromIntegral imageHeight) TJ2.TJPF_RGB buffer size subsampling 90 mempty
+    jpeg <- peek buffer
+    bytes <- peek size
+    B.packCStringLen (castPtr jpeg, fromIntegral bytes) <* TJ2.tjFree jpeg
 
 jpegOfSize :: (Int, Int) -> ByteString -> ByteString
 jpegOfSize (w, h) jpeg = go 2
