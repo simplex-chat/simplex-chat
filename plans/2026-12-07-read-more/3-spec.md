@@ -156,7 +156,7 @@ struct FullMessageView: View {
 func itemText(_ ci: ChatItem) -> String
 // FramedItemView: master's modifiers of ciMsgContentView and its media width, around the text or its fold
 @ViewBuilder private func textFrame<V: View>(
-    _ ci: ChatItem, _ rtl: Bool, _ background: Color, @ViewBuilder content: () -> V
+    _ ci: ChatItem, _ rtl: Bool, _ background: Color, _ content: V
 ) -> some View
 
 // Shared/Views/Chat/ChatView.swift
@@ -180,9 +180,7 @@ struct ReadMoreRow<Content: View>: View {
 @State var extendedVersions: Set<Int64>                    // ChatItemInfoView; internal, as the snapshot test sets it
 var openModal: ((Format) -> Void)?                         // TextBubble
 // ChatItemInfoView: master's modifiers and Share and Copy menu of a version bubble, around the bubble or its fold
-private func versionFrame<V: View>(
-    _ itemVersion: ChatItemVersion, _ backgroundColor: Color, @ViewBuilder content: () -> V
-) -> some View
+private func versionFrame<V: View>(_ itemVersion: ChatItemVersion, _ backgroundColor: Color, _ content: V) -> some View
 ```
 
 ## 2. State machines
@@ -479,8 +477,8 @@ iOS:
   - `FramedItemView` has the parameters `isFoldCandidate` and `readMore`, and no new environment read.
 - `ciMsgContentView` (`:435-471`) makes its `MsgContentView` in a closure, `message`,
   and puts it in the generic `textFrame`, master's modifiers and media width, so no wrapper view is added:
-  - not a candidate: `textFrame(ci, rtl, background, content: message)`, as master;
-  - a candidate: `textFrame(ci, rtl, background) { ReadMoreFold(..., content: message, readMoreLine: {...}) }`:
+  - not a candidate: `textFrame(ci, rtl, background, message())`, as master;
+  - a candidate: `textFrame(ci, rtl, background, ReadMoreFold(..., content: message, readMoreLine: {...}))`:
   - `foldLimits(ci.meta)`, the line height of 6.1, and `folds: readMore != nil`;
   - `background`, the colour it passes as `containerBackground` (`:458`);
   - the Read more line: `MsgContentView` of `NSLocalizedString("Read more", comment: "profile description teaser")`
@@ -690,9 +688,9 @@ Kotlin, `views/chat/ChatItemInfoView.kt`:
 iOS, `Shared/Views/Chat/ChatItemInfoView.swift`:
 - `@State var extendedVersions: Set<Int64> = []` in `ChatItemInfoView` (`:14-24`).
   The versions are in a `LazyVStack` (`:259-263`), whose rows lose their own state when they are scrolled away.
-- `itemVersionView` (`:277-306`) makes its `textBubble` in a closure, `bubble`, and passes a closure
-  to the generic `versionFrame`, master's modifiers and menu: `versionFrame(…, content: bubble)` as master,
-  or for `foldCandidate(its text, limits)` `versionFrame(…) { ReadMoreFold(..., content: bubble, readMoreLine: ...) }`:
+- `itemVersionView` (`:277-306`) makes its `textBubble` in a closure, `bubble`, and puts it in the generic
+  `versionFrame`, master's modifiers and menu: `bubble()` as master, or for `foldCandidate(its text, limits)`
+  `ReadMoreFold(..., content: bubble, readMoreLine: ...)`:
   - `lineHeight + leading` of the body font, `background` the bubble's colour,
     `folds` when the version is not in `extendedVersions`;
   - the Read more line: `textBubble` of one `.modal(Format.modalMessage)` segment,

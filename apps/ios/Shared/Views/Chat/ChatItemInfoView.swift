@@ -282,25 +282,23 @@ struct ChatItemInfoView: View {
             if foldCandidate(itemVersion.msgContent.text, foldLimits(ci.meta)) {
                 let readMore = NSLocalizedString("Read more", comment: "profile description teaser")
                 let font = UIFont.preferredFont(forTextStyle: .body)
-                versionFrame(itemVersion, backgroundColor) {
-                    ReadMoreFold(
-                        limits: foldLimits(ci.meta),
-                        lineHeight: font.lineHeight + font.leading,
-                        background: backgroundColor,
-                        folds: !extendedVersions.contains(itemVersion.chatItemVersionId),
-                        plainText: itemVersion.msgContent.text,
-                        maxTextWidth: maxWidth - 24,
-                        content: bubble,
-                        readMoreLine: {
-                            textBubble(
-                                readMore, [FormattedText(text: readMore, format: .modal(modalName: Format.modalMessage, text: ""))], nil, nil, backgroundColor: backgroundColor,
-                                openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }
-                            )
-                        }
-                    )
-                }
+                versionFrame(itemVersion, backgroundColor, ReadMoreFold(
+                    limits: foldLimits(ci.meta),
+                    lineHeight: font.lineHeight + font.leading,
+                    background: backgroundColor,
+                    folds: !extendedVersions.contains(itemVersion.chatItemVersionId),
+                    plainText: itemVersion.msgContent.text,
+                    maxTextWidth: maxWidth - 24,
+                    content: bubble,
+                    readMoreLine: {
+                        textBubble(
+                            readMore, [FormattedText(text: readMore, format: .modal(modalName: Format.modalMessage, text: ""))], nil, nil, backgroundColor: backgroundColor,
+                            openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }
+                        )
+                    }
+                ))
             } else {
-                versionFrame(itemVersion, backgroundColor, content: bubble)
+                versionFrame(itemVersion, backgroundColor, bubble())
             }
             let ts = localTimestamp(itemVersion.itemVersionTs)
             (current ? Text("\(ts) (current)") : Text(ts))
@@ -311,8 +309,8 @@ struct ChatItemInfoView: View {
         .frame(maxWidth: maxWidth, alignment: .leading)
     }
 
-    private func versionFrame<V: View>(_ itemVersion: ChatItemVersion, _ backgroundColor: Color, @ViewBuilder content: () -> V) -> some View {
-        content()
+    private func versionFrame<V: View>(_ itemVersion: ChatItemVersion, _ backgroundColor: Color, _ content: V) -> some View {
+        content
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(backgroundColor)

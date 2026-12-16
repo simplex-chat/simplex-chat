@@ -462,37 +462,35 @@ struct FramedItemView: View {
         }
         if isFoldCandidate {
             let font = UIFont.preferredFont(forTextStyle: .body)
-            textFrame(ci, rtl, background) {
-                ReadMoreFold(
-                    limits: foldLimits(ci.meta),
-                    lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,
-                    background: background,
-                    folds: readMore != nil,
-                    plainText: text,
-                    maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24,
-                    content: message,
-                    readMoreLine: {
-                        let readMoreText = NSLocalizedString("Read more", comment: "profile description teaser")
-                        MsgContentView(
-                            chat: chat,
-                            text: readMoreText,
-                            formattedText: [FormattedText(text: readMoreText, format: .modal(modalName: Format.modalMessage, text: ""))],
-                            textStyle: .body,
-                            meta: ci.meta,
-                            encrypted: ci.encryptedFile,
-                            signedFileVerified: ci.file?.loaded,
-                            openModal: { _ in readMore?() }
-                        )
-                    }
-                )
-            }
+            textFrame(ci, rtl, background, ReadMoreFold(
+                limits: foldLimits(ci.meta),
+                lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,
+                background: background,
+                folds: readMore != nil,
+                plainText: text,
+                maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24,
+                content: message,
+                readMoreLine: {
+                    let readMoreText = NSLocalizedString("Read more", comment: "profile description teaser")
+                    MsgContentView(
+                        chat: chat,
+                        text: readMoreText,
+                        formattedText: [FormattedText(text: readMoreText, format: .modal(modalName: Format.modalMessage, text: ""))],
+                        textStyle: .body,
+                        meta: ci.meta,
+                        encrypted: ci.encryptedFile,
+                        signedFileVerified: ci.file?.loaded,
+                        openModal: { _ in readMore?() }
+                    )
+                }
+            ))
         } else {
-            textFrame(ci, rtl, background, content: message)
+            textFrame(ci, rtl, background, message())
         }
     }
 
-    @ViewBuilder private func textFrame<V: View>(_ ci: ChatItem, _ rtl: Bool, _ background: Color, @ViewBuilder content: () -> V) -> some View {
-        let v = content()
+    @ViewBuilder private func textFrame<V: View>(_ ci: ChatItem, _ rtl: Bool, _ background: Color, _ content: V) -> some View {
+        let v = content
         .environment(\.containerBackground, UIColor(background))
         .multilineTextAlignment(rtl ? .trailing : .leading)
         .padding(.vertical, chatLayout == .terminal ? 0 : 6)
