@@ -317,10 +317,10 @@ line is `stripe: intent <id> is cancelled after 3 declined card payments in a ro
 cannot be tried on it one after another, and the buyer starts a new checkout. Add Radar rules in the
 Dashboard too, such as blocking a card fingerprint or IP address that has failed several times.
 
-Both pages read `publishable_key` from `GET /api/config`, which every port answers with
+The badges page reads `publishable_key` from `GET /api/config`, which every port answers with
 `{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart", "stripePublishableKey"} | null}`, so the ini is the only place
-the key is set and the built pages are served as they are. The badges site's key is `[stripe]`'s;
-the names page's is `names.stripePublishableKey`, `[names_stripe]`'s, absent without that section. With no `[stripe]` section the key is
+its key is set and the built page is served as it is. The badges site's key is `[stripe]`'s;
+`names.stripePublishableKey` is `[names_stripe]`'s, absent without that section, and the names page does not read it: the card page that the names page frames from pay.simplex.domains holds the names key (simplex.domains `webapp/src/site.ts`), so a new key of `[names_stripe]` is a release of the card page. With no `[stripe]` section the key is
 `null` and the page shows its development stand-in card form. The dev mock
 (`web/mock/server.py`) answers the same route from `$STRIPE_PUBLISHABLE_KEY`, since it runs
 without an ini.
@@ -797,8 +797,8 @@ The names site is on when, and only when, the ini has `[names]`. Its `[listener]
 The service refuses to start with any of these keys but no `[names]`, and with `names_port` and
 `serve_webapp = off`. It also refuses to start when a build it serves is not a directory, naming
 the setting, so a local run that keeps a default path stops there. It never writes to either build:
-both pages read what differs between deployments, the names mode and the Stripe publishable key,
-from `GET /api/config`.
+both pages read what differs between deployments from `GET /api/config`: the badges page its Stripe
+publishable key, the names page the names mode.
 
 With `serve_webapp = on` (all in one), the service listens on both ports, and each serves only its
 own site: every path outside `/api/` and `/webhooks/` is a file of that site, `/` and `/index.html`
@@ -979,10 +979,10 @@ api.simplex.domains {
   serves `webapps/names`, change its block first, then run `docker compose up -d --build webapps`,
   which deletes that folder, as the `webapps` image no longer includes the names site; it rebuilds
   and runs the `webapps` container alone, so the store service keeps running.
-- Stripe.js runs on simplex.domains itself, in the document that keeps the owner codes and prepaid
-  codes in `localStorage`. The owner accepted this on 2026-10-20, rather than a Checkout redirect
-  or a separate card origin. Scripts and frames are allowed only from this origin and Stripe's
-  hosts.
+- Stripe.js runs only in the card page on pay.simplex.domains, which the names page frames, apart
+  from the document that keeps the owner codes and prepaid codes in `localStorage`;
+  simplex-chat/pay.simplex.domains deploys the card page. The names page's policy allows scripts
+  only from its own origin and frames only from the card page's.
 
 With `serve_webapp = on`, the service serves both sites itself, as in development, so each host
 block proxies everything to its site's port, `badges_port` and `names_port`, with its site's
