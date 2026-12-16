@@ -1882,6 +1882,7 @@ jobs:
         timeout-minutes: 30
         shell: msys2 {0}
         env:
+          MSYS2_ARG_CONV_EXCL: "*"
           TESTS: "/Media sandbox/\n/Image resize/"
           ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
         run: |
