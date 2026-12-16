@@ -329,7 +329,7 @@ Readers, by the signature of the bytes:
 
 | Format | Reads | Decode size | Behaviour |
 |---|---|---|---|
-| JPEG | in parts, 64 KiB at a time | the smallest DCT scale, 1/8 to 1/2, that covers the box in the EXIF orientation; full size otherwise | past libjpeg-turbo's warnings; missing blocks grey; refused before the first scan; at most 500 scans; Adobe CMYK inverted, other CMYK as Chrome (D26) |
+| JPEG | in parts, 64 KiB at a time | the smallest DCT scale, 1/8 to 1, that covers the box in the EXIF orientation, then fitted to the box by master's resize (stb's default filter) | past libjpeg-turbo's warnings; missing blocks grey; refused before the first scan; at most 500 scans; Adobe CMYK inverted, other CMYK as Chrome (D26) |
 | PNG | in parts | fitted to the box | a PNG cut off after its pixels is shown; one cut off within them is refused (D26) |
 | WebP | whole | covering the box in either orientation | EXIF orientation as Android's decoder; animations by libwebp's animation decoder |
 | GIF, BMP | whole | fitted to the box | |

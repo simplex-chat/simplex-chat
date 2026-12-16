@@ -208,35 +208,38 @@ static void fit_within(uint32_t box_width, uint32_t box_height, uint32_t *width,
   *height = (uint32_t)fmax(1, round(header.height * scale));
 }
 
-static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t playback, uint32_t *width, uint32_t *height)
+static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t playback, uint32_t *width, uint32_t *height, uint32_t *decode_width,
+                               uint32_t *decode_height)
 {
   const int swapped = header.orientation >= 5;
   uint32_t other_width, other_height, scale;
 
   fit_within(swapped ? box_height : box_width, swapped ? box_width : box_height, width, height);
+  *decode_width = *width;
+  *decode_height = *height;
   if (playback == PLAYBACK_STILL && header.format == FORMAT_JPEG) {
     for (scale = 8; scale > 1 && (ceil_div(header.width, scale) < *width || ceil_div(header.height, scale) < *height); scale /= 2)
       ;
-    *width = (uint32_t)ceil_div(header.width, scale);
-    *height = (uint32_t)ceil_div(header.height, scale);
+    *decode_width = (uint32_t)ceil_div(header.width, scale);
+    *decode_height = (uint32_t)ceil_div(header.height, scale);
   } else if (playback == PLAYBACK_STILL && header.format == FORMAT_WEBP) {
     fit_within(swapped ? box_width : box_height, swapped ? box_height : box_width, &other_width, &other_height);
-    *width = maximum(maximum(*width, other_width), (uint32_t)ceil_div(header.width, 256));
-    *height = maximum(maximum(*height, other_height), (uint32_t)ceil_div(header.height, 256));
+    *width = *decode_width = maximum(maximum(*width, other_width), (uint32_t)ceil_div(header.width, 256));
+    *height = *decode_height = maximum(maximum(*height, other_height), (uint32_t)ceil_div(header.height, 256));
   }
-  return (uint64_t)*width * *height > SANDBOX_MAX_PIXELS ? guest_too_large : NULL;
+  return (uint64_t)*decode_width * *decode_height > SANDBOX_MAX_PIXELS ? guest_too_large : NULL;
 }
 
 __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32_t box_width, uint32_t box_height, uint32_t memory_mb, uint32_t playback)
 {
   Image image = {0};
-  uint32_t width, height;
-  const char *error = decode_size(box_width, box_height, playback, &width, &height);
+  uint32_t width, height, decode_width, decode_height;
+  const char *error = decode_size(box_width, box_height, playback, &width, &height, &decode_width, &decode_height);
 
   if (!error && playback == PLAYBACK_STILL) {
-    error = decode_image(size, width, height, memory_mb, 1, &image);
+    error = decode_image(size, decode_width, decode_height, memory_mb, 1, &image);
     if (!error)
-      error = frames_still(&image, width, height, header.orientation);
+      error = frames_still(&image, decode_width, decode_height, width, height, header.orientation);
   } else if (!error) {
     error = frames_animate(whole, size, header.format, width, height, header.frames, header.orientation, &image);
   }
