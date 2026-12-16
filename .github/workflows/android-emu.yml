@@ -252,7 +252,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.variants || '[]') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 360
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
