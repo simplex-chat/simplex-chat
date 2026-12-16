@@ -283,8 +283,8 @@ of the streamed replies in simplexmq is merged, with cabal.project referencing i
    - the views;
    - the bot API docs.
 2. The directory: the search answered as lines, with its tests.
-3. The apps: the changes of #7939 merged into the branch, then the search filling in, with the tests on recorded
-   core responses.
+3. The apps: the changes of #7939 merged into the branch, once the owner confirms it;
+   then the search filling in, with the tests on recorded core responses.
 
 [pr7939]: https://github.com/simplex-chat/simplex-chat/pull/7939
 [ct449]: ../../src/Simplex/Chat/Controller.hs#L449-L450

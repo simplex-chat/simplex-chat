@@ -170,7 +170,7 @@ Design choices, each with its reason:
 - **A stream asked for by the request.** With `stream=`, the core accepts more than one blob and decodes lines,
   as R9 of the streamed replies plan requires. Without it, a request gets one JSON object as today.
 - **The stream reference given by the app.** The app matches events to the search, and cancels it, by it.
-- **Pictures as in #7939.** Each entry has the group's picture, and the apps show it as #7939 does,
+- **Pictures as in #7939 (Q6).** Each entry has the group's picture, and the apps show it as #7939 does,
   so the look of the results is the look of #7939.
 
 ## 7. Core types
