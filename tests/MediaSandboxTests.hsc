@@ -39,6 +39,7 @@ import System.Exit (ExitCode (..), die, exitSuccess)
 import System.FilePath ((</>))
 import System.Info (os)
 import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
+import qualified System.Timeout as T
 import Test.Hspec
 
 #include "sandbox.h"
@@ -68,6 +69,7 @@ mediaSandboxTests = do
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
+    it "should run three calls of inputs over 64 KiB at once, and a small open beside them" $ alone "testSmallBesideLarge"
     it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
@@ -92,6 +94,7 @@ aloneTests =
     ("testDeadlinesOfConcurrentCalls", testDeadlinesOfConcurrentCalls),
     ("testWaitingCalls", testWaitingCalls),
     ("testDisplayBesidePrepares", testDisplayBesidePrepares),
+    ("testSmallBesideLarge", testSmallBesideLarge),
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
     ("testReplacedHandlers", testReplacedHandlers)
   ]
@@ -417,6 +420,36 @@ testDisplayBesidePrepares = do
   readIORef count `shouldReturn` 2
   putMVar release ()
   replicateM_ 2 $ takeMVar entered
+  mapM takeMVar results >>= (`shouldSatisfy` all isRight)
+
+testSmallBesideLarge :: IO ()
+testSmallBesideLarge = do
+  large <- B.readFile "tests/fixtures/test.jpg"
+  small <- B.readFile $ jpegDir </> "testorig.jpg"
+  entered <- newEmptyMVar
+  release <- newEmptyMVar
+  count <- newIORef (0 :: Int)
+  results <- replicateM 4 do
+    first <- newIORef True
+    let blocked = readerInput large \offset p n -> do
+          isFirst <- atomicModifyIORef' first (False,)
+          when isFirst do
+            atomicModifyIORef' count \c -> (c + 1, ())
+            putMVar entered ()
+            readMVar release
+          bytesReader large offset p n
+    done <- newEmptyMVar
+    _ <- forkIO $ putMVar done =<< framesOf defaultLimits wholeBox blocked
+    pure done
+  replicateM_ 3 $ takeMVar entered
+  shown <- newEmptyMVar
+  _ <- forkIO $ putMVar shown =<< pixelsOf small
+  beside <- T.timeout 10000000 $ takeMVar shown
+  running <- readIORef count
+  putMVar release ()
+  takeMVar entered
+  fmap isRight beside `shouldBe` Just True
+  running `shouldBe` 3
   mapM takeMVar results >>= (`shouldSatisfy` all isRight)
 
 testDeadlineInReadCallback :: IO ()
