@@ -812,6 +812,7 @@ testInlineFileChatRestart =
     \alice bob -> do
       smId <- receiveVoiceInvitation alice bob IFMSent
       receiveFirstChunk alice bob smId
+      (withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT count(1) FROM commands" :: IO [[Int]]) `shouldEventuallyReturn` [[0]]
       alice ##> "/_stop"
       alice <## "chat stopped"
       alice ##> "/_start"
