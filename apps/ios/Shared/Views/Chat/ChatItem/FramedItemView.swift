@@ -468,22 +468,22 @@ struct FramedItemView: View {
                 background: background,
                 folds: readMore != nil,
                 plainText: text,
-                maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24
-            ) {
-                message()
-            } readMoreLine: {
-                let readMoreText = NSLocalizedString("Read more", comment: "profile description teaser")
-                MsgContentView(
-                    chat: chat,
-                    text: readMoreText,
-                    formattedText: [FormattedText(text: readMoreText, format: .modal(modalName: Format.modalMessage, text: ""))],
-                    textStyle: .body,
-                    meta: ci.meta,
-                    encrypted: ci.encryptedFile,
-                    signedFileVerified: ci.file?.loaded,
-                    openModal: { _ in readMore?() }
-                )
-            })
+                maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24,
+                content: message,
+                readMoreLine: {
+                    let readMoreText = NSLocalizedString("Read more", comment: "profile description teaser")
+                    MsgContentView(
+                        chat: chat,
+                        text: readMoreText,
+                        formattedText: [FormattedText(text: readMoreText, format: .modal(modalName: Format.modalMessage, text: ""))],
+                        textStyle: .body,
+                        meta: ci.meta,
+                        encrypted: ci.encryptedFile,
+                        signedFileVerified: ci.file?.loaded,
+                        openModal: { _ in readMore?() }
+                    )
+                }
+            ))
         } else {
             textFrame(ci, rtl, background, message())
         }

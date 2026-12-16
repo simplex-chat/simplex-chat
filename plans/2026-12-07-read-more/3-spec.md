@@ -179,11 +179,8 @@ struct ReadMoreRow<Content: View>: View {
 // Shared/Views/Chat/ChatItemInfoView.swift
 @State var extendedVersions: Set<Int64>                    // ChatItemInfoView; internal, as the snapshot test sets it
 var openModal: ((Format) -> Void)?                         // TextBubble
-// ChatItemInfoView: a candidate version in ReadMoreFold, with the modifiers of master's version bubble
-private func readMoreVersionBubble(
-    _ itemVersion: ChatItemVersion, _ maxWidth: CGFloat, _ backgroundColor: Color
-) -> some View
-@ViewBuilder private func versionMenu(_ itemVersion: ChatItemVersion) -> some View   // master's Share and Copy
+// ChatItemInfoView: master's modifiers and Share and Copy menu of a version bubble, around the bubble or its fold
+private func versionFrame<V: View>(_ itemVersion: ChatItemVersion, _ backgroundColor: Color, _ content: V) -> some View
 ```
 
 ## 2. State machines
@@ -397,9 +394,9 @@ The text box of the item view draws the fold. The meta is unchanged (D22).
 
 Kotlin, `views/chat/item/FramedItemView.kt`:
 - `itemText(ci)` is the expression at `:521`, which `CIMarkdownText` uses in its place.
-- `CIMarkdownText` (`:506-550`) draws its `MarkdownText` in `ReadMoreFold`, inside its padding box,
-  when `longText` of `LocalItemContext` is set, which the row sets only for a fold candidate;
-  else it draws the `MarkdownText` of master:
+- `CIMarkdownText` (`:506-550`) makes master's `MarkdownText` call once, in a composable lambda `message`:
+  inside its padding box, `ReadMoreFold(..., content = message)` when `longText` of `LocalItemContext` is set,
+  which the row sets only for a fold candidate; else `message()`:
   - `foldLimits(ci.meta)`, and the `lineHeight` of its style, which it names `style`;
   - `readMore` and `longText` of `LocalItemContext`;
   - the Read more line: `MarkdownText` of `MR.strings.whats_new_read_more` as one `Format.Modal(Message)` segment,
@@ -481,7 +478,7 @@ iOS:
 - `ciMsgContentView` (`:435-471`) makes its `MsgContentView` in a closure, `message`,
   and puts it in the generic `textFrame`, master's modifiers and media width, so no wrapper view is added:
   - not a candidate: `textFrame(ci, rtl, background, message())`, as master;
-  - a candidate: `textFrame(ci, rtl, background, ReadMoreFold(...) { message() } readMoreLine: {...})`:
+  - a candidate: `textFrame(ci, rtl, background, ReadMoreFold(..., content: message, readMoreLine: {...}))`:
   - `foldLimits(ci.meta)`, the line height of 6.1, and `folds: readMore != nil`;
   - `background`, the colour it passes as `containerBackground` (`:458`);
   - the Read more line: `MsgContentView` of `NSLocalizedString("Read more", comment: "profile description teaser")`
@@ -677,8 +674,9 @@ Each version is folded with the limits of its item (`foldLimits(ci.meta)`), by i
 
 Kotlin, `views/chat/ChatItemInfoView.kt`:
 - `ChatItemInfoView` (`:49`): `val extendedVersions = remember { mutableStateOf(setOf<Long>()) }`.
-- `ItemVersionView` (`:78-128`) draws its `TextBubble` in `ReadMoreFold`
-  when `remember(text, ci.meta.silent) { foldCandidate(text, limits) }`, else as master:
+- `ItemVersionView` (`:78-128`) makes master's `TextBubble` call once, in a composable lambda `bubble`:
+  `ReadMoreFold(..., content = bubble)` when `remember(text, ci.meta.silent) { foldCandidate(text, limits) }`,
+  else `bubble()`:
   - the line height 22 sp, of the default style of `MarkdownText` (`views/chat/item/TextItemView.kt:194`);
   - `readMore`, made in the candidate branch only, is null when the version is in `extendedVersions`,
     else it adds the version;
@@ -690,15 +688,16 @@ Kotlin, `views/chat/ChatItemInfoView.kt`:
 iOS, `Shared/Views/Chat/ChatItemInfoView.swift`:
 - `@State var extendedVersions: Set<Int64> = []` in `ChatItemInfoView` (`:14-24`).
   The versions are in a `LazyVStack` (`:259-263`), whose rows lose their own state when they are scrolled away.
-- `itemVersionView` (`:277-306`) draws master's bubble, unless `foldCandidate(its text, limits)`;
-  then `readMoreVersionBubble` draws its `textBubble` in `ReadMoreFold`, with the same modifiers and menu:
+- `itemVersionView` (`:277-306`) makes its `textBubble` in a closure, `bubble`, and puts it in the generic
+  `versionFrame`, master's modifiers and menu: `bubble()` as master, or for `foldCandidate(its text, limits)`
+  `ReadMoreFold(..., content: bubble, readMoreLine: ...)`:
   - `lineHeight + leading` of the body font, `background` the bubble's colour,
     `folds` when the version is not in `extendedVersions`;
   - the Read more line: `textBubble` of one `.modal(Format.modalMessage)` segment,
     with `openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }`.
 - `textBubble` and `TextBubble` (`:308-339`) pass `openModal` to `MarkdownView`.
   It passes it to both `msgTextResultView` calls (`MsgContentView.swift:862, 868`).
-- Share and Copy of a version (`:286-297`) are unchanged; both bubbles take them from `versionMenu`.
+- Share and Copy of a version (`:286-297`) are unchanged, in `versionFrame`.
 
 ### 6.6. Drag selection on desktop
 
