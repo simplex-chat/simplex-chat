@@ -1872,7 +1872,6 @@ jobs:
           sed -i "s/, unix /--, unix /" simplex-chat.cabal
           cbits/media-sandbox/tools/prepare.sh
           cabal build -j --enable-tests ${{ env.ghc_options }}
-          echo "test_bin=$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)" >> $GITHUB_OUTPUT
           rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
           path=$(cabal list-bin simplex-chat | tail -n 1)
           echo "bin_path=$path" >> $GITHUB_OUTPUT
@@ -1888,7 +1887,8 @@ jobs:
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo):$PWD/dist-newstyle/openssl-3.0.15
           mkdir -p tests/tmp
-          scripts/ci/run-tests.sh '${{ steps.windows_cli_build.outputs.test_bin }}'
+          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
+          scripts/ci/run-tests.sh "$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)"
 
       - name: Compute dependency cache key
         id: hash-deps
