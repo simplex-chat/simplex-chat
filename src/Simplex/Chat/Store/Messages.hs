@@ -3586,9 +3586,9 @@ getGroupReactions db GroupInfo {groupId} m itemMemberId itemSharedMId sent =
       (groupId, groupMemberId' m, itemMemberId, itemSharedMId, BI sent)
 
 getGroupNoItemReactionCount :: DB.Connection -> GroupInfo -> GroupMember -> IO Int
-getGroupNoItemReactionCount db GroupInfo {groupId} m =
-  fromOnly . head
-    <$> DB.query
+getGroupNoItemReactionCount db GroupInfo {groupId} m = do
+  [Only n] <-
+    DB.query
       db
       [sql|
         SELECT COUNT(1)
@@ -3609,6 +3609,7 @@ getGroupNoItemReactionCount db GroupInfo {groupId} m =
           ))
       |]
       (groupId, groupMemberId' m, BI False, GCUserMember)
+  pure n
 
 setGroupReaction :: DB.Connection -> GroupInfo -> GroupMember -> Maybe MemberId -> SharedMsgId -> Bool -> MsgReaction -> Bool -> MessageId -> UTCTime -> IO ()
 setGroupReaction db GroupInfo {groupId} m itemMemberId itemSharedMId sent reaction add msgId reactionTs
