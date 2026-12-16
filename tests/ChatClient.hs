@@ -411,7 +411,11 @@ startTestChat_ ps@TestParams {tmpPath, printOutput} db cfg_ opts_ dbPrefix user 
   pure TestCC {chatController = cc, chatTerminal = ct, chatAsync, termQ, printOutput, ccParams = ps}
 
 stopTestChat :: TestParams -> TestCC -> IO ()
+#if defined(dbPostgres)
+stopTestChat _ TestCC {chatController = cc@ChatController {smpAgent, chatStore}, chatAsync} = do
+#else
 stopTestChat ps TestCC {chatController = cc@ChatController {smpAgent, chatStore}, chatAsync} = do
+#endif
   stopped <- async $ do
     stopChatController cc
     cancel chatAsync

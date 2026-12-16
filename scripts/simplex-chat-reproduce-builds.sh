@@ -6,10 +6,8 @@ TAG="$1"
 tempdir="$(mktemp -d)"
 init_dir="$PWD"
 
-ghc='9.6.3'
-
 repo_name="simplex-chat"
-repo="https://github.com/simplex-chat/${repo_name}"
+repo="https://github.com/${2:-simplex-chat}/${repo_name}"
 
 image_name='sx-local'
 container_name='sx-builder'
@@ -55,7 +53,6 @@ for os_pair in ${oses}; do
         --no-cache \
         --build-arg TAG="${os}" \
         --build-arg HASH="${hash}" \
-        --build-arg GHC="${ghc}" \
         --build-arg=USER_UID="$(id -u)" \
         --build-arg=USER_GID="$(id -g)" \
         -f "${tempdir}/${repo_name}/Dockerfile.build" \
