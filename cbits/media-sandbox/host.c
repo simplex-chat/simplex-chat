@@ -41,6 +41,8 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define WORKER_STACK ((size_t)8 << 20)
 #define MAX_WORKERS 4
 #define MAX_PREPARING 2
+#define MAX_LARGE_INPUTS 3
+#define LARGE_INPUT ((uint32_t)64 << 10)
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -1172,17 +1174,19 @@ static void serve(worker *w)
 
 static worker *idle_workers;
 
-static uint32_t workers, preparing;
+static uint32_t workers, preparing, large_inputs;
 
-static worker *take_worker(uint32_t call)
+static worker *take_worker(const sandbox *session)
 {
-  const int prepare = call == CALL_PREPARE;
+  const int prepare = session->call == CALL_PREPARE;
+  const int large = session->size > LARGE_INPUT;
   worker *w;
 
   lock_pool();
-  while ((!idle_workers && workers == MAX_WORKERS) || (prepare && preparing == MAX_PREPARING))
+  while ((!idle_workers && workers == MAX_WORKERS) || (prepare && preparing == MAX_PREPARING) || (large && large_inputs == MAX_LARGE_INPUTS))
     wait_pool();
   preparing += prepare;
+  large_inputs += large;
   if ((w = idle_workers))
     idle_workers = w->next_idle;
   else
@@ -1194,17 +1198,19 @@ static worker *take_worker(uint32_t call)
   lock_pool();
   workers--;
   preparing -= prepare;
+  large_inputs -= large;
   wake_pool();
   unlock_pool();
   return NULL;
 }
 
-static void give_back(worker *w, uint32_t call)
+static void give_back(worker *w, const sandbox *session)
 {
   lock_pool();
   w->next_idle = idle_workers;
   idle_workers = w;
-  preparing -= call == CALL_PREPARE;
+  preparing -= session->call == CALL_PREPARE;
+  large_inputs -= session->size > LARGE_INPUT;
   wake_pool();
   unlock_pool();
 }
@@ -1215,7 +1221,7 @@ int host_guarded(sandbox *session, Call call, void *argument)
   worker *w;
   int status;
 
-  if (!(w = take_worker(session->call)))
+  if (!(w = take_worker(session)))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->env.deadline_ns += sandbox_now_ns() - requested_ns;
   lock_worker(w);
@@ -1231,7 +1237,7 @@ int host_guarded(sandbox *session, Call call, void *argument)
     wait_worker(w);
   status = w->status;
   unlock_worker(w);
-  give_back(w, session->call);
+  give_back(w, session);
   return status;
 }
 
