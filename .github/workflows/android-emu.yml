@@ -396,6 +396,15 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Upload R8 mapping
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-mapping
+          path: apps/multiplatform/android/build/outputs/mapping/fossRelease/mapping.txt
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Check core imports
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python3 scripts/ci/android/check-imports.py "$RUNNER_TEMP/apk/$APK" arm64-v8a "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26"
@@ -439,13 +448,6 @@ jobs:
             mkdir -p "$RUNNER_TEMP/smoke-test/emulator-crashes"
             cp -r $crashes "$RUNNER_TEMP/smoke-test/emulator-crashes/"
           fi
-
-      - name: Retrace logcat
-        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
-        run: |
-          r8=$(find ~/.gradle/caches/modules-2/files-2.1/com.android.tools/r8 -name 'r8-*.jar' | sort -V | tail -n 1)
-          java -cp "$r8" com.android.tools.r8.retrace.Retrace apps/multiplatform/android/build/outputs/mapping/fossRelease/mapping.txt \
-            "$RUNNER_TEMP/smoke-test/app.log" > "$RUNNER_TEMP/smoke-test/app-retraced.log"
 
       - name: Stop test backend
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}

@@ -89,9 +89,14 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 - CI, R8: step "Shrink and obfuscate the Android app" runs R8 on the release builds of both flavors,
   as releases are built, and fails on an R8 error.
   On a `v*` tag it runs in build-linux without the other Kotlin steps,
-  and step "Upload Android mappings" adds R8's mappings to the release:
-  `simplex-android-foss-mapping.txt.gz` for the APKs and F-Droid, `simplex-android-google-mapping.txt.gz` for Google Play.
-  A mapping decodes the stack traces of its release: `retrace <mapping.txt> <trace>`,
+  and step "Upload Android mappings" adds R8's mapping of each flavor to the release:
+
+  | Asset | Decodes |
+  |---|---|
+  | `simplex-android-foss-mapping.txt.gz` | the release's APKs and F-Droid's APKs, of both ABIs |
+  | `simplex-android-google-mapping.txt.gz` | the app from Google Play; the bundle also contains it for Play Console |
+
+  The mapping decodes a stack trace of its build: `retrace <mapping.txt> <trace>`,
   with retrace of the Android SDK's command-line tools.
 - Local:
   ```sh
@@ -335,7 +340,7 @@ An agent that runs these workflows in a fork follows [app-tests-agent.md](app-te
 
 | Run | iOS | Desktop | Android |
 |---|---|---|---|
-| Scripted test, builds reused | about 25 min, plus the wait for a macOS runner, which the team's builds share (minutes to an hour) | about 13 min | about 15 min |
+| Scripted test, builds reused | about 25 min, plus the wait for a macOS runner, which the team's builds share (minutes to an hour) | about 13 min | about 20 min |
 | The core rebuilt, after Haskell changes | 30–45 min more | about 25 min more | about 27 min more |
 | With the test backend | 20–45 min more when it is rebuilt, then about 10 min to start | about 30 min more when it is rebuilt, then a few minutes to start | as desktop, whose backend it shares |
 | With Claude on the smoke plan | 10–15 min more | about 4 min more | about 5 min more |

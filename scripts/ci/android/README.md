@@ -14,14 +14,14 @@ Every run builds the core library, and the backend when it's asked for, from the
 |---|---|---|
 | `plan` | reads the inputs, finds earlier core and backend builds | 10 s |
 | `core` | `build-core.sh`: `lib:simplex-chat` for aarch64-android with Nix, as `scripts/android/build-android.sh` builds them | skipped when reused, about 27 min not |
-| `app` | the release APK (`:android:assembleFossRelease` for arm64-v8a only), signed with a key made for the job; `check-imports.py`, the emulator, `smoke-test.sh`; logcat retraced with R8's mapping | about 13 min: APK 7–8, emulator 1.5, smoke test 3.5 (4 with the backend case, after 2.5 to start the backend) |
+| `app` | the release APK (`:android:assembleFossRelease` for arm64-v8a only), signed with a key made for the job, and R8's mapping of it; `check-imports.py`, the emulator, `smoke-test.sh` | about 18 min: APK 11, emulator 1.5, smoke test 4.5 (more with the backend case, after 2.5 to start the backend) |
 | `claude` (opt-in) | after `app` passed: its APK in a new emulator at the first screen, then Claude Code drives it | about 5 min, Claude 2.5 |
 | `backend` (opt-in) | desktop-linux's `build-backend.sh` | about 30 min, skipped when reused |
 | `release` (opt-in) | the latest release's arm64 APK, its signer checked against SimpleX's key, onboarding only | about 4 min |
 | `core-armv7a` (opt-in) | `build-core.sh` with `armv7a`: `lib:simplex-chat` for armv7a-android, with GHC 9.14.2 | skipped when reused, about 75–85 min not |
 | `app-armv7a` (opt-in) | after `core-armv7a`: the debug APK for armeabi-v7a only, as `chat.simplex.app.debug` named SimpleX Debug, so that it installs beside the released app; `check-imports.py`, the emulator with the image of API 30, `smoke-test.sh` without images | about 12 min: APK 5.5–8, emulator 1.5, smoke test 2.5 |
 
-Results are artifacts: `android-smoke-test` (numbered screenshots, the accessibility tree and the text of each, `steps.log`, `checks.txt`, logcat as `app.log` and, with the names that R8 obfuscated restored, `app-retraced.log`, `emulator.log`, and after a failed test the emulator's crash reports in `emulator-crashes/`), `android-armv7a-smoke-test`, `android-release-smoke-test`, `android-claude-test`, and the backend's logs; `android-app`, the APK for manual tests and the Claude job, and `android-app-armeabi-v7a`, the 32-bit APK for manual tests, are kept 14 days. The job summaries list the checks and the Claude usage.
+Results are artifacts: `android-smoke-test` (numbered screenshots, the accessibility tree and the text of each, `steps.log`, `checks.txt`, logcat as `app.log`, `emulator.log`, and after a failed test the emulator's crash reports in `emulator-crashes/`), `android-armv7a-smoke-test`, `android-release-smoke-test`, `android-claude-test`, and the backend's logs; `android-app`, the APK for manual tests and the Claude job, `android-mapping`, R8's mapping that decodes its stack traces (`retrace mapping.txt app.log`), and `android-app-armeabi-v7a`, the 32-bit APK for manual tests, are kept 14 days. The job summaries list the checks and the Claude usage.
 
 ## The emulator
 
