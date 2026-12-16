@@ -51,6 +51,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
   val appColors = MaterialTheme.appColors
   val uriHandler = LocalUriHandler.current
   val selection = remember { mutableStateOf<CIInfoTab>(CIInfoTab.History) }
+  val extendedVersions = remember { mutableStateOf(setOf<Long>()) }
 
   @Composable
   fun TextBubble(text: String, formattedText: List<FormattedText>?, markdownBlocks: List<MarkdownBlock>?, sender: String?, showMenu: MutableState<Boolean>, mentions: Map<String, CIMention>? = null, userMemberId: String? = null, ) {
@@ -88,12 +89,26 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
           .onRightClick { showMenu.value = true }
       ) {
         Box(Modifier.padding(vertical = 6.dp, horizontal = 12.dp)) {
-          TextBubble(text, ciVersion.formattedText, ciVersion.markdownBlocks, sender = null, showMenu = showMenu, mentions = ci.mentions,
-            userMemberId = when {
-              chatInfo is ChatInfo.Group -> chatInfo.groupInfo.membership.memberId
-              else -> null
-            }
-          )
+          val bubble = @Composable {
+            TextBubble(text, ciVersion.formattedText, ciVersion.markdownBlocks, sender = null, showMenu = showMenu, mentions = ci.mentions,
+              userMemberId = when {
+                chatInfo is ChatInfo.Group -> chatInfo.groupInfo.membership.memberId
+                else -> null
+              }
+            )
+          }
+          if (remember(text, ci.meta.silent) { foldCandidate(text, foldLimits(ci.meta)) }) {
+            val readMore = if (ciVersion.chatItemVersionId in extendedVersions.value) null else { { extendedVersions.value += ciVersion.chatItemVersionId } }
+            ReadMoreFold(foldLimits(ci.meta), 22.sp, readMore, longText = null, readMoreLine = {
+              val readMoreText = stringResource(MR.strings.whats_new_read_more)
+              MarkdownText(
+                readMoreText, listOf(FormattedText(readMoreText, Format.Modal(Format.Modal.Message, ""))), toggleSecrets = false,
+                linkMode = SimplexLinkMode.DESCRIPTION, onLinkLongClick = { showMenu.value = true }, onReadMore = readMore
+              )
+            }, content = bubble)
+          } else {
+            bubble()
+          }
         }
       }
       Row(Modifier.padding(start = 12.dp, top = 3.dp, bottom = 16.dp)) {
