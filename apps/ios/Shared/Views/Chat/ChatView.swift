@@ -2484,12 +2484,8 @@ struct ChatView: View {
                     copyButton(ci)
                 }
                 if let fileSource = fileSource, fileExists {
-                    if case .image = ci.content.msgContent, let picture = getLoadedPicture(ci.file) {
-                        if picture.frameCount > 1 {
-                            saveButton(file: fileSource)
-                        } else {
-                            saveButton(image: picture.image)
-                        }
+                    if case .image = ci.content.msgContent {
+                        saveButton(picture: ci.file, file: fileSource)
                     } else {
                         saveButton(file: fileSource)
                     }
@@ -2676,9 +2672,13 @@ struct ChatView: View {
             }
         }
 
-        func saveButton(image: UIImage) -> Button<some View> {
+        func saveButton(picture: CIFile?, file: CryptoFile) -> Button<some View> {
             Button {
-                UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                if let still = getLoadedPicture(picture), still.frameCount <= 1 {
+                    UIImageWriteToSavedPhotosAlbum(still.image, nil, nil, nil)
+                } else {
+                    saveCryptoFile(file)
+                }
             } label: {
                 Label(
                     NSLocalizedString("Save", comment: "chat item action"),

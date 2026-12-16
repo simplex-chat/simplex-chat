@@ -2507,6 +2507,40 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
     }
 
+    @MainActor
+    func testChatRowOpensItsPictureOnceForTheBubble() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "row-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1744, height: 1308), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let item = ChatItem(
+            chatDir: .directRcv,
+            meta: CIMeta.getSample(1, .now, "", .rcvRead),
+            content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .green)))),
+            file: CIFile.getSample(fileId: 9400, fileName: name, filePath: name)
+        )
+        var boxes: [Int32] = []
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            if let source, !String(cString: source).hasPrefix("data:") { boxes.append(width) }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let im = ItemsModel(secondaryIMFilter: nil)
+        im.reversedChatItems = [item]
+        let rows = ChatRows(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: im, mergedItems: MergedItems.create(im, []), terminal: false)
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: rows.environmentObject(ChatModel.shared).environmentObject(snapshotTheme(false).toAppTheme()))
+        window.frame = windowScene.screen.bounds
+        window.isHidden = false
+        settle()
+        window.isHidden = true
+        window.rootViewController = nil
+        XCTAssertEqual(boxes.count, 1)
+        XCTAssertLessThan(boxes.first ?? 4320, 4320)
+    }
+
     func testPreviewSizeWithoutKeepingItsFrame() throws {
         let size = CGSize(width: Int.random(in: 40...400), height: 42)
         let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
