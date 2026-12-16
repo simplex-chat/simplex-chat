@@ -10,8 +10,3 @@
 - D7 (Q3). The name address and its link to the SimpleX Names app are a later step of their own. 2026-12-15, on the plan's page.
 - D8 (Q5). The badge page's card form is left as it is. 2026-12-15, on the plan's page.
 - D9. The page holds no terms, prices, years or term start, and compares no answer of the service with them; they are taken from the service as before (R9). 2026-12-15, conversation.
-
-## Derived
-
-- From D1 and D2: the card page's Stripe key and its account, amount and currency checks are in the first pull request, so the card page is released once.
-- From the existing `/sale off`: new paid orders wait in the queue while the values change (R8).

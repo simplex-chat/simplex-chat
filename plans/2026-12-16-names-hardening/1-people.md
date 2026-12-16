@@ -56,7 +56,7 @@ sequenceDiagram
   N->>S: order, Bitcoin or Monero, or the queue's turn
   S->>V: invoice created
   V-->>S: address, its derivation index or subaddress indices
-  S->>S: address derived from the payee keys of [names_btcpay], Monero with its view key
+  S->>S: address derived from the payee keys of its names BTCPay settings, Monero with its view key
   alt derived address = BTCPay's
     S-->>N: invoice: address, proof
     N->>N: address derived from a held payee key and the proof
@@ -102,17 +102,19 @@ sequenceDiagram
 | R9, R10 | both: unchanged behaviour |
 | R11 | each |
 
-- R1 (U1, U6). The names page holds the chain id, the TLD, the addresses of the sponsor, the name policy and the resolver, the address of app.simplex.domains that Pay with ETH opens (`DAPP_URL`), and the payee keys: the receiving public keys of SimpleX's Bitcoin wallets and the primary addresses of its Monero wallets. It signs a registration, a terms acceptance and a link edit with these values only. The registrar and the controller need not be held: the sponsor and the name policy are each bound to one controller by an immutable (ens-contracts `docs/upgrades.md`).
+The card page's Stripe key and its checks are all in PR 1, so the card page is released once.
+
+- R1 (U1, U6). The names page holds the chain id, the TLD, the addresses of the sponsor, the name policy and the resolver, the address of app.simplex.domains that Pay with ETH opens, and the payee keys: the receiving public keys of SimpleX's Bitcoin wallets and the primary addresses of its Monero wallets. It signs a registration, a terms acceptance and a link edit with these values only. The registrar and the controller need not be held: the sponsor and the name policy are each bound to one controller by an immutable.
 - R2 (U2). The card page holds SimpleX's Stripe publishable key and the names page's origin. It draws the card form only for a PaymentIntent of that account, with the amount and the currency that the names page sends. A new Stripe key is a release of the card page.
 - R3 (U3). The names page loads no script from Stripe and frames only the card page's origin. The two pages accept each other's messages only from each other's origins.
-- R4 (U6). The service derives each name invoice's Bitcoin or Monero address from the payee keys of its `[names_btcpay]` section and compares it with BTCPay's: a Bitcoin address from the wallet's public key, as P2WPKH; a Monero subaddress from the wallet's primary address and its private view key, which the service holds as BTCPay's view-only wallet does (D6). It answers the invoice with the address's proof. An invoice whose address differs is cancelled and refused, and the operators are told once while it lasts, also when a queued order's invoice is refused and retried at each pass. Another wallet type stops the service's start with a report. Badge invoices are unchanged.
-- R5 (U6). The names page draws a Bitcoin or Monero address only when the proof derives it from one of its held payee keys. It keeps the address and the proof with the order in the buyer's browser.
+- R4 (U6). The service derives each name invoice's Bitcoin or Monero address from the payee keys of its BTCPay settings for names and compares it with BTCPay's: a Bitcoin address from the wallet's public key; a Monero subaddress from the wallet's primary address and its private view key, which the service holds as BTCPay's view-only wallet does (D6). It answers the invoice with the address's proof. An invoice whose address differs is cancelled and refused, and the operators are told once while it lasts, also when a queued order's invoice is refused and retried at each pass. Another wallet type stops the service's start with a report. Badge invoices are unchanged.
+- R5 (U6). The names page draws a Bitcoin or Monero address only when the proof derives it from one of its held payee keys.
 - R6 (U6). A payee key stays in the page's list until the last invoice paying to it has closed, so a new key is added by a page release before BTCPay uses it.
 - R7 (U4). A stored registration signature that the service's current values refuse is cleared, and the order waits, committed, for its page to sign again. A page that the service answers so loads its bundle again from its own host, so an open tab or the service worker does not sign with the old values. An order whose commitment the current values no longer make fails and is told to the operators.
-- R8 (U5). A held value changes only with a release of the page that holds it: the card page for the Stripe key, the names page for the others. The operators hold new paid orders with `/sale off` while the service and the pages are released.
+- R8 (U5). A held value changes only with a release of the page that holds it: the card page for the Stripe key, the names page for the others. The operators hold new paid orders with `/sale off` while the service and the pages are released. A switch to another Stripe account waits until the old account's open card invoices have closed; a new key of the same account needs no wait.
 - R9. Everything else that the page shows is taken from the service as before: availability, prices, terms, the term start, years, codes-only and the amount to pay.
 - R10. The dispute days that a registration signs follow the order's method as the service answers it, as now: they decide how long a registration can be ended, not where a signature or a payment goes.
-- R11. Each pull request is released in an order that keeps every release working: in PR 1, pay.simplex.domains serves the card page before the names page that frames it is merged, as simplex.domains deploys on every push to master; in PR 2, the service answers the proofs before the names page that requires them is merged. Before PR 1 is merged, pay.simplex.domains pins PR 1's head commit, which GitHub keeps under `refs/pull`, and serves the card page from it; after the squash merge, it is pinned again to the merged commit of master.
+- R11. Each pull request is released in an order that keeps every release working: in PR 1, pay.simplex.domains serves the card page before the names page that frames it is merged, as simplex.domains deploys on every push to master; in PR 2, the service answers the proofs before the names page that requires them is merged, and that page is merged only once every name invoice made before the service's release has closed, so an open invoice keeps its payment details. Before PR 1 is merged, pay.simplex.domains serves the card page from PR 1's head commit; after the merge, from the merged commit.
 
 Properties, with the store service's host under another's control and the pages intact:
 
@@ -126,9 +128,9 @@ Properties, with the store service's host under another's control and the pages 
 ```mermaid
 flowchart LR
   B[Buyer's browser]
-  N["Names page, simplex.domains<br/>GitHub Pages<br/>holds: chain id, TLD, sponsor, name policy,<br/>resolver, DAPP_URL, payee keys, card origin, API origin"]
+  N["Names page, simplex.domains<br/>GitHub Pages<br/>holds: chain id, TLD, sponsor, name policy,<br/>resolver, Pay with ETH address, payee keys, card origin, API origin"]
   C["Card page, pay.simplex.domains<br/>GitHub Pages<br/>holds: Stripe key, names page origin"]
-  S["Store service, api.simplex.domains<br/>[names_btcpay]: payee keys, Monero view key"]
+  S["Store service, api.simplex.domains<br/>names BTCPay settings: payee keys, Monero view key"]
   V[BTCPay, names store]
   T[Stripe]
   E[Ethereum contracts]

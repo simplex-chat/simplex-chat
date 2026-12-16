@@ -64,13 +64,12 @@ export type FromCard =
   moneroPrimaryAddresses: string[]
 ```
 
-`DAPP_URL` stays in `views/checkout.ts`, as master holds it. `ChainInfo` and `Checkout.chain` are removed: every chain value is read from `SITE`.
+`DAPP_URL`, the address that Pay with ETH opens, stays in `views/checkout.ts`, as master holds it. `ChainInfo` and `Checkout.chain` are removed: every chain value is read from `SITE`. The registrar and the controller are not held: the sponsor's `controller` and the name policy's `controller` and `registrar` are immutables (ens-contracts `docs/upgrades.md`).
 
 ```ts
 // api.ts
 export type AddressProof = { type: "btc"; keyTweak: string } | { type: "xmr"; spendTweak: string; viewProof: ViewProof }
 // InvoiceView gains addressProof?: AddressProof
-// store.ts, OrderRecord gains payee?: { invoiceId: string; address: string; addressProof?: AddressProof }
 ```
 
 Service, `StoreService.Providers.AddressProof` (#8344, unchanged):
@@ -240,7 +239,15 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 | `.github/workflows/pages.yml` | on a pull request: the card page built from the pinned simplex.domains commit; on a push to master: built and deployed to GitHub Pages |
 | `README.md` | the pin, its two moves (R11), the repository settings |
 
+The pin is first PR 1's head commit, which GitHub keeps under `refs/pull/<number>/head`, then the commit of PR 1's squash merge on simplex.domains master.
+
 Repository settings, made by the owner: Pages source GitHub Actions; Enforce HTTPS; environment `github-pages` deployable from master.
+
+### Pull request 1, simplex-chat
+
+| File | Change |
+|---|---|
+| `apps/simplex-store-service/README.md`, `docs/names.md` | the names page reads no Stripe key from `/api/config`; Stripe.js runs only in the card page on pay.simplex.domains |
 
 ### Pull request 2, simplex.domains
 
@@ -253,7 +260,7 @@ Repository settings, made by the owner: Pages source GitHub Actions; Enforce HTT
 | `webapp/src/flow.ts` | the registration, the acceptance and the link edits signed over `SITE`'s chain id, sponsor, name policy, resolver and TLD |
 | `webapp/src/session.ts`, `index.html` | `Checkout.chain` removed, and its test in the first-frame script |
 | `webapp/src/views/*.ts` | `SITE` in place of the service's chain values |
-| `webapp/src/screens/order.ts`, `views/order.ts`, `store.ts` | the address and QR code drawn only when proven, else the warning of part 1; the address and proof kept in the order's record |
+| `webapp/src/screens/order.ts`, `views/order.ts` | the address and QR code drawn only when proven, else the warning of part 1 |
 | `webapp/src/views/served-mode.ts` | one reload for a refused reveal, kept in the tab's session storage |
 | `webapp/dev/mock/*`, `dev/deploy.ts` | addresses and proofs derived from the dev keys, `otherWallet` of `/control/search` for another wallet's address; the deploy compared with `LOCAL` |
 | `webapp/package.json` | `@scure/base` |
@@ -272,8 +279,11 @@ Repository settings, made by the owner: Pages source GitHub Actions; Enforce HTT
 | `Service.hs` | the report function to the names BTCPay provider |
 | `README.md`, `docs/names.md`, both `store_service.ini.example` | the keys, the proof, the cleared reveal, how a held value changes |
 | `scripts/store-service/dev/contract-run.sh` | the page built with `--mode devchain`; the page's cases that only the mock's controls reach left out |
+| `scripts/store-service/Dockerfile` | the image's names page built with `--mode devchain`, so the dev deployment (`dev/chain.sh`, `serve_webapp = on`) holds `LOCAL` |
 | `tests/Bots/StoreService/NamesPageService.hs` | the fake BTCPay paying to the dev keys of `[names_btcpay]` |
 | `apps/simplex-domains` | the page's pull request head, then its merged commit |
+
+The card page of `LOCAL`, `http://127.0.0.1:5180`, is the card page's dev server. contract-run.sh gets it from the page's Playwright config, which starts that server for every run. The dev deployment does not serve it, so its card form does not load there.
 
 ## 7. Tests
 
@@ -317,15 +327,16 @@ From simplex-chat #8344: 187c7cfd1e, e8de730995, 607babf7cd, df7938a4cd, fd3da4b
 - the keys are required there, so 7ea770a995 and 7c0b047cee, the refusal of a coin without keys, are not taken;
 - a mismatch is told to the operators' group, once while it lasts, by the provider, which both the checkout and the queue call.
 
-From simplex.domains #33: fa7e15ab, 3669bc53, 748713c2, b8804e3c, 243ea8a8 for the R1 values alone; a348524b, ea646bcb, d17d254c, da99289e, 3d76411b and the proof part of 53afe5d7 (R5, R6). Changed for master and D9:
+From simplex.domains #33: fa7e15ab, 3669bc53, 748713c2, b8804e3c, 243ea8a8 for the R1 values alone; a348524b and ea646bcb without the order record's payee, d17d254c, the proof's parse of da99289e and the proof part of 53afe5d7 (R5, R6). Changed for master and D9:
 - `SITE` holds R1's values; the terms, prices, years, term start and codes-only are read from the service as before;
 - `paymentChecked` is the address proof alone;
-- the proof stays out of the order reference given for support, so 8d956625 is not taken;
+- the order's record keeps no payee, which no code reads;
+- the proof stays out of the order reference given for support, so 8d956625, 3d76411b and the support copy of da99289e are not taken;
 - a refused reveal loads the page again once, in place of the downtime's reload, as `/sale off` replaces the downtime (R8).
 
 Not taken: the downtime, the signed order requests, the GitHub Pages hosting and the API's CORS (master has them), the dispute days of the order's own method (R10), the name address and app link (D7), the wording (the language review), the comparison of `MAINNET` with the chain (24cb8c11).
 
 ### Release
 
-1. 1a's head deployed at pay.simplex.domains by 1b, then 1a merged; the names page frames the card page from that merge's deploy on. 1c pins the merge.
-2. 2a merged and the service released with `[names_btcpay]`'s keys, behind `/sale off`; the start line's values entered in `MAINNET` in 2b; 2b merged; `/sale on`. 2c pins the merge.
+1. 1a's head deployed at pay.simplex.domains by 1b, then 1a and PR 1's simplex-chat docs merged; the names page frames the card page from that merge's deploy on. 1c pins the merge.
+2. 2a merged and the service released with `[names_btcpay]`'s keys; the start line's values entered in `MAINNET` in 2b; 2b merged once every name invoice made before that release has closed, `expiry_minutes` after the last one, so an open invoice keeps its payment details (R11). 2c pins the merge.
