@@ -2493,9 +2493,11 @@ final class PictureSandboxTests: XCTestCase {
         defer { removeFile(name) }
         let file = CIFile.getSample(fileId: 9200, fileName: name, filePath: name)
         let item = ChatItem.getSample(1, .directRcv, .now, "", file: file)
-        let landscape = CIImageView(chatItem: item, preview: picture(CGSize(width: 40, height: 30), .green), maxWidth: 310, showFullScreenImage: .constant(false))
-        let portrait = CIImageView(chatItem: item, preview: picture(CGSize(width: 30, height: 40), .green), maxWidth: 310, showFullScreenImage: .constant(false))
-        let small = CIImageView(chatItem: item, preview: picture(CGSize(width: 40, height: 30), .green), maxWidth: 44, smallView: true, showFullScreenImage: .constant(false))
+        let landscapePreview = try previewUri(picture(CGSize(width: 40, height: 30), .green))
+        let portraitPreview = try previewUri(picture(CGSize(width: 30, height: 40), .green))
+        let landscape = CIImageView(chatItem: item, preview: landscapePreview, maxWidth: 310, showFullScreenImage: .constant(false))
+        let portrait = CIImageView(chatItem: item, preview: portraitPreview, maxWidth: 310, showFullScreenImage: .constant(false))
+        let small = CIImageView(chatItem: item, preview: landscapePreview, maxWidth: 44, smallView: true, showFullScreenImage: .constant(false))
         XCTAssertEqual(landscape.pictureBox(3), CGSize(width: 930, height: CGFloat.infinity))
         XCTAssertEqual(portrait.pictureBox(3), CGSize(width: 697.5, height: CGFloat.infinity))
         XCTAssertEqual(small.pictureBox(3), CGSize(width: 176, height: 132))
@@ -2503,6 +2505,27 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(chat.image.size, CGSize(width: 930, height: 698))
         let full = try XCTUnwrap(getLoadedPicture(file))
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
+    }
+
+    func testPreviewSizeWithoutKeepingItsFrame() throws {
+        let size = CGSize(width: Int.random(in: 40...400), height: 42)
+        let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        var opens = 0
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            opens += 1
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        XCTAssertEqual(previewSize(preview), size)
+        XCTAssertEqual(previewSize(preview), size)
+        XCTAssertEqual(opens, 1)
+        XCTAssertEqual(imageFromBase64(preview)?.size, size)
+        XCTAssertEqual(opens, 2)
+    }
+
+    private func previewUri(_ image: UIImage) throws -> String {
+        "data:image/png;base64," + (try XCTUnwrap(image.pngData())).base64EncodedString()
     }
 
     func testRefusedPictureIsNotOpenedAgainUntilTheForeground() {

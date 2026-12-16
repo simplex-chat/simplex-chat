@@ -194,8 +194,8 @@ struct FramedItemView: View {
             }
         } else {
             switch (chatItem.content.msgContent) {
-            case let .image(text, _):
-                CIImageView(chatItem: chatItem, scrollToItem: scrollToItem, preview: preview, maxWidth: maxWidth, imgWidth: imgWidth, showFullScreenImage: $showFullscreenGallery)
+            case let .image(text, image):
+                CIImageView(chatItem: chatItem, scrollToItem: scrollToItem, preview: image, maxWidth: maxWidth, imgWidth: imgWidth, showFullScreenImage: $showFullscreenGallery)
                     .overlay(DetermineWidth())
                     .if(chatLayout == .terminal) { terminalBlock($0) }
                 if text == "" && !chatItem.meta.isLive {

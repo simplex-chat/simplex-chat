@@ -16,7 +16,7 @@ struct CIImageView: View {
     @Environment(\.displayScale) private var displayScale
     let chatItem: ChatItem
     var scrollToItem: ((ChatItem.ID) -> Void)? = nil
-    var preview: UIImage?
+    var preview: String?
     let maxWidth: CGFloat
     var imgWidth: CGFloat?
     var smallView: Bool = false
@@ -41,7 +41,7 @@ struct CIImageView: View {
                 .onChange(of: m.activeCallViewIsCollapsed) { _ in
                     showFullScreenImage = false
                 }
-            } else if let preview {
+            } else if let preview = imageFromBase64(preview) {
                 Group {
                     if smallView {
                         smallViewImageView(preview, animation: nil)
@@ -100,7 +100,7 @@ struct CIImageView: View {
     }
 
     func pictureBox(_ scale: CGFloat) -> CGSize {
-        let ratio = preview.map { $0.size.width > 0 ? $0.size.height / $0.size.width : 1 }
+        let ratio = previewSize(preview).map { $0.width > 0 ? $0.height / $0.width : 1 }
         if smallView {
             return CGSize(width: maxWidth * scale * max(1, 1 / (ratio ?? 1)), height: maxWidth * scale * max(1, ratio ?? 1))
         }
