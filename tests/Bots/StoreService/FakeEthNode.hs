@@ -525,6 +525,7 @@ answer st method params = do
   where
     result v = ["result" .= v]
     callTarget = J.withObject "call" $ \o -> (,) <$> o .: "to" <*> (maybe (fail "not hex data") pure . fromHex =<< o .: "data")
+    logQuery :: J.Value -> JT.Parser (Address, [ByteString], Word64, Word64)
     logQuery = J.withObject "filter" $ \o -> do
       contract <- o .: "address"
       events <- o .: "topics" >>= \case
@@ -532,7 +533,7 @@ answer st method params = do
         _ -> fail "not one topic position"
       from <- maybe (fail "not a block") pure . fromQuantity =<< o .: "fromBlock"
       to <- maybe (fail "not a block") pure . fromQuantity =<< o .: "toBlock"
-      pure (contract :: Address, events, from, to)
+      pure (contract, events, from, to)
     logJson FakeLog {flBlock, flTopics, flData, flTx} =
       J.object ["topics" .= map hex flTopics, "data" .= hex flData, "blockNumber" .= quantity (toInteger flBlock), "transactionHash" .= hex flTx]
 
