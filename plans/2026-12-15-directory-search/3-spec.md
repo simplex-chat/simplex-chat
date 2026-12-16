@@ -307,8 +307,9 @@ the apps' tests are the snapshot tests of iOS and of Kotlin desktop, as in #7939
 
 One pull request in simplex-chat, titled `DO NOT MERGE` until the pull request of the streamed replies
 in simplexmq is merged, with cabal.project referencing its commit.
-The branch continues #7939 from its head, once the owner confirms it (Q10):
-the core's service bodies, the directory's `search` and the apps' search of #7939 are its base.
+The branch continues #7939 from its head, once the owner confirms it (Q10), and every step waits for that answer:
+step 1 builds on #7939's service bodies, its option to answer service requests and its rejection with a reason;
+step 2 on its directory `search`, its cursor and its `deServiceRequest`; step 3 on its apps' search.
 
 1. The core:
    - the line stream with its tests;

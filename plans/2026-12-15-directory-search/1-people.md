@@ -182,8 +182,7 @@ Design choices, each with its reason:
   Without `stream=`, the reply is one JSON object, joined from its parts. What a requester reads is not known
   from the agent version, as R9 of the streamed replies plan states, so it is set by the request's protocol.
 - **The stream reference given by the app.** The app matches events to the search, and cancels it, by it.
-- **Pictures as in #7939 (Q6).** Each entry has the group's picture, and the apps show it as #7939 does,
-  so the look of the results is the look of #7939.
+- **Pictures: Q6.** Recommended A: each entry has the group's picture, shown as #7939 shows it.
 
 ## 7. Core types
 
