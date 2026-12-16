@@ -1,8 +1,29 @@
 # Code highlighting and diffs of Claude's edits: open questions
 
-Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Answered, in [2-decisions.md](2-decisions.md): Q2 (D2), Q5 (D3, D4, D5), Q7 (D15) and Q8 (D14). Q1 was asked again as Q5, Q3 as Q6, and Q4 was merged into Q3. The diffs plan's Q1 to Q4 are D13, D9, D10 and D11. Open: Q6, after the move to GHC 9.14 (D6).
+Paths as in [1-people.md](1-people.md).
+Each question starts with what master does today; the recommended option is first.
 
-Decided: code in messages is highlighted in all three apps (D1), in GitHub's colours (D2); only the colour of the code changes (R2). Colouring only tagged blocks is rejected (D4), Claude is asked to tag its blocks (D5), and without a tag only strings and comments are coloured (D15). Claude's edits are shown as diffs in the same feature (D3, D7).
+Answered, in [2-decisions.md](2-decisions.md):
+- Q2: D2;
+- Q5: D3, D4, D5;
+- Q7: D15;
+- Q8: D14.
+
+Q1 was asked again as Q5, Q3 as Q6, and Q4 was merged into Q3. The diffs plan's questions are decisions here:
+- its Q1: D13;
+- its Q2: D9;
+- its Q3: D10;
+- its Q4: D11.
+
+Open: Q6; the move to GHC 9.14 that it waited for (D6) is merged.
+
+Decided:
+- code in messages is highlighted in all three apps (D1), in GitHub's colours (D2);
+- only the colour of the code changes (R2);
+- colouring only tagged blocks is rejected (D4);
+- Claude is asked to tag its blocks (D5);
+- without a tag, only strings and comments are coloured (D15);
+- Claude's edits are shown as diffs in the same feature (D3, D7).
 
 ## Q6. How it is built, and its size
 
@@ -141,7 +162,7 @@ The parts, all MIT; compiled sizes at `-Os` for Android aarch64 (code and data):
 |---|---|---|---|---|---|
 | library | v0.27.2, 2026-11-07 | – | – | 151 KB, of it the query engine 54 KB | tree-sitter |
 | Kotlin | main, 2026-10-31 | 35.26 MB, 943,599 lines | 1,758 lines | 6.09 MB | fwcd, 47 contributors |
-| Swift | `with-generated-files`, 2026-10-04 | 23.13 MB, 694,560 lines | 1,119 lines | 4.18 MB | alex-pinkus, 42 contributors |
+| Swift | a branch, 2026-10-04 | 23.13 MB, 694,560 lines | 1,119 lines | 4.18 MB | alex-pinkus, 42 contributors |
 | Haskell | v0.24.1, 2026-09-30 | 19.85 MB, 677,602 lines | 3,471 lines | 3.83 MB | tree-sitter |
 | TypeScript | v0.23.2, 2024-11-11 | 8.75 MB, 282,437 lines | 13 lines | 1.41 MB | tree-sitter |
 | shell | v0.25.1, 2025-12-02 | 9.91 MB, 350,631 lines | 1,217 lines | 1.36 MB | tree-sitter |
@@ -162,12 +183,26 @@ The parts, all MIT; compiled sizes at `-Os` for Android aarch64 (code and data):
   Swift's generated parser is kept only on its branch `with-generated-files`.
   Kotlin's last release is 0.3.8, of 2024-08-03; its main branch is maintained (2026-10-31).
 
-**Highlighting.** Each grammar has a query, `highlights.scm` (16 to 449 lines), that names parts of the syntax tree: `comment`, `keyword…`, `type…`, `string…`, `number…`, `diff.plus`, `diff.minus`. A map by these prefixes gives the eight classes. The library's query engine (4,881 lines of C, 39–56 KB compiled) finds them. It leaves the queries' predicates to the caller: 40 in these queries, `#eq?` and `#any-of?` (comparisons of text) and 9 `#match?` (regular expressions, for which the core has no library), so the bridge evaluates or skips them. A walk of the syntax tree with a table of node names per language avoids the queries; those tables are then written here.
+**Highlighting.** Each grammar has a query, `highlights.scm` (16 to 449 lines), that names parts of the syntax tree:
+- `comment`;
+- `keyword…`;
+- `type…`;
+- `string…`;
+- `number…`;
+- `diff.plus` and `diff.minus`.
+
+A map by these prefixes gives the eight classes.
+The library's query engine (4,881 lines of C, 39–56 KB compiled) finds them.
+It leaves the queries' predicates to the caller, so the bridge evaluates or skips them. There are 40 in these queries:
+`#eq?` and `#any-of?` (comparisons of text), and 9 `#match?` (regular expressions, for which the core has no library).
+A walk of the syntax tree with a table of node names per language avoids the queries;
+those tables are then written here.
 
 **The interface between Haskell and C**, one function:
 
 ```c
-// text: UTF-8; tokens: start byte, end byte and class of each token; returns their number, or -1 for an unknown language
+// text: UTF-8; tokens: start byte, end byte and class of each token;
+// returns their number, or -1 for an unknown language
 int32_t code_tokens(uint32_t language, const char *text, uint32_t length, uint32_t *tokens, uint32_t max_tokens);
 ```
 
@@ -176,7 +211,10 @@ foreign import ccall unsafe "code_tokens"
   c_codeTokens :: Word32 -> CString -> Word32 -> Ptr Word32 -> Word32 -> IO Int32
 ```
 
-**Building**, as simplexmq builds its C libraries today: they are git submodules (`cbits/libbbs`, `cbits/blst`, `cbits/libsecp256k1` in simplexmq's `.gitmodules`) compiled as cabal `c-sources`. Cabal fetches them with the package for the desktop builds and the iOS simulator test; Nix fetches them for Android and iOS (`scripts/nix/sha256map.nix`). Two places for the tree-sitter sources:
+**Building**, as simplexmq builds its C libraries today: they are git submodules compiled as cabal `c-sources`
+(`cbits/libbbs`, `cbits/blst`, `cbits/libsecp256k1` in simplexmq's `.gitmodules`).
+Cabal fetches them with the package for the desktop builds and the iOS simulator test.
+Nix fetches them for Android and iOS (`scripts/nix/sha256map.nix`). Two places for the tree-sitter sources:
 - In a package repository of its own, pinned in `cabal.project` as simplexmq is: the builds are unchanged.
 - In simplex-chat itself: the Nix builds take the flake's own source (`flake.nix:35-38`).
   Nix leaves its submodules out unless the build names it `.?submodules=1`.
@@ -184,7 +222,9 @@ foreign import ccall unsafe "code_tokens"
   The core builds of the app test workflows check out without submodules
   (`.github/workflows/ios-sim.yml:60`; `android-emu.yml:177, 209`).
 
-A submodule brings its whole git history: 767 MB for the ten repositories (Haskell 284 MB, Kotlin 228 MB, TypeScript 146 MB), against 618 MB of simplex-chat. Shallow submodules, or a copy of only their `src` folders (101.5 MB of C), avoid it.
+A submodule brings its whole git history: 767 MB for the ten repositories, against 618 MB of simplex-chat.
+The largest are Haskell, 284 MB, Kotlin, 228 MB, and TypeScript, 146 MB.
+Shallow submodules, or a copy of only their `src` folders (101.5 MB of C), avoid it.
 
 ### D in detail
 
@@ -197,7 +237,11 @@ A submodule brings its whole git history: 767 MB for the ten repositories (Haske
 - Swift: Highlightr (highlight.js, 1.09 MB of JavaScript, run in JavaScriptCore) or Splash (Swift only).
 - Download: +0.1–0.2 MB *, on iOS +0.3 MB with Highlightr *.
 
-Smaller C highlighters: kat, about 800 lines of C, highlights C only. Lexilla, the lexers of the Scintilla editor, is C++ with a C interface: 225 (diff) to 1,917 (C family) lines per language, 5,471 lines for six; it has no Swift or Kotlin lexer, and it adds C++ to the core's build.
+Smaller C highlighters:
+- kat, about 800 lines of C, highlights C only;
+- Lexilla, the lexers of the Scintilla editor, is C++ with a C interface:
+  225 (diff) to 1,917 (C family) lines per language, 5,471 lines for six.
+  It has no Swift or Kotlin lexer, and it adds C++ to the core's build.
 
 Sources of the numbers:
 - A: CI run 49791942130 of `evgeny-simplex/simplex-chat`, `.github/measure/hs-sizes.sh`, GHC 9.14.2.
