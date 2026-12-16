@@ -2484,6 +2484,25 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertNil(getLoadedPicture(CIFile.getSample(fileId: 9003, fileName: "missing.jpg", filePath: "missing-\(UUID().uuidString).jpg")))
     }
 
+    func testChatPictureAtItsBoxAndFullScreenAtFullSize() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "box-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1744, height: 1308), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9200, fileName: name, filePath: name)
+        let item = ChatItem.getSample(1, .directRcv, .now, "", file: file)
+        let landscape = CIImageView(chatItem: item, preview: picture(CGSize(width: 40, height: 30), .green), maxWidth: 310, showFullScreenImage: .constant(false))
+        let portrait = CIImageView(chatItem: item, preview: picture(CGSize(width: 30, height: 40), .green), maxWidth: 310, showFullScreenImage: .constant(false))
+        let small = CIImageView(chatItem: item, preview: picture(CGSize(width: 40, height: 30), .green), maxWidth: 44, smallView: true, showFullScreenImage: .constant(false))
+        XCTAssertEqual(landscape.pictureBox(3), CGSize(width: 930, height: CGFloat.infinity))
+        XCTAssertEqual(portrait.pictureBox(3), CGSize(width: 697.5, height: CGFloat.infinity))
+        XCTAssertEqual(small.pictureBox(3), CGSize(width: 176, height: 132))
+        let chat = try XCTUnwrap(getLoadedPicture(file, box: landscape.pictureBox(3)))
+        XCTAssertEqual(chat.image.size, CGSize(width: 930, height: 698))
+        let full = try XCTUnwrap(getLoadedPicture(file))
+        XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
+    }
+
     func testComposedPictures() throws {
         let jpeg = try file("compose.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
         guard case let .prepared(sent?, preview) = preparePicture(jpeg, previewMaxSize: 14000) else { return XCTFail("not prepared") }

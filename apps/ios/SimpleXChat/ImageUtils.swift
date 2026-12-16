@@ -23,14 +23,15 @@ public func getLoadedImage(_ file: CIFile?) -> UIImage? {
     getLoadedPicture(file)?.image
 }
 
-public func getLoadedPicture(_ file: CIFile?) -> LoadedPicture? {
+public func getLoadedPicture(_ file: CIFile?, box: CGSize? = nil) -> LoadedPicture? {
     guard let file, let fileSource = getLoadedFileSource(file) else { return nil }
     let path = getAppFilePath(fileSource.filePath).path
-    let key = "\(file.fileId) \(path)" as NSString
+    let (width, height) = pictureBox(box)
+    let key = "\(file.fileId) \(path) \(width)x\(height)" as NSString
     if let picture = loadedPictureCache.object(forKey: key) {
         return picture.picture
     }
-    let picture = loadPicture(.file(path, fileSource.cryptoArgs), key: key as String)
+    let picture = loadPicture(.file(path, fileSource.cryptoArgs), key: key as String, box: box)
     if let picture {
         loadedPictureCache.setObject(CachedPicture(picture), forKey: key, cost: Int(picture.image.size.width * picture.image.size.height) * 4)
     }
@@ -110,20 +111,21 @@ public final class PictureFrames {
     }
 }
 
-public func openPicture(_ source: PictureSource, picked: Bool = false) -> OpenedPicture {
+public func openPicture(_ source: PictureSource, picked: Bool = false, box: CGSize? = nil) -> OpenedPicture {
     var info = chat_image_info()
     let handle: UnsafeMutableRawPointer?
     let cPicked: Int32 = picked ? 1 : 0
+    let (width, height) = pictureBox(box)
     switch source {
     case let .dataUri(uri):
         var cUri = uri.cString(using: .utf8)!
-        handle = chat_image_open(&cUri, nil, nil, cPicked, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+        handle = chat_image_open(&cUri, nil, nil, cPicked, width, height, &info)
     case let .file(path, cryptoArgs):
         var cPath = path.cString(using: .utf8)!
         if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
-            handle = chat_image_open(&cPath, &cKey, &cNonce, cPicked, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+            handle = chat_image_open(&cPath, &cKey, &cNonce, cPicked, width, height, &info)
         } else {
-            handle = chat_image_open(&cPath, nil, nil, cPicked, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+            handle = chat_image_open(&cPath, nil, nil, cPicked, width, height, &info)
         }
     }
     if let handle {
@@ -186,6 +188,12 @@ public func clearRefusedPictures() {
 
 private let MAX_PICTURE_SIDE: Int32 = 4320
 
+private func pictureBox(_ box: CGSize?) -> (Int32, Int32) {
+    guard let box else { return (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE) }
+    func side(_ points: CGFloat) -> Int32 { Int32(min(CGFloat(MAX_PICTURE_SIDE), max(1, points.rounded(.up)))) }
+    return (side(box.width), side(box.height))
+}
+
 private let refusedPicturesLock = NSLock()
 
 private var refusedPictures = Set<String>()
@@ -204,12 +212,12 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
     return cache
 }()
 
-private func loadPicture(_ source: PictureSource, key: String) -> LoadedPicture? {
+private func loadPicture(_ source: PictureSource, key: String, box: CGSize? = nil) -> LoadedPicture? {
     refusedPicturesLock.lock()
     let refused = refusedPictures.contains(key)
     refusedPicturesLock.unlock()
     if refused { return nil }
-    switch openPicture(source) {
+    switch openPicture(source, box: box) {
     case let .opened(frames):
         if let frame = frames.nextFrame() {
             return LoadedPicture(image: UIImage(cgImage: frame.image), source: source, frameCount: frames.frameCount, animated: frames.animated)
@@ -608,7 +616,7 @@ public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
             return img
         } else if let img = loadPicture(.dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)"), key: base64Encoded)?.image {
             imageCacheQueue.async {
-                imageCache.setObject(img, forKey: base64Encoded as NSString)
+                imageCache.setObject(img, forKey: base64Encoded as NSString, cost: Int(img.size.width * img.size.height) * 4)
             }
             return img
         } else {
@@ -624,6 +632,7 @@ private let imageCacheQueue = DispatchQueue.global(qos: .background)
 private var imageCache: NSCache<NSString, UIImage> = {
     var cache = NSCache<NSString, UIImage>()
     cache.countLimit = 1000
+    cache.totalCostLimit = 64 << 20
     return cache
 }()
 
