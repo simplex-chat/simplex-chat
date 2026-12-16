@@ -20,7 +20,6 @@ Maven Central refused Gradle downloads (429) in four pull requests on 15 Dec.
 | Area | Change | Files |
 |---|---|---|
 | PostgreSQL tests | each client's database is a copy of a migrated template database, in place of its own schemas migrated per client | tests/ChatClient.hs, tests/Test.hs |
-| iOS snapshots | each render waits until the window stops changing (0.15 s unchanged, at most 0.6 s), in place of fixed 0.6 s waits | apps/ios/SimpleX Snapshots/SnapshotTests.swift |
 | Build image | the GHC, cabal and ghcup arguments follow the apt steps, so a GHC change keeps the apt layers | Dockerfile.build |
 | Gradle | the downloaded dependencies and the wrapper (~/.gradle/caches/modules-2, ~/.gradle/wrapper) restored in each Gradle job, keyed by the job kind (kotlin, desktop, android) and the Gradle files' hash, with any older Gradle entry as fallback; saved when the key missed; build-linux mounts ~/.gradle into its container | build.yml, android-emu.yml, desktop-linux.yml |
 
@@ -36,5 +35,4 @@ flowchart LR
 ## Tests
 
 - PostgreSQL suite on a fork runner: time against 40.6–66.4 min today, examples and failures unchanged.
-- iOS simulator smoke test on a fork runner: preview time against 922 s for the first size today, renders equal to the references.
 - Build image built twice with different GHC arguments: the apt layers cached in the second build.
