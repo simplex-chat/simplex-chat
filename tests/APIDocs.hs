@@ -16,7 +16,7 @@ import API.TypeInfo
 import Control.Monad
 import Data.Containers.ListUtils (nubOrd)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
-import Data.List (foldl', intercalate, sort, (\\))
+import Data.List (intercalate, sort, (\\))
 import qualified Data.Set as S
 import qualified Data.Text as T
 import qualified Data.Text.IO as T

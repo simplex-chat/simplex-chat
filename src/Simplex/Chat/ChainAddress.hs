@@ -33,7 +33,7 @@ import Data.Char (chr, digitToInt, isAlphaNum, isAscii, isDigit, isHexDigit, isL
 import Data.Containers.ListUtils (nubOrd)
 import Data.Int (Int64)
 import Data.Ix (inRange)
-import Data.List (elemIndex, foldl', unfoldr)
+import Data.List (elemIndex, unfoldr)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (catMaybes, isJust, isNothing, maybeToList)
 import Data.Text (Text)
