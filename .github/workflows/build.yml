@@ -729,7 +729,7 @@ jobs:
         shell: docker exec -t builder sh -eu {0}
         run: |
           cd apps/multiplatform
-          ./gradlew --no-daemon --max-workers=1 -Psimplex.assets.dir=../../assets :android:minifyFossReleaseWithR8 :android:minifyGoogleReleaseWithR8
+          ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets :android:minifyFossReleaseWithR8 :android:minifyGoogleReleaseWithR8
           mkdir -p ../../release-mappings
           for flavor in foss google; do
             gzip -9nc "android/build/outputs/mapping/${flavor}Release/mapping.txt" > "../../release-mappings/simplex-android-$flavor-mapping.txt.gz"
