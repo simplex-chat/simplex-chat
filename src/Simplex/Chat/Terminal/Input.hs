@@ -20,7 +20,7 @@ import Data.Bifunctor (second)
 import qualified Data.ByteString.Char8 as B
 import Data.Char (isAlpha, isAlphaNum, isAscii)
 import Data.Either (fromRight)
-import Data.List (dropWhileEnd, foldl', sort)
+import Data.List (dropWhileEnd, sort)
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -218,7 +218,8 @@ receiveFromTTY cc@ChatController {inputQ, currentUser, currentRemoteHost, chatSt
               writeTBQueue inputQ s
       pure $ (s,) <$> lm_
       where
-        isSend s = length s > 1 && (head s == '@' || head s == '#')
+        isSend (c : _ : _) = c == '@' || c == '#'
+        isSend _ = False
         ts' = ts {inputString = "", inputPosition = 0, autoComplete = mkAutoComplete}
 
 data AutoComplete
@@ -365,8 +366,8 @@ updateTermState user_ st chatPrefix live tw (key, ms) ts@TerminalState {inputStr
       | otherwise = let (b, a) = splitAt p s in ts' (init b <> a, p - 1)
     deleteChar
       | p >= length s || null s = ts
-      | p == 0 = ts' (tail s, 0)
-      | otherwise = let (b, a) = splitAt p s in ts' (b <> tail a, p)
+      | p == 0 = ts' (drop 1 s, 0)
+      | otherwise = let (b, a) = splitAt p s in ts' (b <> drop 1 a, p)
     leftPos
       | ms == mempty = max 0 (p - 1)
       | ms == shiftKey = 0

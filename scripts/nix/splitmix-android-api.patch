@@ -1,0 +1,20 @@
+--- a/cbits-unix/init.c
++++ b/cbits-unix/init.c
+@@ -1,8 +1,17 @@
+ #include <stdint.h>
+ #include <unistd.h>
++#if defined(__ANDROID__) && __ANDROID_API__ < 28
++#include <fcntl.h>
++#endif
+
+ uint64_t splitmix_init() {
+ 	uint64_t result;
++#if defined(__ANDROID__) && __ANDROID_API__ < 28
++	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
++	int r = fd < 0 || read(fd, &result, sizeof(uint64_t)) != sizeof(uint64_t);
++	if (fd >= 0) close(fd);
++#else
+ 	int r = getentropy(&result, sizeof(uint64_t));
++#endif
+ 	return r == 0 ? result : 0xfeed1000;
+ }
