@@ -906,7 +906,7 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_record_changes
 
 
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_refunds
-    ADD CONSTRAINT sx_badge_service_name_refunds_registration_id_fkey FOREIGN KEY (registration_id) REFERENCES test_store_service_schema.sx_badge_service_name_registrations(registration_id);
+    ADD CONSTRAINT sx_badge_service_name_refunds_registration_id_fkey FOREIGN KEY (registration_id) REFERENCES test_store_service_schema.sx_badge_service_name_registrations(registration_id) ON DELETE CASCADE;
 
 
 

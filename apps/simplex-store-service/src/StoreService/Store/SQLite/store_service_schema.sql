@@ -305,7 +305,7 @@ CREATE TABLE sx_badge_service_name_terms(
 CREATE TABLE sx_badge_service_name_sale(sale_on INTEGER NOT NULL) STRICT;
 CREATE TABLE sx_badge_service_name_refunds(
   name_refund_id INTEGER PRIMARY KEY AUTOINCREMENT,
-  registration_id TEXT NOT NULL REFERENCES sx_badge_service_name_registrations(registration_id),
+  registration_id TEXT NOT NULL REFERENCES sx_badge_service_name_registrations(registration_id) ON DELETE CASCADE,
   source TEXT NOT NULL,
   cents INTEGER NOT NULL CHECK(cents > 0),
   created_at TEXT NOT NULL

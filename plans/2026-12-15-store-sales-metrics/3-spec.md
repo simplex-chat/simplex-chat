@@ -57,7 +57,6 @@ periodText :: Text -> Text -> (k -> Text) -> UTCTime -> [Sale k] -> Text
 
 ```haskell
 recordReversal :: DB.Connection -> Text -> InvoiceId -> Reversal -> UTCTime -> IO (Maybe USDCents)
-insertNameRefund :: DB.Connection -> RegistrationId -> NameRefundSource -> USDCents -> UTCTime -> IO ()
 ```
 
 ## 2. State machines
@@ -78,14 +77,14 @@ insertSubscriptionCharge:
   INSERT the charge with revoked_at
   ON CONFLICT (payment_id, provider_charge_ref)
     DO UPDATE SET revoked_at = excluded.revoked_at
-    WHERE revoked_at IS NULL AND excluded.revoked_at IS NOT NULL
+    WHERE sx_badge_service_subscription_charges.revoked_at IS NULL AND excluded.revoked_at IS NOT NULL
 ```
 
-The service records the store's latest charge at every subscription check, also when the check ends the coverage:
+The service records the store's latest charge at these subscription checks, also when the check ends the coverage:
 
 | Check | Records the latest charge |
 |---|---|
-| `renewSubscription` | always |
+| `renewSubscription` | unless its period does not end after its start |
 | `checkStoreBeforeMonth` | always |
 | `checkStoreDuringCoverage` | when the charge is granted<br>when it is not grantable<br>when the check ends the coverage |
 
@@ -158,7 +157,7 @@ ALTER TABLE sx_badge_service_subscription_charges ADD COLUMN revoked_at TEXT;
 
 CREATE TABLE sx_badge_service_name_refunds(
   name_refund_id INTEGER PRIMARY KEY AUTOINCREMENT,
-  registration_id TEXT NOT NULL REFERENCES sx_badge_service_name_registrations(registration_id),
+  registration_id TEXT NOT NULL REFERENCES sx_badge_service_name_registrations(registration_id) ON DELETE CASCADE,
   source TEXT NOT NULL,
   cents INTEGER NOT NULL CHECK (cents > 0),
   created_at TEXT NOT NULL

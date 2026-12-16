@@ -645,7 +645,7 @@ ALTER TABLE @subscription_charges ADD COLUMN revoked_at TEXT;
 
 CREATE TABLE @name_refunds(
   name_refund_id INTEGER PRIMARY KEY AUTOINCREMENT,
-  registration_id TEXT NOT NULL REFERENCES @name_registrations(registration_id),
+  registration_id TEXT NOT NULL REFERENCES @name_registrations(registration_id) ON DELETE CASCADE,
   source TEXT NOT NULL,
   cents INTEGER NOT NULL CHECK (cents > 0),
   created_at TEXT NOT NULL
