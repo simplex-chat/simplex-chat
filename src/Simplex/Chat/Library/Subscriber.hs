@@ -1682,6 +1682,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                           toViewTE $ TERejectingGroupJoinRequestMember user gInfo mem rjctReason
         xGrpRelayInv :: InvitationId -> VersionRangeChat -> Maybe SignedMsg -> GroupRelayInvitation -> CM ()
         xGrpRelayInv invId chatVRange signedMsg_ groupRelayInv@GroupRelayInvitation {groupLink}
+          | not (isTrue userChatRelay && isNothing ucGroupId_) = do
+              dropRequest invId
+              messageError "x.grp.relay.inv: invitation sent to non-relay link"
           | maxVersion chatVRange >= groupInvVersion && isNothing presHeader_ = do
               dropRequest invId
               messageError "x.grp.relay.inv: invitation is not signed by the owner"
@@ -1695,6 +1698,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     createRelayRequestGroup db cxt user groupRelayInv presHeader_ invId chatVRange initialDelay GSMemAccepted RSInvited
                   lift $ void $ getRelayRequestWorker True
           where
+            User {userChatRelay} = user
             presHeader_ = relayInvPresHeader signedMsg_ groupRelayInv
         xGrpRelayTest :: InvitationId -> VersionRangeChat -> ByteString -> CM ()
         xGrpRelayTest invId chatVRange challenge
@@ -2293,19 +2297,19 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             messageError "x.msg.new: member is not allowed to send as group" $> Nothing
         | otherwise -> do
             (gInfo', m', scopeInfo) <- mkGetMessageChatScope cxt user gInfo m content msgScope_
-            if blockedByAdmin m'
-              then createBlockedByAdmin gInfo' (Just m') scopeInfo $> Just (infoToDeliveryContext gInfo' scopeInfo sentAsGroup)
-              else case prohibitedGroupContent gInfo' m' scopeInfo content ft_ fInv_ False of
-                Just f -> rejected gInfo' (Just m') scopeInfo f $> Nothing
-                Nothing ->
-                  withStore' (\db -> getCIModeration db cxt user gInfo' memberId sharedMsgId_) >>= \case
-                    Just ciModeration -> do
-                      applyModeration gInfo' m' scopeInfo ciModeration
-                      withStore' $ \db -> deleteCIModeration db gInfo' memberId sharedMsgId_
-                      pure Nothing
-                    Nothing -> do
-                      createContentItem gInfo' (Just m') scopeInfo
-                      pure $ Just $ infoToDeliveryContext gInfo' scopeInfo sentAsGroup
+            case prohibitedGroupContent gInfo' m' scopeInfo content ft_ fInv_ False of
+              Just GFSupport -> messageError ("x.msg.new: feature not allowed " <> groupFeatureNameText GFSupport) $> Nothing
+              _ | blockedByAdmin m' -> createBlockedByAdmin gInfo' (Just m') scopeInfo $> Just (infoToDeliveryContext gInfo' scopeInfo sentAsGroup)
+              Just f -> rejected gInfo' (Just m') scopeInfo f $> Nothing
+              Nothing ->
+                withStore' (\db -> getCIModeration db cxt user gInfo' memberId sharedMsgId_) >>= \case
+                  Just ciModeration -> do
+                    applyModeration gInfo' m' scopeInfo ciModeration
+                    withStore' $ \db -> deleteCIModeration db gInfo' memberId sharedMsgId_
+                    pure Nothing
+                  Nothing -> do
+                    createContentItem gInfo' (Just m') scopeInfo
+                    pure $ Just $ infoToDeliveryContext gInfo' scopeInfo sentAsGroup
       where
         rejected gInfo' m' scopeInfo f = newChatItem gInfo' m' scopeInfo (ciContentNoParse $ CIRcvGroupFeatureRejected f) Nothing Nothing False
         timed_ gInfo' = if forwarded then rcvCITimed_ (Just Nothing) itemTTL else rcvGroupCITimed gInfo' itemTTL
@@ -2355,11 +2359,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         -- m' is Maybe GroupMember
         createNonLive gInfo' m' scopeInfo file_ = do
           let mentions' = if maybe False memberBlocked m' then M.empty else mentions
-          saveRcvCI gInfo' m' scopeInfo (CIRcvMsgContent content, ts) (snd <$> file_) (timed_ gInfo') False mentions'
+          saveRcvCI gInfo' m' scopeInfo (rcvContent gInfo' m' scopeInfo, ts) (snd <$> file_) (timed_ gInfo') False mentions'
         createContentItem gInfo' m' scopeInfo = do
           file_ <- processFileInv gInfo' m'
-          newChatItem gInfo' m' scopeInfo (CIRcvMsgContent content, ts) (snd <$> file_) (timed_ gInfo') live'
+          newChatItem gInfo' m' scopeInfo (rcvContent gInfo' m' scopeInfo, ts) (snd <$> file_) (timed_ gInfo') live'
           unless (maybe False memberBlocked m') $ autoAcceptFile file_
+        rcvContent gInfo' m' scopeInfo = CIRcvMsgContent $ redactedGroupContent gInfo' m' scopeInfo content
         processFileInv gInfo' m' =
           let fileMember_ = if sentAsGroup then Nothing else m'
            in processFileInvitation fInv_ content (rcvGroupFileProhibited gInfo' m' sentAsGroup) $ \db -> createRcvGroupFileTransfer db userId gInfo' fileMember_ FTNormal sharedMsgId_
@@ -2396,16 +2401,18 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         pure (gInfo', CDGroupRcv gInfo' scopeInfo m', mentions', scopeInfo)
                       Nothing -> pure (gInfo, CDChannelRcv gInfo Nothing, mentions, Nothing)
                 case m_ >>= \m -> prohibitedGroupContent gInfo' m scopeInfo mc ft_ (Nothing :: Maybe String) False of
+                  Just GFSupport -> messageError ("x.msg.update: feature not allowed " <> groupFeatureNameText GFSupport) $> Nothing
                   Just f -> do
                     let ciContent = ciContentNoParse $ CIRcvGroupFeatureRejected f
                     (ci, cInfo) <- saveRcvChatItem' user chatDir msg (Just sharedMsgId) brokerTs ciContent Nothing timed_ False M.empty
                     groupMsgToView cInfo ci
                     pure Nothing
                   Nothing -> do
-                    (ci, cInfo) <- saveRcvChatItem' user chatDir msg (Just sharedMsgId) brokerTs (content, ts) Nothing timed_ live mentions'
+                    let mc' = redactedGroupContent gInfo' m_ scopeInfo mc
+                    (ci, cInfo) <- saveRcvChatItem' user chatDir msg (Just sharedMsgId) brokerTs (CIRcvMsgContent mc', ts) Nothing timed_ live mentions'
                     ci' <- withStore' $ \db -> do
-                      createChatItemVersion db (chatItemId' ci) brokerTs mc
-                      updateGroupChatItem db user groupId ci content True live Nothing
+                      createChatItemVersion db (chatItemId' ci) brokerTs mc'
+                      updateGroupChatItem db user groupId ci (CIRcvMsgContent mc') True live Nothing
                     ci'' <- case chatDir of
                       CDGroupRcv gi' _ m' -> blockedMemberCI gi' m' ci'
                       CDChannelRcv {} -> pure ci'
@@ -2414,7 +2421,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         fwdAsNew = asNew_ == Just True && isNothing scopeInfo && not (maybe False blockedByAdmin m_)
                     pure $ Just (infoToDeliveryContext gInfo' scopeInfo showGroupAsSender :: DeliveryTaskContext) {updateNotification = updateHasNotification fwdAsNew fwdPriority Nothing}
       where
-        content = CIRcvMsgContent mc
         ts@(_, ParsedMarkdown ft_ _) = msgContentTexts mc
         live = fromMaybe False live_
         updateRcvChatItem = do
@@ -2426,7 +2432,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   Just m -> getGroupMemberCIBySharedMsgId db user gInfo (memberId' m) sharedMsgId
                   Nothing -> getGroupChatItemBySharedMsgId db user gInfo Nothing sharedMsgId
             (cci,) <$> getGroupChatScopeInfoForItem db cxt user gInfo (cChatItemId cci)
-          case cci of
+          memberCanSend m_ (toMsgScope gInfo <$> scopeInfo) $ case cci of
             CChatItem SMDRcv ci@ChatItem {chatDir = CIGroupRcv m', meta = CIMeta {itemLive, msgVerified = itemVerified}, content = CIRcvMsgContent oldMC}
               | isSender m' -> let cd = CDGroupRcv gInfo scopeInfo m' in requireVerifiedEdit cd itemVerified $ updateCI cd ci oldMC itemLive
               | otherwise -> messageError "x.msg.update: group member attempted to update a message of another member" $> Nothing
@@ -2449,8 +2455,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}} oldMC itemLive
           | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) itemTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
+          | Just f <- prohibited_ =
+              messageWarning ("x.msg.update ignored: feature not allowed " <> groupFeatureNameText f) $> Nothing
           | otherwise = do
-              let changed = mc /= oldMC
+              let changed = mc' /= oldMC
                   shown = isNothing itemDeleted && not (maybe False memberBlocked itemMember_)
                   priority' = if isJust itemDeleted then priority else allowedPriority (rcvPriorityAllowed memberBlocked cd) priority_
                   newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
@@ -2458,11 +2466,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 then do
                   (cInfo, ci') <- withStore' $ \db -> do
                     when changed $
-                      addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)
+                      addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc')
                     reactions <- getGroupCIReactions db gInfo (memberId' <$> itemMember_) sharedMsgId
                     let edited = changed && itemLive /= Just True
-                    ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
-                    ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} content edited live $ Just msgId
+                        mentions' = if maybe False memberBlocked m_ then M.empty else mentions
+                    ciMentions <- getRcvCIMentions db user gInfo ft_ mentions'
+                    ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} (CIRcvMsgContent mc') edited live $ Just msgId
                     updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
                     ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
                     case newTs_ of
@@ -2471,7 +2480,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         cInfo <- updateChatTsStats db cxt user cd currentTs Nothing
                         (cInfo,) <$> setGroupChatItemAsNew db ci'' newTs
                       Nothing -> pure (GroupChat gInfo scopeInfo, ci'')
-                  toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv cInfo ci' ci)
+                  ci'' <- maybe (pure ci') (\m -> blockedMemberCI gInfo m ci') m_
+                  toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv cInfo ci'' ci)
                   startUpdatedTimedItemThread user (ChatRef CTGroup groupId $ toChatScope <$> scopeInfo) ci ci'
                   pure $ Just (infoToDeliveryContext gInfo scopeInfo sentAsGroup :: DeliveryTaskContext) {updateNotification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                 else do
@@ -2481,6 +2491,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             (scopeInfo, itemMember_, sentAsGroup) = case cd of
               CDGroupRcv _ s m -> (s, Just m, False)
               CDChannelRcv _ s -> (s, Nothing, True)
+            mc' = redactedGroupContent gInfo m_ scopeInfo mc
+            prohibited_
+              | (oldMC :: MsgContent) {text = ""} == (mc :: MsgContent) {text = ""} = Nothing
+              | otherwise = m_ >>= \m -> prohibitedGroupContent gInfo m scopeInfo mc ft_ (Nothing :: Maybe String) False
 
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =
