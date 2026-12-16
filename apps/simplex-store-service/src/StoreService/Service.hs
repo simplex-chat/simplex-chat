@@ -999,11 +999,11 @@ grantableCharge provider now SubscriptionCheck {subscriptionState, latestCharge}
   | otherwise = case latestCharge of
       Nothing -> Left NGNoCharge
       -- the plan first: Play derives a period from the plan's length, so a plan it does not know has none
-      Just charge@StoreCharge {planId, periodStart, periodEnd, revoked, offer} -> case storePlan provider planId of
+      Just charge@StoreCharge {planId, periodStart, periodEnd, revokedAt, offer} -> case storePlan provider planId of
         Nothing -> Left NGUnknownPlan
         Just plan
           | periodEnd <= periodStart -> Left NGMalformedPeriod
-          | revoked -> Left NGRevoked
+          | isJust revokedAt -> Left NGRevoked
           | offer -> Left NGOffer
           | now < periodStart -> Left NGNotStarted
           | now >= periodEnd -> Left NGPeriodOver
@@ -1022,7 +1022,7 @@ fundsMonthNow purchaseKey now tip_ grant@(StoreCharge {periodStart}, (badgeType,
 coverageEnded :: DB.Connection -> T.Text -> SubscriptionCheck -> IO Bool
 coverageEnded db paymentId SubscriptionCheck {subscriptionState, latestCharge}
   | subscriptionState == SSEnded = pure True
-  | Just StoreCharge {chargeRef, revoked = True} <- latestCharge = maybe False snd <$> getSubscriptionCharge db paymentId chargeRef
+  | Just StoreCharge {chargeRef, revokedAt = Just _} <- latestCharge = maybe False snd <$> getSubscriptionCharge db paymentId chargeRef
   | otherwise = pure False
 
 -- | No payment row exists yet to stamp, so a first purchase's checks are bounded by the purchase checks.
@@ -1262,7 +1262,7 @@ issueBadgeCmd key cc verifier purchaseKey upgrade_ BadgeBalance {lastEntry} = do
                         Left _ -> Nothing <$ forM_ latestCharge (\charge -> insertSubscriptionCharge db paymentId newChargeId charge now)
                       setSubscriptionState db paymentId subscriptionState now
                       pure bankedMonths
-                    else pure Nothing
+                    else Nothing <$ when ended (forM_ latestCharge $ \charge -> insertSubscriptionCharge db paymentId newChargeId charge now)
                 (ended, banked,) <$> getLedgerTip db badgePurchaseId
               case r of
                 Left _ -> pure $ errorResponse STEInternal
@@ -1286,7 +1286,7 @@ issueBadgeCmd key cc verifier purchaseKey upgrade_ BadgeBalance {lastEntry} = do
                   r <- withDB' "recordSubscriptionCheck" cc $ \db -> do
                     ended <- coverageEnded db paymentId checked
                     -- a new charge is only recorded: it is granted once coverage ends, as a renewal
-                    unless ended $ forM_ latestCharge $ \charge -> insertSubscriptionCharge db paymentId chargeId charge now
+                    forM_ latestCharge $ \charge -> insertSubscriptionCharge db paymentId chargeId charge now
                     setSubscriptionState db paymentId (if ended then SSEnded else subscriptionState) now
                     pure ended
                   case r of

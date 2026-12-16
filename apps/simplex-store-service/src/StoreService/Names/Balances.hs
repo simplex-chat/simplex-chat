@@ -89,7 +89,7 @@ reverseOrder oe@OrdersEnv {oeNow} row@InvoiceRow {irInvoiceId} rid event reversa
   now <- oeNow
   inOrderTurn oe row rid what $ \db r -> do
     lockInvoice db irInvoiceId now
-    recordReversal db event irInvoiceId reversal >>= traverse (reversed db now r)
+    recordReversal db event irInvoiceId reversal now >>= traverse (reversed db now r)
   where
     what = case reversal of
       RVDispute dispute (CurrencyAmount amount) -> "card dispute " <> dispute <> " of " <> tshow amount <> " cents"

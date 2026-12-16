@@ -24,7 +24,7 @@ import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime (..), getCurrentTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
-import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), ServicePaymentMethod (..))
+import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
@@ -46,7 +46,8 @@ import StoreService.Orders (cancelOpenInvoice, settleOrder)
 import StoreService.Service (linkText)
 import StoreService.Providers (PaymentSignal (..), Provider (..), Rate (..), Reversal (..))
 import StoreService.Providers.Stripe (stripeProvider)
-import StoreService.Store.Invoices (getInvoice)
+import StoreService.Store (Booking (..), RefundKind (..), refunds)
+import StoreService.Store.Invoices (InvoiceKind (..), getInvoice)
 import StoreService.Waiters (newWaiters)
 import StoreService.Web.Server (WebEnv (..))
 import System.Timeout (timeout)
@@ -75,6 +76,7 @@ namesBalancesTests = describe "StoreService names: balances" $ do
   describe "refunds" $ do
     it "refuses no order, no balance and another amount, then records one with the order's payment" testRecordRefund
     it "words the order with its payment and late or overpaid cents" testLinkText
+    it "dates each refund: a crypto order's balance refund, and a card order's Stripe refunds and disputes in place of its balance refund" testDatedRefunds
   describe "late credits" $ do
     it "credits a late payment once per credit number, a taken number changing neither the rows nor the balance" testCreditLatePayment
     it "tells each case of pending money, confirmed money whose cents still read 0 as Monero's can and money with no confirmed figure among them, and selects confirmed money not all credited, by the order whatever the invoice's status" testLateScans
@@ -335,6 +337,29 @@ testLinkText = do
   linkText (link "o" (byBtc "o") 20000 [2400]) `shouldBe` order "o" <> "$200.00 by btc on invoice inv-o (provider reference ref-o), $24.00 overpaid by btc on invoice inv-o (provider reference ref-o)"
   linkText (link "p" (unbilled $ OPCode 1) 0 []) `shouldBe` order "p" <> "a prepaid code"
   linkText (link "x" (byBtc "x") 0 []) `shouldBe` order "x" <> "no payment recorded"
+
+testDatedRefunds :: IO ()
+testDatedRefunds = withServiceStore $ \st -> do
+  source st "crypto" 10000
+  payment st "inv-crypto" (cardPaid 10000 10000) t0
+  placeOrderRow st "card" True 20000 (at 60)
+  credit st "card" 20000
+  withTransaction st $ \db ->
+    DB.execute
+      db
+      "INSERT INTO sx_badge_service_payments (payment_id, invoice_id, provider, amount, currency, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)"
+      (("inv-card" :: Text, "inv-card" :: Text, "stripe" :: Text, 20000 :: Int, "usd" :: Text, "settled" :: Text) :. (t0, t0))
+  refund st "crypto" 10000 `shouldReturn` True
+  refund st "card" 20000 `shouldReturn` True
+  let reverseCard event reversal minutes = withTransaction st $ \db -> recordReversal db event (InvoiceId "inv-card") reversal (at minutes)
+  reverseCard "evt_1" (RVRefund "ch_1" $ CurrencyAmount 20000) 7 `shouldReturn` Just 20000
+  reverseCard "evt_1" (RVRefund "ch_1" $ CurrencyAmount 20000) 8 `shouldReturn` Nothing
+  reverseCard "evt_2" (RVDispute "dp_1" $ CurrencyAmount 500) 9 `shouldReturn` Just 500
+  reverseCard "evt_3" (RVRefund "ch_1" $ CurrencyAmount 20000) 10 `shouldReturn` Just 0
+  dated <- withTransaction st refunds
+  dated `shouldMatchList` [named (at 5) PPCrypto RKRefund 10000, named (at 7) PPStripe RKRefund 20000, named (at 9) PPStripe RKDispute 500]
+  where
+    named bookedAt bookedProvider bookedKind cents = Booking {bookedAt, bookedProduct = IKName, bookedProvider, bookedKind, bookedAmount = Just (cents, "usd")}
 
 -- late credits
 
@@ -688,7 +713,7 @@ testConcurrentCreditDispute = withServiceStores $ \open -> do
       together
         st
         other
-        (\db -> lockRegistration db order >> recordReversal db ("evt_" <> r) inv (RVDispute "dp_1" $ CurrencyAmount 20000) >>= mapM_ (\cents -> takeBackBalance db inv rid cents t0))
+        (\db -> lockRegistration db order >> recordReversal db ("evt_" <> r) inv (RVDispute "dp_1" $ CurrencyAmount 20000) t0 >>= mapM_ (\cents -> takeBackBalance db inv rid cents t0))
         (\db -> creditLatePayment db (lateCredit r 1 Nothing 3000) t0)
     (n,) . fmap (\(amount, _, _) -> amount) <$> figures st r >>= (`shouldSatisfy` (`elem` [Nothing, Just 0]) . snd)
 #endif
