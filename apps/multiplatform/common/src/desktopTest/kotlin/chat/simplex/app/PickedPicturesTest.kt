@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import chat.simplex.common.platform.DIB_EXTENSION
 import chat.simplex.common.platform.chatPrepareImage
 import chat.simplex.common.platform.mapPictureFormatsToBytes
+import chat.simplex.common.platform.offersPicture
 import chat.simplex.common.platform.toFile
 import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.views.chat.ComposePreview
@@ -25,6 +26,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -135,6 +137,16 @@ class PickedPicturesTest {
   fun aPictureOfferedOnlyAsPixelsOrTextIsNotTaken() {
     assertNull(transferredPictureFile(transferable(DataFlavor.imageFlavor to { BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB) })))
     assertNull(transferredPictureFile(transferable(DataFlavor.stringFlavor to { "text" })))
+  }
+
+  @Test
+  fun aPictureThatIsNotTakenIsToldApartFromText() {
+    val icon = transferable(DataFlavor("image/x-icon; class=java.io.InputStream") to { ByteArrayInputStream(ByteArray(4)) })
+    assertNull(transferredPictureFile(icon))
+    assertTrue(offersPicture(icon))
+    assertTrue(offersPicture(transferable(DataFlavor.imageFlavor to { BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB) })))
+    assertFalse(offersPicture(transferable(DataFlavor.stringFlavor to { "text" })))
+    assertFalse(offersPicture(null))
   }
 
   private fun transferable(vararg offered: Pair<DataFlavor, () -> Any>): Transferable = object : Transferable {
