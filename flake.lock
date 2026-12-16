@@ -247,16 +247,16 @@
         "stackage": "stackage"
       },
       "locked": {
-        "lastModified": 1797163475,
-        "narHash": "sha256-LtPGsg/4AS4AxnKvGCpABFCBSh1vCIfWtJSMGCk5ds4=",
-        "owner": "simplex-chat",
+        "lastModified": 1797290381,
+        "narHash": "sha256-bklLKZXpJFbhoDVSqfM7HcHgV5wMrFwLSM5Pio4NDpA=",
+        "owner": "evgeny-simplex",
         "repo": "haskell.nix",
-        "rev": "67b846913ee52d5153408afe592addd0692bce75",
+        "rev": "7684c7972f72e7c4e28d65e6fa15af7a6d7e6ce4",
         "type": "github"
       },
       "original": {
-        "owner": "simplex-chat",
-        "ref": "simplex",
+        "owner": "evgeny-simplex",
+        "ref": "ep/ghc914-aarch64-darwin-dead-strip",
         "repo": "haskell.nix",
         "type": "github"
       }
