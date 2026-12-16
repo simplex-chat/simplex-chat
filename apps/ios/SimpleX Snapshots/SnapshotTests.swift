@@ -1238,14 +1238,14 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     window.rootViewController = host
     window.frame = CGRect(x: 0, y: 0, width: width, height: scene.height ?? screen.bounds.height)
     window.isHidden = false
-    settle()
+    settle(window)
     awaitCoreCommands(commands, scene: scene.name)
     if scene.height == nil && !scene.device {
         for _ in 0..<2 {
             let fit = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
             let fill = host.sizeThatFits(in: screen.bounds.size)
             window.frame = CGRect(x: 0, y: 0, width: width, height: ceil(max(fit.height, fill.height)))
-            settle()
+            settle(window)
         }
     }
     window.endEditing(true)
@@ -1291,6 +1291,23 @@ private func removeAnimations(_ layer: CALayer) {
 
 private func settle() {
     RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+}
+
+@MainActor
+private func settle(_ window: UIWindow) {
+    let start = Date()
+    var image = windowImage(window).cgImage?.dataProvider?.data as Data?
+    var unchanged = Date()
+    while true {
+        let now = Date()
+        if now.timeIntervalSince(unchanged) >= 0.15 || now.timeIntervalSince(start) >= 0.6 { return }
+        RunLoop.main.run(until: now.addingTimeInterval(0.05))
+        let next = windowImage(window).cgImage?.dataProvider?.data as Data?
+        if next != image {
+            image = next
+            unchanged = Date()
+        }
+    }
 }
 
 @MainActor
