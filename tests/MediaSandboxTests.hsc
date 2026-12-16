@@ -83,6 +83,7 @@ mediaSandboxTests = do
   describe "frames" $ do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
     it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
+    it "should write a PNG still scaled by a fraction as the alpha-weighted average of the area of each pixel" testScaledFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
   describe "prepare" $ do
@@ -547,6 +548,26 @@ testHalvedFrames =
   where
     pngHeader = ImageHeader PNG 32 32 1 1 1
     averaged v = V.fromList [fromIntegral ((sum [fromIntegral (v V.! (((2 * y + dy) * 32 + 2 * x + dx) * 4 + c)) | dy <- [0, 1], dx <- [0, 1]] + 2) `div` (4 :: Int)) | y <- [0 .. 15], x <- [0 .. 15], c <- [0 .. 3]]
+
+testScaledFrames :: IO ()
+testScaledFrames = do
+  png <- either fail (pure . BL.toStrict) $ encodeDynamicPng image
+  framesOf defaultLimits (16, 16) (InputBytes png) `shouldReturn` Right (ImageHeader PNG 37 23 1 1 1, (16, 10), premultipliedSamples averaged)
+  where
+    image = ImageRGBA8 $ gradient (37, 23)
+    source = rgba8 image
+    averaged = V.fromList [fromIntegral (average x y c) | y <- [0 .. 9], x <- [0 .. 15], c <- [0 .. 3]]
+    average x y c
+      | c == 3 = (alpha + area `div` 2) `div` area
+      | alpha == 0 = 0
+      | otherwise = (weighted c + alpha `div` 2) `div` alpha
+      where
+        covered = [(overlap 37 16 sx x * overlap 23 10 sy y, (sy * 37 + sx) * 4) | sy <- [0 .. 22], sx <- [0 .. 36]]
+        sample i = fromIntegral (source V.! i) :: Integer
+        alpha = sum [k * sample (i + 3) | (k, i) <- covered]
+        weighted channel = sum [k * sample (i + channel) * sample (i + 3) | (k, i) <- covered]
+    area = 37 * 23
+    overlap side scaled i o = fromIntegral (max 0 (min ((i + 1) * scaled) ((o + 1) * side) - max (i * scaled) (o * side))) :: Integer
 
 testGifFrames :: IO ()
 testGifFrames = do
