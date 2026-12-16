@@ -13,7 +13,7 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (agentSendBody, itemPriority, itemSharedMsgId, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
+import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
@@ -27,7 +27,6 @@ import Data.List (intercalate, isPrefixOf, stripPrefix)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, isNothing)
 import qualified Data.Text as T
-import Data.Time (getCurrentTime)
 import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
@@ -35,10 +34,10 @@ import Simplex.Chat.Call
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (MsgContent (MCText), MsgPriority (..), MsgRef (..), supportedChatVRange)
+import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, SharedMsgId (..), VersionRangeChat, aConnId, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
+import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -79,7 +78,6 @@ chatDirectTests = do
     it "delete contact connected via invitation with notice" testDeleteContactInvitationNotice
     it "archive contact" testArchiveContact
     it "direct message quoted replies" testDirectMessageQuotedReply
-    it "direct message quote shows the quoted message as received" testDirectQuoteReceivedContent
     it "direct message update" testDirectMessageUpdate
     it "updated item event has the previous item" testDirectMessageUpdatePrevItem
     it "update as new is ignored in a direct chat" testDirectUpdateAsNewIgnored
@@ -730,36 +728,6 @@ testDirectMessageQuotedReply =
       alice <## "      will tell more"
       bob #$> ("/_get chat @2 count=1", chat', [((1, "will tell more"), Just (1, "all good - you?"))])
       alice #$> ("/_get chat @2 count=1", chat', [((0, "will tell more"), Just (0, "all good - you?"))])
-
-testDirectQuoteReceivedContent :: HasCallStack => TestParams -> IO ()
-testDirectQuoteReceivedContent =
-  testChat2 aliceProfile bobProfile $
-    \alice bob -> do
-      connectUsers alice bob
-      alice ##> "/receipts @bob off"
-      alice <## "ok"
-      alice #> "@bob hello"
-      bob <# "alice> hello"
-      helloMsgId <- itemSharedMsgId bob
-      bob #> "@alice hi"
-      alice <# "bob> hi"
-      connId <- aConnId <$> getCtConn bob 2
-      sentAt <- getCurrentTime
-      let sendReply replyId quotedId quotedSent =
-            agentSendBody bob connId $ quotedMsgBody (SharedMsgId replyId) MsgRef {msgId = quotedId, sentAt, sent = quotedSent, memberId = Nothing} (MCText "quoted text") (MCText "reply")
-      sendReply "reply_1" (Just helloMsgId) False
-      alice <# "bob> > hello"
-      alice <## "      reply"
-      sendReply "reply_2" (Just $ SharedMsgId "unknown") False
-      alice <# "bob> > quoted text"
-      alice <## "      reply"
-      sendReply "reply_3" (Just helloMsgId) True
-      alice <# "bob> > hello"
-      alice <## "      reply"
-      sendReply "reply_4" Nothing False
-      alice <# "bob> > quoted text"
-      alice <## "      reply"
-      alice #$> ("/_get chat @2 count=4", chat', [((0, "reply"), Just (1, "hello")), ((0, "reply"), Just (1, "quoted text")), ((0, "reply"), Just (1, "hello")), ((0, "reply"), Just (1, "quoted text"))])
 
 testDirectMessageUpdate :: HasCallStack => TestParams -> IO ()
 testDirectMessageUpdate =

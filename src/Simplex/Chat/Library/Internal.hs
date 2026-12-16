@@ -272,51 +272,6 @@ rcvForwardedFrom db user chatDirection RcvMessage {chatMsgEvent} = case chatMsgE
       where
         allowed role = groupFeatureMemberAllowed' SGFSimplexLinks role . fullGroupPreferences
 
-rcvQuotedItem :: forall c. ChatTypeQuotable c => DB.Connection -> User -> ChatDirection c 'MDRcv -> RcvMessage -> IO (Maybe (CIQuote c))
-rcvQuotedItem db user chatDirection RcvMessage {chatMsgEvent} = case chatMsgEvent of
-  ACME _ (XMsgNew MsgContainer {content = mc, quote = Just QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId_, sentAt, sent, memberId}, content = qmc}}) ->
-    case chatDirection of
-      CDDirectRcv Contact {contactId} ->
-        resolveQuote (getDirectChatItemBySharedMsgId db user contactId) $ Just $ sentQuote $ if sent then CIQDirectRcv else CIQDirectSnd
-      CDGroupRcv gInfo scopeInfo m
-        | isJust (prohibitedGroupContent gInfo m scopeInfo qmc qFormattedText (Nothing :: Maybe String) False) ->
-            resolveQuote (getGroupQuotedItem gInfo) Nothing
-        | otherwise ->
-            resolveQuote (getGroupQuotedItem gInfo) $ Just $ sentQuote $ sentQuoteDirection gInfo (Just m)
-      CDChannelRcv gInfo _ ->
-        resolveQuote (getGroupQuotedItem gInfo) $ Just $ sentQuote $ sentQuoteDirection gInfo Nothing
-    where
-      resolveQuote :: (SharedMsgId -> ExceptT StoreError IO (CChatItem c)) -> Maybe (CIQuote c) -> IO (Maybe (CIQuote c))
-      resolveQuote getItem sentQuote_ = case sharedMsgId_ of
-        Just sharedMsgId -> either (const sentQuote_) itemQuote <$> runExceptT (getItem sharedMsgId)
-        Nothing -> pure sentQuote_
-      getGroupQuotedItem gInfo = maybe (getGroupChatItemBySharedMsgId db user gInfo Nothing) (getGroupMemberCIBySharedMsgId db user gInfo) memberId
-      itemQuote :: CChatItem c -> Maybe (CIQuote c)
-      itemQuote (CChatItem _ ci@ChatItem {meta = CIMeta {itemId, itemTs, itemDeleted = Nothing}, content, mentions, file}) = do
-        qmc' <- (\itemMC -> quoteContent mc itemMC file) <$> ciMsgContent content
-        let ParsedMarkdown formattedText markdownBlocks = parsedMsgContent qmc'
-            (qmc'', ft', _) = updatedMentionNames qmc' formattedText mentions
-        pure CIQuote {chatDir = quoteDirection ci, itemId = Just itemId, sharedMsgId = sharedMsgId_, sentAt = itemTs, content = qmc'', formattedText = ft', markdownBlocks}
-      itemQuote _ = Nothing
-      quoteDirection :: ChatTypeQuotable q => ChatItem q d -> CIQDirection q
-      quoteDirection ChatItem {chatDir, meta = CIMeta {showGroupAsSender}} = case chatDir of
-        CIDirectSnd -> CIQDirectSnd
-        CIDirectRcv -> CIQDirectRcv
-        CIGroupSnd
-          | showGroupAsSender -> CIQGroupRcv Nothing
-          | otherwise -> CIQGroupSnd
-        CIGroupRcv m -> CIQGroupRcv $ Just m
-        CIChannelRcv -> CIQGroupRcv Nothing
-      sentQuote :: CIQDirection c -> CIQuote c
-      sentQuote dir = CIQuote {chatDir = dir, itemId = Nothing, sharedMsgId = sharedMsgId_, sentAt, content = qmc, formattedText = qFormattedText, markdownBlocks = qMarkdownBlocks}
-      ParsedMarkdown qFormattedText qMarkdownBlocks = parsedMsgContent qmc
-      sentQuoteDirection GroupInfo {membership} sender_ = case memberId of
-        Just mId
-          | sameMemberId mId membership -> CIQGroupSnd
-          | Just m <- sender_, sameMemberId mId m -> CIQGroupRcv sender_
-        _ -> CIQGroupRcv Nothing
-  _ -> pure Nothing
-
 forwardLinkCIFF :: DB.Connection -> User -> ForwardLink -> IO CIForwardedFrom
 forwardLinkCIFF db user ForwardLink {displayName, groupLink, publicGroupId, memberId, msgId} =
   getGroupViaPublicGroupId db user publicGroupId >>= \case
@@ -3165,10 +3120,8 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
   createdAt <- liftIO getCurrentTime
   cxt <- chatStoreCxt
   withStore' $ \db -> do
-    quotedItem <- rcvQuotedItem db user cd msg
-    let replyToUser = maybe False (\CIQuote {chatDir} -> quoteMsgDirection chatDir == MDSnd) quotedItem
     (mentions' :: Map MemberName CIMention, mentionOrReply) <- case toChatInfo cd of
-      GroupChat g@GroupInfo {membership} _ -> groupMentions db g membership replyToUser
+      GroupChat g@GroupInfo {membership} _ -> groupMentions db g membership
       _ -> pure (M.empty, False)
     let highAllowed = case content of
           CIRcvMsgContent _ -> rcvPriorityAllowed memberBlocked cd
@@ -3182,7 +3135,7 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
     let showAsGroup = case cd of CDChannelRcv {} -> True; _ -> False
         hasLink_ = ciContentHasLink content ft_
     itemForwarded <- rcvForwardedFrom db user cd msg
-    ciId <- createNewRcvChatItem db user cd msg sharedMsgId_ content quotedItem itemForwarded itemTimed live userMention priority hasLink_ brokerTs createdAt
+    (ciId, quotedItem) <- createNewRcvChatItem db user cd msg sharedMsgId_ content itemForwarded itemTimed live userMention priority hasLink_ brokerTs createdAt
     forM_ ciFile $ \CIFile {fileId} -> updateFileTransferChatItemId db fileId ciId createdAt
     let ci = mkChatItem_ cd showAsGroup ciId content ts ciFile quotedItem sharedMsgId_ itemForwarded itemTimed live userMention priority hasLink_ brokerTs forwardedByMember (toMsgVerified (signMessagesRequired cd) msgSigned) createdAt
     ci' <- case toChatInfo cd of
@@ -3190,13 +3143,16 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
       _ -> pure ci
     pure (ci', cInfo')
   where
-    groupMentions db g membership replyToUser = do
+    groupMentions db g membership = do
       mentions' <- getRcvCIMentions db user g ft_ mentions
       -- messages of blocked members are hidden, they should not mention user
       let senderBlocked = case cd of
             CDGroupRcv _g _scope m -> memberBlocked m
             _ -> False
-       in pure (mentions', userMentioned membership senderBlocked replyToUser mentions')
+          userReply = case cmToQuotedMsg chatMsgEvent of
+            Just QuotedMsg {msgRef = MsgRef {memberId = Just mId}} -> sameMemberId mId membership
+            _ -> False
+       in pure (mentions', userMentioned membership senderBlocked userReply mentions')
     memberChatStats :: Bool -> Maybe (Int, MemberAttention, Int)
     memberChatStats userMention = case cd of
       CDGroupRcv _g (Just scope) m ->

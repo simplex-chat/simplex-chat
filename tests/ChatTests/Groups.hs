@@ -41,11 +41,11 @@ import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAg
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, getShortLinkConnReq, memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), CIQuote (CIQuote, itemId), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta, quotedItem), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonChatInfo, toChatType)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonChatInfo, toChatType)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgRef (..), QuotedMsg (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcQuote, mcSimple, msgContentText, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
 import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
@@ -114,11 +114,6 @@ chatGroupTests = do
     it "remove contact from group and add again" testGroupRemoveAdd
     it "list groups containing group invitations" testGroupList
     it "group message quoted replies" testGroupMessageQuotedReply
-    it "group message quote shows the quoted message as received" testGroupQuoteReceivedContent
-    it "group message quote of message not received is removed when its content is prohibited" testGroupQuoteProhibitedContent
-    it "group message quote of removed message is not shown" testGroupQuoteRemovedMessage
-    it "group message quote of user message is a mention unless its content is prohibited" testGroupQuoteUserMessage
-    it "group message quote of user message stored by an earlier version links to the message" testGroupQuoteUserMessageEarlierRow
     it "group message update" testGroupMessageUpdate
     it "group message edit history" testGroupMessageEditHistory
     it "group message delete" testGroupMessageDelete
@@ -497,7 +492,6 @@ chatGroupTests = do
       it "should quote channel message" testChannelMessageQuote
       it "should not leak owner identity in channel reaction" testChannelOwnerReaction
       it "should not leak owner identity in channel quote" testChannelOwnerQuote
-      it "should show quote in channel message as received" testChannelQuoteReceivedContent
       it "should update channel message sent as member" testChannelOwnerUpdateAsMember
       it "should delete channel message sent as member" testChannelOwnerDeleteAsMember
       it "should send and receive file sent as member" testChannelOwnerFileTransferAsMember
@@ -1455,185 +1449,6 @@ testGroupMessageQuotedReply =
             cath <# "#team alice> > bob will tell more"
             cath <## "      go on"
         )
-
-testGroupQuoteReceivedContent :: HasCallStack => TestParams -> IO ()
-testGroupQuoteReceivedContent =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      threadDelay 1000000
-      alice #> "#team hello"
-      concurrently_
-        (bob <# "#team alice> hello")
-        (cath <# "#team alice> hello")
-      helloMsgId <- itemSharedMsgId cath
-      aliceMemId <- memberIdByName cath "alice"
-      bobMemId <- memberIdByName cath "bob"
-      connId <- relayConnIdToMember bob "cath"
-      sentAt <- getCurrentTime
-      let sendReply msgId quotedMsgId memberId =
-            agentSendBody bob connId $ quotedMsgBody (SharedMsgId msgId) MsgRef {msgId = Just quotedMsgId, sentAt, sent = False, memberId = Just memberId} (MCText "quoted text") (MCText "reply")
-      sendReply "reply_1" helloMsgId aliceMemId
-      cath <# "#team bob> > alice hello"
-      cath <## "      reply"
-      sendReply "reply_2" (SharedMsgId "unknown") aliceMemId
-      cath <# "#team bob> > quoted text"
-      cath <## "      reply"
-      sendReply "reply_3" helloMsgId bobMemId
-      cath <# "#team bob> > bob quoted text"
-      cath <## "      reply"
-      cath ##> "/tail #team 3"
-      cath <# "#team bob> > alice hello"
-      cath <## "      reply"
-      cath <# "#team bob> > quoted text"
-      cath <## "      reply"
-      cath <# "#team bob> > bob quoted text"
-      cath <## "      reply"
-      [(quotedSentAt, helloTs)] <- withCCTransaction cath $ \db ->
-        DB.query db "SELECT r.quoted_sent_at, q.item_ts FROM chat_items r JOIN chat_items q ON q.shared_msg_id = r.quoted_shared_msg_id WHERE r.shared_msg_id = ?" (Only $ SharedMsgId "reply_1") :: IO [(UTCTime, UTCTime)]
-      quotedSentAt `shouldBe` helloTs
-      sendReply "reply_4" helloMsgId (MemberId "unknown")
-      cath <# "#team bob> > quoted text"
-      cath <## "      reply"
-      lastItemQuoteId cath `shouldReturn` Nothing
-
-testGroupQuoteProhibitedContent :: HasCallStack => TestParams -> IO ()
-testGroupQuoteProhibitedContent =
-  testChat2 aliceProfile bobProfile $
-    \alice bob -> do
-      createGroup2 "team" alice bob
-      threadDelay 1000000
-      alice ##> "/set links #team on owner"
-      alice <## "updated group preferences:"
-      alice <## "SimpleX links: on for owners"
-      bob <## "alice updated group #team: (signed)"
-      bob <## "updated group preferences:"
-      bob <## "SimpleX links: on for owners"
-      alice ##> "/set files #team on owner"
-      alice <## "updated group preferences:"
-      alice <## "Files and media: on for owners"
-      bob <## "alice updated group #team: (signed)"
-      bob <## "updated group preferences:"
-      bob <## "Files and media: on for owners"
-      threadDelay 1000000
-      alice #> ("#team join " <> link)
-      bob <# ("#team alice> join " <> link)
-      bob `send` "> #team @alice (join) ok"
-      bob <# ("#team > alice join " <> link)
-      bob <## "      ok"
-      alice <# ("#team bob!> > alice join " <> link)
-      alice <## "      ok"
-      alice #> "#team hello"
-      bob <# "#team alice> hello"
-      helloMsgId <- itemSharedMsgId bob
-      aliceMemId <- memberIdByName bob "alice"
-      bobMemId <- memberIdByName bob "bob"
-      connId <- relayConnIdToMember bob "alice"
-      sentAt <- getCurrentTime
-      let sendReply msgId quotedMsgId memberId quotedContent =
-            agentSendBody bob connId $ quotedMsgBody (SharedMsgId msgId) MsgRef {msgId = Just quotedMsgId, sentAt, sent = False, memberId = Just memberId} quotedContent (MCText "reply")
-      sendReply "reply_1" (SharedMsgId "unknown") bobMemId (MCText $ T.pack link)
-      alice <# "#team bob> reply"
-      alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Nothing)])
-      sendReply "reply_2" (SharedMsgId "unknown") bobMemId (MCImage "" $ ImageData "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgA")
-      alice <# "#team bob> reply"
-      alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Nothing)])
-      sendReply "reply_3" helloMsgId aliceMemId (MCText $ T.pack link)
-      alice <# "#team bob!> > alice hello"
-      alice <## "      reply"
-      alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Just (1, "hello"))])
-  where
-    link = "https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw"
-
-testGroupQuoteRemovedMessage :: HasCallStack => TestParams -> IO ()
-testGroupQuoteRemovedMessage =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      alice ##> "/set delete #team on"
-      alice <## "updated group preferences:"
-      alice <## "Full deletion: on"
-      concurrentlyN_
-        [ do
-            bob <## "alice updated group #team: (signed)"
-            bob <## "updated group preferences:"
-            bob <## "Full deletion: on",
-          do
-            cath <## "alice updated group #team: (signed)"
-            cath <## "updated group preferences:"
-            cath <## "Full deletion: on"
-        ]
-      threadDelay 1000000
-      cath #> "#team hi"
-      concurrently_
-        (alice <# "#team cath> hi")
-        (bob <# "#team cath> hi")
-      hiMsgId <- itemSharedMsgId alice
-      cathMemId <- memberIdByName alice "cath"
-      alice ##> "\\\\ #team @cath hi"
-      alice <## "message deleted by you"
-      concurrently_
-        (bob <# "#team cath> [deleted by alice] hi")
-        (cath <# "#team cath> [deleted by alice] hi")
-      connId <- relayConnIdToMember bob "alice"
-      sentAt <- getCurrentTime
-      agentSendBody bob connId $ quotedMsgBody (SharedMsgId "reply") MsgRef {msgId = Just hiMsgId, sentAt, sent = False, memberId = Just cathMemId} (MCText "hi") (MCText "reply")
-      alice <# "#team bob> reply"
-      alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Nothing)])
-
-testGroupQuoteUserMessageEarlierRow :: HasCallStack => TestParams -> IO ()
-testGroupQuoteUserMessageEarlierRow =
-  testChat2 aliceProfile bobProfile $
-    \alice bob -> do
-      createGroup2 "team" alice bob
-      threadDelay 1000000
-      alice #> "#team hello"
-      bob <# "#team alice> hello"
-      helloId <- lastItemId alice
-      bob `send` "> #team @alice (hello) hi"
-      bob <# "#team > alice hello"
-      bob <## "      hi"
-      alice <# "#team bob!> > alice hello"
-      alice <## "      hi"
-      lastItemQuoteId alice `shouldReturn` Just (read helloId)
-      withCCTransaction alice $ \db ->
-        DB.execute_ db "UPDATE chat_items SET quoted_member_id = (SELECT member_id FROM group_members WHERE member_category = 'user') WHERE chat_item_id = (SELECT MAX(chat_item_id) FROM chat_items)"
-      lastItemQuoteId alice `shouldReturn` Just (read helloId)
-      alice #$> ("/_get chat #1 count=1", chat', [((0, "hi"), Just (1, "hello"))])
-
-testGroupQuoteUserMessage :: HasCallStack => TestParams -> IO ()
-testGroupQuoteUserMessage =
-  testChat2 aliceProfile bobProfile $
-    \alice bob -> do
-      createGroup2 "team" alice bob
-      threadDelay 1000000
-      alice ##> "/set links #team on owner"
-      alice <## "updated group preferences:"
-      alice <## "SimpleX links: on for owners"
-      bob <## "alice updated group #team: (signed)"
-      bob <## "updated group preferences:"
-      bob <## "SimpleX links: on for owners"
-      threadDelay 1000000
-      alice #> "#team hello"
-      bob <# "#team alice> hello"
-      helloMsgId <- itemSharedMsgId bob
-      aliceMemId <- memberIdByName bob "alice"
-      connId <- relayConnIdToMember bob "alice"
-      sentAt <- getCurrentTime
-      let sendReply replyId quotedId quotedMember quotedContent =
-            agentSendBody bob connId $ quotedMsgBody (SharedMsgId replyId) MsgRef {msgId = Just quotedId, sentAt, sent = False, memberId = quotedMember} quotedContent (MCText "reply")
-      sendReply "reply_1" helloMsgId Nothing (MCText "quoted text")
-      alice <# "#team bob!> > alice hello"
-      alice <## "      reply"
-      alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Just (1, "hello"))])
-      sendReply "reply_2" (SharedMsgId "unknown") (Just aliceMemId) (MCText "quoted text")
-      alice <# "#team bob!> > alice quoted text"
-      alice <## "      reply"
-      sendReply "reply_3" (SharedMsgId "unknown") (Just aliceMemId) (MCText $ T.pack link)
-      alice <# "#team bob> reply"
-      alice #$> ("/_get chat #1 count=1", chat', [((0, "reply"), Nothing)])
-  where
-    link = "https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw"
 
 testGroupMessageUpdate :: HasCallStack => TestParams -> IO ()
 testGroupMessageUpdate =
@@ -10754,7 +10569,7 @@ testForwardQuoteMention =
       alice <## "      hi there!"
       concurrently_
         ( do
-            bob <# "#team alice!> > bob hello @alice @cath"
+            bob <# "#team alice!> > bob hello @alice @alice_1"
             bob <## "      hi there!"
         )
         ( do
@@ -15875,28 +15690,6 @@ testChannelOwnerQuote ps =
                    eve <## "      my reply [>>]"
               ]
 
-testChannelQuoteReceivedContent :: HasCallStack => TestParams -> IO ()
-testChannelQuoteReceivedContent ps =
-  withNewTestChat ps "alice" aliceProfile $ \alice ->
-    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
-      withNewTestChat ps "cath" cathProfile $ \cath ->
-        withNewTestChat ps "dan" danProfile $ \dan ->
-          withNewTestChat ps "eve" eveProfile $ \eve -> do
-            createChannel1Relay "team" alice bob cath dan eve
-            alice #> "#team hello"
-            bob <# "#team> hello"
-            [cath, dan, eve] *<# "#team> hello [>>]"
-            helloMsgId <- itemSharedMsgId bob
-            connId <- relayConnIdToMember alice "bob"
-            sentAt <- getCurrentTime
-            agentSendBody alice connId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId "reply") $ XMsgNew $
-              (mcQuote QuotedMsg {msgRef = MsgRef {msgId = Just helloMsgId, sentAt, sent = True, memberId = Nothing}, content = MCText "quoted text"} (MCText "reply") :: MsgContainer) {asGroup = Just True}
-            bob <# "#team> > hello"
-            bob <## "      reply"
-            forM_ [cath, dan, eve] $ \cc -> do
-              cc <# "#team> > hello [>>]"
-              cc <## "      reply [>>]"
-
 testChannelOwnerUpdateAsMember :: HasCallStack => TestParams -> IO ()
 testChannelOwnerUpdateAsMember ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -16483,13 +16276,6 @@ itemPriority TestCC {chatController = cc} getChatCmd = do
   r <- sendChatCmdStr cc getChatCmd
   case r of
     Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {meta = CIMeta {priority}}]}) _) -> pure priority
-    _ -> fail $ show r
-
-lastItemQuoteId :: TestCC -> IO (Maybe ChatItemId)
-lastItemQuoteId TestCC {chatController = cc} = do
-  r <- sendChatCmdStr cc "/_get chat #1 count=1"
-  case r of
-    Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem}]}) _) -> pure $ quotedItem >>= \CIQuote {itemId = quotedId} -> quotedId
     _ -> fail $ show r
 
 lastSndMsgPriority :: TestCC -> IO (Maybe Int)

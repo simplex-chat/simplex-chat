@@ -656,6 +656,11 @@ instance Encoding InlineFileChunk where
 data QuotedMsg = QuotedMsg {msgRef :: MsgRef, content :: MsgContent}
   deriving (Eq, Show)
 
+cmToQuotedMsg :: AChatMsgEvent -> Maybe QuotedMsg
+cmToQuotedMsg = \case
+  ACME _ (XMsgNew MsgContainer {quote = Just quotedMsg}) -> Just quotedMsg
+  _ -> Nothing
+
 data MsgPriority = MPSilent | MPNormal | MPHigh
   deriving (Eq, Show)
 
