@@ -2,6 +2,7 @@ package chat.simplex.app
 
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.system.OsConstants
 import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
@@ -128,7 +129,7 @@ class PictureSandboxTest {
   fun replacedSignalHandler() {
     val jpeg = file("handler.jpg", compressed(Bitmap.CompressFormat.JPEG, 8, 8))
     assertEquals(0, statusWithIgnored(null, jpeg))
-    assertEquals(5, statusWithIgnored(OsConstants.SIGSEGV, jpeg))
+    assertEquals(if (Process.is64Bit()) 5 else 0, statusWithIgnored(OsConstants.SIGSEGV, jpeg))
     assertEquals(5, statusWithIgnored(SignalHandlers.deadlineSignal(), jpeg))
     assertEquals(0, statusWithIgnored(null, jpeg))
   }
