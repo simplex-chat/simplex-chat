@@ -156,7 +156,8 @@ class PictureSandboxTest {
     assertTrue(images.single().startsWith("data:image/"))
     val sent = ImageIO.read((content.single() as UploadContent.PreparedImage).uri.toFile())
     assertEquals(8 to 8, sent.width to sent.height)
-    assertEquals(java.awt.Color.RED.rgb, sent.getRGB(4, 4))
+    val pixel = java.awt.Color(sent.getRGB(4, 4))
+    assertTrue(pixel.red > 240 && pixel.green < 16 && pixel.blue < 16, "the sent JPEG's pixel is $pixel")
   }
 
   @Test
