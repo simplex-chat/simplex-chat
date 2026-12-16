@@ -1443,7 +1443,7 @@ spendBalance db (RegistrationId rid) price now =
 
 -- | All of the balance, where it is the cents given and above 0; refunded counts every refund.
 refundBalance :: DB.Connection -> RegistrationId -> USDCents -> UTCTime -> IO Bool
-refundBalance db rid@(RegistrationId r) cents now = do
+refundBalance db regId@(RegistrationId rid) cents now = do
   refunded <-
     (> 0)
       <$> executeChanging
@@ -1454,8 +1454,8 @@ refundBalance db rid@(RegistrationId r) cents now = do
           WHERE registration_id = ? AND amount = ? AND amount > 0
         |]
         )
-        (cents, now, now, r, cents)
-  when refunded $ insertNameRefund db rid NRBalance cents now
+        (cents, now, now, rid, cents)
+  when refunded $ insertNameRefund db regId NRBalance cents now
   pure refunded
 
 recordReversal :: DB.Connection -> Text -> InvoiceId -> Reversal -> UTCTime -> IO (Maybe USDCents)

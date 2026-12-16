@@ -56,7 +56,7 @@ module StoreService.Store
     SaleKind (..),
     RefundKind (..),
     NameRefundSource (..),
-    Sale (..),
+    Booking (..),
     sales,
     refunds,
   )
@@ -682,10 +682,10 @@ badgeCounts db now = do
   pure BadgeCounts {bcPurchases, bcSubscriptions, bcOpenCodes}
 
 data SaleKind = SKNew | SKRenewal
-  deriving (Eq, Ord, Show)
+  deriving (Eq, Show)
 
 data RefundKind = RKRefund | RKDispute
-  deriving (Eq, Ord, Show)
+  deriving (Eq, Show)
 
 data NameRefundSource = NRBalance | NRCardRefund | NRCardDispute
   deriving (Eq, Show)
@@ -705,16 +705,16 @@ instance FromField NameRefundSource where fromField = fromTextField_ textDecode
 
 instance ToField NameRefundSource where toField = toField . textEncode
 
-data Sale k = Sale
-  { saleAt :: UTCTime,
-    saleProduct :: InvoiceKind,
-    saleProvider :: PaymentProvider,
-    saleKind :: k,
-    saleAmount :: Maybe (Int64, Text)
+data Booking k = Booking
+  { bookedAt :: UTCTime,
+    bookedProduct :: InvoiceKind,
+    bookedProvider :: PaymentProvider,
+    bookedKind :: k,
+    bookedAmount :: Maybe (Int64, Text)
   }
   deriving (Eq, Show)
 
-sales :: DB.Connection -> IO [Sale SaleKind]
+sales :: DB.Connection -> IO [Booking SaleKind]
 sales db = do
   payments <-
     DB.query
@@ -736,9 +736,9 @@ sales db = do
         WHERE c.created_at > p.created_at
       |]
       (Only IKBadge)
-  pure $ map (sold SKNew) payments <> map (sold SKRenewal) renewals
+  pure $ map (booked SKNew) payments <> map (booked SKRenewal) renewals
 
-refunds :: DB.Connection -> IO [Sale RefundKind]
+refunds :: DB.Connection -> IO [Booking RefundKind]
 refunds db = do
   revoked <-
     DB.query
@@ -762,14 +762,14 @@ refunds db = do
         WHERE r.source <> ? OR i.payment_crypto_currency IS NOT NULL
       |]
       (Only NRBalance)
-  pure $ map (sold RKRefund) revoked <> map nameRefund names
+  pure $ map (booked RKRefund) revoked <> map nameRefund names
   where
-    nameRefund (at, source, provider_, cents, currency_) = sold (refundKind source) (at, IKName, provider_, Just cents, currency_)
+    nameRefund (at, source, provider, cents, currency_) = booked (refundKind source) (at, IKName, provider, Just cents, currency_)
     refundKind = \case
       NRCardDispute -> RKDispute
       NRBalance -> RKRefund
       NRCardRefund -> RKRefund
 
-sold :: k -> (UTCTime, InvoiceKind, PaymentProvider, Maybe Int64, Maybe Text) -> Sale k
-sold kind (at, product_, provider_, amount_, currency_) =
-  Sale {saleAt = at, saleProduct = product_, saleProvider = provider_, saleKind = kind, saleAmount = (,) <$> amount_ <*> currency_}
+booked :: k -> (UTCTime, InvoiceKind, PaymentProvider, Maybe Int64, Maybe Text) -> Booking k
+booked bookedKind (bookedAt, bookedProduct, bookedProvider, amount_, currency_) =
+  Booking {bookedAt, bookedProduct, bookedProvider, bookedKind, bookedAmount = (,) <$> amount_ <*> currency_}

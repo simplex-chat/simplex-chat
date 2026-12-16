@@ -46,7 +46,7 @@ import StoreService.Orders (cancelOpenInvoice, settleOrder)
 import StoreService.Service (linkText)
 import StoreService.Providers (PaymentSignal (..), Provider (..), Rate (..), Reversal (..))
 import StoreService.Providers.Stripe (stripeProvider)
-import StoreService.Store (RefundKind (..), Sale (..), refunds)
+import StoreService.Store (Booking (..), RefundKind (..), refunds)
 import StoreService.Store.Invoices (InvoiceKind (..), getInvoice)
 import StoreService.Waiters (newWaiters)
 import StoreService.Web.Server (WebEnv (..))
@@ -359,7 +359,7 @@ testDatedRefunds = withServiceStore $ \st -> do
   dated <- withTransaction st refunds
   dated `shouldMatchList` [named (at 5) PPCrypto RKRefund 10000, named (at 7) PPStripe RKRefund 20000, named (at 9) PPStripe RKDispute 500]
   where
-    named at_ provider_ kind cents = Sale {saleAt = at_, saleProduct = IKName, saleProvider = provider_, saleKind = kind, saleAmount = Just (cents, "usd")}
+    named bookedAt bookedProvider bookedKind cents = Booking {bookedAt, bookedProduct = IKName, bookedProvider, bookedKind, bookedAmount = Just (cents, "usd")}
 
 -- late credits
 

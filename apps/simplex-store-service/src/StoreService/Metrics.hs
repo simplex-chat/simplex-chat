@@ -59,7 +59,7 @@ import StoreService.Names.Chain (Block (..), ChainClient (..), ChainConfig (..),
 import StoreService.Names.Contracts (Contracts (..), RegistrarFunds (..), SponsorFunds (..), ethPriceCents, registrarFunds, termsHeld)
 import StoreService.Names.Store (FailReason, NamePhase (..), NamesCounts (..), namesCounts)
 import StoreService.Poller (expiryGrace)
-import StoreService.Store (BadgeCounts (..), RefundKind (..), Sale (..), SaleKind (..), badgeCounts, refunds, sales)
+import StoreService.Store (BadgeCounts (..), Booking (..), RefundKind (..), SaleKind (..), badgeCounts, refunds, sales)
 import StoreService.Store.Invoices (InvoiceKind, openInvoiceCounts)
 import StoreService.Web.Http (notFound, only)
 import StoreService.Web.Server (webSettings)
@@ -183,21 +183,21 @@ purchaseStatuses = map textEncode [PSAcquiring, PSIssued, PSSuperseded, PSFailed
 subscriptionStates :: [Text]
 subscriptionStates = map textEncode [SSRenewing, SSCancelled, SSBillingRetry, SSEnded]
 
-salesDays :: Integer
-salesDays = 30
+shownDays :: Integer
+shownDays = 30
 
-salesText :: UTCTime -> [Sale SaleKind] -> Text
+salesText :: UTCTime -> [Booking SaleKind] -> Text
 salesText = periodText "sales" "Sales" $ \case
   SKNew -> "new"
   SKRenewal -> "renewal"
 
-refundsText :: UTCTime -> [Sale RefundKind] -> Text
+refundsText :: UTCTime -> [Booking RefundKind] -> Text
 refundsText = periodText "refunds" "Refunds" $ \case
   RKRefund -> "refund"
   RKDispute -> "dispute"
 
-periodText :: Text -> Text -> (k -> Text) -> UTCTime -> [Sale k] -> Text
-periodText metric noun kindLabel now sold =
+periodText :: Text -> Text -> (k -> Text) -> UTCTime -> [Booking k] -> Text
+periodText metric noun kindLabel now bookings =
   T.concat
     [ gauge (name "daily") (noun <> " by UTC day " <> lastDays <> ", by product, provider and kind") dailyCounts,
       gauge (name "daily_amount") (noun <> " amounts in the currency's minor units by UTC day " <> lastDays <> ", by product, provider, kind and currency") dailyAmounts,
@@ -206,23 +206,23 @@ periodText metric noun kindLabel now sold =
     ]
   where
     name period = "simplex_store_" <> metric <> "_" <> period
-    lastDays = "for the last " <> tshow salesDays <> " days"
+    lastDays = "for the last " <> tshow shownDays <> " days"
     today = utctDay now
-    days = [addDays (1 - salesDays) today .. today]
-    months = case map (utctDay . saleAt) sold of
+    days = [addDays (1 - shownDays) today .. today]
+    months = case map (utctDay . bookedAt) bookings of
       [] -> []
       ds -> takeWhile (<= monthStart today) $ iterate (addGregorianMonthsClip 1) (monthStart $ minimum ds)
-    (dailyCounts, dailyAmounts) = byPeriod "day" (map dayText days) (dayText . utctDay . saleAt)
-    (monthlyCounts, monthlyAmounts) = byPeriod "month" (map monthText months) (monthText . utctDay . saleAt)
+    (dailyCounts, dailyAmounts) = byPeriod "day" (map dayText days) (dayText . utctDay . bookedAt)
+    (monthlyCounts, monthlyAmounts) = byPeriod "month" (map monthText months) (monthText . utctDay . bookedAt)
     byPeriod label periods periodOf = (filled counts, filled amounts)
       where
         shown = S.fromList periods
-        dated = [(p, s) | s <- sold, let p = periodOf s, p `S.member` shown]
-        counts = M.fromListWith (+) [((saleLabels s, p), 1 :: Int) | (p, s) <- dated]
-        amounts = M.fromListWith (+) [((saleLabels s <> [("currency", c)], p), a) | (p, s@Sale {saleAmount = Just (a, c)}) <- dated]
+        dated = [(p, b) | b <- bookings, let p = periodOf b, p `S.member` shown]
+        counts = M.fromListWith (+) [((labelsOf b, p), 1 :: Int) | (p, b) <- dated]
+        amounts = M.fromListWith (+) [((labelsOf b <> [("currency", c)], p), a) | (p, b@Booking {bookedAmount = Just (a, c)}) <- dated]
         filled :: (Num n, Show n) => Map ([(Text, Text)], Text) n -> [(Text, Text)]
         filled m = [withLabels ((label, p) : ls) (value $ M.findWithDefault 0 (ls, p) m) | ls <- S.toList $ S.map fst $ M.keysSet m, p <- periods]
-    saleLabels Sale {saleProduct, saleProvider, saleKind} = [("product", textEncode saleProduct), ("provider", textEncode saleProvider), ("kind", kindLabel saleKind)]
+    labelsOf Booking {bookedProduct, bookedProvider, bookedKind} = [("product", textEncode bookedProduct), ("provider", textEncode bookedProvider), ("kind", kindLabel bookedKind)]
 
 monthStart :: Day -> Day
 monthStart d = let (y, m, _) = toGregorian d in fromGregorian y m 1

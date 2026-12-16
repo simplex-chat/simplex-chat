@@ -107,11 +107,11 @@ data RefundKind = RKRefund | RKDispute
 
 data NameRefundSource = NRBalance | NRCardRefund | NRCardDispute
 
-data Sale k = Sale
-  { saleAt :: UTCTime,
-    saleProduct :: InvoiceKind,
-    saleProvider :: PaymentProvider,
-    saleKind :: k,
-    saleAmount :: Maybe (Int64, Text)
+data Booking k = Booking
+  { bookedAt :: UTCTime,
+    bookedProduct :: InvoiceKind,
+    bookedProvider :: PaymentProvider,
+    bookedKind :: k,
+    bookedAmount :: Maybe (Int64, Text)
   }
 ```
