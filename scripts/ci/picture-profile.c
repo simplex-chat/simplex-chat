@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 extern void hs_init_with_rtsopts(int *argc, char **argv[]);
 extern char *chat_prepare_image(const char *path, int fd, const char *options);
@@ -108,5 +109,6 @@ int main(int argc, char **argv)
     measure("preview", preview, count);
   if (strcmp(which, "preview") != 0)
     measure("1 x 1 PNG", tiny_png, count);
-  return 0;
+  fflush(stdout);
+  _exit(0);
 }

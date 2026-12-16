@@ -20,7 +20,7 @@ phases() {
   echo "| Source | Phase | Median, µs | 90th percentile, µs | Max, µs |"
   echo "|---|---|---|---|---|"
   shift
-  device "$@" ./picture-profile test.jpg "$rounds" | tr -d '\r' | sed -n 's/^PROFILE //p'
+  device "$@" ./picture-profile test.jpg "$rounds" 2>&1 | tr -d '\r' | sed -n 's/^PROFILE //p; /FORTIFY\|Abort\|status/p' || true
 }
 
 cpus() {
