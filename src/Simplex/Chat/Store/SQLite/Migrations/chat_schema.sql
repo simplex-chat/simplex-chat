@@ -1189,10 +1189,6 @@ CREATE INDEX idx_group_snd_item_statuses_chat_item_id ON group_snd_item_statuses
 CREATE INDEX idx_group_snd_item_statuses_group_member_id ON group_snd_item_statuses(
   group_member_id
 );
-CREATE INDEX idx_chat_items_user_id_item_status ON chat_items(
-  user_id,
-  item_status
-);
 CREATE INDEX idx_contacts_contact_group_member_id ON contacts(
   contact_group_member_id
 );
@@ -1299,12 +1295,6 @@ CREATE UNIQUE INDEX idx_operator_usage_conditions_conditions_commit ON operator_
   conditions_commit,
   server_operator_id
 );
-CREATE INDEX idx_chat_items_contacts ON chat_items(
-  user_id,
-  contact_id,
-  item_status,
-  created_at
-);
 CREATE INDEX idx_chat_items_groups ON chat_items(
   user_id,
   group_id,
@@ -1346,13 +1336,6 @@ CREATE INDEX idx_chat_items_groups_msg_content_tag_item_ts ON chat_items(
   group_id,
   msg_content_tag,
   item_ts
-);
-CREATE INDEX idx_chat_items_groups_msg_content_tag_deleted ON chat_items(
-  user_id,
-  group_id,
-  msg_content_tag,
-  item_deleted,
-  item_sent
 );
 CREATE INDEX idx_chat_items_groups_history ON chat_items(
   user_id,
@@ -1414,15 +1397,6 @@ CREATE INDEX idx_contact_requests_business_group_id ON contact_requests(
 CREATE INDEX idx_contact_requests_xcontact_id ON contact_requests(
   user_id,
   xcontact_id
-);
-CREATE INDEX idx_chat_items_group_scope_stats_all ON chat_items(
-  user_id,
-  group_id,
-  group_scope_tag,
-  group_scope_group_member_id,
-  item_status,
-  chat_item_id,
-  user_mention
 );
 CREATE INDEX idx_contacts_grp_direct_inv_from_group_id ON contacts(
   grp_direct_inv_from_group_id
@@ -1539,12 +1513,6 @@ CREATE INDEX idx_chat_items_contacts_item_viewed ON chat_items(
   item_viewed,
   created_at
 );
-CREATE INDEX idx_chat_items_groups_item_viewed ON chat_items(
-  user_id,
-  group_id,
-  item_viewed,
-  item_ts
-);
 CREATE INDEX idx_groups_relay_request_group_link
 ON groups(
   user_id,
@@ -1617,6 +1585,35 @@ CREATE INDEX idx_chat_items_groups_priority ON chat_items(
   group_scope_group_member_id,
   item_priority
 ) WHERE item_priority <> 0 AND group_id IS NOT NULL;
+CREATE INDEX idx_chat_items_contacts ON chat_items(
+  user_id,
+  item_status,
+  contact_id,
+  created_at,
+  chat_item_id
+);
+CREATE INDEX idx_chat_items_group_scope_stats_all ON chat_items(
+  user_id,
+  item_status,
+  group_id,
+  group_scope_tag,
+  group_scope_group_member_id,
+  chat_item_id,
+  user_mention
+);
+CREATE INDEX idx_chat_items_groups_msg_content_tag_deleted ON chat_items(
+  user_id,
+  msg_content_tag,
+  item_deleted,
+  group_id,
+  item_sent
+);
+CREATE INDEX idx_chat_items_groups_item_viewed ON chat_items(
+  user_id,
+  group_id,
+  item_viewed,
+  item_ts
+);
 CREATE TRIGGER on_group_members_insert_update_summary
 AFTER INSERT ON group_members
 FOR EACH ROW

@@ -27,6 +27,7 @@ module StoreService.Web.Http
     codeLimit,
     findLimit,
     recordsLimit,
+    nameCheckLimit,
     sessionLimit,
     namesLimit,
     newSession,
@@ -157,7 +158,7 @@ inSlot slots most action = bracket takeSlot releaseSlot $ \taken -> if taken the
     takeSlot = atomically $ stateTVar' slots $ \n -> if n < most then (True, n + 1) else (False, n)
     releaseSlot taken = when taken $ atomically $ modifyTVar' slots (subtract 1)
 
-readLimit, configLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit :: Limit
+readLimit, configLimit, createLimit, searchLimit, previewLimit, codeLimit, findLimit, recordsLimit, nameCheckLimit :: Limit
 readLimit = Limit {lmName = "read", lmPerMinute = 120}
 configLimit = Limit {lmName = "config", lmPerMinute = 120}
 createLimit = Limit {lmName = "create", lmPerMinute = 20}
@@ -166,6 +167,7 @@ previewLimit = Limit {lmName = "preview", lmPerMinute = 40}
 codeLimit = Limit {lmName = "code", lmPerMinute = 20}
 findLimit = Limit {lmName = "find", lmPerMinute = 10}
 recordsLimit = Limit {lmName = "records", lmPerMinute = 20}
+nameCheckLimit = Limit {lmName = "check", lmPerMinute = 60}
 
 sessionLimit, namesLimit :: Limit
 sessionLimit = Limit {lmName = "session", lmPerMinute = 50}
@@ -418,12 +420,13 @@ expiryMoment InvoiceRow {irStatus, irExpiresAt, irPayment}
 
 -- | The fields every invoice view has, a badge's and a name's.
 invoicePairs :: Maybe Int -> InvoiceRow -> [Pair]
-invoicePairs confirmations InvoiceRow {irAmount, irCurrency, irDestination, irExpiresAt, irStatus, irPayment} =
+invoicePairs confirmations InvoiceRow {irAmount, irCurrency, irDestination, irExpiresAt, irStatus, irPayment, irScreening} =
   [ "status" .= (textEncode irStatus :: Text),
     "amount" .= amountJSON irAmount,
     "currency" .= irCurrency,
     "expiresAt" .= irExpiresAt
   ]
+    <> ["screening" .= True | irScreening]
     <> destinationPairs confirmations irDestination
     <> maybe [] paymentPairs irPayment
   where

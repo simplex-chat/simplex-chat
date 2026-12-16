@@ -48,10 +48,10 @@ import Simplex.Messaging.Encoding.String (textEncode)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import Simplex.Messaging.TMap (TMap)
 import Simplex.Messaging.Util (catchOwn', raceAny_, tshow)
-import StoreService.Config (ListenerConfig)
+import StoreService.Config (ListenerConfig, mainnetChainId)
 import StoreService.Names.Census (NameEntry (..), RegisteredNames (..), recordsLabel, registeredNames)
 import StoreService.Names.Chain (Block (..), ChainClient (..), ChainConfig (..), latestBlock)
-import StoreService.Names.Contracts (Contracts (..), RegistrarFunds (..), registrarFunds, termsHeld)
+import StoreService.Names.Contracts (Contracts (..), RegistrarFunds (..), SponsorFunds (..), ethPriceCents, registrarFunds, termsHeld)
 import StoreService.Names.Store (FailReason, NamePhase (..), NamesCounts (..), namesCounts)
 import StoreService.Poller (expiryGrace)
 import StoreService.Store (BadgeCounts (..), badgeCounts)
@@ -75,6 +75,7 @@ data MetricsEnv = MetricsEnv
 -- | Each part keeps its last value while its read fails.
 data ChainRead = ChainRead
   { crFunds :: Maybe RegistrarFunds,
+    crEthPrice :: Maybe Integer,
     crHead :: Maybe Block,
     crTerms :: [(Text, Bool)],
     -- | the last read in which every part succeeded
@@ -83,7 +84,7 @@ data ChainRead = ChainRead
   }
 
 noChainRead :: ChainRead
-noChainRead = ChainRead {crFunds = Nothing, crHead = Nothing, crTerms = [], crReadAt = Nothing, crOk = False}
+noChainRead = ChainRead {crFunds = Nothing, crEthPrice = Nothing, crHead = Nothing, crTerms = [], crReadAt = Nothing, crOk = False}
 
 data ProviderTimes = ProviderTimes {ptListedOk :: Map (InvoiceKind, PaymentProvider) UTCTime, ptWebhookAt :: Map (InvoiceKind, PaymentProvider) UTCTime}
 
@@ -98,19 +99,22 @@ metricsHost = "127.0.0.1"
 readChain :: Contracts -> TVar ChainRead -> IO ()
 readChain ct v = do
   funds <- registrarFunds ct
+  price <- if cChainId (ccConfig $ ctChain ct) == mainnetChainId then fmap Just <$> ethPriceCents ct else pure $ Right Nothing
   head' <- latestBlock $ ctChain ct
   terms <- termsHeld ct
   now <- getCurrentTime
-  let ok = isRight funds && isRight head' && isRight terms
-  atomically $ modifyTVar' v $ \ChainRead {crFunds, crHead, crTerms, crReadAt} ->
+  let ok = isRight funds && isRight price && isRight head' && isRight terms
+  atomically $ modifyTVar' v $ \ChainRead {crFunds, crEthPrice, crHead, crTerms, crReadAt} ->
     ChainRead
       { crFunds = either (const crFunds) Just funds,
+        crEthPrice = either (const crEthPrice) id price,
         crHead = either (const crHead) Just head',
         crTerms = either (const crTerms) id terms,
         crReadAt = if ok then Just now else crReadAt,
         crOk = ok
       }
   warnIfFailed "the registrar's funds" funds
+  warnIfFailed "the ETH price" price
   warnIfFailed "the latest block" head'
   warnIfFailed "the terms links" terms
   where
@@ -175,7 +179,7 @@ subscriptionStates :: [Text]
 subscriptionStates = map textEncode [SSRenewing, SSCancelled, SSBillingRetry, SSEnded]
 
 namesText :: Word64 -> NamesCounts -> ChainRead -> PassTimes -> Text
-namesText maxFeePerGas NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit, ncOldestUnregisteredSelected} ChainRead {crFunds, crHead, crTerms, crReadAt, crOk} PassTimes {ptMonthPass, ptCreditPass, ptEndedPass} =
+namesText maxFeePerGas NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTransactions, ncOldestPending, ncOpenInvoices, ncPendingEdits, ncOldestEdit, ncOldestUnregisteredSelected} ChainRead {crFunds, crEthPrice, crHead, crTerms, crReadAt, crOk} PassTimes {ptMonthPass, ptCreditPass, ptEndedPass} =
   T.concat
     [ gauge "simplex_store_names_orders" "Name orders by phase, and failed orders by reason" $
         [labelled "phase" (textEncode p) (value $ sum [n | (p', _, n) <- ncPhases, p' == p]) | p <- [minBound .. maxBound], p /= PFailed]
@@ -188,7 +192,9 @@ namesText maxFeePerGas NamesCounts {ncPhases, ncQueueOldestChange, ncPendingTran
       gauge "simplex_store_names_record_edits_pending" "Record edits relayed and not settled" (Just $ value ncPendingEdits),
       gauge "simplex_store_names_record_edits_oldest_pending_timestamp_seconds" "When the oldest pending record edit was made" (timestamp <$> ncOldestEdit),
       gauge "simplex_store_names_registrar_balance_wei" "The registrar key's ETH balance, as last read" (value . rfBalanceWei <$> crFunds),
-      gauge "simplex_store_names_sponsor_allowance_cents" "The registrar key's allowance left on the sponsor, as last read" (value . rfAllowanceCents <$> crFunds),
+      gauge "simplex_store_names_sponsor_credits" "The registrar key's credits left on the sponsor, one per name-year, as last read" [value credits | Just RegistrarFunds {rfSponsor = SponsorCredits credits} <- [crFunds]],
+      gauge "simplex_store_names_sponsor_allowance_cents" "The registrar key's allowance left on the sponsor, as last read" [value cents | Just RegistrarFunds {rfSponsor = SponsorAllowanceCents cents} <- [crFunds]],
+      gauge "simplex_store_names_eth_price_cents" "The ETH price in cents of Chainlink's ETH / USD feed on mainnet, as last read" (value <$> crEthPrice),
       gauge "simplex_store_names_chain_head_block" "The node's latest block number, as last read" (value . blockNumber <$> crHead),
       gauge "simplex_store_names_chain_head_timestamp_seconds" "The node's latest block time, as last read" (value . roundedSeconds . blockTimestamp <$> crHead),
       gauge "simplex_store_names_chain_base_fee_wei" "The node's latest block base fee per gas, as last read" (value . blockBaseFee <$> crHead),

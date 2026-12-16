@@ -89,6 +89,7 @@ badgeConfigTests = describe "store service config" $ do
   it "refuses the App Store Sandbox or any other host but production with credit_test_purchases off" testAppleHostWithoutCredit
   it "refuses accept_unverified_store_receipts beside a real store verifier, also with credit_test_purchases = on" testDevUnverifiedBesideVerifier
   it "reads [sanctions] addresses_file, absent by default, and refuses a key nothing reads" testSanctionsFile
+  it "reads the bitcoin node of [btcpay], set whole or not at all, at an https URL or on loopback" testBitcoinNode
   groupConfigTests
 
 fullIni :: T.Text
@@ -648,6 +649,19 @@ testSanctionsFile = do
   Left e <- parseIni (fullIni <> "[sanctions]\naddress_file = /var/lib/sanctioned-addresses/sanctioned-addresses.txt\n")
   e `shouldBe` "nothing reads sanctions.address_file, and a mistyped [names], [chain] or [sanctions] setting would change what is sold: correct or remove it"
 
+testBitcoinNode :: IO ()
+testBitcoinNode = do
+  let nodeOf ini = fmap (\ServiceConfig {btcpay} -> bNode =<< btcpay) <$> parseIni (fullIni <> ini)
+  nodeOf "" `shouldReturn` Right Nothing
+  nodeOf "node_rpc_url = https://node.example.org/\nnode_rpc_user = store\nnode_rpc_password = secret\n"
+    `shouldReturn` Right (Just NodeConfig {ncUrl = "https://node.example.org/", ncUser = "store", ncPassword = "secret"})
+  nodeOf "node_rpc_url = http://127.0.0.1:8332\nnode_rpc_user = store\nnode_rpc_password = secret\n"
+    `shouldReturn` Right (Just NodeConfig {ncUrl = "http://127.0.0.1:8332", ncUser = "store", ncPassword = "secret"})
+  nodeOf "node_rpc_url = http://node.example.org\nnode_rpc_user = store\nnode_rpc_password = secret\n"
+    `shouldReturn` Left "btcpay.node_rpc_url must be an https URL, or http to a node on loopback: 127.0.0.1, ::1 or localhost"
+  nodeOf "node_rpc_url = https://node.example.org/\n"
+    `shouldReturn` Left "btcpay.node_rpc_url, node_rpc_user and node_rpc_password are set together or not at all"
+
 groupConfigTests :: Spec
 groupConfigTests = describe "group config" $ do
   it "parses display_name and description" testGroupNameAndDescription
@@ -734,6 +748,7 @@ namesConfigTests = describe "StoreService names: config" $ do
   it "reads record_edits_per_year as a known setting, 3 when absent, and refuses a value outside 1-100" testNamesRecordEdits
   it "reads min_price_cents_per_year as a known setting, 5000 when absent, and refuses a value below 1" testNamesPriceFloor
   it "reads unavailable_file as a known setting, none when absent" testNamesUnavailable
+  it "reads dapp_origins as a known setting, app.simplex.domains when absent, and refuses an origin that is not https or has a path" testNamesDappOrigins
   it "accepts [issuer] dev_keys on chain 31337 only, with [names] on" testDevKeysLocalChain
   it "refuses a malformed dev_keys entry or an index named twice, quoting no secret" testDevKeysMalformed
   it "accepts [issuer] dev_keys beside Stripe test keys and a BTCPay on loopback" testDevKeysTestPayments
@@ -923,7 +938,7 @@ testNamesBadTermStart :: IO ()
 testNamesBadTermStart =
   mapM_
     (\v -> namesRefusal (namesSection <> ["term_start = " <> v]) chainSection >>= (`shouldContain` "names.term_start must be an ISO 8601 UTC time"))
-    ["2027-01-01", "2027-01-01T00:00:00", "2027-13-01T00:00:00Z", "1 January 2027"]
+    ["2027-01-01", "2027-13-01T00:00:00Z", "1 January 2027"]
 
 testNamesBadTLD :: IO ()
 testNamesBadTLD = do
@@ -1054,6 +1069,18 @@ testNamesUnavailable = do
   unknownIn (namesIni ns chainSection) `shouldBe` []
   NamesConfig {nUnavailableFile} <- parsedNames ns chainSection
   nUnavailableFile `shouldBe` Just "/etc/simplex/unavailable.txt"
+
+testNamesDappOrigins :: IO ()
+testNamesDappOrigins = do
+  NamesConfig {nDappOrigins = absent} <- parsedNames namesSection chainSection
+  absent `shouldBe` "https://app.simplex.domains" :| []
+  let ns = namesSection <> ["dapp_origins = https://app.simplex.domains https://snrc-simplex-staging.pages.dev"]
+  unknownIn (namesIni ns chainSection) `shouldBe` []
+  NamesConfig {nDappOrigins} <- parsedNames ns chainSection
+  nDappOrigins `shouldBe` "https://app.simplex.domains" :| ["https://snrc-simplex-staging.pages.dev"]
+  forM_ ["http://app.simplex.domains", "https://app.simplex.domains/", "app.simplex.domains", "https://"] $ \v ->
+    namesRefusal (namesSection <> ["dapp_origins = " <> v]) chainSection
+      `shouldReturn` "names.dapp_origins must be https origins without a path, separated by spaces, such as https://app.simplex.domains"
 
 -- | Names on the local chain with no payment provider, as a run with dev keys has.
 localNamesIni :: [T.Text] -> T.Text

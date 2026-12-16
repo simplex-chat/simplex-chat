@@ -39,7 +39,7 @@ import Simplex.Chat.Store.Shared
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Messaging.Agent.Protocol (ConnId)
-import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', fromOnlyBI, maybeFirstRow)
+import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', maybeFirstRow)
 import Simplex.Messaging.Agent.Store.DB (BoolInt (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Util (eitherToMaybe)
@@ -349,11 +349,12 @@ getPendingConnsToSub db User {userId} filterToSubscribe =
       |]
 
 shouldSyncConnections :: DB.Connection -> IO Bool
-shouldSyncConnections db =
-  fromOnlyBI . head
-    <$> DB.query_
+shouldSyncConnections db = do
+  [Only (BI shouldSync)] <-
+    DB.query_
       db
       "SELECT should_sync FROM connections_sync WHERE connections_sync_id = 1"
+  pure shouldSync
 
 setConnectionsSyncTs :: DB.Connection -> IO ()
 setConnectionsSyncTs db = do

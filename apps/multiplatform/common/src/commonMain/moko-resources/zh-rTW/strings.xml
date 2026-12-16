@@ -1149,6 +1149,7 @@
     <string name="prohibit_message_reactions_group">禁止訊息互動。</string>
     <string name="message_reactions_prohibited_in_this_chat">訊息互動於這個聊天室是禁用的。</string>
     <string name="whats_new_read_more">查看更多</string>
+    <string name="whats_new_learn_more">查看更多。</string>
     <string name="v5_1_japanese_portuguese_interface">日本語言和葡萄牙語言界面</string>
     <string name="v5_1_message_reactions_descr">終於，我們有了它們！🚀</string>
     <string name="v5_1_self_destruct_passcode">自毀密碼</string>
@@ -2144,7 +2145,7 @@
     <string name="simplex_name_no_valid_link">沒有有效的連結</string>
     <string name="simplex_name_no_valid_link_desc">SimpleX 名稱 %1$s 已註冊，但沒有有效的連結。</string>
     <string name="simplex_name_unconfirmed">未確認的名稱</string>
-    <string name="simplex_name_unconfirmed_desc">SimpleX 名稱 %1$s 已註冊，但未加入個人檔案。如果你是擁有者，請將它加入你的地址或頻道檔案。</string>
+    <string name="simplex_name_unconfirmed_desc">SimpleX 名稱 %1$s 已註冊，但未加入個人檔案。如果是你註冊的，請將它加入你的地址或頻道檔案。</string>
     <string name="channel_temporarily_unavailable">頻道暫時無法使用</string>
     <string name="channel_no_active_relays_try_later">頻道沒有啟用中的中繼。請稍後再嘗試加入。</string>
     <string name="app_update_required">需要更新應用程式</string>
@@ -2171,14 +2172,9 @@
     <string name="file_error_auth">金鑰錯誤或未知檔案分塊地址——檔案很可能已刪除。</string>
     <string name="file_error_blocked">檔案已被伺服器營運商封鎖：\n%1$s。</string>
     <string name="save_simplex_name_question">要儲存 SimpleX 名稱嗎？</string>
-    <string name="get_simplex_name_beta">取得 SimpleX 名稱（測試版）</string>
+    <string name="get_simplex_name_beta">取得 SimpleX 名稱</string>
     <string name="channel_simplex_name">頻道的 SimpleX 名稱</string>
-    <string name="register_test_name">如何註冊測試名稱</string>
-    <string name="simplex_name_sales">SimpleX 名稱開賣倒數</string>
-    <string name="until_register_simplex_domain">後即可註冊 SimpleX 網域</string>
-    <string name="update_app_register_simplex_domain">更新應用程式以註冊 SimpleX 網域</string>
-    <string name="countdown_hrs_min_sec">%1$02d 小時 %2$02d 分 %3$02d 秒</string>
-    <string name="simplex_name_sales_footer">群眾募資投資者可在開賣前預留名稱：</string>
+    <string name="names_registered_at">可在以下網站註冊名稱：</string>
     <string name="remove_name">移除名稱</string>
     <string name="placeholder_search_voice_messages">搜尋語音訊息</string>
     <string name="delete_messages_cannot_be_undone_warning">訊息將被刪除，此操作無法復原！</string>
@@ -2975,7 +2971,8 @@
     <string name="v7_1_supporter_badge_get">支持 SimpleX 並取得徽章。</string>
     <string name="v7_1_supporter_badge_have">你已經擁有徽章！</string>
     <string name="v7_1_simplex_names">SimpleX 公開名稱</string>
-    <string name="v7_1_simplex_names_descr">12 月 12 日開賣。</string>
+    <string name="v7_1_simplex_names_descr">12 月 12 日開放註冊。</string>
+    <string name="v7_1_simplex_names_open_descr">註冊已開放。</string>
     <string name="v7_1_channels">更安全的頻道</string>
     <string name="v7_1_channels_descr">新增審核員並簽署每則訊息。</string>
     <string name="v7_1_flat_layout">扁平版面和 Markdown 語法</string>

@@ -1211,6 +1211,7 @@
     <string name="color_received_message">Полученное сообщение</string>
     <string name="color_sent_message">Отправленное сообщение</string>
     <string name="whats_new_read_more">Узнать больше</string>
+    <string name="whats_new_learn_more">Узнать больше.</string>
     <string name="v5_1_message_reactions_descr">Наконец-то, мы их добавили! 🚀</string>
     <string name="v5_1_japanese_portuguese_interface">Японский и Португальский UI</string>
     <string name="v5_1_message_reactions">Реакции на сообщения</string>
@@ -2826,10 +2827,10 @@
     <string name="info_row_file_servers">Серверы файлов</string>
     <string name="share_text_file_servers">Серверы файлов: %s</string>
     <string name="from_history">Из истории</string>
-    <string name="get_simplex_name_beta">Зарегистрировать SimpleX имя (BETA)</string>
+    <string name="get_simplex_name_beta">Зарегистрировать SimpleX имя</string>
     <string name="group_webpage">Веб-страница группы</string>
     <string name="help_and_support">Помощь и поддержка</string>
-    <string name="register_test_name">Как зарегистрировать тестовое имя</string>
+    <string name="names_registered_at">Имена можно зарегистрировать на</string>
     <string name="web_page_url_placeholder">https://</string>
     <string name="close_behavior_dialog_text">Если Вы выберете Закрыть, сообщения не будут доставляться.\nВы можете изменить это позже в настройках Интерфейса.</string>
     <string name="webpage_url_footer">Адрес будет показан подписчикам и разрешит загрузку предпросмотра.</string>
@@ -2843,14 +2844,9 @@
     <string name="simplex_name_no_valid_link">Нет действительной ссылки</string>
     <string name="simplex_name_no_valid_link_desc">SimpleX имя %1$s зарегистрировано, но не имеет действительной ссылки.</string>
     <string name="simplex_name_unconfirmed">Неподтверждённое имя</string>
-    <string name="simplex_name_unconfirmed_desc">SimpleX имя %1$s зарегистрировано, но не добавлено в профиль. Пожалуйста, добавьте его в профиль Вашего адреса или канала, если Вы владелец.</string>
+    <string name="simplex_name_unconfirmed_desc">SimpleX имя %1$s зарегистрировано, но не добавлено в профиль. Если Вы его зарегистрировали, пожалуйста, добавьте его в профиль Вашего адреса или канала.</string>
     <string name="group_link_requires_newer_version">Эта группа требует более новой версии приложения. Пожалуйста, обновите приложение, чтобы вступить.</string>
     <string name="save_simplex_name_question">Сохранить SimpleX имя?</string>
-    <string name="simplex_name_sales">Продажа SimpleX имён начнётся через</string>
-    <string name="until_register_simplex_domain">до открытия регистрации SimpleX доменов</string>
-    <string name="update_app_register_simplex_domain">Обновите приложение, чтобы зарегистрировать SimpleX домен</string>
-    <string name="countdown_hrs_min_sec">%1$02d ч %2$02d мин %3$02d сек</string>
-    <string name="simplex_name_sales_footer">Инвесторы краудфандинга могут зарезервировать имена до начала продажи:</string>
     <string name="remove_name">Удалить имя</string>
     <string name="supporter_badge">значок «Сторонник»</string>
     <string name="legend_badge">значок «Легенда»</string>
@@ -3086,7 +3082,8 @@
     <string name="v7_1_supporter_badge_get">Поддержите SimpleX и получите значок.</string>
     <string name="v7_1_supporter_badge_have">У Вас уже есть значок!</string>
     <string name="v7_1_simplex_names">Публичные SimpleX имена</string>
-    <string name="v7_1_simplex_names_descr">Продажа начнётся 12 декабря.</string>
+    <string name="v7_1_simplex_names_descr">Регистрация откроется 12 декабря.</string>
+    <string name="v7_1_simplex_names_open_descr">Регистрация открыта.</string>
     <string name="v7_1_channels">Более безопасные каналы</string>
     <string name="v7_1_channels_descr">Добавляйте модераторов и подписывайте каждое сообщение.</string>
     <string name="v7_1_flat_layout">Плоский дизайн и форматирование</string>

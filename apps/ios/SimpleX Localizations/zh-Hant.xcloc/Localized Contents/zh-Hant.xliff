@@ -2048,6 +2048,11 @@
         <target state="translated">名稱</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Names can be registered at [simplex.domains](https://simplex.domains/)" xml:space="preserve" approved="no">
+        <source>Names can be registered at [simplex.domains](https://simplex.domains/)</source>
+        <target state="translated">可在以下網站註冊名稱：[simplex.domains](https://simplex.domains/)</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Network &amp; servers" xml:space="preserve" approved="no">
         <source>Network &amp; servers</source>
         <target state="translated">網路 &amp; 伺服器</target>
@@ -4869,6 +4874,11 @@ Available in v5.1</source>
       <trans-unit id="Learn more" xml:space="preserve" approved="no">
         <source>Learn more</source>
         <target state="translated">查看更多</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Learn more." xml:space="preserve" approved="no">
+        <source>Learn more.</source>
+        <target state="translated">查看更多。</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Preview" xml:space="preserve" approved="no">
@@ -11708,11 +11718,6 @@ your contacts and groups.</source>
         <target>憑證</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" xml:space="preserve">
-        <source>Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)</source>
-        <target>群眾募資投資者可在開賣前預留名稱：[simplex.domains](https://simplex.domains/)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Date" xml:space="preserve">
         <source>Date</source>
         <target>日期</target>
@@ -11793,9 +11798,9 @@ your contacts and groups.</source>
         <target>來源購買金鑰</target>
         <note>ledger entry field</note>
       </trans-unit>
-      <trans-unit id="Get SimpleX name (BETA)" xml:space="preserve">
-        <source>Get SimpleX name (BETA)</source>
-        <target>取得 SimpleX 名稱（測試版）</target>
+      <trans-unit id="Get SimpleX name" xml:space="preserve">
+        <source>Get SimpleX name</source>
+        <target>取得 SimpleX 名稱</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." xml:space="preserve">
@@ -11816,11 +11821,6 @@ your contacts and groups.</source>
       <trans-unit id="How long?" xml:space="preserve">
         <source>How long?</source>
         <target>多久？</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="How to register a test name" xml:space="preserve">
-        <source>How to register a test name</source>
-        <target>如何註冊測試名稱</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Invest $100+ and get a free badge." xml:space="preserve">
@@ -12083,6 +12083,16 @@ your contacts and groups.</source>
         <target>兌換代碼</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
+      <trans-unit id="Registration is open." xml:space="preserve">
+        <source>Registration is open.</source>
+        <target>註冊已開放。</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Registration opens December 12." xml:space="preserve">
+        <source>Registration opens December 12.</source>
+        <target>12 月 12 日開放註冊。</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
       <trans-unit id="Remind me later" xml:space="preserve">
         <source>Remind me later</source>
         <target>稍後提醒我</target>
@@ -12163,11 +12173,6 @@ your contacts and groups.</source>
         <target>更安全的頻道</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Sale starts on December 12." xml:space="preserve">
-        <source>Sale starts on December 12.</source>
-        <target>12 月 12 日開賣。</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Save SimpleX name?" xml:space="preserve">
         <source>Save SimpleX name?</source>
         <target>要儲存 SimpleX 名稱嗎？</target>
@@ -12192,11 +12197,6 @@ your contacts and groups.</source>
         <source>SimpleX name not verified</source>
         <target>SimpleX 名稱未驗證</target>
         <note>alert title</note>
-      </trans-unit>
-      <trans-unit id="SimpleX name sale starts in" xml:space="preserve">
-        <source>SimpleX name sale starts in</source>
-        <target>SimpleX 名稱開賣倒數</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="SimpleX public names" xml:space="preserve">
         <source>SimpleX public names</source>
@@ -12279,9 +12279,9 @@ alert title</note>
         <target>SimpleX 名稱 %@ 已註冊，但沒有有效的連結。</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." xml:space="preserve">
-        <source>The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.</source>
-        <target>SimpleX 名稱 %@ 已註冊，但未加入個人檔案。如果你是擁有者，請將它加入你的地址或頻道檔案。</target>
+      <trans-unit id="The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." xml:space="preserve">
+        <source>The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile.</source>
+        <target>SimpleX 名稱 %@ 已註冊，但未加入個人檔案。如果是你註冊的，請將它加入你的地址或頻道檔案。</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The SimpleX name @%@ is registered without SimpleX address. Add your SimpleX address to the name via the registration page." xml:space="preserve">
@@ -12459,11 +12459,6 @@ alert title</note>
         <target>未確認的名稱</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Update the app to register a SimpleX domain" xml:space="preserve">
-        <source>Update the app to register a SimpleX domain</source>
-        <target>更新應用程式以註冊 SimpleX 網域</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Update the app to use badges." xml:space="preserve">
         <source>Update the app to use badges.</source>
         <target>請更新應用程式以使用徽章。</target>
@@ -12597,11 +12592,6 @@ If you cancel, the channel will be deleted - you can create it again.</source>
         <source>supporter badge</source>
         <target>支持者徽章</target>
         <note>badge required to send a large file</note>
-      </trans-unit>
-      <trans-unit id="until you can register a SimpleX domain" xml:space="preserve">
-        <source>until you can register a SimpleX domain</source>
-        <target>後即可註冊 SimpleX 網域</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
     </body>
   </file>

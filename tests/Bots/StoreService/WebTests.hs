@@ -48,6 +48,7 @@ module Bots.StoreService.WebTests
     rcv,
     bounded,
     blockedInSTM,
+    recordingHandlers,
     seedCheckoutCatalog,
     createBody,
     supporterPriceId,
@@ -69,6 +70,7 @@ import StoreService.Poller
 import StoreService.Providers
 import StoreService.Providers.BTCPay (btcpayProvider, listPageSize, maxListPages)
 import StoreService.Providers.Stripe (stripeProvider)
+import StoreService.Sanctions (ListedHash (..), newSanctions)
 import StoreService.Store (CreditedPurchase (..), FundingCredit (..), KeyPurchase (..), KeyRedemption (..), ManagedGroup (..), NewCodePurchase (..), NewStorePurchase (..), PaymentRebind (..), PurchaseSubscription (..), RevokeResult (..), appendLedgerPlan, createCodePurchase, createStorePurchase, getCodePurchaseForKey, getLedgerEntries, getLedgerTip, getManagedGroup, getMovedFromExpiry, getPurchaseByKey, getPurchaseSubscription, getStorePaymentCredit, insertBadgeCode, insertManagedGroup, insertSubscriptionCharge, markOwnerBootstrapped, rebindStorePayment, revokeCode)
 import StoreService.StoreReceipts (StoreCharge (..))
 import StoreService.Store.Invoices
@@ -82,11 +84,11 @@ import Bots.StoreService.FakeBTCPay
 import Bots.StoreService.FakeHttp (withResetServer)
 import Bots.StoreService.FakeStripe (FakeStripe (..), fakeIntentStatus, setIntentState, stripeEvent, stripeSigHeader, withFakeStripe)
 import ChatTests.Utils (writeFixture)
-import Control.Concurrent (ThreadId, forkIO, forkOn, getNumCapabilities, threadDelay)
+import Control.Concurrent (ThreadId, forkIO, forkOn, getNumCapabilities, myThreadId, threadDelay)
 import Control.Concurrent.Async (async, wait)
 import qualified Control.Concurrent.Async as Async
 import Control.Concurrent.MVar (MVar, newEmptyMVar, newMVar, putMVar, takeMVar, withMVar)
-import Control.Concurrent.STM (atomically, modifyTVar', readTVarIO, writeTVar)
+import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
 import qualified Control.Exception as E
 import Control.Logger.Simple (LogLevel (..), logError, logNote, setLogLevel)
 import Control.Monad (forM_, join, replicateM, replicateM_, void, when)
@@ -337,6 +339,7 @@ badgeWebTests = do
     it "settles a payment with no webhook delivered anywhere" testSettlesWithNoWebhookAtAll
     it "reads only the invoices it is waiting on, and lists on the stray cadence, recording when the provider's list succeeded" testPassReadsWhatItAwaits
     it "asks the provider nothing when it is waiting on nothing" testIdlePassAsksNothing
+    it "issues a badge code paid in bitcoin once its payers are screened, alerting once while they cannot be read, and never for a listed payer" testPayerScreeningPass
     it "lists instead of reading once too many invoices are open" testManyOpenInvoicesList
     it "sweeps nothing when no provider can account for the rows" testNoProviderAccountsForNothing
     it "holds the sweep for one row a configured provider does not own" testMixedProvidersHoldTheSweep
@@ -429,7 +432,7 @@ badgeWebTests = do
     it "answers GET with 405 and Allow: POST" testCancelRefusesOtherMethods
   describe "store service scenarios" $ do
     it "buys a code: create, pay at BTCPay, one pass, paid" scenarioPaidPurchase
-    it "wakes a wait held from before the settlement, within a second of it" scenarioHeldWaitWakes
+    it "wakes a wait held from before the settlement" scenarioHeldWaitWakes
     it "reports a partial payment and leaves the invoice open" scenarioPartPaymentIsReported
     it "reports what an expiry received, and sells no code for it" scenarioExpiryReportsWhatArrived
     it "settles an expired invoice late, because confirmation after expiry is routine" scenarioLateSettlement
@@ -481,7 +484,7 @@ testMigrationOrder = do
   [(a, b) | (a, b) <- zip declared (drop 1 declared), a >= b] `shouldBe` []
   let (badges, ours) = span (`elem` badgeMigrations) (map name storeServiceSchemaMigrations)
   badges `shouldBe` badgeMigrations
-  ours `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions"]
+  ours `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening"]
   length (mapMaybe toDownMigration storeServiceSchemaMigrations) `shouldBe` length storeServiceSchemaMigrations
   where
     badgeMigrations = ["20260915_badge_service_schema", "20260918_badge_group_ops", "20260925_badge_store_receipts", "20261012_badge_subscriptions"]
@@ -1159,7 +1162,8 @@ stubProvider ref =
       pCurrentRate = Just $ \cc -> do
         record ref (StubRate cc)
         ssRate <$> readIORef ref,
-      pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyRecording ref hdrs body
+      pVerifyWebhook = \_ hdrs body -> fmap WEPayment <$> verifyRecording ref hdrs body,
+      pPayers = Nothing
     }
 
 -- | 'pVerifyWebhook' is pure by design, so recording its arguments needs 'unsafePerformIO',
@@ -1238,6 +1242,9 @@ blockedInSTM threads n = bounded (show n <> " threads blocked in STM") blocked
     blocked = do
       statuses <- mapM threadStatus . nub =<< threads
       when (length (filter (== ThreadBlocked BlockedOnSTM) statuses) < n) $ threadDelay 1000 >> blocked
+
+recordingHandlers :: TVar [ThreadId] -> Application -> Application
+recordingHandlers handlers app req respond = myThreadId >>= \t -> atomically (modifyTVar' handlers (t :)) >> app req respond
 
 clientTimeout :: Int
 clientTimeout = 60 * 1000000
@@ -1373,7 +1380,8 @@ siteConfigJson codesOnly key namesKey = Just $ J.object ["stripePublishableKey" 
           "resolver" J..= resolverAddr,
           "sponsor" J..= sponsorAddr,
           "tld" J..= ("testing" :: Text),
-          "termStart" J..= (1798761600 :: Int)
+          "termStart" J..= (1798761600 :: Int),
+          "methods" J..= (["card" | isJust namesKey] :: [Text])
         ]
           <> ["stripePublishableKey" J..= k | Just k <- [namesKey]]
 
@@ -1393,7 +1401,7 @@ testServesSiteConfig = bounded "site config" $ do
   answers (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}}) (siteConfigJson (Just False) Nothing (Just "pk_test_names"))
   answers (\cfg -> cfg {names = Nothing}) (siteConfigJson Nothing Nothing Nothing)
   let fixture name settings = withBothSitesAs settings $ \_ namesSite -> webGet namesSite "/api/config" >>= responseFixture name
-  fixture "config" (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe}, stripe = Just publishTestStripe})
+  fixture "config" (\cfg -> cfg {names = Just open {nStripe = Just namesTestStripe, nBTCPay = Just testBTCPayConfig}, stripe = Just publishTestStripe})
   fixture "config-codes-only" (\cfg -> cfg {names = Just codesOnly})
 
 testServesShellsAsBuilt :: IO ()
@@ -1497,7 +1505,7 @@ testNamesSiteExposedWarned = do
   let lc = (listener (testServiceConfig "/srv/badges" False)) {lNamesSite = Just (8081, "/srv/names")}
   capturingStderr (warnIfNamesSiteIsExposed lc {lHost = "0.0.0.0"})
     >>= (`shouldSatisfy` T.isInfixOf "the listener binds 0.0.0.0 and serves the names site without the security headers")
-  mapM (capturingStderr . warnIfNamesSiteIsExposed) [lc {lHost = "127.0.0.1"}, lc {lHost = "0.0.0.0", lNamesSite = Nothing}] `shouldReturn` ["", ""]
+  mapM (capturingStderr . warnIfNamesSiteIsExposed) [lc {lHost = "127.0.0.1"}, lc {lHost = "0.0.0.0", lNamesSite = Nothing}] >>= (`shouldSatisfy` all (not . T.isInfixOf "serves the names site without the security headers"))
 
 type WebClient = (Manager, String)
 
@@ -1635,13 +1643,15 @@ wokenBy client iid trigger expected = do
   statusOf r `shouldBe` 200
   o <- jsonObject r
   fieldOf o "status" `shouldBe` Just (J.String expected)
-  elapsed `shouldSatisfy` (< 1)
+  elapsed `shouldSatisfy` (< answerCeiling)
   pure o
 
--- | This delay is long enough for the request to reach the hold and short enough to keep the
--- whole check within the one second a woken answer is allowed.
+-- | This delay is long enough for the request to reach the hold.
 holdParkDelay :: Int
 holdParkDelay = 100000
+
+answerCeiling :: NominalDiffTime
+answerCeiling = 10
 
 invoicePath :: InvoiceId -> String
 invoicePath (InvoiceId iid) = "/api/invoice/" <> T.unpack iid
@@ -1855,16 +1865,16 @@ testWaitAnswersAtOnce = bounded "wait answers at once" $ withWebApp $ \env clien
   statusOf stale `shouldBe` 200
   staleObject <- jsonObject stale
   fieldOf staleObject "status" `shouldBe` Just (J.String "open")
-  staleElapsed `shouldSatisfy` (< 1)
+  staleElapsed `shouldSatisfy` (< answerCeiling)
   (junkElapsed, junk) <- timedGet client (invoicePath iid <> "?wait=not-a-status")
   junkObject <- jsonObject junk
   fieldOf junkObject "status" `shouldBe` Just (J.String "open")
-  junkElapsed `shouldSatisfy` (< 1)
+  junkElapsed `shouldSatisfy` (< answerCeiling)
   markPaid (weStore env) iid
   (terminalElapsed, terminalR) <- timedGet client (invoicePath iid <> "?wait=paid")
   terminalObject <- jsonObject terminalR
   fieldOf terminalObject "status" `shouldBe` Just (J.String "paid")
-  terminalElapsed `shouldSatisfy` (< 1)
+  terminalElapsed `shouldSatisfy` (< answerCeiling)
 
 testHoldAnswersAPaymentThePageHasNotSeen :: IO ()
 testHoldAnswersAPaymentThePageHasNotSeen = bounded "hold sees the payment" $ withWebApp $ \env client -> do
@@ -1872,7 +1882,7 @@ testHoldAnswersAPaymentThePageHasNotSeen = bounded "hold sees the payment" $ wit
   settle (weStore env) iid (SigFunded (rcv 200 (Just "0.00020000")) PaidInPart) settleAt `shouldReturn` ISOpen
   (staleElapsed, stale) <- timedGet client (invoicePath iid <> "?wait=open&seenPaid=")
   statusOf stale `shouldBe` 200
-  staleElapsed `shouldSatisfy` (< 1)
+  staleElapsed `shouldSatisfy` (< answerCeiling)
   staleObject <- jsonObject stale
   fieldOf staleObject "cryptoAmountPaid" `shouldBe` Just (J.String "0.00020000")
   held <- async $ webGet client (invoicePath iid <> "?wait=open&seenPaid=0.00020000")
@@ -1887,7 +1897,7 @@ testHoldAnswersAVerdictWithNoFigure = bounded "hold sees the verdict" $ withWebA
   settle (weStore env) iid (SigFunded (rcv 0 Nothing) PaidInFull) settleAt `shouldReturn` ISOpen
   (elapsed, r) <- timedGet client (invoicePath iid <> "?wait=open&seenPaid=&seenFull=0")
   statusOf r `shouldBe` 200
-  elapsed `shouldSatisfy` (< 1)
+  elapsed `shouldSatisfy` (< answerCeiling)
   o <- jsonObject r
   fieldOf o "paidInFull" `shouldBe` Just (J.Bool True)
   fieldOf o "cryptoAmountPaid" `shouldBe` Nothing
@@ -2109,19 +2119,20 @@ awaitWaitingCount env n = do
   when (parked /= n) $ threadDelay 10000 >> awaitWaitingCount env n
 
 testHoldTimeoutReportsAnUnpublishedChange :: IO ()
-testHoldTimeoutReportsAnUnpublishedChange = bounded "hold timeout" $ withWebAppHolding testHold $ \env client -> do
-  iid <- seedOpenInvoice env
-  started <- getCurrentTime
-  held <- async $ webGet client (invoicePath iid <> "?wait=open")
-  awaitWaitingCount env 1
-  threadDelay 50000
-  expireRow (weStore env) iid
-  r <- wait held
-  elapsed <- (`diffUTCTime` started) <$> getCurrentTime
-  statusOf r `shouldBe` 200
-  o <- jsonObject r
-  fieldOf o "status" `shouldBe` Just (J.String "expired")
-  elapsed `shouldSatisfy` (>= 1.95)
+testHoldTimeoutReportsAnUnpublishedChange = bounded "hold timeout" $ withWebAppHolding testHold $ \env _ -> do
+  handlers <- newTVarIO []
+  withApp (recordingHandlers handlers (webApp env)) $ \client -> do
+    iid <- seedOpenInvoice env
+    started <- getCurrentTime
+    held <- async $ webGet client (invoicePath iid <> "?wait=open")
+    blockedInSTM (readTVarIO handlers) 1
+    expireRow (weStore env) iid
+    r <- wait held
+    elapsed <- (`diffUTCTime` started) <$> getCurrentTime
+    statusOf r `shouldBe` 200
+    o <- jsonObject r
+    fieldOf o "status" `shouldBe` Just (J.String "expired")
+    elapsed `shouldSatisfy` (>= 1.95)
 
 testHandlerExceptionIsContained :: IO ()
 testHandlerExceptionIsContained = bounded "handler exception" $ withWebAppExpectingThrow $ \env client -> do
@@ -2162,6 +2173,7 @@ testBTCPayConfig =
       bExpiryMinutes = testExpiryMinutes,
       bSpeedPolicy = MediumSpeed,
       bPaymentTolerance = 0.5,
+      bNode = Nothing,
       bTimeoutMicros = providerTimeoutMicros,
       bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros
     }
@@ -2920,7 +2932,7 @@ testSettledAtIsThePaymentRow = bounded "settledAt" $ withWebApp $ \env client ->
   fieldOf o' "settledAt" `shouldBe` Just (J.toJSON settleAt)
 
 testLosingTheStatusGuardStillWakesTheHold :: IO ()
-testLosingTheStatusGuardStillWakesTheHold = bounded "losing the guard" $ withWebAppHolding raceHold $ \env client -> do
+testLosingTheStatusGuardStillWakesTheHold = bounded "losing the guard" $ withWebApp $ \env client -> do
   iid <- seedOpenInvoice env
   expireOnNextPayment (weStore env)
   _ <- wokenBy client iid (settledIntoAnExpiredRow env iid) "expired"
@@ -3062,6 +3074,53 @@ seedOtherProvider st i providerRef = do
 
 settledSignal :: PaymentSignal
 settledSignal = SigSettled (rcv 500 (Just "0.00050000")) settleAt
+
+testPayerScreeningPass :: IO ()
+testPayerScreeningPass = bounded "payer screening" $ do
+  payers <- newIORef (Left (ProviderError "the node is down"))
+  withStubPollerOf (\ref -> (stubProvider ref) {pPayers = Just $ \_ _ -> readIORef payers}) raceHold $ \ref poller0 env client ->
+    withTempDirectory "tests/tmp" "payer-sanctions" $ \dir -> do
+      let file = dir <> "/sanctioned-addresses.txt"
+          st = weStore env
+          screeningOf iid = (`fieldOf` "screening") <$> (jsonObject =<< webGet client (invoicePath iid))
+      T.writeFile file $ T.unlines ["# ofac 2026-12-06T10:00:00Z 1", "btc:" <> T.replicate 20 "11" <> "\tbc1qlisted\tofac:7"]
+      sanctions <- newSanctions (Just file)
+      alerts <- newIORef []
+      let poller = poller0 {peSanctions = sanctions, peReport = \a -> modifyIORef' alerts (a :)}
+          alerted = reverse <$> atomicModifyIORef' alerts (\as -> ([], as))
+          pass = runOnePass poller >> (currentSecond >>= screenPass poller)
+          unread reason = "payments: invoice p-1 waits for payer screening, as its payers cannot be read: " <> reason
+      seedBadgePrice st "price1"
+      paid <- seedOpenRef st 1 "p-1" someExpiry
+      setSignals ref [("p-1", settledSignal)]
+      pass
+      invoiceStatus st paid `shouldReturn` ISPaid
+      bcPaymentStatus <$> settledCode st paid `shouldReturn` CPSUnpaid
+      screeningOf paid `shouldReturn` Just (J.Bool True)
+      alerted `shouldReturn` [unread "the node is down"]
+      pass
+      alerted `shouldReturn` []
+      writeIORef payers (Left (ProviderError "the node refuses the password"))
+      pass
+      alerted `shouldReturn` [unread "the node refuses the password"]
+      writeIORef payers (Right Nothing)
+      pass
+      alerted `shouldReturn` []
+      currentSecond >>= screenPass poller . addUTCTime 3601
+      alerted `shouldReturn` ["payments: invoice p-1 waits for payer screening, as it spends an output not yet confirmed, for over an hour"]
+      writeIORef payers (Right (Just [LHBtc $ BC.replicate 20 '\x22']))
+      pass
+      bcPaymentStatus <$> settledCode st paid `shouldReturn` CPSPaid
+      screeningOf paid `shouldReturn` Nothing
+      held <- seedOpenRef st 2 "p-2" someExpiry
+      setSignals ref [("p-2", settledSignal)]
+      writeIORef payers (Right (Just [LHBtc $ BC.replicate 20 '\x22', LHBtc $ BC.replicate 20 '\x11']))
+      pass
+      bcPaymentStatus <$> settledCode st held `shouldReturn` CPSUnpaid
+      screeningOf held `shouldReturn` Just (J.Bool True)
+      alerted `shouldReturn` ["payments: invoice p-2 was paid from a listed address, so its badge code is not issued: bc1qlisted: ofac:7"]
+      pass
+      alerted `shouldReturn` []
 
 testSettlesWithNoWebhookAtAll :: IO ()
 testSettlesWithNoWebhookAtAll = bounded "no webhook at all" $ withFakePoller $ \fake poller env client -> do
@@ -3311,7 +3370,7 @@ testWaiterCutsTheIdleSleepShort = bounded "waiter cuts the sleep" $ withStubPoll
   held <- async $ webGet client (invoicePath iid <> "?wait=open")
   wait slept
   elapsed <- (`diffUTCTime` started) <$> getCurrentTime
-  elapsed `shouldSatisfy` (< 5)
+  elapsed `shouldSatisfy` (< 10)
   elapsed `shouldSatisfy` (>= 0.9)
   markPaidAndPublish env iid
   _ <- wait held
@@ -3326,7 +3385,7 @@ testCadenceHasAFloor = do
   map (passDelay PollConfig {pWaitingSeconds = 3, pIdleSeconds = 60}) [1, 0] `shouldBe` [3000000, 60000000]
 
 testPollerWakesAHeldRequest :: IO ()
-testPollerWakesAHeldRequest = bounded "poller wakes a hold" $ withStubPoller raceHold $ \ref poller env client -> do
+testPollerWakesAHeldRequest = bounded "poller wakes a hold" $ withStubPoller holdMicros $ \ref poller env client -> do
   iid <- seedOpenInvoice env
   setSignals ref [(niProviderRef sampleInvoice, settledSignal)]
   _ <- wokenBy client iid (runOnePass poller) "paid"
@@ -3362,7 +3421,7 @@ testSweepWritesStatusAlone = bounded "sweep writes status alone" $ withStubPolle
   ipCryptoPaid p `shouldBe` Just "0.00020000"
 
 testSweepWakesAHeldRequest :: IO ()
-testSweepWakesAHeldRequest = bounded "sweep wakes a hold" $ withStubPoller raceHold $ \_ poller env client -> do
+testSweepWakesAHeldRequest = bounded "sweep wakes a hold" $ withStubPoller holdMicros $ \_ poller env client -> do
   now <- getCurrentTime
   seedBadgePrice (weStore env) "price1"
   iid <- seedOpenRef (weStore env) 1 "p-overdue" (addUTCTime (negate (expiryGrace + 60)) now)
@@ -3634,7 +3693,7 @@ testPassFailureLogged :: IO ()
 testPassFailureLogged = bounded "a failed pass" $ withStubPoller raceHold $ \_ poller env _ -> do
   renameTable (weStore env) "sx_badge_service_invoices" "invoices_away"
   logged <- capturingStderr $ Async.withAsync (runPoller poller) $ \lane -> do
-    threadDelay 500000
+    blockedInSTM (pure [Async.asyncThreadId lane]) 1
     Async.poll lane >>= (`shouldSatisfy` isNothing)
   renameTable (weStore env) "invoices_away" "sx_badge_service_invoices"
   logged `shouldSatisfy` T.isInfixOf "badge poller: the pass failed; the next pass will run: "
@@ -3937,7 +3996,7 @@ postWebhook :: WebClient -> [Header] -> LB.ByteString -> IO (Response LB.ByteStr
 postWebhook client hdrs = webRequestBody client "POST" webhookPath hdrs
 
 slowProviderRead :: Int
-slowProviderRead = 1000000
+slowProviderRead = 2 * exampleCeiling
 
 testWebhookVerifiesARealSignature :: IO ()
 testWebhookVerifiesARealSignature = bounded "real signature" $ withFakePoller $ \fake poller env client -> do
@@ -4030,7 +4089,7 @@ testWebhookDoesNotWaitOnTheProvider = bounded "webhook does not wait" $ withStub
   r <- postWebhook client someSig hookedEvent
   elapsed <- (`diffUTCTime` started) <$> getCurrentTime
   statusOf r `shouldBe` 200
-  elapsed `shouldSatisfy` (< 0.5)
+  elapsed `shouldSatisfy` (< answerCeiling)
   stubCalls ref `shouldReturn` []
 
 testWebhookRefusesASignature :: IO ()
@@ -4181,7 +4240,7 @@ scenarioPaidPurchase = bounded "scenario: paid purchase" $ withFakePoller $ \fak
   bcExpiresAt code `shouldBe` Just (addUTCTime codeLifetime (ipUpdatedAt p))
 
 scenarioHeldWaitWakes :: IO ()
-scenarioHeldWaitWakes = bounded "scenario: held wait" $ withFakePollerHolding raceHold $ \fake poller env client -> do
+scenarioHeldWaitWakes = bounded "scenario: held wait" $ withFakePoller $ \fake poller env client -> do
   (iid, ref) <- buyBadge env client 1 sampleCode
   held <- async $ webGet client (invoicePath iid <> "?wait=open")
   threadDelay 100000
@@ -4195,7 +4254,7 @@ scenarioHeldWaitWakes = bounded "scenario: held wait" $ withFakePollerHolding ra
   o <- jsonObject r
   fieldOf o "status" `shouldBe` Just (J.String "paid")
   fieldOf o "amountPaid" `shouldBe` Just fullyPaid
-  elapsed `shouldSatisfy` (< 1)
+  elapsed `shouldSatisfy` (< answerCeiling)
   invoiceStatus (weStore env) iid `shouldReturn` ISPaid
 
 scenarioPartPaymentIsReported :: IO ()

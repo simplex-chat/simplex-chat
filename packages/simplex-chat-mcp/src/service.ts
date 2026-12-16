@@ -48,8 +48,10 @@ export interface SessionLike {
   readonly number: number
   readonly displayName: string
   open: boolean
+  project: string
   record?: string
   globalConfig?: string
+  configDir?: string
   transcript?: string
   onLine?: (line: AttachLine) => void
   busy(): boolean
@@ -63,6 +65,7 @@ export interface SessionLike {
   endPermissions(): void
   endLive(): Promise<void>
   endToolApprovals(): void
+  dropMonitors(): void
   resendGoal(): void
 }
 
@@ -255,16 +258,21 @@ export class Service {
     entry.seen = Date.now()
     if (request.pid !== undefined) this.registered.emit(String(request.pid))
     const agent = await entry.opening
+    agent.project = request.project
     agent.record = request.record
     agent.globalConfig = request.globalConfig
+    agent.configDir = request.configDir
     const changed = previous.pid !== request.pid || previous.started !== started
     if (previous.pid !== undefined && (changed || started === undefined)) agent.endToolApprovals()
     const folder = this.folder(id)
     if (changed) writeSessionFile(folder, {...readSessionFile(folder)!, claudeProcess: request.pid === undefined ? undefined : {pid: request.pid, started}})
     const another = previous.pid !== request.pid || (previous.started !== undefined && started !== undefined && previous.started !== started)
-    if (started !== undefined && another) {
-      if (previous.pid !== undefined && previous.started !== undefined) await agent.postNote(`⏹️ Claude Code ended (process ${previous.pid}).`).catch(error => logError(`session ${agent.number}`, error))
-      await agent.postNote(`▶️ Claude Code started (process ${request.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+    if (another) {
+      agent.dropMonitors()
+      if (started !== undefined) {
+        if (previous.pid !== undefined && previous.started !== undefined) await agent.postNote(`⏹️ Claude Code ended (process ${previous.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+        await agent.postNote(`▶️ Claude Code started (process ${request.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+      }
     }
     if (entry.attached === 0) this.scheduleIdle(id, entry)
     await this.hub.configure(request.config)

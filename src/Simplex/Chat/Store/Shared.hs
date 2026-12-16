@@ -187,7 +187,9 @@ instance AnyStoreError StoreError where
 $(J.deriveJSON (sumTypeJSON $ dropPrefix "SE") ''StoreError)
 
 insertedRowId :: DB.Connection -> IO Int64
-insertedRowId db = fromOnly . head <$> DB.query_ db q
+insertedRowId db = do
+  [Only rowId] <- DB.query_ db q
+  pure rowId
   where
 #if defined(dbPostgres)
     q = "SELECT lastval()"

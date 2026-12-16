@@ -31,6 +31,7 @@ export interface SessionRequest {
   config: Config
   record?: string
   globalConfig?: string
+  configDir?: string
 }
 
 // spec: spec/architecture.md#protocol-sessionrequest
@@ -90,6 +91,8 @@ export interface TurnRequest {
   typed?: boolean
   note?: string
   alert?: boolean
+  peer?: string
+  teammateFailure?: TeammateFailure
   midTurn?: boolean
   takenAt?: number
   answer?: string
@@ -108,6 +111,7 @@ export interface TurnRequest {
   agent?: AgentEvent
   task?: TaskEnd
   workflow?: WorkflowRun
+  monitor?: MonitorEvent
 }
 
 // spec: spec/architecture.md#protocol-failure
@@ -125,15 +129,30 @@ export interface Waiting {
 }
 
 // spec: spec/architecture.md#protocol-agentevent
-export type AgentEvent = {id: string} & ({start: AgentStart} | {step: Step} | {report: string} | {stop: string})
+export type AgentEvent = {id: string; agent: AgentStart} & AgentChange
 
 // spec: spec/architecture.md#protocol-agentevent
-export interface AgentStart {
-  type: string
-  description: string
-  toolUse?: string
-  transcript: string
+export type AgentChange = {start: true} | {step: Step} | {report: string} | {stop: string; error?: string} | {message: AgentMessage} | {shutdown: true}
+
+// spec: spec/architecture.md#protocol-agentevent
+export interface AgentMessage {
+  to: string
+  toAgent?: string
+  text: string
+  summary?: string
 }
+
+// spec: spec/architecture.md#protocol-agentevent
+export interface TeammateFailure {
+  name: string
+  reason: string
+}
+
+// spec: spec/architecture.md#protocol-agentevent
+export type AgentStart = {description: string; transcript: string} & AgentRole
+
+// spec: spec/architecture.md#protocol-agentevent
+export type AgentRole = {role: "subagent"; type: string; toolUse?: string} | {role: "named"; name: string; toolUse?: string} | {role: "teammate"; name: string}
 
 // spec: spec/architecture.md#protocol-agentevent
 export type TaskStatus = "completed" | "failed" | "killed" | "stopped"
@@ -154,6 +173,9 @@ export interface WorkflowRun {
   name: string
   folder: string
 }
+
+// spec: spec/architecture.md#protocol-monitorevent
+export type MonitorEvent = {start: string} | {running: string[]}
 
 // spec: spec/architecture.md#protocol-limits
 export interface Limits {
@@ -187,6 +209,13 @@ export interface AttachLine {
   prompt?: {text: string; from: string; item: number; file?: string; replyTo?: {item?: number; from?: string}; edited?: boolean}
   permission?: {requestId: string; behavior: "allow" | "deny"}
   tools?: ApprovedTool[]
+  withdrawn?: Withdrawal
+}
+
+// spec: spec/architecture.md#protocol-withdrawal
+export interface Withdrawal {
+  item: number
+  from: string
 }
 
 // spec: spec/architecture.md#protocol-attachline

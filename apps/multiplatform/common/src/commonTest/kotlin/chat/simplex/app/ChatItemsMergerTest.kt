@@ -1,6 +1,7 @@
 package chat.simplex.app
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import chat.simplex.common.model.*
 import chat.simplex.common.views.chat.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -150,6 +151,18 @@ class ChatItemsMergerTest {
         )
       }.toString()
     )
+  }
+
+  @Test
+  fun chatItemsAreReadOnceWhateverTheirNumber() {
+    fun reads(count: Long): Int {
+      val chatsCtx = ChatModel.ChatsContext(null)
+      chatsCtx.chatItems.replaceAll((1..count).map { ChatItem.getSampleData(it) })
+      var reads = 0
+      Snapshot.observe(readObserver = { reads++ }) { MergedItems.create(chatsCtx, mutableStateOf(0), emptySet(), developerTools = false) }
+      return reads
+    }
+    assertEquals(reads(1), reads(100))
   }
 
   @Test
