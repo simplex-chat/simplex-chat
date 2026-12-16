@@ -4,6 +4,7 @@ Part 3 of the plan. Rules and reasons: [1-people.md](1-people.md). Decisions: [2
 Line numbers are of simplex-chat master at f596a3cac. The agent API is that of the streamed replies plan
 in simplexmq, `plans/2026-12-15-rpc-continuation/3-spec.md`.
 The directory's request, entry and cursor are those of [#7939][pr7939]; so is the apps' search.
+The line limit, the results kept after an error and the base of the branch are as Q8, Q9 and Q10 recommend.
 
 ## 1. Types
 
@@ -13,6 +14,15 @@ The directory's request, entry and cursor are those of [#7939][pr7939]; so is th
 newtype StreamRef = StreamRef Text
   deriving (Eq, Ord, Show)
 
+data StreamParams = StreamParams
+  { streamRef :: StreamRef,
+    maxLines :: Int
+  }
+
+data ServiceResponseBody
+  = SRBObject J.Object
+  | SRBLines (NonEmpty J.Value)
+
 data ChatCommand
   = ...
   | APISendServiceRequest
@@ -20,11 +30,11 @@ data ChatCommand
         sendTarget :: ConnectTarget 'CMContact,
         requestTimeout :: Maybe NominalDiffTime,
         signKey :: Maybe (C.StoredPrivateKey 'C.Ed25519),
-        streamRef :: Maybe StreamRef,
+        streamParams :: Maybe StreamParams,
         request :: J.Object
       }
+  | APISendServiceResponse {userId :: UserId, requestId :: AgentInvId, responseData :: ServiceResponseBody}
   | APICancelServiceRequest {streamRef :: StreamRef}
-  | APISendServiceResponseLines {userId :: UserId, requestId :: AgentInvId, lines :: NonEmpty J.Value}
   | ...
 
 data ChatResponse
@@ -52,67 +62,75 @@ data ChatEvent
 serviceStreams :: TMap StreamRef ServiceStream
 
 data ServiceStream = ServiceStream
-  { laterBlobs :: TQueue ServiceStreamInput, -- written by the agent's handler and by cancel
-    replyConnId :: TMVar ConnId -- filled when the first blob is received
+  { laterParts :: TQueue (Either AgentErrorType ServiceReply), -- written by the agent's handler
+    replyConnId :: TMVar ConnId -- filled when the first part is received
   }
-
-data ServiceStreamInput
-  = SSIReply (Either AgentErrorType ServiceReply)
-  | SSICancel
 
 -- Protocol.hs: the line stream
 
 data LineStream
   = LSBoundary -- every frame so far is complete
-  | LSPartial (ByteString -> A.Result Compressed) -- a frame split between blobs: the parser's continuation
+  | LSPartial (ByteString -> A.Result Compressed) -- a frame split between parts: the parser's continuation
+  | LSObject [ByteString] -- a reply of one object: its parts so far, joined at the final one
 
--- frames the lines and cuts them into blobs of firstReplyBlobLength, then nextReplyBlobLength
-serviceLineBlobs :: NonEmpty J.Value -> Either String (NonEmpty ServiceReply)
+-- the frames of the lines, one after another: one reply
+encodeServiceLines :: NonEmpty J.Value -> Either String MsgBody
 
--- decodes the lines completed by a blob; after a final blob, LSBoundary is required
+-- the first part: frames, or one object when it starts with '{' or 'X'
+startServiceLines :: ServiceReply -> Either String (LineStream, [J.Value])
+
+-- each later part: the lines completed in it; after the final part, LSBoundary is required
 decodeServiceLines :: LineStream -> ServiceReply -> Either String (LineStream, [J.Value])
 
 -- Directory/Rpc.hs, in place of DirectoryResponse of #7939
 
 data DirectoryResponseLine
-  = DRLSearchPage {searchCursor :: Maybe SearchCursor, moreCount :: Int}
-  | DRLEntry {entry :: DirectorySearchEntry}
+  = DRLEntry {entry :: DirectorySearchEntry}
+  | DRLSearchPage {searchCursor :: Maybe SearchCursor, moreCount :: Int}
   | DRLError {errorMessage :: Text}
 ```
 
 ## 2. State machines
 
-The requester's core, for one stream. The agent's handler only writes each later blob to `laterBlobs`,
-because it can be called before the command's thread has decoded the first blob.
-The stream's thread, started by the command after the first blob, decodes the later blobs in order.
+The requester's core, for one stream. The agent's handler only writes each later part to `laterParts`,
+because it can be called before the command's thread has decoded the first part.
+The stream's thread, started by the command after the first part, decodes the later parts in order.
 
 | State | `serviceStreams` | `replyConnId` | Thread | Next |
 |---|---|---|---|---|
-| Waiting | the reference | empty | the command's | Open, Closed |
-| Open | the reference | filled | the stream's | Open, Closed |
+| Waiting | the reference | empty | the command's | Open · Closed |
+| Open | the reference | filled | the stream's | Open · Closed |
 | Closed | removed | — | none | — |
 
 ```text
-command, the reference in use       -> error, nothing sent
-command                             -> Waiting: the reference added; the agent call with the handler
-Waiting + the first blob, more      -> Open:    the stream's thread started; the command returns its lines, more
-Waiting + the first blob, final     -> Closed:  the command returns its lines, final
-Waiting + the call fails            -> Closed:  the command fails
-Waiting + cancel                    -> Closed:  the reference removed; at the first blob, cancelServiceRequest,
-                                                and the command fails
-Open    + SSIReply a blob, more     -> Open:    CEvtServiceResponseLines, more
-Open    + SSIReply a blob, final    -> Closed:  CEvtServiceResponseLines, final
+command, the reference in use     -> error, nothing sent
+command                           -> Waiting: the reference added; the agent call with the handler
+Waiting + the first part, more    -> Open:    the stream's thread started; the command returns its lines, more
+Waiting + the first part, final   -> Closed:  the command returns its lines, final
+Waiting + the call fails          -> Closed:  the command fails
+Waiting + cancel                  -> Closed:  the reference removed; at the first part, cancelServiceRequest,
+                                              and the command fails
+Open    + a part, more            -> Open:    CEvtServiceResponseLines, more
+Open    + a part, final           -> Closed:  CEvtServiceResponseLines, final
+Open    + more lines than maxLines -> Closed: cancelServiceRequest; CEvtServiceStreamError
 Open    + a frame or line not decoded -> Closed: cancelServiceRequest; CEvtServiceStreamError
-Open    + SSIReply an error         -> Closed:  CEvtServiceStreamError
-Open    + cancel                    -> Closed:  cancelServiceRequest; SSICancel ends the thread; no event
+Open    + the handler's error     -> Closed:  CEvtServiceStreamError
+Open    + cancel                  -> Closed:  the reference removed; cancelServiceRequest; no event
+any     + stop of chat            -> Closed:  serviceStreams cleared; the threads end; the agent ends the exchanges
+                                              at their deadline
 ```
 
-An event is sent for each blob in which a line is completed, and for the final blob.
+The stream's thread reads `laterParts` and checks its reference in `serviceStreams` in one STM transaction,
+and it ends when the reference is removed; so no event is sent after a cancel or a stop.
+An event is sent for each part in which a line is completed, and for the final part.
 Events of a stream can be received by the app before the command's result, so the app adds them
 after the result's lines.
 
-The directory, for one search request: the query of the page, then `APISendServiceResponseLines`
-with the page line and the entries, or with one error line; it keeps nothing after it.
+Without `stream=`, the command joins the parts up to the final one, at most 65,536 bytes,
+and returns the JSON object as `CRServiceResponse`, as today; a longer reply is cancelled, and the command fails.
+
+The directory, for one search request: the query of the page, then `APISendServiceResponse` with `SRBLines`:
+the entries and the page line, or one error line; it keeps nothing after it.
 
 ## 3. Flows
 
@@ -124,72 +142,72 @@ sequenceDiagram
   participant DA as Directory's agent
   participant DC as Directory's core
   participant S as Directory service
-  A->>C: APISendServiceRequest, streamRef s1, search
+  A->>C: APISendServiceRequest with stream s1 and at most 11 lines, search
   C->>RA: sendServiceRequestAsync, handler
   RA->>DA: request
   DA->>DC: SREQ
   DC->>S: CEvtServiceRequest
-  S->>DC: APISendServiceResponseLines: page line, 10 entries
-  DC->>DA: sendServiceReplyAsync (more, blob 1)
-  DC->>DA: sendServiceReplyNext (more, blob 2) ... (final, blob 6)
-  DA->>RA: blob 1
-  RA->>C: (replyConnId, more, blob 1)
-  C->>A: CRServiceResponseLines s1: page line, entry 1, more
-  DA->>RA: blobs 2 to 6
-  RA->>C: handler: each blob
-  C->>A: CEvtServiceResponseLines s1 with the entries of each blob, the last one final
+  S->>DC: APISendServiceResponse, SRBLines with 10 entries and the page line
+  DC->>DA: sendServiceReplyAsync, the frames as one reply
+  Note over DA: the reply cut into 6 parts
+  DA->>RA: part 1
+  RA->>C: (replyConnId, more, part 1)
+  C->>A: CRServiceResponseLines s1 with entry 1, more
+  DA->>RA: parts 2 to 6
+  RA->>C: handler, each part
+  C->>A: CEvtServiceResponseLines s1 with the entries of each part, the page line in the final one
 ```
 
 ## 4. Protocol and API
 
-The line stream, in the blobs of one reply:
+The line stream, in one reply:
 
 ```abnf
-stream = 1*frame ; the blobs' bytes in order; a frame can span blobs
+reply = 1*frame / object ; frames, or one object as before
 frame = %s"0" shortLength line / %s"1" length2 compressedLine ; a Compressed value of simplexmq
 shortLength = 1*1 OCTET ; a line of up to 180 bytes, not compressed
 length2 = 2*2 OCTET ; Word16
 compressedLine = <a zstd frame of the line, level 3>
 line = <one JSON value, UTF-8, at most 65,536 bytes>
+object = <a JSON object starting with "{", or "X" with a compressed batch of one, as in #7939>
 ```
 
-Packing: the frames are concatenated and cut into blobs: the first of `firstReplyBlobLength` bytes,
-each later one of `nextReplyBlobLength`; the last blob, final, has the rest. Every blob is non-empty.
+The agent cuts the reply into parts; a frame can span parts.
 
-Decoding: a frame is parsed with attoparsec's `parse` of `Compressed`; `Partial` keeps the continuation
-for the next blob, `Done` gives the frame and the rest of the blob. A frame is decompressed with
-`limitDecompress1 maxDecompressedMsgLength` ([Protocol.hs:1014-1015][cp1014]); a line is parsed as JSON
-with the nesting depth bounded as #7939 bounds service bodies.
+Decoding: the first byte of the first part sets the form: `0` or `1`, frames; `{` or `X`, one object.
+A frame is parsed with attoparsec's `parse` of `Compressed`; `Partial` keeps the continuation for the next part,
+and `Done` gives the frame and the rest of the part, so each byte is read once.
+A frame is decompressed with `limitDecompress1 maxDecompressedMsgLength` ([Protocol.hs:1014-1015][cp1014]);
+a line is parsed as JSON with the nesting depth bounded as #7939 bounds service bodies.
 
 The directory's response, one line each:
 
 ```json
 {
+  "type": "entry",
+  "entry": {"entryType": {"type": "group", "summary": {"currentMembers": 1234}}, "displayName": "…"}
+}
+{
   "type": "searchPage",
   "searchCursor": {"type": "members", "lastMembers": 1234, "lastGroupId": 567},
   "moreCount": 522
-}
-{
-  "type": "entry",
-  "entry": {"entryType": {"type": "group", "summary": {"currentMembers": 1234}}, "displayName": "…"}
 }
 {"type": "error", "errorMessage": "…"}
 ```
 
 Each value is one line on the wire; it is shown here on several lines.
 
-The page line is first; an error line is the only line of its response.
+The entries come first and the page line last; an error line is the only line of its response.
 The request is that of #7939: `{"type": "search", "searchText": "…", "searchCursor": …}`.
+A request of this type is answered with lines; its requester reads them (R14).
 
 Commands, with their responses:
 
-- `/_service_request <userId> <target> [timeout=<s>] [sign_key=<key>] [stream=<ref>] <json>`:
+- `/_service_request <userId> <target> [timeout=<s>] [sign_key=<key>] [stream=<ref> max_lines=<n>] <json>`:
   `CRServiceResponseLines` with `stream=`; `CRServiceResponse` without;
 - `/_cancel_service_request <ref>`: `CRCmdOk`;
-- `/_service_response_lines <userId> <requestId> <json array>`: `CRServiceReplyAccepted`.
-
-Without `stream=`, one blob is read as before. When more follow, the request is cancelled and the command fails.
-`CRServiceResponse` and `/_service_response` are unchanged.
+- `/_service_response <userId> <requestId> [stream=on] <json>`: `CRServiceReplyAccepted`, as today;
+  the JSON is an object, or with `stream=on` an array of lines.
 
 ## 5. Database
 
@@ -204,23 +222,26 @@ src/Simplex/Chat/Controller.hs:
 
 src/Simplex/Chat/Protocol.hs:
 
-- `LineStream`, `serviceLineBlobs` and `decodeServiceLines`, beside the compressed batches
-  ([Protocol.hs:1123-1128][cp1123]).
+- the line stream, beside the compressed batches ([Protocol.hs:1123-1128][cp1123]):
+  - `LineStream`;
+  - `encodeServiceLines`;
+  - `startServiceLines`;
+  - `decodeServiceLines`.
 
 src/Simplex/Chat/Library/Commands.hs:
 
 - `APISendServiceRequest` ([Commands.hs:1576-1577][cm1576]):
-  - without a reference: through `sendServiceRequestTo`, as today;
-  - with a reference: adds a `ServiceStream`; calls `sendServiceRequestAsync` with a handler that writes
-    to `laterBlobs`; decodes the first blob; when more follow, starts the stream's thread, which decodes
-    each later blob and sends its event with `toView'`; returns the first blob's lines.
-- `sendServiceRequestBytes` ([Commands.hs:6570-6585][cm6570]): its handler is unused, as one blob is read;
-  a request whose first blob is not final is cancelled, and the command fails.
-- `APICancelServiceRequest`: removes the reference; calls `cancelServiceRequest` when `replyConnId` is filled,
-  and writes `SSICancel`.
-- `APISendServiceResponseLines`: `serviceLineBlobs`, then `sendServiceReplyAsync` for the first blob
-  and `sendServiceReplyNext` for each later one.
-- The parsers of the three commands ([Commands.hs:6982][cm6982], [Commands.hs:6991][cm6991]).
+  - without stream parameters: through `sendServiceRequestTo`, which joins the parts up to the final one;
+  - with them: adds a `ServiceStream`; calls `sendServiceRequestAsync` with a handler that writes to `laterParts`;
+    decodes the first part with `startServiceLines`; when more follow, starts the stream's thread, which decodes
+    each later part, counts the lines and sends its event with `toView'`; returns the first part's lines.
+- `sendServiceRequestBytes` ([Commands.hs:6570-6585][cm6570]): joins the parts of a reply up to the final one,
+  at most 65,536 bytes.
+- `APISendServiceResponse` ([Commands.hs:1578-1581][cm1578]): `SRBObject` as today; `SRBLines` with
+  `encodeServiceLines`; either is one body for `sendServiceReplyAsync`.
+- `APICancelServiceRequest`: removes the reference, and calls `cancelServiceRequest` when `replyConnId` is filled.
+- `stopChatController` clears `serviceStreams`, as it clears the maps of workers ([Commands.hs:388-418][cm388]).
+- The parsers of the commands ([Commands.hs:6982][cm6982], [Commands.hs:6991][cm6991]).
 
 src/Simplex/Chat/View.hs:
 
@@ -228,23 +249,26 @@ src/Simplex/Chat/View.hs:
 
 bots/src/API/Docs/Commands.hs and Events.hs:
 
-- `APISendServiceResponseLines` in "Service commands" ([Commands.hs:212-214][bd212]);
-  `APICancelServiceRequest` and the new events among the undocumented ones, as `APISendServiceRequest` is;
+- the `stream=on` option of `APISendServiceResponse` in "Service commands" ([Commands.hs:212-214][bd212]);
+- `APICancelServiceRequest` and the new events among the undocumented ones, as `APISendServiceRequest` is;
 - bots/api/COMMANDS.md, EVENTS.md and the TypeScript and Python types, regenerated.
 
 apps/simplex-directory-service, from #7939:
 
-- Directory/Rpc.hs: `DirectoryResponseLine`; every entry of a page of up to 10 is sent, in place of the page
-  cut to fit one message.
-- Directory/Service.hs: the search request answered with `APISendServiceResponseLines`.
+- Directory/Rpc.hs: `DirectoryResponseLine`; every entry of a page of up to 10 is sent, then the page line,
+  in place of the page cut to fit one message.
+- Directory/Service.hs: the search request answered with `APISendServiceResponse` and `SRBLines`.
 
 The apps, from #7939, iOS and Kotlin alike:
 
 - DirectorySearch: a line is decoded as `DirectoryResponseLine`; an entry is checked as #7939 checks it.
-- OnlineSearchModel: the search is sent with a new stream reference; the cursor and the count are taken
-  from the page line; entries are added from the command's result, then from each event of the reference,
-  in order; events received before the command's result are kept until it; the search ends at the final event;
-  at an error event, "Search failed, tap to retry" is shown with the results kept.
+- OnlineSearchModel:
+  - the search is sent with a new stream reference and 11 lines at most;
+  - entries are added from the command's result, then from each event of the reference, in order;
+    events received before the command's result are kept until it;
+  - the cursor and the count are taken from the page line, at the end of the page;
+  - at an error event, "Search failed, tap to retry" is shown with the results kept; Retry sends the request
+    with the cursor of the page before, and entries already shown are skipped by their link, as #7939 does.
 - On a change of the text, or when the search is left, the stream is cancelled by its reference.
 - The API types: the new response and events.
 
@@ -254,37 +278,45 @@ cabal.project and scripts/nix/sha256map.nix: the simplexmq commit of the streame
 
 | Rule | Test |
 |---|---|
-| R1, R2 | `serviceLineBlobs` then `decodeServiceLines`: the lines back, for blobs split at every byte of a frame |
-| R2 | a line of up to 180 bytes is not compressed; a line over 65,536 bytes is refused before sending |
-| R3, R4 | 12 lines in several blobs: the first blob's lines are returned; the rest are events; the last is final |
+| R1, R2 | the encoded lines cut at every byte, then decoded part by part: the same lines back |
+| R2 | a line of up to 180 bytes is not compressed |
+| R9 | a line over 65,536 bytes: refused before sending, and a received frame over the limit ends the stream |
+| R3, R4 | 12 lines in several parts: the first part's lines are returned; the rest are events; the last is final |
 | R3 | a stream that ends inside a frame: `CEvtServiceStreamError` |
-| R4 | without `stream=`, a one-blob response is `CRServiceResponse`, as the store service's tests check today |
-| R5 | cancel after the first blob: `CRCmdOk`; the bot's next blob is not delivered; no event after it |
-| R6 | the directory: the page line first, then 10 entries |
+| R4 | without `stream=`, a reply of one object over several parts is `CRServiceResponse` |
+| R4 | without `stream=`, the store service's tests pass as today |
+| R5 | cancel after the first part: `CRCmdOk`; no event after it |
+| R5 | cancel before the first part: at the first part the request is cancelled, and no event follows |
+| R6 | the directory: 10 entries, then the page line |
 | R7 | the directory: the page after the cursor has the next 10 entries, without repeats |
-| R6 | the directory: a page of 10 entries with full pictures is sent whole, in 6 or more blobs |
+| R6 | the directory: a page of 10 entries with full pictures is sent whole, in 6 or more parts |
+| R11 | `serviceStreams` is empty after a final part, an error, a cancel and a stop |
+| R12 | a reply of more lines than `max_lines`: `CEvtServiceStreamError`, and the request is cancelled |
+| R14 | a `stream=` request answered with one object: one line, final |
 | R8 | the apps, on recorded core responses: an entry with a link that is not a group's or a channel's is skipped |
 | R3 | the apps, on recorded core responses: rows are added after each event; the final event ends the spinner |
 | R4 | the apps, on recorded core responses: an event before the command's result is added after its lines |
-| R5 | the core: cancel before the first blob; at the first blob the request is cancelled, and no event follows |
+| R13 | the apps, on recorded core responses: an error after 3 entries keeps them; Retry adds the other 7 once |
 | R5 | the apps: a change of the text sends `/_cancel_service_request` with the reference |
+| R10 | the apps: the consent tests of #7939 pass |
 
 The core and directory tests are in tests/ChatTests and tests/Bots/DirectoryTests.hs;
 the apps' tests are the snapshot tests of iOS and of Kotlin desktop, as in #7939.
 
 ## 8. Order of work
 
-One pull request in simplex-chat, from branch `ep/directory-search`, titled `DO NOT MERGE` until the pull request
-of the streamed replies in simplexmq is merged, with cabal.project referencing its commit:
+One pull request in simplex-chat, titled `DO NOT MERGE` until the pull request of the streamed replies
+in simplexmq is merged, with cabal.project referencing its commit.
+The branch continues #7939 from its head, once the owner confirms it (Q10):
+the core's service bodies, the directory's `search` and the apps' search of #7939 are its base.
 
 1. The core:
    - the line stream with its tests;
-   - the commands and events;
+   - the commands and events, with the parts joined without `stream=`;
    - the views;
    - the bot API docs.
 2. The directory: the search answered as lines, with its tests.
-3. The apps: the changes of #7939 merged into the branch, once the owner confirms it;
-   then the search filling in, with the tests on recorded core responses.
+3. The apps: the search filling in, with the tests on recorded core responses.
 
 [pr7939]: https://github.com/simplex-chat/simplex-chat/pull/7939
 [ct449]: ../../src/Simplex/Chat/Controller.hs#L449-L450
@@ -292,7 +324,9 @@ of the streamed replies in simplexmq is merged, with cabal.project referencing i
 [ct1012]: ../../src/Simplex/Chat/Controller.hs#L1012-L1013
 [cp1014]: ../../src/Simplex/Chat/Protocol.hs#L1014-L1015
 [cp1123]: ../../src/Simplex/Chat/Protocol.hs#L1123-L1128
+[cm388]: ../../src/Simplex/Chat/Library/Commands.hs#L388-L418
 [cm1576]: ../../src/Simplex/Chat/Library/Commands.hs#L1576-L1577
+[cm1578]: ../../src/Simplex/Chat/Library/Commands.hs#L1578-L1581
 [cm6570]: ../../src/Simplex/Chat/Library/Commands.hs#L6570-L6585
 [cm6982]: ../../src/Simplex/Chat/Library/Commands.hs#L6982
 [cm6991]: ../../src/Simplex/Chat/Library/Commands.hs#L6991

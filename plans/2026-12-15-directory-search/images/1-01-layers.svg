@@ -1,63 +1,63 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600">
 <rect width="900" height="600" fill="#ffffff"/>
 <text x="20" y="28" font-size="15" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0a64d6">The layers of a search response</text>
-<text x="20" y="47" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Each layer reads only its own unit; the agent carries blobs and does not read them</text>
+<text x="20" y="47" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Each layer reads only its own unit; the agent sends the reply and does not read it</text>
 <rect x="20" y="64" width="860" height="70" rx="8" fill="#e5f4eb" stroke="#2f7d4f"/>
 <text x="34" y="90" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Search protocol</text>
 <text x="34" y="110" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">directory and app</text>
-<text x="250" y="90" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">lines of JSON: the page line first, with the cursor and the count;</text>
-<text x="250" y="110" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">then up to 10 entries, each with its picture</text>
+<text x="250" y="90" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">lines of JSON: up to 10 entries, each with its picture;</text>
+<text x="250" y="110" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">then the page line, with the cursor and the count</text>
 <rect x="20" y="144" width="860" height="70" rx="8" fill="#e6f0fd" stroke="#0a64d6"/>
 <text x="34" y="170" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Line stream</text>
 <text x="34" y="190" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">chat core, both ends</text>
 <text x="250" y="170" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">each line compressed alone (zstd, level 3) and framed with its length;</text>
-<text x="250" y="190" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">frames packed into blobs, as many as fit; a frame can span two blobs</text>
+<text x="250" y="190" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the frames, one after another, are the reply; a frame can span two parts</text>
 <rect x="20" y="224" width="860" height="70" rx="8" fill="#ffffff" stroke="#9aa3ae"/>
 <text x="34" y="250" font-size="13" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Streamed replies</text>
 <text x="34" y="270" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">agent, simplexmq</text>
-<text x="250" y="250" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">opaque blobs in order: the first returned by the call, the rest to the handler;</text>
-<text x="250" y="270" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the last marked final; up to 11,103 bytes in the first message, 13,572 later</text>
-<text x="20" y="322" font-size="12.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">The first page of the directory&#x27;s listing in this stream: 11 frames in 6 blobs, 74,103 bytes</text>
-<rect x="20.0" y="338" width="0.8" height="34" fill="#f5e9f8" stroke="#8a2f9e"/>
-<rect x="20.8" y="338" width="101.7" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="71.66754382413667" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">1</text>
-<rect x="122.5" y="338" width="37.7" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="141.35837955278464" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">2</text>
-<rect x="160.2" y="338" width="104.3" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="212.3490277046813" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">3</text>
-<rect x="264.5" y="338" width="109.8" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="319.40366786769766" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">4</text>
-<rect x="374.3" y="338" width="15.1" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="381.8468887899275" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">5</text>
-<rect x="389.4" y="338" width="102.2" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="440.47191071886425" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">6</text>
-<rect x="491.6" y="338" width="92.1" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="537.6212838886414" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">7</text>
-<rect x="583.7" y="338" width="78.3" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="622.8518413559505" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">8</text>
-<rect x="662.0" y="338" width="111.8" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="717.9180330081103" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">9</text>
-<rect x="773.8" y="338" width="106.2" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
-<text x="826.9049836039027" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">10</text>
-<text x="20" y="388" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#8a2f9e">the page line: 71 bytes · numbers: the entries, each a frame</text>
+<text x="250" y="250" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">one reply, cut into full messages: 11,103 bytes in the first, 13,572 later;</text>
+<text x="250" y="270" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the first part returned by the call, the rest to the handler, the last final</text>
+<text x="20" y="322" font-size="12.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">The first page of the directory&#x27;s listing in this stream: 11 frames in 6 parts, 74,103 bytes</text>
+<rect x="20.0" y="338" width="101.7" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="70.8435555915415" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">1</text>
+<rect x="121.7" y="338" width="37.7" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="140.53439132018946" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">2</text>
+<rect x="159.4" y="338" width="104.3" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="211.52503947208612" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">3</text>
+<rect x="263.7" y="338" width="109.8" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="318.5796796351025" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">4</text>
+<rect x="373.5" y="338" width="15.1" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="381.0229005573323" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">5</text>
+<rect x="388.6" y="338" width="102.2" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="439.64792248626907" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">6</text>
+<rect x="490.7" y="338" width="92.1" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="536.7972956560462" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">7</text>
+<rect x="582.9" y="338" width="78.3" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="622.0278531233553" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">8</text>
+<rect x="661.2" y="338" width="111.8" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="717.0940447755152" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">9</text>
+<rect x="773.0" y="338" width="106.2" height="34" fill="#e5f4eb" stroke="#2f7d4f"/>
+<text x="826.0809953713075" y="360" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">10</text>
+<rect x="879.2" y="338" width="0.8" height="34" fill="#f5e9f8" stroke="#8a2f9e"/>
+<text x="20" y="388" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#8a2f9e">numbers: the entries, each a frame · the page line last: 71 bytes</text>
 <rect x="20.0" y="404" width="128.9" height="28" fill="#ffffff" stroke="#7b8594"/>
-<text x="84.42775596129711" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">blob 1</text>
+<text x="84.42775596129711" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">part 1</text>
 <line x1="148.9" y1="334" x2="148.9" y2="436" stroke="#c9d0da" stroke-width="1.2" stroke-dasharray="4 4"/>
 <rect x="148.9" y="404" width="157.5" height="28" fill="#ffffff" stroke="#7b8594"/>
-<text x="227.61021820978908" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">blob 2</text>
+<text x="227.61021820978908" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">part 2</text>
 <line x1="306.4" y1="334" x2="306.4" y2="436" stroke="#c9d0da" stroke-width="1.2" stroke-dasharray="4 4"/>
 <rect x="306.4" y="404" width="157.5" height="28" fill="#ffffff" stroke="#7b8594"/>
-<text x="385.11963078417875" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">blob 3</text>
+<text x="385.11963078417875" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">part 3</text>
 <line x1="463.9" y1="334" x2="463.9" y2="436" stroke="#c9d0da" stroke-width="1.2" stroke-dasharray="4 4"/>
 <rect x="463.9" y="404" width="157.5" height="28" fill="#ffffff" stroke="#7b8594"/>
-<text x="542.6290433585684" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">blob 4</text>
+<text x="542.6290433585684" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">part 4</text>
 <line x1="621.4" y1="334" x2="621.4" y2="436" stroke="#c9d0da" stroke-width="1.2" stroke-dasharray="4 4"/>
 <rect x="621.4" y="404" width="157.5" height="28" fill="#ffffff" stroke="#7b8594"/>
-<text x="700.1384559329581" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">blob 5</text>
+<text x="700.1384559329581" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">part 5</text>
 <line x1="778.9" y1="334" x2="778.9" y2="436" stroke="#c9d0da" stroke-width="1.2" stroke-dasharray="4 4"/>
 <rect x="778.9" y="404" width="101.1" height="28" fill="#ffffff" stroke="#7b8594"/>
-<text x="829.4465811100764" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">blob 6</text>
+<text x="829.4465811100764" y="422" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#1b2330">part 6</text>
 <line x1="880.0" y1="334" x2="880.0" y2="436" stroke="#c9d0da" stroke-width="1.2" stroke-dasharray="4 4"/>
-<text x="20" y="454" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">An entry is decoded as soon as its frame is complete; 307 of the listing&#x27;s 532 entries span two blobs.</text>
-<text x="20" y="472" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Entries shown after each blob of this page: 1, 3, 5, 7, 9, 10.</text>
+<text x="20" y="454" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">An entry is decoded as soon as its frame is complete; 307 of the listing&#x27;s 532 entries span two parts.</text>
+<text x="20" y="472" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Entries shown after each part of this page: 1, 3, 5, 7, 9, 10; the page line arrives with the last part.</text>
 </svg>

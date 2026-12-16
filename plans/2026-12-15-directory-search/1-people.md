@@ -3,14 +3,16 @@
 Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Specification: [3-spec.md](3-spec.md).
 Open questions: [questions.md](questions.md).
 It builds on the plan of streamed replies in simplexmq, `plans/2026-12-15-rpc-continuation/`:
-a service request is answered by opaque blobs in order, the first returned by the call,
-the others passed to a handler, the last one marked final.
+a service sends one reply, which its agent cuts into full messages; the requester's call returns the first part,
+the other parts are passed to a handler as they arrive, and the last one is marked final.
+
+A rule with a question in its source is a proposal until that question is answered: it states the recommended option.
 
 Words:
 
 - *Line*: one JSON value of a response; a response is a sequence of lines, as in JSONL.
-- *Frame*: one line compressed alone, with its length before it.
-- *Blob*: the bytes of one reply message; frames are packed into blobs, and a frame can span two blobs.
+- *Frame*: one line compressed alone, with its length before it. The frames in sequence are the reply.
+- *Part*: the bytes of a reply in one message; a frame can span two parts.
 - *Stream reference*: the app's name of one request, in its first response and in the events of the others.
 - *Directory*: the SimpleX Directory bot, `apps/simplex-directory-service`.
 - *#7939*: the draft pull request of directory search in the apps, by spaced4ndy.
@@ -46,12 +48,12 @@ A page of 10 should be sent in a few messages and shown as they arrive.
 ## 3. Product surface
 
 - Apps: the search of #7939, with results added as they arrive ([1-03](images/1-03-filling.svg)).
-- Chat API, requester: `/_service_request` with `stream=<ref>` returns the lines of the first reply;
-  the lines of each later reply are an event with the reference; the last one is marked final.
+- Chat API, requester: `/_service_request` with `stream=<ref>` and `max_lines=<n>` returns the lines of the first part;
+  the lines of each later part are an event with the reference; the last one is marked final.
 - Chat API, requester: `/_cancel_service_request <ref>`.
-- Chat API, bot: with `/_service_response_lines` a bot sends a response of lines; the core packs them into blobs.
+- Chat API, bot: `/_service_response` with `stream=on` sends an array of lines as one reply.
 - Directory: the search request of #7939, answered as a stream of lines.
-- Bot API docs and the TypeScript and Python types: the new commands and events.
+- Bot API docs and the TypeScript and Python types: the `stream=on` option of the reply command.
 
 ## 4. Flows
 
@@ -64,39 +66,46 @@ sequenceDiagram
   participant C as Requester's core
   participant D as Directory's core
   participant S as Directory service
-  A->>C: /_service_request stream=s1 search "privacy"
+  A->>C: /_service_request stream=s1 max_lines=11 search "privacy"
   C->>D: request, through the agents
   D->>S: serviceRequest
-  S->>D: /_service_response_lines: the page line, then 10 entries
-  D->>C: blob 1: the page line and entry 1, at 2.5 s
-  C->>A: the command returns: the page line, entry 1
-  D->>C: blob 2, at 3.5 s
-  C->>A: event s1: entries 2 and 3
-  D->>C: blobs 3 to 6, 1 s apart
-  C->>A: events s1 with entries 4 to 10, the last one final at 7.5 s
-  Note over A,C: Load more: a new request with the text and the cursor
+  S->>D: /_service_response stream=on, 10 entries, then the page line
+  D->>C: part 1 with entry 1, at 2.5 s
+  C->>A: the command returns entry 1
+  D->>C: part 2, at 3.5 s
+  C->>A: event s1 with entries 2 and 3
+  D->>C: parts 3 to 6, 1 s apart
+  C->>A: events s1 with entries 4 to 10, then the page line in the final event at 7.5 s
+  Note over A,C: Load more is a new request with the text and the cursor
 ```
 
 ## 5. Principles and rules
 
 - **R1** (U1, U5; D6). A streamed response is a sequence of lines, each one JSON value.
 - **R2** (U1, U5; D7). Each line is compressed alone and framed with its length.
-  Frames are packed into blobs, as many as fit; a frame can span two blobs.
+  The frames in sequence are one reply. The agent cuts it into full messages, and a frame can span two parts.
 - **R3** (U1; D5). The requester's core decodes each line as soon as its frame is complete,
-  and passes the lines of each blob to the app at once.
-- **R4** (U1; D2). The command returns the lines of the first blob;
-  the lines of each later blob are an event with the stream reference, and the last event is marked final.
-- **R5** (U3). The app cancels a search by its reference; the core deletes the request's reply queue.
-- **R6** (U1, U2; D6). A search response is the page line first, with the cursor and the number of matches left,
-  then up to 10 entries.
-- **R7** (U2, U4). The next page is requested with the same text and the cursor of the page before;
+  and passes the lines of each part to the app at once.
+- **R4** (U1; D2). The command returns the lines of the first part;
+  the lines of each later part are an event with the stream reference, and the last event is marked final.
+- **R5** (U3). The app cancels a search by its reference; the core deletes the request's reply queue,
+  and no event of the search follows.
+- **R6** (U1, U2; D6). A search response is up to 10 entries, then the page line,
+  with the cursor and the number of matches left.
+- **R7** (U2, U4). The next page is requested with the same text and the cursor of the last complete page;
   the directory keeps nothing between requests.
 - **R8** (U1; #7939). The apps treat entries as data: plain text, checked pictures,
   and links of groups and channels only.
 - **R9** (U5). A line is at most 65,535 bytes after compression and 65,536 before;
   a larger line ends the stream with an error.
 - **R10** (U1; #7939). The search text is sent only after the person agrees, with the switch of #7939.
-- **R11** (U1; D3). The core keeps nothing of a request after its end.
+- **R11** (U1; D3). The core keeps nothing of a request after its end; at a stop of chat, open streams end.
+- **R12** (U1, U5; Q8). A stream request states the most lines it reads, 11 for a search;
+  beyond it the core cancels the request and ends the stream with an error.
+- **R13** (U1, U2; Q9). After an error inside a page, the results found stay with Retry.
+  Retry repeats the page, and entries already shown are not repeated.
+- **R14** (U5). A reply is lines only to a request of a protocol whose requesters read lines,
+  as the directory's search; any other request is answered with one JSON object.
 
 ## 6. System design
 
@@ -105,27 +114,27 @@ The layers of a search response ([1-01](images/1-01-layers.svg)):
 ```mermaid
 flowchart TB
   subgraph App["Directory and app: the search protocol"]
-    L["Lines: the page line, then the entries"]
+    L["Lines: the entries, then the page line"]
   end
   subgraph Core["Chat core, both ends: the line stream"]
-    F["Each line compressed alone, framed with its length"]
-    P["Frames packed into blobs; a frame can span two blobs"]
+    F["Each line compressed alone, framed with its length: the frames are one reply"]
   end
   subgraph Agent["Agent, simplexmq: streamed replies"]
-    B["Opaque blobs in order; the first returned, the rest to the handler, the last final"]
+    B["One reply cut into full messages; the first part returned, the rest to the handler, the last final"]
   end
-  L --> F --> P --> B
+  L --> F --> B
 ```
 
 | Component | Change |
 |---|---|
-| Chat core | `stream=` on `/_service_request`; events of later lines; cancel; `/_service_response_lines` |
-| Chat core | the line stream: frames of compressed lines packed into blobs, and decoded as blobs arrive |
+| Chat core | `stream=` and `max_lines=` on `/_service_request`; events of later lines; cancel |
+| Chat core | `stream=on` on `/_service_response`: the lines framed as one reply |
+| Chat core | the line stream: frames of compressed lines, decoded as parts arrive |
 | Directory | the search of #7939, answered as lines; no fitting of a page to one message |
-| Apps | the results of #7939's search added from the events; Load more with the cursor |
-| Bot API | the commands and events, in docs and in the TypeScript and Python types |
+| Apps | the results of #7939's search added from the events; Load more and Retry with the cursor |
+| Bot API | the `stream=on` option, in docs and in the TypeScript and Python types |
 
-How the entries compress, measured on the directory's listing ([1-02](images/1-02-packing.svg)).
+How the entries compress, measured on the directory's listing, as context ([1-02](images/1-02-packing.svg)).
 Data: [directory.simplex.chat/data/listing.json][listing] and its pictures, on 2026-12-16:
 532 groups and channels, 520 with a picture; pages of 10 by members, 54 pages.
 zstd at level 3, as the core compresses today; times at 1 s a round trip, the first message at 2.5 s.
@@ -146,29 +155,32 @@ zstd at level 3, as the core compresses today; times at 1 s a round trip, the fi
 - With a dictionary trained on the listing's text, the text is 61% smaller, but whole entries only 2% smaller.
 - With thumbnails of up to 4,000 bytes, a page would take 4 messages, and all 10 would be shown at 5.5 s.
 
-What the directory learns of a search: the text and the cursor; the time; the host of the reply router.
+What the directory learns of a search, with private routing, the apps' default:
+the text and the cursor; the time; the host of the reply router.
 Profiles and IP addresses stay unknown to it; two searches can be linked only by their text and cursor.
 
 Design choices, each with its reason:
 
-- **Each line compressed alone (D7).** An entry is decoded as soon as its frame is complete, without the blobs
+- **Each line compressed alone (D7).** An entry is decoded as soon as its frame is complete, without the parts
   before it; the cost against one stream is 5.3% of bytes and one message on 12 of 54 pages.
   A trained dictionary is left out: whole entries are 2% smaller, and every app and the directory
   would keep the same dictionary.
 - **The frame of the core's compression.** A frame is a `Compressed` value of simplexmq, as in compressed batches
   ([Protocol.hs:1123-1124][cp1123]): a tag, a 2-byte length, the bytes; a line of up to 180 bytes is not compressed.
-- **The page line first.** The page, its cursor and the number of matches left come from one query
-  ([Store.hs:347-406][dstore]), so they are known before the first entry and take about 100 bytes of the first message.
-  The end of the page is the final mark of the reply, so it needs no line.
+- **The page line last.** After an error inside a page, the cursor of the page before is kept,
+  so Retry repeats the page; the count is used by the Load more row, which is shown after the page.
+  The page and its count come from one call of the store ([Store.hs:347-406][dstore]).
 - **The line stream in the chat core (D8).** The apps and the directory both run the chat core,
-  so the encoding of blobs is written once, above the agent.
-- **Blobs filled by the core.** The bot passes all lines of a response; the core frames them and cuts the frames
-  into blobs of the largest size the agent states. The bot needs no blob sizes.
+  so the encoding of a reply is written once, above the agent.
+- **The reply command of today.** A bot passes all lines of a response with `stream=on`;
+  the core frames them as one reply, and the agent fills the messages. The bot needs no message sizes.
 - **The cursor of #7939.** It is the sort key and the group ID of the last entry; with the text repeated,
   the next page is read as `/next` reads it, and the directory keeps no session, because a service request
   has no contact to keep it for ([Service.hs:99][ds99]).
-- **A stream asked for by the request.** With `stream=`, the core accepts more than one blob and decodes lines,
-  as R9 of the streamed replies plan requires. Without it, a request gets one JSON object as today.
+- **Lines asked for by the request.** With `stream=`, the core reads more than one part and decodes lines;
+  a reply that starts with `{` (or `X` as in #7939) is read as one object and passed as one line.
+  Without `stream=`, the reply is one JSON object, joined from its parts. What a requester reads is not known
+  from the agent version, as R9 of the streamed replies plan states, so it is set by the request's protocol.
 - **The stream reference given by the app.** The app matches events to the search, and cancels it, by it.
 - **Pictures as in #7939 (Q6).** Each entry has the group's picture, and the apps show it as #7939 does,
   so the look of the results is the look of #7939.
@@ -179,19 +191,21 @@ Design choices, each with its reason:
 -- Controller.hs, the requester
 newtype StreamRef = StreamRef Text
 
+data StreamParams = StreamParams {streamRef :: StreamRef, maxLines :: Int}
+
 APISendServiceRequest -- the fields of today, and:
   { ...
-    streamRef :: Maybe StreamRef -- with it, the response is a stream of lines
+    streamParams :: Maybe StreamParams -- with it, the response is a stream of lines
   }
 APICancelServiceRequest {streamRef :: StreamRef}
 
-CRServiceResponseLines -- the lines of the first blob
+CRServiceResponseLines -- the lines of the first part
   { user :: User,
     streamRef :: StreamRef,
     lines :: [J.Value],
     replyEnd :: ServiceReplyEnd
   }
-CEvtServiceResponseLines -- the lines of each later blob, with the same fields
+CEvtServiceResponseLines -- the lines of each later part, with the same fields
   { user :: User,
     streamRef :: StreamRef,
     lines :: [J.Value],
@@ -199,21 +213,25 @@ CEvtServiceResponseLines -- the lines of each later blob, with the same fields
   }
 CEvtServiceStreamError {user :: User, streamRef :: StreamRef, chatError :: ChatError}
 
--- Controller.hs, the bot
-APISendServiceResponseLines {userId :: UserId, requestId :: AgentInvId, lines :: NonEmpty J.Value}
+-- Controller.hs, the bot: the reply command of today, with lines
+APISendServiceResponse {userId :: UserId, requestId :: AgentInvId, responseData :: ServiceResponseBody}
+
+data ServiceResponseBody
+  = SRBObject J.Object -- as today
+  | SRBLines (NonEmpty J.Value)
 
 -- Directory/Rpc.hs, the lines of a search response
 data DirectoryResponseLine
-  = DRLSearchPage {searchCursor :: Maybe SearchCursor, moreCount :: Int}
-  | DRLEntry {entry :: DirectorySearchEntry} -- the entry of #7939
+  = DRLEntry {entry :: DirectorySearchEntry} -- the entry of #7939
+  | DRLSearchPage {searchCursor :: Maybe SearchCursor, moreCount :: Int}
   | DRLError {errorMessage :: Text}
 ```
 
 Commands:
 
-- `/_service_request <userId> <target> [timeout=<s>] [sign_key=<key>] [stream=<ref>] <json>`
+- `/_service_request <userId> <target> [timeout=<s>] [sign_key=<key>] [stream=<ref> max_lines=<n>] <json>`
 - `/_cancel_service_request <ref>`
-- `/_service_response_lines <userId> <requestId> <json array of lines>`
+- `/_service_response <userId> <requestId> [stream=on] <json>`: a JSON object, or with `stream=on` an array of lines
 
 [pr7939]: https://github.com/simplex-chat/simplex-chat/pull/7939
 [listing]: https://directory.simplex.chat/data/listing.json

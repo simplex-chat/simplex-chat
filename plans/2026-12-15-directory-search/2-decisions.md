@@ -66,7 +66,7 @@ The owner's decisions, each with its date and place.
 ### D8. Blob encoding in the service and the app
 
 - Decision: how a response is encoded into blobs is decided by the directory service and the apps;
-  the RPC layer carries the blobs and does not read them.
+  the RPC layer sends and delivers the blobs and does not read them.
 - Date: 2026-12-16
 - Place: the SimpleX group of the cc Claude Code session, the owner's message on block encodings.
 - Shapes: R2, R3

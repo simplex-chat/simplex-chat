@@ -1,8 +1,52 @@
 # Directory search over streamed service replies: open questions
 
-Words and paths as in [1-people.md](1-people.md). The recommended option is first.
-The numbers continue those of the streamed replies plan in simplexmq, `plans/2026-12-15-rpc-continuation/`;
-Q4 and Q5 were questions of MCP over service RPC, which is paused (D1).
+Words and paths as in [1-people.md](1-people.md). Principles first; the recommended option is first.
+The numbers continue those of the streamed replies plan in simplexmq, `plans/2026-12-15-rpc-continuation/`,
+whose Q7 is open there; Q4 and Q5 were questions of MCP over service RPC, which is paused (D1).
+
+## Q8. A bound on a response, at the requester
+
+Today: a reply is one message, so its size is bounded by the message.
+With streamed replies, a reply is bounded only by the exchange's 180 s: at 1 s a round trip,
+about 175 messages of 13.5 KB each. A line is at most 65,536 bytes (R9).
+
+| Option | Requester's core | A service that sends more |
+|---|---|---|
+| A. A line limit for each stream | cancels the request beyond it; 11 lines for a search | the app shows an error |
+| B. No bound beyond the exchange's time | passes every line to the app | the app receives all lines in 180 s |
+
+Recommendation: A. A service is not trusted with the requester's memory; a search needs 11 lines.
+
+## Q9. An error inside a page of results
+
+Today, in #7939: a page is one reply. After a failed request, the results shown stay
+with "Search failed, tap to retry".
+With streamed replies, a page can fail after some of its entries are shown.
+
+| Option | What the person sees | Order of the lines |
+|---|---|---|
+| A. The entries found stay with Retry | Retry shows the rest of the page, without repeats | the page line last |
+| B. The page is cleared | the search starts again from that page | either |
+
+- A: the cursor and the count come at the end of the page, so after an error the cursor of the page before
+  is kept, and Retry asks for the same page; entries already shown are skipped by their link, as #7939 skips them.
+
+Recommendation: A. The results found are kept, as #7939 keeps them after a failed Load more.
+
+## Q10. The base of this work: #7939
+
+Today: #7939 by spaced4ndy is a draft, at 95283ac3a of 2026-11-06. This plan builds on:
+
+- its core changes: service bodies, the option to answer service requests, rejection with a reason;
+- its directory search and its cursor;
+- its apps' search.
+
+| Option | Branch | #7939 |
+|---|---|---|
+| A. Continue #7939 | `ep/directory-search` from its head, then this plan's work | reviewed with this pull request |
+| B. Wait for #7939 to be merged | from master after it | merged first, as it is |
+
+Recommendation: A. This plan changes #7939's response and its apps' model, so one pull request reviews them once.
 
 ## Q6. The pictures of search results
 

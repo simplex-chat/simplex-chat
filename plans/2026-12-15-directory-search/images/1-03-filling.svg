@@ -84,5 +84,5 @@
 <circle cx="146" cy="328" r="3" fill="#0a64d6"/>
 <text x="156" y="332" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">an entry shown, when its frame is complete</text>
 <text x="20" y="362" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Measured on the listing; thumbnails as its pictures cut to 4,000 bytes. 39 of 54 pages take 7 messages.</text>
-<text x="20" y="380" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">The app adds each entry to the results of #7939 as it arrives; the page line arrives with the first entry.</text>
+<text x="20" y="380" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">The app adds each entry to the results of #7939 as it arrives; the page line, with the cursor, comes last.</text>
 </svg>
