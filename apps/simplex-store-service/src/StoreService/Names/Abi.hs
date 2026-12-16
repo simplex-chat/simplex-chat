@@ -25,6 +25,7 @@ module StoreService.Names.Abi
     decodeBytes,
     decodeString,
     decodeLabels,
+    uintAt,
   )
 where
 

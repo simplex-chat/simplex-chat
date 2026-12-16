@@ -96,8 +96,8 @@ stateDiagram-v2
 ```
 
 A refused picture in a funnel (R6): the funnel keeps the key (data URI, or file and box) in a set;
-a key in the set returns the error placeholder without a call. The set is cleared when the iOS app returns to the
-foreground and when the system wakes (Android, desktop); a refusal during a decode across a sleep is not kept.
+a key in the set returns the error placeholder without a call. The set is cleared when the app returns to the
+foreground (Android, iOS) and when the system wakes (desktop); a refusal during a decode across a sleep is not kept.
 
 ## 3. Flows
 
@@ -406,8 +406,8 @@ Host:
 | `desktopMain/.../item/ImageFullScreenView.desktop.kt` | the still (:42) is its own decode at full size, as master's, through `chatImageOpen` |
 | `commonMain/.../chat/ComposeView.kt`, `androidMain/.../chat/ComposeView.android.kt`, `commonMain/.../helpers/Utils.kt` | picked media (:379-393) through `chatPrepareImage`, and the camera's picture (:25-26) through the same picked media; `unsupported` through the platform, as now; `animation` as an animation, `animationBeyondOthers` as a file attachment; sending (:934; :188-235) uses the prepared file |
 | `androidMain/.../helpers/GetImageView.android.kt`, `desktopMain/.../helpers/GetImageView.desktop.kt` | the profile picture (:151; :38) through `chatPrepareImage` with `square` true and without `picture`; the five views that crop and resize the bitmap (WelcomeView.kt:79, GroupProfileView.kt:95, AddChannelView.kt:254, AddGroupView.kt:99, UserProfileView.kt:85) take the preview |
-| `desktopMain/.../platform/PlatformTextField.desktop.kt`, `Modifier.desktop.kt` | a pasted (:178) or dropped (:40-63) picture without a file: the bytes of section 3, written by `transferredPictureFile` of `Images.desktop.kt` to a temporary file, a CF_DIB as a `.dib` file without the JDK's palette, and prepared by `processPickedMedia` with `transferred` true, with `dib` true for a `.dib` file; `saveInTmpFile` and `BufferedImage.hasAlpha` removed, as no caller remains |
-| `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1; a website picture (:128) written to a temporary file and prepared with `picked` false and without `picture` |
+| `desktopMain/.../platform/PlatformTextField.desktop.kt`, `Modifier.desktop.kt` | a pasted (:178) or dropped (:40-63) picture without a file: the bytes of section 3, written by `transferredPictureFile` of `Images.desktop.kt` to a temporary file, a CF_DIB as a `.dib` file without the JDK's palette, and prepared by `processPickedMedia` with `transferred` true, with `dib` true for a `.dib` file; a picture offered only in other forms, such as Java's image object, ICO or AVIF, shows the alert "This picture format can't be added"; `saveInTmpFile` and `BufferedImage.hasAlpha` removed, as no caller remains |
+| `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1, off the UI thread for the chat and the theme settings: they show the background colour until the picture is ready; a website picture (:128) written to a temporary file and prepared with `picked` false and without `picture` |
 | `commonMain/.../platform/Core.kt`, `commonMain/cpp/android/simplex-api.c`, `commonMain/cpp/desktop/simplex-api.c` | the JNI of the new exports |
 | `common/build.gradle.kts` | Coil removed (:113-114) |
 

@@ -164,8 +164,19 @@ class PictureSandboxTest {
   fun replacedSignalHandler() {
     assertEquals(0, statusWithIgnored(null))
     assertEquals(5, statusWithIgnored(SIGSEGV))
-    assertEquals(5, statusWithIgnored(libc.getFunction("__libc_current_sigrtmax").invokeInt(arrayOf<Any>()) - 4))
+    assertEquals(5, statusWithIgnored(deadlineSignal()))
     assertEquals(0, statusWithIgnored(null))
+  }
+
+  private fun deadlineSignal(): Int {
+    val installed = Memory(SIGACTION_BYTES)
+    val info = Memory(DL_INFO_BYTES)
+    val first = libc.getFunction("__libc_current_sigrtmin").invokeInt(arrayOf<Any>())
+    val last = libc.getFunction("__libc_current_sigrtmax").invokeInt(arrayOf<Any>())
+    return (first..last).first { signal ->
+      sigaction(signal, null, installed) == 0 && libc.getFunction("dladdr").invokeInt(arrayOf<Any?>(installed.getPointer(0), info)) != 0 &&
+        info.getPointer(0)?.getString(0)?.contains("libsimplex") == true
+    }
   }
 
   private fun statusWithIgnored(signal: Int?): Int {
@@ -203,6 +214,7 @@ class PictureSandboxTest {
     const val GIFS = "../../../tests/fixtures/gif"
     const val SIGSEGV = 11
     const val SIGACTION_BYTES = 256L
+    const val DL_INFO_BYTES = 32L
     val libc: NativeLibrary = NativeLibrary.getInstance(Platform.C_LIBRARY_NAME)
     var loaded = false
   }

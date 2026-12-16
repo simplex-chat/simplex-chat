@@ -22,6 +22,15 @@ actual fun Modifier.desktopOnExternalDrag(
   val callback = remember {
     object : DragAndDropTarget {
       override fun onDrop(event: DragAndDropEvent): Boolean {
+        fun takePicture(): Boolean {
+          val picture = transferredPictureFile(event.awtTransferable)
+          when {
+            picture != null -> onImage(picture)
+            offersPicture(event.awtTransferable) -> showPictureFormatAlert()
+            else -> return false
+          }
+          return true
+        }
         when (val data = event.dragData()) {
           // data.readFiles() returns filePath in URI format (where spaces replaces with %20). But it's an error-prone idea to work later
           // with such format when everywhere we use absolutePath in File() format
@@ -32,14 +41,14 @@ actual fun Modifier.desktopOnExternalDrag(
               onFiles(files.map { URI.create(it).toFile() })
             } else {
               try {
-                onImage(transferredPictureFile(event.awtTransferable) ?: return false)
+                if (!takePicture()) return false
               } catch (e: Exception) {
                 Log.e(TAG, e.stackTraceToString())
                 return false
               }
             }
           }
-          is DragData.Image -> onImage(transferredPictureFile(event.awtTransferable) ?: return false)
+          is DragData.Image -> if (!takePicture()) return false
           is DragData.Text -> onText(data.readText())
         }
         return true

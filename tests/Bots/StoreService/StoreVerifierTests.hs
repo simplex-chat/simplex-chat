@@ -84,7 +84,7 @@ badgeStoreVerifierTests = describe "badge store verifiers" $ do
   describe "App Store subscriptions" $ do
     it "maps each status, renewing or cancelled by autoRenewStatus, and the charge to the latest transaction, with one token reused" testAppleSubscriptionStatuses
     it "reads the subscription asked about from an answer that lists another one first" testAppleSubscriptionAmongOthers
-    it "reports a revoked charge and one in an offer, refuses a family-shared one, and names a Sandbox one a test purchase" testAppleSubscriptionCharges
+    it "reports a revoked charge with its revocation date and one in an offer, refuses a family-shared one, and names a Sandbox one a test purchase" testAppleSubscriptionCharges
     it "fails, rather than refuses, a status Apple did not sign or that was changed after signing" testAppleSubscriptionUnsigned
     it "fails on a verifier that cannot place what the store signed, and is unreachable on any other throw" testSubscriptionCheckThrows
     it "refuses a check the store marks as a test, and passes it through only with credit_test_purchases on" testSubscriptionCheckCreditsTest
@@ -521,9 +521,9 @@ serveStatus fake chain status transaction renewal = do
 stateOf :: Either StoreRefusal SubscriptionCheck -> Either StoreRefusal SubscriptionState
 stateOf = fmap $ \SubscriptionCheck {subscriptionState} -> subscriptionState
 
-chargeOf :: Either StoreRefusal SubscriptionCheck -> Either StoreRefusal (Maybe (Text, Text, UTCTime, UTCTime, Maybe (CurrencyAmount, Text), Bool, Bool))
+chargeOf :: Either StoreRefusal SubscriptionCheck -> Either StoreRefusal (Maybe (Text, Text, UTCTime, UTCTime, Maybe (CurrencyAmount, Text), Maybe UTCTime, Bool))
 chargeOf = fmap $ \SubscriptionCheck {latestCharge} ->
-  (\StoreCharge {chargeRef, planId, periodStart, periodEnd, chargePaid, revoked, offer} -> (chargeRef, planId, periodStart, periodEnd, chargePaid, revoked, offer)) <$> latestCharge
+  (\StoreCharge {chargeRef, planId, periodStart, periodEnd, chargePaid, revokedAt, offer} -> (chargeRef, planId, periodStart, periodEnd, chargePaid, revokedAt, offer)) <$> latestCharge
 
 testAppleSubscriptionStatuses :: IO ()
 testAppleSubscriptionStatuses = do
@@ -542,7 +542,7 @@ testAppleSubscriptionStatuses = do
     -- the charge is the latest transaction: its own id, its product as the plan, and its period
     serveStatus fake chain 1 (subscriptionPayload [] []) (renewalPayload [])
     chargeOf <$> check subscriptionId
-      `shouldReturn` Right (Just ("2000000900000002", "SUBSCR_BADGE_SUPPORTER_MONTH_01", millis periodStartMs, millis periodEndMs, Just (CurrencyAmount 700, "USD"), False, False))
+      `shouldReturn` Right (Just ("2000000900000002", "SUBSCR_BADGE_SUPPORTER_MONTH_01", millis periodStartMs, millis periodEndMs, Just (CurrencyAmount 700, "USD"), Nothing, False))
     -- each call carried a token the fake accepted, signed once and reused
     tokens <- readTVarIO (fasTokens fake)
     length tokens `shouldBe` 8
@@ -568,9 +568,10 @@ testAppleSubscriptionCharges = do
   chain <- trustedChain
   withAppleChecker chain $ \fake check -> do
     let answerFor transaction = serveStatus fake chain 1 transaction (renewalPayload []) >> check subscriptionId
-        flags = fmap (fmap (\(_, _, _, _, _, revoked, offer) -> (revoked, offer))) . chargeOf
-    flags <$> answerFor (subscriptionPayload [("revocationDate", J.toJSON (1790000500000 :: Int))] []) `shouldReturn` Right (Just (True, False))
-    flags <$> answerFor (subscriptionPayload [("offerType", J.toJSON (1 :: Int))] []) `shouldReturn` Right (Just (False, True))
+        flags = fmap (fmap (\(_, _, _, _, _, revokedAt, offer) -> (revokedAt, offer))) . chargeOf
+    flags <$> answerFor (subscriptionPayload [("revocationDate", J.toJSON (1790000500250 :: Int))] []) `shouldReturn` Right (Just (Just $ posixSecondsToUTCTime 1790000500.25, False))
+    flags <$> answerFor (subscriptionPayload [("revocationDate", J.Null)] []) `shouldReturn` Right (Just (Nothing, False))
+    flags <$> answerFor (subscriptionPayload [("offerType", J.toJSON (1 :: Int))] []) `shouldReturn` Right (Just (Nothing, True))
     -- family sharing is off, so a family-shared transaction is no purchase of this badge
     outcome <$> answerFor (subscriptionPayload [("inAppOwnershipType", "FAMILY_SHARED")] []) `shouldReturn` Invalid
     -- a defence: the production host never answers about a Sandbox transaction
@@ -984,12 +985,12 @@ testPlaySubscriptionCharge = withFakePlay $ \fake -> do
       at y m d = UTCTime (fromGregorian y m d)
       orderRef = googlePurchaseRef "GPA.3312-4521-8899-01234..1"
   chargeFor (lineItem [] [])
-    `shouldReturn` Right (Just (orderRef, "subscr-badge-supporter-month-02", at 2026 10 14 36000.123456789, at 2026 11 14 36000.123456789, Nothing, False, False))
+    `shouldReturn` Right (Just (orderRef, "subscr-badge-supporter-month-02", at 2026 10 14 36000.123456789, at 2026 11 14 36000.123456789, Nothing, Nothing, False))
   chargeFor (lineItem [("productId", "subscr_badge_legend_01"), basePlan "subscr-badge-legend-year-01", ("expiryTime", "2027-10-14T10:00:00Z")] [])
-    `shouldReturn` Right (Just (orderRef, "subscr-badge-legend-year-01", at 2026 10 14 36000, at 2027 10 14 36000, Nothing, False, False))
+    `shouldReturn` Right (Just (orderRef, "subscr-badge-legend-year-01", at 2026 10 14 36000, at 2027 10 14 36000, Nothing, Nothing, False))
   -- a plan this service does not sell has no length, so its charge is given no period, and is never granted
   chargeFor (lineItem [basePlan "subscr-badge-supporter-month-99"] [])
-    `shouldReturn` Right (Just (orderRef, "subscr-badge-supporter-month-99", at 2026 11 14 36000.123456789, at 2026 11 14 36000.123456789, Nothing, False, False))
+    `shouldReturn` Right (Just (orderRef, "subscr-badge-supporter-month-99", at 2026 11 14 36000.123456789, at 2026 11 14 36000.123456789, Nothing, Nothing, False))
   chargeFor (lineItem [] ["latestSuccessfulOrderId"]) `shouldReturn` Right Nothing
 
 testPlaySubscriptionOffer :: IO ()

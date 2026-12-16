@@ -461,7 +461,7 @@ jobs:
           package=$RUNNER_TEMP/profile-package
           mkdir -p "$package"
           "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" -O2 \
-            -o "$package/picture-profile" scripts/ci/picture-profile.c -L"$libs" -lsimplex -lsupport \
+            -o "$package/picture-profile" scripts/ci/picture-profile.c -L"$libs" -lsimplex \
             -Wl,--allow-shlib-undefined -Wl,-rpath,/data/local/tmp/picture-profile
           cp "$libs"/*.so tests/fixtures/test.jpg scripts/ci/android/picture-profile.sh "$package/"
           ls -la "$package"
@@ -568,7 +568,7 @@ jobs:
         run: scripts/ci/android/bench-variants.sh "$VARIANTS" "$RUNNER_TEMP/smoke-test"
 
       - name: Upload benchmark apps
-        if: ${{ !cancelled() && steps.variants.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.variants.outcome == 'success' || (needs.plan.outputs.run-profile == 'true' && steps.build.outcome == 'success')) }}
         uses: actions/upload-artifact@v7
         with:
           name: android-bench-apps
