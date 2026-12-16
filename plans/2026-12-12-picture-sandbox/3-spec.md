@@ -311,6 +311,7 @@ all patches with `-O3` in simplex-chat's C options (`bench_cc`), all patches aga
 
 Against the mean of the two rounds with all patches, which differ by up to 1.4%, the sends without stb's patches
 change by -1.8%, -1.6% and +0.3%, and with `-O3` by +0.1%, -0.5% and 0.0%.
+So the stb patches stay, for their gain in the x86-64 sends above, and Android's C stays at -O2.
 
 Memory added by animations shown at once, 480 × 360, 30 frames, in MB, master's player against the core's:
 
