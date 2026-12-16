@@ -222,6 +222,12 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
 }()
 
 private func loadPicture(_ source: PictureSource, key: String, box: CGSize? = nil) -> LoadedPicture? {
+    openedPicture(source, key: key, box: box) { frames in
+        frames.nextFrame().map { LoadedPicture(image: UIImage(cgImage: $0.image), source: source, frameCount: frames.frameCount, animated: frames.animated) }
+    }
+}
+
+private func openedPicture<T>(_ source: PictureSource, key: String, box: CGSize? = nil, _ use: (PictureFrames) -> T?) -> T? {
     refusedPicturesLock.lock()
     let refused = refusedPictures.contains(key)
     let wakes = pictureWakes
@@ -229,8 +235,8 @@ private func loadPicture(_ source: PictureSource, key: String, box: CGSize? = ni
     if refused { return nil }
     switch openPicture(source, box: box) {
     case let .opened(frames):
-        if let frame = frames.nextFrame() {
-            return LoadedPicture(image: UIImage(cgImage: frame.image), source: source, frameCount: frames.frameCount, animated: frames.animated)
+        if let value = use(frames) {
+            return value
         }
     case .unsupported, .refused: ()
     case .failed: return nil
@@ -628,7 +634,7 @@ public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
     if let base64Encoded {
         if let img = imageCache.object(forKey: base64Encoded as NSString) {
             return img
-        } else if let img = loadPicture(.dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)"), key: base64Encoded)?.image {
+        } else if let img = loadPicture(previewSource(base64Encoded), key: base64Encoded)?.image {
             imageCacheQueue.async {
                 imageCache.setObject(img, forKey: base64Encoded as NSString, cost: Int(img.size.width * img.size.height) * 4)
             }
@@ -641,12 +647,37 @@ public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
     }
 }
 
+public func previewSize(_ base64Encoded: String?) -> CGSize? {
+    guard let base64Encoded else { return nil }
+    if let img = imageCache.object(forKey: base64Encoded as NSString) {
+        return img.size
+    }
+    if let size = previewSizes.object(forKey: base64Encoded as NSString) {
+        return size.cgSizeValue
+    }
+    let size = openedPicture(previewSource(base64Encoded), key: base64Encoded) { CGSize(width: $0.width, height: $0.height) }
+    if let size {
+        previewSizes.setObject(NSValue(cgSize: size), forKey: base64Encoded as NSString)
+    }
+    return size
+}
+
+private func previewSource(_ base64Encoded: String) -> PictureSource {
+    .dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)")
+}
+
 private let imageCacheQueue = DispatchQueue.global(qos: .background)
 
 private var imageCache: NSCache<NSString, UIImage> = {
     var cache = NSCache<NSString, UIImage>()
     cache.countLimit = 1000
     cache.totalCostLimit = 64 << 20
+    return cache
+}()
+
+private let previewSizes: NSCache<NSString, NSValue> = {
+    let cache = NSCache<NSString, NSValue>()
+    cache.countLimit = 1000
     return cache
 }()
 

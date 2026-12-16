@@ -93,17 +93,10 @@ struct ChatItemView: View {
     }
 
     private func framedItemView() -> some View {
-        let preview = chatItem.content.msgContent
-            .flatMap {
-                switch $0 {
-                case let .image(_, image): image
-                case let .video(_, image, _): image
-                default: nil
-                }
-            }
-            .flatMap { imageFromBase64($0) }
+        let preview: UIImage? = if case let .video(_, image, _) = chatItem.content.msgContent { imageFromBase64(image) } else { nil }
+        let size: CGSize? = if case let .image(_, image) = chatItem.content.msgContent { previewSize(image) } else { preview?.size }
         let adjustedMaxWidth = {
-            if let preview, preview.size.width <= preview.size.height {
+            if let size, size.width <= size.height {
                 maxWidth * 0.75
             } else {
                 maxWidth

@@ -326,6 +326,14 @@ Memory added by animations shown at once, 480 × 360, 30 frames, in MB, master's
 The desktop rows are the RSS that the test JVM adds, which moved by up to 61 MB between runners for the same
 player. The core's player added less than master's in every row but the first desktop run's 10 animations.
 
+The iOS previews' cache of 64 MiB, measured in an x86_64 iPhone simulator on macos-15-intel (run 49749155074):
+the app's memory and the time of each scroll step over a chat of 60 received pictures, the median of 3 rounds:
+
+| App | Peak, MB | Step median, ms | Step p95, ms |
+|---|---|---|---|
+| master | 250.3 | 7.8 | 51.8 |
+| previews within 64 MiB | 233.7 | 6.9 | 53.1 |
+
 Readers, by the signature of the bytes:
 
 | Format | Reads | Decode size | Behaviour |
@@ -371,7 +379,7 @@ Host:
 
 | File | Change |
 |---|---|
-| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` false and without `picture`; `downsampleImage` (:199) used only after status 1 |
+| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; a picture's preview opened for its size only (`previewSize`), without its frame, as the chat bubble needs only its aspect ratio while the picture is shown (`ChatItemView`, `CIImageView`, `ChatPreviewView`); the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` false and without `picture`; `downsampleImage` (:199) used only after status 1 |
 | `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` | the view of core frames in place of `SwiftyGif` (:52), with the timing of section 2 and at most five playing (R7) |
 | `Shared/Views/Chat/ChatItem/CIImageView.swift`, `FullScreenMediaView.swift` | the core frames view in place of `SwiftyGif` (:110, :128; :127) |
 | `Shared/Views/Chat/ComposeMessage/ComposeView.swift` | `loadFromURL` (:366-381) and the preview (:345) from `chat_prepare_image`, the prepared picture kept as its bytes; `unsupported` decoded by `UIImage`, as now; `animation` sent as an animation, and `animationBeyondOthers` as a file attachment (part 1, §8); sending (:1669) uses the prepared file; `tooLarge`, `refused`, `transient` and an `unsupported` picture that `UIImage` does not decode show the decoding alert, and an animation above the maximum file size the large file alert, as on Kotlin |
