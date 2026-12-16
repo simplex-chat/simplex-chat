@@ -19,6 +19,10 @@ on:
         description: Also measure showing pictures through the core against master's decoders
         type: boolean
         default: false
+      profile:
+        description: Also profile the core's open, frame and close of a preview with perf and bpftrace
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -46,6 +50,7 @@ jobs:
       run-backend: ${{ steps.jobs.outputs.backend }}
       run-release: ${{ steps.jobs.outputs.release }}
       run-bench: ${{ steps.jobs.outputs.bench }}
+      run-profile: ${{ steps.jobs.outputs.profile }}
       claude-backend: ${{ steps.scope.outputs.backend }}
       core: ${{ steps.names.outputs.core }}
       core-run: ${{ steps.core.outputs.run-id }}
@@ -59,11 +64,13 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           RELEASE: ${{ inputs.release }}
           BENCH: ${{ inputs.bench }}
+          PROFILE: ${{ inputs.profile }}
         run: |
           echo "claude=$CLAUDE" | tee -a "$GITHUB_OUTPUT"
           echo "backend=$BACKEND" | tee -a "$GITHUB_OUTPUT"
           echo "release=$RELEASE" | tee -a "$GITHUB_OUTPUT"
           echo "bench=$BENCH" | tee -a "$GITHUB_OUTPUT"
+          echo "profile=$PROFILE" | tee -a "$GITHUB_OUTPUT"
 
       - name: Checkout code
         uses: actions/checkout@v6
@@ -233,6 +240,23 @@ jobs:
       - name: Install core library
         id: core
         run: scripts/ci/desktop-linux/install-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Profile a preview in the core
+        if: needs.plan.outputs.run-profile == 'true'
+        timeout-minutes: 20
+        run: scripts/ci/desktop-linux/picture-profile.sh "$RUNNER_TEMP/profile"
+
+      - name: Upload profile
+        if: ${{ !cancelled() && needs.plan.outputs.run-profile == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-picture-profile
+          path: |
+            ${{ runner.temp }}/profile/*.md
+            ${{ runner.temp }}/profile/*.txt
+            ${{ runner.temp }}/profile/*.bt
+          retention-days: 3
+          if-no-files-found: warn
 
       - name: Prepare VLC
         run: scripts/desktop/prepare-vlc-linux.sh

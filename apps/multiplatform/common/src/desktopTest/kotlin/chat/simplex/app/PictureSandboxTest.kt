@@ -111,15 +111,15 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun chatPicturesAreDecodedAtTheSizesOfMastersCover1000AndFullScreenAtFullSize() = withTempDir { dir ->
+  fun chatPicturesAreFittedToMastersSmallerSideOf1000AndFullScreenAtFullSize() = withTempDir { dir ->
     fun jpeg(width: Int, height: Int) = File(dir.toFile(), "${width}x$height.jpg").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpg", this) }.path
     fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, box)).first.let { it.width to it.height }
     val landscape = ImageBitmap(4, 3)
     val portrait = ImageBitmap(3, 4)
-    assertEquals(2000 to 1500, size(jpeg(4000, 3000), coverBox(1000, landscape)))
-    assertEquals(1500 to 2000, size(jpeg(3000, 4000), coverBox(1000, portrait)))
-    assertEquals(1179 to 2556, size(jpeg(1179, 2556), coverBox(1000, portrait)))
-    assertEquals(1080 to 1080, size(jpeg(4320, 4320), coverBox(1000, landscape)))
+    assertEquals(1333 to 1000, size(jpeg(4000, 3000), coverBox(1000, landscape)))
+    assertEquals(1000 to 1333, size(jpeg(3000, 4000), coverBox(1000, portrait)))
+    assertEquals(1000 to 2168, size(jpeg(1179, 2556), coverBox(1000, portrait)))
+    assertEquals(1000 to 1000, size(jpeg(4320, 4320), coverBox(1000, landscape)))
     assertEquals(4000 to 3000, size(jpeg(4000, 3000), sourceBox))
   }
 

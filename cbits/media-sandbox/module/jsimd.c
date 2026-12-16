@@ -22,7 +22,7 @@ jsimd_can_rgb_gray(void)
 GLOBAL(int)
 jsimd_can_ycc_rgb(void)
 {
-  return 0;
+  return BITS_IN_JSAMPLE == 8 && (RGB_PIXELSIZE == 3 || RGB_PIXELSIZE == 4);
 }
 
 GLOBAL(int)
@@ -33,11 +33,6 @@ jsimd_can_ycc_rgb565(void)
 
 GLOBAL(void)
 jsimd_rgb_gray_convert(j_compress_ptr cinfo, JSAMPARRAY input_buf, JSAMPIMAGE output_buf, JDIMENSION output_row, int num_rows)
-{
-}
-
-GLOBAL(void)
-jsimd_ycc_rgb_convert(j_decompress_ptr cinfo, JSAMPIMAGE input_buf, JDIMENSION input_row, JSAMPARRAY output_buf, int num_rows)
 {
 }
 
@@ -83,29 +78,19 @@ jsimd_h2v1_upsample(j_decompress_ptr cinfo, jpeg_component_info *compptr, JSAMPA
 GLOBAL(int)
 jsimd_can_h2v2_fancy_upsample(void)
 {
-  return 0;
+  return BITS_IN_JSAMPLE == 8;
 }
 
 GLOBAL(int)
 jsimd_can_h2v1_fancy_upsample(void)
 {
-  return 0;
+  return BITS_IN_JSAMPLE == 8;
 }
 
 GLOBAL(int)
 jsimd_can_h1v2_fancy_upsample(void)
 {
   return 0;
-}
-
-GLOBAL(void)
-jsimd_h2v2_fancy_upsample(j_decompress_ptr cinfo, jpeg_component_info *compptr, JSAMPARRAY input_data, JSAMPARRAY *output_data_ptr)
-{
-}
-
-GLOBAL(void)
-jsimd_h2v1_fancy_upsample(j_decompress_ptr cinfo, jpeg_component_info *compptr, JSAMPARRAY input_data, JSAMPARRAY *output_data_ptr)
-{
 }
 
 GLOBAL(void)
@@ -222,7 +207,7 @@ jsimd_idct_4x4(j_decompress_ptr cinfo, jpeg_component_info *compptr, JCOEFPTR co
 GLOBAL(int)
 jsimd_can_idct_islow(void)
 {
-  return 0;
+  return DCTSIZE == 8 && BITS_IN_JSAMPLE == 8 && sizeof(JCOEF) == 2 && sizeof(ISLOW_MULT_TYPE) == 2;
 }
 
 GLOBAL(int)
@@ -235,11 +220,6 @@ GLOBAL(int)
 jsimd_can_idct_float(void)
 {
   return 0;
-}
-
-GLOBAL(void)
-jsimd_idct_islow(j_decompress_ptr cinfo, jpeg_component_info *compptr, JCOEFPTR coef_block, JSAMPARRAY output_buf, JDIMENSION output_col)
-{
 }
 
 GLOBAL(void)

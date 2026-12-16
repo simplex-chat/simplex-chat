@@ -73,7 +73,8 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
   compile "$webp_flags" $(sources libwebp.txt) "$module/webp.c" "$module/frames.c"
   compile "$spng_flags" $(sources libspng.txt) "$module/decode.c" "$module/png.c"
   compile "$jpeg_flags" $(sources mozjpeg.txt) "$(path hs-jpeg-turbo/jpeg-turbo/cbits/wrapper)"/j*.c "$module/jpeg.c" "$(path hs-jpeg-turbo/jpeg-turbo/cbits/encode.c)" \
-    "$module/jsimd.c" "$module/jccolor-wasm.c" "$module/jcsample-wasm.c" "$module/jfdctint-wasm.c" "$module/jquanti-wasm.c"
+    "$module/jsimd.c" "$module/jccolor-wasm.c" "$module/jcsample-wasm.c" "$module/jfdctint-wasm.c" "$module/jquanti-wasm.c" "$module/jdcolor-wasm.c" \
+    "$module/jdsample-wasm.c" "$module/jidctint-wasm.c"
   compile "$tiff_flags" $(sources libtiff.txt) "$module/tiff.c"
   compile "-DNO_GZIP" $(sources zlib.txt)
   compile "$skcms_flags" $(sources skcms.txt)

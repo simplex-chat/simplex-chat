@@ -149,7 +149,7 @@ internal actual fun writeFrame(image: Long, frame: ImageBitmap): Int {
   val bitmap = frame.asSkiaBitmap()
   val pixels = bitmap.peekPixels() ?: return -1
   return try {
-    chatImageNextFramePixels(image, pixels.addr, pixels.rowBytes, if (bitmap.imageInfo.colorType == ColorType.BGRA_8888) 1 else 0)
+    chatImageNextFramePixels(image, pixels.addr, pixels.rowBytes, bitmap.height, if (bitmap.imageInfo.colorType == ColorType.BGRA_8888) 1 else 0)
   } finally {
     pixels.close()
     bitmap.notifyPixelsChanged()
