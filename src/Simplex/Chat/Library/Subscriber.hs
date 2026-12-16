@@ -1639,7 +1639,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   (Nothing, Just prevSharedMsgId) -> Nothing <$ delete prevSharedMsgId
                   _ -> pure Nothing
             -- ##### Group link join requests (don't create contact requests) #####
-            Just gli@GroupLinkInfo {groupId, memberRole = gLinkMemRole} -> do
+            Just gli@GroupLinkInfo {glGroupId = groupId, memberRole = gLinkMemRole} -> do
               -- TODO [short links] deduplicate request by xContactId?
               g@(GIK gInfo _) <- withStore $ \db -> getGroupInfoKeys db cxt user groupId
               if
@@ -1708,7 +1708,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         memberJoinRequestViaRelay invId chatVRange signedMsg_ p@Profile {displayName} joiningMemberId joiningMemberKey@(MemberKey joiningKey) viaRelay = do
           (_ucl, gLinkInfo_) <- withStore $ \db -> getUserContactLinkById db userId uclId
           case gLinkInfo_ of
-            Just GroupLinkInfo {groupId, memberRole = gLinkMemRole} -> do
+            Just GroupLinkInfo {glGroupId = groupId, memberRole = gLinkMemRole} -> do
               g@(GIK gInfo _) <- withStore $ \db -> getGroupInfoKeys db cxt user groupId
               if
                 | not (useRelays' gInfo) -> do
