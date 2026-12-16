@@ -37,7 +37,7 @@ Highlighting today:
 | Inline code, `like this` | Monospace at the text size, in the text colour, without a background |
 | The same card elsewhere | Drawn by the same view |
 | Session groups | Created in the terminal layout; Claude's answers are posted as Claude wrote them |
-| Libraries | A highlighter is new code or a new dependency in every option of Q6 |
+| Libraries | The highlighter is new code in the core (D16); the apps add no library |
 
 - A fenced block: the core parses ```` ``` ```` and `~~~` fences.
   The language is the first word after the opening fence. Code lines are not parsed for other markdown.
@@ -133,7 +133,7 @@ Real use, from the Claude Code transcripts of the owner's agent machine:
 
 A code block with a language tag, in a message, in the classic and terminal layouts:
 - Today: one colour.
-- After: its tokens in colours (R1; colours: D2; languages: Q6).
+- After: its tokens in colours (R1; colours: D2; languages: D16).
 
 A code block of Claude's:
 - Today: tagged, as the plugin asks since simplex-chat#8534: the language for code and commands, `text` for output (R7).
@@ -214,7 +214,7 @@ Highlighting:
 flowchart LR
   T["Message text"] --> F{"A fenced block?"}
   F -->|"no"| P["Drawn as today"]
-  F -->|"yes"| L{"Its tag names a highlighted language? (Q6)"}
+  F -->|"yes"| L{"Its tag names a highlighted language? (D16)"}
   L -->|"another language"| C["Card in one colour, as today"]
   L -->|"no tag"| G["Card with strings and comments in colours (D15)"]
   L -->|"yes"| H["Card with its tokens in colours of the light or dark theme (D2)"]
@@ -239,7 +239,7 @@ flowchart LR
 
 Each rule names the stories it serves and its source.
 
-- R1 (U1, U2, U3; D1; classes and colours: D2; languages: Q6).
+- R1 (U1, U2, U3; D1; classes and colours: D2; languages: D16).
   A fenced block whose tag names a highlighted language is drawn with its tokens in colours:
   - comments;
   - keywords;
@@ -262,7 +262,7 @@ Each rule names the stories it serves and its source.
   - the welcome message.
 - R4 (U1, U3; D2). The colours depend on whether the theme is light or dark.
   So they are the same on every card colour of that kind, the user's own theme colours included.
-- R5 (U1, U3; D15; languages: Q6). In a block without a tag and in inline code, only strings and comments are coloured,
+- R5 (U1, U3; D15; languages: D16). In a block without a tag and in inline code, only strings and comments are coloured,
   by rules that most languages share:
   - a string is `"…"` within a line, or `'…'` within a line that neither starts nor ends inside a word;
   - a comment runs to the line end from `#` followed by a space or from `//`, at a line start or after a space;
@@ -292,7 +292,7 @@ Each rule names the stories it serves and its source.
 
 ## 6. System design
 
-Highlighting (Q6, A recommended):
+Highlighting (D16):
 
 ```mermaid
 flowchart LR
@@ -305,7 +305,7 @@ flowchart LR
 ```
 
 The message protocol is unchanged: the tokens are found from the text where the text is parsed today.
-The four options of Q6, with sizes: [1-06](images/1-06-build-options.svg).
+D16 chose this way of the four measured: [1-06](images/1-06-build-options.svg).
 
 Diffs: the plugin's hook makes the step's final text, and the service posts it as today.
 It is sent as a long message when the text is longer than a message is today.
@@ -323,22 +323,22 @@ flowchart LR
 
 Order of work:
 - the tags (R7): merged in simplex-chat#8534;
-- highlighting: waits for the answer to Q6; the move to GHC 9.14, which D6 waited for, is merged;
+- highlighting: rules written here, in the core (D16), built as part 3 states;
 - the diffs: wait for long messages and for the plugin to send them (D12).
   Long messages: simplex-chat#8555, branch `ep/long-messages-2x`, `plans/2026-12-13-long-messages/`.
 
 ```mermaid
 flowchart LR
   T["The plugin asks Claude for tags (R7): merged, #8534"]
-  G["GHC 9.14 merged"] --> Q6["Q6: how it is built"]
-  Q6 --> HL["Highlighting: core and apps"]
+  G["GHC 9.14 merged"] --> B["D16: rules written here, in the core"]
+  B --> HL["Highlighting: core and apps"]
   LM["Long messages merged"] --> PS["The plugin sends long messages"]
   PS --> DF["Diffs: the plugin's hook"]
 ```
 
 ## 7. Core types
 
-The classes of tokens, sent from the core to the apps, beside `BlockToken` in core `Markdown.hs` (Q6 A, recommended):
+The classes of tokens, sent from the core to the apps, in core `Markdown/Code.hs` (D16):
 
 ```haskell
 data CodeToken
@@ -353,7 +353,7 @@ data CodeToken
 ```
 
 A block without a tag and inline code use only `Comment` and `StringLiteral` (D15).
-How a code segment of the formatted text is marked with its class is decided in part 3.
+A code segment of the formatted text carries the classes of its parts (part 3, section 1).
 
 The type that crosses the plugin's hook and service is unchanged; the final `text` of a step contains the diff
 (plugin `src/protocol.ts:193-197`):
