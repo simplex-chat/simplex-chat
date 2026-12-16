@@ -3612,12 +3612,12 @@ describe("goals", () => {
   it("shows the goal on the board and in the short description: 🟠 while blocked or paused and attached, the goal in the details otherwise, and Claude Code's goal while it is set", async () => {
     const chat = new FakeChat()
     const {hub, session, send} = await goalSession(chat)
-    const board = (): string[] => session.boardSession().text.split("\n")
+    const board = (): string[] => session.boardSession([session]).text.split("\n")
     const described = (): string | undefined => chat.profiles.filter(({groupId}) => groupId === 20).at(-1)?.groupProfile.shortDescr
     await send(message(40, "/goal Fix the build"))
     await hub.showSessions()
     await until(() => described() === "goal set")
-    expect(board()).toEqual(["🔴 1 · auth: idle", "goal active"])
+    expect(board()).toEqual(["🔴 1 · auth: idle", "!- goal active!"])
     await session.call("goal", {status: "blocked"}, signal().call)
     await session.turn({id: id1, answer: "Blocked."})
     await hub.showSessions()
@@ -3626,18 +3626,18 @@ describe("goals", () => {
     expect(board()).toEqual(["🟠 1 · auth: goal blocked, 1 approval"])
     session.endPermissions()
     session.onLine = undefined
-    expect(board()).toEqual(["⚪ 1 · auth: stopped", "goal blocked"])
+    expect(board()).toEqual(["⚪ 1 · auth: stopped", "!- goal blocked!"])
     session.onLine = () => undefined
     await send(message(41, "Go on"))
     await session.call("goal", {status: "completed"}, signal().call)
     await session.turn({id: id1, answer: "Done."})
     await hub.showSessions()
     await until(() => described() === "goal completed")
-    expect(board()).toEqual(["🔴 1 · auth: idle", "goal completed"])
+    expect(board()).toEqual(["🔴 1 · auth: idle", "!- goal completed!"])
     session.transcript = join(root, "t.jsonl")
     writeFileSync(session.transcript, `${JSON.stringify({type: "attachment", attachment: {type: "goal_status", met: false}})}\n`)
     await hub.showSessions()
-    expect([board(), described()]).toEqual([["🔴 1 · auth: idle", "goal set"], "goal set"])
+    expect([board(), described()]).toEqual([["🔴 1 · auth: idle", "!- goal set!"], "goal set"])
   })
 })
 
@@ -4017,7 +4017,7 @@ describe("Main group", () => {
     expect(lines).toEqual(names.map(name => `⏱️ 1 · one: ${name} until 2026-12-11 01:00 UTC`))
   })
 
-  it("shows the title, the account, the model, the effort, the goal state and the recap of a session in its message, and the details and the recap in its group's descriptions", async () => {
+  it("shows a session's message as its state, its title in bold, its recap, then in small print its agents and its account, model, effort and goal state, and the details and the recap in its group's descriptions", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const one = await openSession(hub, id1, {...stored(1, "one"), model: "claude-opus-5", effort: "high"})
@@ -4027,35 +4027,33 @@ describe("Main group", () => {
     const entries = [{type: "ai-title", aiTitle: "Session board"}, {type: "attachment", attachment: {type: "goal_status", met: false, sentinel: true}}, {type: "system", subtype: "away_summary", content: "Built the board. (disable recaps in /config)"}]
     writeFileSync(one.transcript, entries.map(entry => `${JSON.stringify(entry)}\n`).join(""))
     one.onLine = () => undefined
+    await one.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
     await hub.showSessions()
-    expect(sentTo(chat, 10).slice(-2)).toEqual(["▶️ 1 · one: running\n*Session board*\nalice@example.com · claude-opus-5 · effort high · goal set\nBuilt the board.", "1 session ▶️"])
+    expect(sentTo(chat, 10).slice(-2)).toEqual(["▶️ 1 · one: running\n**Session board**\nBuilt the board.\n!- 🤖 1 agent working!\n!- alice@example.com · claude-opus-5 · effort high · goal set!", "1 session ▶️"])
     expect(chat.profiles.filter(({groupId}) => groupId === 20).at(-1)!.groupProfile).toMatchObject({shortDescr: "alice@example.com · claude-opus-5 · effort high · goal set", description: "Built the board."})
     expect(readSessionFile(sessionFolder(root, id1))).toMatchObject({account: "alice@example.com", goal: "set", recap: "Built the board.", title: "Session board", transcript: one.transcript})
   })
 
-  it("adds the weekly usage of each account to the summary, from the newest report of its sessions, with the account's name when the sessions have two or more accounts, and edits the summary only when its text changes", async () => {
+  it("shows the weekly usage in each session's message after the account, from the newest report of the account's sessions, none without a report, and edits a message only when its text changes", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
     const one = await openSession(hub, id1, {...stored(1, "one"), account: "alice@example.com"})
     const two = await openSession(hub, id2, {...stored(2, "two"), account: "alice@example.com"})
-    one.onLine = two.onLine = () => undefined
+    const three = await openSession(hub, "33333333-3333-4333-8333-333333333333", {...stored(3, "three"), account: "bob@example.com"})
+    one.onLine = two.onLine = three.onLine = () => undefined
     const later = Date.now() / 1_000 + 3_600
     const week = (percent: number) => ({week: {percent, resetsAt: later}})
     await two.turn({id: id2, at: 1, limits: week(61)})
     await one.turn({id: id1, at: 2, limits: week(62.4)})
     await hub.showSessions()
-    expect(sentTo(chat, 10).at(-1)).toBe("2 sessions ▶️ ▶️\n!- week:\xa062%\xa06.9d!")
+    const alice = "!- alice@example.com · week:\xa062%\xa06.9d!"
+    expect(sentTo(chat, 10).slice(-4)).toEqual([`▶️ 1 · one: running\n${alice}`, `▶️ 2 · two: running\n${alice}`, "▶️ 3 · three: running\n!- bob@example.com!", "3 sessions ▶️ ▶️ ▶️"])
     await two.turn({id: id2, at: 3, limits: week(62.9)})
     await hub.showSessions()
     expect(chat.updates).toEqual([])
-    const three = await openSession(hub, "33333333-3333-4333-8333-333333333333", {...stored(3, "three"), account: "bob@example.com"})
-    three.onLine = () => undefined
-    const summary = (): string | undefined => chat.updates.filter(({chatId}) => chatId === 10).at(-1)?.text
-    await hub.showSessions()
-    expect(summary()).toBe("3 sessions ▶️ ▶️ ▶️\n!- alice@example.com!\n!- week:\xa062%\xa06.9d!")
     await three.turn({id: three.id, at: 4, limits: week(12)})
     await hub.showSessions()
-    expect(summary()).toBe("3 sessions ▶️ ▶️ ▶️\n!- alice@example.com!\n!- week:\xa062%\xa06.9d!\n!- bob@example.com!\n!- week:\xa012%\xa06.9d!")
+    expect(chat.updates.map(({text}) => text)).toEqual(["▶️ 3 · three: running\n!- bob@example.com · week:\xa012%\xa06.9d!"])
   })
 
   it("deletes the message of a stopped session 23 hours after its post or last move, and the message of a session the hub does not have", async () => {
@@ -4308,7 +4306,7 @@ describe("Main group", () => {
       now.mockReturnValue(at)
       await hub.showSessions()
     }
-    expect(board().slice(before).map(({text}) => text.split("\n").at(-1))).toEqual(["🤖 1 agent working · 1 stalled since 00:00 UTC"])
+    expect(board().slice(before).map(({text}) => text.split("\n").at(-1))).toEqual(["!- 🤖 1 agent working · 1 stalled since 00:00 UTC!"])
   })
 
   it("posts a session's message again with priority 0 when the core refuses its edit at a change of its state", async () => {
@@ -4434,7 +4432,7 @@ describe("Main group", () => {
     session.onLine = () => undefined
     await session.turn({id: id1, agent: {id: "a1", agent: {role: "subagent", type: "Explore", description: "find callers", transcript: join(root, "agent-a1.jsonl")}, start: true}})
     await hub.showSessions()
-    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n🤖 1 agent working")
+    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n!- 🤖 1 agent working!")
     await session.endLive()
     expect(chat.updates.at(-1)).toMatchObject({chatId: 20, text: "!- 🤖 Explore · find callers · ⏹️ 0:00 · 0 steps!"})
   })
@@ -4816,7 +4814,7 @@ describe("named agents", () => {
     await session.turn({id: id1, agent: {id: "t1", agent: reviewer, start: true}})
     await session.turn({id: id1, agent: {id: "n1", agent: mapper, start: true}})
     await hub.showSessions()
-    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n🤖 reviewer · a2a-plan")
+    expect(sentTo(chat, 10).at(-2)).toBe("▶️ 1 · one: running\n!- 🤖 reviewer · a2a-plan!")
   })
 })
 

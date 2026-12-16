@@ -1086,6 +1086,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(CreateProfile_Previews.self, device: true),
         SnapshotScene(CreateSimpleXAddress_Previews.self),
         SnapshotScene(CustomTimePicker_Previews.self),
+        SnapshotScene(DatabaseBackupSection_Previews.self),
         SnapshotScene(DatabaseEncryptionView_Previews.self, device: true),
         SnapshotScene(DatabaseErrorView_Previews.self),
         SnapshotScene(DatabaseView_Previews.self, device: true),

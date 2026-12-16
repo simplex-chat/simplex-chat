@@ -1908,7 +1908,7 @@ sequenceDiagram
     N->>C: apiSendMessages #35;G [{text: "!- Effort changed to high!", priority: -1}]
     C->>O: the line, silent
   end
-  Note over N: the next end line has " · week: 61% 2.3d", and the board's summary "week: 61% 2.3d"
+  Note over N: the next end line and the board's messages of the account have "week: 61% 2.3d"
 ```
 
 Notes:
@@ -1940,8 +1940,7 @@ Notes:
 Source:
 - [`statusLine`, `limitParts`, `weekParts`, `runStatusLine`](../src/status-line.ts)
 - [`writeStatusLine`](../src/files.ts)
-- [`Session.turn`, `endLine`](../src/hub.ts)
-- [`usageLines`](../src/main-group.ts)
+- [`Session.turn`, `endLine`, `boardSession`](../src/hub.ts)
 - [`hooks/usage.ts`](../hooks/usage.ts)
 
 ---
