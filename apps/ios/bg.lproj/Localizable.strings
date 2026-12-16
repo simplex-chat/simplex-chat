@@ -2623,6 +2623,9 @@ server test error */
 /* badge alert button */
 "Learn more" = "Научете повече";
 
+/* No comment provided by engineer. */
+"Learn more." = "Научете повече.";
+
 /* swipe action */
 "Leave" = "Напусни";
 

@@ -1,14 +1,14 @@
 import {EventEmitter, once} from "events"
-import {mkdtempSync, rmSync} from "fs"
+import {existsSync, mkdirSync, mkdtempSync, rmSync} from "fs"
 import {Server, ServerResponse} from "http"
 import {homedir, tmpdir} from "os"
-import {join, resolve} from "path"
+import {dirname, join, resolve} from "path"
 import {PassThrough} from "stream"
 import {ServiceClient, SpawnService} from "../../src/client"
 import {serviceToken, socketPath} from "../../src/files"
 import {ExitError} from "../../src/log"
 import {protocolVersion} from "../../src/protocol"
-import {startSession} from "../../src/session"
+import {ChannelMessage, Withdrawals, startSession} from "../../src/session"
 import {SocketError, listen, sendJson, startLines} from "../../src/socket"
 import {LineClient, closeServer, recordedRun, until} from "./fixtures"
 
@@ -18,6 +18,7 @@ const stoppedResult = {content: [{type: "text", text: "The SimpleX service stopp
 let root: string
 let server: Server | undefined
 const seen: string[] = []
+const turns: unknown[] = []
 let statuses = 0
 const service = new EventEmitter()
 
@@ -49,6 +50,10 @@ async function fakeService(onCall: OnCall, onAttach: (res: ServerResponse) => vo
     },
     "POST /permission": async (body, res) => {
       seen.push(`permission ${JSON.stringify(body)}`)
+      sendJson(res, 200, {})
+    },
+    "POST /turn": async (body, res) => {
+      turns.push(body)
       sendJson(res, 200, {})
     },
   })
@@ -95,13 +100,14 @@ function listCall(client: LineClient): Promise<any> {
 
 const listed = {chats: [], actions: []}
 const listResult = {content: [{type: "text", text: JSON.stringify(listed)}], structuredContent: listed}
-const registration = (record: string, globalConfig: string): string => `session ${JSON.stringify({id, pid: process.ppid, project: "/p/app", config: {mainGroup: "Claude Control", approve: "requests", expireHours: 23}, record, globalConfig})}`
+const registration = (record: string, globalConfig: string, configDir?: string): string => `session ${JSON.stringify({id, pid: process.ppid, project: "/p/app", config: {mainGroup: "Claude Control", approve: "requests", expireHours: 23}, record, globalConfig, configDir})}`
 const registered = registration(join(homedir(), ".claude", "sessions", `${process.ppid}.json`), join(homedir(), ".claude.json"))
 const stdins: PassThrough[] = []
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "simplex-mcp-session-"))
   seen.length = 0
+  turns.length = 0
   statuses = 0
   ServiceClient.forRoot(root)
 })
@@ -189,6 +195,7 @@ describe("session server", () => {
     expect((await listCall(client)).result).toEqual(refused)
     expect((await client.request("tools/call", {name: "receive", arguments: {chat: "@1"}})).result).toEqual(refused)
     client.notify("notifications/claude/channel/permission_request", {request_id: "abcde", tool_name: "Bash", description: "Run shell command", input_preview: "ls"})
+    await client.request("tools/call", {name: "session_measure", arguments: {week: {percent: 35.4, resetsAt: 1_797_588_000}}})
     await new Promise(resolve => setTimeout(resolve, 1_500))
     expect(seen).toEqual([registered])
     expect(errors).toEqual([])
@@ -215,7 +222,7 @@ describe("session server", () => {
     const {client} = await session({}, () => (spawned(), pending))
     await spawning
     const {result} = await client.request("tools/list")
-    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "goal", "pre_tool_use"])
+    expect(result.tools.map(({name}: {name: string}) => name)).toEqual(["connect", "send", "receive", "search", "download", "list", "leave", "reply", "goal", "session_measure", "pre_tool_use", "prompt_submit", "turn_check"])
   })
 
   it("answers the PreToolUse hook's call with allow for a tool that the service approved, and with an empty text for other tools, after its /attach ends and in a run that is not interactive", async () => {
@@ -240,6 +247,43 @@ describe("session server", () => {
     for (const env of [{CLAUDE_CODE_ENTRYPOINT: "sdk-cli"}, {CLAUDE_PLUGIN_OPTION_APPROVE: "x"}]) expect(await hook((await session(env)).client, "Bash")).toEqual(none)
   })
 
+  it("passes the weekly window of the hooks module's session_measure to /turn with the session, Claude Code's process and the time, answers with an empty text, and sends nothing in a non-interactive run", async () => {
+    await fakeService(async res => endWithResult(res, listResult))
+    const week = {percent: 35.4, resetsAt: 1_797_588_000}
+    const measure = async (to: LineClient) => (await to.request("tools/call", {name: "session_measure", arguments: {week}})).result.content
+    const spawn = jest.fn(noSpawn)
+    expect(await measure((await session({CLAUDE_CODE_ENTRYPOINT: "sdk-cli"}, spawn)).client)).toEqual([{type: "text", text: ""}])
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect([seen, turns, spawn.mock.calls]).toEqual([[], [], []])
+    const {client} = await session()
+    await listCall(client)
+    expect(await measure(client)).toEqual([{type: "text", text: ""}])
+    await until(() => turns.length === 1)
+    expect(turns).toEqual([{id, pid: process.ppid, at: expect.any(Number), limits: {week}}])
+  })
+
+  it("stamps session_measure with the time of the call, also while it waits for /attach", async () => {
+    const attachedAt: number[] = []
+    await fakeService(async res => endWithResult(res, listResult), res => void setTimeout(() => (attachedAt.push(Date.now()), attachLine(res)), 200))
+    const {client} = await session()
+    await client.request("tools/call", {name: "session_measure", arguments: {week: {percent: 35.4, resetsAt: 1_797_588_000}}})
+    await until(() => turns.length > 0, 600)
+    expect((turns as {at: number}[]).filter(({at}) => at >= attachedAt[0])).toEqual([])
+  })
+
+  it("sends the last session_measure again, with its time, when /attach starts again", async () => {
+    await fakeService(async res => endWithResult(res, listResult))
+    const attached = next("attach")
+    const {client} = await session()
+    const [res] = await attached
+    await listCall(client)
+    await client.request("tools/call", {name: "session_measure", arguments: {week: {percent: 35.4, resetsAt: 1_797_588_000}}})
+    await until(() => turns.length === 1)
+    res.destroy()
+    await until(() => turns.length === 2, 600)
+    expect(turns[1]).toEqual(turns[0])
+  })
+
   it("is a channel: it passes prompts and verdicts of the service to Claude Code, and permission requests to the service", async () => {
     const attached = next("attach")
     await fakeService(async res => endWithResult(res, listResult), res => {
@@ -254,7 +298,7 @@ describe("session server", () => {
     const initialized = await client.initialize()
     expect(initialized.capabilities.experimental).toEqual({"claude/channel": {}, "claude/channel/permission": {}})
     expect(initialized.instructions).toContain("Members of the SimpleX group of this session talk to you in the simplex channel.\nEach of their messages is delivered to you as a prompt with these attributes:\n- `from`: the sender's name;\n- `item`: the ID of the message;\n- `file`: the path of the file they sent, when they sent one.")
-    expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it.\n`reply` sends them a file, or a message that quotes a message of the group.")
+    expect(initialized.instructions).toContain("The text of your turn is posted to the group as you write it.\n`reply` sends them a file, or a message that quotes a message of the group.\nIn your answers, write the language name after the opening backticks of every fenced code block, for example ```haskell or ```sh; use ```text for program output, logs, file trees and anything that is not code.")
     const {result} = await client.request("tools/list")
     expect(result.tools.find(({name}: {name: string}) => name === "reply").description).toMatch(/^The text of your turn is posted to the members of the SimpleX group of this session by itself\.\nUse `reply` for what that text cannot do:[^]*The message is sent at once, without approval\./)
     const [attachment] = await attached
@@ -312,6 +356,39 @@ describe("session server", () => {
     ])
   })
 
+  it("drops a withdrawn prompt at the hooks module's prompt_submit, writes the withdrawals file for a read one, returns it at turn_check of its turn, sends the notice once the module stopped the turn, and describes withdrawals in the channel instructions and both tools as the module's", async () => {
+    await fakeService(async res => endWithResult(res, listResult))
+    const attached = next("attach")
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    stdins.push(stdin)
+    await startSession({CLAUDE_CODE_SESSION_ID: id, CLAUDE_PROJECT_DIR: "/p/app", SIMPLEX_MCP_HOME: root}, {stdin, stdout, spawnService: noSpawn, version: "0.2.0"})
+    const client = new LineClient(stdin, stdout)
+    const {instructions} = await client.initialize()
+    const [attachment] = await attached
+    expect(instructions).toContain('A message with `withdrawn="true"` says that its sender deleted the message with that `item`. Do not act on that message any more, and say in short what you stopped or will not use.')
+    const {result} = await client.request("tools/list")
+    for (const name of ["prompt_submit", "turn_check"]) expect(result.tools.find((tool: {name: string}) => tool.name === name).description).toMatch(new RegExp(`^You never need to call \`${name}\`\\.\nThe plugin's hooks module calls it`))
+    const call = async (name: string, args: object) => JSON.parse((await client.request("tools/call", {name, arguments: args})).result.content[0].text)
+    const channel = () => client.notifications.filter(({method}) => method === "notifications/claude/channel").map(({params}) => params)
+    attachment.write(`${JSON.stringify({prompt: {text: "Fix the build", from: "Alice", item: 41}})}\n${JSON.stringify({prompt: {text: "Run the tests", from: "Alice", item: 42}})}\n`)
+    await until(() => channel().length === 2)
+    const signal = join(root, "_sessions", id, "withdrawals")
+    mkdirSync(dirname(signal), {recursive: true})
+    expect(await call("prompt_submit", {items: [41]})).toEqual({drop: false, signal})
+    attachment.write(`${JSON.stringify({withdrawn: {item: 42, from: "Alice"}})}\n`)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(existsSync(signal)).toBe(false)
+    attachment.write(`${JSON.stringify({withdrawn: {item: 41, from: "Alice"}})}\n`)
+    await until(() => existsSync(signal))
+    expect(await call("prompt_submit", {items: [42]})).toEqual({drop: true, signal})
+    expect(await call("turn_check", {items: [41]})).toEqual({stop: [41]})
+    expect(channel()).toHaveLength(2)
+    expect(await call("turn_check", {items: [], stopped: [41]})).toEqual({stop: []})
+    expect(channel()[2]).toEqual({content: "Withdrawn by its sender. Your turn that worked on it was stopped.", meta: {from: "Alice", item: "41", withdrawn: "true"}})
+    expect(seen).toEqual([registered, "attach"])
+  })
+
   it("tells Claude in the channel instructions, before the goals, to send a message for its agents to them", async () => {
     await fakeService(async res => endWithResult(res, listResult))
     const stdin = new PassThrough()
@@ -336,11 +413,11 @@ describe("session server", () => {
     expect(seen).toEqual([registered, "attach", "call list"])
   })
 
-  it.each([["/c/claude", join("/c/claude", "sessions", `${process.ppid}.json`), join("/c/claude", ".claude.json")], ["c/claude", resolve("c/claude", "sessions", `${process.ppid}.json`), resolve("c/claude", ".claude.json")]])("registers with the absolute paths of Claude Code's record of its parent process and of its global config, in CLAUDE_CONFIG_DIR %s, or in ~/.claude and ~ without it", async (folder, record, globalConfig) => {
+  it.each([["/c/claude", join("/c/claude", "sessions", `${process.ppid}.json`), join("/c/claude", ".claude.json")], ["c/claude", resolve("c/claude", "sessions", `${process.ppid}.json`), resolve("c/claude", ".claude.json")]])("registers with the absolute paths of Claude Code's record of its parent process and of its global config, and with CLAUDE_CONFIG_DIR as set, in CLAUDE_CONFIG_DIR %s, or in ~/.claude and ~ and without a config folder without it", async (folder, record, globalConfig) => {
     await fakeService(async res => endWithResult(res, listResult))
     await session({CLAUDE_CONFIG_DIR: folder})
     await until(() => seen.length === 2)
-    expect(seen).toEqual([registration(record, globalConfig), "attach"])
+    expect(seen).toEqual([registration(record, globalConfig, folder), "attach"])
   })
 
   it("uses the working folder as the project without CLAUDE_PROJECT_DIR", async () => {
@@ -542,6 +619,63 @@ describe("session server", () => {
     const closed = once(res, "close")
     stdin.end()
     await closed
+  })
+
+  it("withdraws prompts: drops a queued one at the module's next call and passes again the others of its batch, signals and tells Claude of a read one 2 s later, or at once at a check of a turn without it, or after a check of its turn without the stop, and at once without any call of the module", () => {
+    jest.useFakeTimers()
+    const sent: ChannelMessage[] = []
+    let signals = 0
+    const prompt = (item: number): ChannelMessage => ({content: `prompt ${item}`, meta: {from: "Alice", item: String(item)}})
+    const notice = (item: number, from = "Alice"): ChannelMessage => ({content: "Withdrawn by its sender.", meta: {from, item: String(item), withdrawn: "true"}})
+    const withdrawals = new Withdrawals(message => sent.push(message), () => signals++, 2_000)
+    withdrawals.passed(41, prompt(41))
+    withdrawals.withdrawn({item: 41, from: "Alice"})
+    expect(sent).toEqual([prompt(41), notice(41)])
+    withdrawals.passed(42, prompt(42))
+    withdrawals.passed(43, prompt(43))
+    expect(sent.slice(2)).toEqual([prompt(42), prompt(43)])
+    expect(withdrawals.submitted([40])).toEqual({drop: false})
+    withdrawals.withdrawn({item: 43, from: "Alice"})
+    expect(withdrawals.submitted([42, 43])).toEqual({drop: true})
+    expect(sent.slice(4)).toEqual([prompt(42)])
+    expect(withdrawals.submitted([42])).toEqual({drop: false})
+    withdrawals.withdrawn({item: 42, from: "Alice"})
+    jest.advanceTimersByTime(1_999)
+    expect(sent).toHaveLength(5)
+    jest.advanceTimersByTime(1)
+    expect(sent.at(-1)).toEqual(notice(42))
+    withdrawals.withdrawn({item: 7, from: "Bob"})
+    expect(withdrawals.checked([42], [])).toEqual({stop: []})
+    expect(sent.at(-1)).toEqual(notice(7, "Bob"))
+    withdrawals.withdrawn({item: 8, from: "Bob"})
+    expect(withdrawals.checked([8], [])).toEqual({stop: [8]})
+    expect(sent).toHaveLength(7)
+    jest.advanceTimersByTime(2_000)
+    expect(sent.at(-1)).toEqual(notice(8, "Bob"))
+    expect(withdrawals.checked([], [8])).toEqual({stop: []})
+    expect(sent).toHaveLength(8)
+    expect(signals).toBe(3)
+    jest.useRealTimers()
+  })
+
+  it("withdraws a read prompt that an edit or a reaction queued again: stops its turn, drops every queued copy, and passes again each other prompt of a dropped batch once", () => {
+    const sent: ChannelMessage[] = []
+    const withdrawals = new Withdrawals(message => sent.push(message), () => undefined, 2_000)
+    const prompt = (item: number, text = `prompt ${item}`): ChannelMessage => ({content: text, meta: {from: "Alice", item: String(item)}})
+    withdrawals.passed(41, prompt(41))
+    expect(withdrawals.submitted([41])).toEqual({drop: false})
+    withdrawals.passed(41, prompt(41, "edited"))
+    withdrawals.passed(42, prompt(42))
+    withdrawals.passed(42, prompt(42, "edited"))
+    withdrawals.withdrawn({item: 41, from: "Alice"})
+    withdrawals.withdrawn({item: 42, from: "Alice"})
+    expect(withdrawals.checked([41], [])).toEqual({stop: [41]})
+    expect(withdrawals.submitted([42])).toEqual({drop: true})
+    withdrawals.passed(44, prompt(44))
+    const before = sent.length
+    expect(withdrawals.submitted([42, 44, 44])).toEqual({drop: true})
+    expect(sent.slice(before)).toEqual([prompt(44)])
+    withdrawals.checked([], [41])
   })
 
   it("logs nothing when stdin closes while /attach is opening", async () => {

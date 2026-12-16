@@ -127,6 +127,8 @@ The migration process:
 4. If migration fails, the function returns an error string (not a `chat_ctrl`)
 5. On success, a `chat_ctrl` pointer is returned
 
+The notification service and share extensions pass the confirmation `error`: with pending migrations they get `.errorMigration` without any migration applied, and ask the user to open the app, which applies them at its next start.
+
 Migration results are decoded in Swift as `DBMigrationResult`:
 - `.ok` -- migrations applied successfully
 - `.invalidConfirmation` -- migration requires user confirmation

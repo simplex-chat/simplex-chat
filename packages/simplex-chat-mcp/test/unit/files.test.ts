@@ -3,7 +3,7 @@ import * as fs from "fs"
 import {chmodSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "fs"
 import {tmpdir} from "os"
 import {join} from "path"
-import {LockedError, acquireLock, createDataFolder, dataRoot, hubFolder, logFile, openLog, readServerFile, readSessionFile, releaseLock, serverToken, sessionFolder, socketPath, storedSessions, writeHeadersFile, writeServerFile, writeSessionFile} from "../../src/files"
+import {LockedError, acquireLock, createDataFolder, dataRoot, hubFolder, logFile, openLog, readServerFile, readSessionFile, releaseLock, serverToken, sessionFolder, socketPath, storedSessions, touchWithdrawalsFile, withdrawalsFile, writeHeadersFile, writeServerFile, writeSessionFile} from "../../src/files"
 import {ExitError} from "../../src/log"
 
 const id = "34B7AEBF-E707-4D6F-ADD0-ECDFB4FFE281"
@@ -267,6 +267,16 @@ describe("session files", () => {
       stderr.mockRestore()
       rename.mockRestore()
     }
+  })
+
+  it("write a new private text into the withdrawals file at each touch", () => {
+    const root = tempRoot("simplex-mcp-files-")
+    const file = withdrawalsFile(root, id)
+    expect(file).toBe(join(sessionFolder(root, id), "withdrawals"))
+    mkdirSync(sessionFolder(root, id), {recursive: true})
+    const texts = [1, 2].map(() => (touchWithdrawalsFile(file), readFileSync(file, "utf8")))
+    expect(texts[1]).not.toBe(texts[0])
+    expect(statSync(file).mode & 0o777).toBe(0o600)
   })
 })
 

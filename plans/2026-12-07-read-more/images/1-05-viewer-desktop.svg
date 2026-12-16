@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1064.5" height="627" viewBox="0 0 1064.5 627">
+<rect width="1064.5" height="627" fill="#ffffff"/>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">The full-screen view on desktop, over the chat, as a Markdown file (D8)</text>
+<g transform="translate(20 44) scale(0.75)">
+<rect x="0" y="0" width="1366" height="700" fill="#ffffff"/>
+<rect x="0" y="0" width="388" height="700" fill="#ffffff"/>
+<rect x="0" y="8" width="388" height="76" fill="#EFEFF1"/><circle cx="42" cy="46" r="26" fill="#E8E8EA"/><text x="82" y="40" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000">alice</text><text x="82" y="63" font-size="15" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#312D2C">$ npm test</text><text x="372" y="40" font-size="13" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42</text>
+<circle cx="42" cy="122" r="26" fill="#E8E8EA"/><text x="82" y="116" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000">team</text><text x="82" y="139" font-size="15" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#312D2C">bob: see you at five</text><text x="372" y="116" font-size="13" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:31</text>
+<circle cx="42" cy="198" r="26" fill="#E8E8EA"/><text x="82" y="192" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000">Claude session 4</text><text x="82" y="215" font-size="15" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#312D2C">ok 600 - relay closes idle links</text><text x="372" y="192" font-size="13" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:20</text>
+<circle cx="42" cy="274" r="26" fill="#E8E8EA"/><text x="82" y="268" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000">SimpleX Chat team</text><text x="82" y="291" font-size="15" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#312D2C">Welcome to SimpleX Chat!</text><text x="372" y="268" font-size="13" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">Mon</text>
+<rect x="0" y="644" width="388" height="56" fill="#F8F8F8"/><line x1="0" y1="644" x2="388" y2="644" stroke="#E3E3E3"/><rect x="64" y="656" width="304" height="32" rx="16" fill="#ECECEE"/><text x="82" y="677" font-size="15" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786">Search</text><circle cx="34" cy="672" r="16" fill="#E8E8EA"/>
+<line x1="388" y1="0" x2="388" y2="700" stroke="#E3E3E3"/>
+<rect x="389" y="0" width="977" height="700" fill="#ffffff"/>
+<text x="409" y="67" font-size="33.5" font-family="Inter, 'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#0088FF">Received message</text>
+<text x="409" y="128" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="409" y="150" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="409" y="172" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; jest --ci</text>
+<text x="409" y="194" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">PASS chat/markdown.test.ts</text>
+<text x="409" y="216" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">PASS chat/compose.test.ts</text>
+<text x="409" y="238" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">FAIL chat/links.test.ts</text>
+<text x="409" y="260" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● links › opens a link</text>
+<text x="409" y="282" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the browser</text>
+<text x="409" y="304" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">expect(opened).toBe(true)</text>
+<text x="409" y="326" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: true</text>
+<text x="409" y="348" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Received: false</text>
+<text x="409" y="370" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">at links.test.ts:87:13</text>
+<text x="409" y="392" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">FAIL chat/relay.test.ts</text>
+<text x="409" y="414" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="409" y="436" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="409" y="458" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<text x="409" y="480" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Received: [2, 4, 3]</text>
+<text x="409" y="502" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">at Object.&lt;anonymous&gt; (/home/runner/work/simplex-chat/web/src/chat/relay.test.ts:142:9)</text>
+<text x="409" y="524" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">at processTicksAndRejections (node:internal/process/task_queues:95:5)</text>
+<text x="409" y="546" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Test Suites: 2 failed, 42 passed, 44 total</text>
+<text x="409" y="568" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Tests: 2 failed, 394 passed, 396 total</text>
+<text x="409" y="590" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Snapshots: 0 total</text>
+<text x="409" y="612" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 48.213 s</text>
+<rect x="389" y="644" width="977" height="56" fill="#F8F8F8"/>
+<line x1="389" y1="644" x2="1366" y2="644" stroke="#E3E3E3"/>
+<path d="M 418 663 L 410 672 L 418 681" fill="none" stroke="#0088FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<g fill="none" stroke="#0088FF" stroke-width="1.8" stroke-linejoin="round"><rect x="1336" y="665" width="10" height="13" rx="1.5"/><path d="M 1333 668 L 1333 680 Q 1333 681 1334 681 L 1343 681"/></g>
+</g>
+<rect x="20" y="44" width="1024.5" height="525" fill="none" stroke="#D6D9E0"/>
+<text x="20" y="595" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">The desktop app at 1366 dp wide, drawn at 3/4 size, light theme, bars at the bottom as by default; the list of chats is 388 dp wide.</text><text x="20" y="613" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">The chat is hidden until the view is closed or another chat is opened.</text>
+</svg>

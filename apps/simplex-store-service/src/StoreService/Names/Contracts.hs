@@ -13,6 +13,7 @@ module StoreService.Names.Contracts
     Terms (..),
     TermsRefusal (..),
     RegistrarFunds (..),
+    SponsorFunds (..),
     newContracts,
     secondsPerYear,
     nameStatus,
@@ -21,6 +22,7 @@ module StoreService.Names.Contracts
     chainPriceCents,
     sponsorNonce,
     registrarFunds,
+    ethPriceCents,
     resolverNonce,
     namePolicy,
     forgetNamePolicy,
@@ -81,6 +83,7 @@ import Network.HTTP.Types (statusCode)
 import Simplex.Chat.Badges.Code (NameLength, nameLengthInt)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
+import Simplex.Messaging.Encoding.String (strDecode)
 import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (parseAll)
@@ -143,7 +146,10 @@ data Terms = Terms {tmLink :: Text, tmHash :: TermsHash, tmFetch :: (String, May
 data TermsRefusal = TRWait Int
   deriving (Eq, Show)
 
-data RegistrarFunds = RegistrarFunds {rfBalanceWei :: Integer, rfAllowanceCents :: Integer}
+data RegistrarFunds = RegistrarFunds {rfBalanceWei :: Integer, rfSponsor :: SponsorFunds}
+  deriving (Eq, Show)
+
+data SponsorFunds = SponsorCredits Integer | SponsorAllowanceCents Integer
   deriving (Eq, Show)
 
 secondsPerYear :: Integer
@@ -151,6 +157,12 @@ secondsPerYear = 31536000
 
 attoUsdPerCent :: Integer
 attoUsdPerCent = 10 ^ (16 :: Int)
+
+ethUsdFeed :: Address
+ethUsdFeed = either error id $ strDecode "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
+
+feedUnitsPerCent :: Integer
+feedUnitsPerCent = 10 ^ (6 :: Int)
 
 -- | One call's timeout, so a node that hangs fails a status or a records read once, not once per read.
 nameReadsDeadline :: Int
@@ -244,9 +256,16 @@ sponsorNonce ct owner = call ct (cSponsor $ chainConfig ct) ("nonces(address)", 
 
 registrarFunds :: Contracts -> IO (Either ChainError RegistrarFunds)
 registrarFunds ct@Contracts {ctChain = c@ChainClient {ccRegistrar}} =
-  together $ (\rfBalanceWei rfAllowanceCents -> RegistrarFunds {rfBalanceWei, rfAllowanceCents}) <$> concurrent (registrarBalance c) <*> concurrent allowance
+  together $ (\rfBalanceWei rfSponsor -> RegistrarFunds {rfBalanceWei, rfSponsor}) <$> concurrent (registrarBalance c) <*> concurrent sponsorFunds
   where
-    allowance = call ct (cSponsor $ chainConfig ct) ("registrarAllowance(address)", addressWord ccRegistrar) $ fmap (`div` attoUsdPerCent) . decodeUint256
+    sponsorFunds =
+      sponsorRead "registrarCredits(address)" (fmap SponsorCredits . decodeUint256) >>= \case
+        Left (ChainReverted _) -> sponsorRead "registrarAllowance(address)" $ fmap (SponsorAllowanceCents . (`div` attoUsdPerCent)) . decodeUint256
+        credits -> pure credits
+    sponsorRead signature = call ct (cSponsor $ chainConfig ct) (signature, addressWord ccRegistrar)
+
+ethPriceCents :: Contracts -> IO (Either ChainError Integer)
+ethPriceCents ct = call ct ethUsdFeed ("latestRoundData()", "") $ fmap (`div` feedUnitsPerCent) . decodeUint256 . B.drop abiWordSize
 
 resolverNonce :: Contracts -> BlockTag -> Address -> IO (Either ChainError Word64)
 resolverNonce ct tag owner = callAt ct tag (resolver ct) ("nonces(address)", addressWord owner) decodeWord64

@@ -18,6 +18,7 @@ module StoreService.Names.Chain
     Block (..),
     Receipt (..),
     BlockTag (..),
+    Log (..),
     newChainClient,
     ethCallAt,
     latestBlock,
@@ -26,6 +27,8 @@ module StoreService.Names.Chain
     confirmedNumber,
     transactionReceipt,
     transactionKnown,
+    transactionSender,
+    getLogs,
     transactionCount,
     registrarBalance,
     estimateGas,
@@ -54,7 +57,7 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy as LB
 import Data.Char (isHexDigit)
-import Data.List (foldl', sort)
+import Data.List (sort)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -142,6 +145,9 @@ data Block = Block {blockNumber :: Word64, blockTimestamp :: SystemSeconds, bloc
 data Receipt = Receipt {receiptSuccess :: Bool, receiptBlock :: Word64}
   deriving (Eq, Show)
 
+data Log = Log {logTopics :: [Hex32], logData :: ByteString, logBlock :: Word64, logTx :: TxHash}
+  deriving (Eq, Show)
+
 data BlockTag = Latest | Pending | AtBlock Word64
 
 rpcTimeout :: Int
@@ -213,6 +219,15 @@ transactionKnown :: ChainClient -> TxHash -> IO (Either ChainError Bool)
 transactionKnown c h =
   rpc c "eth_getTransactionByHash" [J.toJSON h] $ fmap isJust . nullable (J.withObject "transaction" $ \_ -> pure ())
 {-# INLINE transactionKnown #-}
+
+transactionSender :: ChainClient -> TxHash -> IO (Either ChainError Address)
+transactionSender c h = rpc c "eth_getTransactionByHash" [J.toJSON h] $ J.withObject "transaction" (.: "from")
+{-# INLINE transactionSender #-}
+
+getLogs :: ChainClient -> Address -> [Hex32] -> Word64 -> Word64 -> IO (Either ChainError [Log])
+getLogs c contract events from to =
+  rpc c "eth_getLogs" [J.object ["address" .= contract, "topics" .= [events], "fromBlock" .= blockTagParam (AtBlock from), "toBlock" .= blockTagParam (AtBlock to)]] $
+    J.parseJSON >=> mapM (J.withObject "log" $ \o -> Log <$> o .: "topics" <*> (bytes =<< o .: "data") <*> (quantity =<< o .: "blockNumber") <*> o .: "transactionHash")
 
 transactionCount :: ChainClient -> Address -> BlockTag -> IO (Either ChainError Word64)
 transactionCount c a tag = rpc c "eth_getTransactionCount" [J.toJSON a, blockTagParam tag] quantity
