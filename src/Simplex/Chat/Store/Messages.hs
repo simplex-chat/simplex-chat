@@ -159,7 +159,7 @@ import Data.ByteString.Char8 (ByteString)
 import Data.Char (toLower)
 import Data.Either (fromRight, rights)
 import Data.Int (Int64)
-import Data.List (foldl', sortBy)
+import Data.List (sortBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
@@ -169,7 +169,7 @@ import Data.Ord (Down (..), comparing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (addUTCTime)
-import Data.Time.Clock (NominalDiffTime, UTCTime (..), getCurrentTime)
+import Data.Time.Clock (UTCTime (..), getCurrentTime)
 import Data.Type.Equality (testEquality, (:~:) (Refl))
 import Simplex.Chat.Badges (BadgeStatus)
 import Simplex.Chat.Controller (ChatListQuery (..), ChatPagination (..), PaginationByTime (..))
@@ -1243,12 +1243,13 @@ getContactConnectionChatPreviews_ db User {userId} pagination clq = case clq of
        in ACPD SCTContactConnection $ ContactConnectionPD updatedAt aChat
 
 checkContactHasItems :: DB.Connection -> User -> Contact -> IO Bool
-checkContactHasItems db User {userId} Contact {contactId} =
-  fromOnly . head
-    <$> DB.query
+checkContactHasItems db User {userId} Contact {contactId} = do
+  [Only hasItems] <-
+    DB.query
       db
       "SELECT EXISTS (SELECT 1 FROM chat_items WHERE user_id = ? AND contact_id = ?)"
       (userId, contactId)
+  pure hasItems
 
 getChatContentTypes :: DB.Connection -> User -> ChatRef -> ExceptT StoreError IO [MsgContentTag]
 getChatContentTypes db User {userId} (ChatRef cType chatId chatScope_) = case cType of
@@ -1426,9 +1427,9 @@ getContactMaxViewedItemId_ db User {userId} Contact {contactId} =
       (userId, contactId)
 
 getContactUnreadCount_ :: DB.Connection -> User -> Contact -> IO (Int, Int)
-getContactUnreadCount_ db User {userId} Contact {contactId} =
-  head
-    <$> DB.query
+getContactUnreadCount_ db User {userId} Contact {contactId} = do
+  [counts] <-
+    DB.query
       db
       [sql|
         SELECT
@@ -1436,6 +1437,7 @@ getContactUnreadCount_ db User {userId} Contact {contactId} =
           (SELECT COUNT(1) FROM chat_items WHERE user_id = ? AND item_status = ? AND contact_id = ? AND item_priority < 0)
       |]
       (userId, contactId, CISRcvNew, userId, CISRcvNew, contactId)
+  pure counts
 
 getContactNavInfo_ :: DB.Connection -> User -> Contact -> CChatItem 'CTDirect -> IO NavigationInfo
 getContactNavInfo_ db User {userId} Contact {contactId} afterCI = do
@@ -1444,9 +1446,9 @@ getContactNavInfo_ db User {userId} Contact {contactId} afterCI = do
   pure NavigationInfo {afterUnread, afterTotal}
   where
     getAfterUnreadCount :: IO Int
-    getAfterUnreadCount =
-      fromOnly . head
-        <$> DB.query
+    getAfterUnreadCount = do
+      [Only n] <-
+        DB.query
           db
           [sql|
             SELECT COUNT(1)
@@ -1465,10 +1467,11 @@ getContactNavInfo_ db User {userId} Contact {contactId} afterCI = do
           ( (userId, contactId, CISRcvNew, ciCreatedAt afterCI)
               :. (userId, contactId, CISRcvNew, ciCreatedAt afterCI, cChatItemId afterCI)
           )
+      pure n
     getAfterTotalCount :: IO Int
-    getAfterTotalCount =
-      fromOnly . head
-        <$> DB.query
+    getAfterTotalCount = do
+      [Only n] <-
+        DB.query
           db
           [sql|
             SELECT COUNT(1)
@@ -1487,6 +1490,7 @@ getContactNavInfo_ db User {userId} Contact {contactId} afterCI = do
           ( (userId, contactId, ciCreatedAt afterCI)
               :. (userId, contactId, ciCreatedAt afterCI, cChatItemId afterCI)
           )
+      pure n
 
 getGroupChat :: DB.Connection -> StoreCxt -> User -> Int64 -> Maybe GroupChatScope -> Maybe MsgContentTag -> ChatPagination -> Maybe Text -> ExceptT StoreError IO (Chat 'CTGroup, Maybe NavigationInfo)
 getGroupChat db cxt user groupId scope_ contentFilter pagination search_ = do
@@ -1762,20 +1766,21 @@ getGroupMaxViewedItemId_ db user g scopeInfo_ contentFilter =
 
 getGroupUnreadCount_ :: DB.Connection -> User -> GroupInfo -> Maybe GroupChatScopeInfo -> Maybe MsgContentTag -> ExceptT StoreError IO (Int, Int, Int, Int)
 getGroupUnreadCount_ db user g scopeInfo_ contentFilter = do
-  (unreadCount, unreadMentions) <- head <$> queryUnreadGroupItems db user g scopeInfo_ contentFilter " item_status = ? " CISRcvNew baseQuery ""
-  (unreadSilent, unreadHighPriority) <- head <$> queryUnreadGroupItems db user g scopeInfo_ contentFilter " item_status = ? AND item_priority <> 0 " CISRcvNew priorityQuery ""
+  [(unreadCount, unreadMentions)] <- queryUnreadGroupItems db user g scopeInfo_ contentFilter " item_status = ? " CISRcvNew baseQuery ""
+  [(unreadSilent, unreadHighPriority)] <- queryUnreadGroupItems db user g scopeInfo_ contentFilter " item_status = ? AND item_priority <> 0 " CISRcvNew priorityQuery ""
   pure (unreadCount, unreadMentions, unreadSilent, unreadHighPriority)
   where
     baseQuery = "SELECT COUNT(1), COALESCE(SUM(user_mention), 0) FROM chat_items WHERE user_id = ? AND group_id = ? "
     priorityQuery = "SELECT COALESCE(SUM(CASE WHEN item_priority < 0 THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN item_priority > 0 THEN 1 ELSE 0 END), 0) FROM chat_items WHERE user_id = ? AND group_id = ? "
 
 getGroupReportsCount_ :: DB.Connection -> User -> GroupInfo -> Bool -> IO Int
-getGroupReportsCount_ db User {userId} GroupInfo {groupId} archived =
-  fromOnly . head
-    <$> DB.query
+getGroupReportsCount_ db User {userId} GroupInfo {groupId} archived = do
+  [Only n] <-
+    DB.query
       db
       "SELECT COUNT(1) FROM chat_items WHERE user_id = ? AND group_id = ? AND msg_content_tag = ? AND item_deleted = ? AND item_sent = 0"
       (userId, groupId, MCReport_, BI archived)
+  pure n
 
 queryUnreadGroupItems :: (ToField p, FromRow r) => DB.Connection -> User -> GroupInfo -> Maybe GroupChatScopeInfo -> Maybe MsgContentTag -> Query -> p -> Query -> Query -> ExceptT StoreError IO [r]
 queryUnreadGroupItems db User {userId} GroupInfo {groupId} scopeInfo_ contentFilter statusCond statusParam baseQuery orderLimit =
@@ -1808,9 +1813,9 @@ getGroupNavInfo_ db User {userId} GroupInfo {groupId} afterCI = do
   pure NavigationInfo {afterUnread, afterTotal}
   where
     getAfterUnreadCount :: IO Int
-    getAfterUnreadCount =
-      fromOnly . head
-        <$> DB.query
+    getAfterUnreadCount = do
+      [Only n] <-
+        DB.query
           db
           [sql|
             SELECT COUNT(1)
@@ -1829,10 +1834,11 @@ getGroupNavInfo_ db User {userId} GroupInfo {groupId} afterCI = do
           ( (userId, groupId, CISRcvNew, chatItemTs afterCI)
               :. (userId, groupId, CISRcvNew, chatItemTs afterCI, cChatItemId afterCI)
           )
+      pure n
     getAfterTotalCount :: IO Int
-    getAfterTotalCount =
-      fromOnly . head
-        <$> DB.query
+    getAfterTotalCount = do
+      [Only n] <-
+        DB.query
           db
           [sql|
             SELECT COUNT(1)
@@ -1851,6 +1857,7 @@ getGroupNavInfo_ db User {userId} GroupInfo {groupId} afterCI = do
           ( (userId, groupId, chatItemTs afterCI)
               :. (userId, groupId, chatItemTs afterCI, cChatItemId afterCI)
           )
+      pure n
 
 getLocalChat :: DB.Connection -> User -> Int64 -> Maybe MsgContentTag -> ChatPagination -> Maybe Text -> ExceptT StoreError IO (Chat 'CTLocal, Maybe NavigationInfo)
 getLocalChat db user folderId contentFilter pagination search_ = do
@@ -1974,9 +1981,9 @@ getLocalMinUnreadId_ db User {userId} NoteFolder {noteFolderId} =
       (userId, noteFolderId, CISRcvNew)
 
 getLocalUnreadCount_ :: DB.Connection -> User -> NoteFolder -> IO Int
-getLocalUnreadCount_ db User {userId} NoteFolder {noteFolderId} =
-  fromOnly . head
-    <$> DB.query
+getLocalUnreadCount_ db User {userId} NoteFolder {noteFolderId} = do
+  [Only n] <-
+    DB.query
       db
       [sql|
         SELECT COUNT(1)
@@ -1984,6 +1991,7 @@ getLocalUnreadCount_ db User {userId} NoteFolder {noteFolderId} =
         WHERE user_id = ? AND note_folder_id = ? AND item_status = ?
       |]
       (userId, noteFolderId, CISRcvNew)
+  pure n
 
 getLocalNavInfo_ :: DB.Connection -> User -> NoteFolder -> CChatItem 'CTLocal -> IO NavigationInfo
 getLocalNavInfo_ db User {userId} NoteFolder {noteFolderId} afterCI = do
@@ -1992,9 +2000,9 @@ getLocalNavInfo_ db User {userId} NoteFolder {noteFolderId} afterCI = do
   pure NavigationInfo {afterUnread, afterTotal}
   where
     getAfterUnreadCount :: IO Int
-    getAfterUnreadCount =
-      fromOnly . head
-        <$> DB.query
+    getAfterUnreadCount = do
+      [Only n] <-
+        DB.query
           db
           [sql|
             SELECT COUNT(1)
@@ -2013,10 +2021,11 @@ getLocalNavInfo_ db User {userId} NoteFolder {noteFolderId} afterCI = do
           ( (userId, noteFolderId, CISRcvNew, ciCreatedAt afterCI)
               :. (userId, noteFolderId, CISRcvNew, ciCreatedAt afterCI, cChatItemId afterCI)
           )
+      pure n
     getAfterTotalCount :: IO Int
-    getAfterTotalCount =
-      fromOnly . head
-        <$> DB.query
+    getAfterTotalCount = do
+      [Only n] <-
+        DB.query
           db
           [sql|
             SELECT COUNT(1)
@@ -2035,6 +2044,7 @@ getLocalNavInfo_ db User {userId} NoteFolder {noteFolderId} afterCI = do
           ( (userId, noteFolderId, ciCreatedAt afterCI)
               :. (userId, noteFolderId, ciCreatedAt afterCI, cChatItemId afterCI)
           )
+      pure n
 
 toChatItemRef ::
   (ChatItemId, Maybe ContactId, Maybe GroupId, Maybe GroupChatScopeTag, Maybe GroupMemberId, Maybe NoteFolderId) ->
@@ -3664,7 +3674,9 @@ getChatTTLCount db User {userId} = do
   groupCount <- getCount "SELECT COUNT(1) FROM groups WHERE user_id = ? AND chat_item_ttl > 0"
   pure $ contactCount + groupCount
   where
-    getCount q = fromOnly . head <$> DB.query db q (Only userId)
+    getCount q = do
+      [Only n] <- DB.query db q (Only userId)
+      pure n
 
 getContactExpiredFileInfo :: DB.Connection -> User -> Contact -> UTCTime -> IO [CIFileInfo]
 getContactExpiredFileInfo db User {userId} Contact {contactId} expirationDate =

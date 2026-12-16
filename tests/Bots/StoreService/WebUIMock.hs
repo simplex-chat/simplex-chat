@@ -22,7 +22,7 @@ import Crypto.Number.Serialize (i2ospOf_, os2ip)
 import Crypto.Random (ChaChaDRG)
 import Data.Bits (shiftR)
 import Data.Char (isAlphaNum, toUpper)
-import Data.List (elemIndex, foldl')
+import Data.List (elemIndex)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Simplex.Messaging.Crypto as C

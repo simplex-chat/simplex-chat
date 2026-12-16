@@ -106,10 +106,8 @@ build() {
 
   for arch in $arches; do
     android_simplex_lib="${folder}#hydraJobs.x86_64-linux.${arch}-android:lib:simplex-chat"
-    android_support_lib="${folder}#hydraJobs.x86_64-linux.${arch}-android:lib:support"
 
     android_simplex_lib_output="${PWD}/result/pkg-${arch}-android-libsimplex.zip"
-    android_support_lib_output="${PWD}/result/pkg-${arch}-android-libsupport.zip"
 
     arch_map "$arch"
 
@@ -123,9 +121,6 @@ build() {
 
     nix build "$android_simplex_lib"
     unzip -o "$android_simplex_lib_output" -d "$libs_folder/$android_arch"
-
-    nix build "$android_support_lib"
-    unzip -o "$android_support_lib_output" -d "$libs_folder/$android_arch"
 
     # Build only one arch
     sed -i.bak "s/include(.*/include(\"${android_arch}\")/" "$folder/apps/multiplatform/android/build.gradle.kts"

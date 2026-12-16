@@ -20,6 +20,7 @@ import StoreService.Config (PlayStoreConfig (..))
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM
 import Control.Monad (forever)
+import Crypto.Hash (hashWith)
 import Crypto.Hash.Algorithms (SHA256 (..))
 import Crypto.Number.Serialize (i2osp)
 import qualified Crypto.PubKey.RSA as RSA
@@ -181,7 +182,7 @@ fakeApp key FakePlay {fpConfig = PlayStoreConfig {gTokenUrl}, fpAnswers, fpToken
     validAssertion form = case (lookup "grant_type" form, B8.split '.' <$> lookup "assertion" form) of
       (Just "urn:ietf:params:oauth:grant-type:jwt-bearer", Just [header, claims, sig])
         | Right sigBytes <- B64U.decodeUnpadded sig,
-          RSA.verify (Just SHA256) key (header <> "." <> claims) sigBytes,
+          RSA.verifyDigest key (hashWith SHA256 (header <> "." <> claims)) sigBytes,
           Right claimBytes <- B64U.decodeUnpadded claims,
           Just (J.Object c) <- J.decodeStrict' claimBytes ->
             KM.lookup "aud" c == Just (J.String gTokenUrl)

@@ -25,7 +25,7 @@ import Data.Int (Int64)
 import qualified Data.Text as T
 import Network.HTTP.Types.URI (urlEncode)
 import Data.Time.Clock (addUTCTime, getCurrentTime, nominalDay)
-import Simplex.Chat.Badges (BadgeProof, BadgeStatus (..), BadgeType (..), FileSizeLimits (..), ProofPresHeader (..), badgeProof, defaultFileSizeLimits)
+import Simplex.Chat.Badges (BadgeStatus (..), BadgeType (..), FileSizeLimits (..), ProofPresHeader (..), badgeProof, defaultFileSizeLimits)
 import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Commands (execChatCommand')
@@ -1662,10 +1662,7 @@ testXFTPCancelRcvRepeat =
       bob <##. "receiving file 1 (testfile) progress"
 
       bob ##> "/fc 1"
-      bob
-        <### [ "cancelled receiving file 1 (testfile) from alice",
-               StartsWith "chat db error: SERcvFileNotFoundXFTP"
-             ]
+      bob <## "cancelled receiving file 1 (testfile) from alice"
 
       bob ##> "/fs 1"
       bob <## "receiving file 1 (testfile) not accepted yet, use /fr 1 to receive file"

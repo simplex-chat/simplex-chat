@@ -35,9 +35,9 @@ import Database.SQLite.Simple.QQ (sql)
 #endif
 
 hasPendingRelayRequests :: DB.Connection -> IO Bool
-hasPendingRelayRequests db =
-  fromOnly . head
-    <$> DB.query
+hasPendingRelayRequests db = do
+  [Only pending] <-
+    DB.query
       db
       [sql|
         SELECT EXISTS (
@@ -50,6 +50,7 @@ hasPendingRelayRequests db =
         )
       |]
       (Only RSInvited)
+  pure pending
 
 getNextPendingRelayRequest :: DB.Connection -> IO (Either StoreError (Maybe (GroupId, RelayRequestData)))
 getNextPendingRelayRequest db =
