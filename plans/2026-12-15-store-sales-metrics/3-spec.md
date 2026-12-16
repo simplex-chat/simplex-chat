@@ -8,37 +8,37 @@ Part 3 of the plan. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.m
 
 ```haskell
 data SaleKind = SKNew | SKRenewal
-  deriving (Eq, Ord, Show)
+  deriving (Eq, Show)
 
 data RefundKind = RKRefund | RKDispute
-  deriving (Eq, Ord, Show)
+  deriving (Eq, Show)
 
 -- TextEncoding: "balance", "card_refund", "card_dispute"
 data NameRefundSource = NRBalance | NRCardRefund | NRCardDispute
   deriving (Eq, Show)
 
-data Sale k = Sale
-  { saleAt :: UTCTime,
-    saleProduct :: InvoiceKind,
-    saleProvider :: PaymentProvider,
-    saleKind :: k,
-    saleAmount :: Maybe (Int64, Text)
+data Booking k = Booking
+  { bookedAt :: UTCTime,
+    bookedProduct :: InvoiceKind,
+    bookedProvider :: PaymentProvider,
+    bookedKind :: k,
+    bookedAmount :: Maybe (Int64, Text)
   }
   deriving (Eq, Show)
 
-sales :: DB.Connection -> IO [Sale SaleKind]
-refunds :: DB.Connection -> IO [Sale RefundKind]
+sales :: DB.Connection -> IO [Booking SaleKind]
+refunds :: DB.Connection -> IO [Booking RefundKind]
 ```
 
 `StoreService.Metrics`:
 
 ```haskell
-salesDays :: Integer
-salesDays = 30
+shownDays :: Integer
+shownDays = 30
 
-salesText :: UTCTime -> [Sale SaleKind] -> Text
-refundsText :: UTCTime -> [Sale RefundKind] -> Text
-periodText :: Text -> Text -> (k -> Text) -> UTCTime -> [Sale k] -> Text
+salesText :: UTCTime -> [Booking SaleKind] -> Text
+refundsText :: UTCTime -> [Booking RefundKind] -> Text
+periodText :: Text -> Text -> (k -> Text) -> UTCTime -> [Booking k] -> Text
 ```
 
 `StoreService.StoreReceipts`:
@@ -134,7 +134,7 @@ Labels of the daily gauges:
 
 | Label | Values |
 |---|---|
-| `day` | `YYYY-MM-DD`, the last `salesDays` UTC days |
+| `day` | `YYYY-MM-DD`, the last `shownDays` UTC days |
 | `product` | `badge`<br>`name` |
 | `provider` | `crypto`<br>`stripe`<br>`apple`<br>`google` |
 | `kind` | sales: `new`<br>sales: `renewal`<br>refunds: `refund`<br>refunds: `dispute` |
@@ -226,7 +226,7 @@ A name order has at most one invoice.
 | `StoreService.StoreReceipts` | `StoreCharge.revokedAt` |
 | `StoreService.StoreReceipts.Apple` | `revocationDate` read as milliseconds |
 | `StoreService.StoreReceipts.Google`, `.Mock` | `revokedAt = Nothing` |
-| `StoreService.Store` | `SaleKind`<br>`RefundKind`<br>`NameRefundSource`<br>`Sale k`<br>`sales`<br>`refunds`<br>`insertSubscriptionCharge` stores `revoked_at` |
+| `StoreService.Store` | `SaleKind`<br>`RefundKind`<br>`NameRefundSource`<br>`Booking k`<br>`sales`<br>`refunds`<br>`insertSubscriptionCharge` stores `revoked_at` |
 | `StoreService.Names.Store` | `refundBalance` and `recordReversal` write `name_refunds` |
 | `StoreService.Names.Balances` | `reverseOrder` passes its time to `recordReversal` |
 | `StoreService.Service` | `grantableCharge` and `coverageEnded` read `revokedAt`<br>`checkStoreDuringCoverage` and `checkStoreBeforeMonth` record the latest charge when the check ends the coverage |
@@ -249,7 +249,7 @@ A name order has at most one invoice.
 | R7 | `testSales`: the Apple purchase as `new`<br>its renewal as `renewal` |
 | R8 | `testSales`: a purchase and a renewal, both later revoked, counted on their own days<br>`testRevokedChargeRefunded`: a granted charge revoked while coverage runs is marked |
 | R9 | `testSales`: periods without sales or refunds at 0<br>no output for empty lists |
-| R10 | `testSales`: refunds on Apple's revocation dates, 11-06 and 11-10, not on the checks' days<br>a second report keeps the first date<br>`testDatedRefunds`: a crypto balance refund, a card refund and a card dispute dated by their writes<br>a card order's balance refund left out<br>a repeated Stripe event and a refund rise of 0 add none<br>`testAppleSubscriptionCharges`: `revocationDate` read, `null` read as none |
+| R10 | `testSales`: refunds on Apple's revocation dates, 11-06 and 11-10, not on the checks' days<br>a second report keeps the first date<br>`testDatedRefunds`: a crypto balance refund, a card refund and a card dispute dated by their writes<br>a card order's balance refund left out<br>a repeated Stripe event and a refund rise of 0 add none<br>`testAppleSubscriptionCharges`: `revocationDate` read, `null` read as none<br>`testUnpaidCleanup`: an unpaid order's dispute deleted with the order |
 | R11 | `testSales`: the amount gauges |
 | R12 | `testDatedRefunds`: the dispute as `dispute` |
 | Migration | "verify and overwrite schema dump" and "verify schema down migrations", SQLite and Postgres<br>the lists of migrations in `testMigrationOrder` and `testNamesDownUp`<br>`name_refunds` in `namesTables` |
