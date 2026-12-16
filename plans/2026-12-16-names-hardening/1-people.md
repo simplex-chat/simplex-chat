@@ -119,7 +119,7 @@ The card page's Stripe key and its checks are all in PR 1, so the card page is r
 - R8 (U5). A held value changes only with a release of the page that holds it: the card page for the Stripe key, the names page for the others. The operators hold new paid orders with `/sale off` while the service and the pages are released. A switch to another Stripe account waits until the old account's open card invoices have closed; a new key of the same account needs no wait.
 - R9. Everything else that the page shows is taken from the service as before: availability, prices, terms, the term start, years, codes-only and the amount to pay.
 - R10. The dispute days that a registration signs follow the order's method as the service answers it, as now: they decide how long a registration can be ended, not where a signature or a payment goes.
-- R11. Each pull request is released in an order that keeps every release working: in PR 1, pay.simplex.domains serves the card page before the names page that frames it is merged, as simplex.domains deploys on every push to master; in PR 2, the service answers the proofs before the names page that requires them is merged, and that page is merged only once every name invoice made before the service's release has closed, so an open invoice keeps its payment details. Before PR 1 is merged, pay.simplex.domains serves the card page from PR 1's head commit; after the merge, from the merged commit.
+- R11. Each pull request is released in an order that keeps every release working: in PR 1, simplex.domains's own workflow builds the card page from master and publishes it at pay.simplex.domains before it deploys the names page that frames it, and pay.simplex.domains keeps no code (D13); in PR 2, the service answers the proofs before the names page that requires them is merged, and that page is merged only once every name invoice made before the service's release has closed, so an open invoice keeps its payment details.
 
 Properties, with the store service's host under another's control and the pages intact:
 
@@ -152,7 +152,7 @@ flowchart LR
 
 The work is two pull requests in each repository it changes, from the existing commits of simplex-chat #8344 and simplex.domains #33:
 
-1. The card form on pay.simplex.domains: the card page in simplex.domains, with its Stripe key and its account check, deployed by the repository simplex-chat/pay.simplex.domains from a pinned simplex.domains commit.
+1. The card form on pay.simplex.domains: the card page in simplex.domains, with its Stripe key and its account check, published at pay.simplex.domains by simplex.domains's own workflow.
 2. The payment and chain hardening: the held signature values and payee keys in the names page, the address proofs and the cleared signature in the service, and the page's reload on a refused signature.
 
 The changes of wording made in the earlier hardening work (simplex.domains #33: 63624a85, its wording part; 6bce459b; c430224e; 7a79bf5c) are left for the language review of the page's texts.

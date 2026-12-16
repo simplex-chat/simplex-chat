@@ -13,3 +13,4 @@
 - D10. While a card payment is confirmed, the card frame covers the window, the card page's background transparent, so the names page shows under Stripe's own overlay for 3-D Secure, as before the frame; at the outcome the frame returns to the form's size. 2026-12-16, conversation.
 - D11. The live Stripe publishable key that `MAINNET` holds is the names Stripe account's. 2026-12-16, conversation.
 - D12. The card page checks the Stripe account alone: its key must read the PaymentIntent; the amount, the currency and the payment method types are not compared. 2026-12-16, conversation.
+- D13. simplex.domains's own workflow builds the card page and pushes the built files to pay.simplex.domains, which GitHub Pages serves from its branch; pay.simplex.domains keeps no code, and a deploy key with write access to it is a secret of simplex.domains. 2026-12-16, conversation.

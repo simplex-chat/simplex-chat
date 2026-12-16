@@ -4,7 +4,7 @@ Part 3 of the plan, for the agents who implement the work and for code reviewers
 
 Scope:
 - simplex-chat/simplex.domains, `webapp/`: the names page and the card page's source.
-- simplex-chat/pay.simplex.domains: the deploy of the card page.
+- simplex-chat/pay.simplex.domains: the built card page, which simplex.domains's workflow pushes (D13).
 - simplex-chat/simplex-chat: the store service, its docs and scripts, the `apps/simplex-domains` pin.
 
 Unchanged: the badge page and its card form (D8), the name address and its app link (D7), the terms, prices, years and term start the page shows (D9, R9), the dispute days (R10), simplexmq, the contracts.
@@ -100,9 +100,10 @@ The card frame, in the names page:
 | confirming | `height` | confirming: the form's height kept for the outcome |
 | confirming | `paid` | submitted |
 | confirming | `invalid` or `declined` | mounted: the frame the form's size again, with the note |
-| confirming | a load of the frame, as a redirect away | mounted: the frame the form's size again, with "not accepted" |
+| confirming | a load of the frame, as a redirect away | failed: the card-not-confirmed page, the window uncovered |
+| mounted | a load of the frame | lost: Pay leads to the card-not-confirmed page, without covering |
 
-The card page draws nothing until a `mount` from one of `SITE.pageOrigins`, from its parent; then it takes messages only from that origin. At `confirm` it places its form where the frame was, its background transparent, so the form stays in place and Stripe's 3-D Secure overlay covers the window (D10); at the outcome the form is in the flow again.
+The card page draws nothing until a `mount` from one of `SITE.pageOrigins`, from its parent; then it takes messages only from that origin. It answers `failed` to a `confirm` it cannot carry out, before a mount or without a form, so every cover ends. At `confirm` it places its form where the frame was, its background transparent, so the form stays in place and Stripe's 3-D Secure overlay covers the window (D10); at the outcome the form is in the flow again.
 
 A mismatched payee, per coin, in the names BTCPay provider:
 
@@ -234,19 +235,13 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 | `webapp/vite.config.ts` | `__MAINNET__`; the CSP without Stripe's hosts, `frame-src` `SITE.cardOrigin` |
 | `webapp/index.html` | the preload's comment without the Stripe key |
 | `webapp/package.json`, `tsconfig.json`, `.gitignore`, `compose.yaml`, `playwright.config.ts` | `dev:card`, `build:card` into `dist-card/`; the card page's dev server for the tests and compose |
-| `.github/workflows/webapp.yml` | the built page's tests on `vite build --mode devchain`, with the card tests |
-| `webapp/README.md` | the card page, its messages and checks; Hosting |
+| `.github/workflows/webapp.yml` | the built page's tests on `vite build --mode devchain`, with the card tests; the job `card`, on a push to master: `npm run build:card`, then `dist-card/` pushed to the master branch of simplex-chat/pay.simplex.domains with the deploy key in the secret `PAY_DEPLOY_KEY`, its `CNAME` and `README.md` kept; `pages` waits for `card` (D13) |
+| `webapp/README.md` | the card page, its messages and checks; the `card` job; Hosting |
 
-### Pull request 1, pay.simplex.domains
-
-| File | Change |
-|---|---|
-| `.github/workflows/pages.yml` | on a pull request: the card page built from the pinned simplex.domains commit; on a push to master: built and deployed to GitHub Pages |
-| `README.md` | the pin, its two moves (R11), the repository settings |
-
-The pin is first PR 1's head commit, which GitHub keeps under `refs/pull/<number>/head`, then the commit of PR 1's squash merge on simplex.domains master.
-
-Repository settings, made by the owner: Pages source GitHub Actions; Enforce HTTPS; environment `github-pages` deployable from master.
+pay.simplex.domains keeps no code: its master holds `CNAME`, `README.md` and the built card page, which GitHub Pages serves from that branch (legacy Pages) with HTTPS enforced. Made by the owner before PR 1 is merged:
+- an SSH key pair;
+- its public key as a deploy key with write access in simplex-chat/pay.simplex.domains;
+- its private key as the Actions secret `PAY_DEPLOY_KEY` in simplex-chat/simplex.domains.
 
 ### Pull request 1, simplex-chat
 
@@ -296,8 +291,8 @@ The card page of `LOCAL`, `http://127.0.0.1:5180`, is the card page's dev server
 |---|---|
 | R2 | `test/stripe.test.ts`: a PaymentIntent the key cannot read, as another account's, leaves the form unmounted; a Stripe outage, unloaded. `e2e/card.spec.ts`: a PaymentIntent the key cannot read leads to the card-not-confirmed page. |
 | R3 | `test/build.test.ts`: the names page's production build includes no Stripe host, and its CSP frames `MAINNET.cardOrigin` alone; the card page's build loads Stripe.js. `e2e/card.spec.ts`: a mount from another origin draws nothing; `paid` or `height` from another origin or from the names page is ignored; the built page's CSP admits no Stripe host. |
-| D10 | `e2e/card.spec.ts`: while a payment is confirmed, the frame covers the window with the form over its box and the page does not scroll, and at the outcome it is the form's size again; a load of the frame during a confirmation ends it. |
-| R11, PR 1 | pay.simplex.domains: the card page built from the pin on each pull request. |
+| D10 | `e2e/card.spec.ts`: while a payment is confirmed, the frame covers the window with the form over its box and the page does not scroll, and at the outcome it is the form's size again; a load of the frame during a confirmation leads to the card-not-confirmed page with no cover left. |
+| R11, PR 1 | `test/build.test.ts`: the card page builds with the held key; the `card` job pushes it on master before `pages` deploys. |
 | R1 | `test/config.test.ts`: another chain, sponsor, resolver or TLD in `/api/config` changes nothing signed; `test/flow.test.ts`: the digests over `SITE`; `test/build.test.ts`: a production build includes `MAINNET`'s addresses alone. |
 | R4 | Service: BIP-32 vector 1, BIP-84 and BIP-173 vectors, monero-python's stagenet subaddresses; the view proof verified by an implementation in the tests; another address cancelled and answered 503, told once at checkout and in the queue; another wallet type refused at start; a badge crypto invoice unchanged; fixtures `invoice-btc-open.json`, `invoice-xmr-open.json`, `vectors-address-proofs.json`, `deployment.json`. |
 | R5, R6 | Page: `test/payees.test.ts` on the service's vectors, a second key in the list included; `test/contract/store.test.ts`: the recorded invoices proven with `deployment.json`; e2e: an address of another wallet withheld, with the warning; the screen recorded. |
@@ -309,10 +304,10 @@ Every screen a change alters is recorded in `webapp/e2e/screens/`.
 
 ```mermaid
 flowchart LR
-  A["1a simplex.domains: card page"] --> B["1b pay.simplex.domains: pinned to 1a's head"]
-  B --> C["1a and 1d merged"]
+  K["the owner: deploy key and PAY_DEPLOY_KEY"] --> C["1a and 1d merged"]
+  A["1a simplex.domains: card page, card job"] --> C
   A2["1d simplex-chat: docs of the card page"] --> C
-  C --> D["1c pay.simplex.domains: pinned to 1a's merge"]
+  C --> D["card job: card page pushed to pay.simplex.domains, then the names page deployed"]
   E["2a simplex-chat: proofs, cleared reveal, page pinned to 2b's head"] --> F["2a merged, service released"]
   F --> W["every name invoice made before the release closed: expiry_minutes after the last"]
   W --> G["2b simplex.domains: held values merged"]
@@ -346,5 +341,5 @@ Not taken: the downtime, the signed order requests, the GitHub Pages hosting and
 
 ### Release
 
-1. 1a's head deployed at pay.simplex.domains by 1b, then 1a and 1d, PR 1's simplex-chat docs, merged; the names page frames the card page from that merge's deploy on. 1c pins the merge.
+1. The owner makes the deploy key and the secret `PAY_DEPLOY_KEY`; 1a and 1d, PR 1's simplex-chat docs, are merged; on that push to master the `card` job publishes the card page at pay.simplex.domains, and then `pages` deploys the names page that frames it.
 2. 2a merged and the service released with `[names_btcpay]`'s keys; the start line's values entered in `MAINNET` in 2b; 2b merged once every name invoice made before that release has closed, `expiry_minutes` after the last one, so an open invoice keeps its payment details (R11). 2c pins the merge.
