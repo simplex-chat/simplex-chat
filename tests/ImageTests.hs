@@ -67,7 +67,8 @@ imageTests = do
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
     it "should keep the fixed preview when the file is not an image" $
       imagePreview pickedLimits (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
-    it "should stop an image preview at its time limit" testImagePreviewTimeLimit
+    it "should stop an image preview at its time limit" $
+      if os == "mingw32" then pendingWith "the FIFO of MSYS2's mkfifo is an ordinary file to Windows programs" else testImagePreviewTimeLimit
   describe "JPEG decoding" $ do
     it "should decode JPEG at the display size" testJpegDisplaySize
     it "should decode JPEG colour spaces" testJpegColourSpaces
