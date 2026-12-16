@@ -1,0 +1,50 @@
+#!/bin/bash
+
+# Runs PictureBenchTest of android/src/androidTest in the emulator, one app process per case, and writes its tables to
+# the given file and to the job summary. The app and its test APK must be installed.
+# Usage: scripts/ci/android/picture-bench.sh <report file>
+
+set -euo pipefail
+
+report=$1
+log=$report.log
+: > "$log"
+
+run() {
+  local output
+  output=$(adb shell am instrument -w -e class chat.simplex.app.PictureBenchTest "$@" chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner)
+  echo "$output" >> "$log"
+  grep -q "^OK (1 test)" <<< "$output" || echo "| case $* failed, see the log | | | | | |"
+  sed -n 's/^.*BENCH //p' <<< "$output"
+}
+
+{
+  echo "### Pictures shown on Android: master's BitmapFactory against the core"
+  echo
+  echo "The app runs under ARM translation in the x86_64 emulator: the core's code is translated, BitmapFactory's is not."
+  echo
+  echo "| Picture | Shown as | Master, ms | Core, ms | Master's size | Core's size |"
+  echo "|---|---|---|---|---|---|"
+  run -e case display
+  echo
+  echo "### A preview decoded, as base64ToBitmap decodes it in composition, while the core's host threads are busy"
+  echo
+  echo "| Load | Median, ms | 95th percentile, ms | Max, ms |"
+  echo "|---|---|---|---|"
+  run -e case wait
+  echo
+  echo "### Memory: peak RSS of an app process that shows the pictures above, and RSS added by animations shown at once"
+  echo
+  echo "| Shown | Decoder | MB |"
+  echo "|---|---|---|"
+  for case in memory animations-10 animations-20 animations-40; do
+    for variant in master core; do
+      run -e case "$case" -e variant "$variant"
+    done
+  done
+} > "$report"
+
+cat "$report"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  cat "$report" >> "$GITHUB_STEP_SUMMARY"
+fi

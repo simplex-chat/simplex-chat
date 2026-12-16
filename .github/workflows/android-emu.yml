@@ -19,6 +19,10 @@ on:
         description: Also build the core library for 32-bit Arm (armeabi-v7a)
         type: boolean
         default: false
+      bench:
+        description: Also measure showing pictures through the core against master's decoders
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       armv7a:
@@ -53,6 +57,7 @@ jobs:
       run-backend: ${{ steps.jobs.outputs.backend }}
       run-release: ${{ steps.jobs.outputs.release }}
       run-armv7a: ${{ steps.jobs.outputs.armv7a }}
+      run-bench: ${{ steps.jobs.outputs.bench }}
       claude-backend: ${{ steps.scope.outputs.backend }}
       core: ${{ steps.names.outputs.core }}
       core-run: ${{ steps.core.outputs.run-id }}
@@ -68,11 +73,13 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           RELEASE: ${{ inputs.release }}
           ARMV7A: ${{ inputs.armv7a }}
+          BENCH: ${{ inputs.bench }}
         run: |
           echo "claude=$CLAUDE" | tee -a "$GITHUB_OUTPUT"
           echo "backend=$BACKEND" | tee -a "$GITHUB_OUTPUT"
           echo "release=$RELEASE" | tee -a "$GITHUB_OUTPUT"
           echo "armv7a=$ARMV7A" | tee -a "$GITHUB_OUTPUT"
+          echo "bench=$BENCH" | tee -a "$GITHUB_OUTPUT"
 
       - name: Checkout code
         uses: actions/checkout@v6
@@ -238,7 +245,7 @@ jobs:
     needs: [plan, core-armv7a]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-armv7a == 'true' && needs.core-armv7a.result != 'cancelled' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -267,10 +274,11 @@ jobs:
         working-directory: apps/multiplatform
         run: |
           printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
-          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a :android:assembleFossDebug
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a :android:assembleFossDebug :android:assembleFossDebugAndroidTest
           mkdir -p "$RUNNER_TEMP/apk"
           ls -la android/build/intermediates/apk/foss/debug
           cp "android/build/intermediates/apk/foss/debug/$APK32" "$RUNNER_TEMP/apk"
+          find android/build -name '*-androidTest.apk' -exec cp {} "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \;
           unzip -l "$RUNNER_TEMP/apk/$APK32" | grep -E ' lib/'
 
       - name: Upload app
@@ -281,6 +289,35 @@ jobs:
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          dpkg-query -W libpulse0 libegl1
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/picture-sandbox-armv7a"
+
+      - name: Run picture sandbox tests
+        timeout-minutes: 20
+        run: |
+          adb install -r -t "$RUNNER_TEMP/apk/$APK32"
+          adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
+          adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/picture-sandbox-armv7a/picture-sandbox-tests.txt"
+          grep -q "^OK (" "$RUNNER_TEMP/picture-sandbox-armv7a/picture-sandbox-tests.txt"
+
+      - name: Upload picture sandbox test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-armeabi-v7a-picture-sandbox-tests
+          path: ${{ runner.temp }}/picture-sandbox-armv7a
+          retention-days: 3
+          if-no-files-found: warn
 
   app:
     name: Android app in the emulator
@@ -408,6 +445,11 @@ jobs:
           adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
           adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
           grep -q "^OK (" "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
+
+      - name: Run picture benchmark
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.smoke.outcome != 'skipped' && needs.plan.outputs.run-bench == 'true' }}
+        timeout-minutes: 30
+        run: scripts/ci/android/picture-bench.sh "$RUNNER_TEMP/smoke-test/picture-bench.md"
 
       - name: Emulator state after a failed smoke test
         if: ${{ !cancelled() && steps.smoke.outcome == 'failure' }}

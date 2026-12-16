@@ -15,6 +15,10 @@ on:
         description: Also test the latest released app, to tell a branch's failure from the runner's
         type: boolean
         default: false
+      bench:
+        description: Also measure showing pictures through the core against master's decoders
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -41,6 +45,7 @@ jobs:
       run-claude: ${{ steps.jobs.outputs.claude }}
       run-backend: ${{ steps.jobs.outputs.backend }}
       run-release: ${{ steps.jobs.outputs.release }}
+      run-bench: ${{ steps.jobs.outputs.bench }}
       claude-backend: ${{ steps.scope.outputs.backend }}
       core: ${{ steps.names.outputs.core }}
       core-run: ${{ steps.core.outputs.run-id }}
@@ -53,10 +58,12 @@ jobs:
           CLAUDE: ${{ inputs.claude }}
           BACKEND: ${{ inputs.backend }}
           RELEASE: ${{ inputs.release }}
+          BENCH: ${{ inputs.bench }}
         run: |
           echo "claude=$CLAUDE" | tee -a "$GITHUB_OUTPUT"
           echo "backend=$BACKEND" | tee -a "$GITHUB_OUTPUT"
           echo "release=$RELEASE" | tee -a "$GITHUB_OUTPUT"
+          echo "bench=$BENCH" | tee -a "$GITHUB_OUTPUT"
 
       - name: Checkout code
         uses: actions/checkout@v6
@@ -212,8 +219,8 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
-          dpkg-query -W xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
+          sudo apt-get install -y xvfb xdotool xclip openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
+          dpkg-query -W xvfb xdotool xclip openbox imagemagick tesseract-ocr sqlite3 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
 
       - name: Download core library
         uses: actions/download-artifact@v8
@@ -286,11 +293,16 @@ jobs:
         env:
           SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
           PICTURE_SANDBOX_LIBS: ${{ github.workspace }}/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64
+          PICTURE_BENCH: ${{ needs.plan.outputs.run-bench == 'true' && format('{0}/picture-bench.md', runner.temp) || '' }}
         run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopTest
 
       - name: Report desktop tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: scripts/ci/desktop-linux/test-summary.py apps/multiplatform/common/build/test-results/desktopTest
+
+      - name: Report picture benchmark
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.plan.outputs.run-bench == 'true' }}
+        run: cat "$RUNNER_TEMP/picture-bench.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Compare snapshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

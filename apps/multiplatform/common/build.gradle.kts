@@ -143,6 +143,7 @@ kotlin {
       }
     }
     val desktopTest by getting {
+      kotlin.srcDir("src/benchTest/kotlin")
       dependencies {
         implementation(compose.desktop.currentOs)
         implementation("org.jetbrains.compose.ui:ui-test:${rootProject.extra["compose.version"] as String}")
