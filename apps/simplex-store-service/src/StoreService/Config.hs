@@ -53,7 +53,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, decodeUtf8', encodeUtf8)
@@ -631,8 +631,12 @@ parseConfig now ini = do
       _ -> Left (T.unpack s <> ".node_rpc_url, node_rpc_user and node_rpc_password are set together or not at all")
     paymentsSettings = case (present "sanctions" "payments_from_block", present "sanctions" "payments_block_file") of
       (Nothing, Nothing) -> Right Nothing
-      (Just from, Just file) -> (\block -> Just (block, T.unpack file)) <$> boundedSetting "sanctions.payments_from_block" 0 maxBound from
+      (Just from, Just file)
+        | not (hasSection "names") -> unusedPaymentsKeys "[names] is absent"
+        | isNothing (present "sanctions" "addresses_file") -> unusedPaymentsKeys "sanctions.addresses_file is not set"
+        | otherwise -> (\block -> Just (block, T.unpack file)) <$> boundedSetting "sanctions.payments_from_block" 0 maxBound from
       _ -> Left "sanctions.payments_from_block and payments_block_file are set together or not at all"
+    unusedPaymentsKeys why = Left ("sanctions.payments_from_block and payments_block_file are set but " <> why <> ", so nothing would use them")
     speedPolicy s = case look s "speed_policy" of
       Nothing -> Right MediumSpeed
       Just v -> case textDecode (T.strip v) of
