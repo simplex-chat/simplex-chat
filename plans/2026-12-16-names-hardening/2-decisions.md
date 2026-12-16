@@ -1,0 +1,17 @@
+# Decisions
+
+## Scope
+
+- D1. The card form runs on its own origin, pay.simplex.domains. 2026-12-02, conversation.
+- D2. The page holds only the values that decide where signatures and payments go. 2026-12-15, conversation.
+- D4. This plan, on master, replaces the plan of the branch names-2; the existing commits of #8344 and simplex.domains #33 are taken onto master, and the pull requests of that work are closed once replaced. 2026-12-15, conversation.
+- D5. The work is two pull requests: the card form isolated on pay.simplex.domains first, then the payment and chain hardening. 2026-12-15, conversation.
+- D6 (Q4). The store service holds the Monero wallet's private view key, to prove each Monero address. 2026-12-15, on the plan's page.
+- D7 (Q3). The name address and its link to the SimpleX Names app are a later step of their own. 2026-12-15, on the plan's page.
+- D8 (Q5). The badge page's card form is left as it is. 2026-12-15, on the plan's page.
+- D9. The page holds no terms, prices, years or term start, and compares no answer of the service with them; they are taken from the service as before (R9). 2026-12-15, conversation.
+
+## Derived
+
+- From D1 and D2: the card page's Stripe key and its account, amount and currency checks are in the first pull request, so the card page is released once.
+- From the existing `/sale off`: new paid orders wait in the queue while the values change (R8).
