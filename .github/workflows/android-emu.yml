@@ -40,7 +40,7 @@ env:
   CORE_PKG: android-core-arm64-v8a.tar.gz
   CORE32_PKG: android-core-armeabi-v7a.tar.gz
   BACKEND_PKG: desktop-linux-backend.tar.gz
-  APK: android-foss-arm64-v8a-debug.apk
+  APK: android-foss-arm64-v8a-release.apk
   APK32: android-foss-armeabi-v7a-debug.apk
 
 jobs:
@@ -377,9 +377,12 @@ jobs:
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
         working-directory: apps/multiplatform
         run: |
-          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease
           mkdir -p "$RUNNER_TEMP/apk"
-          cp "android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass cicicici -keypass cicicici -alias ci \
+            -keyalg RSA -keysize 2048 -validity 30 -dname CN=ci > /dev/null
+          "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)" sign --ks "$RUNNER_TEMP/ci.jks" --ks-pass pass:cicicici \
+            --out "$RUNNER_TEMP/apk/$APK" android/build/intermediates/apk/foss/release/android-foss-arm64-v8a-release-unsigned.apk
           ls -la "$RUNNER_TEMP/apk"
           unzip -l "$RUNNER_TEMP/apk/$APK" | grep -E ' lib/'
 
@@ -436,6 +439,13 @@ jobs:
             mkdir -p "$RUNNER_TEMP/smoke-test/emulator-crashes"
             cp -r $crashes "$RUNNER_TEMP/smoke-test/emulator-crashes/"
           fi
+
+      - name: Retrace logcat
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        run: |
+          r8=$(find ~/.gradle/caches/modules-2/files-2.1/com.android.tools/r8 -name 'r8-*.jar' | sort -V | tail -n 1)
+          java -cp "$r8" com.android.tools.r8.retrace.Retrace apps/multiplatform/android/build/outputs/mapping/fossRelease/mapping.txt \
+            "$RUNNER_TEMP/smoke-test/app.log" > "$RUNNER_TEMP/smoke-test/app-retraced.log"
 
       - name: Stop test backend
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
