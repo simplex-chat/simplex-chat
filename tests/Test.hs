@@ -18,6 +18,7 @@ import Bots.StoreService.NamesChainTests
 import Bots.StoreService.NamesCodesTests
 import Bots.StoreService.NamesCommunityTests
 import Bots.StoreService.NamesContractsTests
+import Bots.StoreService.NamesControllerPaymentsTests
 import Bots.StoreService.NamesLabelTests
 import Bots.StoreService.NamesLinksTests
 import Bots.StoreService.NamesOrdersTests
@@ -150,6 +151,7 @@ main = do
       namesCodesTests
       namesCommunityTests
       namesContractsTests
+      namesControllerPaymentsTests
       namesLabelTests
       namesLinksTests
       namesOrdersTests

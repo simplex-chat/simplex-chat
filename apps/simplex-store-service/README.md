@@ -1424,6 +1424,21 @@ received. Each screened
 invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that cannot be
 read are retried each pass, and each invoice's reason is told to the group once while it lasts.
 
+With `[names]` and `addresses_file`, and with `payments_from_block` and `payments_block_file`, set
+together, the service screens the payers of the ether paid for names to `[chain] controller`. Every 10
+minutes it reads the controller's `NameRegistered` and `NameRenewed` logs, 100 blocks a query, up to
+the block at the confirmation depth: from the block after the one in `payments_block_file`, or,
+without the file, from `payments_from_block`, the controller's creation block (26456860 on mainnet, 0
+on a dev chain). The payers of a registration whose base cost plus premium is above 0 are its
+transaction's sender and the name's owner, and of a renewal whose cost is above 0 its sender;
+registrations and renewals through `[chain] sponsor`, as the service's are, cost 0 there. A payment
+with a listed payer is logged and told to the group with the name, the transaction, the payment's
+date and the listed addresses with their entries; then the query's last block is written to the
+file. A failed read is logged, and the next pass reads again from the same block. Each payment is
+screened once, against the list read at that time. The file's folder must be writable by the service
+and kept across restarts, as a mounted folder in Docker: without the file, every payment is screened
+and told again.
+
 A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
 the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk
 absent from the file, and no list read are each told to the group once while they last; sales

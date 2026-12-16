@@ -49,7 +49,8 @@ import StoreService.Group.Command (MoneyCmd (..), NameListCmd (..), SaleCmd (..)
 import StoreService.Metrics (MetricsEnv (..), runMetrics)
 import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), dollars, recordRefund)
 import StoreService.Names.Chain (ChainClient, newChainClient, nodeChainId)
-import StoreService.Names.Contracts (Contracts, Terms (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks)
+import StoreService.Names.Contracts (Contracts (ctChain), Terms (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks)
+import StoreService.Names.ControllerPayments (runPaymentScreening)
 import StoreService.Names.Env (NamesEnv (..), newNamesEnv)
 import StoreService.Names.Orders (closeUnavailableWaiting, ordersEnv)
 import StoreService.Names.Phases (Phases, RegistrationId (..), newPhases)
@@ -337,12 +338,13 @@ storeService opts serviceCfg baseCfg env = do
           metricsLane = [runMetrics (listener sc) port metricsEnv | Just port <- [lMetricsPort $ listener sc]]
           queueLane = [runInvoiceQueue (ordersEnv ne) (weHttp webEnv) sc nameProviders sale | Just ne@NamesEnv {neConfig = NamesConfig {nCodesOnly = False, nSale}} <- [namesEnv], Just sale <- [maybe (openSale <$ guard (waitingAtStart > 0)) Just nSale]]
           sanctionsLane = [runSanctionsReads s report | Just s <- [sanctions]]
+          paymentsLane = [runPaymentScreening (ctChain neContracts) nTLD s report payments | Just NamesEnv {neContracts, neConfig = NamesConfig {nTLD}} <- [namesEnv], Just s <- [sanctions], Just payments <- [controllerPayments sc]]
           unscreened = [section | isJust sanctions, (section, Just BTCPayConfig {bNode = Nothing}) <- [("[btcpay]", btcpay sc), ("[names_btcpay]", nBTCPay =<< names sc)]]
       forM_ unscreened $ \section -> do
         let msg = "sanctions: " <> section <> " sets no node_rpc_url, so the payers of its Bitcoin invoices are not screened"
         logWarn msg
         report msg
-      pure $ [runWebListeners webEnv, runPoller pollerEnv, runScreening pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane
+      pure $ [runWebListeners webEnv, runPoller pollerEnv, runScreening pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane <> paymentsLane
 
 startNames :: ChatController -> Turns -> Phases -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> Maybe Sanctions -> NamesConfig -> IO NamesEnv
 startNames cc@ChatController {chatStore} turns phases waiters providers report unavailable sanctions nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =
