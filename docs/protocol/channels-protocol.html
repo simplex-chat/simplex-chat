@@ -922,7 +922,7 @@ window.addEventListener('click',(e)=>{
                             </div>
                         </div>
                     </div> -->
-                    <div><p>Revision 1, 2026-04-28</p>
+                    <div><p>Revision 2, 2026-12-17</p>
 <h1 id="simplex-channels-protocol" tabindex="-1">SimpleX Channels Protocol</h1>
 <p>For architecture, design rationale, security properties, and threat model, see <a href="/docs/protocol/channels-overview.html">SimpleX Channels Overview</a>.</p>
 <h2 id="table-of-contents" tabindex="-1">Table of contents</h2>
@@ -932,8 +932,12 @@ window.addEventListener('click',(e)=>{
 <li><a href="#channel-creation">Channel creation</a></li>
 <li><a href="#relay-acceptance">Relay acceptance</a></li>
 <li><a href="#relay-addition">Relay addition</a></li>
+<li><a href="#relay-rejection">Relay rejection</a></li>
+<li><a href="#relay-test">Relay test</a></li>
+<li><a href="#relay-capabilities-and-web-preview">Relay capabilities and web preview</a></li>
 <li><a href="#subscriber-connection">Subscriber connection</a></li>
 <li><a href="#message-signing">Message signing</a></li>
+<li><a href="#rosters">Rosters</a></li>
 <li><a href="#message-forwarding">Message forwarding</a></li>
 <li><a href="#binary-batch-format">Binary batch format</a></li>
 <li><a href="#delivery-pipeline">Delivery pipeline</a></li>
@@ -958,43 +962,72 @@ window.addEventListener('click',(e)=>{
 <p><strong>Link data upload.</strong> The owner calls <code>createConnectionForLink</code>, which makes a single network call to create the SMP queue and upload the encrypted link data. The link's fixed data contains the root public key and connection request. The mutable user data contains the <code>OwnerAuth</code> array, the channel profile (including the entity ID and the link itself), and the initial subscriber count.</p>
 </li>
 <li>
-<p><strong>Relay invitation.</strong> For each selected relay, the owner sends a contact request containing an <code>x.grp.relay.inv</code> message with the channel's short link. The relay retrieves the link data, validates the channel profile, creates its own relay link (with the channel's entity ID in its immutable data), and responds with <code>x.grp.relay.acpt</code> containing its relay link.</p>
+<p><strong>Relay invitation.</strong> For each selected relay,
+the owner sends a contact request containing an <code>x.grp.relay.inv</code> message with the channel's short link.
+The relay retrieves the link data, checks its owner signature, the entity ID and the owner's key,
+creates its own relay link
+(with its member ID as the entity ID and its member key as the root key in its immutable data),
+and responds with <code>x.grp.relay.acpt</code> containing its relay link.</p>
 </li>
 <li>
-<p><strong>Link update.</strong> As each relay accepts and provides its relay link, the owner validates that the relay link contains the correct entity ID, then adds the relay link to the channel link's mutable data.</p>
+<p><strong>Link update.</strong> As each relay accepts and provides its relay link,
+the owner checks that the entity ID of the relay link equals the member ID it assigned to the relay,
+then adds the relay link to the channel link's mutable data.</p>
 </li>
 <li>
 <p><strong>Local record.</strong> The channel is stored on the owner's device with the root private key, member private key, and channel profile. This local record is the authoritative state of the channel.</p>
 </li>
 </ol>
 <h3 id="relay-acceptance" tabindex="-1">Relay acceptance</h3>
-<p>When a relay receives an invitation to serve a channel, it validates the channel and creates its own relay link. This flow is currently part of channel creation; adding relays to an existing channel is planned but not yet implemented.</p>
+<p>When a relay receives an invitation to serve a channel, it checks the channel's link data and creates its own relay link.
+This flow is used when the channel is created,
+and when the owner adds a relay to it (see <a href="#relay-addition">Relay addition</a>).</p>
 <ol>
 <li>
-<p>Owner sends <code>x.grp.relay.inv</code> to the relay's contact address. This message includes the relay's member ID and role, the owner's profile, the channel's short link, the channel's public group ID, and the owner's member key. The message is signed with the owner's member key over the public group ID and the owner's member ID.</p>
+<p>Owner sends <code>x.grp.relay.inv</code> to the relay's contact address.
+This message includes the owner's member ID and role, the owner's profile, the relay's member ID,
+the channel's short link, the channel's public group ID, and the owner's member key.
+The message is signed with the owner's member key over the public group ID and the owner's member ID.</p>
 </li>
 <li>
 <p>Relay receives the invitation and creates a relay request record. From chat protocol version 22 of the owner, an invitation without a valid signature is ignored. The owner's badge is verified under the public group ID, the owner's member ID and the owner's member key from a signed invitation. A relay request worker processes it asynchronously.</p>
 </li>
 <li>
-<p>The worker retrieves the channel's link data from the SMP server, extracts and validates the channel profile and owner authorization. The request fails when the link's entity ID differs from the public group ID in the invitation, or when the owner's key in the link data differs from the owner's member key in the invitation.</p>
+<p>The worker retrieves the channel's link data from the SMP server and checks its owner signature.
+The request fails when the link's entity ID differs from the public group ID in the invitation,
+or when the owner's key in the link data differs from the owner's member key in the invitation.
+The content of the channel profile is not validated.</p>
 </li>
 <li>
-<p>The relay creates its own contact address link (the relay link) with the channel's entity ID in the immutable fixed data.</p>
+<p>The relay creates its own contact address link (the relay link),
+with its member ID as the entity ID and its member key as the root key in the immutable fixed data.
+The user data of the relay link contains the relay profile.</p>
 </li>
 <li>
-<p>The relay accepts the owner's connection request, sending its relay link in the acceptance.</p>
+<p>The relay accepts the owner's connection request, sending its relay link in the acceptance,
+and <code>relayCap</code> - the domain of its web previews, when it publishes them
+(see <a href="#relay-capabilities-and-web-preview">Relay capabilities and web preview</a>).</p>
 </li>
 <li>
-<p>The owner retrieves the relay link data, validates that the entity ID in the relay link matches the channel's entity ID, and adds the relay link to the channel link's user data.</p>
+<p>The owner retrieves the relay link data and checks that its entity ID equals the member ID
+that the owner assigned to the relay in <code>x.grp.relay.inv</code>.
+The owner takes the relay's member key from the root key of the link,
+and adds the relay link to the channel link's user data.</p>
 </li>
 </ol>
-<p>TODO: Periodic monitoring where the relay retrieves channel link data to verify its relay link is still listed is planned but not yet implemented.</p>
+<p>Relays retrieve the link data of the channels they serve, every 15 minutes by default.
+A relay whose link is listed sets its own status to active,
+and an active relay whose link is not listed sets it to inactive.
+A relay deletes the connections of a channel after it is inactive for a day, by default.</p>
 <h3 id="relay-addition" tabindex="-1">Relay addition</h3>
 <p>When the owner adds a relay to an existing channel:</p>
 <ol>
 <li>
-<p><strong>Acceptance.</strong> The new relay accepts the invitation following the <a href="#relay-acceptance">Relay acceptance</a> flow. The owner promotes the relay to active when the channel link's updated relay list is confirmed.</p>
+<p><strong>Acceptance.</strong> The new relay accepts the invitation following the <a href="#relay-acceptance">Relay acceptance</a> flow.
+When the relay connects, the owner sends it the roster (see <a href="#rosters">Rosters</a>),
+and adds the relay link to the channel link's data after the relay acknowledges the roster;
+a relay with chat version below 19 is added when it connects.
+The owner promotes the relay to active when the channel link's updated relay list is confirmed.</p>
 </li>
 <li>
 <p><strong>Announce.</strong> If the channel has at least one subscriber, the owner sends <code>x.grp.relay.new</code> (carrying the new relay's short link) to every other currently-connected relay of the channel.</p>
@@ -1024,6 +1057,37 @@ window.addEventListener('click',(e)=>{
 </li>
 </ol>
 <p>An older owner client that does not recognise <code>x.grp.relay.reject</code> ignores the message and leaves the relay invitation in an invited state indefinitely — the same end state as a relay that does not respond. An older relay binary does not enforce rejection; in mixed-version deployments the operator can re-run <code>/leave</code> under the new binary to re-establish rejection.</p>
+<h3 id="relay-test" tabindex="-1">Relay test</h3>
+<p>A client tests a chat relay address:</p>
+<ol>
+<li>The client retrieves the data of the relay address link, which contains the relay profile.</li>
+<li>The client sends a contact request to the relay address with <code>x.grp.relay.test</code> message
+containing <code>challenge</code> - 32 random bytes.</li>
+<li>The relay signs the challenge with the private key of its address link,
+and accepts the request with <code>x.grp.relay.test</code> message containing the <code>challenge</code> and the <code>signature</code>.</li>
+<li>The client verifies the signature of the challenge with the root key of the relay address link.
+The test passes when the signature verifies, and fails when it is absent or invalid,
+or when the reply does not arrive within 40 seconds. The client then deletes the connection.</li>
+</ol>
+<h3 id="relay-capabilities-and-web-preview" tabindex="-1">Relay capabilities and web preview</h3>
+<p>A relay started with a web domain and a directory for web previews
+writes a JSON file for each channel it serves, named by the public group ID of the channel, base64url-encoded.
+The file contains:</p>
+<ul>
+<li>the channel profile, with the short description and the welcome message parsed as markdown;</li>
+<li>the member ID, name and image of the owners, and of the members whose messages are included or quoted;</li>
+<li>the number of subscribers;</li>
+<li>the last messages, 50 by default, without disappearing messages and reports;</li>
+<li>the time of the update.</li>
+</ul>
+<p>The relay updates the file when the channel content or profile changes, and every 5 minutes by default.
+The relay also writes a CORS configuration for Caddy:
+the web preview can be loaded from any web page
+when <code>allowEmbedding</code> of <code>publicGroupAccess</code> in the channel profile is true,
+and from the origin of <code>groupWebPage</code> otherwise.</p>
+<p>The relay sends its web domain to owners in <code>relayCap</code> of <code>x.grp.relay.acpt</code>, and in <code>x.grp.relay.cap</code> message
+to owners with chat version 18 or later, when the domain differs from the one it last sent in this message.
+Owners store the web domain of each relay.</p>
 <h3 id="subscriber-connection" tabindex="-1">Subscriber connection</h3>
 <p>A subscriber joins a channel through the following flow:</p>
 <ol>
@@ -1031,16 +1095,20 @@ window.addEventListener('click',(e)=>{
 <p><strong>Link retrieval.</strong> The subscriber scans or receives the channel's short link. The client retrieves the link data, which contains the channel profile, owner authorization chain, and list of relay links.</p>
 </li>
 <li>
-<p><strong>Relay link resolution.</strong> For each relay link listed, the client resolves the <code>ConnectionRequestUri</code> from the relay's short link.</p>
+<p><strong>Relay link resolution.</strong> For each relay link listed, the client resolves the <code>ConnectionRequestUri</code> from the relay's short link.
+The client takes the relay's member ID and member key from the entity ID and the root key of the relay link.</p>
 </li>
 <li>
-<p><strong>Connection.</strong> The client connects to relays - the first synchronously, the rest asynchronously. Each connection sends an <code>x.member</code> message with the subscriber's profile (or an incognito profile, created once and shared with all relays), member ID, and member signing key.</p>
+<p><strong>Connection.</strong> The client connects to relays - the first synchronously, the rest asynchronously. Each connection sends an <code>x.member</code> message with the subscriber's profile (or an incognito profile, created once and shared with all relays), member ID, and member signing key.
+The message also contains the member ID of the relay, and it is signed with the member key.</p>
 </li>
 <li>
 <p><strong>Relay acceptance.</strong> Each relay accepts the connection, creates a member record for the subscriber with the configured subscriber role (default <code>observer</code>), and sends an <code>x.grp.link.inv</code> message with the channel profile and group link invitation data.</p>
 </li>
 <li>
-<p><strong>Introduction.</strong> The relay introduces the new subscriber to the channel's moderators and owners by sending an <code>x.grp.mem.new</code> message. It also sends moderator/owner profiles to the subscriber.</p>
+<p><strong>Introduction.</strong> The relay introduces the new subscriber to the channel's moderators and owners by sending an <code>x.grp.mem.new</code> message. It also sends moderator/owner profiles to the subscriber.
+The relay sends the roster after the profiles of owners and before the profiles of admins and moderators
+(see <a href="#rosters">Rosters</a>).</p>
 </li>
 <li>
 <p><strong>History.</strong> If the channel has history sharing enabled, the relay sends recent cached history to the new subscriber.</p>
@@ -1048,7 +1116,10 @@ window.addEventListener('click',(e)=>{
 </ol>
 <p>The subscriber is functional (can receive messages) as soon as at least one relay connection succeeds. Additional relay connections provide redundancy and cross-relay consistency checking.</p>
 <h3 id="message-signing" tabindex="-1">Message signing</h3>
-<p>Messages that alter the channel's roster, profile, or administrative state are cryptographically signed by the sending owner. Content messages are not signed by default; see <a href="#signing-scope-roster-only-content-optional">Signing scope</a> for the rationale.</p>
+<p>Messages that alter the channel's roster, profile, or administrative state
+are cryptographically signed by the sending owner.
+Content messages are not signed by default;
+see <a href="/docs/protocol/channels-overview.html#signing-scope-roster-only-content-optional">Signing scope</a> for the rationale.</p>
 <p><strong>Which messages require signatures:</strong></p>
 <table>
 <thead>
@@ -1107,20 +1178,24 @@ window.addEventListener('click',(e)=>{
 <tr>
 <td><code>x.msg.new</code></td>
 <td>Content message</td>
-<td>Not signed</td>
+<td>Optional</td>
 </tr>
 <tr>
 <td><code>x.msg.update</code></td>
 <td>Edit message</td>
-<td>Not signed</td>
+<td>Optional</td>
 </tr>
 <tr>
 <td><code>x.msg.del</code></td>
 <td>Delete message</td>
-<td>Not signed</td>
+<td>Optional</td>
 </tr>
 </tbody>
 </table>
+<p>Senders sign content messages by the rules of <a href="/docs/protocol/simplex-chat.html#signed-messages">Signed messages</a>:
+for example, <code>x.msg.new</code> when the sender chooses to sign it, when the channel preference <code>signMessages</code> is on,
+or when its text contains a blockchain address.
+Senders also sign <code>x.grp.roster</code>, <code>x.grp.link.mem</code>, <code>x.grp.relay.inv</code> and <code>x.member</code>.</p>
 <p><strong>Signing process:</strong></p>
 <p>The signing context binds the signature to a specific channel and sender:</p>
 <pre><code>bindingPrefix = smpEncode(CBGroup) &lt;&gt; smpEncode(publicGroupId, memberId)
@@ -1141,7 +1216,49 @@ signature     = Ed25519.sign(memberPrivKey, signedBytes)
 <p>No signature is present: the message is accepted only if the event does not require a signature (i.e., the channel does not use relays, or the event is a content message).</p>
 </li>
 </ol>
-<p>If verification fails for a message that requires a signature, the message is rejected and a bad signature event is shown to the user.</p>
+<p>If a group signature fails verification against the sender's known key, the message is rejected for every event,
+and a bad signature event is shown to the user.</p>
+<h3 id="rosters" tabindex="-1">Rosters</h3>
+<p>The roster of a channel is the list of members with <code>member</code>, <code>moderator</code> and <code>admin</code> roles and their member keys.
+Owners are not in the roster: their keys are in the channel link.
+The owner sends the roster to relays, and relays send it to subscribers.</p>
+<p>The roster version is a counter of roster changes kept by the owner, starting from 0.
+When the owner changes the role of a member from or to <code>member</code>, <code>moderator</code> or <code>admin</code>, or removes such a member:</p>
+<ol>
+<li>The owner increments the roster version and sends to relays the signed <code>x.grp.roster</code> message
+with <code>version</code> and <code>fileInv</code> - the size and the SHA-512 digest of the roster blob.
+The blob follows as file chunks with the message ID of <code>x.grp.roster</code>
+(see <a href="/docs/protocol/simplex-chat.html#binary-format-for-sending-files">Binary format for sending files</a>).</li>
+<li>The owner sends <code>x.grp.mem.role</code> or <code>x.grp.mem.del</code> with this version in <code>rosterVersion</code>;
+<code>x.grp.mem.role</code> also contains the key of the member in <code>memberKey</code>.</li>
+</ol>
+<p>The syntax of the roster blob is defined by the following ABNF notation:</p>
+<pre><code class="language-abnf">rosterBlob = memberCount *rosterMember
+memberCount = 2*2 OCTET ; 16-bit big-endian number of members, up to 256
+rosterMember = memberId memberKey memberRole privileges
+memberId = idLength *OCTET
+memberKey = keyLength *OCTET ; X.509 Ed25519 public key
+memberRole = roleLength *OCTET ; &quot;member&quot;, &quot;moderator&quot; or &quot;admin&quot;
+privileges = 2*2 OCTET ; reserved, sent as 0
+idLength = 1*1 OCTET
+keyLength = 1*1 OCTET
+roleLength = 1*1 OCTET
+</code></pre>
+<p>The roster includes members whose keys the owner has, up to 256;
+owners do not assign roles that would make the roster longer.</p>
+<p>When a relay with chat version 19 or later connects, the owner sends it the current roster,
+with version 0 when the channel has no roster yet.
+The relay replies with <code>x.grp.roster.ack</code> with the <code>version</code> when it saves the roster while it is being added,
+and with <code>error</code> when the blob does not match its digest or does not parse.
+The owner then sets the relay status to <code>acknowledged_roster</code> and adds the relay link to the channel link's data,
+or sets the relay status to <code>rejected</code> on error.</p>
+<p>Relays send the stored roster to each new subscriber with chat version 19 or later:
+the owner's signed <code>x.grp.roster</code> message, forwarded with its original bytes, followed by the blob chunks.
+Relays also send it before the pending messages when delivery to a member resumes.</p>
+<p>A subscriber sends <code>x.grp.roster.request</code> to a relay to receive the roster again;
+<code>version</code> is the last roster version that the subscriber holds completely.
+The relay sends its stored roster when it is newer than this version
+and than the version it last sent to this subscriber.</p>
 <h3 id="message-forwarding" tabindex="-1">Message forwarding</h3>
 <p>Content originates on the owner's device and flows through relays to subscribers. The forwarding mechanism preserves the original message bytes, including any signature, without re-encoding:</p>
 <p><strong>Owner to Relay:</strong> The owner sends messages directly to each relay over their SMP connection. Messages are encoded in binary batch format.</p>
@@ -1152,12 +1269,17 @@ signature     = Ed25519.sign(memberPrivKey, signedBytes)
 <li>The delivery task is persisted to the database for delivery reliability - ensuring forwarding can resume after a relay crash.</li>
 </ol>
 <p><strong>Relay to Subscribers:</strong> A delivery task worker reads pending tasks, batches them into delivery jobs, and a delivery job worker sends each job to subscribers in paginated batches (using a cursor over group member IDs).</p>
-<p>For forwarded messages from subscribers to owners (e.g. support scope messages), the relay wraps the message in a forwarding envelope:</p>
+<p>The relay wraps each message it delivers in a forwarding envelope:</p>
 <pre><code>forwardEnvelope = &quot;&gt;&quot; &lt;&gt; smpEncode(GrpMsgForward) &lt;&gt; encodeBatchElement(signedMsg, msgBody)
 </code></pre>
 <p>This preserves the original message's signature bytes verbatim.</p>
+<p>Before the messages of a sender who is not an owner, the relay puts into the batch <code>x.grp.mem.new</code> message
+with the sender's profile, for the recipients that have not received this profile from the relay.
+When these profiles do not fit into the batch, the relay sends them in separate batches before it.</p>
 <h3 id="binary-batch-format" tabindex="-1">Binary batch format</h3>
-<p>Channels use a binary batch format that preserves exact message bytes for signature verification. This is distinct from the JSON array batching used by regular groups.</p>
+<p>Channels use a binary batch format that preserves exact message bytes for signature verification.
+Groups without relays use it for members with chat version 18 or later,
+and JSON array batching for other members (see <a href="/docs/protocol/simplex-chat.html#batches">SimpleX Chat Protocol</a>).</p>
 <pre><code class="language-abnf">binaryBatch    = %s&quot;=&quot; elementCount *batchElement
 elementCount   = 1*1 OCTET                    ; 1-255 elements
 batchElement   = elementLen elementBody
@@ -1166,28 +1288,32 @@ elementLen     = 2*2 OCTET                    ; 16-bit big-endian length
 elementBody    = signedElement / forwardElement / plainElement / fileElement
 
 signedElement  = %s&quot;/&quot; chatBinding sigCount *msgSignature jsonBody
-forwardElement = %s&quot;&gt;&quot; grpMsgForward (signedElement / plainElement)
+forwardElement = %s&quot;&gt;&quot; grpMsgForward (signedElement / plainElement / fileElement)
 plainElement   = %s&quot;{&quot; *OCTET                 ; JSON message body
 fileElement    = %s&quot;F&quot; *OCTET                 ; binary file chunk
 
 chatBinding    = 1*1 OCTET                    ; &quot;G&quot; (group), &quot;D&quot; (direct), &quot;C&quot; (channel)
 sigCount       = 1*1 OCTET                    ; number of signatures (1-255)
-msgSignature   = keyRef sigBytes
+msgSignature   = keyRef sigLength sigBytes
 keyRef         = %s&quot;M&quot;                        ; member key reference
+sigLength      = %x40                         ; signature length, 64
 sigBytes       = 64*64 OCTET                  ; Ed25519 signature
 
 grpMsgForward  = fwdSender brokerTs
 fwdSender      = memberFwd / channelFwd
 memberFwd      = %s&quot;M&quot; memberId memberName    ; attributed to specific member
 channelFwd     = %s&quot;C&quot;                        ; attributed to channel as sender
-brokerTs       = 8*8 OCTET                    ; UTC system time
+memberId       = 1*1 OCTET *OCTET             ; length and bytes
+memberName     = 1*1 OCTET *OCTET             ; length and UTF-8 bytes
+brokerTs       = 8*8 OCTET                    ; 64-bit big-endian seconds since 1970-01-01 UTC
 </code></pre>
 <p>The parser (<code>parseChatMessages</code>) dispatches on the first byte:</p>
 <ul>
-<li><code>'='</code> -&gt; binary batch (new format, used by channels)</li>
+<li><code>'='</code> -&gt; binary batch (used in channels, and in groups for members with chat version 18 or later)</li>
 <li><code>'X'</code> -&gt; compressed (decompress, then re-parse)</li>
 <li><code>'['</code> -&gt; JSON array (legacy group format)</li>
 <li><code>'{'</code> -&gt; single JSON message</li>
+<li><code>'/'</code>, <code>'&gt;'</code>, <code>'F'</code> -&gt; single signed, forwarded or file element</li>
 </ul>
 <p>Forward elements contain the original message bytes verbatim. The relay does not re-encode the inner message. This is what makes signature verification possible after forwarding: the exact bytes that were signed by the owner are preserved through the relay.</p>
 <p>Nested forwarding (<code>&gt;</code> inside <code>&gt;</code>) is explicitly rejected by the parser.</p>
@@ -1195,19 +1321,29 @@ brokerTs       = 8*8 OCTET                    ; UTC system time
 <p>The relay's delivery pipeline has two stages, both backed by persistent database tables for delivery reliability (not for authoritative storage - the relay's database is a delivery queue, not a content database):</p>
 <p><strong>Stage 1: Delivery tasks.</strong> When the relay receives a message from an owner that should be forwarded, it creates a <code>delivery_task</code> record:</p>
 <pre><code>delivery_task:
-  group_id, worker_scope, job_scope,
+  group_id, worker_scope,
+  job_scope_spec_tag, job_scope_include_pending, job_scope_support_gm_id,
   sender_group_member_id, message_id,
   message_from_channel (bool),
-  task_status (new -&gt; processed)
+  update_notification (bool),
+  task_status (new -&gt; processed, or error), task_err_reason, failed
 </code></pre>
 <p>A <strong>task worker</strong> (one per group per scope) reads pending tasks, batches multiple tasks into a single binary batch body, and creates a delivery job.</p>
 <p><strong>Stage 2: Delivery jobs.</strong> A delivery job contains the pre-encoded batch body and a cursor for paginated delivery:</p>
 <pre><code>delivery_job:
-  group_id, worker_scope, job_scope,
+  group_id, worker_scope,
+  job_scope_spec_tag, job_scope_include_pending, job_scope_support_gm_id,
   body (pre-encoded binary batch),
+  sender_group_member_ids,
+  notification (bool),
   cursor_group_member_id,
-  job_status (pending -&gt; complete)
+  job_status (pending -&gt; complete, or error), job_err_reason, failed
 </code></pre>
+<p>Worker scopes are <code>group</code> and <code>member_support</code>.
+Jobs of <code>group</code> scope are <code>delivery_job</code> (to all members), <code>moderators</code> (messages of blocked members),
+and <code>relay_removed</code> (the deletion of the channel or the removal of the relay;
+after its delivery the relay deletes its connections of the channel).
+Jobs of <code>member_support</code> scope deliver to the member of a support chat and to moderators.</p>
 <p>A <strong>job worker</strong> reads the body and delivers it to subscribers in paginated batches. For each page, it loads a bucket of subscribers by cursor position, sends the body to all of them, advances the cursor, and continues until all subscribers have been served. This avoids loading all subscribers into memory at once.</p>
 <p>For subsequent subscribers in a batch, the agent uses a value reference to the first subscriber's message body, avoiding redundant data transmission to the SMP server.</p>
 <p>Messages and events of a blocked member are delivered only to moderators and owners, without notifications. As with other senders, the relay adds the member's profile in <code>x.grp.mem.new</code> for a recipient that has no record of the member, with the block in <code>memberRestrictions</code>, so that a moderator who joined after the block shows the messages as blocked.</p>
@@ -1220,10 +1356,14 @@ brokerTs       = 8*8 OCTET                    ; UTC system time
 </ul>
 <p>This is essentially cache coherence verification - comparing what was received from one cache node against another. TODO: Currently, deduplication only detects the presence of duplicates. The protocol design includes provisions for detecting differences between relay-delivered copies of the same message (hash comparison, UI indicators for discrepancies). This is described in the <a href="https://github.com/simplex-chat/simplex-chat/blob/stable/docs/rfcs/2025-08-11-channels-forwarding.md">channels forwarding RFC</a> and is not yet implemented.</p>
 <h3 id="channel-as-sender-messages" tabindex="-1">Channel-as-sender messages</h3>
-<p>Owners can send messages attributed to the channel rather than to themselves. When <code>asGroup = True</code> is set in the message container, the relay forwards the message with a channel-as-sender tag instead of attributing it to a specific member. On the subscriber side, such messages are displayed as coming from the channel (using the channel's profile image and name) rather than from a specific owner.</p>
+<p>Owners can send messages attributed to the channel rather than to themselves, with <code>asGroup = True</code> in the message container.
+The relay forwards such a message without a signature with the channel-as-sender tag (<code>C</code>), without the sender.
+The relay forwards a signed one as the owner's message, with the owner's member ID and name in the forward header (<code>M</code>).
+On the subscriber side, both are displayed as coming from the channel (using the channel's profile image and name).</p>
 <p>This will be useful for channels with multiple owners (not yet implemented at application level) where the identity of the specific sender should not be visible to subscribers. The relay must respect this directive; ignoring it and revealing the sending owner's identity is a threat vector (detectable out-of-band by members communicating with the owner).</p>
-<p>The forwarding binding prefix for channel-as-sender messages uses <code>CBChannel</code> instead of <code>CBGroup</code>, and includes only the channel's entity ID (not the sender's member ID):</p>
-<pre><code>channelBinding = smpEncode(CBChannel) &lt;&gt; smpEncode(publicGroupId)
+<p>The owner signs a message sent as the channel as other messages,
+with the binding <code>CBGroup</code> over the channel's entity ID and the owner's member ID:</p>
+<pre><code>bindingPrefix = smpEncode(CBGroup) &lt;&gt; smpEncode(publicGroupId, memberId)
 </code></pre>
 <h3 id="member-support-scope" tabindex="-1">Member support scope</h3>
 <p>Channels support a <strong>member support scope</strong> - a private side-channel between a subscriber and the channel's moderators/owners. Messages sent in the support scope are delivered only to moderators and the scoped subscriber, not to all subscribers.</p>

@@ -922,7 +922,7 @@ window.addEventListener('click',(e)=>{
                             </div>
                         </div>
                     </div> -->
-                    <div><p>Revision 1, 2026-04-28</p>
+                    <div><p>Revision 2, 2026-12-17</p>
 <h1 id="simplex-channels-stateful-information-delivery-and-management" tabindex="-1">SimpleX Channels: stateful information delivery and management</h1>
 <h2 id="table-of-contents" tabindex="-1">Table of contents</h2>
 <ul>
@@ -1132,11 +1132,16 @@ window.addEventListener('click',(e)=>{
 <p>Subscribers hold their own received copies. Signed messages are independently verifiable without consulting the relay or owner. Unsigned content depends on cross-relay consistency or future transcript integrity mechanisms.</p>
 <h3 id="identity-and-ownership" tabindex="-1">Identity and ownership</h3>
 <p>A channel's identity is the SHA-256 hash of the genesis root public key, computed at creation time and never changed - even if relays are added, removed, or the channel link is rotated. It is self-authenticating: derived from a key pair that only the channel creator held. It is embedded in the channel's link, distributed in the profile to all members, and used as a binding prefix in all signed messages.</p>
-<p>Subscribers validate that the identity in the link matches the identity in the profile, preventing link substitution. Profile updates that attempt to change the identity are rejected. Full validation that the identity equals the hash of the root key is deferred: if current clients enforced this check, they would reject future rotated links as invalid. The identity is correctly managed today; validation will be enforced with the key rotation protocol. See the <a href="https://github.com/simplex-chat/simplex-chat/blob/stable/docs/rfcs/2026-03-28-group-identity-binding.md">group identity binding RFC</a>.</p>
+<p>Subscribers validate that the identity in the link matches the identity in the profile, preventing link substitution. Profile updates that attempt to change the identity are rejected. Full validation that the identity equals the hash of the root key is deferred: if current clients enforced this check, they would reject future rotated links as invalid. The identity is correctly managed today; validation will be enforced with the key rotation protocol. See the <a href="https://github.com/simplex-chat/simplex-chat/blob/stable/docs/rfcs/done/2026-03-28-group-identity-binding.md">group identity binding RFC</a>.</p>
 <p>The root key does not sign messages directly. Instead, it authorizes owner keys through a signed chain. At creation, the owner generates a root key pair and a separate member key pair for signing. The member key is published as an authorization entry signed by the root key. New owners can be added by any previously authorized owner signing a new entry. Anyone retrieving the channel link can verify this chain without network access.</p>
 <p>The root key is a bootstrap key - it certifies owners, then need not be used again. All owners are cryptographically indistinguishable to subscribers (they all have equally valid authorization chains), which - provided multiple owners were signed by the root key - conceals the creator's identity.</p>
 <p>The channel link is the out-of-band trust anchor - relays and SMP routers cannot modify link content. All members announce their signing keys on joining. Owner keys are verifiable against the link. Role changes (promoting members to admin, moderator) are signed by owners at the protocol level.</p>
-<p>A planned extension will record role changes as a linearly ordered signed roster log with consistent sequencing across all owners, relays, and subscribers. This linearization prevents ambiguous roster states from concurrent unordered changes, and creates a verifiable chain of trust from the channel link through owners to all elevated roles. Out-of-band key verification for non-owner members will further extend this to E2E encrypted conversations.</p>
+<p>The owner records the members with elevated roles and their keys in a roster, signed by the owner,
+with a version that increases with each change (see <a href="/docs/protocol/channels-protocol.html#rosters">Rosters</a>).
+A planned extension will order the roster changes consistently across all owners, relays, and subscribers.
+This linearization prevents ambiguous roster states from concurrent unordered changes,
+and creates a verifiable chain of trust from the channel link through owners to all elevated roles.
+Out-of-band key verification for non-owner members will further extend this to E2E encrypted conversations.</p>
 <h3 id="governance" tabindex="-1">Governance</h3>
 <p>&quot;Management&quot; in &quot;information delivery and management&quot; refers not only to managing content but to managing the channel itself - who can make decisions, and how.</p>
 <p>The low-level protocol supports multiple owners from the initial release. The application-level governance model evolves through a planned progression:</p>
@@ -1149,7 +1154,10 @@ window.addEventListener('click',(e)=>{
 <p><strong>Owners</strong> create the channel, hold the authoritative state and private keys on their devices, publish content, and manage the member roster. Owners sign administrative messages and optionally content messages. A channel must have at least one owner.</p>
 </li>
 <li>
-<p><strong>Relays</strong> receive content from owners and members with posting rights, optionally cache it, and forward it to subscribers. They accept new subscriber connections and introduce them to the channel owners. Relays cannot author messages. A channel must have at least one active relay. Relays are ordinary SimpleX clients - a relay can be operated by anyone (a channel operator, a third-party service provider, or a self-hosted instance) and each creates its own contact address link, bound to the channel's identity. The relay's relationship with the channel is transient - owners can add and remove relays without changing the channel's identity.</p>
+<p><strong>Relays</strong> receive content from owners and members with posting rights, optionally cache it, and forward it to subscribers. They accept new subscriber connections and introduce them to the channel owners. Relays cannot author messages. A channel must have at least one active relay. Relays are ordinary SimpleX clients - a relay can be operated by anyone (a channel operator, a third-party service provider, or a self-hosted instance) and each creates its own contact address link, bound to the channel's identity. The relay's relationship with the channel is transient - owners can add and remove relays without changing the channel's identity.
+Relays can publish web previews of the channels they serve
+(see <a href="/docs/protocol/channels-protocol.html#relay-capabilities-and-web-preview">Relay capabilities and web preview</a>),
+and clients can test relay addresses (see <a href="/docs/protocol/channels-protocol.html#relay-test">Relay test</a>).</p>
 </li>
 <li>
 <p><strong>Subscribers</strong> connect to relays and receive content. They cannot send messages by default, but can be given posting rights.</p>
@@ -1169,7 +1177,9 @@ window.addEventListener('click',(e)=>{
 <p><strong>Double ratchet with post-quantum KEM</strong> (inherited from <a href="https://github.com/simplex-chat/simplexmq/blob/stable/protocol/agent-protocol.md">SimpleX agent layer</a>) - end-to-end encryption for all SMP transport. Not channel-specific - channels inherit it by being built on the agent layer. Future E2E side conversations (support scope, member DMs, private channels) will use the same mechanism.</p>
 </li>
 </ul>
-<p>Content messages are not signed by default to preserve cryptographic deniability - see <a href="#signing-scope-roster-only-content-optional">Signing scope</a>. Owners may opt into signing all content in a future release.</p>
+<p>Content messages are not signed by default to preserve cryptographic deniability -
+see <a href="#signing-scope-roster-only-content-optional">Signing scope</a>.
+Owners can sign all content with the channel preference to sign messages, or sign individual messages.</p>
 <h2 id="security" tabindex="-1">Security</h2>
 <p>This section examines what the architectural properties protect against, where they hold, and where gaps remain.</p>
 <h3 id="design-objectives" tabindex="-1">Design objectives</h3>
@@ -1193,7 +1203,8 @@ window.addEventListener('click',(e)=>{
 <p><strong>Proportional defense.</strong> Changes to roster, channel profile, and permissions can be disruptive and irreversible - they must be authenticated at processing time. Content manipulation is detectable post-hoc through cross-relay consistency, and the authoritative record on the owner's device is unaffected.</p>
 </li>
 </ol>
-<p>Owners will be able to opt into signing content on a per-channel or per-message basis - some publishers want non-repudiable authorship, others prefer deniability.</p>
+<p>Owners can opt into signing content on a per-channel or per-message basis -
+some publishers want non-repudiable authorship, others prefer deniability.</p>
 <h3 id="threat-model" tabindex="-1">Threat model</h3>
 <p>This threat model assumes the <a href="https://github.com/simplex-chat/simplexmq/blob/stable/protocol/security.md">SimpleX network threat model</a> and addresses threats specific to the channel layer.</p>
 <p><strong>A single compromised relay</strong></p>
@@ -1209,7 +1220,11 @@ window.addEventListener('click',(e)=>{
 <li>Undetectably substitute content - subscribers on honest relays receive the original.</li>
 <li>Alter the channel's authoritative state on the owner's device.</li>
 <li>Substitute the channel profile or impersonate an owner - these require valid signatures.</li>
-<li>Replay an old roster or role change to re-elevate a removed or demoted member for existing subscribers - they reject anything older than the roster version they applied (a new joiner with no prior roster can still be served an old one, until it syncs from another relay).</li>
+<li>Replay an old roster or role change to re-elevate a removed or demoted member for existing subscribers -
+they apply an owner's role change or removal that carries a roster version
+only at or above the roster version they applied,
+and a roster only when its version is not below the roster version they applied
+(a new joiner with no prior roster can still be served an old one, until it syncs from another relay).</li>
 <li>Redirect subscribers to a different channel - the entity ID is validated across link and profile.</li>
 <li>Determine subscriber identity or network address - inherited from SMP transport.</li>
 <li>Correlate subscriber participation across channels - each connection uses independent SMP queues. The subscriber chooses their SMP router independently, so collusion between a relay and the relay's SMP router does not compromise connections through a different router.</li>
@@ -1252,7 +1267,7 @@ window.addEventListener('click',(e)=>{
 <h3 id="current-gaps" tabindex="-1">Current gaps</h3>
 <ol>
 <li><strong>Cross-relay consistency detection.</strong> Duplicate messages are silently deduplicated without hash comparison. Designed but not implemented.</li>
-<li><strong>Link entity ID validation.</strong> Deferred to a future version with key rotation. See <a href="https://github.com/simplex-chat/simplex-chat/blob/stable/docs/rfcs/2026-03-28-group-identity-binding.md">group identity binding RFC</a>.</li>
+<li><strong>Link entity ID validation.</strong> Deferred to a future version with key rotation. See <a href="https://github.com/simplex-chat/simplex-chat/blob/stable/docs/rfcs/done/2026-03-28-group-identity-binding.md">group identity binding RFC</a>.</li>
 <li><strong>Multi-relay UX.</strong> Protocol supports multiple relays per subscriber; no UX for monitoring relay-level delivery health. It will be added in v6.5.x.</li>
 </ol>
 <h2 id="future-work" tabindex="-1">Future work</h2>
@@ -1260,7 +1275,8 @@ window.addEventListener('click',(e)=>{
 <p>Currently, relays send recent cached history on join but do not support navigation or search. Planned: history pagination by timestamp or message ID, remote search against relay caches, and selective retrieval of specific message ranges. Relay operators can differentiate on cache depth and search capabilities.</p>
 <h3 id="transcript-integrity" tabindex="-1">Transcript integrity</h3>
 <ul>
-<li><strong>Opt-in content signing.</strong> Per-channel or per-message choice to sign content, making it non-repudiable. This will be released in SimpleX Chat v7.</li>
+<li><strong>Opt-in content signing.</strong> Per-channel or per-message choice to sign content, making it non-repudiable.
+It is available (see <a href="#signing-scope-roster-only-content-optional">Signing scope</a>).</li>
 <li><strong>Subscriber transcript acknowledgment.</strong> Subscribers periodically sign a digest of received history (&quot;I've seen it&quot; rather than &quot;I've authored it&quot;), enabling detection of relay manipulation through diverging digests.</li>
 <li><strong>Merkle tree signing.</strong> Owner periodically publishes a signed Merkle root. Subscribers verify their copies against the owner's authoritative record.</li>
 </ul>
@@ -1271,7 +1287,13 @@ window.addEventListener('click',(e)=>{
 <li><strong>Private channels</strong> where the entire content stream is encrypted to authorized subscribers. The relay becomes a conduit that sees neither content nor identity.</li>
 </ul>
 <h3 id="relay-addition-and-removal" tabindex="-1">Relay addition and removal</h3>
-<p>Dynamic relay addition with cache population from existing relays or owner. Relay removal with subscriber migration. Relay rotation with continuity - new relay connects before old relay is removed. It will be added in v6.5.x.</p>
+<p>Owners can add relays to a channel, announced to subscribers, and relay operators can leave a channel and reject it
+(see <a href="/docs/protocol/channels-protocol.html#relay-addition">Relay addition</a>
+and <a href="/docs/protocol/channels-protocol.html#relay-rejection">Relay rejection</a>).
+Subscribers connect to added relays and remove relays that the channel link no longer lists,
+when their app retrieves the channel link data.
+Planned: cache population of a new relay from existing relays or owner,
+and relay rotation with continuity - new relay connects before old relay is removed.</p>
 <h3 id="governance-evolution" tabindex="-1">Governance evolution</h3>
 <ul>
 <li><strong>Multiple owners (v7):</strong> concurrent administrative authority, any owner acts independently.</li>

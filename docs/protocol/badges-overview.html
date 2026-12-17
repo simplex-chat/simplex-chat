@@ -1098,11 +1098,16 @@ window.addEventListener('click',(e)=>{
 <p>The renewal runs in the background and does not require any action from the user. Recipients accept a badge for seven days after its expiry, and servers for one day, so a renewal delayed by a few days is not visible to contacts.</p>
 <h3 id="presentation" tabindex="-1">Presentation</h3>
 <p>A BBS proof is generated over a string, called the presentation header, and is verified only against the same string. The string binds the proof to the context in which it is presented. Without it, a proof received in one conversation could be copied and presented in another. Between apps the string is sent with the proof, and the recipient checks that it is the string it expects; servers know the string already, so it is not sent to them.</p>
-<p>The context of a conversation is the same string over which message signatures are computed:</p>
+<p>The context of a conversation is a string that identifies the conversation and, in groups and channels, the member:</p>
 <ul>
 <li>In a direct chat it is a hash derived from the state of the end-to-end encryption, which only the two sides hold.</li>
-<li>In a group it is the member's identifier together with the member's signing key.</li>
-<li>In a channel it is the channel's identifier together with the member's identifier, or the channel's identifier alone when a message is sent in the name of the channel.</li>
+<li>In a group it is the member's identifier together with the member's signing key,
+the same string over which the member's message signatures are computed.</li>
+<li>In a channel it is the channel's identifier together with the member's identifier,
+the same string over which the member's message signatures are computed,
+also for messages sent in the name of the channel.
+The proof in the profile of a channel member is bound also to the member's signing key,
+and the proof of a file sent in the name of the channel is bound to the channel's identifier alone.</li>
 </ul>
 <p>A session with a server is identified by the TLS session identifier, which both sides derive from the TLS handshake and which differs on every connection.</p>
 <p>Each time the app sends its profile, whether to a new contact, to a group it joins, or to everyone when the profile is updated, it generates a new proof and includes it. The proof is bound to the conversation in which the profile is sent: in a direct chat to the connection with the contact, in a group to the member's identity in that group, and in a channel to the member's identity established by the channel's roster. In a group the badge is accepted only from a message signed with the member's key, and in a channel it is verified against the key that the roster establishes for the member.</p>
