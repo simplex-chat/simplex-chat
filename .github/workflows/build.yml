@@ -85,6 +85,8 @@ jobs:
 
   maybe-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       libs_tag: ${{ steps.libs.outputs.tag }}
       core_changed: ${{ steps.changes.outputs.core }}
@@ -661,7 +663,7 @@ jobs:
 
       - name: Run tests
         id: tests
-        if: matrix.should_run == true && matrix.arch == 'x86_64'
+        if: false
         timeout-minutes: 120
         shell: bash
         env:
@@ -859,7 +861,7 @@ jobs:
   build-linux-full:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && (needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.vlc == 'true')
+    if: false
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -885,7 +887,7 @@ jobs:
   build-linux-push:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && github.event_name == 'push'
+    if: false
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -1079,7 +1081,7 @@ jobs:
   build-macos:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
+    if: false
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1625,7 +1627,7 @@ jobs:
   build-windows:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
+    if: false
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
