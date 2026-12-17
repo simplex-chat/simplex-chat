@@ -1583,10 +1583,6 @@ jobs:
         shell: bash
         run: apps/layout/ci.sh apple "$RUNNER_TEMP/layout"
 
-# =========================
-#   Layout library on ARM
-# =========================
-
   layout-arm:
     name: "ubuntu-24.04-arm (layout library, arm64 and 32-bit ARM)"
     needs: maybe-release
