@@ -256,6 +256,8 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
   - The stubs replace the libraries in apps/ios/Libraries/sim, where scripts/ios/prepare.sh puts the core built for the simulator.
   - With the stubs, the app opens its database error screen and calls the core no more.
   - The tests run with `-testLanguage en -testRegion US`; a test of dates sets `NSTimeZone.default` to UTC.
+  - build-ios renders the previews on the simulator of these tests and its clone,
+    so a test empties the pasteboard it writes, as a preview shows whether the pasteboard has text.
 
 ### SimpleX Snapshots
 
