@@ -38,6 +38,7 @@ class NamesTest : RecordedApiTest() {
   fun clearNames() {
     NamesModel.set(null, 0, emptyList(), wordsShown = false)
     NamesModel.userId.value = null
+    ChatController.appPrefs.simplexNameBought.set(false)
   }
 
   @Test
@@ -142,7 +143,7 @@ class NamesTest : RecordedApiTest() {
     assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Registered(Instant.parse("2099-01-01T12:00:00Z"), NameShownOn.This)), order.stage)
     setContent {
       CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
-        SimplexNamesView(User.sampleData, setNameByHand = {})
+        SimplexNamesView(User.sampleData)
       }
     }
     onNodeWithText("Until Jan 1, 2099 · opens #1").assertExists()
@@ -227,6 +228,26 @@ class NamesTest : RecordedApiTest() {
     waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Available").fetchSemanticsNodes().isNotEmpty() }
     assertEquals(listOf("/_name search 1 alicebakery.simplex"), synchronized(sent) { sent.toList() })
     onNodeWithText("Register").assertIsEnabled()
+  }
+
+  @Test
+  fun codeEnteredInSearch() = recorded("names/code-prepaid") {
+    val recordedSend = chatSendCmdRetry
+    chatSendCmdRetry = { ctrl, cmd, retryNum -> recordedSend(ctrl, cmd.replace("sn8-4k2p7-9qw3e-mx6tr-8hj52", "NAME_CODE"), retryNum) }
+    var used: Pair<String, CheckedNameCode>? = null
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameSearchView(null, User.sampleData, null, null, ordering = false, onRegister = {}, onRemoveCode = null, onUseCode = { text, checked -> used = text to checked })
+      }
+    }
+    onNodeWithText("Enter name, code or key").assertExists()
+    onNode(hasSetTextAction()).performTextInput("SN8-4K2P7-9QW3E-MX6TR-8HJ52")
+    press("Search")
+    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Use this code").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("This code allows you to register a free name of 8 or more characters, for 2 years.").assertExists()
+    press("Use this code")
+    assertEquals("sn8-4k2p7-9qw3e-mx6tr-8hj52", used?.first)
+    assertIs<CheckedNameCode.Prepaid>(used?.second)
   }
 
   @Test
@@ -391,9 +412,10 @@ class NamesTest : RecordedApiTest() {
     assertEquals(NameOrderStage.Placed("REGISTRATION_ID", RegistrationStage.Registered(Instant.parse("2099-01-01T12:00:00Z"), NameShownOn.Another("alicebakes.simplex"))), order.stage)
     setContent {
       CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
-        SimplexNamesView(User.sampleData, setNameByHand = {})
+        SimplexNamesView(User.sampleData)
       }
     }
+    assertTrue(ChatController.appPrefs.simplexNameBought.get())
     onNodeWithText("SimpleX names").assertExists()
     onNodeWithText("Replaced by alicebakes.simplex").assertExists()
     onNodeWithText("Register a name").assertExists()

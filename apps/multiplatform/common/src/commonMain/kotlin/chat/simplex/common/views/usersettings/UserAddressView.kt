@@ -418,7 +418,7 @@ private fun UserAddressLayout(
                   when {
                     user == null -> {}
                     user.hidden || user.remoteHostId != null -> setNameByHand()
-                    else -> showNamesWelcome(user.remoteHostId, user, setNameByHand)
+                    else -> showGetSimplexName(user.remoteHostId, user)
                   }
                 },
                 iconColor = MaterialTheme.colors.secondary

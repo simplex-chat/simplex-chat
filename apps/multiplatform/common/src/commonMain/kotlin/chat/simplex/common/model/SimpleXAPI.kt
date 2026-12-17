@@ -207,6 +207,7 @@ class AppPreferences {
   val addressCreationCardShown = mkBoolPreference(SHARED_PREFS_ADDRESS_CREATION_CARD_SHOWN, false)
   val supporterBannerShown = mkBoolPreference(SHARED_PREFS_SUPPORTER_BANNER_SHOWN, false)
   val supporterBannerTapped = mkBoolPreference(SHARED_PREFS_SUPPORTER_BANNER_TAPPED, false)
+  val simplexNameBought = mkBoolPreference(SHARED_PREFS_SIMPLEX_NAME_BOUGHT, false)
   val getStakeBannerTapped = mkBoolPreference(SHARED_PREFS_GET_STAKE_BANNER_TAPPED, false)
   val getStakeBannerDismissed = mkBoolPreference(SHARED_PREFS_GET_STAKE_BANNER_DISMISSED, false)
   val showMuteProfileAlert = mkBoolPreference(SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT, true)
@@ -298,6 +299,7 @@ class AppPreferences {
     hintPref(addressCreationCardShown, false),
     hintPref(supporterBannerShown, false),
     hintPref(supporterBannerTapped, false),
+    hintPref(simplexNameBought, false),
     hintPref(getStakeBannerTapped, false),
     hintPref(getStakeBannerDismissed, false),
     hintPref(liveMessageAlertShown, false),
@@ -496,6 +498,7 @@ class AppPreferences {
     private const val SHARED_PREFS_ADDRESS_CREATION_CARD_SHOWN = "AddressCreationCardShown"
     private const val SHARED_PREFS_SUPPORTER_BANNER_SHOWN = "SupporterBannerShown"
     private const val SHARED_PREFS_SUPPORTER_BANNER_TAPPED = "SupporterBannerTapped"
+    private const val SHARED_PREFS_SIMPLEX_NAME_BOUGHT = "SimplexNameBought"
     private const val SHARED_PREFS_GET_STAKE_BANNER_TAPPED = "GetStakeBannerTapped"
     private const val SHARED_PREFS_GET_STAKE_BANNER_DISMISSED = "GetStakeBannerDismissed"
     private const val SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT = "ShowMuteProfileAlert"

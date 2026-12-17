@@ -22,7 +22,6 @@ import chat.simplex.common.views.chat.subscriberCountStr
 import chat.simplex.common.views.chatlist.*
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.names.showNameSearchFor
-import chat.simplex.common.views.usersettings.showSetUserName
 import chat.simplex.common.views.usersettings.simplexTeamUri
 import chat.simplex.res.*
 import kotlinx.coroutines.*
@@ -148,7 +147,7 @@ private fun registerNameInApp(rhId: Long?, domain: SimplexDomain, nameType: Simp
   if (user == null || rhId != null || user.hidden || nameType == SimplexNameType.publicGroup || domain.nameTLD != SimplexTLD.simplex || domain.subDomain.isNotEmpty()) {
     openNameHowTo(uriHandler)
   } else {
-    showNameSearchFor(user, domain.domain) { showSetUserName(user) }
+    showNameSearchFor(user, domain.domain)
   }
 }
 

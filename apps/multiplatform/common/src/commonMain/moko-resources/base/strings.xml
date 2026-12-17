@@ -3478,11 +3478,8 @@
   <string name="v7_1_4_security_audit_descr">Please ask your contacts to upgrade.</string>
   <string name="v7_1_4_security_audit_link">The report is published here.</string>
   <string name="names_welcome_body">One name for your public channel and contact address.</string>
+  <string name="names_welcome_connect">People connect to you by @name.simplex.</string>
   <string name="names_badge_name">name</string>
-  <string name="names_i_have_a_code">I have a code</string>
-  <string name="names_i_own_a_name">I already have a name</string>
-  <string name="names_enter_your_code">Enter your code</string>
-  <string name="names_code_placeholder">Paste your code</string>
   <string name="names_code_covers">This code allows you to register a free name of %1$d or more characters, for %2$d years.</string>
   <string name="names_use_this_code">Use this code</string>
   <string name="names_code_unused">This code is not used yet.</string>
@@ -3594,7 +3591,7 @@
   <string name="names_row_opens_nothing">Opens nothing</string>
   <string name="names_until_not_shown">Until %s · not shown on your address</string>
   <string name="names_order_name_address">Name address</string>
-  <string name="names_connect_via_name">Let people connect to you via name registered with your SimpleX address.</string>
+  <string name="names_enter_name_code_or_key">Enter name, code or key</string>
   <string name="names_order_total">Total</string>
   <string name="names_order_price">Price</string>
   <string name="names_order_paid">Paid</string>

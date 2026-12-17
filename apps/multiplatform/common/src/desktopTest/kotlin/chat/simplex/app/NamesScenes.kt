@@ -48,9 +48,7 @@ private fun recordedTaken(): CR.NameOrderChanged =
 @Composable
 fun RecordedNameCode() = SimpleXTheme {
   val (code, check) = recordedCode()
-  SheetOver(360.dp, sheet = { NameCodeLayout(remember { mutableStateOf(TextFieldValue(code)) }, CheckedNameCode.Prepaid(check), null, onUse = {}) }) {
-    NamesWelcomeView(onRegister = {}, onCode = {}, onOwnName = {})
-  }
+  NameSearchLayout(remember { mutableStateOf(TextFieldValue(code)) }, null, null, null, null, ordering = false, searching = false, onSearch = {}, onRegister = {}, onRemoveCode = null, codeCheck = CheckedNameCode.Prepaid(check))
 }
 
 private fun recordedMoveCheck(): Pair<String, CR.NameMoveCheckR> {
@@ -61,9 +59,7 @@ private fun recordedMoveCheck(): Pair<String, CR.NameMoveCheckR> {
 @Composable
 fun RecordedMoveCode() = SimpleXTheme {
   val (code, r) = recordedMoveCheck()
-  SheetOver(360.dp, sheet = { NameCodeLayout(remember { mutableStateOf(TextFieldValue(code)) }, CheckedNameCode.Owner(r.nameMoveCheck), null, onUse = {}) }) {
-    NamesWelcomeView(onRegister = {}, onCode = {}, onOwnName = {})
-  }
+  NameSearchLayout(remember { mutableStateOf(TextFieldValue(code)) }, null, null, null, null, ordering = false, searching = false, onSearch = {}, onRegister = {}, onRemoveCode = null, codeCheck = CheckedNameCode.Owner(r.nameMoveCheck))
 }
 
 @Composable

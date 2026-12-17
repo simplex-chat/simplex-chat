@@ -179,6 +179,8 @@ data class NameOrder(
 ) {
   val registration: RegistrationStage? get() = (stage as? NameOrderStage.Placed)?.registration
 
+  val bought: Boolean get() = stage is NameOrderStage.Placed || stage is NameOrderStage.Moving
+
   val active: Boolean get() = stage is NameOrderStage.Sending || stage is NameOrderStage.Browser || stage is NameOrderStage.Moving || when (registration) {
     is RegistrationStage.Ordering, is RegistrationStage.Waiting, is RegistrationStage.Registering, is RegistrationStage.SignAgain -> true
     else -> false
@@ -248,12 +250,14 @@ object NamesModel {
     this.userId.value = userId
     this.orders.value = orders
     this.wordsShown.value = wordsShown
+    if (orders.any { it.bought }) ChatController.appPrefs.simplexNameBought.set(true)
   }
 
   fun update(rhId: Long?, userId: Long, order: NameOrder) {
     if (this.rhId.value != rhId || this.userId.value != userId) return
     val others = orders.value.filter { it.nameOrderId != order.nameOrderId }
     orders.value = (others + order).sortedByDescending { it.nameOrderId }
+    if (order.bought) ChatController.appPrefs.simplexNameBought.set(true)
   }
 
   fun remove(rhId: Long?, userId: Long, nameOrderId: Long) {

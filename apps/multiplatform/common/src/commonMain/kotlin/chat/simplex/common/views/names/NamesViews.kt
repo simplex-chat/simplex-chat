@@ -32,7 +32,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -68,31 +67,13 @@ private const val ownedByOther = "owned_by_other"
 
 const val namesTestBuild = false
 
-fun showNamesWelcome(rhId: Long?, user: User, setNameByHand: () -> Unit, opens: NameOpens = NameOpens.Address) {
+fun showGetSimplexName(rhId: Long?, user: User, opens: NameOpens = NameOpens.Address, label: String = "") {
   val depth = ModalManager.start.openModalCount()
-  ModalManager.start.showModalCloseable { close ->
-    val paidInBrowser = namesTestBuild || !badgeStoreAvailable || badgeBrowserAllowed()
-    val codeSheet = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden)
-    val scope = rememberCoroutineScope()
-    ModalBottomSheetLayout(
-      scrimColor = Color.Black.copy(alpha = 0.12F),
-      modifier = Modifier.imePadding(),
-      sheetContent = {
-        NamesSheetContent(360.dp) {
-          NameCodeView(rhId, user) { code, checked ->
-            scope.launch { codeSheet.hide() }
-            showCheckedCode(rhId, user, code, checked, depth, opens)
-          }
-        }
-      },
-      sheetState = codeSheet,
-      sheetShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-    ) {
-      NamesWelcomeView(
-        onRegister = if (paidInBrowser) {{ showNameSearch(rhId, user, null, null, depth, opens) }} else null,
-        onCode = { scope.launch { codeSheet.show() } },
-        onOwnName = { close(); setNameByHand() }
-      )
+  if (appPrefs.simplexNameBought.get()) {
+    showNameSearch(rhId, user, null, null, depth, opens, label)
+  } else {
+    ModalManager.start.showModalCloseable { _ ->
+      NamesWelcomeView(onContinue = { showNameSearch(rhId, user, null, null, depth, opens, label) })
     }
   }
 }
@@ -127,9 +108,9 @@ fun showSimplexNames(user: User, setNameByHand: () -> Unit) {
     loadNameOrders(user.remoteHostId, user)
     withContext(Dispatchers.Main) {
       if (NamesModel.userId.value == user.userId && NamesModel.orders.value.any { it.stage !is NameOrderStage.Draft }) {
-        ModalManager.start.showModal(settings = true, cardScreen = true) { SimplexNamesView(user, setNameByHand) }
+        showYourNames(user)
       } else {
-        showNamesWelcome(user.remoteHostId, user, setNameByHand)
+        showGetSimplexName(user.remoteHostId, user)
       }
     }
   }
@@ -147,10 +128,14 @@ fun showChannelNames(user: User, groupId: Long, claimed: Boolean, setNameByHand:
       when {
         order != null && NamesModel.userId.value == user.userId -> showNameOrder(user.remoteHostId, user, order)
         claimed -> setNameByHand()
-        else -> showNamesWelcome(user.remoteHostId, user, setNameByHand, NameOpens.Channel(groupId))
+        else -> showGetSimplexName(user.remoteHostId, user, NameOpens.Channel(groupId))
       }
     }
   }
+}
+
+private fun showYourNames(user: User) {
+  ModalManager.start.showModal(settings = true, cardScreen = true) { SimplexNamesView(user) }
 }
 
 fun showSimplexName(rhId: Long?, user: User, nameOrderId: Long) {
@@ -217,18 +202,21 @@ private fun showBringInName(rhId: Long?, user: User, code: String, check: NameMo
   }
 }
 
-fun showNameSearchFor(user: User, label: String, setNameByHand: () -> Unit) {
-  if (namesTestBuild || !badgeStoreAvailable || androidPlayStoreCountry.value == "US") {
-    showNameSearch(user.remoteHostId, user, null, null, ModalManager.start.openModalCount(), NameOpens.Address, label)
-  } else {
-    showNamesWelcome(user.remoteHostId, user, setNameByHand)
-  }
+fun showNameSearchFor(user: User, label: String) {
+  showGetSimplexName(user.remoteHostId, user, label = label)
 }
 
 private fun showNameSearch(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, depth: Int, opens: NameOpens, label: String = "") {
   val ordering = mutableStateOf(false)
   ModalManager.start.showModalCloseable { close ->
-    NameSearchView(rhId, user, code, check, ordering.value, onRegister = { name -> startOrder(rhId, user, code, name, depth, ordering, opens) }, onRemoveCode = if (code != null) close else null, initialLabel = label)
+    NameSearchView(
+      rhId, user, code, check, ordering.value,
+      onRegister = { name -> startOrder(rhId, user, code, name, depth, ordering, opens) },
+      onRemoveCode = if (code != null) close else null,
+      initialLabel = label,
+      canPay = namesTestBuild || !badgeStoreAvailable || badgeBrowserAllowed(),
+      onUseCode = if (code == null) {{ text, checked -> showCheckedCode(rhId, user, text, checked, depth, opens) }} else null
+    )
   }
 }
 
@@ -441,14 +429,14 @@ private fun nameStateText(profileName: String, order: NameOrder): String {
 }
 
 @Composable
-fun SimplexNamesView(user: User, setNameByHand: () -> Unit) {
+fun SimplexNamesView(user: User) {
   val orders = NamesModel.orders.value.filter { it.stage !is NameOrderStage.Draft }
   SimplexNamesLayout(
     user.displayName,
     orders,
     NamesModel.wordsShown.value,
     openOrder = { showNameOrder(user.remoteHostId, user, it) },
-    register = { showNamesWelcome(user.remoteHostId, user, setNameByHand) },
+    register = { showGetSimplexName(user.remoteHostId, user) },
     showKey = { showRecoveryKey(user.remoteHostId) }
   )
 }
@@ -615,14 +603,13 @@ private fun MaskedWords() {
 }
 
 @Composable
-fun NamesWelcomeView(onRegister: (() -> Unit)?, onCode: () -> Unit, onOwnName: () -> Unit) {
-  val ownName = stringResource(MR.strings.names_i_own_a_name) to onOwnName
+fun NamesWelcomeView(onContinue: () -> Unit) {
   NamesStep(
     title = stringResource(MR.strings.your_simplex_name),
-    primary = if (onRegister != null) MR.strings.names_register_a_name to onRegister else MR.strings.names_i_have_a_code to onCode,
-    textButtons = if (onRegister != null) listOf(stringResource(MR.strings.names_i_have_a_code) to onCode, ownName) else listOf(ownName)
+    primary = MR.strings.continue_to_next_step to onContinue
   ) {
     NamesText(stringResource(MR.strings.names_welcome_body))
+    NamesText(stringResource(MR.strings.names_welcome_connect))
     Spacer(Modifier.weight(1f))
     NameBadgePicture()
   }
@@ -645,105 +632,62 @@ private fun NameBadgePicture() {
 }
 
 @Composable
-fun NameCodeView(rhId: Long?, user: User, onUse: (String, CheckedNameCode) -> Unit) {
-  val code = remember { mutableStateOf(TextFieldValue("")) }
-  val check = remember { mutableStateOf<CheckedNameCode?>(null) }
-  val checkError = remember { mutableStateOf<String?>(null) }
-  LaunchedEffect(code.value.text) {
-    check.value = null
-    checkError.value = null
-    val text = code.value.text.trim()
-    if (nameCodeComplete(text)) {
-      delay(300)
-      when (val r = chatModel.controller.apiCheckNameCode(rhId, user.userId, text)) {
-        is NameResult.Ok -> check.value = r.value
-        is NameResult.Failed -> checkError.value = chatModel.controller.nameErrorText(r.err)
-      }
-    }
-  }
-  NameCodeLayout(code, check.value, checkError.value, onUse = { c -> onUse(code.value.text.trim(), c) })
-}
-
-@Composable
-internal fun NameCodeLayout(code: MutableState<TextFieldValue>, check: CheckedNameCode?, checkError: String?, onUse: (CheckedNameCode) -> Unit) {
-  val usable = check?.takeIf { it !is CheckedNameCode.Prepaid || it.check.state == NameCodeState.Unused }
-  NamesStep(
-    title = stringResource(MR.strings.names_enter_your_code),
-    primary = (if (check is CheckedNameCode.Owner) MR.strings.continue_to_next_step else MR.strings.names_use_this_code) to { usable?.let(onUse) },
-    primaryEnabled = usable != null
-  ) {
-    NameCodeField(code)
-    when {
-      check is CheckedNameCode.Owner -> NamesText(String.format(stringResource(MR.strings.names_name_code_of), check.check.simplexDomain), color = SimplexGreen)
-      check is CheckedNameCode.Prepaid && usable != null -> NamesText(String.format(stringResource(MR.strings.names_code_covers), check.check.minLength, check.check.years), color = SimplexGreen)
-      check is CheckedNameCode.Prepaid -> NamesText(chatModel.controller.nameCodeStateText(check.check.state), color = MaterialTheme.colors.error)
-      checkError != null -> NamesText(checkError, color = MaterialTheme.colors.error)
-    }
-  }
-}
-
-@Composable
-private fun NameCodeField(code: MutableState<TextFieldValue>) {
-  val clipboard = LocalClipboardManager.current
-  Row(
-    Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(10.dp))
-      .background(MaterialTheme.appColors.sentMessage)
-      .padding(start = 12.dp, end = 4.dp),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    BasicTextField(
-      value = code.value,
-      onValueChange = { code.value = it.copy(text = it.text.uppercase()) },
-      singleLine = true,
-      textStyle = TextStyle.Default.copy(color = MaterialTheme.colors.onBackground, fontFamily = FontFamily.Monospace, fontSize = 15.sp),
-      keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrect = false),
-      cursorBrush = SolidColor(MaterialTheme.colors.primary),
-      modifier = Modifier.weight(1f).padding(vertical = 14.dp),
-      decorationBox = { inner ->
-        Box {
-          if (code.value.text.isEmpty()) Text(stringResource(MR.strings.names_code_placeholder), color = MaterialTheme.colors.secondary, fontFamily = FontFamily.Monospace)
-          inner()
-        }
-      }
-    )
-    TextButton({
-      clipboard.getText()?.text?.trim()?.uppercase()?.let { code.value = TextFieldValue(it, selection = TextRange(it.length)) }
-    }) {
-      Text(stringResource(MR.strings.paste_button), color = MaterialTheme.colors.primary, fontWeight = FontWeight.Medium)
-    }
-  }
-}
-
-@Composable
-fun NameSearchView(rhId: Long?, user: User, code: String?, check: NameCodeCheck?, ordering: Boolean, onRegister: (String) -> Unit, onRemoveCode: (() -> Unit)?, kept: NameOrderKind.Paid? = null, initialLabel: String = "") {
+fun NameSearchView(
+  rhId: Long?,
+  user: User,
+  code: String?,
+  check: NameCodeCheck?,
+  ordering: Boolean,
+  onRegister: (String) -> Unit,
+  onRemoveCode: (() -> Unit)?,
+  kept: NameOrderKind.Paid? = null,
+  initialLabel: String = "",
+  canPay: Boolean = true,
+  onUseCode: ((String, CheckedNameCode) -> Unit)? = null
+) {
   val label = remember { mutableStateOf(TextFieldValue(initialLabel, selection = TextRange(initialLabel.length))) }
   val search = remember { mutableStateOf<NameSearch?>(null) }
+  val codeCheck = remember { mutableStateOf<CheckedNameCode?>(null) }
   val searchError = remember { mutableStateOf<String?>(null) }
   val searching = remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
   fun searchName() {
-    val name = label.value.text + nameTLD
+    val text = label.value.text
     searching.value = true
     scope.launch {
-      val r = chatModel.controller.apiSearchName(rhId, user.userId, name)
+      val checked = if (onUseCode != null && nameCodeForm(text)) chatModel.controller.apiCheckNameCode(rhId, user.userId, text) else null
+      val r = if (checked == null || invalidCode(checked)) chatModel.controller.apiSearchName(rhId, user.userId, text + nameTLD) else null
       searching.value = false
-      if (label.value.text + nameTLD == name) when (r) {
-        is NameResult.Ok -> search.value = r.value
-        is NameResult.Failed -> searchError.value = chatModel.controller.nameErrorText(r.err)
+      if (label.value.text == text) when {
+        r is NameResult.Ok -> search.value = r.value
+        r is NameResult.Failed -> searchError.value = chatModel.controller.nameErrorText(r.err)
+        checked is NameResult.Ok -> codeCheck.value = checked.value
+        checked is NameResult.Failed -> searchError.value = chatModel.controller.nameErrorText(checked.err)
       }
     }
   }
   LaunchedEffect(label.value.text) {
     search.value = null
+    codeCheck.value = null
     searchError.value = null
   }
   LaunchedEffect(Unit) {
     if (initialLabel.isNotEmpty()) searchName()
   }
-  NameSearchLayout(label, code, check, search.value, searchError.value, ordering, searching.value, ::searchName, onRegister, onRemoveCode, kept)
+  val yourNames = onUseCode != null && NamesModel.userId.value == user.userId && NamesModel.orders.value.any { it.stage !is NameOrderStage.Draft }
+  NameSearchLayout(
+    label, code, check, search.value, searchError.value, ordering, searching.value, ::searchName, onRegister, onRemoveCode, kept,
+    canPay = canPay,
+    codeCheck = codeCheck.value,
+    onUseCode = { c -> onUseCode?.invoke(label.value.text, c) },
+    onYourNames = if (yourNames) {{ showYourNames(user) }} else null
+  )
 }
+
+private fun nameCodeForm(text: String): Boolean = text.startsWith("sn") && nameCodeComplete(text)
+
+private fun invalidCode(r: NameResult<CheckedNameCode>): Boolean =
+  r is NameResult.Failed && (r.err as? ChatError.ChatErrorChat)?.errorType.let { it is ChatErrorType.CENameOrderError && it.nameOrderError is NameOrderError.InvalidCode }
 
 @Composable
 internal fun NameSearchLayout(
@@ -757,12 +701,17 @@ internal fun NameSearchLayout(
   onSearch: () -> Unit,
   onRegister: (String) -> Unit,
   onRemoveCode: (() -> Unit)?,
-  kept: NameOrderKind.Paid? = null
+  kept: NameOrderKind.Paid? = null,
+  canPay: Boolean = true,
+  codeCheck: CheckedNameCode? = null,
+  onUseCode: (CheckedNameCode) -> Unit = {},
+  onYourNames: (() -> Unit)? = null
 ) {
   val name = label.value.text + nameTLD
   val found = search?.takeIf { it.simplexDomain == name }
-  val available = found?.takeIf { s -> s.availability.let { it is NameAvailability.Available && (kept == null || it.price <= kept.price) } }
-  val searchable = found == null && label.value.text.length >= (check?.minLength ?: 1) && !searching
+  val available = found?.takeIf { s -> s.availability.let { it is NameAvailability.Available && (kept == null || it.price <= kept.price) } && (canPay || code != null || kept != null) }
+  val usableCode = codeCheck?.takeIf { it !is CheckedNameCode.Prepaid || it.check.state == NameCodeState.Unused }
+  val searchable = found == null && codeCheck == null && label.value.text.length >= (check?.minLength ?: 1) && !searching
   ColumnWithScrollBar(
     Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = 20.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -789,28 +738,39 @@ internal fun NameSearchLayout(
           }
         }
       )
-      Text(nameTLD, color = MaterialTheme.colors.secondary)
+      if (codeCheck == null) Text(nameTLD, color = MaterialTheme.colors.secondary)
     }
     Text(
       when {
         check != null -> String.format(stringResource(MR.strings.names_your_code_covers), check.codeShown, check.minLength)
         kept != null -> String.format(stringResource(MR.strings.names_payment_kept), kept.years)
-        else -> stringResource(MR.strings.names_connect_via_name)
+        else -> stringResource(MR.strings.names_enter_name_code_or_key)
       },
       style = MaterialTheme.typography.caption,
       color = MaterialTheme.colors.secondary
     )
-    if (found != null) {
-      NameSearchResult(found, check?.years, kept)
-    } else if (searchError != null) {
-      Text(searchError, color = MaterialTheme.colors.error)
+    if (onYourNames != null) {
+      Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.appColors.sentMessage).clickable(onClick = onYourNames).padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(stringResource(MR.strings.names_your_names), Modifier.weight(1f))
+        Icon(painterResource(MR.images.ic_chevron_right), null, tint = MaterialTheme.colors.secondary)
+      }
+    }
+    when {
+      codeCheck is CheckedNameCode.Owner -> NamesText(String.format(stringResource(MR.strings.names_name_code_of), codeCheck.check.simplexDomain), color = SimplexGreen)
+      codeCheck is CheckedNameCode.Prepaid && usableCode != null -> NamesText(String.format(stringResource(MR.strings.names_code_covers), codeCheck.check.minLength, codeCheck.check.years), color = SimplexGreen)
+      codeCheck is CheckedNameCode.Prepaid -> NamesText(chatModel.controller.nameCodeStateText(codeCheck.check.state), color = MaterialTheme.colors.error)
+      found != null -> NameSearchResult(found, check?.years, kept)
+      searchError != null -> Text(searchError, color = MaterialTheme.colors.error)
     }
     Spacer(Modifier.weight(1f))
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-      if (found == null) {
-        NamesPrimaryButton(MR.strings.search_verb, enabled = searchable, onSearch)
-      } else {
-        NamesPrimaryButton(if (kept != null) MR.strings.names_register_with_payment else MR.strings.names_register, enabled = available != null && !ordering) { onRegister(name) }
+      when {
+        codeCheck != null -> NamesPrimaryButton(if (codeCheck is CheckedNameCode.Owner) MR.strings.continue_to_next_step else MR.strings.names_use_this_code, enabled = usableCode != null) { usableCode?.let(onUseCode) }
+        found == null -> NamesPrimaryButton(MR.strings.search_verb, enabled = searchable, onSearch)
+        else -> NamesPrimaryButton(if (kept != null) MR.strings.names_register_with_payment else MR.strings.names_register, enabled = available != null && !ordering) { onRegister(name) }
       }
       TextButtonBelowOnboardingButton(if (onRemoveCode != null) stringResource(MR.strings.names_remove_code) else "", onRemoveCode)
     }
@@ -1579,14 +1539,26 @@ private fun previewOrder(stage: NameOrderStage) = NameOrder(
 @Preview
 @Composable
 fun PreviewNamesWelcome() {
-  SimpleXTheme { NamesWelcomeView(onRegister = {}, onCode = {}, onOwnName = {}) }
+  SimpleXTheme { NamesWelcomeView(onContinue = {}) }
 }
 
 @Preview
 @Composable
 fun PreviewNameCode() {
   SimpleXTheme {
-    NameCodeLayout(remember { mutableStateOf(TextFieldValue("SN8-4K2P7-9QW3E-MX6TR-8HJ52")) }, CheckedNameCode.Prepaid(NameCodeCheck(codeShown = "SN8-4K2P7…8HJ52", minLength = 8, years = 5, state = NameCodeState.Unused)), null, onUse = {})
+    NameSearchLayout(
+      remember { mutableStateOf(TextFieldValue("sn8-4k2p7-9qw3e-mx6tr-8hj52")) },
+      null,
+      null,
+      null,
+      null,
+      ordering = false,
+      searching = false,
+      onSearch = {},
+      onRegister = {},
+      onRemoveCode = null,
+      codeCheck = CheckedNameCode.Prepaid(NameCodeCheck(codeShown = "SN8-4K2P7…8HJ52", minLength = 8, years = 5, state = NameCodeState.Unused))
+    )
   }
 }
 
