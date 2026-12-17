@@ -276,6 +276,7 @@ static void errors(void) {
   check(sxl_text(tree, 2, 1) == SXL_OK && sxl_set_children(tree, 2, (SxlNode[]){1}, 1) == SXL_BAD_ARG, "children of a text: SXL_BAD_ARG");
   check(sxl_style_enum(tree, 9, SXL_S_WRAP, SXL_WRAP) == SXL_NO_NODE, "an unknown node: SXL_NO_NODE");
   check(sxl_style_enum(tree, 1, SXL_S_JUSTIFY, 99) == SXL_BAD_ARG && sxl_style_enum(tree, 1, (SxlEnumStyle)99, 0) == SXL_BAD_ARG, "an enumeration value out of range: SXL_BAD_ARG");
+  check(sxl_style_enum(tree, 1, SXL_S_TEXT_WIDTH, SXL_TEXT_FIT) == SXL_BAD_ARG && sxl_style_enum(tree, 2, SXL_S_TEXT_WIDTH, SXL_TEXT_FIT) == SXL_OK, "a text width mode of a box: SXL_BAD_ARG");
   check(sxl_style_float(tree, 1, SXL_S_GROW, NAN) == SXL_BAD_ARG && sxl_style_float(tree, 1, SXL_S_GROW, -1) == SXL_BAD_ARG, "a grow factor that is not a number or negative: SXL_BAD_ARG");
   SxlValue percent = {SXL_PERCENT, 10};
   check(sxl_style_value(tree, 1, SXL_S_MARGIN, SXL_EDGE_ALL, percent) == SXL_BAD_ARG && sxl_style_value(tree, 1, SXL_S_WIDTH, SXL_EDGE_TOP, points(1)) == SXL_BAD_ARG, "a percentage margin or a width with an edge: SXL_BAD_ARG");

@@ -197,7 +197,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
     and the changed frames listed, the trailer after the last line, references, a reference set again,
     the errors returned at the boundary, caller ids, rounding to the pixels of a point scale.
   - `sxlayout-records`: the layout records of tests/records.txt in both text width modes and both directions;
-    nested trees of 50, 100 and 200 levels, each laid out to its frames of tests/records.c,
+    nested trees of 50, 100 and 200 levels in both text width modes, each laid out to its frames of tests/records.c,
     and within 16.7 ms when the ARM programs run natively;
     Kiwi's degenerate system of 360 variables solved to the sum of Kiwi's test; a constraint refused by Kiwi.
   - `sxlayout-conform`: Chrome's layouts of tests/css/fixtures.txt, Taffy's fixtures in the library's styles.

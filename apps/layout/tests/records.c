@@ -708,7 +708,7 @@ static bc_tree *build(Scenario *sc, Mode mode) {
   if (tree == NULL) fail("out of memory", "");
   bc_set_env(tree, 0, sc->env[0]);
   for (int i = 0; i < sc->count; i++) {
-    bc_style style = mode_style(sc->nodes[i].style, mode);
+    bc_style style = sc->nodes[i].text ? mode_style(sc->nodes[i].style, mode) : sc->nodes[i].style;
     if (bc_add(tree, sc->nodes[i].parent, &style, sc->nodes[i].text ? &sc->texts[i] : NULL) != i) fail("nodes must be listed in depth-first order in ", sc->name);
   }
   for (int i = 0; i < sc->count; i++) {
@@ -851,7 +851,8 @@ static int chain(Writer *w, int parent, const char *direction) {
   char props[64];
   snprintf(props, sizeof props, "dir=%s grow=1 shrink=1 m=10", direction);
   int link = box(w, parent, props);
-  box(w, parent, "grow=1 shrink=1 minw=20 maxw=20 minh=20 maxh=20 m=10");
+  emit(w, "%d text t=1 grow=1 shrink=1 minw=20 maxw=20 minh=20 maxh=20 m=10", parent);
+  w->nodes++;
   box(w, parent, "w=20 h=20 m=10");
   return link;
 }
@@ -935,13 +936,13 @@ static void deep_solve(Writer *w, int depth) {
   free(rels.text);
 }
 
-static void hostile(Scenario *sc, double frame_ms, uint64_t expected_hash) {
+static void hostile(Scenario *sc, Mode mode, double frame_ms, uint64_t expected_hash) {
   double times[RUNS], spent = 0;
   int n = 0;
   uint64_t hash = 0;
   bc_result result = BC_OK;
   while (n == 0 || (spent < RUN_US && n < RUNS)) {
-    bc_tree *tree = build(sc, MODE_CSS);
+    bc_tree *tree = build(sc, mode);
     double t0 = now_us();
     result = bc_layout(tree, 0, sc->width, sc->height, false);
     times[n] = now_us() - t0;
@@ -959,11 +960,11 @@ static void hostile(Scenario *sc, double frame_ms, uint64_t expected_hash) {
   qsort(times, (size_t)n, sizeof *times, compare_doubles);
   double median = times[n / 2] / 1000;
   if (frame_ms > 0) {
-    check(result == BC_OK && median <= frame_ms, "hostile %s layout %.3f ms, median of %d, within %.1f ms", sc->name, median, n, frame_ms);
+    check(result == BC_OK && median <= frame_ms, "hostile %s %s layout %.3f ms, median of %d, within %.1f ms", sc->name, MODES[mode], median, n, frame_ms);
   } else {
-    check(result == BC_OK, "hostile %s layout %.3f ms, median of %d", sc->name, median, n);
+    check(result == BC_OK, "hostile %s %s layout %.3f ms, median of %d", sc->name, MODES[mode], median, n);
   }
-  check(hash == expected_hash, "hostile %s frames %016llx, expected %016llx", sc->name, (unsigned long long)hash, (unsigned long long)expected_hash);
+  check(hash == expected_hash, "hostile %s %s frames %016llx, expected %016llx", sc->name, MODES[mode], (unsigned long long)hash, (unsigned long long)expected_hash);
 }
 
 typedef struct {
@@ -1019,7 +1020,9 @@ static void hostile_trees(double frame_ms) {
   }
   Scenario *list;
   int count = load(w.text, &list);
-  for (int k = 0; k < count; k++) hostile(&list[k], frame_ms, hash_named(list[k].name));
+  for (int k = 0; k < count; k++) {
+    for (int mode = MODE_CSS; mode <= MODE_FIT; mode++) hostile(&list[k], (Mode)mode, frame_ms, hash_named(list[k].name));
+  }
 }
 
 static void wall(void) {

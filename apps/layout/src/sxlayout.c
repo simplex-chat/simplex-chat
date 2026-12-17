@@ -269,7 +269,7 @@ SxlResult sxl_style_enum(SxlTree *t, SxlNode node, SxlEnumStyle style, int32_t v
       s.overlay = value == SXL_POSITION_ABSOLUTE;
       break;
     case SXL_S_TEXT_WIDTH:
-      if (value != SXL_TEXT_CSS && value != SXL_TEXT_FIT) return SXL_BAD_ARG;
+      if (e->text == NULL || (value != SXL_TEXT_CSS && value != SXL_TEXT_FIT)) return SXL_BAD_ARG;
       e->text_width = (SxlTextWidth)value;
       apply(t, i);
       return SXL_OK;
