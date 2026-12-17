@@ -164,7 +164,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
-import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe, maybeToList)
 import Data.Ord (Down (..), comparing)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -762,7 +762,9 @@ getChatPreviews db cxt user withPCC pagination query = do
   cReqChats <- getContactRequestChatPreviews_ db user pagination query
   connChats <- if withPCC then getContactConnectionChatPreviews_ db user pagination query else pure []
   let refs = sortTake $ concat [directChats, groupChats, localChats, cReqChats, connChats]
-  mapM (runExceptT <$> getChatPreview) refs
+  directPreview <- getDirectChatPreviews_ db cxt user refs
+  groupPreview <- getGroupChatPreviews_ db cxt user refs
+  mapM (runExceptT <$> getChatPreview directPreview groupPreview) refs
   where
     ts :: AChatPreviewData -> UTCTime
     ts (ACPD _ cpd) = case cpd of
@@ -775,10 +777,10 @@ getChatPreviews db cxt user withPCC pagination query = do
       PTLast count -> take count . sortBy (comparing $ Down . ts)
       PTAfter _ count -> reverse . take count . sortBy (comparing ts)
       PTBefore _ count -> take count . sortBy (comparing $ Down . ts)
-    getChatPreview :: AChatPreviewData -> ExceptT StoreError IO AChat
-    getChatPreview (ACPD cType cpd) = case cType of
-      SCTDirect -> getDirectChatPreview_ db cxt user cpd
-      SCTGroup -> getGroupChatPreview_ db cxt user cpd
+    getChatPreview :: (ChatPreviewData 'CTDirect -> Either StoreError AChat) -> (ChatPreviewData 'CTGroup -> Either StoreError AChat) -> AChatPreviewData -> ExceptT StoreError IO AChat
+    getChatPreview directPreview groupPreview (ACPD cType cpd) = case cType of
+      SCTDirect -> liftEither $ directPreview cpd
+      SCTGroup -> liftEither $ groupPreview cpd
       SCTLocal -> getLocalChatPreview_ db user cpd
       SCTContactRequest -> let (ContactRequestPD _ chat) = cpd in pure chat
       SCTContactConnection -> let (ContactConnectionPD _ chat) = cpd in pure chat
@@ -902,16 +904,24 @@ findDirectChatPreviews_ db User {userId} pagination clq =
       PTAfter ts count -> DB.query db (query <> " AND ct.chat_ts > ? ORDER BY ct.chat_ts ASC LIMIT ?") (params :. (ts, count))
       PTBefore ts count -> DB.query db (query <> " AND ct.chat_ts < ? ORDER BY ct.chat_ts DESC LIMIT ?") (params :. (ts, count))
 
-getDirectChatPreview_ :: DB.Connection -> StoreCxt -> User -> ChatPreviewData 'CTDirect -> ExceptT StoreError IO AChat
-getDirectChatPreview_ db cxt user (DirectChatPD _ contactId lastItemId_ stats) = do
-  contact <- getContact db cxt user contactId
-  ts <- liftIO getCurrentTime
-  lastItem <- case lastItemId_ of
-    Just lastItemId -> do
-      previewItem <- liftIO $ safeGetDirectItem db user contact ts lastItemId
-      pure [previewItem]
-    Nothing -> pure []
-  pure $ AChat SCTDirect (Chat (DirectChat contact) lastItem stats)
+getDirectChatPreviews_ :: DB.Connection -> StoreCxt -> User -> [AChatPreviewData] -> IO (ChatPreviewData 'CTDirect -> Either StoreError AChat)
+getDirectChatPreviews_ db cxt user@User {userId} refs = do
+  ts <- getCurrentTime
+  contacts <- getContactsByIds db cxt user ts [contactId | ACPD _ (DirectChatPD _ contactId _ _) <- refs]
+  items <- itemRowsById <$> DB.query db (directChatItemQuery <> " WHERE i.user_id = ? AND i.chat_item_id" <> inIdList) (userId, IdList itemIds)
+  itemReactions <- getDirectCIReactionsByIds db user itemIds
+  let previewItem itemId =
+        safeToDirectItem ts itemId $ case M.lookup itemId items of
+          Just row -> withReactions <$> toDirectChatItem ts row
+          Nothing -> Left $ SEChatItemNotFound itemId
+        where
+          withReactions (CChatItem md ci) = CChatItem md ci {reactions = M.findWithDefault [] itemId itemReactions}
+  pure $ \(DirectChatPD _ contactId lastItemId_ stats) -> do
+    contact <- maybe (Left $ SEContactNotFound contactId) Right $ M.lookup contactId contacts
+    pure $ AChat SCTDirect (Chat (DirectChat contact) (map previewItem $ maybeToList lastItemId_) stats)
+  where
+    itemIds :: [ChatItemId]
+    itemIds = [itemId | ACPD _ (DirectChatPD _ _ (Just itemId) _) <- refs]
 
 findGroupChatPreviews_ :: DB.Connection -> User -> PaginationByTime -> ChatListQuery -> IO [AChatPreviewData]
 findGroupChatPreviews_ db User {userId} pagination clq =
@@ -1023,16 +1033,31 @@ findGroupChatPreviews_ db User {userId} pagination clq =
       PTAfter ts count -> DB.query db (query <> " AND g.chat_ts > ? ORDER BY g.chat_ts ASC LIMIT ?") (params :. (ts, count))
       PTBefore ts count -> DB.query db (query <> " AND g.chat_ts < ? ORDER BY g.chat_ts DESC LIMIT ?") (params :. (ts, count))
 
-getGroupChatPreview_ :: DB.Connection -> StoreCxt -> User -> ChatPreviewData 'CTGroup -> ExceptT StoreError IO AChat
-getGroupChatPreview_ db cxt user (GroupChatPD _ groupId lastItemId_ stats) = do
-  groupInfo <- getGroupInfo db cxt user groupId
-  ts <- liftIO getCurrentTime
-  lastItem <- case lastItemId_ of
-    Just lastItemId -> do
-      previewItem <- liftIO $ safeGetGroupItem db user groupInfo ts lastItemId
-      pure [previewItem]
-    Nothing -> pure []
-  pure $ AChat SCTGroup (Chat (GroupChat groupInfo Nothing) lastItem stats)
+getGroupChatPreviews_ :: DB.Connection -> StoreCxt -> User -> [AChatPreviewData] -> IO (ChatPreviewData 'CTGroup -> Either StoreError AChat)
+getGroupChatPreviews_ db cxt user@User {userId, userContactId} refs = do
+  ts <- getCurrentTime
+  groups <- getGroupInfosByIds db cxt user ts [groupId | ACPD _ (GroupChatPD _ groupId _ _) <- refs]
+  items <- itemRowsById <$> DB.query db (groupChatItemQuery <> " WHERE i.user_id = ? AND i.chat_item_id" <> inIdList) (userId, IdList itemIds)
+  itemMentions <- getGroupCIMentionsByIds db itemIds
+  itemReactions <- getGroupCIReactionsByIds db user itemIds
+  let previewItem g itemId =
+        safeToGroupItem ts itemId $ case M.lookup itemId items of
+          Just row -> withMentionsReactions <$> toGroupChatItem ts userContactId g row
+          Nothing -> Left $ SEChatItemNotFound itemId
+        where
+          withMentionsReactions (CChatItem md ci) =
+            let mentions = M.findWithDefault M.empty itemId itemMentions
+                reactions = M.findWithDefault [] (itemId, memberId' <$> chatItemMember g ci) itemReactions
+             in CChatItem md ci {mentions, reactions}
+  pure $ \(GroupChatPD _ groupId lastItemId_ stats) -> do
+    groupInfo <- maybe (Left $ SEGroupNotFound groupId) Right $ M.lookup groupId groups
+    pure $ AChat SCTGroup (Chat (GroupChat groupInfo Nothing) (map (previewItem groupInfo) $ maybeToList lastItemId_) stats)
+  where
+    itemIds :: [ChatItemId]
+    itemIds = [itemId | ACPD _ (GroupChatPD _ _ (Just itemId) _) <- refs]
+
+itemRowsById :: [ChatItemRow :. r] -> Map ChatItemId (ChatItemRow :. r)
+itemRowsById = M.fromListWith (\_ row -> row) . map (\row@(((itemId, _, _, _, _, _, _, _) :. _) :. _) -> (itemId, row))
 
 findLocalChatPreviews_ :: DB.Connection -> User -> PaginationByTime -> ChatListQuery -> IO [AChatPreviewData]
 findLocalChatPreviews_ db User {userId} pagination clq =
@@ -2747,24 +2772,27 @@ getDirectChatItem db User {userId} contactId itemId = ExceptT $ do
     getItem =
       DB.query
         db
-        [sql|
-          SELECT
-            -- ChatItem
-            i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
-            i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
-            i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
-            i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
-            -- CIFile
-            f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
-            -- DirectQuote
-            ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent
-          FROM chat_items i
-          LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
-          LEFT JOIN chat_items ri ON ri.user_id = i.user_id AND ri.contact_id = i.contact_id AND ri.shared_msg_id = i.quoted_shared_msg_id
-          WHERE i.user_id = ? AND i.contact_id = ? AND i.chat_item_id = ?
-        |]
+        (directChatItemQuery <> " WHERE i.user_id = ? AND i.contact_id = ? AND i.chat_item_id = ?")
         (userId, contactId, itemId)
+
+directChatItemQuery :: Query
+directChatItemQuery =
+  [sql|
+    SELECT
+      -- ChatItem
+      i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
+      i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
+      i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
+      i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
+      i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
+      -- CIFile
+      f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
+      -- DirectQuote
+      ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent
+    FROM chat_items i
+    LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
+    LEFT JOIN chat_items ri ON ri.user_id = i.user_id AND ri.contact_id = i.contact_id AND ri.shared_msg_id = i.quoted_shared_msg_id
+  |]
 
 getDirectChatItemIdByText :: DB.Connection -> UserId -> Int64 -> SMsgDirection d -> Text -> ExceptT StoreError IO ChatItemId
 getDirectChatItemIdByText db userId contactId msgDir quotedMsg =
@@ -3166,53 +3194,56 @@ getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = 
     getItem =
       DB.query
         db
-        [sql|
-          SELECT
-            -- ChatItem
-            i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
-            i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
-            i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
-            i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
-            -- CIFile
-            f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
-            -- CIMeta forwardedByMember, showGroupAsSender
-            i.forwarded_by_group_member_id, i.show_group_as_sender,
-            -- GroupMember
-            m.group_member_id, m.group_id, m.index_in_group, m.member_id, m.peer_chat_min_version, m.peer_chat_max_version, m.member_role, m.member_category,
-            m.member_status, m.show_messages, m.member_restriction, m.invited_by, m.invited_by_group_member_id, m.local_display_name, m.contact_id, m.contact_profile_id, p.contact_profile_id,
-            p.display_name, p.full_name, p.short_descr, p.description, p.image, p.contact_link, p.chat_peer_type, p.local_alias, p.preferences, p.preferences_json,
-            p.badge_proof, p.badge_pres_header, p.badge_expiry, p.badge_type, p.badge_verified, p.badge_extra, p.badge_master_key, p.badge_signature, p.badge_key_idx, p.contact_domain, p.contact_domain_proof, p.contact_domain_verified,
-            m.created_at, m.updated_at,
-            m.support_chat_ts, m.support_chat_items_unread, m.support_chat_items_member_attention, m.support_chat_items_mentions, m.support_chat_last_msg_from_member_ts, m.member_pub_key, m.relay_link, m.member_security_code, m.member_security_code_verified_at,
-            -- quoted ChatItem
-            ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent,
-            -- quoted GroupMember
-            rm.group_member_id, rm.group_id, rm.index_in_group, rm.member_id, rm.peer_chat_min_version, rm.peer_chat_max_version, rm.member_role, rm.member_category,
-            rm.member_status, rm.show_messages, rm.member_restriction, rm.invited_by, rm.invited_by_group_member_id, rm.local_display_name, rm.contact_id, rm.contact_profile_id, rp.contact_profile_id,
-            rp.display_name, rp.full_name, rp.short_descr, rp.description, rp.image, rp.contact_link, rp.chat_peer_type, rp.local_alias, rp.preferences, rp.preferences_json,
-            rp.badge_proof, rp.badge_pres_header, rp.badge_expiry, rp.badge_type, rp.badge_verified, rp.badge_extra, rp.badge_master_key, rp.badge_signature, rp.badge_key_idx, rp.contact_domain, rp.contact_domain_proof, rp.contact_domain_verified,
-            rm.created_at, rm.updated_at,
-            rm.support_chat_ts, rm.support_chat_items_unread, rm.support_chat_items_member_attention, rm.support_chat_items_mentions, rm.support_chat_last_msg_from_member_ts, rm.member_pub_key, rm.relay_link, rm.member_security_code, rm.member_security_code_verified_at,
-            -- deleted by GroupMember
-            dbm.group_member_id, dbm.group_id, dbm.index_in_group, dbm.member_id, dbm.peer_chat_min_version, dbm.peer_chat_max_version, dbm.member_role, dbm.member_category,
-            dbm.member_status, dbm.show_messages, dbm.member_restriction, dbm.invited_by, dbm.invited_by_group_member_id, dbm.local_display_name, dbm.contact_id, dbm.contact_profile_id, dbp.contact_profile_id,
-            dbp.display_name, dbp.full_name, dbp.short_descr, dbp.description, dbp.image, dbp.contact_link, dbp.chat_peer_type, dbp.local_alias, dbp.preferences, dbp.preferences_json,
-            dbp.badge_proof, dbp.badge_pres_header, dbp.badge_expiry, dbp.badge_type, dbp.badge_verified, dbp.badge_extra, dbp.badge_master_key, dbp.badge_signature, dbp.badge_key_idx, dbp.contact_domain, dbp.contact_domain_proof, dbp.contact_domain_verified,
-            dbm.created_at, dbm.updated_at,
-            dbm.support_chat_ts, dbm.support_chat_items_unread, dbm.support_chat_items_member_attention, dbm.support_chat_items_mentions, dbm.support_chat_last_msg_from_member_ts, dbm.member_pub_key, dbm.relay_link, dbm.member_security_code, dbm.member_security_code_verified_at
-          FROM chat_items i
-          LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
-          LEFT JOIN group_members m ON m.group_member_id = i.group_member_id
-          LEFT JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
-          LEFT JOIN chat_items ri ON ri.shared_msg_id = i.quoted_shared_msg_id AND ri.group_id = i.group_id
-          LEFT JOIN group_members rm ON rm.group_member_id = ri.group_member_id
-          LEFT JOIN contact_profiles rp ON rp.contact_profile_id = COALESCE(rm.member_profile_id, rm.contact_profile_id)
-          LEFT JOIN group_members dbm ON dbm.group_member_id = i.item_deleted_by_group_member_id
-          LEFT JOIN contact_profiles dbp ON dbp.contact_profile_id = COALESCE(dbm.member_profile_id, dbm.contact_profile_id)
-          WHERE i.user_id = ? AND i.group_id = ? AND i.chat_item_id = ?
-        |]
+        (groupChatItemQuery <> " WHERE i.user_id = ? AND i.group_id = ? AND i.chat_item_id = ?")
         (userId, groupId, itemId)
+
+groupChatItemQuery :: Query
+groupChatItemQuery =
+  [sql|
+    SELECT
+      -- ChatItem
+      i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
+      i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
+      i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
+      i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
+      i.timed_ttl, i.timed_delete_at, i.item_live, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
+      -- CIFile
+      f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
+      -- CIMeta forwardedByMember, showGroupAsSender
+      i.forwarded_by_group_member_id, i.show_group_as_sender,
+      -- GroupMember
+      m.group_member_id, m.group_id, m.index_in_group, m.member_id, m.peer_chat_min_version, m.peer_chat_max_version, m.member_role, m.member_category,
+      m.member_status, m.show_messages, m.member_restriction, m.invited_by, m.invited_by_group_member_id, m.local_display_name, m.contact_id, m.contact_profile_id, p.contact_profile_id,
+      p.display_name, p.full_name, p.short_descr, p.description, p.image, p.contact_link, p.chat_peer_type, p.local_alias, p.preferences, p.preferences_json,
+      p.badge_proof, p.badge_pres_header, p.badge_expiry, p.badge_type, p.badge_verified, p.badge_extra, p.badge_master_key, p.badge_signature, p.badge_key_idx, p.contact_domain, p.contact_domain_proof, p.contact_domain_verified,
+      m.created_at, m.updated_at,
+      m.support_chat_ts, m.support_chat_items_unread, m.support_chat_items_member_attention, m.support_chat_items_mentions, m.support_chat_last_msg_from_member_ts, m.member_pub_key, m.relay_link, m.member_security_code, m.member_security_code_verified_at,
+      -- quoted ChatItem
+      ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent,
+      -- quoted GroupMember
+      rm.group_member_id, rm.group_id, rm.index_in_group, rm.member_id, rm.peer_chat_min_version, rm.peer_chat_max_version, rm.member_role, rm.member_category,
+      rm.member_status, rm.show_messages, rm.member_restriction, rm.invited_by, rm.invited_by_group_member_id, rm.local_display_name, rm.contact_id, rm.contact_profile_id, rp.contact_profile_id,
+      rp.display_name, rp.full_name, rp.short_descr, rp.description, rp.image, rp.contact_link, rp.chat_peer_type, rp.local_alias, rp.preferences, rp.preferences_json,
+      rp.badge_proof, rp.badge_pres_header, rp.badge_expiry, rp.badge_type, rp.badge_verified, rp.badge_extra, rp.badge_master_key, rp.badge_signature, rp.badge_key_idx, rp.contact_domain, rp.contact_domain_proof, rp.contact_domain_verified,
+      rm.created_at, rm.updated_at,
+      rm.support_chat_ts, rm.support_chat_items_unread, rm.support_chat_items_member_attention, rm.support_chat_items_mentions, rm.support_chat_last_msg_from_member_ts, rm.member_pub_key, rm.relay_link, rm.member_security_code, rm.member_security_code_verified_at,
+      -- deleted by GroupMember
+      dbm.group_member_id, dbm.group_id, dbm.index_in_group, dbm.member_id, dbm.peer_chat_min_version, dbm.peer_chat_max_version, dbm.member_role, dbm.member_category,
+      dbm.member_status, dbm.show_messages, dbm.member_restriction, dbm.invited_by, dbm.invited_by_group_member_id, dbm.local_display_name, dbm.contact_id, dbm.contact_profile_id, dbp.contact_profile_id,
+      dbp.display_name, dbp.full_name, dbp.short_descr, dbp.description, dbp.image, dbp.contact_link, dbp.chat_peer_type, dbp.local_alias, dbp.preferences, dbp.preferences_json,
+      dbp.badge_proof, dbp.badge_pres_header, dbp.badge_expiry, dbp.badge_type, dbp.badge_verified, dbp.badge_extra, dbp.badge_master_key, dbp.badge_signature, dbp.badge_key_idx, dbp.contact_domain, dbp.contact_domain_proof, dbp.contact_domain_verified,
+      dbm.created_at, dbm.updated_at,
+      dbm.support_chat_ts, dbm.support_chat_items_unread, dbm.support_chat_items_member_attention, dbm.support_chat_items_mentions, dbm.support_chat_last_msg_from_member_ts, dbm.member_pub_key, dbm.relay_link, dbm.member_security_code, dbm.member_security_code_verified_at
+    FROM chat_items i
+    LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
+    LEFT JOIN group_members m ON m.group_member_id = i.group_member_id
+    LEFT JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
+    LEFT JOIN chat_items ri ON ri.shared_msg_id = i.quoted_shared_msg_id AND ri.group_id = i.group_id
+    LEFT JOIN group_members rm ON rm.group_member_id = ri.group_member_id
+    LEFT JOIN contact_profiles rp ON rp.contact_profile_id = COALESCE(rm.member_profile_id, rm.contact_profile_id)
+    LEFT JOIN group_members dbm ON dbm.group_member_id = i.item_deleted_by_group_member_id
+    LEFT JOIN contact_profiles dbp ON dbp.contact_profile_id = COALESCE(dbm.member_profile_id, dbm.contact_profile_id)
+  |]
 
 getGroupChatItemIdByText :: DB.Connection -> User -> GroupId -> Maybe ContactName -> Text -> ExceptT StoreError IO ChatItemId
 getGroupChatItemIdByText db User {userId, localDisplayName = userName} groupId contactName_ quotedMsg =
@@ -3501,14 +3532,62 @@ getGroupCIMentions db ciId =
         WHERE r.chat_item_id = ?
       |]
       (Only ciId)
-  where
-    mentionedMember :: (ContactName, MemberId, Maybe GroupMemberId, Maybe GroupMemberRole, Maybe Text, Maybe Text) -> (ContactName, CIMention)
-    mentionedMember (name, memberId, gmId_, mRole_, displayName_, localAlias) =
-      let memberRef = case (gmId_, mRole_, displayName_) of
-            (Just groupMemberId, Just memberRole, Just displayName) ->
-              Just CIMentionMember {groupMemberId, displayName, localAlias, memberRole}
-            _ -> Nothing
-       in (name, CIMention {memberId, memberRef})
+
+mentionedMember :: (ContactName, MemberId, Maybe GroupMemberId, Maybe GroupMemberRole, Maybe Text, Maybe Text) -> (ContactName, CIMention)
+mentionedMember (name, memberId, gmId_, mRole_, displayName_, localAlias) =
+  let memberRef = case (gmId_, mRole_, displayName_) of
+        (Just groupMemberId, Just memberRole, Just displayName) ->
+          Just CIMentionMember {groupMemberId, displayName, localAlias, memberRole}
+        _ -> Nothing
+   in (name, CIMention {memberId, memberRef})
+
+getGroupCIMentionsByIds :: DB.Connection -> [ChatItemId] -> IO (Map ChatItemId (Map MemberName CIMention))
+getGroupCIMentionsByIds db itemIds =
+  M.map M.fromList . M.fromListWith (flip (<>)) . map (\(Only itemId :. row) -> (itemId, [mentionedMember row]))
+    <$> DB.query
+      db
+      ( [sql|
+          SELECT r.chat_item_id, r.display_name, r.member_id, m.group_member_id, m.member_role, p.display_name, p.local_alias
+          FROM chat_item_mentions r
+          LEFT JOIN group_members m ON r.group_id = m.group_id AND r.member_id = m.member_id
+          LEFT JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
+          WHERE r.chat_item_id
+        |]
+          <> inIdList
+      )
+      (Only (IdList itemIds))
+
+getDirectCIReactionsByIds :: DB.Connection -> User -> [ChatItemId] -> IO (Map ChatItemId [CIReactionCount])
+getDirectCIReactionsByIds db User {userId} itemIds =
+  M.fromListWith (flip (<>)) . map (\(Only itemId :. row) -> (itemId, [toCIReaction row]))
+    <$> DB.query
+      db
+      ( [sql|
+          SELECT i.chat_item_id, r.reaction, MAX(r.reaction_sent), COUNT(r.chat_item_reaction_id)
+          FROM chat_items i
+          JOIN chat_item_reactions r ON r.contact_id = i.contact_id AND r.shared_msg_id = i.shared_msg_id
+          WHERE i.user_id = ? AND i.chat_item_id
+        |]
+          <> inIdList
+          <> " GROUP BY i.chat_item_id, r.reaction"
+      )
+      (userId, IdList itemIds)
+
+getGroupCIReactionsByIds :: DB.Connection -> User -> [ChatItemId] -> IO (Map (ChatItemId, Maybe MemberId) [CIReactionCount])
+getGroupCIReactionsByIds db User {userId} itemIds =
+  M.fromListWith (flip (<>)) . map (\(itemMember :. row) -> (itemMember, [toCIReaction row]))
+    <$> DB.query
+      db
+      ( [sql|
+          SELECT i.chat_item_id, r.item_member_id, r.reaction, MAX(r.reaction_sent), COUNT(r.chat_item_reaction_id)
+          FROM chat_items i
+          JOIN chat_item_reactions r ON r.group_id = i.group_id AND r.shared_msg_id = i.shared_msg_id
+          WHERE i.user_id = ? AND i.chat_item_id
+        |]
+          <> inIdList
+          <> " GROUP BY i.chat_item_id, r.item_member_id, r.reaction"
+      )
+      (userId, IdList itemIds)
 
 getACIReactions :: DB.Connection -> AChatItem -> IO AChatItem
 getACIReactions db aci@(AChatItem _ md chat ci@ChatItem {meta = CIMeta {itemSharedMsgId}}) = case itemSharedMsgId of

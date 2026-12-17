@@ -27,6 +27,8 @@ import qualified Data.Aeson.TH as J
 import qualified Data.ByteString.Base64 as B64
 import Data.ByteString.Char8 (ByteString)
 import Data.Int (Int64)
+import Data.Map.Strict (Map)
+import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -59,13 +61,14 @@ import Simplex.Messaging.Util (AnyError (..))
 import Simplex.Messaging.Version
 import UnliftIO.STM
 #if defined(dbPostgres)
-import Database.PostgreSQL.Simple (Only (..), Query, SqlError, (:.) (..))
+import Database.PostgreSQL.Simple (In (..), Only (..), Query, SqlError, (:.) (..))
 import Database.PostgreSQL.Simple.Errors (constraintViolation)
 import Database.PostgreSQL.Simple.SqlQQ (sql)
 #else
 import Database.SQLite.Simple (Only (..), Query, SQLError, (:.) (..))
 import qualified Database.SQLite.Simple as SQL
 import Database.SQLite.Simple.QQ (sql)
+import Simplex.Messaging.Util (encodeJSON)
 #endif
 
 data ChatLockEntity
@@ -220,6 +223,22 @@ handleSQLError err e
 mkStoreError :: E.SomeException -> StoreError
 mkStoreError = SEInternalError . show
 {-# INLINE mkStoreError #-}
+
+newtype IdList = IdList [Int64]
+
+instance DB.ToField IdList where
+#if defined(dbPostgres)
+  toField (IdList ids) = DB.toField (In ids)
+#else
+  toField (IdList ids) = DB.toField (encodeJSON ids)
+#endif
+
+inIdList :: Query
+#if defined(dbPostgres)
+inIdList = " IN ?"
+#else
+inIdList = " IN (SELECT value FROM json_each(?))"
+#endif
 
 fileInfoQuery :: Query
 fileInfoQuery =
@@ -962,6 +981,21 @@ getGroupInfoRow db cxt User {userId, userContactId} groupId = ExceptT $ do
       -- mu.user_id steers the planner to idx_group_members_group_id; contact_id index is quadratic over all groups
       (groupInfoQuery <> " WHERE g.group_id = ? AND g.user_id = ? AND mu.user_id = ? AND mu.contact_id = ?")
       (groupId, userId, userId, userContactId)
+
+getGroupInfosByIds :: DB.Connection -> StoreCxt -> User -> UTCTime -> [GroupId] -> IO (Map GroupId GroupInfo)
+getGroupInfosByIds db cxt User {userId, userContactId} currentTs groupIds = do
+  tags <- getChatTags
+  M.fromListWith (\_ g -> g) . map (withTags tags . toGroupInfo_ currentTs cxt userContactId [])
+    <$> DB.query
+      db
+      (groupInfoQuery <> " WHERE g.user_id = ? AND mu.user_id = ? AND mu.contact_id = ? AND g.group_id" <> inIdList)
+      (userId, userId, userContactId, IdList groupIds)
+  where
+    getChatTags :: IO (Map GroupId [ChatTagId])
+    getChatTags =
+      M.fromListWith (flip (<>)) . map (\(groupId, tagId) -> (groupId, [tagId]))
+        <$> DB.query db ("SELECT group_id, chat_tag_id FROM chat_tags_chats WHERE group_id" <> inIdList) (Only (IdList groupIds))
+    withTags tags g@GroupInfo {groupId} = (groupId, (g :: GroupInfo) {chatTags = M.findWithDefault [] groupId tags})
 
 setPreparedGroupLinkInfo_ :: DB.Connection -> GroupInfo -> ConnReqContact -> ConnReqUriHash -> Maybe Int64 -> Maybe Int64 -> UTCTime -> IO ()
 setPreparedGroupLinkInfo_ db GroupInfo {groupId, membership} cReq cReqHash customUserProfileId publicMemberCount_ currentTs = do

@@ -47,6 +47,7 @@ module Simplex.Chat.Store.Direct
     getContactByName,
     getContactToConnect,
     getContact,
+    getContactsByIds,
     getContactViaShortLinkToConnect,
     getContactIdByName,
     updateContactProfile,
@@ -104,6 +105,8 @@ import Data.Bifunctor (first)
 import Data.Either (rights)
 import Data.Functor (($>))
 import Data.Int (Int64)
+import Data.Map.Strict (Map)
+import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Time.Clock (UTCTime (..), getCurrentTime)
@@ -986,27 +989,44 @@ getContact_ db cxt user@User {userId} contactId deleted = do
   ExceptT . firstRow (toContact currentTs cxt user chatTags) (SEContactNotFound contactId) $
     DB.query
       db
-      [sql|
-        SELECT
-          -- Contact
-          ct.contact_id, ct.contact_profile_id, ct.local_display_name, cp.display_name, cp.full_name, cp.short_descr, cp.description, cp.image, cp.contact_link, cp.chat_peer_type, cp.local_alias, ct.contact_used, ct.contact_status, ct.enable_ntfs, ct.send_rcpts, ct.favorite,
-          cp.preferences, cp.preferences_json, ct.user_preferences, ct.created_at, ct.updated_at, ct.chat_ts, ct.conn_full_link_to_connect, ct.conn_short_link_to_connect, ct.welcome_shared_msg_id, ct.request_shared_msg_id, ct.contact_request_id, cr2.rejection_supported,
-          ct.contact_group_member_id, ct.contact_grp_inv_sent, ct.grp_direct_inv_link, ct.grp_direct_inv_from_group_id, ct.grp_direct_inv_from_group_member_id, ct.grp_direct_inv_from_member_conn_id, ct.grp_direct_inv_started_connection,
-          ct.ui_themes, ct.chat_deleted, ct.custom_data, ct.chat_item_ttl, ct.chat_layout,
-          cp.badge_proof, cp.badge_pres_header, cp.badge_expiry, cp.badge_type, cp.badge_verified, cp.badge_extra, cp.badge_master_key, cp.badge_signature, cp.badge_key_idx,
-          cp.contact_domain, cp.contact_domain_proof, cp.contact_domain_verified,
-          -- Connection
-          c.connection_id, c.agent_conn_id, c.conn_level, c.via_contact, c.via_user_contact_link, c.via_group_link, c.group_link_id, c.xcontact_id, c.custom_user_profile_id, c.conn_status, c.conn_type, c.contact_conn_initiated, c.local_alias,
-          c.contact_id, c.group_member_id, c.user_contact_link_id, c.created_at, c.security_code, c.security_code_verified_at, c.pq_support, c.pq_encryption, c.pq_snd_enabled, c.pq_rcv_enabled, c.auth_err_counter, c.quota_err_counter,
-          c.conn_chat_version, c.peer_chat_min_version, c.peer_chat_max_version
-        FROM contacts ct
-        JOIN contact_profiles cp ON ct.contact_profile_id = cp.contact_profile_id
-        LEFT JOIN connections c ON c.contact_id = ct.contact_id
-        LEFT JOIN contact_requests cr2 ON cr2.contact_request_id = ct.contact_request_id
-        WHERE ct.user_id = ? AND ct.contact_id = ?
-          AND ct.deleted = ?
-      |]
+      (contactQuery <> " WHERE ct.user_id = ? AND ct.contact_id = ? AND ct.deleted = ?")
       (userId, contactId, BI deleted)
+
+contactQuery :: Query
+contactQuery =
+  [sql|
+    SELECT
+      -- Contact
+      ct.contact_id, ct.contact_profile_id, ct.local_display_name, cp.display_name, cp.full_name, cp.short_descr, cp.description, cp.image, cp.contact_link, cp.chat_peer_type, cp.local_alias, ct.contact_used, ct.contact_status, ct.enable_ntfs, ct.send_rcpts, ct.favorite,
+      cp.preferences, cp.preferences_json, ct.user_preferences, ct.created_at, ct.updated_at, ct.chat_ts, ct.conn_full_link_to_connect, ct.conn_short_link_to_connect, ct.welcome_shared_msg_id, ct.request_shared_msg_id, ct.contact_request_id, cr2.rejection_supported,
+      ct.contact_group_member_id, ct.contact_grp_inv_sent, ct.grp_direct_inv_link, ct.grp_direct_inv_from_group_id, ct.grp_direct_inv_from_group_member_id, ct.grp_direct_inv_from_member_conn_id, ct.grp_direct_inv_started_connection,
+      ct.ui_themes, ct.chat_deleted, ct.custom_data, ct.chat_item_ttl, ct.chat_layout,
+      cp.badge_proof, cp.badge_pres_header, cp.badge_expiry, cp.badge_type, cp.badge_verified, cp.badge_extra, cp.badge_master_key, cp.badge_signature, cp.badge_key_idx,
+      cp.contact_domain, cp.contact_domain_proof, cp.contact_domain_verified,
+      -- Connection
+      c.connection_id, c.agent_conn_id, c.conn_level, c.via_contact, c.via_user_contact_link, c.via_group_link, c.group_link_id, c.xcontact_id, c.custom_user_profile_id, c.conn_status, c.conn_type, c.contact_conn_initiated, c.local_alias,
+      c.contact_id, c.group_member_id, c.user_contact_link_id, c.created_at, c.security_code, c.security_code_verified_at, c.pq_support, c.pq_encryption, c.pq_snd_enabled, c.pq_rcv_enabled, c.auth_err_counter, c.quota_err_counter,
+      c.conn_chat_version, c.peer_chat_min_version, c.peer_chat_max_version
+    FROM contacts ct
+    JOIN contact_profiles cp ON ct.contact_profile_id = cp.contact_profile_id
+    LEFT JOIN connections c ON c.contact_id = ct.contact_id
+    LEFT JOIN contact_requests cr2 ON cr2.contact_request_id = ct.contact_request_id
+  |]
+
+getContactsByIds :: DB.Connection -> StoreCxt -> User -> UTCTime -> [ContactId] -> IO (Map ContactId Contact)
+getContactsByIds db cxt user@User {userId} currentTs contactIds = do
+  tags <- getChatTags
+  M.fromListWith (\_ ct -> ct) . map (withTags tags . toContact currentTs cxt user [])
+    <$> DB.query
+      db
+      (contactQuery <> " WHERE ct.user_id = ? AND ct.deleted = 0 AND ct.contact_id" <> inIdList)
+      (userId, IdList contactIds)
+  where
+    getChatTags :: IO (Map ContactId [ChatTagId])
+    getChatTags =
+      M.fromListWith (flip (<>)) . map (\(contactId, tagId) -> (contactId, [tagId]))
+        <$> DB.query db ("SELECT contact_id, chat_tag_id FROM chat_tags_chats WHERE contact_id" <> inIdList) (Only (IdList contactIds))
+    withTags tags ct@Contact {contactId} = (contactId, (ct :: Contact) {chatTags = M.findWithDefault [] contactId tags})
 
 getUserByContactRequestId :: DB.Connection -> Int64 -> ExceptT StoreError IO User
 getUserByContactRequestId db contactRequestId = do
