@@ -82,8 +82,8 @@ active_home: true
         .sd-icon path, .sd-icon polygon { fill: #0095e7; }
         .dark .sd-icon path, .dark .sd-icon polygon { fill: #c8feff; }
         @media screen and (min-width: 1016px), screen and (max-width: 1015px) and (orientation: landscape) {
-            .sd-sale-banner { top: auto; bottom: calc(22px + var(--cover-bottom-ext, 0px)); transform: translateX(calc(-50% - max(0px, 50% + var(--cover-socials-w, 435px) + 54px - 50vw))); font-size: 16px; text-align: center; background-image: none; -webkit-text-fill-color: #ffffff; color: #ffffff; }
-            [dir="rtl"] .sd-sale-banner { transform: translateX(calc(-50% + max(0px, 50% + var(--cover-socials-w, 435px) + 54px - 50vw))); }
+            .sd-sale-banner { --sd-shift: max(0px, 50% + var(--cover-socials-w, 435px) + 54px - 50vw); top: auto; bottom: calc(22px + var(--cover-bottom-ext, 0px)); transform: translateX(calc(-50% - var(--sd-shift))); font-size: 16px; text-align: center; background-image: none; -webkit-text-fill-color: #ffffff; color: #ffffff; }
+            [dir="rtl"] .sd-sale-banner { transform: translateX(calc(-50% + var(--sd-shift))); }
             .sd-lead, .sd-tail { display: block; }
             .sd-icon path, .sd-icon polygon { fill: #ffffff; }
         }

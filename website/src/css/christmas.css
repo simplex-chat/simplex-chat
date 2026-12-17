@@ -2,18 +2,18 @@
     display: none;
 }
 
-html.christmas .sd-lead,
-html.christmas .sd-tail {
+html.christmas .sd-sale-banner:not(.sd-plain) .sd-lead,
+html.christmas .sd-sale-banner:not(.sd-plain) .sd-tail {
     display: none;
 }
 
-html.christmas .sd-christmas {
+html.christmas .sd-sale-banner:not(.sd-plain) .sd-christmas {
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
-html.christmas .sd-sale-banner {
+html.christmas .sd-sale-banner:not(.sd-plain) {
     padding: 10px 18px;
     border-radius: 20px;
     background: linear-gradient(90deg, #ffb55d 0%, #fff494 50%, #fbffdd 100%);
@@ -27,16 +27,40 @@ html.christmas .sd-sale-banner {
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
 
+html.christmas .sd-sale-banner.sd-compact {
+    padding: 6px 14px;
+    font-size: 15px;
+}
+
+html.christmas .sd-sale-banner.sd-compact .sd-christmas {
+    gap: 6px;
+}
+
+html.christmas .sd-sale-banner.sd-compact .sd-christmas svg {
+    width: 18px;
+    height: 18px;
+}
+
+html.christmas .sd-sale-banner.sd-hidden {
+    display: none;
+}
+
 @media screen and (min-width: 1016px), screen and (max-width: 1015px) and (orientation: landscape) {
-    html.christmas .sd-sale-banner {
+    html.christmas .sd-sale-banner:not(.sd-plain) {
         --sd-shift: max(0px,
             50% + var(--cover-socials-w, 435px) + 54px - 50vw,
             50% + 24px + var(--sec-vwu) * 4 + var(--sec-vhu) * 129.96 * 0.4914 - var(--sec-w) / 2);
-        transform: translateX(calc(-50% - var(--sd-shift)));
     }
 
-    html.christmas[dir="rtl"] .sd-sale-banner {
-        transform: translateX(calc(-50% + var(--sd-shift)));
+    html.christmas .sd-sale-banner.sd-above {
+        left: 30px;
+        bottom: calc(72px + var(--cover-bottom-ext, 0px));
+        transform: none;
+    }
+
+    html.christmas[dir="rtl"] .sd-sale-banner.sd-above {
+        left: auto;
+        right: 30px;
     }
 }
 
