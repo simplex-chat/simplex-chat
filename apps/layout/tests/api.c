@@ -255,6 +255,10 @@ static void references(void) {
   SxlResult result = sxl_layout(tree, 1, 300, INFINITY, SXL_LTR);
   bool frames = frame_is(tree, 2, 0, 0, 200, 160) && frame_is(tree, 3, 0, 0, 200, 60) && frame_is(tree, 4, 10, 10, 180, 40) && frame_is(tree, 5, 0, 60, 200, 100);
   check(ref == SXL_OK && result == SXL_OK && frames, "a maximum width referenced to the image's width, record K2");
+  ref = sxl_ref(tree, 3, SXL_MAX_WIDTH, 5, SXL_WIDTH, 0.5f, 0);
+  result = sxl_layout(tree, 1, 300, INFINITY, SXL_LTR);
+  frames = frame_is(tree, 3, 0, 0, 100, 80) && frame_is(tree, 4, 10, 10, 80, 60);
+  check(ref == SXL_OK && result == SXL_OK && frames, "a second reference to the same property replaces the first");
   check(sxl_ref(tree, 5, SXL_WIDTH, 3, SXL_WIDTH, 1, 0) == SXL_CYCLE, "a reference that closes a cycle refused");
   sxl_remove(tree, 5);
   check(sxl_layout(tree, 1, 300, INFINITY, SXL_LTR) == SXL_BAD_REF, "a reference to a removed node refused at layout");

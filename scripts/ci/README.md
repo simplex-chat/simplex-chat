@@ -194,8 +194,8 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   | build-windows | windows-latest, MSYS2 UCRT64 | `windows` | Windows x86-64 | Windows x86-64 |
 
   - `sxlayout-api`: the C API of include/sxlayout.h: both text width modes, right to left, a changed text measured alone
-    and the changed frames listed, the trailer after the last line, references, the errors returned at the boundary,
-    caller ids, rounding to the pixels of a point scale.
+    and the changed frames listed, the trailer after the last line, references, a reference set again,
+    the errors returned at the boundary, caller ids, rounding to the pixels of a point scale.
   - `sxlayout-records`: the layout records of tests/records.txt in both text width modes and both directions;
     nested trees of 50, 100 and 200 levels, each laid out to its frames of tests/records.c,
     and within 16.7 ms when the ARM programs run natively;

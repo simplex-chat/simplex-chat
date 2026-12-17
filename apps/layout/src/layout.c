@@ -1341,18 +1341,24 @@ bc_result bc_ref(bc_tree *t, int target, bc_prop prop, const bc_term *terms, int
   }
   bc_result graph = acyclic(t, target, terms, count);
   if (graph != BC_OK) return graph;
-  int r = t->free_ref;
-  if (r >= 0) {
-    t->free_ref = t->refs[r].next;
-  } else {
-    if (t->nrefs == t->cap_refs) {
-      int capacity = t->cap_refs > 0 ? 2 * t->cap_refs : 8;
-      bc_ref_entry *refs = realloc(t->refs, (size_t)capacity * sizeof *refs);
-      if (refs == NULL) return BC_FAILED;
-      t->refs = refs;
-      t->cap_refs = capacity;
+  int r = t->nodes[target].ref_first;
+  while (r >= 0 && t->refs[r].prop != prop) r = t->refs[r].next;
+  if (r < 0) {
+    r = t->free_ref;
+    if (r >= 0) {
+      t->free_ref = t->refs[r].next;
+    } else {
+      if (t->nrefs == t->cap_refs) {
+        int capacity = t->cap_refs > 0 ? 2 * t->cap_refs : 8;
+        bc_ref_entry *refs = realloc(t->refs, (size_t)capacity * sizeof *refs);
+        if (refs == NULL) return BC_FAILED;
+        t->refs = refs;
+        t->cap_refs = capacity;
+      }
+      r = t->nrefs++;
     }
-    r = t->nrefs++;
+    t->refs[r].next = t->nodes[target].ref_first;
+    t->nodes[target].ref_first = r;
   }
   bc_ref_entry *ref = &t->refs[r];
   ref->target = target;
@@ -1361,8 +1367,6 @@ bc_result bc_ref(bc_tree *t, int target, bc_prop prop, const bc_term *terms, int
   ref->offset = offset;
   ref->lost = false;
   memcpy(ref->terms, terms, (size_t)count * sizeof *terms);
-  ref->next = t->nodes[target].ref_first;
-  t->nodes[target].ref_first = r;
   bc_dirty(t, target);
   for (int k = 0; k < count; k++) {
     if (terms[k].node >= 0) bc_dirty(t, terms[k].node);
