@@ -1784,7 +1784,7 @@ testAcceptNotPendingRefused =
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
       cathMemId <- memberIdByName bob "cath"
-      sendGroupEvent currentMembers bob 1 $ XGrpLinkAcpt GAAccepted GRObserver cathMemId
+      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRObserver cathMemId
       concurrentlyN_
         [ alice <## "error: x.grp.link.acpt: member is not pending",
           cath <## "error: x.grp.link.acpt: member is not pending"
@@ -1798,7 +1798,7 @@ testAcceptRoleRefused =
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
       cathMemId <- memberIdByName bob "cath"
-      sendGroupEvent currentMembers bob 1 $ XGrpLinkAcpt GAAccepted GRRelay cathMemId
+      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRRelay cathMemId
       concurrentlyN_
         [ alice <## "error: x.grp.link.acpt: relay or unknown role can't be assigned",
           cath <## "error: x.grp.link.acpt: relay or unknown role can't be assigned"
@@ -13933,8 +13933,8 @@ sendGroupEvent getRecipients cc groupId evt =
           void $ sendGroupMessage' user g recipients evt
     runExceptT sendToRecipients `runReaderT` chatController cc >>= either (fail . show) pure
 
-currentMembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
-currentMembers db cxt user gInfo = filter memberCurrent <$> getGroupMembers db cxt user gInfo
+currentGroupMembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
+currentGroupMembers db cxt user gInfo = filter memberCurrent <$> getGroupMembers db cxt user gInfo
 
 relayConnIdToMember :: TestCC -> T.Text -> IO ByteString
 relayConnIdToMember cc name = do
