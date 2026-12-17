@@ -31,8 +31,10 @@ Released receivers parse compressed messages.
 ## Test
 
 Groups.hs, "roster of 231 members reaches the relay and new subscribers", at the default chunk size:
-- the owner has 230 members with roster keys and promotes cath to admin, so the roster blob takes two chunks;
-- a new subscriber then joins and sees cath as admin, which it learns only from the roster.
+- the owner has 230 members with roster keys and 16-byte member IDs, as apps create them (Store/Groups.hs:687),
+  and promotes cath to admin, so the roster blob takes two chunks, 16402 bytes;
+- a new subscriber then joins and sees cath as admin, which it learns only from the roster;
+- without the fix, the test fails.
 
 ```ci-tests
 /SimpleX chat client/group tests/channels/
