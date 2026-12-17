@@ -110,6 +110,7 @@ data NameSearch = NameSearch {simplexDomain :: StrJSON "SimplexDomain" SimplexDo
 data NameAvailability
   = NAAvailable {price :: USDCents, years :: Int, terms :: Maybe NameTermsText}
   | NARegistered {expiresAt :: Maybe UTCTime}
+  | NAOpensChat {expiresAt :: Maybe UTCTime}
   | NAReserved
   | NATooShort {minLength :: Int}
   deriving (Show)

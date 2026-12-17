@@ -266,10 +266,12 @@ struct NamesFlowView: View {
                 user: user,
                 code: code,
                 check: check,
+                opens: flow.target,
                 initialLabel: label,
                 canPay: namesPaidInBrowser(),
                 onUseCode: code == nil ? useCode : nil,
                 onYourNames: { flow.push(.names) },
+                onUseName: useName,
                 onRegister: { name in startOrder(code: code, name: name) }
             )
         case let .selectAnother(taken): selectAnother(taken)
@@ -333,6 +335,32 @@ struct NamesFlowView: View {
         switch checked {
         case let .prepaid(check): flow.push(.search(code: code, check: check))
         case let .owner(check): flow.push(.bringIn(code: code, check: check))
+        }
+    }
+
+    private func useName(_ name: String) {
+        let target = flow.target
+        let depth = flow.orderDepth
+        Task {
+            do {
+                switch target {
+                case .address:
+                    let u = try await apiSetUserDomain(name)
+                    await MainActor.run { ChatModel.shared.updateUser(u) }
+                case let .channel(groupId):
+                    guard case let .group(groupInfo, _)? = ChatModel.shared.getGroupChat(groupId)?.chatInfo else { return }
+                    var access = groupInfo.groupProfile.publicGroup?.publicGroupAccess ?? PublicGroupAccess()
+                    access.groupDomainClaim = SimplexDomainClaim(domain: name)
+                    let gInfo = try await apiSetPublicGroupAccess(groupId, access: access)
+                    await MainActor.run { ChatModel.shared.updateGroup(gInfo) }
+                case .channelDeleted, .nothing:
+                    return
+                }
+                await loadNameOrders(user)
+                await MainActor.run { flow.closeTo(depth: depth) }
+            } catch {
+                logger.error("useName: \(responseError(error))")
+            }
         }
     }
 
@@ -416,7 +444,7 @@ struct NamesFlowView: View {
             nil
         }
         let kept: (price: Int64, years: Int)? = if case let .paid(price, years) = taken.kind { (price, years) } else { nil }
-        return NameSearchView(user: user, code: check == nil ? nil : "", check: check, kept: kept, onRegister: { name in selectName(taken, name) })
+        return NameSearchView(user: user, code: check == nil ? nil : "", check: check, opens: taken.opens, kept: kept, onRegister: { name in selectName(taken, name) })
     }
 
     private func selectName(_ taken: NameOrder, _ name: String) {
@@ -623,11 +651,13 @@ struct NameSearchView: View {
     var user: User
     var code: String?
     var check: NameCodeCheck?
+    var opens: NameOpens
     var kept: (price: Int64, years: Int)? = nil
     var initialLabel = ""
     var canPay = true
     var onUseCode: ((String, CheckedNameCode) -> Void)? = nil
     var onYourNames: (() -> Void)? = nil
+    var onUseName: ((String) -> Void)? = nil
     var onRegister: (String) -> Void
     @ObservedObject private var names = NamesModel.shared
     @State private var label = ""
@@ -652,6 +682,8 @@ struct NameSearchView: View {
             onUseCode: { c in onUseCode?(label, c) },
             onYourNames: yourNames ? onYourNames : nil,
             investorOffer: canPay && onUseCode != nil,
+            onUseName: onUseName,
+            ownName: names.userId == user.userId && names.orders.contains { $0.simplexDomain == label + nameTLD },
             onRegister: onRegister
         )
         .onAppear {
@@ -683,7 +715,7 @@ struct NameSearchView: View {
             var found: Result<NameSearch, Error>? = nil
             if checked == nil || invalidCode(checked) {
                 do {
-                    found = .success(try await apiSearchName(user.userId, text + nameTLD))
+                    found = .success(try await apiSearchName(user.userId, text + nameTLD, opens))
                 } catch let error {
                     found = .failure(error)
                 }
@@ -722,23 +754,27 @@ struct NameSearchLayout: View {
     var onUseCode: (CheckedNameCode) -> Void = { _ in }
     var onYourNames: (() -> Void)? = nil
     var investorOffer = false
+    var onUseName: ((String) -> Void)? = nil
+    var ownName = false
     var onRegister: (String) -> Void
 
     var body: some View {
         let name = label + nameTLD
         let found: NameSearch? = if let search, search.simplexDomain == name { search } else { nil }
         let available = if let found, case let .available(price, _) = found.availability, kept == nil || price <= kept!.price, canPay || code != nil || kept != nil { true } else { false }
+        let usableName: ((String) -> Void)? = if case .opensChat = found?.availability { onUseName } else { nil }
         let usableCode: CheckedNameCode? = if case let .prepaid(c) = codeCheck, c.state != .unused { nil } else { codeCheck }
         let searchable = found == nil && codeCheck == nil && label.count >= (check?.minLength ?? 1) && !searching
         let primary: (label: LocalizedStringKey, action: () -> Void) =
             if case .owner = codeCheck { ("Continue", { if let usableCode { onUseCode(usableCode) } }) }
             else if codeCheck != nil { ("Use this code", { if let usableCode { onUseCode(usableCode) } }) }
             else if found == nil { ("Search", onSearch) }
+            else if let usableName { ("Use this name", { usableName(name) }) }
             else { (kept != nil ? "Register with your payment" : "Register", { onRegister(name) }) }
         NamesStepLayout(
             title: NSLocalizedString("Your SimpleX name", comment: "names title"),
             primary: primary,
-            primaryEnabled: codeCheck != nil ? usableCode != nil : found == nil ? searchable : available,
+            primaryEnabled: codeCheck != nil ? usableCode != nil : found == nil ? searchable : usableName != nil || available,
             investorOffer: investorOffer
         ) {
             HStack {
@@ -785,7 +821,7 @@ struct NameSearchLayout: View {
                 NamesText(text: nameCodeStateText(c.state), color: .red)
             case nil:
                 if let found {
-                    NameSearchResult(search: found, codeYears: check?.years, kept: kept)
+                    NameSearchResult(search: found, codeYears: check?.years, kept: kept, ownName: ownName)
                 } else if let searchError {
                     Text(searchError).foregroundColor(.red)
                 }
@@ -799,11 +835,13 @@ private struct NameSearchResult: View {
     var search: NameSearch
     var codeYears: Int?
     var kept: (price: Int64, years: Int)?
+    var ownName = false
 
     var body: some View {
         let (status, color): (String, Color) = switch search.availability {
         case .available: (NSLocalizedString("Available", comment: "name state"), .green)
         case .registered: (NSLocalizedString("Registered", comment: "name state"), .red)
+        case .opensChat: (ownName ? NSLocalizedString("Your name · opens this chat", comment: "name state") : NSLocalizedString("Registered · opens this chat", comment: "name state"), .green)
         case .reserved: (NSLocalizedString("Reserved", comment: "name state"), .red)
         case let .tooShort(minLength): (String.localizedStringWithFormat(NSLocalizedString("Names have %d or more characters", comment: "name state"), minLength), .red)
         }

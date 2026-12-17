@@ -2381,8 +2381,8 @@ func apiCheckNameCode(_ userId: Int64, _ code: String) async throws -> CheckedNa
     }
 }
 
-func apiSearchName(_ userId: Int64, _ name: String) async throws -> NameSearch {
-    let r: ChatResponse2 = try await chatSendCmd(.apiSearchName(userId: userId, name: name))
+func apiSearchName(_ userId: Int64, _ name: String, _ opens: NameOpens) async throws -> NameSearch {
+    let r: ChatResponse2 = try await chatSendCmd(.apiSearchName(userId: userId, name: name, opens: opens))
     if case let .nameSearch(_, nameSearch) = r { return nameSearch }
     throw r.unexpected
 }

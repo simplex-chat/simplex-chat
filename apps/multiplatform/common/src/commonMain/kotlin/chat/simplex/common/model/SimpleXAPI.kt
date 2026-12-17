@@ -704,8 +704,8 @@ object ChatController {
     }
   }
 
-  suspend fun apiSearchName(rh: Long?, userId: Long, name: String): NameResult<NameSearch> {
-    val r = sendCmd(rh, CC.ApiSearchName(userId, name))
+  suspend fun apiSearchName(rh: Long?, userId: Long, name: String, opens: NameOpens): NameResult<NameSearch> {
+    val r = sendCmd(rh, CC.ApiSearchName(userId, name, opens))
     return when {
       r is API.Result && r.res is CR.NameSearchR -> NameResult.Ok(r.res.nameSearch)
       r is API.Error -> NameResult.Failed(r.err)
@@ -4455,7 +4455,7 @@ sealed class CC {
   class ApiCreateWallet: CC()
   class ApiExportWalletMnemonic: CC()
   class ApiCheckNameCode(val userId: Long, val code: String): CC()
-  class ApiSearchName(val userId: Long, val name: String): CC()
+  class ApiSearchName(val userId: Long, val name: String, val opens: NameOpens): CC()
   class ApiCreateNameOrder(val userId: Long, val name: String, val opens: NameOpens, val code: String?): CC()
   class ApiPayNameInBrowser(val userId: Long, val nameOrderId: Long, val termsHash: String): CC()
   class ApiDeleteNameOrder(val userId: Long, val nameOrderId: Long): CC()
@@ -4698,7 +4698,7 @@ sealed class CC {
     is ApiCreateWallet -> "/_wallet create new"
     is ApiExportWalletMnemonic -> "/_wallet export master"
     is ApiCheckNameCode -> "/_name code $userId $code"
-    is ApiSearchName -> "/_name search $userId $name"
+    is ApiSearchName -> "/_name search $userId $name ${opens.cmdString}"
     is ApiCreateNameOrder -> "/_name order $userId $name ${opens.cmdString}" + (if (code != null) " $code" else "")
     is ApiPayNameInBrowser -> "/_name browser $userId $nameOrderId $termsHash"
     is ApiDeleteNameOrder -> "/_name delete $userId $nameOrderId"

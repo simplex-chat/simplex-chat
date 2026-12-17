@@ -206,7 +206,7 @@ class NamesTest : RecordedApiTest() {
 
   @Test
   fun nameAvailable() = recorded("names/search-available") {
-    val r = runBlocking { ChatController.apiSearchName(null, 1, "alicebakery.simplex") }
+    val r = runBlocking { ChatController.apiSearchName(null, 1, "alicebakery.simplex", NameOpens.Address) }
     assertEquals(NameSearch("alicebakery.simplex", NameAvailability.Available(price = 10000, years = 2)), assertIs<NameResult.Ok<NameSearch>>(r).value)
   }
 
@@ -217,7 +217,7 @@ class NamesTest : RecordedApiTest() {
     chatSendCmdRetry = { ctrl, cmd, retryNum -> synchronized(sent) { sent += cmd }; recordedSend(ctrl, cmd, retryNum) }
     setContent {
       CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
-        NameSearchView(null, User.sampleData, null, null, ordering = false, onRegister = {}, onRemoveCode = null)
+        NameSearchView(null, User.sampleData, null, null, ordering = false, opens = NameOpens.Address, onRegister = {}, onRemoveCode = null)
       }
     }
     onNode(hasSetTextAction()).performTextInput("alicebakery")
@@ -227,7 +227,7 @@ class NamesTest : RecordedApiTest() {
     onNodeWithText("Register").assertDoesNotExist()
     press("Search")
     waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Available").fetchSemanticsNodes().isNotEmpty() }
-    assertEquals(listOf("/_name search 1 alicebakery.simplex"), synchronized(sent) { sent.toList() })
+    assertEquals(listOf("/_name search 1 alicebakery.simplex address"), synchronized(sent) { sent.toList() })
     onNodeWithText("Register").assertIsEnabled()
   }
 
@@ -238,7 +238,7 @@ class NamesTest : RecordedApiTest() {
     var used: Pair<String, CheckedNameCode>? = null
     setContent {
       CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
-        NameSearchView(null, User.sampleData, null, null, ordering = false, onRegister = {}, onRemoveCode = null, onUseCode = { text, checked -> used = text to checked })
+        NameSearchView(null, User.sampleData, null, null, ordering = false, opens = NameOpens.Address, onRegister = {}, onRemoveCode = null, onUseCode = { text, checked -> used = text to checked })
       }
     }
     onNodeWithText("Enter name, code or key").assertExists()

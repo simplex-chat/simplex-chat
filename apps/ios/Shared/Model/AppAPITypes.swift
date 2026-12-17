@@ -203,7 +203,7 @@ enum ChatCommand: ChatCmdProtocol {
     case apiCreateWallet
     case apiExportWalletMnemonic
     case apiCheckNameCode(userId: Int64, code: String)
-    case apiSearchName(userId: Int64, name: String)
+    case apiSearchName(userId: Int64, name: String, opens: NameOpens)
     case apiCreateNameOrder(userId: Int64, name: String, opens: NameOpens, code: String?)
     case apiRegisterNameWithCode(userId: Int64, nameOrderId: Int64, termsHash: String)
     case apiPayNameInBrowser(userId: Int64, nameOrderId: Int64, termsHash: String)
@@ -449,7 +449,7 @@ enum ChatCommand: ChatCmdProtocol {
             case .apiCreateWallet: return "/_wallet create new"
             case .apiExportWalletMnemonic: return "/_wallet export master"
             case let .apiCheckNameCode(userId, code): return "/_name code \(userId) \(code)"
-            case let .apiSearchName(userId, name): return "/_name search \(userId) \(name)"
+            case let .apiSearchName(userId, name, opens): return "/_name search \(userId) \(name) \(opens.cmdString)"
             case let .apiCreateNameOrder(userId, name, opens, code): return "/_name order \(userId) \(name) \(opens.cmdString)" + (code.map { " " + $0 } ?? "")
             case let .apiRegisterNameWithCode(userId, nameOrderId, termsHash): return "/_name register \(userId) \(nameOrderId) \(termsHash)"
             case let .apiPayNameInBrowser(userId, nameOrderId, termsHash): return "/_name browser \(userId) \(nameOrderId) \(termsHash)"

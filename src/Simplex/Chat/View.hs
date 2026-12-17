@@ -1947,6 +1947,7 @@ viewNameSearch :: NameSearch -> [StyledString]
 viewNameSearch NameSearch {simplexDomain = StrJSON d, availability} = case availability of
   NAAvailable {} -> [plain (name <> " is available, to see its terms: ") <> highlight ("/name register " <> name <> " <code>")]
   NARegistered {} -> [plain $ name <> " is registered"]
+  NAOpensChat {} -> [plain $ name <> " is registered and opens this chat"]
   NAReserved -> [plain $ name <> " is reserved"]
   NATooShort {minLength} -> [plain $ name <> " is too short, names have " <> tshow minLength <> " characters or more"]
   where

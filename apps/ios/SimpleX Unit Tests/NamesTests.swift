@@ -32,7 +32,7 @@ final class NamesTests: RecordedAPITestCase {
     @MainActor
     func testSearchAvailable() async throws {
         try recorded("names/search-available")
-        let search = try await apiSearchName(1, "alicebakery.simplex")
+        let search = try await apiSearchName(1, "alicebakery.simplex", .address)
         XCTAssertEqual(search, NameSearch(simplexDomain: "alicebakery.simplex", availability: .available(price: 10000, years: 2)))
     }
 

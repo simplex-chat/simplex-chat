@@ -59,6 +59,7 @@ enum NameMoveProgress: Decodable, Hashable {
 enum NameAvailability: Decodable, Hashable {
     case available(price: Int64, years: Int)
     case registered
+    case opensChat
     case reserved
     case tooShort(minLength: Int)
 }

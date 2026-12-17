@@ -3592,6 +3592,9 @@
   <string name="names_until_not_shown">Until %s · not shown on your address</string>
   <string name="names_order_name_address">Name address</string>
   <string name="names_enter_name_code_or_key">Enter name, code or key</string>
+  <string name="names_use_this_name">Use this name</string>
+  <string name="names_registered_opens_this_chat">Registered · opens this chat</string>
+  <string name="names_your_name_opens_this_chat">Your name · opens this chat</string>
   <string name="names_order_total">Total</string>
   <string name="names_order_price">Price</string>
   <string name="names_order_paid">Paid</string>

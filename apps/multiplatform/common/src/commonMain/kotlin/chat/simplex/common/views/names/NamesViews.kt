@@ -212,12 +212,13 @@ private fun showNameSearch(rhId: Long?, user: User, code: String?, check: NameCo
   val ordering = mutableStateOf(false)
   ModalManager.start.showModalCloseable { close ->
     NameSearchView(
-      rhId, user, code, check, ordering.value,
+      rhId, user, code, check, ordering.value, opens,
       onRegister = { name -> startOrder(rhId, user, code, name, depth, ordering, opens) },
       onRemoveCode = if (code != null) close else null,
       initialLabel = label,
       canPay = namesTestBuild || !badgeStoreAvailable || badgeBrowserAllowed(),
-      onUseCode = if (code == null) {{ text, checked -> showCheckedCode(rhId, user, text, checked, depth, opens) }} else null
+      onUseCode = if (code == null) {{ text, checked -> showCheckedCode(rhId, user, text, checked, depth, opens) }} else null,
+      onUseName = { name -> useName(rhId, user, opens, name, depth) }
     )
   }
 }
@@ -344,7 +345,25 @@ private fun showOrderNameSearch(rhId: Long?, user: User, order: NameOrder) {
   val depth = ModalManager.start.openModalCount() - 1
   val ordering = mutableStateOf(false)
   ModalManager.start.showModalCloseable { _ ->
-    NameSearchView(rhId, user, if (check != null) "" else null, check, ordering.value, onRegister = { name -> selectOrderName(rhId, user, order, name, depth, ordering) }, onRemoveCode = null, kept = kind as? NameOrderKind.Paid)
+    NameSearchView(rhId, user, if (check != null) "" else null, check, ordering.value, order.opens, onRegister = { name -> selectOrderName(rhId, user, order, name, depth, ordering) }, onRemoveCode = null, kept = kind as? NameOrderKind.Paid)
+  }
+}
+
+private fun useName(rhId: Long?, user: User, opens: NameOpens, name: String, depth: Int) {
+  withBGApi {
+    val used = when (opens) {
+      is NameOpens.Address -> runCatching { chatModel.controller.apiSetUserDomain(rhId, name) }.getOrNull()?.also { u -> withContext(Dispatchers.Main) { chatModel.updateUser(u) } } != null
+      is NameOpens.Channel -> {
+        val groupInfo = (chatModel.getGroupChat(opens.groupId)?.chatInfo as? ChatInfo.Group)?.groupInfo
+        val access = groupInfo?.groupProfile?.publicGroup?.publicGroupAccess ?: PublicGroupAccess()
+        chatModel.controller.apiSetPublicGroupAccess(rhId, opens.groupId, access.copy(groupDomainClaim = SimplexDomainClaim(name)))?.also { g -> withContext(Dispatchers.Main) { chatModel.chatsContext.updateGroup(rhId, g) } } != null
+      }
+      is NameOpens.ChannelDeleted, is NameOpens.Empty -> false
+    }
+    if (used) {
+      loadNameOrders(rhId, user)
+      withContext(Dispatchers.Main) { while (ModalManager.start.openModalCount() > depth) ModalManager.start.closeModal() }
+    }
   }
 }
 
@@ -640,12 +659,14 @@ fun NameSearchView(
   code: String?,
   check: NameCodeCheck?,
   ordering: Boolean,
+  opens: NameOpens,
   onRegister: (String) -> Unit,
   onRemoveCode: (() -> Unit)?,
   kept: NameOrderKind.Paid? = null,
   initialLabel: String = "",
   canPay: Boolean = true,
-  onUseCode: ((String, CheckedNameCode) -> Unit)? = null
+  onUseCode: ((String, CheckedNameCode) -> Unit)? = null,
+  onUseName: ((String) -> Unit)? = null
 ) {
   val label = remember { mutableStateOf(TextFieldValue(initialLabel, selection = TextRange(initialLabel.length))) }
   val search = remember { mutableStateOf<NameSearch?>(null) }
@@ -658,7 +679,7 @@ fun NameSearchView(
     searching.value = true
     scope.launch {
       val checked = if (onUseCode != null && nameCodeForm(text)) chatModel.controller.apiCheckNameCode(rhId, user.userId, text) else null
-      val r = if (checked == null || invalidCode(checked)) chatModel.controller.apiSearchName(rhId, user.userId, text + nameTLD) else null
+      val r = if (checked == null || invalidCode(checked)) chatModel.controller.apiSearchName(rhId, user.userId, text + nameTLD, opens) else null
       searching.value = false
       if (label.value.text == text) when {
         r is NameResult.Ok -> search.value = r.value
@@ -683,7 +704,9 @@ fun NameSearchView(
     codeCheck = codeCheck.value,
     onUseCode = { c -> onUseCode?.invoke(label.value.text, c) },
     onYourNames = if (yourNames) {{ showYourNames(user) }} else null,
-    investorOffer = canPay && onUseCode != null
+    investorOffer = canPay && onUseCode != null,
+    onUseName = onUseName,
+    ownName = NamesModel.userId.value == user.userId && NamesModel.orders.value.any { it.simplexDomain == label.value.text + nameTLD }
   )
 }
 
@@ -709,7 +732,9 @@ internal fun NameSearchLayout(
   codeCheck: CheckedNameCode? = null,
   onUseCode: (CheckedNameCode) -> Unit = {},
   onYourNames: (() -> Unit)? = null,
-  investorOffer: Boolean = false
+  investorOffer: Boolean = false,
+  onUseName: ((String) -> Unit)? = null,
+  ownName: Boolean = false
 ) {
   val name = label.value.text + nameTLD
   val found = search?.takeIf { it.simplexDomain == name }
@@ -766,7 +791,7 @@ internal fun NameSearchLayout(
       codeCheck is CheckedNameCode.Owner -> NamesText(String.format(stringResource(MR.strings.names_name_code_of), codeCheck.check.simplexDomain), color = SimplexGreen)
       codeCheck is CheckedNameCode.Prepaid && usableCode != null -> NamesText(String.format(stringResource(MR.strings.names_code_covers), codeCheck.check.minLength, codeCheck.check.years), color = SimplexGreen)
       codeCheck is CheckedNameCode.Prepaid -> NamesText(chatModel.controller.nameCodeStateText(codeCheck.check.state), color = MaterialTheme.colors.error)
-      found != null -> NameSearchResult(found, check?.years, kept)
+      found != null -> NameSearchResult(found, check?.years, kept, ownName)
       searchError != null -> Text(searchError, color = MaterialTheme.colors.error)
     }
     Spacer(Modifier.weight(1f))
@@ -774,6 +799,7 @@ internal fun NameSearchLayout(
       when {
         codeCheck != null -> NamesPrimaryButton(if (codeCheck is CheckedNameCode.Owner) MR.strings.continue_to_next_step else MR.strings.names_use_this_code, enabled = usableCode != null) { usableCode?.let(onUseCode) }
         found == null -> NamesPrimaryButton(MR.strings.search_verb, enabled = searchable, onSearch)
+        found.availability is NameAvailability.OpensChat && onUseName != null -> NamesPrimaryButton(MR.strings.names_use_this_name, enabled = true) { onUseName(name) }
         else -> NamesPrimaryButton(if (kept != null) MR.strings.names_register_with_payment else MR.strings.names_register, enabled = available != null && !ordering) { onRegister(name) }
       }
       if (investorOffer) {
@@ -786,10 +812,11 @@ internal fun NameSearchLayout(
 }
 
 @Composable
-private fun NameSearchResult(search: NameSearch, codeYears: Int?, kept: NameOrderKind.Paid? = null) {
+private fun NameSearchResult(search: NameSearch, codeYears: Int?, kept: NameOrderKind.Paid? = null, ownName: Boolean = false) {
   val (status, color) = when (val a = search.availability) {
     is NameAvailability.Available -> stringResource(MR.strings.names_available) to SimplexGreen
     is NameAvailability.Registered -> stringResource(MR.strings.names_registered) to MaterialTheme.colors.error
+    is NameAvailability.OpensChat -> stringResource(if (ownName) MR.strings.names_your_name_opens_this_chat else MR.strings.names_registered_opens_this_chat) to SimplexGreen
     is NameAvailability.Reserved -> stringResource(MR.strings.names_reserved) to MaterialTheme.colors.error
     is NameAvailability.TooShort -> String.format(stringResource(MR.strings.names_too_short), a.minLength) to MaterialTheme.colors.error
   }

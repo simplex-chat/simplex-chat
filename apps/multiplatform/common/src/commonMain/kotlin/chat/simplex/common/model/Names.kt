@@ -102,6 +102,7 @@ sealed class NameMoveProgress {
 sealed class NameAvailability {
   @Serializable @SerialName("available") data class Available(val price: Long, val years: Int): NameAvailability()
   @Serializable @SerialName("registered") object Registered: NameAvailability()
+  @Serializable @SerialName("opensChat") object OpensChat: NameAvailability()
   @Serializable @SerialName("reserved") object Reserved: NameAvailability()
   @Serializable @SerialName("tooShort") data class TooShort(val minLength: Int): NameAvailability()
 }
