@@ -715,6 +715,7 @@ For the full channel threat model, see [SimpleX Channels: threat model](./channe
 
 - substitute the channel profile - profile changes require a valid owner signature.
 
-- redirect joining subscribers to a different channel - the channel's entity ID is baked into both the channel link and the relay link's immutable data.
+- redirect joining subscribers to a different channel -
+  a joining subscriber accepts the relay's `x.grp.link.inv` only with the public group ID of the channel link.
 
 - determine the real-world identity of subscribers - subscriber connections carry no persistent identity.

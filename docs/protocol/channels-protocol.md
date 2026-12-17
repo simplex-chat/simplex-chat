@@ -45,7 +45,9 @@ Creating a channel involves generating cryptographic material, creating the chan
    (with its member ID as the entity ID and its member key as the root key in its immutable data),
    and responds with `x.grp.relay.acpt` containing its relay link.
 
-5. **Link update.** As each relay accepts and provides its relay link, the owner validates that the relay link contains the correct entity ID, then adds the relay link to the channel link's mutable data.
+5. **Link update.** As each relay accepts and provides its relay link,
+   the owner checks that the entity ID of the relay link equals the member ID it assigned to the relay,
+   then adds the relay link to the channel link's mutable data.
 
 6. **Local record.** The channel is stored on the owner's device with the root private key, member private key, and channel profile. This local record is the authoritative state of the channel.
 
@@ -72,7 +74,10 @@ and when the owner adds a relay to it (see [Relay addition](#relay-addition)).
    and `relayCap` - the domain of its web previews, when it publishes them
    (see [Relay capabilities and web preview](#relay-capabilities-and-web-preview)).
 
-6. The owner retrieves the relay link data, validates that the entity ID in the relay link matches the channel's entity ID, and adds the relay link to the channel link's user data.
+6. The owner retrieves the relay link data and checks that its entity ID equals the member ID
+   that the owner assigned to the relay in `x.grp.relay.inv`.
+   The owner takes the relay's member key from the root key of the link,
+   and adds the relay link to the channel link's user data.
 
 Relays retrieve the link data of the channels they serve, every 15 minutes by default.
 A relay whose link is listed sets its own status to active,
@@ -150,6 +155,7 @@ A subscriber joins a channel through the following flow:
 1. **Link retrieval.** The subscriber scans or receives the channel's short link. The client retrieves the link data, which contains the channel profile, owner authorization chain, and list of relay links.
 
 2. **Relay link resolution.** For each relay link listed, the client resolves the `ConnectionRequestUri` from the relay's short link.
+   The client takes the relay's member ID and member key from the entity ID and the root key of the relay link.
 
 3. **Connection.** The client connects to relays - the first synchronously, the rest asynchronously. Each connection sends an `x.member` message with the subscriber's profile (or an incognito profile, created once and shared with all relays), member ID, and member signing key.
    The message also contains the member ID of the relay, and it is signed with the member key.
