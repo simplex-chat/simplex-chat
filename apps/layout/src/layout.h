@@ -100,6 +100,8 @@ typedef bc_metrics (*bc_measure)(void *text, float width, bc_mode mode, float sc
 typedef bc_frame (*bc_range)(void *text, float width, float scale, int from, int to);
 typedef double (*bc_clock)(void);
 
+typedef enum { BC_OK, BC_FAILED, BC_CYCLE, BC_BAD_REF } bc_result;
+
 typedef struct bc_tree bc_tree;
 
 bc_style bc_default_style(void);
@@ -107,15 +109,26 @@ bc_tree *bc_new(bc_measure measure, bc_range range, int capacity);
 void bc_free(bc_tree *tree);
 void bc_set_clock(bc_tree *tree, bc_clock clock);
 void bc_set_env(bc_tree *tree, int index, float value);
+void bc_set_point_scale(bc_tree *tree, float scale);
 int bc_add(bc_tree *tree, int parent, const bc_style *style, void *text);
-int bc_ref(bc_tree *tree, int target, bc_prop prop, const bc_term *terms, int count, float offset);
+bc_result bc_ref(bc_tree *tree, int target, bc_prop prop, const bc_term *terms, int count, float offset);
 int bc_relation(bc_tree *tree, int container, const bc_sterm *terms, int count, double constant, int op, double strength);
 int bc_free_vars(bc_tree *tree, int container, int count);
+void bc_trail(bc_tree *tree, int text, int trailer, bc_trail_rule rule);
+bc_style bc_style_of(const bc_tree *tree, int node);
+void bc_set_style(bc_tree *tree, int node, const bc_style *style);
+void bc_set_children(bc_tree *tree, int parent, const int *children, int count);
+void bc_remove(bc_tree *tree, int node);
+int bc_parent(const bc_tree *tree, int node);
+int bc_first(const bc_tree *tree, int node);
+int bc_next(const bc_tree *tree, int node);
 void bc_dirty(bc_tree *tree, int node);
-void bc_layout(bc_tree *tree, float width, float height, bool rtl);
+bc_result bc_layout(bc_tree *tree, int root, float width, float height, bool rtl);
 bc_frame bc_frame_of(const bc_tree *tree, int node);
+bc_metrics bc_metrics_of(const bc_tree *tree, int node);
 bool bc_hidden(const bc_tree *tree, int node);
 float bc_scale_of(const bc_tree *tree, int node);
+int bc_changed(const bc_tree *tree, const int **nodes);
 bc_stats bc_stats_of(const bc_tree *tree);
 void bc_reset_stats(bc_tree *tree);
 

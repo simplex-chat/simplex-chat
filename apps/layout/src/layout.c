@@ -10,11 +10,13 @@
 #define BC_TERMS 4
 #define BC_STERMS 8
 #define BC_ENV 4
-#define BC_FLEX 64
+#define BC_ITEMS 16
 #define BC_FAR 10000000.0
+#define BC_LOST (-2)
 
 typedef struct {
   float min[2], max[2], base[2];
+  int intrinsic[2];
 } bc_limits;
 
 typedef struct {
@@ -27,7 +29,14 @@ typedef struct {
   bc_prop prop;
   bc_term terms[BC_TERMS];
   float offset;
+  bool lost;
 } bc_ref_entry;
+
+typedef struct {
+  int node;
+  float outer, lo, hi, base, hyp, target, raw;
+  bool frozen, measured;
+} bc_item;
 
 typedef struct {
   int container, count, op;
@@ -45,7 +54,7 @@ typedef struct {
   bc_style style;
   void *text;
   int parent, first, last, next;
-  bool dirty, fresh, hidden, source, hidden_out, trail_after;
+  bool dirty, fresh, hidden, source, hidden_out, trail_after, removed, framed;
   bc_limits limits, wanted;
   bc_kept kept[BC_KEPT];
   int nkept, ring, ref_first, trailer_of, chosen, nfree, nrows;
@@ -62,13 +71,16 @@ struct bc_tree {
   bc_range range;
   bc_clock clock;
   bc_node *nodes;
-  int count, capacity;
+  int count, capacity, free_node;
   bc_ref_entry *refs;
-  int nrefs, cap_refs;
+  int nrefs, cap_refs, free_ref;
   bc_rel *rels;
   int nrels, cap_rels;
+  int *changed;
+  int nchanged, cap_changed;
   float env[BC_ENV];
-  bool rtl;
+  float point_scale;
+  bool rtl, stale, failed, trails;
   bc_stats stats;
 };
 
@@ -92,7 +104,7 @@ static float margins(const bc_style *s, int axis) {
 }
 
 static bool fills(const bc_style *s, int cross) {
-  return s->align == BC_STRETCH && s->size[cross].unit == BC_AUTO && !s->longest;
+  return s->align == BC_STRETCH && s->size[cross].unit == BC_AUTO;
 }
 
 static bool flexible(const bc_style *s) {
@@ -171,7 +183,6 @@ static void measure(bc_tree *t, int i, const bc_limits *limits) {
   bc_node *n = &t->nodes[i];
   n->wanted = *limits;
   if (!n->dirty) {
-    if (same(&n->limits, limits)) return;
     for (int k = 0; k < n->nkept; k++) {
       if (same(&n->kept[k].limits, limits)) {
         n->size[BC_X] = n->kept[k].size[BC_X];
@@ -183,14 +194,29 @@ static void measure(bc_tree *t, int i, const bc_limits *limits) {
   compute(t, i, limits);
 }
 
-static void measure_child(bc_tree *t, int k, int m, float main_lo, float main_hi, const bc_limits *inner) {
+static bc_limits child_limits(const bc_tree *t, int k, int m, float main_lo, float main_hi, const bc_limits *inner) {
   const bc_style *s = &t->nodes[k].style;
   int c = 1 - m;
-  bc_limits limits = {{0, 0}, {0, 0}, {inner->base[BC_X], inner->base[BC_Y]}};
+  bc_limits limits = {{0, 0}, {0, 0}, {inner->base[BC_X], inner->base[BC_Y]}, {0, 0}};
   limits.min[m] = fmaxf(0, main_lo - margins(s, m));
   limits.max[m] = fmaxf(0, main_hi - margins(s, m));
   limits.max[c] = fmaxf(0, inner->max[c] - margins(s, c));
   limits.min[c] = fills(s, c) && inner->min[c] == inner->max[c] ? limits.max[c] : 0;
+  return limits;
+}
+
+static void measure_child(bc_tree *t, int k, int m, float main_lo, float main_hi, const bc_limits *inner) {
+  bc_limits limits = child_limits(t, k, m, main_lo, main_hi, inner);
+  measure(t, k, &limits);
+}
+
+static void measure_basis(bc_tree *t, int k, int m, float rest, const bc_limits *inner) {
+  if (t->nodes[k].style.basis.unit == BC_FIT) {
+    measure_child(t, k, m, 0, rest, inner);
+    return;
+  }
+  bc_limits limits = child_limits(t, k, m, 0, INFINITY, inner);
+  limits.intrinsic[m] = 1;
   measure(t, k, &limits);
 }
 
@@ -294,76 +320,85 @@ static void share_weights(bc_tree *t, int i, int m, float rest, const bc_limits 
   }
 }
 
-static void resolve_flex(bc_tree *t, int i, int m, float rest, const bc_limits *inner, float content[2]) {
-  int ids[BC_FLEX], count = 0;
-  float base[BC_FLEX], hyp[BC_FLEX], lo[BC_FLEX], hi[BC_FLEX], target[BC_FLEX], raw[BC_FLEX], outer[BC_FLEX];
-  bool frozen[BC_FLEX], measured[BC_FLEX];
-  for (int k = t->nodes[i].first; k >= 0 && count < BC_FLEX; k = t->nodes[k].next) {
+static bool fills_rest(const bc_style *s, int count, float rest) {
+  return count == 1 && s->grow > 0 && s->shrink > 0 && isfinite(rest);
+}
+
+static void resolve_flex(bc_tree *t, int i, int m, int count, float rest, const bc_limits *inner, float content[2]) {
+  bc_item few[BC_ITEMS], *items = count <= BC_ITEMS ? few : malloc((size_t)count * sizeof *items);
+  if (items == NULL) {
+    t->failed = true;
+    return;
+  }
+  int j = 0;
+  for (int k = t->nodes[i].first; k >= 0; k = t->nodes[k].next) {
     const bc_style *ks = &t->nodes[k].style;
     if (!in_flow(&t->nodes[k]) || !flexible(ks)) continue;
-    int j = count++;
-    ids[j] = k;
-    outer[j] = margins(ks, m);
-    lo[j] = resolve(ks->min[m], inner->base[m], 0);
-    hi[j] = resolve(ks->max[m], inner->base[m], INFINITY);
-    measured[j] = content_based(ks);
-    if (measured[j]) {
-#ifdef BC_YOGA_BASIS
-      measure_child(t, k, m, 0, inner->max[m], inner);
-#else
-      measure_child(t, k, m, 0, ks->basis.unit == BC_FIT ? rest : INFINITY, inner);
-#endif
-      base[j] = t->nodes[k].size[m];
+    bc_item *item = &items[j++];
+    item->node = k;
+    item->outer = margins(ks, m);
+    item->lo = resolve(ks->min[m], inner->base[m], 0);
+    item->hi = resolve(ks->max[m], inner->base[m], INFINITY);
+    item->measured = content_based(ks) && !fills_rest(ks, count, rest);
+    if (item->measured) {
+      measure_basis(t, k, m, rest, inner);
+      item->base = t->nodes[k].size[m];
     } else {
-      base[j] = resolve(ks->basis, inner->base[m], 0);
+      item->base = resolve(ks->basis, inner->base[m], 0);
     }
-    hyp[j] = bound(base[j], lo[j], hi[j]);
-    target[j] = hyp[j];
+    item->hyp = bound(item->base, item->lo, item->hi);
+    item->target = fills_rest(ks, count, rest) ? bound(rest - item->outer, item->lo, item->hi) : item->hyp;
   }
-  if (isfinite(rest)) {
+  if (isfinite(rest) && !fills_rest(&t->nodes[items[0].node].style, count, rest)) {
     float sum = 0;
-    for (int j = 0; j < count; j++) sum += hyp[j] + outer[j];
+    for (j = 0; j < count; j++) sum += items[j].hyp + items[j].outer;
     bool growing = sum < rest;
-    for (int j = 0; j < count; j++) {
-      const bc_style *ks = &t->nodes[ids[j]].style;
+    for (j = 0; j < count; j++) {
+      bc_item *item = &items[j];
+      const bc_style *ks = &t->nodes[item->node].style;
       float factor = growing ? ks->grow : ks->shrink;
-      frozen[j] = factor <= 0 || (growing && base[j] > hyp[j]) || (!growing && base[j] < hyp[j]);
-      target[j] = frozen[j] ? hyp[j] : base[j];
+      item->frozen = factor <= 0 || (growing && item->base > item->hyp) || (!growing && item->base < item->hyp);
+      item->target = item->frozen ? item->hyp : item->base;
     }
     for (int round = 0; round <= count; round++) {
       float used = 0, factors = 0;
       bool open = false;
-      for (int j = 0; j < count; j++) {
-        const bc_style *ks = &t->nodes[ids[j]].style;
-        used += (frozen[j] ? target[j] : base[j]) + outer[j];
-        if (frozen[j]) continue;
+      for (j = 0; j < count; j++) {
+        const bc_item *item = &items[j];
+        const bc_style *ks = &t->nodes[item->node].style;
+        used += (item->frozen ? item->target : item->base) + item->outer;
+        if (item->frozen) continue;
         open = true;
-        factors += growing ? ks->grow : ks->shrink * base[j];
+        factors += growing ? ks->grow : ks->shrink * item->base;
       }
       if (!open) break;
       float free = rest - used, violation = 0;
-      for (int j = 0; j < count; j++) {
-        if (frozen[j]) continue;
-        const bc_style *ks = &t->nodes[ids[j]].style;
-        float factor = growing ? ks->grow : ks->shrink * base[j];
-        raw[j] = base[j] + (factors > 0 ? free * factor / factors : 0);
-        target[j] = bound(raw[j], lo[j], hi[j]);
-        violation += target[j] - raw[j];
+      for (j = 0; j < count; j++) {
+        bc_item *item = &items[j];
+        if (item->frozen) continue;
+        const bc_style *ks = &t->nodes[item->node].style;
+        float factor = growing ? ks->grow : ks->shrink * item->base;
+        item->raw = item->base + (factors > 0 ? free * factor / factors : 0);
+        item->target = bound(item->raw, item->lo, item->hi);
+        violation += item->target - item->raw;
       }
-      for (int j = 0; j < count; j++) {
-        if (frozen[j]) continue;
-        bool below = target[j] > raw[j] + 0.0001f, above = target[j] < raw[j] - 0.0001f;
-        if (fabsf(violation) < 0.0001f || (violation > 0 && below) || (violation < 0 && above)) frozen[j] = true;
+      for (j = 0; j < count; j++) {
+        bc_item *item = &items[j];
+        if (item->frozen) continue;
+        bool below = item->target > item->raw + 0.0001f, above = item->target < item->raw - 0.0001f;
+        if (fabsf(violation) < 0.0001f || (violation > 0 && below) || (violation < 0 && above)) item->frozen = true;
       }
     }
   }
-  for (int j = 0; j < count; j++) {
-    int k = ids[j];
-    if (!measured[j] || fabsf(target[j] - t->nodes[k].size[m]) >= 0.01f) {
-      measure_child(t, k, m, target[j] + outer[j], target[j] + outer[j], inner);
+  for (j = 0; j < count; j++) {
+    const bc_item *item = &items[j];
+    int k = item->node;
+    if (!item->measured || fabsf(item->target - t->nodes[k].size[m]) >= 0.01f) {
+      measure_child(t, k, m, item->target + item->outer, item->target + item->outer, inner);
     }
     extend(content, &t->nodes[k], m);
   }
+  if (items != few) free(items);
 }
 
 static void measure_flow(bc_tree *t, int i, const bc_limits *inner, float content[2]) {
@@ -392,12 +427,8 @@ static void measure_flow(bc_tree *t, int i, const bc_limits *inner, float conten
     }
   }
   if (flex == 0) return;
-#ifdef BC_CSS_EVERY
   if (content_basis) {
-#else
-  if (flex >= 2 && content_basis) {
-#endif
-    resolve_flex(t, i, m, rest, inner, content);
+    resolve_flex(t, i, m, flex, rest, inner, content);
   } else {
     share_weights(t, i, m, rest, inner, content);
   }
@@ -470,7 +501,10 @@ static void measure_grid(bc_tree *t, int i, const bc_limits *inner, float conten
   }
   if (rows > n->nrows) {
     float *grown = realloc(n->rows, (size_t)rows * sizeof *grown);
-    if (grown == NULL) return;
+    if (grown == NULL) {
+      t->failed = true;
+      return;
+    }
     n->rows = grown;
   }
   n->nrows = rows;
@@ -584,12 +618,18 @@ static void require(sv_solver *sv, int a, double ca, int b, double cb, double co
 static void build_solve(bc_tree *t, int i) {
   bc_node *n = &t->nodes[i];
   bc_solve *v = calloc(1, sizeof *v);
-  if (v == NULL) return;
+  if (v == NULL) {
+    t->failed = true;
+    return;
+  }
   n->solve = v;
   for (int k = n->first; k >= 0; k = t->nodes[k].next) v->count += !t->nodes[k].style.overlay;
   v->children = malloc((size_t)(v->count > 0 ? v->count : 1) * sizeof *v->children);
   v->sv = sv_new(4 * v->count + 6 + n->nfree);
-  if (v->children == NULL || v->sv == NULL) return;
+  if (v->children == NULL || v->sv == NULL) {
+    t->failed = true;
+    return;
+  }
   int j = 0;
   for (int k = n->first; k >= 0; k = t->nodes[k].next) {
     if (!t->nodes[k].style.overlay) v->children[j++] = k;
@@ -721,6 +761,10 @@ static void compute(bc_tree *t, int i, const bc_limits *limits) {
   }
   apply_size_refs(t, i, limits, fixed, lo, hi);
   for (int a = 0; a < 2; a++) {
+    if (limits->intrinsic[a]) {
+      lo[a] = 0;
+      hi[a] = INFINITY;
+    }
     n->lo[a] = bound(isnan(fixed[a]) ? limits->min[a] : fixed[a], lo[a], hi[a]);
     n->hi[a] = isnan(fixed[a]) ? bound(limits->max[a], lo[a], hi[a]) : n->lo[a];
   }
@@ -734,7 +778,7 @@ static void compute(bc_tree *t, int i, const bc_limits *limits) {
     }
   }
   float pad[2], content[2] = {0, 0};
-  bc_limits inner;
+  bc_limits inner = {{0, 0}, {0, 0}, {0, 0}, {0, 0}};
   for (int a = 0; a < 2; a++) {
     pad[a] = s->padding[a] + s->padding[a + 2];
     inner.min[a] = fmaxf(0, n->lo[a] - pad[a]);
@@ -846,7 +890,7 @@ static void apply_position_refs(bc_tree *t, int k, int container) {
 static void place_overlay(bc_tree *t, int k, int container) {
   const float *outer = t->nodes[container].final;
   const bc_style *s = &t->nodes[k].style;
-  bc_limits limits;
+  bc_limits limits = {{0, 0}, {0, 0}, {0, 0}, {0, 0}};
   for (int a = 0; a < 2; a++) {
     limits.min[a] = 0;
     limits.max[a] = fmaxf(0, outer[a] - margins(s, a));
@@ -962,7 +1006,7 @@ static void place_grid(bc_tree *t, int i) {
     for (int q = 0; q < c; q++) x += n->columns[q] + s->gap;
     for (int q = 0; q < r && q < n->nrows; q++) y += n->rows[q] + s->gap;
     float cell_h = r < n->nrows ? n->rows[r] : child->size[BC_Y];
-    float w = cs->size[BC_X].unit == BC_AUTO && !cs->longest ? bound(n->columns[c] - margins(cs, BC_X), child->lo[BC_X], child->hi[BC_X]) : child->size[BC_X];
+    float w = cs->size[BC_X].unit == BC_AUTO ? bound(n->columns[c] - margins(cs, BC_X), child->lo[BC_X], child->hi[BC_X]) : child->size[BC_X];
     float h = fills(cs, BC_Y) ? bound(cell_h - margins(cs, BC_Y), child->lo[BC_Y], child->hi[BC_Y]) : child->size[BC_Y];
     float space = cell_h - margins(cs, BC_Y) - h;
     child->pos[BC_X] = x + cs->margin[BC_START];
@@ -1048,25 +1092,24 @@ static void place(bc_tree *t, int i, float width, float height) {
 
 static void absolute(const bc_tree *t, int k, float out[2]) {
   out[BC_X] = out[BC_Y] = 0;
-  for (; k > 0; k = t->nodes[k].parent) {
+  for (; k >= 0; k = t->nodes[k].parent) {
     out[BC_X] += t->nodes[k].pos[BC_X];
     out[BC_Y] += t->nodes[k].pos[BC_Y];
   }
 }
 
-static bool shown(const bc_tree *t, int k) {
-  for (; k >= 0; k = t->nodes[k].parent) {
+static bool shown_in(const bc_tree *t, int k, int root) {
+  for (; t->nodes[k].parent >= 0; k = t->nodes[k].parent) {
     if (t->nodes[k].hidden) return false;
   }
-  return true;
+  return k == root && !t->nodes[k].hidden;
 }
 
-static void place_anchored(bc_tree *t) {
-  const bc_node *root = &t->nodes[0];
-  float width = root->final[BC_X], height = root->final[BC_Y];
-  for (int k = 1; k < t->count; k++) {
+static void place_anchored(bc_tree *t, int root) {
+  float width = t->nodes[root].final[BC_X], height = t->nodes[root].final[BC_Y];
+  for (int k = 0; k < t->count; k++) {
     const bc_style *s = &t->nodes[k].style;
-    if (s->anchor < 0 || !shown(t, k)) continue;
+    if (k == root || t->nodes[k].removed || s->anchor < 0 || !shown_in(t, k, root)) continue;
     const bc_node *a = &t->nodes[s->anchor];
     float at[2], parent[2], size[2] = {a->final[BC_X], a->final[BC_Y]};
     absolute(t, s->anchor, at);
@@ -1110,16 +1153,34 @@ static float grid_size(double start, double size, bool text) {
   return (float)(grid(start + size, text, false) - grid(start, false, text));
 }
 
+static void note_changed(bc_tree *t, int i) {
+  if (t->nchanged == t->cap_changed) {
+    int capacity = t->cap_changed > 0 ? 2 * t->cap_changed : 64;
+    int *changed = realloc(t->changed, (size_t)capacity * sizeof *changed);
+    if (changed == NULL) {
+      t->failed = true;
+      return;
+    }
+    t->changed = changed;
+    t->cap_changed = capacity;
+  }
+  t->changed[t->nchanged++] = i;
+}
+
 static void finish(bc_tree *t, int i, double left, double top, float parent_width, bool rtl, bool hidden) {
   bc_node *n = &t->nodes[i];
-  bool text = n->text != NULL;
+  bool text = n->text != NULL, was_hidden = n->hidden_out;
+  bc_frame was = n->frame;
+  double scale = t->point_scale;
   n->hidden_out = hidden || n->hidden;
   float x = rtl ? parent_width - n->pos[BC_X] - n->final[BC_X] : n->pos[BC_X];
   double absolute_x = left + x, absolute_y = top + n->pos[BC_Y];
-  n->frame.x = (float)grid(x, false, text);
-  n->frame.y = (float)grid(n->pos[BC_Y], false, text);
-  n->frame.width = grid_size(absolute_x, n->final[BC_X], text);
-  n->frame.height = grid_size(absolute_y, n->final[BC_Y], text);
+  n->frame.x = (float)(grid(x * scale, false, text) / scale);
+  n->frame.y = (float)(grid(n->pos[BC_Y] * scale, false, text) / scale);
+  n->frame.width = (float)(grid_size(absolute_x * scale, n->final[BC_X] * scale, text) / scale);
+  n->frame.height = (float)(grid_size(absolute_y * scale, n->final[BC_Y] * scale, text) / scale);
+  if (!n->framed || was_hidden != n->hidden_out || memcmp(&was, &n->frame, sizeof was) != 0) note_changed(t, i);
+  n->framed = true;
   for (int k = n->first; k >= 0; k = t->nodes[k].next) finish(t, k, absolute_x, absolute_y, n->final[BC_X], rtl, n->hidden_out);
 }
 
@@ -1144,24 +1205,35 @@ bc_tree *bc_new(bc_measure measure, bc_range range, int capacity) {
   t->range = range;
   t->nodes = capacity > 0 ? malloc((size_t)capacity * sizeof *t->nodes) : NULL;
   t->capacity = t->nodes != NULL ? capacity : 0;
+  t->free_node = t->free_ref = -1;
+  t->point_scale = 1;
   return t;
 }
 
-void bc_free(bc_tree *t) {
-  for (int i = 0; i < t->count; i++) {
-    bc_node *n = &t->nodes[i];
-    free(n->columns);
-    free(n->rows);
-    if (n->solve != NULL) {
-      sv_free(n->solve->sv);
-      free(n->solve->children);
-      free(n->solve);
-    }
+static void free_parts(bc_node *n) {
+  free(n->columns);
+  free(n->rows);
+  if (n->solve != NULL) {
+    sv_free(n->solve->sv);
+    free(n->solve->children);
+    free(n->solve);
   }
+  n->columns = n->rows = NULL;
+  n->solve = NULL;
+}
+
+void bc_free(bc_tree *t) {
+  for (int i = 0; i < t->count; i++) free_parts(&t->nodes[i]);
   free(t->nodes);
   free(t->refs);
   free(t->rels);
+  free(t->changed);
   free(t);
+}
+
+void bc_set_point_scale(bc_tree *t, float scale) {
+  t->point_scale = scale;
+  for (int i = 0; i < t->count; i++) t->nodes[i].framed = false;
 }
 
 void bc_set_clock(bc_tree *t, bc_clock clock) {
@@ -1172,15 +1244,46 @@ void bc_set_env(bc_tree *t, int index, float value) {
   if (index >= 0 && index < BC_ENV) t->env[index] = value;
 }
 
-int bc_add(bc_tree *t, int parent, const bc_style *style, void *text) {
-  if (t->count == t->capacity) {
-    int capacity = t->capacity > 0 ? 2 * t->capacity : 64;
-    bc_node *nodes = realloc(t->nodes, (size_t)capacity * sizeof *nodes);
-    if (nodes == NULL) return -1;
-    t->nodes = nodes;
-    t->capacity = capacity;
+static void link_child(bc_tree *t, int parent, int i) {
+  bc_node *p = &t->nodes[parent];
+  t->nodes[i].parent = parent;
+  t->nodes[i].next = -1;
+  if (p->last >= 0) {
+    t->nodes[p->last].next = i;
+  } else {
+    p->first = i;
   }
-  int i = t->count++;
+  p->last = i;
+}
+
+static void unlink_child(bc_tree *t, int i) {
+  int parent = t->nodes[i].parent, prev = -1;
+  bc_node *p = &t->nodes[parent];
+  for (int k = p->first; k != i; k = t->nodes[k].next) prev = k;
+  if (prev >= 0) {
+    t->nodes[prev].next = t->nodes[i].next;
+  } else {
+    p->first = t->nodes[i].next;
+  }
+  if (p->last == i) p->last = prev;
+  t->nodes[i].parent = t->nodes[i].next = -1;
+  bc_dirty(t, parent);
+}
+
+int bc_add(bc_tree *t, int parent, const bc_style *style, void *text) {
+  int i = t->free_node;
+  if (i >= 0) {
+    t->free_node = t->nodes[i].next;
+  } else {
+    if (t->count == t->capacity) {
+      int capacity = t->capacity > 0 ? 2 * t->capacity : 64;
+      bc_node *nodes = realloc(t->nodes, (size_t)capacity * sizeof *nodes);
+      if (nodes == NULL) return -1;
+      t->nodes = nodes;
+      t->capacity = capacity;
+    }
+    i = t->count++;
+  }
   bc_node *n = &t->nodes[i];
   memset(n, 0, sizeof *n);
   n->style = *style;
@@ -1192,43 +1295,79 @@ int bc_add(bc_tree *t, int parent, const bc_style *style, void *text) {
   n->scale = 1;
   if (style->kind == BC_GRID && style->ntracks > 0) {
     n->columns = calloc((size_t)style->ntracks, sizeof *n->columns);
-    if (n->columns == NULL) return -1;
-  }
-  if (parent >= 0) {
-    bc_node *p = &t->nodes[parent];
-    if (p->last >= 0) {
-      t->nodes[p->last].next = i;
-    } else {
-      p->first = i;
+    if (n->columns == NULL) {
+      n->removed = true;
+      n->next = t->free_node;
+      t->free_node = i;
+      return -1;
     }
-    p->last = i;
   }
+  if (parent >= 0) link_child(t, parent, i);
+  if (style->trail >= 0) t->trails = t->stale = true;
   return i;
 }
 
-int bc_ref(bc_tree *t, int target, bc_prop prop, const bc_term *terms, int count, float offset) {
-  if (count > BC_TERMS || target < 0 || target >= t->count) return -1;
-  if (t->nrefs == t->cap_refs) {
-    int capacity = t->cap_refs > 0 ? 2 * t->cap_refs : 8;
-    bc_ref_entry *refs = realloc(t->refs, (size_t)capacity * sizeof *refs);
-    if (refs == NULL) return -1;
-    t->refs = refs;
-    t->cap_refs = capacity;
+static bool reaches(const bc_tree *t, int from, int to, bool *seen) {
+  if (from == to) return true;
+  if (seen[from]) return false;
+  seen[from] = true;
+  for (int r = 0; r < t->nrefs; r++) {
+    const bc_ref_entry *ref = &t->refs[r];
+    if (ref->target < 0) continue;
+    for (int k = 0; k < ref->count; k++) {
+      if (ref->terms[k].node == from && reaches(t, ref->target, to, seen)) return true;
+    }
   }
-  bc_ref_entry *ref = &t->refs[t->nrefs];
+  return false;
+}
+
+static bool closes_cycle(const bc_tree *t, int target, const bc_term *terms, int count) {
+  bool *seen = calloc((size_t)t->count, sizeof *seen);
+  if (seen == NULL) return true;
+  bool cycle = false;
+  for (int k = 0; k < count && !cycle; k++) {
+    if (terms[k].node < 0) continue;
+    memset(seen, 0, (size_t)t->count * sizeof *seen);
+    cycle = reaches(t, target, terms[k].node, seen);
+  }
+  free(seen);
+  return cycle;
+}
+
+bc_result bc_ref(bc_tree *t, int target, bc_prop prop, const bc_term *terms, int count, float offset) {
+  if (count > BC_TERMS || target < 0 || target >= t->count) return BC_FAILED;
+  for (int k = 0; k < count; k++) {
+    if (terms[k].node != BC_PARENT && (terms[k].node < 0 || terms[k].node >= t->count)) return BC_FAILED;
+  }
+  if (closes_cycle(t, target, terms, count)) return BC_CYCLE;
+  int r = t->free_ref;
+  if (r >= 0) {
+    t->free_ref = t->refs[r].next;
+  } else {
+    if (t->nrefs == t->cap_refs) {
+      int capacity = t->cap_refs > 0 ? 2 * t->cap_refs : 8;
+      bc_ref_entry *refs = realloc(t->refs, (size_t)capacity * sizeof *refs);
+      if (refs == NULL) return BC_FAILED;
+      t->refs = refs;
+      t->cap_refs = capacity;
+    }
+    r = t->nrefs++;
+  }
+  bc_ref_entry *ref = &t->refs[r];
   ref->target = target;
   ref->prop = prop;
   ref->count = count;
   ref->offset = offset;
+  ref->lost = false;
   memcpy(ref->terms, terms, (size_t)count * sizeof *terms);
   ref->next = t->nodes[target].ref_first;
-  t->nodes[target].ref_first = t->nrefs++;
-  if (prop <= BC_P_MAXH) {
-    for (int k = 0; k < count; k++) {
-      for (int s = terms[k].node; s >= 0; s = t->nodes[s].parent) t->nodes[s].source = true;
-    }
+  t->nodes[target].ref_first = r;
+  bc_dirty(t, target);
+  for (int k = 0; k < count; k++) {
+    if (terms[k].node >= 0) bc_dirty(t, terms[k].node);
   }
-  return 0;
+  t->stale = true;
+  return BC_OK;
 }
 
 int bc_relation(bc_tree *t, int container, const bc_sterm *terms, int count, double constant, int op, double strength) {
@@ -1256,25 +1395,205 @@ int bc_free_vars(bc_tree *t, int container, int count) {
   return 0;
 }
 
+void bc_trail(bc_tree *t, int text, int trailer, bc_trail_rule rule) {
+  bc_node *n = &t->nodes[text];
+  if (n->style.trail >= 0 && t->nodes[n->style.trail].trailer_of == text) t->nodes[n->style.trail].trailer_of = -1;
+  n->style.trail = trailer;
+  n->style.trail_rule = rule;
+  if (trailer >= 0) t->nodes[trailer].trailer_of = text;
+  bc_dirty(t, text);
+  t->trails = t->stale = true;
+}
+
+bc_style bc_style_of(const bc_tree *t, int node) {
+  return t->nodes[node].style;
+}
+
+void bc_set_style(bc_tree *t, int node, const bc_style *style) {
+  t->nodes[node].style = *style;
+  bc_dirty(t, node);
+  t->stale = true;
+}
+
+void bc_set_children(bc_tree *t, int parent, const int *children, int count) {
+  bc_node *p = &t->nodes[parent];
+  for (int k = p->first, next; k >= 0; k = next) {
+    next = t->nodes[k].next;
+    t->nodes[k].parent = t->nodes[k].next = -1;
+  }
+  p->first = p->last = -1;
+  for (int j = 0; j < count; j++) {
+    if (t->nodes[children[j]].parent >= 0) unlink_child(t, children[j]);
+    link_child(t, parent, children[j]);
+  }
+  bc_dirty(t, parent);
+  t->stale = true;
+}
+
+static void release(bc_tree *t, int i) {
+  for (int k = t->nodes[i].first, next; k >= 0; k = next) {
+    next = t->nodes[k].next;
+    release(t, k);
+  }
+  bc_node *n = &t->nodes[i];
+  int trailer = n->style.trail;
+  if (n->text != NULL && trailer >= 0 && !t->nodes[trailer].removed && t->nodes[trailer].trailer_of == i) t->nodes[trailer].trailer_of = -1;
+  if (n->trailer_of >= 0 && !t->nodes[n->trailer_of].removed && t->nodes[n->trailer_of].style.trail == i) t->nodes[n->trailer_of].style.trail = BC_LOST;
+  for (int r = n->ref_first, next; r >= 0; r = next) {
+    next = t->refs[r].next;
+    t->refs[r].target = -1;
+    t->refs[r].next = t->free_ref;
+    t->free_ref = r;
+  }
+  free_parts(n);
+  n->removed = true;
+  n->parent = n->first = n->last = -1;
+  n->next = t->free_node;
+  t->free_node = i;
+}
+
+void bc_remove(bc_tree *t, int node) {
+  if (t->nodes[node].parent >= 0) unlink_child(t, node);
+  release(t, node);
+  for (int r = 0; r < t->nrefs; r++) {
+    bc_ref_entry *ref = &t->refs[r];
+    if (ref->target < 0) continue;
+    for (int k = 0; k < ref->count; k++) {
+      if (ref->terms[k].node >= 0 && t->nodes[ref->terms[k].node].removed) ref->lost = true;
+    }
+  }
+  t->stale = true;
+}
+
+int bc_parent(const bc_tree *t, int node) {
+  return t->nodes[node].parent;
+}
+
+int bc_first(const bc_tree *t, int node) {
+  return t->nodes[node].first;
+}
+
+int bc_next(const bc_tree *t, int node) {
+  return t->nodes[node].next;
+}
+
 void bc_dirty(bc_tree *t, int node) {
   for (; node >= 0 && !t->nodes[node].dirty; node = t->nodes[node].parent) t->nodes[node].dirty = true;
 }
 
-void bc_layout(bc_tree *t, float width, float height, bool rtl) {
+static bool contains(const bc_tree *t, int ancestor, int k) {
+  for (; k >= 0; k = t->nodes[k].parent) {
+    if (k == ancestor) return true;
+  }
+  return false;
+}
+
+static int common(const bc_tree *t, int a, int b) {
+  for (; a >= 0; a = t->nodes[a].parent) {
+    if (contains(t, a, b)) return a;
+  }
+  return -1;
+}
+
+static int branch(const bc_tree *t, int k, int ancestor) {
+  while (t->nodes[k].parent != ancestor) k = t->nodes[k].parent;
+  return k;
+}
+
+static bool precedes(const bc_tree *t, int a, int b) {
+  for (int k = t->nodes[a].next; k >= 0; k = t->nodes[k].next) {
+    if (k == b) return true;
+  }
+  return false;
+}
+
+static bool term_holds(const bc_tree *t, const bc_ref_entry *ref, int source) {
+  int target = ref->target;
+  if (source == BC_PARENT) return true;
+  int l = common(t, source, target);
+  if (l < 0 || l == source || l == target) return false;
+  int s = branch(t, source, l), b = branch(t, target, l);
+  const bc_node *bs = &t->nodes[s], *bt = &t->nodes[b], *c = &t->nodes[l];
+  if (ref->prop > BC_P_MAXH) return t->nodes[target].style.overlay && l == t->nodes[target].parent && (!bs->style.overlay || precedes(t, s, target));
+  if (bs->style.overlay) return bt->style.overlay && precedes(t, s, b);
+  if (bt->style.overlay) return true;
+  bool flow = c->text == NULL && c->style.kind == BC_FLOW && !c->style.wrap;
+  return flow && !flexible(&bs->style) && (flexible(&bt->style) || !bt->source || precedes(t, s, b));
+}
+
+static bool trail_holds(const bc_tree *t, int i) {
+  int r = t->nodes[i].style.trail;
+  return r >= 0 && r != i && !t->nodes[r].removed && t->nodes[r].style.overlay && t->nodes[r].parent == t->nodes[i].parent;
+}
+
+static bc_result check(bc_tree *t) {
+  if (t->nrefs == 0 && !t->trails) return BC_OK;
+  for (int i = 0; i < t->count; i++) {
+    t->nodes[i].source = false;
+    t->nodes[i].trailer_of = -1;
+  }
+  for (int r = 0; r < t->nrefs; r++) {
+    const bc_ref_entry *ref = &t->refs[r];
+    if (ref->target < 0 || ref->lost) continue;
+    for (int k = 0; k < ref->count && ref->prop <= BC_P_MAXH; k++) {
+      for (int s = ref->terms[k].node; s >= 0; s = t->nodes[s].parent) t->nodes[s].source = true;
+    }
+  }
+  for (int r = 0; r < t->nrefs; r++) {
+    const bc_ref_entry *ref = &t->refs[r];
+    if (ref->target < 0) continue;
+    if (ref->lost) return BC_BAD_REF;
+    for (int k = 0; k < ref->count; k++) {
+      if (!term_holds(t, ref, ref->terms[k].node)) return BC_BAD_REF;
+    }
+  }
+  for (int i = 0; i < t->count; i++) {
+    const bc_node *n = &t->nodes[i];
+    if (n->removed || n->text == NULL || n->style.trail == -1) continue;
+    if (!trail_holds(t, i)) return BC_BAD_REF;
+    t->nodes[n->style.trail].trailer_of = i;
+  }
+  return BC_OK;
+}
+
+bc_result bc_layout(bc_tree *t, int root, float width, float height, bool rtl) {
+  t->nchanged = 0;
+  if (t->stale) {
+    bc_result valid = check(t);
+    if (valid != BC_OK) return valid;
+    t->stale = false;
+  }
+  if (rtl != t->rtl) {
+    for (int i = 0; i < t->count; i++) t->nodes[i].dirty = true;
+  }
   t->rtl = rtl;
+  t->failed = false;
+  bc_node *r = &t->nodes[root];
+  r->pos[BC_X] = r->pos[BC_Y] = 0;
   bc_limits limits = {
       {isfinite(width) ? width : 0, isfinite(height) ? height : 0},
       {width, height},
       {width, height},
+      {0, 0},
   };
-  measure(t, 0, &limits);
-  place(t, 0, t->nodes[0].size[BC_X], t->nodes[0].size[BC_Y]);
-  place_anchored(t);
-  finish(t, 0, 0, 0, t->nodes[0].final[BC_X], rtl, false);
+  measure(t, root, &limits);
+  place(t, root, t->nodes[root].size[BC_X], t->nodes[root].size[BC_Y]);
+  place_anchored(t, root);
+  finish(t, root, 0, 0, t->nodes[root].final[BC_X], rtl, false);
+  return t->failed ? BC_FAILED : BC_OK;
 }
 
 bc_frame bc_frame_of(const bc_tree *t, int node) {
   return t->nodes[node].frame;
+}
+
+bc_metrics bc_metrics_of(const bc_tree *t, int node) {
+  return t->nodes[node].metrics;
+}
+
+int bc_changed(const bc_tree *t, const int **nodes) {
+  *nodes = t->changed;
+  return t->nchanged;
 }
 
 bool bc_hidden(const bc_tree *t, int node) {

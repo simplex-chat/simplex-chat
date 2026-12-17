@@ -1,0 +1,791 @@
+scenario I1 300 record zero max
+-1 box w=300 ai=start
+0 box maxw=240
+1 box p=6,12,6,12
+2 text t=5 lines=1
+1 box p=7,12,7,12
+4 text t=10.8.12
+1 box h=1
+expect 0 0 0 300 87
+expect 1 0 0 176 87
+expect 2 0 0 176 32
+expect 3 12 6 152 20
+expect 4 0 32 176 54
+expect 5 12 39 152 40
+expect 6 0 86 176 1
+expect-css 1 0 0 240 87
+expect-css 2 0 0 240 32
+expect-css 3 12 6 216 20
+expect-css 4 0 32 240 54
+expect-css 5 12 39 216 40
+expect-css 6 0 86 240 1
+scenario I2a 300 record zero max
+-1 box w=300 ai=start
+0 box ai=start
+1 box dir=row jc=between ref=minw:5.w
+2 text t=3 lines=1 shrink=1
+2 text t=5 lines=1 m=0,0,0,10
+1 box p=8
+5 text t=20 lines=1
+expect 0 0 0 300 56
+expect 1 0 0 176 56
+expect 2 0 0 176 20
+expect 3 0 0 24 20
+expect 4 136 0 40 20
+expect 5 0 20 176 36
+expect 6 8 28 160 20
+scenario I2b 300 record zero max
+-1 box w=300 ai=start
+0 box ai=start
+1 box dir=row jc=between ref=minw:5.w
+2 text t=30 lines=1 shrink=1
+2 text t=5 lines=1 m=0,0,0,10
+1 box p=8
+5 text t=20 lines=1
+expect 0 0 0 300 56
+expect 1 0 0 290 56
+expect 2 0 0 290 20
+expect 3 0 0 240 20
+expect 4 250 0 40 20
+expect 5 0 20 176 36
+expect 6 8 28 160 20
+scenario I2aS 300 record zero max
+-1 box w=300 ai=start
+0 box solve=1
+1 text t=3 lines=1
+1 text t=5 lines=1
+1 box p=8
+4 text t=20 lines=1
+rel 1 3.t = 2.t required
+rel 1 4.t = 2.b required
+rel 1 4.l = 0 required
+rel 1 3.l >= 2.r+10 required
+rel 1 3.r = 4.r medium
+expect 0 0 0 300 56
+expect 1 0 0 176 56
+expect 2 0 0 24 20
+expect 3 136 0 40 20
+expect 4 0 20 176 36
+expect 5 8 28 160 20
+scenario I2bS 300 record zero max
+-1 box w=300 ai=start
+0 box solve=1
+1 text t=30 lines=1
+1 text t=5 lines=1
+1 box p=8
+4 text t=20 lines=1
+rel 1 3.t = 2.t required
+rel 1 4.t = 2.b required
+rel 1 4.l = 0 required
+rel 1 3.l >= 2.r+10 required
+rel 1 3.r = 4.r medium
+expect 0 0 0 300 56
+expect 1 0 0 290 56
+expect 2 0 0 240 20
+expect 3 250 0 40 20
+expect 4 0 20 176 36
+expect 5 8 28 160 20
+scenario I2cS 300 record zero max
+-1 box w=300 ai=start
+0 box maxw=240
+1 box solve=1
+2 text t=3 lines=1
+2 text t=5 lines=1
+1 box p=8
+5 text t=20 lines=1
+rel 2 3.l = 0 required
+rel 2 4.t = 3.t required
+rel 2 4.l >= 3.r+10 required
+rel 2 4.r = 2.w required
+expect 0 0 0 300 56
+expect 1 0 0 176 56
+expect 2 0 0 176 20
+expect 3 0 0 24 20
+expect 4 136 0 40 20
+expect 5 0 20 176 36
+expect 6 8 28 160 20
+scenario I4 300 record zero max
+-1 box w=300 grid=max,1fr gap=8
+0 text t=5 lines=1 cell=0.0
+0 text t=4.4 cell=0.1
+0 text t=10 lines=1 cell=1.0
+0 text t=6 cell=1.1
+0 text t=3 lines=1 cell=2.0
+0 text t=3.5.7 cell=2.1
+expect 0 0 0 300 76
+expect 1 0 0 80 20
+expect 2 88 0 212 20
+expect 3 0 28 80 20
+expect 4 88 28 212 20
+expect 5 0 56 80 20
+expect 6 88 56 212 20
+scenario I4S 300 record zero max
+-1 box w=300 ai=start
+0 box solve=1
+1 text t=5 lines=1
+1 text t=4.4
+1 text t=10 lines=1
+1 text t=6
+1 text t=3 lines=1
+1 text t=3.5.7
+rel 1 $col >= 2.w required
+rel 1 $col >= 4.w required
+rel 1 $col >= 6.w required
+rel 1 3.l = $col+8 required
+rel 1 5.l = $col+8 required
+rel 1 7.l = $col+8 required
+rel 1 3.t = 2.t required
+rel 1 4.t = 2.b+8 required
+rel 1 5.t = 4.t required
+rel 1 6.t = 4.b+8 required
+rel 1 7.t = 6.t required
+expect 0 0 0 300 76
+expect 1 0 0 224 76
+expect 2 0 0 40 20
+expect 3 88 0 72 20
+expect 4 0 28 80 20
+expect 5 88 28 48 20
+expect 6 0 56 24 20
+expect 7 88 56 136 20
+scenario GS1 300 record zero max
+-1 box w=300 grid=max gap=8
+0 text t=20 lines=1 cell=0.0
+0 box grid=max,1fr gap=8 cell=1.0
+2 text t=3 lines=1 cell=0.0
+2 text t=4 lines=1 cell=0.1
+expect 0 0 0 300 48
+expect 1 0 0 160 20
+expect 2 0 28 160 20
+expect 3 0 28 24 20
+expect 4 32 28 128 20
+scenario I5a 390 record zero max
+-1 box w=390
+0 box when=aw>375 p=0,20,0,20 ai=start
+1 box w=100%-70 h=76
+1 box maxw=61.8%
+3 text t=12.12.12
+0 box when=aw<=375 p=0,16,0,16 ai=start
+5 box w=100%-74 h=76
+5 box maxw=61.8%
+7 text t=12.12.12
+expect 0 0 0 390 116
+expect 1 0 0 390 116
+expect 2 20 0 280 76
+expect 3 20 76 200 40
+expect 4 20 76 200 40
+expect 5 hidden
+expect 6 hidden
+expect 7 hidden
+expect 8 hidden
+expect-css 3 20 76 216 40
+expect-css 4 20 76 217 40
+expect-css-rtl 4 154 76 217 40
+scenario I5b 360 record zero max
+-1 box w=360
+0 box when=aw>375 p=0,20,0,20 ai=start
+1 box w=100%-70 h=76
+1 box maxw=61.8%
+3 text t=12.12.12
+0 box when=aw<=375 p=0,16,0,16 ai=start
+5 box w=100%-74 h=76
+5 box maxw=61.8%
+7 text t=12.12.12
+expect 0 0 0 360 116
+expect 1 hidden
+expect 2 hidden
+expect 3 hidden
+expect 4 hidden
+expect 5 0 0 360 116
+expect 6 16 0 254 76
+expect 7 16 76 200 40
+expect 8 16 76 200 40
+expect-css 7 16 76 203 40
+expect-css 8 16 76 203 40
+scenario I6 378 record zero max
+-1 box w=378
+0 box dir=row p=0,14,0,14 ai=start
+1 box w=40 h=40
+1 box shrink=1 maxw=84%-40 p=7,12,7,12
+3 text t=40 lines=1
+expect 0 0 0 378 40
+expect 1 0 0 378 40
+expect 2 14 0 40 40
+expect 3 54 0 254 34
+expect 4 66 7 230 20
+scenario I7a 300 record zero max
+-1 box w=300 ai=start
+0 box maxw=240 p=7,12,7,12
+1 text t=6.6.6.6.6 trail=3 tgap=8
+1 text t=5 lines=1 pos=abs
+expect 0 0 0 300 54
+expect 1 0 0 240 54
+expect 2 12 7 216 40
+expect 3 68 27 40 20
+expect-rtl 0 0 0 300 74
+expect-rtl 1 60 0 240 74
+expect-rtl 2 72 7 216 60
+expect-rtl 3 72 47 40 20
+scenario I7b 300 record zero max
+-1 box w=300 ai=start
+0 box maxw=240 p=7,12,7,12
+1 text t=6.6.6.6.6.6.6.6 trail=3 tgap=8
+1 text t=5 lines=1 pos=abs
+expect 0 0 0 300 74
+expect 1 0 0 240 74
+expect 2 12 7 216 60
+expect 3 188 47 40 20
+scenario I7c 300 record zero max
+-1 box w=300 ai=start
+0 box maxw=240 p=7,12,7,12
+1 text t=6.6.6.6.6 trail=3 tgap=8 tdir=rtl
+1 text t=5 lines=1 pos=abs
+expect 0 0 0 300 74
+expect 1 0 0 240 74
+expect 2 12 7 216 60
+expect 3 188 47 40 20
+expect-rtl 0 0 0 300 54
+expect-rtl 1 60 0 240 54
+expect-rtl 2 72 7 216 40
+expect-rtl 3 192 27 40 20
+scenario I8a 300 record zero max
+-1 box w=300 ai=start
+0 box alt=1 ai=start
+1 box grid=max,max gap=8
+2 text t=4 lines=1 cell=0.0
+2 text t=5 lines=1 cell=0.1
+2 text t=10 lines=1 cell=1.0
+2 text t=3 lines=1 cell=1.1
+1 text t=9.9.9.9
+expect 0 0 0 300 48
+expect 1 0 0 128 48
+expect 2 0 0 128 48
+expect 3 0 0 80 20
+expect 4 88 0 40 20
+expect 5 0 28 80 20
+expect 6 88 28 40 20
+expect 7 hidden
+scenario I8b 100 record zero max
+-1 box w=100 ai=start
+0 box alt=1 ai=start
+1 box grid=max,max gap=8
+2 text t=4 lines=1 cell=0.0
+2 text t=5 lines=1 cell=0.1
+2 text t=10 lines=1 cell=1.0
+2 text t=3 lines=1 cell=1.1
+1 text t=9.9.9.9
+expect 0 0 0 100 80
+expect 1 0 0 72 80
+expect 2 hidden
+expect 3 hidden
+expect 4 hidden
+expect 5 hidden
+expect 6 hidden
+expect 7 0 0 72 80
+expect-css 1 0 0 100 80
+expect-css 7 0 0 100 80
+scenario I11a 360 record zero 640
+-1 box w=360 h=640
+0 box minh=100% jc=between
+1 text t=5 lines=1
+1 box h=48
+expect 0 0 0 360 640
+expect 1 0 0 360 640
+expect 2 0 0 360 20
+expect 3 0 592 360 48
+scenario I11b 360 record zero max
+env sb 0
+-1 box w=360
+0 box h=100
+0 box when=sb=0 p=0,0,20,0
+2 box h=48
+0 box when=sb>0
+4 box h=48
+expect 0 0 0 360 168
+expect 1 0 0 360 100
+expect 2 0 100 360 68
+expect 3 0 100 360 48
+expect 4 hidden
+expect 5 hidden
+scenario I11c 370 record zero max
+-1 box w=370
+0 box w=55%-27.5 ar=1 as=center
+expect 0 0 0 370 176
+expect 1 97 0 176 176
+scenario I11d 360 record zero 640
+-1 box w=360 h=640 p=0,40,0,40
+0 box when=aw<ah*0.6667 grow=1 p=32,0,32,0 jc=between ai=center
+1 box w=200 h=100
+1 box w=150 h=40
+0 box when=aw>=ah*0.6667 grow=1 dir=row ai=end jc=center gap=48
+4 box w=200 h=100
+4 box w=150 h=40
+expect 0 0 0 360 640
+expect 1 40 0 280 640
+expect 2 80 32 200 100
+expect 3 105 568 150 40
+expect 4 hidden
+expect 5 hidden
+expect 6 hidden
+scenario I11e 640 record zero 360
+-1 box w=640 h=360 p=0,40,0,40
+0 box when=aw<ah*0.6667 grow=1 p=32,0,32,0 jc=between ai=center
+1 box w=200 h=100
+1 box w=150 h=40
+0 box when=aw>=ah*0.6667 grow=1 dir=row ai=end jc=center gap=48
+4 box w=200 h=100
+4 box w=150 h=40
+expect 0 0 0 640 360
+expect 1 hidden
+expect 2 hidden
+expect 3 hidden
+expect 4 40 0 560 360
+expect 5 121 260 200 100
+expect 6 369 320 150 40
+scenario I13a 300 record zero max
+-1 box w=300
+0 box p=4,8,4,8
+1 text t=10/10 maxh=240
+expect 0 0 0 300 48
+expect 1 0 0 300 48
+expect 2 8 4 284 40
+scenario I13b 300 record zero max
+-1 box w=300
+0 box p=4,8,4,8
+1 text t=10/10/10/10/10/10/10/10/10/10/10/10/10/10/10/10/10/10/10/10 maxh=240
+expect 0 0 0 300 248
+expect 1 0 0 300 248
+expect 2 8 4 284 240
+scenario I14 300 record zero max
+-1 box w=300
+0 box w=100% ar=1 jc=center ai=center
+1 box w=16% ar=1
+expect 0 0 0 300 300
+expect 1 0 0 300 300
+expect 2 126 126 48 48
+scenario I15 360 record zero 800
+-1 box w=360 h=800
+0 box maxh=62%
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+1 box h=44
+expect 0 0 0 360 800
+expect 1 0 0 360 496
+expect 2 0 0 360 44
+expect 3 0 44 360 44
+expect 4 0 88 360 44
+expect 5 0 132 360 44
+expect 6 0 176 360 44
+expect 7 0 220 360 44
+expect 8 0 264 360 44
+expect 9 0 308 360 44
+expect 10 0 352 360 44
+expect 11 0 396 360 44
+expect 12 0 440 360 44
+expect 13 0 484 360 44
+expect 14 0 528 360 44
+scenario K2 300 record zero max
+-1 box w=300 ai=start
+0 box
+1 box p=6,12,6,12 ref=maxw:4.w
+2 text t=8.8.8.8 lines=3
+1 box w=200 ar=1.25 armax=2.33
+1 box p=7,12,7,12 ref=maxw:4.w
+5 text t=8.8.8.8.8
+expect 0 0 0 300 286
+expect 1 0 0 200 286
+expect 2 0 0 200 52
+expect 3 12 6 176 40
+expect 4 0 52 200 160
+expect 5 0 212 200 74
+expect 6 12 219 176 60
+scenario K2S 300 record zero max
+-1 box w=300 ai=start
+0 box solve=1
+1 box p=6,12,6,12
+2 text t=8.8.8.8 lines=3
+1 box w=200 ar=1.25
+1 box p=7,12,7,12
+5 text t=8.8.8.8.8
+rel 1 2.w = 4.w required
+rel 1 5.w = 4.w required
+rel 1 4.t = 2.b required
+rel 1 5.t = 4.b required
+rel 1 2.l = 0 required
+rel 1 4.l = 0 required
+rel 1 5.l = 0 required
+expect 0 0 0 300 286
+expect 1 0 0 200 286
+expect 2 0 0 200 52
+expect 3 12 6 176 40
+expect 4 0 52 200 160
+expect 5 0 212 200 74
+expect 6 12 219 176 60
+scenario K5 360 record zero 640
+-1 box w=360 h=640
+0 box h=560
+0 box dir=row jc=end p=0,20,0,0
+2 box w=40 h=40
+0 box pos=abs anchor=3 ax=end ay=above clamp=1 p=8
+4 text t=10 lines=1
+4 text t=10 lines=1
+4 text t=10 lines=1
+expect 0 0 0 360 640
+expect 1 0 0 360 560
+expect 2 0 560 360 40
+expect 3 300 560 40 40
+expect 4 244 484 96 76
+expect 5 252 492 80 20
+expect 6 252 512 80 20
+expect 7 252 532 80 20
+scenario K6a 360 record zero 640
+-1 box w=360 h=640 p=200,0,0,0
+0 text t=8.8.8.8.9 lines=1
+0 box pos=abs anchor=1 range=2-3 ax=center ay=auto clamp=1 p=8
+2 text t=4 lines=1
+expect 0 0 0 360 640
+expect 1 0 200 360 20
+expect 2 188 164 48 36
+expect 3 196 172 32 20
+expect-rtl 0 0 0 360 640
+expect-rtl 1 0 200 360 20
+expect-rtl 2 188 164 48 36
+expect-rtl 3 196 172 32 20
+scenario K6b 360 record zero 640
+-1 box w=360 h=640 p=10,0,0,0
+0 text t=8.8.8.8.9 lines=1
+0 box pos=abs anchor=1 range=2-3 ax=center ay=auto clamp=1 p=8
+2 text t=4 lines=1
+expect 0 0 0 360 640
+expect 1 0 10 360 20
+expect 2 188 30 48 36
+expect 3 196 38 32 20
+expect-rtl 0 0 0 360 640
+expect-rtl 1 0 10 360 20
+expect-rtl 2 188 30 48 36
+expect-rtl 3 196 38 32 20
+scenario K7 360 record zero 640
+-1 box w=360 h=640
+0 box grow=1
+0 box p=8
+2 text t=10.10.10.10.10
+expect 0 0 0 360 640
+expect 1 0 0 360 584
+expect 2 0 584 360 56
+expect 3 8 592 344 40
+scenario K8a 360 record zero 640
+-1 box w=360 h=640
+0 box ar=1 shrink=1 as=center
+0 box as=center ai=center
+2 text t=7 lines=1
+2 text t=10.10.10.10.10.10
+0 box grow=1 basis=0 minh=20
+0 box w=200 h=48 as=center
+expect 0 0 0 360 640
+expect 1 0 0 360 360
+expect 2 8 360 344 60
+expect 3 152 360 56 20
+expect 4 8 380 344 40
+expect 5 0 420 360 172
+expect 6 80 592 200 48
+expect-css 2 0 360 360 60
+expect-css 4 0 380 360 40
+scenario K8b 360 record zero 480
+-1 box w=360 h=480
+0 box ar=1 shrink=1 as=center
+0 box as=center ai=center
+2 text t=7 lines=1
+2 text t=10.10.10.10.10.10
+0 box grow=1 basis=0 minh=20
+0 box w=200 h=48 as=center
+expect 0 0 0 360 480
+expect 1 4 0 352 352
+expect 2 8 352 344 60
+expect 3 152 352 56 20
+expect 4 8 372 344 40
+expect 5 0 412 360 20
+expect 6 80 432 200 48
+expect-css 2 0 352 360 60
+expect-css 4 0 372 360 40
+scenario K8c 376 record zero max
+-1 box w=376
+0 box dir=row gap=8
+1 box grow=1 basis=0 p=8
+2 text t=5
+1 box grow=1 basis=0 p=8
+4 text t=5.5.5.5
+1 box grow=1 basis=0 p=8
+6 text t=12.12.12
+expect 0 0 0 376 76
+expect 1 0 0 376 76
+expect 2 0 0 120 76
+expect 3 8 8 104 20
+expect 4 128 0 120 76
+expect 5 136 8 104 40
+expect 6 256 0 120 76
+expect 7 264 8 104 60
+scenario K9 110 record zero max
+-1 box w=110 ai=start
+0 text t=10.9 lines=1 fit=0.5
+expect 0 0 0 110 13
+expect 1 0 0 104 13
+scenario K10 200 record zero max
+-1 box w=200
+0 text t=10.10.10 as=center
+expect 0 0 0 200 40
+expect 1 16 0 168 40
+expect-css 1 0 0 200 40
+scenario K11 360 record zero 640
+-1 box w=360 h=640
+0 box h=560
+0 box dir=row p=0,0,0,240
+2 box w=40 h=40
+0 box pos=abs anchor=3 ax=start ay=above clamp=1 w=300
+4 box h=700
+expect 0 0 0 360 640
+expect 1 0 0 360 560
+expect 2 0 560 360 40
+expect 3 240 560 40 40
+expect 4 60 0 300 560
+expect 5 60 0 300 700
+scenario K12 360 record zero max
+-1 box w=360 p=80,0,0,0
+0 box p=16
+1 text t=10.10
+1 box pos=abs ins=auto,16,0,auto w=100 h=120
+expect 0 0 0 360 132
+expect 1 0 80 360 52
+expect 2 16 96 328 20
+expect 3 244 12 100 120
+scenario K13 300 record zero max
+-1 box w=300 grid=1fr ai=start
+0 box h=100 cell=0.0
+0 box h=140 cell=0.0
+expect 0 0 0 300 140
+expect 1 0 0 300 100
+expect 2 0 0 300 140
+scenario K13S 300 record zero max
+-1 box w=300 ai=start
+0 box solve=1
+1 box w=300 h=100
+1 box w=300 h=140
+rel 1 1.h >= 2.h required
+rel 1 1.h >= 3.h required
+expect 0 0 0 300 140
+expect 1 0 0 300 140
+expect 2 0 0 300 100
+expect 3 0 0 300 140
+scenario K14 700 record zero 1400
+-1 box w=700 h=1400
+0 box when=aw<=ah
+1 box w=28.571429% ar=1
+1 box p=0,100,0,100
+3 box w=1000 h=20 maxw=61.8%
+0 box when=aw>ah
+5 box w=28.571429% ar=1
+expect 0 0 0 700 1400
+expect 1 0 0 700 220
+expect 2 0 0 200 200
+expect 3 0 200 700 20
+expect 4 100 200 309 20
+expect 5 hidden
+expect 6 hidden
+scenario K16 300 record zero max
+-1 box w=300 ai=start
+0 box w=200 ar=0.25 armax=2.33
+0 box w=200 ar=2 armax=2.33
+expect 0 0 0 300 566
+expect 1 0 0 200 466
+expect 2 0 466 200 100
+scenario K16S 300 record zero max
+-1 box w=300 ai=start
+0 box solve=1
+1 box w=200 ar=0.25
+rel 1 2.h <= 2.33*2.w required
+expect 0 0 0 300 466
+expect 1 0 0 200 466
+expect 2 0 0 200 466
+scenario K18a 360 record zero max
+-1 box w=360
+0 box dir=row jc=between ai=center h=56
+1 box w=48 h=48
+1 box dir=row ref=minw:2.w
+3 box w=40 h=40
+3 box w=40 h=40
+3 box w=40 h=40
+1 text t=10 lines=1 pos=abs ref=maxw:p.w+-2.w+-3.w;cx:0.5*p.w;cy:0.5*p.h
+expect 0 0 0 360 56
+expect 1 0 0 360 56
+expect 2 0 4 48 48
+expect 3 240 8 120 40
+expect 4 240 8 40 40
+expect 5 280 8 40 40
+expect 6 320 8 40 40
+expect 7 140 18 80 20
+scenario K18b 360 record zero max
+-1 box w=360
+0 box dir=row jc=between ai=center h=56
+1 box w=48 h=48
+1 box dir=row ref=minw:2.w
+3 box w=40 h=40
+3 box w=40 h=40
+3 box w=40 h=40
+1 text t=30 lines=1 pos=abs ref=maxw:p.w+-2.w+-3.w;cx:0.5*p.w;cy:0.5*p.h
+expect 0 0 0 360 56
+expect 1 0 0 360 56
+expect 2 0 4 48 48
+expect 3 240 8 120 40
+expect 4 240 8 40 40
+expect 5 280 8 40 40
+expect 6 320 8 40 40
+expect 7 84 18 192 20
+scenario K18aS 360 record zero max
+-1 box w=360
+0 box solve=1 w=360 h=56
+1 box w=48 h=48
+1 box dir=row
+3 box w=40 h=40
+3 box w=40 h=40
+3 box w=40 h=40
+1 text t=10 lines=1
+rel 1 2.l = 0 required
+rel 1 3.r = 1.w required
+rel 1 3.w >= 2.w required
+rel 1 7.w <= 1.w+-2.w+-3.w required
+rel 1 7.cx = 0.5*1.w required
+rel 1 2.cy = 0.5*1.h required
+rel 1 3.cy = 0.5*1.h required
+rel 1 7.cy = 0.5*1.h required
+expect 0 0 0 360 56
+expect 1 0 0 360 56
+expect 2 0 4 48 48
+expect 3 240 8 120 40
+expect 4 240 8 40 40
+expect 5 280 8 40 40
+expect 6 320 8 40 40
+expect 7 140 18 80 20
+scenario K18bS 360 record zero max
+-1 box w=360
+0 box solve=1 w=360 h=56
+1 box w=48 h=48
+1 box dir=row
+3 box w=40 h=40
+3 box w=40 h=40
+3 box w=40 h=40
+1 text t=30 lines=1
+rel 1 2.l = 0 required
+rel 1 3.r = 1.w required
+rel 1 3.w >= 2.w required
+rel 1 7.w <= 1.w+-2.w+-3.w required
+rel 1 7.cx = 0.5*1.w required
+rel 1 2.cy = 0.5*1.h required
+rel 1 3.cy = 0.5*1.h required
+rel 1 7.cy = 0.5*1.h required
+expect 0 0 0 360 56
+expect 1 0 0 360 56
+expect 2 0 4 48 48
+expect 3 240 8 120 40
+expect 4 240 8 40 40
+expect 5 280 8 40 40
+expect 6 320 8 40 40
+expect 7 84 18 192 20
+scenario K19a 360 record zero max
+-1 box w=360
+0 box p=0,0,0,40 ai=start
+1 text t=5 lines=1
+1 box h=8 when=mark:4
+1 box ai=start
+4 box w=200 h=60 mark=1
+1 box pos=abs w=28 h=28 ins=auto,auto,auto,4 ref=cy:2.cy
+expect 0 0 0 360 88
+expect 1 0 0 360 88
+expect 2 40 0 40 20
+expect 3 40 20 0 8
+expect 4 40 28 200 60
+expect 5 40 28 200 60
+expect 6 4 -4 28 28
+scenario K19b 360 record zero max
+-1 box w=360
+0 box p=0,0,0,40 ai=start
+1 text t=5 lines=1
+1 box h=8 when=mark:4
+1 box ai=start
+4 text t=10 lines=1
+1 box pos=abs w=28 h=28 ins=auto,auto,auto,4 ref=cy:2.cy
+expect 0 0 0 360 40
+expect 1 0 0 360 40
+expect 2 40 0 40 20
+expect 3 hidden
+expect 4 40 20 80 20
+expect 5 40 20 80 20
+expect 6 4 -4 28 28
+scenario K19S 360 record zero max
+-1 box w=360 ai=start
+0 box solve=1
+1 text t=5 lines=1
+1 box w=200 h=60
+1 box w=28 h=28
+rel 1 2.l = 40 required
+rel 1 3.l = 40 required
+rel 1 4.l = 4 required
+rel 1 3.t = 2.b+8 required
+rel 1 4.cy = 2.cy required
+expect 0 0 0 360 92
+expect 1 0 0 240 92
+expect 2 40 4 40 20
+expect 3 40 32 200 60
+expect 4 4 0 28 28
+scenario W1 200 record zero max
+-1 box w=200
+0 box dir=row wrap=1 gap=8
+1 box p=0,8,0,8
+2 text t=4 lines=1
+1 box p=0,8,0,8
+4 text t=9 lines=1
+1 box p=0,8,0,8
+6 text t=6 lines=1
+1 box p=0,8,0,8
+8 text t=3 lines=1
+expect 0 0 0 200 48
+expect 1 0 0 200 48
+expect 2 0 0 48 20
+expect 3 8 0 32 20
+expect 4 56 0 88 20
+expect 5 64 0 72 20
+expect 6 0 28 64 20
+expect 7 8 28 48 20
+expect 8 72 28 40 20
+expect 9 80 28 24 20
+scenario IRa 300 record zero max
+-1 box w=300
+0 box dir=row jc=between ai=center
+1 text t=12.12.12.11 shrink=1
+1 text t=12.12 shrink=1
+expect 0 0 0 300 40
+expect 1 0 0 300 40
+expect 2 0 0 200 40
+expect 3 200 0 100 40
+expect-fit 0 0 0 300 80
+expect-fit 1 0 0 300 80
+expect-fit 2 0 0 150 80
+expect-fit 3 150 20 150 40
+scenario IRb 300 record zero max
+-1 box w=300
+0 box dir=row jc=between ai=center
+1 text t=6 shrink=1
+1 text t=12.12.12.5 shrink=1
+expect 0 0 0 300 40
+expect 1 0 0 300 40
+expect 2 0 10 36 20
+expect 3 36 0 264 40
+expect-fit 2 0 10 48 20
+expect-fit 3 100 0 200 40

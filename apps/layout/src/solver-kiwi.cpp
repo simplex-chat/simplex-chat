@@ -8,12 +8,14 @@
 struct sv_solver {
   kiwi::Solver solver;
   std::vector<kiwi::Variable> vars;
+  int used;
 };
 
 extern "C" sv_solver *sv_new(int capacity) {
   try {
     sv_solver *s = new sv_solver();
-    s->vars.reserve(static_cast<size_t>(capacity));
+    s->vars.resize(static_cast<size_t>(capacity));
+    s->used = 0;
     return s;
   } catch (...) {
     return nullptr;
@@ -25,8 +27,7 @@ extern "C" void sv_free(sv_solver *s) {
 }
 
 extern "C" int sv_var(sv_solver *s) {
-  s->vars.emplace_back();
-  return static_cast<int>(s->vars.size()) - 1;
+  return s->used < static_cast<int>(s->vars.size()) ? s->used++ : -1;
 }
 
 extern "C" int sv_add(sv_solver *s, int count, const int *vars, const double *coefs, double constant, int op, double strength) {
@@ -58,7 +59,10 @@ extern "C" void sv_suggest(sv_solver *s, int var, double value) {
 }
 
 extern "C" void sv_update(sv_solver *s) {
-  s->solver.updateVariables();
+  try {
+    s->solver.updateVariables();
+  } catch (...) {
+  }
 }
 
 extern "C" double sv_value(const sv_solver *s, int var) {
