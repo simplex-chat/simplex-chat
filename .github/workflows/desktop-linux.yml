@@ -416,6 +416,19 @@ jobs:
             'apt-get update -qq && apt-get install -y -qq --no-install-recommends libx11-6 libx11-xcb1 > /dev/null && cp -P /usr/lib/x86_64-linux-gnu/libX11.so.6* /usr/lib/x86_64-linux-gnu/libX11-xcb.so.1* /out/ && dpkg-query -W -f "\${Version}" libx11-6 > /out/version'
           scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/old-x11" "$RUNNER_TEMP/qt-view-state" old-x11
 
+      - name: Test the Qt view without libxcb-cursor0
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          mkdir -p "$RUNNER_TEMP/hidden-libs"
+          sudo mv /usr/lib/x86_64-linux-gnu/libxcb-cursor.so.0* "$RUNNER_TEMP/hidden-libs/"
+          sudo ldconfig
+          status=0
+          scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/no-xcb-cursor" "$RUNNER_TEMP/qt-view-state" no-xcb-cursor || status=$?
+          sudo mv "$RUNNER_TEMP"/hidden-libs/* /usr/lib/x86_64-linux-gnu/
+          sudo ldconfig
+          exit "$status"
+
       - name: Upload Qt view test results
         if: ${{ !cancelled() && steps.without-qt.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7

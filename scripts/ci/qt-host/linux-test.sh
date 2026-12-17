@@ -322,16 +322,16 @@ row_y() {
   echo $((qt_top + (31 + 32 + 64 * $1) * scale))
 }
 
-magenta_rect() {
+colour_rect() {
   grab "$state/ocr/screen.png" || return 1
-  convert "$state/ocr/screen.png" -fuzz 5% -fill black +opaque '#ff00ff' -format '%@' info: \
+  convert "$state/ocr/screen.png" -fuzz 5% -fill black +opaque "$1" -format '%@' info: \
     | sed -E 's/^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$/\3 \4 \1 \2/'
 }
 
 last_frame_top() {
   local x y w magenta
   read -r x y w _ <<< "$1"
-  magenta=$(magenta_rect) || return 1
+  magenta=$(colour_rect '#ff00ff') || return 1
   log "last frame's border $magenta, canvas before the overlay $1"
   read -r mx my mw _ <<< "$magenta"
   [ "$mx" = "$x" ] && [ "$my" = "$y" ] && [ "$mw" = "$w" ]
@@ -341,7 +341,7 @@ geometry_equals_canvas() {
   local canvas view magenta
   canvas=$(canvas_rect) || return 1
   view=$(view_rect) || return 1
-  magenta=$(magenta_rect) || return 1
+  magenta=$(colour_rect '#ff00ff') || return 1
   log "geometry: canvas $canvas, view $view, magenta border $magenta"
   [ "$canvas" = "$view" ] && [ "$canvas" = "$magenta" ]
 }
@@ -525,6 +525,71 @@ dialog_keeps_focus() {
   check "dialog: the view, focused before the alert, takes the keys after it closes" state_shows 'field="ab"'
 }
 
+image_sent() {
+  local x y w h
+  for _ in $(seq 40); do
+    read -r x y w h < <(colour_rect '#00ff00')
+    if [ "${w:-0}" -ge 100 ] && [ "${h:-0}" -ge 100 ]; then
+      image_x=$((x + w / 2))
+      image_y=$((y + h / 2))
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
+image_over_column() {
+  local x w
+  for _ in $(seq 20); do
+    read -r x _ w _ < <(colour_rect '#00ff00')
+    [ "${w:-0}" -ge 100 ] && [ "$x" -lt $((canvas_x + canvas_w)) ] && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+group_with_image() {
+  convert -size 480x240 xc:'#00ff00' "$state/image.png"
+  click "$new_chat_x" "$toolbar_y"
+  wait_text "Create group" 10
+  click $((canvas_x + 111 * scale)) $((qt_bottom - 215 * scale))
+  wait_text "Enter group name" 10
+  click "$field_x" $((canvas_y + 300 * scale))
+  type_text overlays
+  click $((canvas_x + 111 * scale)) $((canvas_y + 361 * scale))
+  check "group: the view's window is back after a group is created" view_shown
+  click "$compose_x" "$toolbar_y"
+  key Escape
+  printf '%s' "$state/image.png" | xclip -selection clipboard
+  click "$center_x" $((toolbar_y - 57 * scale))
+  key ctrl+v
+  sleep 2
+  key Return
+  check "group: an image sent in the group is drawn in its chat" image_sent
+  shot group-image
+}
+
+chat_overlays() {
+  local canvas
+  group_with_image
+  [ -n "${image_x:-}" ] || return
+  canvas=$(canvas_rect)
+  click "$image_x" "$image_y" 3
+  check "menu: the image's menu shows \"Reply\"" wait_text "Reply" 10
+  check "menu: the view's window is removed while the menu is shown" view_removed
+  check "menu: the column shows the view's last frame" last_frame_top "$canvas"
+  shot overlay-menu
+  key Escape
+  check "menu: the view's window is back after the menu closes" view_shown
+  click "$image_x" "$image_y"
+  check "full-screen view: the image is drawn over the chat list column" image_over_column
+  check "full-screen view: the view's window is removed while it is shown" view_removed
+  shot overlay-full-screen
+  key Escape
+  check "full-screen view: the view's window is back after it closes" view_shown
+}
+
 resize_and_move() {
   timeout 20 xdotool windowsize "$win" 1100 700
   sleep 3
@@ -597,6 +662,7 @@ case "$mode" in
     hostile_rows
     overlays
     dialog_keeps_focus
+    chat_overlays
     resize_and_move
     minimise_restore
     exit_app
@@ -659,6 +725,15 @@ case "$mode" in
     check "with libX11 of Ubuntu 22.04, typing reaches the view's field" state_shows 'field="old"'
     sleep 20
     check "with libX11 of Ubuntu 22.04, the app runs 20 s after typing" alive "$app_pid"
+    stop_app
+    ;;
+  no-xcb-cursor)
+    start_app
+    sleep 10
+    shot without-qt
+    check "without libxcb-cursor0, the app's log names the missing libxcb-cursor.so.0" grep -aq 'sxqt: libxcb-cursor.so.0: cannot open shared object file' "$app_log"
+    check "without libxcb-cursor0, the app shows no view window" view_removed
+    check "without libxcb-cursor0, the app runs 10 s after its window shows" alive "$app_pid"
     stop_app
     ;;
 esac

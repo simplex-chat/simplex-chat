@@ -108,12 +108,12 @@ public static class Win {
     return GetGUIThreadInfo(0, ref info) ? info.hwndFocus : IntPtr.Zero;
   }
 
-  public static string Magenta(Bitmap bmp) {
+  public static string Bounds(Bitmap bmp, Color colour) {
     int left = int.MaxValue, top = int.MaxValue, right = -1, bottom = -1;
     for (int y = 0; y < bmp.Height; y++) {
       for (int x = 0; x < bmp.Width; x++) {
         Color c = bmp.GetPixel(x, y);
-        if (c.R > 240 && c.G < 16 && c.B > 240) {
+        if (Math.Abs(c.R - colour.R) < 16 && Math.Abs(c.G - colour.G) < 16 && Math.Abs(c.B - colour.B) < 16) {
           if (x < left) left = x;
           if (y < top) top = y;
           if (x > right) right = x;
@@ -156,18 +156,19 @@ function Shot($name) {
   Log "shot $(Split-Path $file -Leaf)"
 }
 
-function MagentaRect {
+function ColourRect($colour) {
   $bmp = Screen
-  $rect = [Win]::Magenta($bmp)
+  $rect = [Win]::Bounds($bmp, $colour)
   $bmp.Dispose()
   $rect
 }
 
-function Click($x, $y) {
+function Click($x, $y, [switch] $Right) {
   [void][Win]::SetCursorPos($x, $y)
   Start-Sleep -Milliseconds 150
-  [Win]::mouse_event(0x2, 0, 0, 0, [UIntPtr]::Zero)
-  [Win]::mouse_event(0x4, 0, 0, 0, [UIntPtr]::Zero)
+  $down, $up = if ($Right) { 0x8, 0x10 } else { 0x2, 0x4 }
+  [Win]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
+  [Win]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
   Start-Sleep 1
   Log "click $x,$y"
 }
@@ -261,7 +262,7 @@ function GeometryEqualsCanvas {
   $canvas = [Win]::Rect((Canvas))
   $view = [Win]::Rect((View))
   $visible = [Win]::VisibleRect((Canvas), $script:hwnd)
-  $magenta = MagentaRect
+  $magenta = ColourRect ([System.Drawing.Color]::Magenta)
   Log "geometry: canvas $canvas, view $view, canvas in the window's client area $visible, magenta border $magenta"
   ($canvas -eq $view) -and ($visible -eq $magenta)
 }
@@ -524,7 +525,7 @@ function KeyPath {
 
 function LastFrameTop($canvas) {
   $c = $canvas.Split(" ")
-  $m = (MagentaRect).Split(" ")
+  $m = (ColourRect ([System.Drawing.Color]::Magenta)).Split(" ")
   Log "last frame's border $($m -join ' '), canvas before the overlay $canvas"
   ($m[0] -eq $c[0]) -and ($m[1] -eq $c[1]) -and ($m[2] -eq $c[2])
 }
@@ -562,6 +563,77 @@ function DialogKeepsFocus {
   Keys "b"
   Check "dialog: the view, focused before the alert, takes the keys after it closes" { StateShows 'field="ab"' }
   Layout
+}
+
+function ImageSent {
+  for ($i = 0; $i -lt 40; $i++) {
+    $r = (ColourRect ([System.Drawing.Color]::Lime)).Split(" ")
+    if ($r[0] -ne "none" -and [int]$r[2] -ge 100 -and [int]$r[3] -ge 100) {
+      $script:imageX = [int]$r[0] + [int]([int]$r[2] / 2)
+      $script:imageY = [int]$r[1] + [int]([int]$r[3] / 2)
+      return $true
+    }
+    Start-Sleep -Milliseconds 500
+  }
+  return $false
+}
+
+function ImageOverColumn {
+  for ($i = 0; $i -lt 20; $i++) {
+    $r = (ColourRect ([System.Drawing.Color]::Lime)).Split(" ")
+    if ($r[0] -ne "none" -and [int]$r[2] -ge 100 -and [int]$r[0] -lt $script:canvasX + $script:canvasW) { return $true }
+    Start-Sleep -Milliseconds 500
+  }
+  return $false
+}
+
+function GroupWithImage {
+  $s = $script:scale
+  $image = Join-Path $Out "image.png"
+  $bmp = New-Object System.Drawing.Bitmap 480, 240
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.Clear([System.Drawing.Color]::Lime)
+  $g.Dispose()
+  $bmp.Save($image, [System.Drawing.Imaging.ImageFormat]::Png)
+  $bmp.Dispose()
+  Click $script:newChatX $script:toolbarY
+  Start-Sleep 2
+  Click ($script:canvasX + 111 * $s) ($script:canvasY + $script:canvasH - 215 * $s)
+  Start-Sleep 2
+  Click $script:fieldX ($script:canvasY + 300 * $s)
+  Keys "overlays"
+  Click ($script:canvasX + 111 * $s) ($script:canvasY + 361 * $s)
+  Check "group: the view's window is back after a group is created" { ViewShown }
+  Click $script:composeX $script:toolbarY
+  Keys "{ESC}"
+  FullSize
+  Start-Sleep 2
+  Layout
+  Set-Clipboard -Value $image
+  Click $script:centerX ($script:toolbarY - 57 * $s)
+  Keys "^v"
+  Start-Sleep 2
+  Keys "{ENTER}"
+  Check "group: an image sent in the group is drawn in its chat" { ImageSent }
+  Shot "group-image"
+}
+
+function ChatOverlays {
+  GroupWithImage
+  if (-not $script:imageX) { return }
+  $canvas = $script:canvasRect
+  Click $script:imageX $script:imageY -Right
+  Check "menu: the view's window is removed while the menu is shown" { ViewRemoved }
+  Check "menu: the column shows the view's last frame" { LastFrameTop $canvas }
+  Shot "overlay-menu"
+  Keys "{ESC}"
+  Check "menu: the view's window is back after the menu closes" { ViewShown }
+  Click $script:imageX $script:imageY
+  Check "full-screen view: the image is drawn over the chat list column" { ImageOverColumn }
+  Check "full-screen view: the view's window is removed while it is shown" { ViewRemoved }
+  Shot "overlay-full-screen"
+  Keys "{ESC}"
+  Check "full-screen view: the view's window is back after it closes" { ViewShown }
 }
 
 function ResizeAndMove {
@@ -642,6 +714,7 @@ if (StartApp "" $null) {
   Overlay "user picker" $script:profileX $script:toolbarY $script:centerX $script:centerY
   Overlay "new chat" $script:newChatX $script:toolbarY $script:profileX $script:toolbarY
   DialogKeepsFocus
+  ChatOverlays
   ResizeAndMove
   MinimiseRestore
   ExitApp

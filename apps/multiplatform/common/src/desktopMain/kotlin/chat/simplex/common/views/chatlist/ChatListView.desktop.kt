@@ -44,7 +44,7 @@ actual fun QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>) {
 }
 
 @Composable
-private fun startColumnCovered(userPickerState: MutableStateFlow<AnimatedViewState>): Boolean {
+internal fun startColumnCovered(userPickerState: MutableStateFlow<AnimatedViewState>): Boolean {
   val userPicker = userPickerState.collectAsState().value.isVisible()
   val startModal = ModalManager.start.hasModalsOpen
   val fullscreenModal = ModalManager.fullscreen.hasModalsOpen

@@ -198,8 +198,9 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - desktop-linux with the input `qt`, in its app job after the smoke test:
     the smoke test's app, built without Qt, has no Qt file and maps no Qt library;
     then the app built with Qt, with scripts/ci/qt-host/test.qml as the view's root,
-    and `linux-test.sh` in the modes xvfb, fcitx, default-renderer, hidpi, zoom, xwayland and old-x11,
-    which loads libX11 of Ubuntu 22.04 (1.7.5) in place of the runner's;
+    and `linux-test.sh` in the modes xvfb, fcitx, default-renderer, hidpi, zoom, xwayland, old-x11,
+    which loads libX11 of Ubuntu 22.04 (1.7.5) in place of the runner's,
+    and no-xcb-cursor, for which the step moves the runner's libxcb-cursor.so.0 away;
     the results are the artifact `desktop-qt-view`;
   - build-windows, whose core steps run only for a core change outside the reduced build:
     the app built with Qt and the core library of the simplex-chat-libs release of simplex-chat.cabal's version,
@@ -214,6 +215,8 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - hostile rows refused, with a listener's and SMB connection counts at 0;
   - the user picker, New chat and an alert replacing the view by its last frame, the scroll position kept,
     and after the alert the focus back in the view;
+  - in a group made by the test, an image's menu and the image's full-screen view replacing the view;
+  - on Linux, without libxcb-cursor.so.0, Qt not started and the app running on;
   - on Windows, keys typed into the view while the app window's thread is suspended,
     and the window hidden to the tray and shown again;
   - exit with status 0.
