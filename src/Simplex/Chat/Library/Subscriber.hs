@@ -1060,15 +1060,25 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               case fwd_ of
                 Just fwd | SJson <- enc -> do
                   logInfo $ "group fwd=" <> tshow tag <> " " <> eInfo
-                  xGrpMsgForward (GIK gInfo' gks) scopeInfo m' fwd parsedMsg brokerTs
-                    `catchAllErrors` \e -> eToView e
+                  if senderAllowed XGrpMsgForward_
+                    then
+                      xGrpMsgForward (GIK gInfo' gks) scopeInfo m' fwd parsedMsg brokerTs
+                        `catchAllErrors` \e -> eToView e
+                    else eventRejected XGrpMsgForward_
                   pure newDeliveryTasks
                 -- direct JSON and binary messages; binary events don't produce delivery tasks
                 _ -> do
                   logInfo $ "group msg=" <> tshow tag <> " " <> eInfo
                   newTask_ <- join <$> withVerifiedMsg gInfo' scopeInfo m' parsedMsg brokerTs
-                    (\verifiedMsg -> processEvent gInfo' m' verifiedMsg `catchAllErrors` \e -> eToView e $> Nothing)
+                    ( \verifiedMsg ->
+                        if senderAllowed tag
+                          then processEvent gInfo' m' verifiedMsg `catchAllErrors` \e -> eToView e $> Nothing
+                          else Nothing <$ eventRejected tag
+                    )
                   pure $ maybe id (:) newTask_ newDeliveryTasks
+              where
+                senderAllowed :: CMEventTag e' -> Bool
+                senderAllowed t = eventAuthorAllowed (eventAuthor $ eventPolicy (groupKind gInfo') t) (Just m')
             Left e -> do
               atomically $ modifyTVar' tags ("error" :)
               logInfo $ "group msg=error " <> eInfo <> " " <> tshow e
@@ -1089,7 +1099,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   | asGroup_ == Just True && memberRole' m'' < GROwner =
                       messageError "member is not allowed to send as group" $> Nothing
                   | otherwise = a
-            -- ! see isForwardedGroupMsg: processing functions should return DeliveryJobScope for same events
+            -- ! see eventPolicy: processing functions should return DeliveryJobScope for events routed RouteDirectOrForwarded
             deliveryTaskContext_ <- case event of
               XMsgNew mc ->
                 checkSendAsGroup asGroup $
@@ -1110,9 +1120,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               XInfo p mKey -> fmap ctx <$> xInfoMember gInfo' m'' p mKey msg brokerTs
               XGrpLinkMem p mKey -> Nothing <$ xGrpLinkMem gInfo' m'' conn' p mKey msg
               XGrpLinkAcpt acceptance role memberId -> Nothing <$ xGrpLinkAcpt (GIK gInfo' gks) m'' acceptance role memberId msg brokerTs
-              XGrpRelayNew rl -> fmap ctx <$> xGrpRelayNew gInfo' m'' rl
+              XGrpRelayNew rl -> fmap ctx <$> xGrpRelayNew gInfo' rl
               XGrpRelayCap relayCap
-                | memberRole' membership == GROwner && isRelay m'' ->
+                | memberRole' membership == GROwner ->
                     Nothing <$ withStore' (\db -> updateRelayCapabilities db m'' relayCap)
                 | otherwise -> Nothing <$ messageWarning "x.grp.relay.cap: only owner should receive relay capabilities"
               XGrpMemNew memInfo msgScope memRestrictions_ -> fmap ctx <$> xGrpMemNew (GIK gInfo' gks) m'' memInfo msgScope memRestrictions_ msg brokerTs
@@ -1140,7 +1150,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               XInfoProbeCheck probeHash -> Nothing <$ xInfoProbeCheck (COMGroupMember m'') probeHash
               XInfoProbeOk probe -> Nothing <$ xInfoProbeOk (COMGroupMember m'') probe
               BFileChunk sharedMsgId chunk -> Nothing <$ bFileChunkGroup (GIK gInfo' gks) m'' sharedMsgId chunk msgMeta
-              _ -> Nothing <$ messageError ("unsupported message: " <> tshow event)
+              _ -> throwChatError $ CEInternalError $ "no handler of group event " <> show (toCMEventTag event) <> " accepted by eventPolicy"
             forM (if memberStatus m'' == GSMemPendingApproval then Nothing else deliveryTaskContext_) $ \taskContext -> do
               let contentChanged :: CM ()
                   contentChanged = atomically $ channelContentChanged cc groupId
@@ -1977,6 +1987,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
 
     messageError :: Text -> CM ()
     messageError = toView . CEvtMessageError user "error"
+
+    eventRejected :: MsgEncodingI e => CMEventTag e -> CM ()
+    eventRejected tag = messageError $ textEncode tag <> ": rejected by group event rules"
 
     newContentMessage :: Contact -> MsgContainer -> RcvMessage -> MsgMeta -> CM ()
     newContentMessage ct mc msg@RcvMessage {sharedMsgId_} msgMeta = do
@@ -3406,40 +3419,37 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             pure (announcedMember', Just scopeInfo)
 
     xGrpMemIntro :: GroupInfo -> GroupMember -> MemberInfo -> Maybe MemberRestrictions -> CM ()
-    xGrpMemIntro gInfo@GroupInfo {chatSettings} m@GroupMember {memberRole, localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _) memRestrictions = do
-      case memberCategory m of
-        GCHostMember ->
-          withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memId) >>= \case
-            Right existingMember
-              | useRelays' gInfo && not (sameMemberId memId (membership gInfo)) -> do
-                  updatedMember <- withStore $ \db -> updatePreparedChannelMember db cxt user existingMember memInfo (memberPresHeader gInfo memId (memberPubKey existingMember))
-                  toView $ CEvtGroupMemberUpdated user gInfo existingMember updatedMember
-              | otherwise ->
-                  messageError "x.grp.mem.intro ignored: member already exists"
-            Left _
-              | useRelays' gInfo -> do
-                  -- role + key are owner-authoritative (roster); an intro establishes neither - a privileged
-                  -- claim is created at the channel default with no key until the owner-signed roster confirms it
-                  defaultRole <- unknownMemberRole gInfo
-                  let memInfo' = case memInfo of
-                        MemberInfo mId mRole v p _
-                          | mRole >= GRMember -> MemberInfo mId defaultRole v p Nothing
-                        _ -> memInfo
-                      restrictions = if memRole >= GRModerator then Nothing else memRestrictions
-                  void $ withStore $ \db -> createIntroReMember db cxt user gInfo memInfo' (memberInfoPresHeader gInfo memInfo') restrictions
-              | otherwise -> do
-                  when (memberRole < GRAdmin) $ throwChatError (CEGroupContactRole c)
-                  case memChatVRange of
-                    Nothing -> messageError "x.grp.mem.intro: member chat version range incompatible"
-                    Just _ -> do
-                      subMode <- chatReadVar subscriptionMode
-                      groupConnIds@(cmdId, connId) <- prepareAgentCreation user CFCreateConnGrpMemInv (chatHasNtfs chatSettings) SCMInvitation
-                      let chatV = maybe (minVersion (vr cxt)) (\peerVR -> vr cxt `peerConnChatVersion` fromChatVRange peerVR) memChatVRange
-                      void $ withStore $ \db -> do
-                        reMember <- createIntroReMember db cxt user gInfo memInfo (memberInfoPresHeader gInfo memInfo) memRestrictions
-                        createIntroReMemberConn db user m reMember chatV memInfo groupConnIds subMode
-                      withAgent $ \a -> createConnectionAsync a (aCorrId cmdId) connId (chatHasNtfs chatSettings) SCMInvitation CR.IKPQOff True subMode
-        _ -> messageError "x.grp.mem.intro can be only sent by host member"
+    xGrpMemIntro gInfo@GroupInfo {chatSettings} m@GroupMember {memberRole, localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _) memRestrictions =
+      withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memId) >>= \case
+        Right existingMember
+          | useRelays' gInfo && not (sameMemberId memId (membership gInfo)) -> do
+              updatedMember <- withStore $ \db -> updatePreparedChannelMember db cxt user existingMember memInfo (memberPresHeader gInfo memId (memberPubKey existingMember))
+              toView $ CEvtGroupMemberUpdated user gInfo existingMember updatedMember
+          | otherwise ->
+              messageError "x.grp.mem.intro ignored: member already exists"
+        Left _
+          | useRelays' gInfo -> do
+              -- role + key are owner-authoritative (roster); an intro establishes neither - a privileged
+              -- claim is created at the channel default with no key until the owner-signed roster confirms it
+              defaultRole <- unknownMemberRole gInfo
+              let memInfo' = case memInfo of
+                    MemberInfo mId mRole v p _
+                      | mRole >= GRMember -> MemberInfo mId defaultRole v p Nothing
+                    _ -> memInfo
+                  restrictions = if memRole >= GRModerator then Nothing else memRestrictions
+              void $ withStore $ \db -> createIntroReMember db cxt user gInfo memInfo' (memberInfoPresHeader gInfo memInfo') restrictions
+          | otherwise -> do
+              when (memberRole < GRAdmin) $ throwChatError (CEGroupContactRole c)
+              case memChatVRange of
+                Nothing -> messageError "x.grp.mem.intro: member chat version range incompatible"
+                Just _ -> do
+                  subMode <- chatReadVar subscriptionMode
+                  groupConnIds@(cmdId, connId) <- prepareAgentCreation user CFCreateConnGrpMemInv (chatHasNtfs chatSettings) SCMInvitation
+                  let chatV = maybe (minVersion (vr cxt)) (\peerVR -> vr cxt `peerConnChatVersion` fromChatVRange peerVR) memChatVRange
+                  void $ withStore $ \db -> do
+                    reMember <- createIntroReMember db cxt user gInfo memInfo (memberInfoPresHeader gInfo memInfo) memRestrictions
+                    createIntroReMemberConn db user m reMember chatV memInfo groupConnIds subMode
+                  withAgent $ \a -> createConnectionAsync a (aCorrId cmdId) connId (chatHasNtfs chatSettings) SCMInvitation CR.IKPQOff True subMode
 
     sendXGrpMemInv :: Int64 -> XGrpMemIntroCont -> CM ()
     sendXGrpMemInv hostConnId XGrpMemIntroCont {groupId, groupMemberId, memberId, groupConnReq} = do
@@ -3449,13 +3459,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       withStore' $ \db -> updateGroupMemberStatusById db userId groupMemberId GSMemIntroInvited
 
     xGrpMemInv :: GroupInfo -> GroupMember -> MemberId -> IntroInvitation -> CM ()
-    xGrpMemInv gInfo m memId introInv = do
-      case memberCategory m of
-        GCInviteeMember ->
-          withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memId) >>= \case
-            Left _ -> messageError "x.grp.mem.inv error: referenced member does not exist"
-            Right reMember -> sendGroupMemberMessage gInfo reMember $ XGrpMemFwd (memberInfo gInfo m) introInv
-        _ -> messageError "x.grp.mem.inv can be only sent by invitee member"
+    xGrpMemInv gInfo m memId introInv =
+      withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memId) >>= \case
+        Left _ -> messageError "x.grp.mem.inv error: referenced member does not exist"
+        Right reMember -> sendGroupMemberMessage gInfo reMember $ XGrpMemFwd (memberInfo gInfo m) introInv
 
     xGrpMemFwd :: GroupInfoKeys -> GroupMember -> MemberInfo -> IntroInvitation -> CM ()
     xGrpMemFwd g@(GIK gInfo@GroupInfo {membership, chatSettings} _) m@GroupMember {localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _) IntroInvitation {groupConnReq} = do
@@ -3602,11 +3609,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     -- a relay on a member receiving a forward); author is the owner who signed it.
     xGrpRoster :: GroupInfo -> GroupMember -> GroupMember -> GroupRoster -> VerifiedMsg e -> Maybe SharedMsgId -> UTCTime -> CM (Maybe DeliveryJobScope)
     xGrpRoster gInfo@GroupInfo {rosterVersion} fromMember author GroupRoster {version = newVer, fileInv = InlineFileInvitation {fileSize, fileDigest}} verifiedMsg sharedMsgId_ brokerTs
-      -- only an owner may sign a roster; otherwise a relay could route it as a member whose key it controls
-      | memberRole' author /= GROwner = messageError "x.grp.roster: not signed by an owner" $> Nothing
       | fileSize > maxGroupRosterBytes = messageError "x.grp.roster: roster blob size exceeds limit" $> Nothing
       | otherwise = case verifiedMsg of
-          -- unreachable: XGrpRoster is in requiresSignature, so withVerifiedMsg rejected unsigned
+          -- unreachable: XGrpRoster requires a signature in eventPolicy, so withVerifiedMsg rejected unsigned
           VMUnsigned _ -> pure Nothing
           VMSigned _ sm _ -> case sharedMsgId_ of
             Nothing -> Nothing <$ messageWarning "x.grp.roster: missing shared message id"
@@ -3914,11 +3919,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       | useRelays' gInfo = isRelay membership
       | otherwise = memberRole' membership >= GRAdmin
 
-    isMemberGrpFwdRelay :: GroupInfo -> GroupMember -> Bool
-    isMemberGrpFwdRelay gInfo m
-      | useRelays' gInfo = isRelay m
-      | otherwise = memberRole' m >= GRAdmin
-
     unknownMemberRole :: GroupInfo -> CM GroupMemberRole
     unknownMemberRole gInfo
       | useRelays' gInfo = asks $ channelSubscriberRole . config
@@ -3938,8 +3938,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       pure $ memberEventDeliveryScope m
 
     xGrpDel :: GroupInfo -> GroupMember -> RcvMessage -> UTCTime -> CM ()
-    xGrpDel gInfo@GroupInfo {membership} m@GroupMember {memberRole} msg@RcvMessage {msgSigned} brokerTs = do
-      when (memberRole /= GROwner) $ throwChatError $ CEGroupUserRole gInfo GROwner
+    xGrpDel gInfo@GroupInfo {membership} m msg@RcvMessage {msgSigned} brokerTs = do
       deleteGroupLinkIfExists user gInfo
       withStore' $ \db -> updateGroupMemberStatus db userId membership GSMemGroupDeleted
       -- TODO [relays] possible improvement is to immediately delete rcv queues if isUserGrpFwdRelay
@@ -3950,8 +3949,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       toView $ CEvtGroupDeleted user gInfo'' {membership = membership {memberStatus = GSMemGroupDeleted}} m' msgSigned
 
     xGrpInfo :: GroupInfoKeys -> GroupMember -> GroupProfile -> RcvMessage -> UTCTime -> CM (Maybe DeliveryJobScope)
-    xGrpInfo gik@(GIK g@GroupInfo {groupProfile = p@GroupProfile {publicGroup = pg}, businessChat} gks) m@GroupMember {memberRole} p'@GroupProfile {publicGroup = pg'} msg@RcvMessage {msgSigned} brokerTs
-      | memberRole < GROwner = messageError "x.grp.info with insufficient member permissions" $> Nothing
+    xGrpInfo gik@(GIK g@GroupInfo {groupProfile = p@GroupProfile {publicGroup = pg}, businessChat} gks) m p'@GroupProfile {publicGroup = pg'} msg@RcvMessage {msgSigned} brokerTs
       | let pgId = fmap (\PublicGroupProfile {publicGroupId} -> publicGroupId),
         useRelays' g && (isNothing pg' || pgId pg' /= pgId pg) = messageError "x.grp.info: publicGroupId mismatch for channel" $> Nothing
       | not (useRelays' g) && isJust pg' = messageError "x.grp.info: publicGroup not allowed in p2p groups" $> Nothing
@@ -3977,9 +3975,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           pure $ Just DJSGroup {jobSpec = DJDeliveryJob {includePending = True}}
 
     xGrpPrefs :: GroupInfo -> GroupMember -> GroupPreferences -> RcvMessage -> CM (Maybe DeliveryJobScope)
-    xGrpPrefs g m@GroupMember {memberRole} ps' RcvMessage {msgSigned}
-      | memberRole < GROwner = messageError "x.grp.prefs with insufficient member permissions" $> Nothing
-      | otherwise = updateGroupPrefs_ msgSigned g m ps' $> Just DJSGroup {jobSpec = DJDeliveryJob {includePending = True}}
+    xGrpPrefs g m ps' RcvMessage {msgSigned} =
+      updateGroupPrefs_ msgSigned g m ps' $> Just DJSGroup {jobSpec = DJDeliveryJob {includePending = True}}
 
     updateGroupPrefs_ :: Maybe MsgSigStatus -> GroupInfo -> GroupMember -> GroupPreferences -> CM ()
     updateGroupPrefs_ msgSigned g@GroupInfo {groupProfile = p} m ps' =
@@ -3990,16 +3987,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         let cd = CDGroupRcv g'' scopeInfo m'
         createGroupFeatureChangedItems user cd CIRcvGroupFeature g g''
 
-    xGrpRelayNew :: GroupInfo -> GroupMember -> ShortLinkContact -> CM (Maybe DeliveryJobScope)
-    xGrpRelayNew gInfo GroupMember {memberRole} rl
-      | memberRole < GROwner = messageError "x.grp.relay.new with insufficient member permissions" $> Nothing
-      | otherwise = do
-          unless (isUserGrpFwdRelay gInfo) $ connectToRelayAsync user gInfo rl
-          pure $ Just DJSGroup {jobSpec = DJDeliveryJob {includePending = False}}
+    xGrpRelayNew :: GroupInfo -> ShortLinkContact -> CM (Maybe DeliveryJobScope)
+    xGrpRelayNew gInfo rl = do
+      unless (isUserGrpFwdRelay gInfo) $ connectToRelayAsync user gInfo rl
+      pure $ Just DJSGroup {jobSpec = DJDeliveryJob {includePending = False}}
 
     xGrpInv :: GroupInfo -> GroupMember -> Connection -> GroupInvitation -> RcvMessage -> UTCTime -> CM ()
     xGrpInv viaGInfo m mConn@Connection {peerChatVRange} inv msg brokerTs
-      | useRelays' viaGInfo = messageError "x.grp.inv: not allowed in channels"
       | isJust publicGroup = messageError "x.grp.inv: can't invite to channel"
       | not (groupFeatureMemberAllowed SGFDirectMessages m viaGInfo) = messageError "x.grp.inv: direct messages not allowed"
       | memberBlocked m = messageWarning "x.grp.inv: member is blocked (ignoring)"
@@ -4118,8 +4112,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       createInternalChatItem user (CDDirectRcv ct) (CIRcvConnEvent RCEVerificationCodeReset) Nothing
 
     xGrpMsgForward :: GroupInfoKeys -> Maybe GroupChatScopeInfo -> GroupMember -> GrpMsgForward -> ParsedMsg 'Json -> UTCTime -> CM ()
-    xGrpMsgForward g@(GIK gInfo@GroupInfo {membership} _) scopeInfo m@GroupMember {localDisplayName} GrpMsgForward {fwdSender, fwdBrokerTs = msgTs} parsedMsg@(ParsedMsg _ _ chatMsg@ChatMessage {chatMsgEvent}) brokerTs = do
-      unless (isMemberGrpFwdRelay gInfo m) $ throwChatError (CEGroupContactRole localDisplayName)
+    xGrpMsgForward g@(GIK gInfo@GroupInfo {membership} _) scopeInfo m GrpMsgForward {fwdSender, fwdBrokerTs = msgTs} parsedMsg@(ParsedMsg _ _ chatMsg@ChatMessage {chatMsgEvent}) brokerTs =
       case fwdSender of
         FwdMember memberId memberName -> do
           unknownRole <- unknownMemberRole gInfo
@@ -4146,39 +4139,43 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           memberCategory m == GCHostMember
             || invitedByGroupMemberId author == Just (groupMemberId' m)
             || memberStatus author == GSMemUnknown
-        -- ! see isForwardedGroupMsg: forwarded group events should include msgId to be deduplicated
+        -- ! see eventPolicy: forwarded group events should include msgId to be deduplicated
         processForwardedMsg :: VerifiedMsg 'Json -> Maybe GroupMember -> CM ()
-        processForwardedMsg verifiedMsg author_ = do
-          rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
-          forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
-            XMsgNew mc ->
-              void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
-              where
-                MsgContainer {scope} = mc
-            -- file description is always allowed, to allow sending files to support scope
-            XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
-            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
-              void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
-            XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
-            XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor XMsgReact_ $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
-            XFileCancel sharedMsgId -> void $ xFileCancelGroup gInfo author_ sharedMsgId
-            XInfo p mKey -> withAuthor XInfo_ $ \author -> void $ xInfoMember gInfo author p mKey rcvMsg msgTs
-            XGrpRelayNew rl -> withAuthor XGrpRelayNew_ $ \author -> void $ xGrpRelayNew gInfo author rl
-            XGrpMemNew memInfo msgScope memRestrictions_ -> withAuthor XGrpMemNew_ $ \author -> void $ xGrpMemNew g author memInfo msgScope memRestrictions_ rcvMsg msgTs
-            XGrpMemRole memId memRole memberKey rosterVer -> withAuthor XGrpMemRole_ $ \author -> void $ xGrpMemRole g (Just m) author memId memRole memberKey rosterVer rcvMsg msgTs
-            XGrpMemRestrict memId memRestrictions -> withAuthor XGrpMemRestrict_ $ \author -> void $ xGrpMemRestrict gInfo author memId memRestrictions rcvMsg msgTs
-            XGrpMemDel (GrpMemDel memId withMessages rosterVer silent notice_) -> withAuthor XGrpMemDel_ $ \author -> void $ xGrpMemDel g (Just m) author memId withMessages rosterVer silent notice_ verifiedMsg rcvMsg msgTs True
-            XGrpLeave -> withAuthor XGrpLeave_ $ \author -> void $ xGrpLeave g author rcvMsg msgTs
-            XGrpDel -> withAuthor XGrpDel_ $ \author -> void $ xGrpDel gInfo author rcvMsg msgTs
-            XGrpInfo p' -> withAuthor XGrpInfo_ $ \author -> void $ xGrpInfo g author p' rcvMsg msgTs
-            XGrpPrefs ps' -> withAuthor XGrpPrefs_ $ \author -> void $ xGrpPrefs gInfo author ps' rcvMsg
-            XGrpRoster gr -> withAuthor XGrpRoster_ $ \author -> void $ xGrpRoster gInfo m author gr verifiedMsg sharedMsgId_ msgTs
-            _ -> messageError $ "x.grp.msg.forward: unsupported forwarded event " <> T.pack (show $ toCMEventTag event)
+        processForwardedMsg verifiedMsg author_
+          | eventRoute fwdPolicy == RouteDirect || not (eventAuthorAllowed (eventAuthor fwdPolicy) author_) = eventRejected fwdTag
+          | otherwise = do
+              rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
+              forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
+                XMsgNew mc ->
+                  void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
+                  where
+                    MsgContainer {scope} = mc
+                -- file description is always allowed, to allow sending files to support scope
+                XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
+                XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
+                  void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
+                XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
+                XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
+                XFileCancel sharedMsgId -> void $ xFileCancelGroup gInfo author_ sharedMsgId
+                XInfo p mKey -> withAuthor $ \author -> void $ xInfoMember gInfo author p mKey rcvMsg msgTs
+                XGrpRelayNew rl -> void $ xGrpRelayNew gInfo rl
+                XGrpMemNew memInfo msgScope memRestrictions_ -> withAuthor $ \author -> void $ xGrpMemNew g author memInfo msgScope memRestrictions_ rcvMsg msgTs
+                XGrpMemRole memId memRole memberKey rosterVer -> withAuthor $ \author -> void $ xGrpMemRole g (Just m) author memId memRole memberKey rosterVer rcvMsg msgTs
+                XGrpMemRestrict memId memRestrictions -> withAuthor $ \author -> void $ xGrpMemRestrict gInfo author memId memRestrictions rcvMsg msgTs
+                XGrpMemDel (GrpMemDel memId withMessages rosterVer silent notice_) -> withAuthor $ \author -> void $ xGrpMemDel g (Just m) author memId withMessages rosterVer silent notice_ verifiedMsg rcvMsg msgTs True
+                XGrpLeave -> withAuthor $ \author -> void $ xGrpLeave g author rcvMsg msgTs
+                XGrpDel -> withAuthor $ \author -> void $ xGrpDel gInfo author rcvMsg msgTs
+                XGrpInfo p' -> withAuthor $ \author -> void $ xGrpInfo g author p' rcvMsg msgTs
+                XGrpPrefs ps' -> withAuthor $ \author -> void $ xGrpPrefs gInfo author ps' rcvMsg
+                XGrpRoster gr -> withAuthor $ \author -> void $ xGrpRoster gInfo m author gr verifiedMsg sharedMsgId_ msgTs
+                _ -> throwChatError $ CEInternalError $ "x.grp.msg.forward: no handler of forwarded event " <> show (toCMEventTag event) <> " accepted by eventPolicy"
           where
-            withAuthor :: CMEventTag e -> (GroupMember -> CM ()) -> CM ()
-            withAuthor tag action = case author_ of
+            fwdTag = toCMEventTag chatMsgEvent
+            fwdPolicy = eventPolicy (groupKind gInfo) fwdTag
+            withAuthor :: (GroupMember -> CM ()) -> CM ()
+            withAuthor action = case author_ of
               Just author -> action author
-              Nothing -> messageError $ "x.grp.msg.forward: event " <> tshow tag <> " requires author"
+              Nothing -> throwChatError $ CEInternalError $ "x.grp.msg.forward: forwarded event " <> show fwdTag <> " without author accepted by eventPolicy"
 
     withVerifiedMsg :: GroupInfo -> Maybe GroupChatScopeInfo -> GroupMember -> ParsedMsg e -> UTCTime -> (VerifiedMsg e -> CM a) -> CM (Maybe a)
     withVerifiedMsg gInfo@GroupInfo {membership} scopeInfo member@GroupMember {memberPubKey, memberId} (ParsedMsg _ signedMsg_ chatMsg@ChatMessage {chatMsgEvent}) ts action =
@@ -4193,13 +4190,19 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             Just pubKey -> case chatBinding of
               CBGroup -> signed MSSVerified <$ guard (verifyGroupSig pubKey gInfo memberId signatures signedBody)
               _ -> signed MSSSignedNoKey <$ guard signatureOptional
-            Nothing -> signed MSSSignedNoKey <$ guard (signatureOptional || unverifiedAllowed membership member tag)
+            Nothing -> signed MSSSignedNoKey <$ guard (signatureOptional || unknownKeyAllowed)
             where
               signed status = VMSigned status sm chatMsg
           Nothing -> VMUnsigned chatMsg <$ guard signatureOptional
           where
-            tag = toCMEventTag chatMsgEvent
-            signatureOptional = not (useRelays' gInfo) || not (requiresSignature tag)
+            kind = groupKind gInfo
+            sigRule = eventSignature $ eventPolicy kind (toCMEventTag chatMsgEvent)
+            signatureOptional = kind == GKPeer || sigRule == SigSignable || sigRule == SigNone
+            unknownKeyAllowed =
+              sigRule == SigRequiredKnownKey
+                && memberRole' membership < GRModerator
+                && memberRole' member < GRModerator
+                && isNothing memberPubKey
 
     directMsgReceived :: Contact -> Connection -> MsgMeta -> NonEmpty MsgReceipt -> CM ()
     directMsgReceived ct conn@Connection {connId} msgMeta msgRcpts = do

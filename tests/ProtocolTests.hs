@@ -8,6 +8,7 @@
 
 module ProtocolTests where
 
+import Control.Monad (forM_)
 import qualified Data.Aeson as J
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
@@ -41,6 +42,78 @@ protocolTests = do
   forwardDepthTests
   preferencesJSONTests
   connectTargetTests
+  groupEventPolicyTests
+
+groupEventPolicyTests :: Spec
+groupEventPolicyTests = describe "group event policy" $
+  forM_ policies $ \(ACMEventTag _ t, peerPolicy, relaysPolicy) ->
+    it (show t) $ do
+      eventPolicy GKPeer t `shouldBe` peerPolicy
+      eventPolicy GKRelays t `shouldBe` relaysPolicy
+  where
+    policies :: [(ACMEventTag, EventPolicy, EventPolicy)]
+    policies =
+      [ both XMsgNew_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigSignable,
+        both XMsgFileDescr_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigNone,
+        both XMsgUpdate_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigSignable,
+        both XMsgDel_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigSignable,
+        both XMsgDeleted_ refused,
+        both XMsgReact_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigNone,
+        both XFile_ refused,
+        both XFileAcpt_ refused,
+        both XFileAcptInv_ $ directOnlyAuthorMember,
+        both XFileCancel_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigNone,
+        both XInfo_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey,
+        both XContact_ refused,
+        both XMember_ refused,
+        both XDirectDel_ refused,
+        (jsonTag XGrpInv_, directOnlyAuthorMember, refused),
+        both XGrpAcpt_ refused,
+        both XGrpLinkInv_ refused,
+        both XGrpLinkReject_ refused,
+        both XGrpLinkMem_ $ EventPolicy AuthorMember RouteDirect SigRequired,
+        both XGrpLinkAcpt_ $ directOnlyAuthorMember,
+        both XGrpRelayInv_ $ EventPolicy AuthorRefused RouteDirect SigRequired,
+        both XGrpRelayAcpt_ refused,
+        both XGrpRelayTest_ refused,
+        both XGrpRelayNew_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpRelayReject_ refused,
+        both XGrpRelayCap_ $ directOnlyAuthorRelay,
+        both XGrpMemNew_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigNone,
+        both XGrpMemIntro_ $ directOnlyAuthorHost,
+        both XGrpMemInv_ $ directOnlyAuthorInvitee,
+        both XGrpMemFwd_ $ directOnlyAuthorMember,
+        both XGrpMemInfo_ refused,
+        both XGrpMemRole_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequired,
+        both XGrpMemRestrict_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequired,
+        both XGrpMemCon_ $ directOnlyAuthorMember,
+        both XGrpMemConAll_ refused,
+        both XGrpMemDel_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequired,
+        both XGrpLeave_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey,
+        both XGrpDel_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpInfo_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpPrefs_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpDirectInv_ $ directOnlyAuthorMember,
+        both XGrpRoster_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpRosterAck_ $ directOnlyAuthorMember,
+        both XGrpRosterRequest_ $ directOnlyAuthorMember,
+        (jsonTag XGrpMsgForward_, directOnly$ AuthorRole GRAdmin, directOnlyAuthorRelay),
+        both XInfoProbe_ $ directOnlyAuthorMember,
+        both XInfoProbeCheck_ $ directOnlyAuthorMember,
+        both XInfoProbeOk_ $ directOnlyAuthorMember,
+        both XCallInv_ refused,
+        both XCallOffer_ refused,
+        both XCallAnswer_ refused,
+        both XCallExtra_ refused,
+        both XCallEnd_ refused,
+        both XOk_ refused,
+        both (XUnknown_ "x.test") refused,
+        (ACMEventTag SBinary BFileChunk_, directOnlyAuthorMember, directOnlyAuthorMember)
+      ]
+    jsonTag = ACMEventTag SJson
+    both t p = (jsonTag t, p, p)
+    directOnly author = EventPolicy author RouteDirect SigNone
+    refused = directOnly AuthorRefused
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $
