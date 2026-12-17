@@ -47,11 +47,13 @@ The step "Compare iOS snapshots" of build-ios in `build.yml` runs it too, with t
 `testPreviews` and `VoicePlaybackTests` only, and three simulators named `ci-iphone`.
 
 `snapshots.sh` builds the unit-test target `SimpleX Snapshots` (`apps/ios/SimpleX Snapshots/SnapshotTests.swift`, hosted by the app) with `xcodebuild build-for-testing`, then runs it, or the tests that `SNAPSHOT_TESTS` names, after `xcrun simctl ui <udid> content_size` `large`, `extra-extra-extra-large` and `accessibility-medium`, and sets `large` back. With one simulator in `SIM_UDID`, it runs the three sizes there one after another.
-With more, it runs them in parallel: the last simulator renders the two larger sizes,
-and the others split the previews at `large` (`SNAPSHOT_SHARD` of `SNAPSHOT_SHARDS`), all but the first running `testPreviews` only.
+With more, it runs them in parallel: the simulators split the previews at `large` (`SNAPSHOT_SHARD` of `SNAPSHOT_SHARDS`),
+all but the first running `testPreviews` only,
+and the last two simulators then render `extra-extra-extra-large` and `accessibility-medium`.
 `testPreviews` answers the previews' core requests from `tests/fixtures/api/previews.json` (`RecordedCore`):
-commands, markdown, server addresses, valid names and JSON lengths, which the core test `/previews recorded for the apps/` records
-from a controller made as the app makes it, with the app's preset operators and servers, a user and the operators' conditions accepted;
+commands, markdown, server addresses, valid names and JSON lengths,
+which the core test `/previews recorded for the apps/` records from a controller made as the app makes it,
+with the app's preset operators and servers, a user and the operators' conditions accepted;
 a request without a recording fails the test, naming the request.
 Before the previews, it loads from the same recording the state that the app has once its chat started
 (operators and conditions, users, chats, notification token), sets the chat running and the network to wired.

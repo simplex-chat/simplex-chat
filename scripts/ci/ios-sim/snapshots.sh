@@ -53,19 +53,21 @@ simulator() {
   return "$failed"
 }
 
+n=${#sims[@]}
+jobs=()
+for i in "${!sims[@]}"; do
+  jobs[i]="large $i $n"
+done
+for k in "${!other_sizes[@]}"; do
+  i=$((n - 1 - k % n))
+  jobs[i]+=",${other_sizes[k]}"
+done
 pids=()
-if [ "${#sims[@]}" -eq 1 ]; then
-  simulator "${sims[0]}" "large 0 1" "${other_sizes[@]}" &
+for i in "${!sims[@]}"; do
+  IFS=, read -ra sim_jobs <<< "${jobs[i]}"
+  simulator "${sims[i]}" "${sim_jobs[@]}" &
   pids+=($!)
-else
-  shards=$((${#sims[@]} - 1))
-  for shard in $(seq 0 $((shards - 1))); do
-    simulator "${sims[$shard]}" "large $shard $shards" &
-    pids+=($!)
-  done
-  simulator "${sims[$shards]}" "${other_sizes[@]}" &
-  pids+=($!)
-fi
+done
 failed=0
 for pid in "${pids[@]}"; do
   wait "$pid" || failed=1
