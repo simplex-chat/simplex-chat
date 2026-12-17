@@ -14618,7 +14618,7 @@ testChannelLargeRosterReachesRelay ps =
                     contact_profile_id, created_at, updated_at, ?, ?
                   FROM group_members WHERE group_member_id = ?
                 |]
-                (MemberId $ B.pack $ "member-" <> show (10000 + i), GRMember, 1000 + i, memberKey, cathGMId)
+                (MemberId $ B.pack $ "member-id-" <> show (100000 + i), GRMember, 1000 + i, memberKey, cathGMId)
           alice ##> ("/_member role #1 " <> show cathGMId <> " admin")
           alice <## "#team: you changed the role of cath to admin (signed)"
           concurrentlyN_
