@@ -30,6 +30,8 @@ final class SnapshotTests: XCTestCase {
         let core = RecordedCore()
         defer { core.restore() }
         try core.replay("previews", recordedKey: previewRequestKey)
+        let restoreOnboarded = setOnboarded()
+        defer { restoreOnboarded() }
         try loadStartedChat()
         BadgeModel.shared.set(userId: User.sampleData.userId, badgeState: nil)
         let commands = CoreCommands()
@@ -1347,6 +1349,35 @@ private func loadStartedChat() throws {
     (m.savedToken, m.tokenStatus, m.notificationMode, m.notificationServer) = apiGetNtfToken()
     m.chatRunning = true
     m.networkInfo = UserNetworkInfo(networkType: .ethernet, online: true)
+    Task { await BadgeStore.shared.presentUnfinished() }
+    let deadline = Date.now.addingTimeInterval(10)
+    while BadgeStore.shared.checkingPurchases && Date.now < deadline {
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.1))
+    }
+}
+
+private func setOnboarded() -> () -> Void {
+    let defaults = UserDefaults.standard
+    let saved = defaults.persistentDomain(forName: Bundle.main.bundleIdentifier!) ?? [:]
+    let keys = [DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION, DEFAULT_PRIVACY_CONTACT_DELETION]
+    defaults.set(false, forKey: DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION)
+    privacyContactDeletionDefault.set(.notify)
+    let storedKey = kcDatabasePassword.get() != nil
+    if !storedKey, let key = randomDatabasePassword() {
+        _ = kcDatabasePassword.set(key)
+    }
+    return {
+        for key in keys {
+            if let value = saved[key] {
+                defaults.set(value, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        if !storedKey {
+            _ = kcDatabasePassword.remove()
+        }
+    }
 }
 
 private final class CoreCommands: @unchecked Sendable {

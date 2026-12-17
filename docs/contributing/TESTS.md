@@ -261,14 +261,18 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
 
 - Checked: each `PreviewProvider` of apps/ios, rendered in the light and dark themes, equals its reference in [References](../../apps/ios/SimpleX%20Snapshots/References), within 8 of 255 per colour channel; previews marked `allSizes` are rendered at three content sizes. [SnapshotTests.swift](../../apps/ios/SimpleX%20Snapshots/SnapshotTests.swift) also contains assertion tests of layout functions, calls and VoIP pushes; the VoIP push tests require a running chat (`waitUntilChatActive`).
 - Write: a new `PreviewProvider` is added to `previewScenes()`, or to `EXCLUDED` of [check-previews.py](../../apps/ios/SimpleX%20Snapshots/check-previews.py) when its renders differ between runs; check-previews.py fails on a `#Preview`. A preview uses `previewDate` in place of the current time.
-  `testPreviews` answers the previews' core requests from [previews.json](../../tests/fixtures/api/previews.json) and fails on a request without a recording, naming it;
-  a new request is added to the recording test `/previews recorded for the apps/` (`testPreviewsFixture` in [MobileTests.hs](../../tests/MobileTests.hs)).
+  `testPreviews` answers the previews' core requests from tests/fixtures/api/previews.json
+  and fails on a request without a recording, naming it;
+  a new request is added to the recording test `/previews recorded for the apps/`
+  (`testPreviewsFixture` in [MobileTests.hs](../../tests/MobileTests.hs)).
 - Record and check: `scripts/ci/snapshots-remote.py ios record|check`, as for [desktop](#desktop-snapshots).
 - Run, from the repository root, with the stub libraries or the core in apps/ios/Libraries/sim,
   and one or more iPhone 17 simulators named ci-iphone, as their name is drawn in a preview:
-  `SIM_UDID="<udid> ..." scripts/ci/ios-sim/snapshots.sh <derived data> <out dir>` ([snapshots.sh](../../scripts/ci/ios-sim/snapshots.sh)).
+  `SIM_UDID="<udid> ..." scripts/ci/ios-sim/snapshots.sh <derived data> <out dir>`
+  ([snapshots.sh](../../scripts/ci/ios-sim/snapshots.sh)).
   The tests other than `testPreviews` and `VoicePlaybackTests` require the core and a running chat.
-- CI: build-ios runs check-previews.py, then `testPreviews` and `VoicePlaybackTests` on three simulators (step "Compare iOS snapshots"),
+- CI: build-ios runs check-previews.py,
+  then `testPreviews` and `VoicePlaybackTests` on two simulators (step "Compare iOS snapshots"),
   which fails on a difference and uploads the renders and diff images as `ios-snapshots`;
   ios-sim renders and compares at the end of the smoke test, whose step fails on a difference;
   the renders and diff images are in its artifact `ios-sim-smoke-test`.

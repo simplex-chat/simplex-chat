@@ -54,7 +54,8 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - step "Check generated files": it fails if a test changed a tracked file or wrote a new file in tests/fixtures, and uploads the change as artifact `generated-files-<job>`. The tests "verify and overwrite schema dump", "verify and overwrite query plans" and the "generate ..." tests of the API docs overwrite their files, so a stale file fails here even when the test passes on retry.
 - App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/record upload/` and `/send and receive small standalone file with extra information/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures:`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/` to tests/fixtures/api/links; `/should refuse pending migrations without applying them via C API/` to tests/fixtures/api/migrations; `/start chat recorded for the apps/` to tests/fixtures/api/database); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
   - `/read more recorded for the apps/` writes to tests/fixtures/api and tests/fixtures/api/updates.
-  - `/previews recorded for the apps/` writes tests/fixtures/api/previews.json, the responses to the iOS previews' requests.
+  - `/previews recorded for the apps/` writes tests/fixtures/api/previews.json,
+    the responses to the iOS previews' requests.
 - CI, in test-postgres, except on stable and v* tags: the steps of build-linux with the matrix parameter `postgres` and these job settings:
   - the Docker image and dependency cache of build-linux, and its own build directory cache `dist-postgres-<target>`;
   - simplex-chat-test built with `--constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres'` at -O0 (step "Build CLI");
@@ -101,10 +102,13 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - tests/fixtures/api/**
   - scripts/ci/ios-stub-libs.sh
   - scripts/ci/ios-sim/snapshots.sh
-- CI: build-ios: stub libraries, then `xcodebuild build-for-testing` of the app and the target SimpleX Unit Tests for the iOS Simulator (step "Build iOS app and tests"), then that target, hosted by the app, in a new simulator (step "Run iOS unit tests"). The stubs return an empty string, 0 from `chat_json_length`, and `chat_migrate_init_key` also a chat controller, so the app opens its database error screen and calls the core no more, and a call preview gets a controller.
-- CI, previews: step "Compare iOS snapshots" of build-ios: `snapshots.sh` builds the target SimpleX Snapshots from the same build,
-  then runs `testPreviews` and `VoicePlaybackTests` on three iPhone 17 simulators in parallel, at the three content sizes,
-  with the core's responses recorded in tests/fixtures/api/previews.json ([ios-sim README](ios-sim/README.md), "Snapshots").
+- CI: build-ios: stub libraries, then `xcodebuild build-for-testing` of the app and the target SimpleX Unit Tests for the iOS Simulator (step "Build iOS app and tests"), then that target, hosted by the app, in the first of two new simulators (step "Run iOS unit tests"). The stubs return an empty string, 0 from `chat_json_length`, and `chat_migrate_init_key` also a chat controller, so the app opens its database error screen and calls the core no more, and a call preview gets a controller.
+- CI, previews: step "Compare iOS snapshots" of build-ios:
+  `snapshots.sh` builds the target SimpleX Snapshots from the same build,
+  then runs `testPreviews` and `VoicePlaybackTests` on the two iPhone 17 simulators in parallel,
+  at the three content sizes,
+  with the core's responses recorded in tests/fixtures/api/previews.json
+  ([ios-sim README](ios-sim/README.md), "Snapshots").
   A render that differs from its reference fails the job;
   the renders and diff images are uploaded as the artifact `ios-snapshots`, in `snapshots/` and `snapshots-diff/`.
 - Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps of build-ios.

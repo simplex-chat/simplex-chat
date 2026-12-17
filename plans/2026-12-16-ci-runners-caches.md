@@ -23,7 +23,7 @@ Maven Central refused Gradle downloads (429) in four pull requests on 15 Dec.
 | Build image | the GHC, cabal and ghcup arguments follow the apt steps, so a GHC change keeps the apt layers | Dockerfile.build |
 | Android cores | the Nix store of each core's build kept in the Actions cache as a binary cache, keyed by the Nix files and cabal.project, with an older entry as fallback; the core jobs use it as a substituter; a workflow on master saves it when those files change and weekly | android-emu.yml, nix-cache.yml, scripts/ci/android/build-core.sh |
 | Gradle | the downloaded dependencies and the wrapper (~/.gradle/caches/modules-2, ~/.gradle/wrapper) restored in each Gradle job, keyed by the job kind (kotlin, desktop, android) and the Gradle files' hash, with any older Gradle entry as fallback; saved when the key missed; build-linux mounts ~/.gradle into its container | build.yml, android-emu.yml, desktop-linux.yml |
-| iOS previews | rendered in build-ios with the stub libraries, on three simulators in parallel, after the unit tests from the same build; the core's responses recorded by a core test in tests/fixtures/api/previews.json; ios-sim no longer runs for the ios scope or a core change | build.yml, ios-sim.yml, scripts/ci/ios-sim/snapshots.sh, scripts/ci/ios-stub-libs.sh, SnapshotTests.swift, RecordedCore.swift, tests/MobileTests.hs |
+| iOS previews | rendered in build-ios with the stub libraries, on two simulators in parallel, after the unit tests from the same build; the core's responses recorded by a core test in tests/fixtures/api/previews.json; ios-sim no longer runs for the ios scope or a core change | build.yml, ios-sim.yml, scripts/ci/ios-sim/snapshots.sh, scripts/ci/ios-stub-libs.sh, SnapshotTests.swift, RecordedCore.swift, tests/MobileTests.hs |
 
 ```mermaid
 flowchart LR
@@ -32,7 +32,7 @@ flowchart LR
   I["build image: apt layers"] --> G["GHC layer"] --> B["build"]
   M["push to master"] -->|"save"| K["Actions cache: Gradle, cabal store, image"]
   K -->|"restore, older entry on a miss"| P["pull request jobs"]
-  R["core test: /previews recorded for the apps/"] -->|"tests/fixtures/api/previews.json"| S["build-ios: previews on 3 simulators, no core"]
+  R["core test: /previews recorded for the apps/"] -->|"tests/fixtures/api/previews.json"| S["build-ios: previews on 2 simulators, no core"]
 ```
 
 ## Tests
