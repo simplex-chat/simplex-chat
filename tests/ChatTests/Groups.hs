@@ -41,7 +41,7 @@ import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAg
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, getShortLinkConnReq, memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonChatInfo, toChatType)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatInfo (DirectChat, GroupChat), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), emptyChatStats, highPriority, isUserMention, jsonChatInfo, toChatType)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
@@ -15506,6 +15506,7 @@ testChannelOwnerReaction ps =
                 do eve <# "#team alice> > hello"
                    eve <## "    + 👍"
               ]
+            chatListRowsEqualChats cath
 
 testChannelOwnerQuote :: HasCallStack => TestParams -> IO ()
 testChannelOwnerQuote ps =
@@ -16115,6 +16116,22 @@ groupPreviewPriorityCounts TestCC {chatController = cc} = do
   case r of
     Right (CRApiChats _ cs) -> pure [statsCounts chatStats | AChat cType Chat {chatStats} <- cs, toChatType cType == CTGroup]
     _ -> fail $ show r
+
+chatListRowsEqualChats :: HasCallStack => TestCC -> IO ()
+chatListRowsEqualChats TestCC {chatController = cc} = do
+  r <- sendChatCmdStr cc "/_get chats 1"
+  case r of
+    Right (CRApiChats _ rows) -> forM_ rows $ \(AChat _ row@Chat {chatInfo}) -> forM_ (chatRef chatInfo) $ \ref -> do
+      r' <- sendChatCmdStr cc ("/_get chat " <> ref <> " count=1")
+      case r' of
+        Right (CRApiChat _ chat_ _) -> J.toJSON chat_ `shouldBe` J.toJSON row {chatStats = emptyChatStats}
+        _ -> fail $ show r'
+    _ -> fail $ show r
+  where
+    chatRef :: ChatInfo c -> Maybe String
+    chatRef (DirectChat Contact {contactId}) = Just $ "@" <> show contactId
+    chatRef (GroupChat GroupInfo {groupId} _) = Just $ "#" <> show groupId
+    chatRef _ = Nothing
 
 statsCounts :: ChatStats -> (Int, Int, Int, Int)
 statsCounts ChatStats {unreadCount, unreadMentions, unreadSilent = IntDef silent, unreadHighPriority = IntDef high} = (unreadCount, unreadMentions, silent, high)
