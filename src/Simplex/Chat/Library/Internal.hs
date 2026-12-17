@@ -1297,7 +1297,7 @@ memberIntroEvt gInfo reMember =
 -- Forward the saved owner-signed roster verbatim (reusing its signed shared_msg_id), then the
 -- blob chunks, so the recipient verifies the owner signature.
 serveRoster :: User -> GroupInfoKeys -> GroupMember -> CM ()
-serveRoster user gInfo@(GIK g _) member =
+serveRoster user (GIK g _) member =
   when (member `supportsVersion` groupRosterVersion) $ do
     cxt <- chatStoreCxt
     withStore' (\db -> getStoredGroupRoster db g) >>= \case
@@ -1310,7 +1310,7 @@ serveRoster user gInfo@(GIK g _) member =
                 let fwd = GrpMsgForward {fwdSender = FwdMember (memberId' owner) (memberShortenedName owner), fwdBrokerTs = brokerTs}
                 sendFwdMemberMessage member fwd (VMSigned MSSVerified sm chatMsg)
                 forM_ ((,) <$> msgId <*> blob_) $ \(sid, blob) ->
-                  sendInlineBlobChunks user gInfo [member] sid blob
+                  sendInlineBlobChunks g [member] sid blob
                 -- record the blob's own stored version as served, not roster_version (the gate): a delta can
                 -- advance the gate past the stored blob on a failed blob send, and recording the gate would
                 -- over-claim what this member was actually served, suppressing legitimate catch-up
@@ -2730,21 +2730,21 @@ sendGroupRosterToRelay user g@(GIK gInfo@GroupInfo {rosterVersion} _) relayMembe
 
 -- Row-less send (no files/snd_files rows, so no send-side cleanup); redelivery is the agent's.
 sendRoster :: User -> GroupInfoKeys -> [GroupMember] -> VersionRoster -> [RosterMember] -> CM ()
-sendRoster user gInfo members rosterVer roster = do
+sendRoster user gInfo@(GIK g _) members rosterVer roster = do
   let blob = encodeRosterBlob roster
       fileInv = InlineFileInvitation {fileSize = fromIntegral (B.length blob), fileDigest = FD.FileDigest $ LC.sha512Hash $ LB.fromStrict blob}
   SndMessage {sharedMsgId} <- sendGroupMessage' user gInfo members (XGrpRoster GroupRoster {version = rosterVer, fileInv})
-  sendInlineBlobChunks user gInfo members sharedMsgId blob
+  sendInlineBlobChunks g members sharedMsgId blob
 
 -- Send a binary blob as BFileChunks under a shared_msg_id to the given members (chunked by fileChunkSize).
-sendInlineBlobChunks :: User -> GroupInfoKeys -> [GroupMember] -> SharedMsgId -> ByteString -> CM ()
-sendInlineBlobChunks user gInfo members sharedMsgId blob = do
+sendInlineBlobChunks :: GroupInfo -> [GroupMember] -> SharedMsgId -> ByteString -> CM ()
+sendInlineBlobChunks gInfo members sharedMsgId blob = do
   chSize <- fromIntegral <$> asks (fileChunkSize . config)
   go chSize 1 blob
   where
     go chSize chunkNo bytes = do
       let (chunk, rest) = B.splitAt chSize bytes
-      void $ sendGroupMessage' user gInfo members (BFileChunk sharedMsgId (FileChunk chunkNo chunk))
+      forM_ members $ \m -> sendGroupMemberMessage gInfo m (BFileChunk sharedMsgId (FileChunk chunkNo chunk))
       unless (B.null rest) $ go chSize (chunkNo + 1) rest
 
 -- Relay advertises its current web preview capability to channel owners.
