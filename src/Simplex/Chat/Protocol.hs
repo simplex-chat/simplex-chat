@@ -23,7 +23,7 @@
 module Simplex.Chat.Protocol where
 
 import Control.Applicative ((<|>))
-import Control.Monad (when, (<=<))
+import Control.Monad (unless, when, (<=<))
 import Data.Aeson (FromJSON (..), ToJSON (..), (.:), (.:?), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Encoding as JE
@@ -40,7 +40,7 @@ import Data.Int (Int64)
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing, maybeToList)
 import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -402,6 +402,73 @@ validFwdSender :: FwdSender -> Bool
 validFwdSender = \case
   FwdMember memberId _ -> validMemberId memberId
   FwdChannel -> True
+
+eventMemberIds :: ChatMsgEvent 'Json -> [MemberId]
+eventMemberIds = \case
+  XMsgNew MsgContainer {mentions = MsgMentions mentions, scope, quote, parent, forwardLink} ->
+    mentionIds mentions <> scopeIds scope <> maybe [] (\QuotedMsg {msgRef} -> refIds msgRef) quote <> maybe [] refIds parent <> maybe [] (\ForwardLink {memberId} -> maybeToList memberId) forwardLink
+  XMsgFileDescr {} -> []
+  XMsgUpdate {mentions, scope} -> mentionIds mentions <> scopeIds scope
+  XMsgDel {memberId, scope} -> maybeToList memberId <> scopeIds scope
+  XMsgDeleted -> []
+  XMsgReact {memberId, scope} -> maybeToList memberId <> scopeIds scope
+  XFile _ -> []
+  XFileAcpt _ -> []
+  XFileAcptInv {} -> []
+  XFileCancel _ -> []
+  XInfo {} -> []
+  XContact {} -> []
+  XMember {newMemberId, viaRelay} -> newMemberId : maybeToList viaRelay
+  XDirectDel -> []
+  XGrpInv GroupInvitation {fromMember, invitedMember, business} -> idRoleIds fromMember invitedMember <> businessIds business
+  XGrpAcpt memId _ _ -> [memId]
+  XGrpLinkInv GroupLinkInvitation {fromMember, invitedMember, business} -> idRoleIds fromMember invitedMember <> businessIds business
+  XGrpLinkReject GroupLinkRejection {fromMember, invitedMember} -> idRoleIds fromMember invitedMember
+  XGrpLinkMem {} -> []
+  XGrpLinkAcpt _ _ memId -> [memId]
+  XGrpRelayInv GroupRelayInvitation {fromMember = MemberIdRole {memberId}, relayMemberId} -> [memberId, relayMemberId]
+  XGrpRelayAcpt {} -> []
+  XGrpRelayTest {} -> []
+  XGrpRelayNew _ -> []
+  XGrpRelayReject _ -> []
+  XGrpRelayCap _ -> []
+  XGrpMemNew MemberInfo {memberId} scope -> memberId : scopeIds scope
+  XGrpMemIntro MemberInfo {memberId} _ -> [memberId]
+  XGrpMemInv memId _ -> [memId]
+  XGrpMemFwd MemberInfo {memberId} _ -> [memberId]
+  XGrpMemInfo memId _ -> [memId]
+  XGrpMemRole memId _ _ _ -> [memId]
+  XGrpMemRestrict memId _ -> [memId]
+  XGrpMemCon memId -> [memId]
+  XGrpMemConAll memId -> [memId]
+  XGrpMemDel memId _ _ -> [memId]
+  XGrpLeave -> []
+  XGrpDel -> []
+  XGrpInfo _ -> []
+  XGrpPrefs _ -> []
+  XGrpDirectInv _ _ scope -> scopeIds scope
+  XGrpRoster _ -> []
+  XGrpRosterAck {} -> []
+  XGrpRosterRequest _ -> []
+  XGrpMsgForward GrpMsgForward {fwdSender} _ -> case fwdSender of
+    FwdMember memId _ -> [memId]
+    FwdChannel -> []
+  XInfoProbe _ -> []
+  XInfoProbeCheck _ -> []
+  XInfoProbeOk _ -> []
+  XCallInv {} -> []
+  XCallOffer {} -> []
+  XCallAnswer {} -> []
+  XCallExtra {} -> []
+  XCallEnd _ -> []
+  XOk -> []
+  XUnknown {} -> []
+  where
+    mentionIds = map (\MsgMention {memberId} -> memberId) . M.elems
+    scopeIds = maybe [] (\(MSMember memId) -> [memId])
+    refIds MsgRef {memberId} = maybeToList memberId
+    idRoleIds MemberIdRole {memberId = fromId} MemberIdRole {memberId = toId} = [fromId, toId]
+    businessIds = maybe [] (\BusinessChatInfo {businessId, customerId} -> [businessId, customerId])
 
 instance Encoding GrpMsgForward where
   smpEncode GrpMsgForward {fwdSender, fwdBrokerTs} =
@@ -1419,6 +1486,7 @@ appJsonToCM :: Int -> AppMessageJson -> Either String (ChatMessage 'Json)
 appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
   eventTag <- strDecode $ encodeUtf8 event
   chatMsgEvent <- msg eventTag
+  unless (all validMemberId $ eventMemberIds chatMsgEvent) $ Left "member ID is too long"
   pure ChatMessage {chatVRange = maybe chatInitialVRange fromChatVRange v, msgId, chatMsgEvent}
   where
     p :: FromJSON a => J.Key -> Either String a

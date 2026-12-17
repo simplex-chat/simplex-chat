@@ -27,7 +27,6 @@ import Simplex.Messaging.Compression (compress1)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Ratchet
 import Simplex.Messaging.Encoding (smpDecode, smpEncode)
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (EntityId (..), supportedSMPClientVRange)
 import Simplex.Messaging.ServiceScheme
 import Simplex.Messaging.Version
@@ -43,17 +42,32 @@ protocolTests = do
   memberIdTests
 
 memberIdTests :: Spec
-memberIdTests = describe "member IDs" $
+memberIdTests = describe "member IDs" $ do
   it "member IDs longer than 64 bytes are refused" $ do
     smpDecode (smpEncode $ memberIdOf 64) `shouldBe` Right (memberIdOf 64)
     (smpDecode (smpEncode $ memberIdOf 65) :: Either String MemberId) `shouldSatisfy` either (const True) (const False)
-    strDecode (strEncode $ memberIdOf 64) `shouldBe` Right (memberIdOf 64)
-    (strDecode (strEncode $ memberIdOf 65) :: Either String MemberId) `shouldBe` Left "member ID is too long"
-    J.eitherDecode (J.encode $ memberIdOf 64) `shouldBe` Right (memberIdOf 64)
-    (J.eitherDecode (J.encode $ memberIdOf 65) :: Either String MemberId) `shouldSatisfy` either (const True) (const False)
     validFwdSender (FwdMember (memberIdOf 65) "bob") `shouldBe` False
+    mapM_
+      checkEvent
+      ( [ XGrpMemCon,
+          \mId -> XGrpMemNew MemberInfo {memberId = mId, memberRole = GRMember, v = Nothing, profile = testProfile, memberKey = Nothing} Nothing,
+          \mId -> XMsgNew ((mcSimple (MCText "hi")) {mentions = MsgMentions [("bob", MsgMention mId)]}),
+          \mId -> XGrpMsgForward (GrpMsgForward (FwdMember mId "bob") (systemToUTCTime $ MkSystemTime 1 1)) (ChatMessage chatInitialVRange Nothing XGrpLeave)
+        ] ::
+          [MemberId -> ChatMsgEvent 'Json]
+      )
+  it "long local member IDs survive a JSON round trip" $ do
+    let hostPlaceholder = MemberId "Privacy Guides Community Discussion_unknown_host_AbCdEfGhIjKlMnOp"
+        userPlaceholder = MemberId "Privacy Guides Community Discussion_user_unknown_id"
+        business = BusinessChatInfo {chatType = BCCustomer, businessId = hostPlaceholder, customerId = userPlaceholder, businessDomain = Nothing}
+    J.eitherDecode (J.encode hostPlaceholder) `shouldBe` Right hostPlaceholder
+    J.eitherDecode (J.encode business) `shouldBe` Right business
   where
     memberIdOf n = MemberId $ B.replicate n 'a'
+    checkEvent event = do
+      let cm n = ChatMessage chatInitialVRange Nothing $ event $ memberIdOf n
+      J.eitherDecode (J.encode $ cm 64) `shouldBe` Right (cm 64)
+      (J.eitherDecode (J.encode $ cm 65) :: Either String (ChatMessage 'Json)) `shouldSatisfy` either (const True) (const False)
 
 preferencesJSONTests :: Spec
 preferencesJSONTests = describe "preferences JSON" $ do

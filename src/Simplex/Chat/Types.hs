@@ -1333,8 +1333,8 @@ instance ToField MemberId where toField (MemberId m) = toField $ Binary m
 
 instance StrEncoding MemberId where
   strEncode (MemberId m) = strEncode m
-  strDecode s = strDecode s >>= memberIdFromBytes
-  strP = strP >>= either fail pure . memberIdFromBytes
+  strDecode s = MemberId <$> strDecode s
+  strP = MemberId <$> strP
 
 maxMemberIdLength :: Int
 maxMemberIdLength = 64
