@@ -1355,6 +1355,61 @@
         }
       }
     },
+    "/get subs total 1": {
+      "result": {
+        "hasSession": false,
+        "subsTotal": {
+          "ssActive": 0,
+          "ssPending": 0
+        },
+        "type": "agentSubsTotal",
+        "user": {
+          "activeOrder": 1,
+          "activeUser": true,
+          "agentUserId": "1",
+          "autoAcceptGroupInvitations": false,
+          "autoAcceptMemberContacts": false,
+          "clientService": false,
+          "fullPreferences": {
+            "calls": {
+              "allow": "yes"
+            },
+            "commands": [],
+            "files": {
+              "allow": "always"
+            },
+            "fullDelete": {
+              "allow": "no"
+            },
+            "reactions": {
+              "allow": "yes"
+            },
+            "sessions": {
+              "allow": "no"
+            },
+            "timedMessages": {
+              "allow": "yes"
+            },
+            "voice": {
+              "allow": "yes"
+            }
+          },
+          "localDisplayName": "citester",
+          "profile": {
+            "displayName": "citester",
+            "fullName": "",
+            "localAlias": "",
+            "profileId": 1
+          },
+          "sendRcptsContacts": true,
+          "sendRcptsSmallGroups": true,
+          "showNtfs": true,
+          "userChatRelay": false,
+          "userContactId": 1,
+          "userId": 1
+        }
+      }
+    },
     "/list remote ctrls": {
       "result": {
         "remoteCtrls": [],
@@ -1775,6 +1830,7 @@
         }
       ]
     },
+    "hello": {},
     "thanks, or ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv": {
       "formattedText": [
         {
