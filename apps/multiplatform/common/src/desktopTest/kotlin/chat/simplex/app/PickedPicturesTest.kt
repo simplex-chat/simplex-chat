@@ -5,6 +5,7 @@ import chat.simplex.common.platform.DIB_EXTENSION
 import chat.simplex.common.platform.chatPrepareImage
 import chat.simplex.common.platform.mapPictureFormatsToBytes
 import chat.simplex.common.platform.offersPicture
+import chat.simplex.common.platform.offersPictureWithoutText
 import chat.simplex.common.platform.toFile
 import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.views.chat.ComposePreview
@@ -147,6 +148,17 @@ class PickedPicturesTest {
     assertTrue(offersPicture(transferable(DataFlavor.imageFlavor to { BufferedImage(3, 2, BufferedImage.TYPE_INT_RGB) })))
     assertFalse(offersPicture(transferable(DataFlavor.stringFlavor to { "text" })))
     assertFalse(offersPicture(null))
+  }
+
+  @Test
+  fun textBesideAPictureThatIsNotTakenGetsNoFormatAlert() {
+    val icon = DataFlavor("image/x-icon; class=java.io.InputStream") to { ByteArrayInputStream(ByteArray(4)) }
+    val iconAndText = transferable(icon, DataFlavor.stringFlavor to { "text" })
+    assertNull(transferredPictureFile(iconAndText))
+    assertFalse(offersPictureWithoutText(iconAndText))
+    assertTrue(offersPictureWithoutText(transferable(icon)))
+    assertFalse(offersPictureWithoutText(transferable(DataFlavor.stringFlavor to { "text" })))
+    assertFalse(offersPictureWithoutText(null))
   }
 
   private fun transferable(vararg offered: Pair<DataFlavor, () -> Any>): Transferable = object : Transferable {

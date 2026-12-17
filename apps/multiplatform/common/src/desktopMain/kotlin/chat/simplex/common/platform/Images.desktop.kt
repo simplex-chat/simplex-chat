@@ -179,9 +179,12 @@ fun mapPictureFormatsToBytes() {
 
 fun clipboardPictureFile(): File? = transferredPictureFile(Toolkit.getDefaultToolkit().systemClipboard.getContents(null))
 
-fun clipboardOffersPicture(): Boolean = offersPicture(Toolkit.getDefaultToolkit().systemClipboard.getContents(null))
+fun clipboardOffersPictureWithoutText(): Boolean = offersPictureWithoutText(Toolkit.getDefaultToolkit().systemClipboard.getContents(null))
 
 fun offersPicture(transferable: Transferable?): Boolean = transferable?.transferDataFlavors?.any { it.primaryType == "image" } == true
+
+fun offersPictureWithoutText(transferable: Transferable?): Boolean =
+  offersPicture(transferable) && transferable?.transferDataFlavors?.none { it.isFlavorTextType } == true
 
 fun showPictureFormatAlert() =
   AlertManager.shared.showAlertMsg(generalGetString(MR.strings.picture_format_cannot_be_added), generalGetString(MR.strings.picture_format_cannot_be_added_desc))

@@ -172,7 +172,7 @@ actual fun PlatformTextField(
                   composeState.processPickedMedia(listOf(picture.toURI()), composeState.value.message.text, transferred = true)
                 }
                 true
-              } else if (clipboardOffersPicture()) {
+              } else if (clipboardOffersPictureWithoutText()) {
                 showPictureFormatAlert()
                 true
               } else {
