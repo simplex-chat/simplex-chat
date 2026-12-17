@@ -2566,26 +2566,23 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertLessThan(boxes.first ?? 4320, 4320)
     }
 
-    @MainActor
-    func testSaveSharesTheReceivedFile() throws {
+    func testSaveWritesTheReceivedFileToPhotos() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
         let jpeg = try XCTUnwrap(picture(CGSize(width: 5000, height: 1000), .green).jpegData(compressionQuality: 0.9))
         let name = "saved-\(UUID().uuidString).jpg"
         let file = CryptoFile(filePath: name, cryptoArgs: try writeCryptoFile(path: getAppFilePath(name).path, data: jpeg))
         defer { removeFile(name) }
-        saveCryptoFile(file)
-        let deadline = Date.now.addingTimeInterval(5)
-        while !(getTopViewController() is UIActivityViewController) && Date.now < deadline {
-            RunLoop.main.run(until: Date.now.addingTimeInterval(0.05))
+        let add = addToPhotos
+        defer { addToPhotos = add }
+        let added = expectation(description: "added to Photos")
+        var data: Data?
+        addToPhotos = {
+            data = $0
+            added.fulfill()
         }
-        let sheet = try XCTUnwrap(getTopViewController() as? UIActivityViewController)
-        let shared = getTempFilesDirectory().appendingPathComponent(name)
-        defer {
-            sheet.dismiss(animated: false)
-            removeFile(shared)
-        }
-        XCTAssertEqual(try Data(contentsOf: shared), jpeg)
+        savePictureToPhotos(file)
+        wait(for: [added], timeout: 5)
+        XCTAssertEqual(data, jpeg)
     }
 
     func testPreviewSizeWithoutKeepingItsFrame() throws {
