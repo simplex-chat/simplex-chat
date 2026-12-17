@@ -224,7 +224,7 @@ The syntax of forwarded message is defined by the following ABNF notation:
 forwardedMessage = %s">" forwardHeader (signedMessage / jsonMessage / fileMessage)
 forwardHeader = (memberSender / channelSender) brokerTs
 memberSender = %s"M" memberId memberName
-channelSender = %s"C" ; the message was sent as the channel
+channelSender = %s"C" ; an unsigned message sent as the channel
 memberId = idLength *OCTET
 memberName = nameLength *OCTET ; display name of the sender, UTF-8
 nameLength = OCTET

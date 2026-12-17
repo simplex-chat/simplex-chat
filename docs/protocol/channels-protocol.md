@@ -391,14 +391,18 @@ This is essentially cache coherence verification - comparing what was received f
 
 ### Channel-as-sender messages
 
-Owners can send messages attributed to the channel rather than to themselves. When `asGroup = True` is set in the message container, the relay forwards the message with a channel-as-sender tag instead of attributing it to a specific member. On the subscriber side, such messages are displayed as coming from the channel (using the channel's profile image and name) rather than from a specific owner.
+Owners can send messages attributed to the channel rather than to themselves, with `asGroup = True` in the message container.
+The relay forwards such a message without a signature with the channel-as-sender tag (`C`), without the sender.
+The relay forwards a signed one as the owner's message, with the owner's member ID and name in the forward header (`M`).
+On the subscriber side, both are displayed as coming from the channel (using the channel's profile image and name).
 
 This will be useful for channels with multiple owners (not yet implemented at application level) where the identity of the specific sender should not be visible to subscribers. The relay must respect this directive; ignoring it and revealing the sending owner's identity is a threat vector (detectable out-of-band by members communicating with the owner).
 
-The forwarding binding prefix for channel-as-sender messages uses `CBChannel` instead of `CBGroup`, and includes only the channel's entity ID (not the sender's member ID):
+The owner signs a message sent as the channel as other messages,
+with the binding `CBGroup` over the channel's entity ID and the owner's member ID:
 
 ```
-channelBinding = smpEncode(CBChannel) <> smpEncode(publicGroupId)
+bindingPrefix = smpEncode(CBGroup) <> smpEncode(publicGroupId, memberId)
 ```
 
 ### Member support scope
