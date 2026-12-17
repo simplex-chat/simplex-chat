@@ -164,10 +164,14 @@ private final class AnimationPlayback {
         cancelled = true
         lock.unlock()
         queue.async { [self] in
-            pending?.cancel()
-            pending = nil
-            frames = nil
+            close()
         }
+    }
+
+    private func close() {
+        pending?.cancel()
+        pending = nil
+        frames = nil
     }
 
     private var isCancelled: Bool {
@@ -180,6 +184,7 @@ private final class AnimationPlayback {
         guard !isCancelled, let frames else { return }
         let started = DispatchTime.now().uptimeNanoseconds
         guard let next = frames.nextFrame() else {
+            close()
             DispatchQueue.main.async(execute: ended)
             return
         }
@@ -191,6 +196,7 @@ private final class AnimationPlayback {
         }
         let lastFrame = frame + 1 == frames.frameCount
         if animationStops(debt: debt, costMs: costMs, lastFrame: lastFrame, loopsLeft: loopsLeft) {
+            close()
             DispatchQueue.main.async(execute: ended)
             return
         }

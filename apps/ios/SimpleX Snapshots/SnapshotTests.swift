@@ -2712,14 +2712,30 @@ final class PictureSandboxTests: XCTestCase {
 
     @MainActor
     func testStoppedAnimationClosesItsPicture() throws {
+        XCTAssertEqual(try closesWhileShownAndAfterRemoval(animatedGif(delays: [60, 0.5]), fileId: 9300), [0, 1])
+    }
+
+    @MainActor
+    func testEndedAnimationClosesItsPicture() throws {
+        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 1, secondFrameCodes: [0x44, 0x01]), fileId: 9301), [1, 1])
+        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 0, secondFrameCodes: [0xFF, 0xFF]), fileId: 9302), [1, 1])
+    }
+
+    @MainActor
+    private func closesWhileShownAndAfterRemoval(_ gif: Data, fileId: Int64) throws -> [Int] {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
-        let name = "slow-\(UUID().uuidString).gif"
-        try animatedGif(delays: [60, 0.5]).write(to: getAppFilePath(name))
+        let name = "closed-\(UUID().uuidString).gif"
+        try gif.write(to: getAppFilePath(name))
         defer { removeFile(name) }
-        let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9300, fileName: name, filePath: name)))
+        let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: fileId, fileName: name, filePath: name)))
         let lock = NSLock()
         var closed = 0
+        func closes() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return closed
+        }
         let close = chatImageClose
         chatImageClose = { handle in
             lock.lock()
@@ -2735,11 +2751,10 @@ final class PictureSandboxTests: XCTestCase {
         defer { window.isHidden = true }
         window.addSubview(view)
         RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        let whileShown = closes()
         view.removeFromSuperview()
         RunLoop.main.run(until: Date.now.addingTimeInterval(1))
-        lock.lock()
-        defer { lock.unlock() }
-        XCTAssertEqual(closed, 1)
+        return [whileShown, closes()]
     }
 
     func testReplacedSignalHandler() throws {
@@ -2865,6 +2880,15 @@ final class PictureSandboxTests: XCTestCase {
         }
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return data as Data
+    }
+
+    private func twoFrameGif(loops: UInt8, secondFrameCodes: [UInt8]) -> Data {
+        func frame(_ codes: [UInt8]) -> [UInt8] {
+            [0x21, 0xF9, 0x04, 0x00, 0x05, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, UInt8(codes.count)] + codes + [0x00]
+        }
+        let header: [UInt8] = Array("GIF89a".utf8) + [0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF]
+        let netscape: [UInt8] = [0x21, 0xFF, 0x0B] + Array("NETSCAPE2.0".utf8) + [0x03, 0x01, loops, 0x00, 0x00]
+        return Data(header + netscape + frame([0x44, 0x01]) + frame(secondFrameCodes) + [0x3B])
     }
 
     private func file(_ name: String, _ data: Data) throws -> URL {
