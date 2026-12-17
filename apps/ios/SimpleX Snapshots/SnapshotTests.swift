@@ -2663,6 +2663,35 @@ final class PictureSandboxTests: XCTestCase {
         AlertManager.shared.presentAlert = false
     }
 
+    @MainActor
+    func testPastedOrDroppedPicturePreparedOffTheMainThread() throws {
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let jpeg = try XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9))
+        let field = CustomUITextField(parent: nil, height: .constant(0))
+        var added: [Int] = []
+        field.setOnTextChangedListener { _, images in added.append(images.count) }
+        let attachment = NSTextAttachment()
+        attachment.fileWrapper = FileWrapper(regularFileWithContents: jpeg)
+        field.attributedText = NSAttributedString(attachment: attachment)
+        let temporary = { Set(try FileManager.default.contentsOfDirectory(atPath: getTempFilesDirectory().path).filter { $0.hasPrefix("image_") }) }
+        let before = try temporary()
+        field.textViewDidChange(field)
+        XCTAssertEqual(field.attributedText.length, 0)
+        XCTAssertEqual(added, [0])
+        let blocked = Date.now.addingTimeInterval(5)
+        while try temporary() == before && Date.now < blocked {
+            usleep(10_000)
+        }
+        let written = try temporary().subtracting(before)
+        defer { written.forEach { removeFile(getTempFilesDirectory().appendingPathComponent($0)) } }
+        XCTAssertEqual(written.count, 1)
+        let deadline = Date.now.addingTimeInterval(5)
+        while added.count < 2 && Date.now < deadline {
+            RunLoop.main.run(until: Date.now.addingTimeInterval(0.05))
+        }
+        XCTAssertEqual(added, [0, 1])
+    }
+
     func testWallpaperOfPreparedBytesAndOfAnAnimationsFirstFrame() throws {
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
         let jpeg = try file("wallpaper.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
@@ -2833,6 +2862,24 @@ final class PictureSandboxTests: XCTestCase {
         guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared: \(provider.registeredTypeIdentifiers)") }
         XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
         removeFile(sent.filePath)
+    }
+
+    func testSharedPictureOverTheFileSizeLimit() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        let large = FileManager.default.temporaryDirectory.appendingPathComponent("large-\(UUID().uuidString).gif")
+        XCTAssertTrue(FileManager.default.createFile(atPath: large.path, contents: nil))
+        defer { try? FileManager.default.removeItem(at: large) }
+        let handle = try FileHandle(forWritingTo: large)
+        try handle.truncate(atOffset: UInt64(MAX_FILE_SIZE_XFTP) + 1)
+        try handle.close()
+        let prepare = chatPrepareImage
+        defer { chatPrepareImage = prepare }
+        for result in [nil, #"{"animationBeyondOthers":{"preview":"data:image/jpg;base64,"}}"#] {
+            if let result { chatPrepareImage = { _, _, _ in strdup(result) } }
+            let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: large)), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
+            guard case let .failure(alert) = shared else { return XCTFail("not refused") }
+            XCTAssertEqual(alert.title, "Large file!")
+        }
     }
 
     func testFrameTiming() {

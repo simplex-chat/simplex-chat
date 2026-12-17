@@ -67,6 +67,10 @@ public var chatImageNextFrame: (UnsafeMutableRawPointer, UnsafeMutablePointer<UI
 
 public var chatImageClose: (UnsafeMutableRawPointer) -> Void = { chat_image_close($0) }
 
+public var chatPrepareImage: (UnsafeMutablePointer<CChar>?, Int32, UnsafeMutablePointer<CChar>?) -> UnsafeMutablePointer<CChar>? = {
+    chat_prepare_image($0, $1, $2)
+}
+
 public final class PictureFrames {
     public let width: Int
     public let height: Int
@@ -183,7 +187,7 @@ public func preparePicture(_ url: URL, picked: Bool = true, square: Bool = false
         return .transient(failure: "invalid options")
     }
     var cPath = url.path.cString(using: .utf8)!
-    if let data = dataFromCString(chat_prepare_image(&cPath, -1, &cOptions)!),
+    if let data = dataFromCString(chatPrepareImage(&cPath, -1, &cOptions)!),
        let prepared = try? jsonDecoder.decode(PreparedPicture.self, from: data) {
         return prepared
     }
