@@ -23,8 +23,16 @@ Receivers accept a non-final roster chunk only when its length equals their own 
 
 ## Fix
 
-`sendInlineBlobChunks` sends each chunk to each member with `sendGroupMemberMessage`.
-It delivers through `deliverMessagesB`, which compresses a body longer than the limit (`compressToLimit`).
+The element limit of batching is a parameter, `Maybe Int`,
+of `batchMessages`, `batchSndMessagesJSON` and `sendGroupSignedMessages_`.
+Every existing caller passes `Just maxEncodedMsgLength`.
+`sendGroupMessage'` is `sendGroupMessageMaxLen' (Just maxEncodedMsgLength)`,
+and `sendInlineBlobChunks` sends each chunk to all members in one call of `sendGroupMessageMaxLen' Nothing`,
+so the sends of one chunk stay one batch of agent messages.
+
+With `Nothing`, batches are still limited by `maxEncodedMsgLength`, and a longer element is a batch of its own.
+It is delivered through `deliverMessagesB`, which compresses a body longer than the limit
+and refuses a body whose compressed size is still over it (`compressToLimit`).
 A chunk of roster entries compresses to well under the limit.
 Released receivers parse compressed messages.
 
@@ -36,7 +44,13 @@ Groups.hs, "roster of 231 members reaches the relay and new subscribers", at the
 - a new subscriber then joins and sees cath as admin, which it learns only from the roster;
 - without the fix, the test fails.
 
+MessageBatching.hs, "batches a large element alone when no element limit is given":
+with `Nothing`, the elements a, b, an element longer than `maxEncodedMsgLength` and c
+are batched as a+b, the long one, c;
+with `Just maxEncodedMsgLength`, the long one is an error.
+
 ```ci-tests
 /SimpleX chat client/group tests/channels/
 /SimpleX chat client/chat relay tests/
+/Message batching/
 ```
