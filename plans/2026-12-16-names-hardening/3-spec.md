@@ -98,7 +98,7 @@ data MoneroKey    -- xmr_address's keys, with xmr_view_key
 - `BTCPayConfig` gains `bPayees :: Maybe Payees`, `data Payees = Payees {payBitcoin :: BitcoinKey, payMonero :: MoneroKey, cancelUnproven :: Bool}`: required in `[names_btcpay]`, unknown keys of `[btcpay]`.
 - `StripeConfig` gains `sCardOrigin :: Maybe Text`: required in `[names_stripe]`, an unknown key of `[stripe]`.
 - `ProviderInvoice` gains `piAddressProof :: Maybe AddressProof`; `NewNameInvoice` and `InvoiceRow` gain the proof.
-- `NameCommandTag` gains `NCTAddressChecked`, the page's report.
+- `NameCommand` gains `NCAddressChecked {invoiceId :: InvoiceId, result :: AddressCheck}`, `data AddressCheck = ACOk | ACFailed`, the page's report. `commandScope` gives it `NCTRead` with `readLimit`, as `NCReadInvoice`, so `NameCommandTag` and the page's binding are unchanged.
 
 ## 2. State machines
 
@@ -208,14 +208,14 @@ Badge invoices are answered as before. A mismatched invoice with `cancel_unprove
 
 ### The page's report
 
-A signed names command, as `cancelWaiting`, sent once per invoice and page load when the page has checked the invoice's address:
+A signed names command, as `cancelWaiting`, sent once per invoice and page load when the page has checked the invoice's address, under the `read` tag and its limit, 120 a minute:
 
 ```json
 {"type": "addressChecked", "invoiceId": "<id>", "result": "ok"}
 ```
 
 - `result` is `ok` or `failed`; the coin is the invoice's.
-- Answered `{"invoiceId": "<id>"}`; `400 bad_request` for an invoice that is not a Bitcoin or Monero invoice of the signer's order.
+- Answered `{"invoiceId": "<id>"}`. An invoice of no order, or of another owner's order, is answered `404 not_found`, as `ownedRegistration` answers a read; the signer's own invoice that is not Bitcoin or Monero, `400 bad_request`.
 - A `failed` result is logged: `names: the page could not prove the address of invoice <id>, <coin>`.
 
 ### `/api/config`
@@ -243,7 +243,7 @@ card_origin = https://pay.simplex.domains   ; the card page's origin that the na
 
 ### Metrics
 
-Counted from the service's start, beside `simplex_names_refresh_failures_total`:
+Counted in memory from the service's start, beside `simplex_names_refresh_failures_total`, so a restart sets them to 0; the log lines above are the durable record:
 
 | Metric | Value |
 |---|---|
@@ -345,7 +345,7 @@ pay.simplex.domains keeps no code: its master holds `CNAME`, `README.md` and the
 | `Providers/BTCPay.hs` | the payment method's indices read; each name invoice proven, logged and counted, and cancelled when mismatched with `cancel_unproven` on; told once while it lasts; the start line |
 | `Web/Names/Orders.hs`, `Store/Invoices.hs`, migrations | the proof stored and answered; `addressChecked` counted and a failure logged |
 | `Web/Server.hs` | `cardOrigin` in `/api/config` |
-| `Names/Signatures.hs` | `NCTAddressChecked` |
+| `Web/Names.hs` | `NCAddressChecked` in `NameCommand` and `commandScope` |
 | `Metrics.hs` | the two counters |
 | `Service.hs` | the report function to the names BTCPay provider |
 | `README.md`, `docs/names.md`, both `store_service.ini.example` | the keys, the proof, the switch, the metrics, how a listed value changes, the wait before a contract is replaced (R7); the sections "Setting the names wallet keys", with the owner's steps of R13, and "Recovering a payment" (D15) |
@@ -363,10 +363,10 @@ The card page of `LOCAL`, `http://127.0.0.1:5180`, is the card page's dev server
 | R2 | `test/stripe.test.ts`: a PaymentIntent no held key can read, as another account's, leaves the form unmounted; one that the second key reads is mounted with that key; a Stripe outage, unloaded. `e2e/card.spec.ts`: a PaymentIntent the key cannot read leads to the card-not-confirmed page. |
 | R3 | `test/build.test.ts`: the names page's production build includes no Stripe host, and its CSP frames `MAINNET.cardOrigin` alone; the card page's build loads Stripe.js. `e2e/card.spec.ts`: a mount from another origin draws nothing; `paid` or `height` from another origin or from the names page is ignored; the built page's CSP admits no Stripe host. |
 | D10 | `e2e/card.spec.ts`: while a payment is confirmed, the frame covers the window with the form over its box and the page does not scroll, and at the outcome it is the form's size again; a load of the frame during a confirmation leads to the card-not-confirmed page with no cover left. |
-| R11, PR 1 | `test/build.test.ts`: the card page builds with the held key; the `card` job pushes it on master before `pages` deploys. |
+| R11, PR 1 | `test/build.test.ts`: the card page builds with the held keys, at least one; the `card` job pushes it on master before `pages` deploys. |
 | R1, R3 | `test/config.test.ts`: a sponsor, resolver or card origin in `/api/config` that `SITE` lists is used, the second of a list included; one it does not list, or another chain id or TLD, makes the answer unreadable and changes nothing signed; `test/flow.test.ts`: the digests over the listed values; an acceptance under an unlisted policy is unreadable; `test/build.test.ts`: a production build includes `MAINNET`'s addresses alone, and its CSP frames `MAINNET.cardOrigins` alone. |
-| R4 | Service: BIP-32 vector 1, BIP-84 and BIP-173 vectors, monero-python's stagenet subaddresses; addresses made by the wallets themselves, Bitcoin Core's `deriveaddresses` over the receiving indices 0 to 4999 and `monero-wallet-cli` stagenet subaddresses over accounts 0 to 3, fixtures recorded with their commands; the view proof verified by an implementation in the tests; another address with `cancel_unproven` on cancelled and answered 503, with it off answered without a proof, told once at checkout and in the queue in both; every comparison logged and counted; another wallet type refused at start; a badge crypto invoice unchanged; fixtures `invoice-btc-open.json`, `invoice-xmr-open.json`, `vectors-address-proofs.json`, `deployment.json`. |
-| R5, R6 | Page: `test/payees.test.ts` on the service's vectors and the wallets' fixtures, a second key in the list included; `test/contract/store.test.ts`: the recorded invoices proven with `deployment.json`; `test/screens-order.test.ts`: an unproven address drawn while withholding is off; e2e: an address of another wallet withheld, with the warning, as `LOCAL` withholds; each check reported once, `ok` or `failed`; the screen recorded. Service: `addressChecked` counted per coin and result, a failure logged, another owner's invoice refused. |
+| R4 | Service: BIP-32 vector 1, BIP-84 and BIP-173 vectors, monero-python's stagenet subaddresses; addresses made by the wallets themselves, Bitcoin Core's `deriveaddresses` at the receiving indices 0 to 4 and 2147483647, the last unhardened one, and `monero-wallet-cli` stagenet subaddresses 0 to 4 of accounts 0 and 1, fixtures recorded with their commands; the view proof verified by an implementation in the tests; another address with `cancel_unproven` on cancelled and answered 503, with it off answered without a proof, told once at checkout and in the queue in both; every comparison logged and counted; another wallet type refused at start; a badge crypto invoice unchanged; fixtures `invoice-btc-open.json`, `invoice-xmr-open.json`, `vectors-address-proofs.json`, `deployment.json`. |
+| R5, R6 | Page: `test/payees.test.ts` on the service's vectors and the wallets' fixtures, a second key in the list included; `test/contract/store.test.ts`: the recorded invoices proven with `deployment.json`; `test/screens-order.test.ts`: an unproven address drawn while withholding is off; e2e: an address of another wallet withheld, with the warning, as `LOCAL` withholds; each check reported once, `ok` or `failed`; the screen recorded. Service: `addressChecked` counted per coin and result, a failure logged, another owner's invoice answered `404 not_found`, the signer's card invoice `400 bad_request`. |
 | R12 | Page: the offset kept from the proof; e2e: a Bitcoin and a Monero order's reference with the offset, on the screens and in the copied text, the screens recorded. Script: `recover` on the service's vectors: the WIF's key gives the P2WPKH address; `(b + m)·G = D`, and the printed address encodes `(D, A)`. |
 | R13 | Script: `--btc` with an xpub and with the same zpub prints the same entry, and the first receiving address equal to Bitcoin Core's fixture; `--xmr` refuses a view key of another address. |
 
