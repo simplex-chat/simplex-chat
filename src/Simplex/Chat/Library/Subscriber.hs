@@ -2883,8 +2883,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       -- same rule as role change (moderators grant up to member); pending member's role is a stand-in, so treat it as member
       | memberRole' m < roleRequiredToChange GRMember role || (useRelays' gInfo && memberRole' m /= GROwner) =
           messageError "x.grp.link.acpt with insufficient member permissions"
-      | role <= GRRelay =
-          messageError "x.grp.link.acpt: relay or unknown role can't be assigned"
+      | role == GRRelay =
+          messageError "x.grp.link.acpt: relay role can't be assigned"
       | sameMemberId memberId membership =
           if memberPending membership then processUserAccepted else messageError "x.grp.link.acpt: member is not pending"
       | otherwise =

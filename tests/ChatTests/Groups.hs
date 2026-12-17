@@ -1800,8 +1800,8 @@ testAcceptRoleRefused =
       cathMemId <- memberIdByName bob "cath"
       sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRRelay cathMemId
       concurrentlyN_
-        [ alice <## "error: x.grp.link.acpt: relay or unknown role can't be assigned",
-          cath <## "error: x.grp.link.acpt: relay or unknown role can't be assigned"
+        [ alice <## "error: x.grp.link.acpt: relay role can't be assigned",
+          cath <## "error: x.grp.link.acpt: relay role can't be assigned"
         ]
 
 testGroupMemFwdInvalidMember :: HasCallStack => TestParams -> IO ()
