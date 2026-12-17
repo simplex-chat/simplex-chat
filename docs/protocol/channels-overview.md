@@ -253,7 +253,11 @@ This threat model assumes the [SimpleX network threat model](https://github.com/
 - Undetectably substitute content - subscribers on honest relays receive the original.
 - Alter the channel's authoritative state on the owner's device.
 - Substitute the channel profile or impersonate an owner - these require valid signatures.
-- Replay an old roster or role change to re-elevate a removed or demoted member for existing subscribers - they reject anything older than the roster version they applied (a new joiner with no prior roster can still be served an old one, until it syncs from another relay).
+- Replay an old roster or role change to re-elevate a removed or demoted member for existing subscribers -
+  they apply an owner's role change or removal that carries a roster version
+  only at or above the roster version they applied,
+  and a roster only when its version is not below the roster version they applied
+  (a new joiner with no prior roster can still be served an old one, until it syncs from another relay).
 - Redirect subscribers to a different channel - the entity ID is validated across link and profile.
 - Determine subscriber identity or network address - inherited from SMP transport.
 - Correlate subscriber participation across channels - each connection uses independent SMP queues. The subscriber chooses their SMP router independently, so collusion between a relay and the relay's SMP router does not compromise connections through a different router.
