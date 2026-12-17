@@ -167,6 +167,13 @@ struct NameOrder: Decodable, Hashable, Identifiable {
     var draft: Bool {
         if case .draft = stage { true } else { false }
     }
+
+    var bought: Bool {
+        switch stage {
+        case .placed, .moving: true
+        default: false
+        }
+    }
 }
 
 class NamesModel: ObservableObject {
@@ -179,11 +186,13 @@ class NamesModel: ObservableObject {
         self.userId = userId
         self.orders = orders
         self.wordsShown = wordsShown
+        if orders.contains(where: { $0.bought }) { UserDefaults.standard.set(true, forKey: DEFAULT_SIMPLEX_NAME_BOUGHT) }
     }
 
     func update(userId: Int64, order: NameOrder) {
         guard self.userId == userId else { return }
         orders = (orders.filter { $0.nameOrderId != order.nameOrderId } + [order]).sorted { $0.nameOrderId > $1.nameOrderId }
+        if order.bought { UserDefaults.standard.set(true, forKey: DEFAULT_SIMPLEX_NAME_BOUGHT) }
     }
 
     func remove(userId: Int64, nameOrderId: Int64) {

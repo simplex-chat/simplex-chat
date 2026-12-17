@@ -240,7 +240,7 @@ struct UserAddressView: View {
                     NameOrderRow(profileName: user.displayName, order: nameOrder)
                 }
             } else if let user, !user.hidden {
-                Button { showNames(user, .welcome) } label: {
+                Button { showNames(user, getNameScreen()) } label: {
                     Label("Get SimpleX name (BETA)", systemImage: "at")
                 }
             } else {

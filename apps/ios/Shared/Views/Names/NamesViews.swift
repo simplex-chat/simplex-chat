@@ -7,7 +7,7 @@ private let ownedByOther = "owned_by_other"
 
 let namesTestBuild = false
 
-var namesPaidInBrowser: () -> Bool = {
+func namesPaidInBrowser() -> Bool {
     namesTestBuild || !BadgeStore.shared.servedByAppStore || badgeBrowserAllowed
 }
 
@@ -24,7 +24,7 @@ func localDate(_ date: Date) -> String {
 }
 
 enum NamesScreen {
-    case welcome
+    case welcome(label: String)
     case search(code: String?, check: NameCodeCheck?, label: String = "")
     case selectAnother(taken: NameOrder)
     case setUpKey(next: () -> Void)
@@ -66,7 +66,9 @@ final class NamesFlow: ObservableObject {
     }
 
     var orderDepth: Int {
-        stack.lastIndex { if case .welcome = $0 { true } else { false } } ?? 0
+        stack.lastIndex { if case .welcome = $0 { true } else { false } }
+            ?? stack.lastIndex { if case .search(code: nil, check: _, label: _) = $0 { true } else { false } }
+            ?? 0
     }
 
     func close() {
@@ -96,6 +98,10 @@ final class NameOrderDraft: ObservableObject {
     }
 }
 
+func getNameScreen(label: String = "") -> NamesScreen {
+    UserDefaults.standard.bool(forKey: DEFAULT_SIMPLEX_NAME_BOUGHT) ? .search(code: nil, check: nil, label: label) : .welcome(label: label)
+}
+
 func showNames(_ user: User, _ root: NamesScreen, target: NameOpens = .address) {
     let flow = NamesFlow(root, target: target)
     flow.sheet = showAppSheet {
@@ -115,7 +121,7 @@ func showChannelNames(_ user: User, groupId: Int64, claimed: Bool, setNameByHand
             } else if claimed {
                 setNameByHand()
             } else {
-                showNames(user, .welcome, target: .channel(groupId: groupId))
+                showNames(user, getNameScreen(), target: .channel(groupId: groupId))
             }
         }
     }
@@ -144,7 +150,7 @@ func showSimplexNames(_ user: User) {
         await loadNameOrders(user)
         await MainActor.run {
             let names = NamesModel.shared
-            showNames(user, names.userId == user.userId && names.orders.contains { !$0.draft } ? .names : .welcome)
+            showNames(user, names.userId == user.userId && names.orders.contains { !$0.draft } ? .names : getNameScreen())
         }
     }
 }
@@ -236,7 +242,7 @@ struct NamesFlowView: View {
 
     var body: some View {
         NavigationView {
-            screen(flow.stack.last ?? .welcome)
+            screen(flow.stack.last ?? .welcome(label: ""))
                 .modifier(ThemedBackground())
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -254,8 +260,18 @@ struct NamesFlowView: View {
 
     @ViewBuilder private func screen(_ s: NamesScreen) -> some View {
         switch s {
-        case .welcome: welcome()
-        case let .search(code, check, label): NameSearchView(user: user, code: code, check: check, initialLabel: label, onRegister: { name in startOrder(code: code, name: name) })
+        case let .welcome(label): NamesWelcomeLayout(onContinue: { flow.push(.search(code: nil, check: nil, label: label)) })
+        case let .search(code, check, label):
+            NameSearchView(
+                user: user,
+                code: code,
+                check: check,
+                initialLabel: label,
+                canPay: namesPaidInBrowser(),
+                onUseCode: code == nil ? useCode : nil,
+                onYourNames: { flow.push(.names) },
+                onRegister: { name in startOrder(code: code, name: name) }
+            )
         case let .selectAnother(taken): selectAnother(taken)
         case let .setUpKey(next): RecoveryKeyView(created: false, onContinue: next)
         case let .order(draft):
@@ -271,7 +287,7 @@ struct NamesFlowView: View {
             } else {
                 registration(nameOrderId)
             }
-        case .names: SimplexNamesView(user: user, openOrder: { flow.push(orderScreen($0)) }, register: { flow.push(.welcome) }, showKey: { flow.push(.yourKey) })
+        case .names: SimplexNamesView(user: user, openOrder: { flow.push(orderScreen($0)) }, register: { flow.push(getNameScreen()) }, showKey: { flow.push(.yourKey) })
         case let .name(nameOrderId): OwnSimplexNameView(user: user, nameOrderId: nameOrderId, showKey: { flow.push(.yourKey) })
         case .yourKey: YourRecoveryKeyView()
         case .saveKey: RecoveryKeyView(created: true, onContinue: flow.back)
@@ -313,25 +329,10 @@ struct NamesFlowView: View {
         }
     }
 
-    private func welcome() -> some View {
-        NamesWelcomeLayout(
-            onRegister: namesPaidInBrowser() ? { flow.push(.search(code: nil, check: nil)) } : nil,
-            onCode: showCodeSheet,
-            onOwnName: { flow.push(.setByHand) }
-        )
-    }
-
-    private func showCodeSheet() {
-        weak var codeSheet: UIViewController?
-        codeSheet = showAppSheet(detents: [.medium()]) {
-            NameCodeView(user: user) { code, checked in
-                codeSheet?.dismiss(animated: true)
-                switch checked {
-                case let .prepaid(check): flow.push(.search(code: code, check: check))
-                case let .owner(check): flow.push(.bringIn(code: code, check: check))
-                }
-            }
-            .modifier(ThemedBackground())
+    private func useCode(_ code: String, _ checked: CheckedNameCode) {
+        switch checked {
+        case let .prepaid(check): flow.push(.search(code: code, check: check))
+        case let .owner(check): flow.push(.bringIn(code: code, check: check))
         }
     }
 
@@ -579,20 +580,15 @@ private struct NameRows<Content: View>: View {
 
 struct NamesWelcomeLayout: View {
     @EnvironmentObject var theme: AppTheme
-    var onRegister: (() -> Void)?
-    var onCode: () -> Void
-    var onOwnName: () -> Void
+    var onContinue: () -> Void
 
     var body: some View {
-        let ownName: (label: String, action: () -> Void) = (NSLocalizedString("I already have a name", comment: "names button"), onOwnName)
-        let primary: (label: LocalizedStringKey, action: () -> Void) = if let onRegister { ("Register a name", onRegister) } else { ("I have a code", onCode) }
-        let codeButton: (label: String, action: () -> Void) = (NSLocalizedString("I have a code", comment: "names button"), onCode)
         NamesStepLayout(
             title: NSLocalizedString("Your SimpleX name", comment: "names title"),
-            primary: primary,
-            textButtons: onRegister != nil ? [codeButton, ownName] : [ownName]
+            primary: (label: "Continue", action: onContinue)
         ) {
             NamesText(text: NSLocalizedString("One name for your public channel and contact address.", comment: "names text"))
+            NamesText(text: NSLocalizedString("People connect to you by @name.simplex.", comment: "names text"))
             Spacer(minLength: 0)
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(theme.colors.primary).frame(width: 56, height: 110)
@@ -613,73 +609,8 @@ private func nameCodeComplete(_ text: String) -> Bool {
     text.filter { $0.isLetter || $0.isNumber }.count >= 23
 }
 
-struct NameCodeView: View {
-    var user: User
-    var onUse: (String, CheckedNameCode) -> Void
-    @State private var code = ""
-    @State private var check: CheckedNameCode? = nil
-    @State private var checkError: String? = nil
-
-    var body: some View {
-        NameCodeLayout(code: $code, check: check, checkError: checkError, onUse: { c in onUse(code.trimmingCharacters(in: .whitespaces), c) })
-            .task(id: code) {
-                check = nil
-                checkError = nil
-                let text = code.trimmingCharacters(in: .whitespaces)
-                guard nameCodeComplete(text) else { return }
-                try? await Task.sleep(nanoseconds: 300_000000)
-                if Task.isCancelled { return }
-                do {
-                    check = try await apiCheckNameCode(user.userId, text)
-                } catch let error {
-                    checkError = nameErrorText(error)
-                }
-            }
-    }
-}
-
-struct NameCodeLayout: View {
-    @EnvironmentObject var theme: AppTheme
-    @Binding var code: String
-    var check: CheckedNameCode?
-    var checkError: String?
-    var onUse: (CheckedNameCode) -> Void
-
-    var body: some View {
-        let usable: CheckedNameCode? = if case let .prepaid(c) = check, c.state != .unused { nil } else { check }
-        let owner = if case .owner = check { true } else { false }
-        let primaryLabel: LocalizedStringKey = owner ? "Continue" : "Use this code"
-        NamesStepLayout(
-            title: NSLocalizedString("Enter your code", comment: "names title"),
-            primary: (label: primaryLabel, action: { if let usable { onUse(usable) } }),
-            primaryEnabled: usable != nil
-        ) {
-            HStack {
-                TextField("Paste your code", text: Binding(get: { code }, set: { code = $0.uppercased() }))
-                    .font(.system(.body, design: .monospaced))
-                    .autocorrectionDisabled(true)
-                    .textInputAutocapitalization(.characters)
-                Button {
-                    if let s = UIPasteboard.general.string { code = s.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
-                } label: {
-                    Text("Paste").fontWeight(.medium).foregroundColor(theme.colors.primary)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 14)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.appColors.sentMessage))
-            switch check {
-            case let .owner(c):
-                NamesText(text: String.localizedStringWithFormat(NSLocalizedString("Name code of %@.", comment: "names text"), c.simplexDomain), color: .green)
-            case let .prepaid(c) where c.state == .unused:
-                NamesText(text: String.localizedStringWithFormat(NSLocalizedString("This code allows you to register a free name of %d or more characters, for %d years.", comment: "names text"), c.minLength, c.years), color: .green)
-            case let .prepaid(c):
-                NamesText(text: nameCodeStateText(c.state), color: .red)
-            case nil:
-                if let checkError { NamesText(text: checkError, color: .red) }
-            }
-        }
-    }
+private func nameCodeForm(_ text: String) -> Bool {
+    text.hasPrefix("sn") && nameCodeComplete(text)
 }
 
 private func nameLabel(_ text: String) -> String {
@@ -692,69 +623,118 @@ struct NameSearchView: View {
     var check: NameCodeCheck?
     var kept: (price: Int64, years: Int)? = nil
     var initialLabel = ""
+    var canPay = true
+    var onUseCode: ((String, CheckedNameCode) -> Void)? = nil
+    var onYourNames: (() -> Void)? = nil
     var onRegister: (String) -> Void
+    @ObservedObject private var names = NamesModel.shared
     @State private var label = ""
     @State private var search: NameSearch? = nil
+    @State private var codeCheck: CheckedNameCode? = nil
     @State private var searchError: String? = nil
     @State private var searching = false
 
     var body: some View {
-        NameSearchLayout(label: $label, check: check, search: search, searchError: searchError, searching: searching, kept: kept, onSearch: searchName, onRegister: onRegister)
-            .onAppear {
-                if label.isEmpty && !initialLabel.isEmpty {
-                    label = initialLabel
-                    searchName()
-                }
+        let yourNames = onUseCode != nil && names.userId == user.userId && names.orders.contains { !$0.draft }
+        NameSearchLayout(
+            label: $label,
+            code: code,
+            check: check,
+            search: search,
+            codeCheck: codeCheck,
+            searchError: searchError,
+            searching: searching,
+            kept: kept,
+            canPay: canPay,
+            onSearch: searchName,
+            onUseCode: { c in onUseCode?(label, c) },
+            onYourNames: yourNames ? onYourNames : nil,
+            onRegister: onRegister
+        )
+        .onAppear {
+            if label.isEmpty && !initialLabel.isEmpty {
+                label = initialLabel
+                searchName()
             }
-            .onChange(of: label) { _ in
-                search = nil
-                searchError = nil
-            }
+        }
+        .onChange(of: label) { _ in
+            search = nil
+            codeCheck = nil
+            searchError = nil
+        }
     }
 
     private func searchName() {
-        let name = label + nameTLD
+        let text = label
+        let checksCode = onUseCode != nil && nameCodeForm(text)
         searching = true
         Task {
-            let r: Result<NameSearch, Error>
-            do {
-                r = .success(try await apiSearchName(user.userId, name))
-            } catch let error {
-                r = .failure(error)
+            var checked: Result<CheckedNameCode, Error>? = nil
+            if checksCode {
+                do {
+                    checked = .success(try await apiCheckNameCode(user.userId, text))
+                } catch let error {
+                    checked = .failure(error)
+                }
+            }
+            var found: Result<NameSearch, Error>? = nil
+            if checked == nil || invalidCode(checked) {
+                do {
+                    found = .success(try await apiSearchName(user.userId, text + nameTLD))
+                } catch let error {
+                    found = .failure(error)
+                }
             }
             await MainActor.run {
                 searching = false
-                guard label + nameTLD == name else { return }
-                switch r {
-                case let .success(s): search = s
-                case let .failure(error): searchError = nameErrorText(error)
+                guard label == text else { return }
+                switch (found, checked) {
+                case let (.success(s), _): search = s
+                case let (.failure(error), _): searchError = nameErrorText(error)
+                case let (nil, .success(c)): codeCheck = c
+                case let (nil, .failure(error)): searchError = nameErrorText(error)
+                case (nil, nil): break
                 }
             }
         }
     }
 }
 
+private func invalidCode(_ r: Result<CheckedNameCode, Error>?) -> Bool {
+    if case let .failure(error) = r, case .error(.nameOrderError(.invalidCode)) = error as? ChatError { true } else { false }
+}
+
 struct NameSearchLayout: View {
     @EnvironmentObject var theme: AppTheme
     @Binding var label: String
+    var code: String? = nil
     var check: NameCodeCheck?
     var search: NameSearch?
+    var codeCheck: CheckedNameCode? = nil
     var searchError: String?
     var searching: Bool
     var kept: (price: Int64, years: Int)? = nil
+    var canPay = true
     var onSearch: () -> Void
+    var onUseCode: (CheckedNameCode) -> Void = { _ in }
+    var onYourNames: (() -> Void)? = nil
     var onRegister: (String) -> Void
 
     var body: some View {
         let name = label + nameTLD
         let found: NameSearch? = if let search, search.simplexDomain == name { search } else { nil }
-        let available = if let found, case let .available(price, _) = found.availability, kept == nil || price <= kept!.price { true } else { false }
-        let searchable = found == nil && label.count >= (check?.minLength ?? 1) && !searching
-        let primaryLabel: LocalizedStringKey = found == nil ? "Search" : kept != nil ? "Register with your payment" : "Register"
+        let available = if let found, case let .available(price, _) = found.availability, kept == nil || price <= kept!.price, canPay || code != nil || kept != nil { true } else { false }
+        let usableCode: CheckedNameCode? = if case let .prepaid(c) = codeCheck, c.state != .unused { nil } else { codeCheck }
+        let searchable = found == nil && codeCheck == nil && label.count >= (check?.minLength ?? 1) && !searching
+        let primary: (label: LocalizedStringKey, action: () -> Void) =
+            if case .owner = codeCheck { ("Continue", { if let usableCode { onUseCode(usableCode) } }) }
+            else if codeCheck != nil { ("Use this code", { if let usableCode { onUseCode(usableCode) } }) }
+            else if found == nil { ("Search", onSearch) }
+            else { (kept != nil ? "Register with your payment" : "Register", { onRegister(name) }) }
         NamesStepLayout(
             title: NSLocalizedString("Your SimpleX name", comment: "names title"),
-            primary: (label: primaryLabel, action: { if found == nil { onSearch() } else { onRegister(name) } }),
-            primaryEnabled: found == nil ? searchable : available
+            primary: primary,
+            primaryEnabled: codeCheck != nil ? usableCode != nil : found == nil ? searchable : available
         ) {
             HStack {
                 TextField("name", text: Binding(get: { label }, set: { label = nameLabel($0) }))
@@ -762,7 +742,7 @@ struct NameSearchLayout: View {
                     .textInputAutocapitalization(.never)
                     .submitLabel(.search)
                     .onSubmit { if searchable { onSearch() } }
-                Text(nameTLD).foregroundColor(theme.colors.secondary)
+                if codeCheck == nil { Text(nameTLD).foregroundColor(theme.colors.secondary) }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 14)
@@ -773,16 +753,37 @@ struct NameSearchLayout: View {
                 } else if let kept {
                     Text(String.localizedStringWithFormat(NSLocalizedString("Your payment is kept for another name, for %d years.", comment: "names text"), kept.years))
                 } else {
-                    Text("Let people connect to you via name registered with your SimpleX address.")
+                    Text("Enter name, code or key")
                 }
             }
             .font(.caption)
             .foregroundColor(theme.colors.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let found {
-                NameSearchResult(search: found, codeYears: check?.years, kept: kept)
-            } else if let searchError {
-                Text(searchError).foregroundColor(.red)
+            if let onYourNames {
+                Button(action: onYourNames) {
+                    HStack {
+                        Text("Your names").foregroundColor(theme.colors.onBackground)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundColor(theme.colors.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.appColors.sentMessage))
+                }
+            }
+            switch codeCheck {
+            case let .owner(c):
+                NamesText(text: String.localizedStringWithFormat(NSLocalizedString("Name code of %@.", comment: "names text"), c.simplexDomain), color: .green)
+            case let .prepaid(c) where c.state == .unused:
+                NamesText(text: String.localizedStringWithFormat(NSLocalizedString("This code allows you to register a free name of %d or more characters, for %d years.", comment: "names text"), c.minLength, c.years), color: .green)
+            case let .prepaid(c):
+                NamesText(text: nameCodeStateText(c.state), color: .red)
+            case nil:
+                if let found {
+                    NameSearchResult(search: found, codeYears: check?.years, kept: kept)
+                } else if let searchError {
+                    Text(searchError).foregroundColor(.red)
+                }
             }
         }
     }
@@ -1814,19 +1815,35 @@ private let previewMoveCheck = NameMoveCheck(codeShown: "SN-DWPHS…F5GM5", simp
 
 struct NamesWelcomeLayout_Previews: PreviewProvider {
     static var previews: some View {
-        NamesWelcomeLayout(onRegister: {}, onCode: {}, onOwnName: {})
+        NamesWelcomeLayout(onContinue: {})
     }
 }
 
 struct NameCodeLayout_Previews: PreviewProvider {
     static var previews: some View {
-        NameCodeLayout(code: .constant("SN8-4K2P7-9QW3E-MX6TR-8HJ52"), check: .prepaid(check: NameCodeCheck(codeShown: "SN8-4K2P7…8HJ52", minLength: 8, years: 5, state: .unused)), checkError: nil, onUse: { _ in })
+        NameSearchLayout(
+            label: .constant("sn8-4k2p7-9qw3e-mx6tr-8hj52"),
+            search: nil,
+            codeCheck: .prepaid(check: NameCodeCheck(codeShown: "SN8-4K2P7…8HJ52", minLength: 8, years: 5, state: .unused)),
+            searchError: nil,
+            searching: false,
+            onSearch: {},
+            onRegister: { _ in }
+        )
     }
 }
 
 struct NameMoveCodeLayout_Previews: PreviewProvider {
     static var previews: some View {
-        NameCodeLayout(code: .constant("SN-DWPHS-…-F5GM5"), check: .owner(check: previewMoveCheck), checkError: nil, onUse: { _ in })
+        NameSearchLayout(
+            label: .constant("sn-dwphs-…-f5gm5"),
+            search: nil,
+            codeCheck: .owner(check: previewMoveCheck),
+            searchError: nil,
+            searching: false,
+            onSearch: {},
+            onRegister: { _ in }
+        )
     }
 }
 
