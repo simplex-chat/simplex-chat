@@ -27,7 +27,8 @@ every other run has a group of its own.
 When a pull request is closed, merged or not, the workflow `pr-cleanup` cancels its runs that are queued or in progress,
 those of its merge queue entries included, waits until they complete,
 and deletes the Actions caches of `refs/pull/<number>/merge` and of its merge queue refs.
-It runs on `pull_request_target` with the base repository's token, limited to `actions: write`, and checks out no code;
+It runs on `pull_request_target`, which GitHub takes from the default branch for a pull request into any branch,
+with the base repository's token, limited to `actions: write`, and checks out no code;
 `test_pull_request_target_workflows_run_no_code_or_text_of_the_pull_request` of test_packages_release.py checks that
 such a workflow checks out no code and passes the pull request's fields to its scripts only in `env`.
 
