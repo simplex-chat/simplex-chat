@@ -54,6 +54,21 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun framesAreWrittenWithinTheBitmapsHeight() {
+    val portrait = file("portrait.jpg", compressed(Bitmap.CompressFormat.JPEG, 32, 64))
+    val (info, image) = open(portrait.path, picked = 1)
+    assertArrayEquals(intArrayOf(0, 32, 64), info.copyOf(3))
+    val frame = ImageBitmap(32, 64)
+    assertEquals(0, chatImageNextFrame(image, frame))
+    assertEquals(255, android.graphics.Color.alpha(frame.asAndroidBitmap().getPixel(0, 63)))
+    chatImageClose(image)
+    val landscape = file("landscape.jpg", compressed(Bitmap.CompressFormat.JPEG, 64, 32))
+    val (_, short) = open(landscape.path, picked = 1)
+    assertEquals(-1, chatImageNextFrame(short, ImageBitmap(64, 31)))
+    chatImageClose(short)
+  }
+
+  @Test
   fun animations() {
     val (info, gif) = open(asset("animated.gif").path, picked = 0)
     assertArrayEquals(intArrayOf(4, 160, 128, 2, 0, 1, 0), info)
