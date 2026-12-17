@@ -96,6 +96,7 @@ jobs:
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
       vlc: ${{ steps.changes.outputs.vlc }}
+      layout: ${{ steps.changes.outputs.layout }}
       store-service: ${{ steps.changes.outputs.store-service }}
       addon_tag: ${{ steps.addon.outputs.tag }}
       addon_draft: ${{ steps.addon.outputs.draft }}
@@ -142,6 +143,7 @@ jobs:
                 echo "kotlin=true"
                 echo "ios=true"
                 echo "vlc=true"
+                echo "layout=true"
                 python3 scripts/ci/packages_release.py scopes
               fi
               ;;
@@ -241,7 +243,7 @@ jobs:
   build-linux:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.scopes != '' || needs.maybe-release.outputs.vlc == 'true' || (needs.maybe-release.outputs.reduced == 'true' && (needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.packages == 'true'))
+    if: needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.scopes != '' || needs.maybe-release.outputs.vlc == 'true' || needs.maybe-release.outputs.layout == 'true' || (needs.maybe-release.outputs.reduced == 'true' && (needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.packages == 'true'))
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -267,9 +269,10 @@ jobs:
             packages: ${{ needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.packages == 'true' }}
             scope_tests: ${{ needs.maybe-release.outputs.scopes != '' }}
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'audio' || '' }}
+            layout: ${{ needs.maybe-release.outputs.layout == 'true' }}
     steps: &linux-steps
       - name: Checkout Code
-        if: matrix.should_run == true || matrix.kotlin == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks
+        if: matrix.should_run == true || matrix.kotlin == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks || matrix.layout == true
         uses: actions/checkout@v3
         with:
           submodules: recursive
@@ -798,6 +801,15 @@ jobs:
         with:
           libs: linux-${{ matrix.arch }}
           checks: ${{ matrix.vlc_checks }}
+
+      - name: Test layout library
+        if: ${{ !cancelled() && matrix.layout == true }}
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          apps/layout/ci.sh linux "$RUNNER_TEMP/layout"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;23.1.7779620" > /dev/null
+          ANDROID_NDK="$ANDROID_HOME/ndk/23.1.7779620" apps/layout/ci.sh android "$RUNNER_TEMP/layout"
 
       - name: Remove -O2 build directory
         id: remove-o2
@@ -1469,7 +1481,7 @@ jobs:
   build-ios:
     name: "macos-latest (iOS)"
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.ios-core == 'true'
+    if: needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.ios-core == 'true' || needs.maybe-release.outputs.layout == 'true'
     runs-on: macos-latest
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-ios
@@ -1565,6 +1577,37 @@ jobs:
         shell: bash
         run: /nix/var/nix/profiles/default/bin/nix build -L --no-link '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
 
+      - name: Test layout library
+        if: ${{ !cancelled() && needs.maybe-release.outputs.layout == 'true' }}
+        timeout-minutes: 30
+        shell: bash
+        run: apps/layout/ci.sh apple "$RUNNER_TEMP/layout"
+
+# =========================
+#   Layout library on ARM
+# =========================
+
+  layout-arm:
+    name: "ubuntu-24.04-arm (layout library, arm64 and 32-bit ARM)"
+    needs: maybe-release
+    if: needs.maybe-release.outputs.layout == 'true'
+    runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-layout-arm
+      cancel-in-progress: ${{ github.event_name != 'push' }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Test layout library
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf qemu-user
+          apps/layout/ci.sh linux "$RUNNER_TEMP/layout"
+          apps/layout/ci.sh armhf "$RUNNER_TEMP/layout"
+
 # =========================
 #      App workflows
 # =========================
@@ -1604,7 +1647,7 @@ jobs:
   build-windows:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
+    if: (needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true') || needs.maybe-release.outputs.layout == 'true'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1615,9 +1658,11 @@ jobs:
         include:
           - os: windows-latest
             ghc: ${{ needs.variables.outputs.GHC_VER }}
+            should_run: ${{ needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true' }}
             cli_asset_name: simplex-chat-windows-x86-64
             desktop_asset_name: simplex-desktop-windows-x86_64.msi
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
+            layout: ${{ needs.maybe-release.outputs.layout == 'true' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
@@ -1626,6 +1671,7 @@ jobs:
 
       - name: Prepare build
         id: prepare
+        if: matrix.should_run == true
         uses: ./.github/actions/prepare-build
         with:
           java_ver: ${{ needs.variables.outputs.JAVA_VER }}
@@ -1633,6 +1679,7 @@ jobs:
           github_ref: ${{ github.ref }}
 
       - name: Configure pagefile (Windows)
+        if: matrix.should_run == true
         uses: simplex-chat/configure-pagefile-action@v1.4
         with:
           minimum-size: 16GB
@@ -1655,7 +1702,7 @@ jobs:
 
       - name: Compute cache key prefixes
         id: keys
-        if: env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         shell: msys2 {0}
         run: |
           toolchain=$(gcc --version | sha256sum | cut -c1-16)
@@ -1665,7 +1712,7 @@ jobs:
 
       - name: Restore dependencies from cache
         id: restore-deps
-        if: env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ steps.prepare.outputs.cabal-store }}
@@ -1675,12 +1722,12 @@ jobs:
             ${{ steps.keys.outputs.deps }}-
 
       - name: Warn if dependencies not in cache
-        if: env.release != 'true' && steps.restore-deps.outputs.cache-matched-key == ''
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-deps.outputs.cache-matched-key == ''
         run: echo "::warning title=Cache miss::${{ steps.keys.outputs.deps }}-${{ env.branch }}"
 
       - name: Restore source repositories from cache
         id: restore-src
-        if: env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         uses: actions/cache/restore@v4
         with:
           path: dist-newstyle/src
@@ -1690,7 +1737,7 @@ jobs:
       # A checkout restored for other pins can keep untracked files of a submodule those pins lack,
       # such as a .git file whose repository is gone, and cabal's submodule update then fails.
       - name: Clean source repositories restored for other pins
-        if: env.release != 'true' && steps.restore-src.outputs.cache-matched-key != '' && steps.restore-src.outputs.cache-hit != 'true'
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-src.outputs.cache-matched-key != '' && steps.restore-src.outputs.cache-hit != 'true'
         shell: bash
         run: |
           for repo in dist-newstyle/src/*/; do
@@ -1700,12 +1747,12 @@ jobs:
           done
 
       - name: Warn if source repositories not in cache
-        if: env.release != 'true' && steps.restore-src.outputs.cache-matched-key == ''
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-src.outputs.cache-matched-key == ''
         run: echo "::warning title=Cache miss::src-${{ runner.os }}"
 
       - name: Restore build directory from cache
         id: restore-build
-        if: env.release != 'true' && !needs.maybe-release.outputs.libs_tag
+        if: matrix.should_run == true && env.release != 'true' && !needs.maybe-release.outputs.libs_tag
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -1724,6 +1771,7 @@ jobs:
       # (simplexmq, hs-jpeg-turbo and JuicyPixels-stbir are removed because cabal cannot delete their read-only git submodule pack files - blst, libbbs, mozjpeg, stb - on Windows)
       - name: Build CLI
         id: windows_cli_build
+        if: matrix.should_run == true
         shell: msys2 {0}
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
@@ -1747,26 +1795,26 @@ jobs:
 
       - name: Compute dependency cache key
         id: hash-deps
-        if: env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         shell: msys2 {0}
         run: echo "hash=$(ls "$(cygpath -u '${{ steps.prepare.outputs.cabal-store }}')"/ghc-*/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Save dependencies to cache
-        if: env.release != 'true' && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, env.branch, steps.hash-deps.outputs.hash)
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, env.branch, steps.hash-deps.outputs.hash)
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.prepare.outputs.cabal-store }}
           key: ${{ steps.keys.outputs.deps }}-${{ env.branch }}-${{ steps.hash-deps.outputs.hash }}
 
       - name: Save source repositories to cache
-        if: env.release != 'true' && steps.restore-src.outputs.cache-hit != 'true'
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-src.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: dist-newstyle/src
           key: src-${{ runner.os }}-${{ hashFiles('cabal.project') }}
 
       - name: Save build directory to cache
-        if: env.release != 'true' && steps.restore-build.outputs.cache-hit != 'true'
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -1797,7 +1845,7 @@ jobs:
 
       - name: Setup Node.js
         id: setup-node
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
+        if: ${{ !cancelled() && matrix.should_run == true && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
         uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -1884,6 +1932,12 @@ jobs:
         with:
           libs: windows-x86_64
           checks: ${{ matrix.vlc_checks }}
+
+      - name: Test layout library
+        if: ${{ !cancelled() && matrix.layout == true }}
+        timeout-minutes: 30
+        shell: msys2 {0}
+        run: apps/layout/ci.sh windows build-layout
 
       - name: Remove -O2 build directory
         id: remove-o2
@@ -2116,7 +2170,7 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
+    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, layout-arm, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:

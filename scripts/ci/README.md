@@ -40,7 +40,7 @@ Results:
 
 ### Scopes
 
-The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios and ios-core. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
+The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, the macOS job build-ios (macos-latest) for ios, ios-core and layout, and the jobs layout-arm (ubuntu-24.04-arm) and build-windows (windows-latest) for layout. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
 
 #### core
 
@@ -178,6 +178,32 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   python3 scripts/ci/vlc-test.py check apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   python3 scripts/ci/vlc-test.py audio apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   ```
+
+#### layout
+
+- Globs: `BUILD_CHANGES["layout"]` in packages_release.py: apps/layout/**, the layout library with its Kiwi submodule.
+- CI: step "Test layout library" of each job below, `apps/layout/ci.sh <mode>`:
+  CMake builds the static and the shared library and the test programs, runs the tests where the target runs,
+  and prints the size of each stripped shared library as `size <target>: <n> bytes`.
+
+  | Job | Environment | Mode | Built | Tested |
+  |---|---|---|---|---|
+  | build-linux | ubuntu-22.04 x86_64 | `linux`, `android` | Linux x86-64; Android armeabi-v7a and arm64-v8a with the apps' NDK 23.1.7779620 | Linux x86-64 |
+  | layout-arm | ubuntu-24.04-arm | `linux`, `armhf` | Linux aarch64; 32-bit ARM Linux, static | both; the 32-bit programs natively, or under qemu-arm on a runner without 32-bit mode |
+  | build-ios | macos-latest | `apple` | macOS arm64 and x86_64; iOS arm64 for devices and the simulator | macOS arm64 |
+  | build-windows | windows-latest, MSYS2 UCRT64 | `windows` | Windows x86-64 | Windows x86-64 |
+
+  - `sxlayout-api`: the C API of include/sxlayout.h: both text width modes, right to left, a changed text measured alone
+    and the changed frames listed, the trailer after the last line, references, the errors returned at the boundary,
+    caller ids, rounding to the pixels of a point scale.
+  - `sxlayout-records`: the layout records of tests/records.txt in both text width modes and both directions;
+    nested trees of 50, 100 and 200 levels, each laid out to its frames of tests/records.c,
+    and within 16.7 ms when the ARM programs run natively;
+    Kiwi's degenerate system of 360 variables solved to the sum of Kiwi's test; a constraint refused by Kiwi.
+  - `sxlayout-conform`: Chrome's layouts of tests/css/fixtures.txt, Taffy's fixtures in the library's styles.
+  - build-ios and build-windows run for this scope in the reduced build too; build-windows runs its core steps only
+    for a core change.
+- Local, with CMake 3.18 or newer and C11 and C++11 compilers: `apps/layout/ci.sh linux`.
 
 #### badge-web
 

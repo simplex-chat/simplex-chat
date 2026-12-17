@@ -102,6 +102,7 @@ BUILD_CHANGES = {
         ".github/actions/vlc-test/**",
         "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt",
     ],
+    "layout": ["apps/layout/**"],
     "store-service": [
         "apps/simplex-store-service/**",
         "tests/Bots/StoreService/**",
