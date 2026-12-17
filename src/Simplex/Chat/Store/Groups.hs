@@ -2429,7 +2429,7 @@ updateGroupMemberAccepted :: DB.Connection -> User -> GroupMember -> MemberTrans
 updateGroupMemberAccepted db user m t role = do
   m' <- transitionMember db user m t
   liftIO $ updateGroupMemberRole db user m' role
-  pure m' {memberRole = role}
+  pure (m' :: GroupMember) {memberRole = role}
 
 deleteGroupMemberSupportChat :: DB.Connection -> GroupMember -> IO GroupMember
 deleteGroupMemberSupportChat db m@GroupMember {groupMemberId} = do
