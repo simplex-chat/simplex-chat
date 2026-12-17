@@ -1308,7 +1308,7 @@ serveRoster user gInfo@(GIK g _) member =
             withStore' (\db -> runExceptT $ getGroupMemberById db cxt user ownerGMId) >>= \case
               Right owner -> do
                 let fwd = GrpMsgForward {fwdSender = FwdMember (memberId' owner) (memberShortenedName owner), fwdBrokerTs = brokerTs}
-                sendFwdMemberMessage member fwd (VMSigned MSSVerified sm chatMsg)
+                sendFwdMemberMessage g member fwd (VMSigned MSSVerified sm chatMsg)
                 forM_ ((,) <$> msgId <*> blob_) $ \(sid, blob) ->
                   sendInlineBlobChunks user gInfo [member] sid blob
                 -- record the blob's own stored version as served, not roster_version (the gate): a delta can
@@ -2971,11 +2971,13 @@ sendGroupMemberMessage gInfo@GroupInfo {groupId} m@GroupMember {groupMemberId} c
       MSAForwarded -> pure ()
 
 -- Send pre-encoded forwarded message preserving original signature
-sendFwdMemberMessage :: GroupMember -> GrpMsgForward -> VerifiedMsg 'Json -> CM ()
-sendFwdMemberMessage member fwd verifiedMsg =
-  forM_ (readyMemberConn member) $ \(_, conn) -> do
-    let body = encodeBinaryBatch [encodeFwdElement fwd verifiedMsg]
-    void $ withAgent $ \a -> sendMessages a [(aConnId conn, PQEncOff, MsgFlags {notification = msgHasNotification verifiedMsg}, VRValue Nothing body)]
+sendFwdMemberMessage :: GroupInfo -> GroupMember -> GrpMsgForward -> VerifiedMsg 'Json -> CM ()
+sendFwdMemberMessage gInfo member fwd verifiedMsg = case batchMode gInfo member of
+  BMBinary ->
+    forM_ (readyMemberConn member) $ \(_, conn) -> do
+      let body = encodeBinaryBatch [encodeFwdElement fwd verifiedMsg]
+      void $ withAgent $ \a -> sendMessages a [(aConnId conn, PQEncOff, MsgFlags {notification = msgHasNotification verifiedMsg}, VRValue Nothing body)]
+  BMJson -> sendGroupMemberMessage gInfo member $ XGrpMsgForward fwd (verifiedChatMsg verifiedMsg)
 
 -- TODO ensure order - pending messages interleave with user input messages
 sendPendingGroupMessages :: User -> GroupInfo -> GroupMember -> Connection -> CM ()

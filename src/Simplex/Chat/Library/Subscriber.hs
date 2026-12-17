@@ -29,7 +29,7 @@ import Data.Either (isLeft, lefts, partitionEithers, rights)
 import Data.Foldable (foldr', foldrM)
 import Data.Functor (($>))
 import Data.Int (Int64)
-import Data.List (find)
+import Data.List (find, partition)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import qualified Data.IntSet as IS
@@ -55,7 +55,7 @@ import Simplex.Chat.Library.Internal
 import Simplex.Chat.Markdown (ParsedMarkdown (..))
 import Simplex.Chat.Web (channelContentChanged, channelProfileUpdated, channelRemoved)
 import Simplex.Chat.Messages
-import Simplex.Chat.Messages.Batch (batchDeliveryTasks1, batchProfiles, batchProfilesWithBody, encodeBinaryBatch, encodeFwdElement, maxBatchElementSize)
+import Simplex.Chat.Messages.Batch (BatchMode (..), batchDeliveryTasks1, batchProfiles, batchProfilesWithBody, encodeBinaryBatch, encodeFwdElement, maxBatchElementSize)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Protocol
@@ -3907,7 +3907,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         forwardToMember :: GroupMember -> CM ()
         forwardToMember member =
           let fwd = GrpMsgForward {fwdSender = FwdMember (memberId' m) (memberShortenedName m), fwdBrokerTs = brokerTs}
-           in sendFwdMemberMessage member fwd verifiedMsg
+           in sendFwdMemberMessage gInfo member fwd verifiedMsg
 
     isUserGrpFwdRelay :: GroupInfo -> Bool
     isUserGrpFwdRelay gInfo@GroupInfo {membership}
@@ -4568,9 +4568,16 @@ runDeliveryJobWorker a deliveryKey Worker {doWork} = do
                   Nothing -> throwChatError $ CEInternalError "delivery job worker: singleSenderGMId is required when not using relays"
                   Just sId -> do
                     sender <- withStore $ \db -> getGroupMemberById db cxt user sId
-                    ms <- buildMemberList sender
-                    unless (null ms) $ deliver body ms
+                    (binMs, jsonMs) <- partition ((BMBinary ==) . batchMode gInfo) <$> buildMemberList sender
+                    unless (null binMs) $ deliver body binMs
+                    unless (null jsonMs) $
+                      forM_ (L.nonEmpty $ mapMaybe jsonForward $ parseChatMessages body) $
+                        void . sendGroupSignedMessages_ gInfo jsonMs MsgFlags {notification} . L.map (Nothing,)
                     where
+                      jsonForward :: Either String AParsedMsg -> Maybe (ChatMsgEvent 'Json)
+                      jsonForward = \case
+                        Right (APMsg SJson (ParsedMsg (Just fwd) _ chatMsg)) -> Just $ XGrpMsgForward fwd chatMsg
+                        _ -> Nothing
                       buildMemberList sender = do
                         vec <- withStore (`getMemberRelationsVector` sender)
                         -- this excludes the sender

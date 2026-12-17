@@ -263,6 +263,7 @@ chatGroupTests = do
     it "forward member removal (x.grp.mem.del)" testGroupMsgForwardMemberRemoval
     it "forward admin removal (x.grp.mem.del, relay forwards it was removed)" testGroupMsgForwardAdminRemoval
     it "forward group deletion (x.grp.del)" testGroupMsgForwardGroupDeletion
+    it "forward messages and removal to a member of chat version 17 or earlier" testGroupMsgForwardOldMember
   describe "group history" $ do
     it "text messages" testGroupHistory
     it "silent message" testGroupHistorySilent
@@ -7903,6 +7904,36 @@ testGroupMsgForwardGroupDeletion =
       bob <## "to create: /g <name>"
       cath ##> "/groups"
       cath <## "#team (group deleted, delete local copy: /d #team)"
+
+testGroupMsgForwardOldMember :: HasCallStack => TestParams -> IO ()
+testGroupMsgForwardOldMember ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChat ps "bob" bobProfile $ \bob ->
+      withNewTestChatCfg ps oldCfg "cath" cathProfile $ \cath -> do
+        createGroup3' "team" alice (bob, GRAdmin) (cath, GRMember)
+        setupGroupForwarding alice bob cath
+
+        bob #> "#team hi there"
+        alice <# "#team bob> hi there"
+        cath <# "#team bob> hi there [>>]"
+
+        cath #> "#team hey team"
+        alice <# "#team cath> hey team"
+        bob <# "#team cath> hey team [>>]"
+
+        bob ##> "/rm team cath"
+        concurrentlyN_
+          [ bob <##. "#team: you removed cath from the group",
+            alice <##. "#team: bob removed cath from the group",
+            do
+              cath <##. "#team: bob removed you from the group"
+              cath <## "use /d #team to delete the group"
+          ]
+
+        withCCTransaction alice (\db -> DB.query_ db "SELECT count(1) FROM messages WHERE msg_sent = 1 AND chat_msg_event = 'x.grp.msg.forward'")
+          `shouldReturn` [Only (2 :: Int)]
+  where
+    oldCfg = testCfg {chatVRange = mkVersionRange (VersionChat 9) (VersionChat 17)}
 
 testGroupHistory :: HasCallStack => TestParams -> IO ()
 testGroupHistory =
