@@ -37,7 +37,7 @@ render() {
   fi
   xcrun simctl ui "$sim" content_size "$size"
   TEST_RUNNER_SNAPSHOT_DIR="$out" TEST_RUNNER_SNAPSHOT_SIZE="$size" TEST_RUNNER_SNAPSHOT_SHARD="$shard" TEST_RUNNER_SNAPSHOT_SHARDS="$shards" \
-    xcodebuild test-without-building -testLanguage en -testRegion US -destination "id=$sim" -resultBundlePath "$results/$size-$shard" \
+    xcodebuild test-without-building -testLanguage en -testRegion US -collect-test-diagnostics never -destination "id=$sim" -resultBundlePath "$results/$size-$shard" \
     "${xcode[@]}" "${selected[@]/#/-only-testing:}" 2>&1 | while IFS= read -r line; do echo "$size $shard/$shards: $line"; done || status=1
   echo "$size $shard/$shards: $((SECONDS - start)) s"
   return "$status"

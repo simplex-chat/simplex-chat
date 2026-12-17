@@ -1517,6 +1517,7 @@ jobs:
             -skipMacroValidation \
             -testLanguage en \
             -testRegion US \
+            -collect-test-diagnostics never \
             ARCHS=arm64 \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY=- \
