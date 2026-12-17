@@ -1481,6 +1481,7 @@ eventPolicy kind = \case
   XGrpInfo_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
   XGrpPrefs_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
   XGrpDirectInv_ -> direct AuthorMember
+  -- only an owner may sign a roster; otherwise a relay could route it as a member whose key it controls
   XGrpRoster_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
   XGrpRosterAck_ -> direct AuthorMember
   XGrpRosterRequest_ -> direct AuthorMember
