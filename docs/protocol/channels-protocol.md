@@ -40,7 +40,7 @@ Creating a channel involves generating cryptographic material, creating the chan
 
 4. **Relay invitation.** For each selected relay,
    the owner sends a contact request containing an `x.grp.relay.inv` message with the channel's short link.
-   The relay retrieves the link data, validates the channel profile,
+   The relay retrieves the link data, checks its owner signature, the entity ID and the owner's key,
    creates its own relay link
    (with its member ID as the entity ID and its member key as the root key in its immutable data),
    and responds with `x.grp.relay.acpt` containing its relay link.
@@ -53,7 +53,7 @@ Creating a channel involves generating cryptographic material, creating the chan
 
 ### Relay acceptance
 
-When a relay receives an invitation to serve a channel, it validates the channel and creates its own relay link.
+When a relay receives an invitation to serve a channel, it checks the channel's link data and creates its own relay link.
 This flow is used when the channel is created,
 and when the owner adds a relay to it (see [Relay addition](#relay-addition)).
 
@@ -64,7 +64,10 @@ and when the owner adds a relay to it (see [Relay addition](#relay-addition)).
 
 2. Relay receives the invitation and creates a relay request record. From chat protocol version 22 of the owner, an invitation without a valid signature is ignored. The owner's badge is verified under the public group ID, the owner's member ID and the owner's member key from a signed invitation. A relay request worker processes it asynchronously.
 
-3. The worker retrieves the channel's link data from the SMP server, extracts and validates the channel profile and owner authorization. The request fails when the link's entity ID differs from the public group ID in the invitation, or when the owner's key in the link data differs from the owner's member key in the invitation.
+3. The worker retrieves the channel's link data from the SMP server and checks its owner signature.
+   The request fails when the link's entity ID differs from the public group ID in the invitation,
+   or when the owner's key in the link data differs from the owner's member key in the invitation.
+   The content of the channel profile is not validated.
 
 4. The relay creates its own contact address link (the relay link),
    with its member ID as the entity ID and its member key as the root key in the immutable fixed data.
