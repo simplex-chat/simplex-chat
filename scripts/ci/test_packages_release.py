@@ -254,6 +254,16 @@ class BuildPlanTest(unittest.TestCase):
         self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "all-ok"))
         self.assertEqual(len(needs), len(set(needs)), "duplicate needs of all-ok in build.yml")
 
+    def test_pull_request_target_workflows_run_no_code_or_text_of_the_pull_request(self):
+        whole_values = re.compile(r"(?:- )?(?!run\b)[\w-]+ *: \$\{\{[^}]*\}\}")
+        for path in sorted((packages_release.ROOT / ".github/workflows").glob("*.yml")):
+            workflow = path.read_text()
+            if "pull_request_target" in workflow:
+                with self.subTest(path.name):
+                    self.assertNotIn("actions/checkout", workflow)
+                    expressions = [line.strip() for line in workflow.splitlines() if "${{" in line]
+                    self.assertEqual([line for line in expressions if not whole_values.fullmatch(line)], [])
+
     def test_matrix_names_the_runner_of_each_platform(self):
         self.assertEqual(
             build_matrix(["linux-x86_64", "windows-x86_64"]),
