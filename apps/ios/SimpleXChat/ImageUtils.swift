@@ -89,7 +89,7 @@ public final class PictureFrames {
     }
 
     public func nextFrame() -> (image: CGImage, durationMs: Int)? {
-        let rowBytes = width * 4
+        let rowBytes = (width * 4 + FRAME_ROW_ALIGNMENT - 1) / FRAME_ROW_ALIGNMENT * FRAME_ROW_ALIGNMENT
         let size = rowBytes * height
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
         let duration = chat_image_next_frame(handle, pixels, Int32(rowBytes), Int32(height), 1)
@@ -194,6 +194,8 @@ public func clearRefusedPictures() {
 }
 
 private let MAX_PICTURE_SIDE: Int32 = 4320
+
+private let FRAME_ROW_ALIGNMENT = 64
 
 private func pictureBox(_ box: CGSize?) -> (Int32, Int32) {
     guard let box else { return (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE) }

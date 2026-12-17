@@ -2486,6 +2486,31 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertNil(getLoadedPicture(CIFile.getSample(fileId: 9003, fileName: "missing.jpg", filePath: "missing-\(UUID().uuidString).jpg")))
     }
 
+    func testFrameRowsAlignedTo64Bytes() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        let png = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30), format: format).image { ctx in
+            UIColor.red.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+            UIColor.blue.setFill()
+            ctx.fill(CGRect(x: 39, y: 0, width: 1, height: 30))
+        }.pngData())
+        let name = "rows-\(UUID().uuidString).png"
+        try png.write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let frame = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9004, fileName: name, filePath: name))?.image.cgImage)
+        XCTAssertEqual(frame.bytesPerRow, 192)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(frame, in: CGRect(x: -39, y: 0, width: 40, height: 30))
+        }
+        XCTAssertTrue(pixel[0] < 16 && pixel[1] < 16 && pixel[2] > 239, "\(pixel)")
+    }
+
     func testChatPictureAtItsBoxAndFullScreenAtFullSize() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "box-\(UUID().uuidString).jpg"

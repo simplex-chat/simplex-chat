@@ -334,19 +334,22 @@ the app's memory and the time of each scroll step over a chat of 60 received pic
 | master | 250.3 | 7.8 | 51.8 |
 | previews within 64 MiB | 233.7 | 6.9 | 53.1 |
 
-The same chat with its 60 pictures received, in an arm64 iPhone 17 simulator, iOS 26.5, on macos-26, the median of
-3 rounds in each run. The branch is 0e55c10c01 with previews read for their size (as 8492fc2abc) and the cache of
-decoded pictures replaced by a weak map, then also with the item menu's Save decoding when tapped. Memory is
-phys_footprint, sampled every millisecond. The branch's frames are the pixel buffers of the core's frames that are
-alive, counted where they are allocated and released. The sandbox's dirty memory is
+The same chat with its 60 pictures received, in an arm64 iPhone 17 simulator, iOS 26.5, on macos-26 (run 50078730240,
+attempt 3), the median of 3 rounds. Master is 7232f692d3; the branch is 0e55c10c01 with previews read for their size
+(as 8492fc2abc) and the item menu's Save decoding when tapped (as e5fbd0d115); both start the core with -A64m -H64m.
+Memory is phys_footprint, sampled every millisecond. The branch's frames are the pixel buffers of the core's frames
+that are alive, counted where they are allocated and released. The sandbox's dirty memory is
 (pages_dirtied + pages_swapped_out) × vm_page_size of the pages committed in live reservations of 4 GiB and 2 MiB.
+The branch rows of runs 49871708851 and 49904081674 counted pictures that the ledger itself kept alive, as it read the
+weak map outside an autorelease pool.
 
-| App | Run | Peak, MiB | End of the scroll, MiB | Step median, ms | Step p95, ms | Step max, ms | Frames alive at the end | Sandbox dirty, MiB |
-|---|---|---|---|---|---|---|---|---|
-| master | 49871708851, attempt 5 | 292.5 | 271.8 | 4.0 | 65.9 | 138.7 | – | 0 |
-| branch, weak map | 49871708851, attempt 5 | 993.2 | 974.7 | 4.2 | 113.2 | 185.6 | 60 of 1744 × 1308, 59 of 933 × 700: 669.1 MiB | 0 |
-| master | 49904081674, attempt 3 | 290.7 | 271.3 | 3.9 | 68.1 | 135.7 | – | 0 |
-| branch, weak map, Save decoding when tapped | 49904081674, attempt 3 | 458.8 | 447.2 | 4.3 | 91.7 | 141.0 | 59 of 933 × 700: 147.0 MiB | 0 |
+| App | Peak, MiB | End of the scroll, MiB | Step median, ms | Step p95, ms | Step max, ms | Frames alive at the end | Sandbox dirty, MiB |
+|---|---|---|---|---|---|---|---|
+| master | 290.4 | 262.9 | 3.9 | 63.1 | 109.2 | – | 0 |
+| branch, cache of 128 MiB | 434.0 | 417.5 | 3.7 | 81.3 | 139.5 | 51: 127.1 MiB | 0 |
+| branch, cache of 128 MiB, rows aligned to 64 bytes | 360.4 | 344.0 | 3.3 | 76.2 | 135.6 | 51: 128.2 MiB | 0 |
+| branch, cache of 32 MiB, rows aligned to 64 bytes | 270.2 | 255.8 | 3.4 | 97.5 | 144.3 | 12: 30.2 MiB | 0 |
+| branch, weak map, rows aligned to 64 bytes | 240.9 | 226.9 | 3.4 | 87.6 | 136.0 | 4: 10.1 MiB | 0 |
 
 Readers, by the signature of the bytes:
 
@@ -394,7 +397,7 @@ Host:
 
 | File | Change |
 |---|---|
-| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; a picture's preview opened for its size only (`previewSize`), without its frame, as the chat bubble needs only its aspect ratio while the picture is shown (`ChatItemView`, `CIImageView`, `ChatPreviewView`); the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` false and without `picture`; `downsampleImage` (:199) used only after status 1 |
+| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile, its rows aligned to 64 bytes, which lowered the end of the scroll of section 6.1 by 73.5 MiB with the cache of 128 MiB; a picture's preview opened for its size only (`previewSize`), without its frame, as the chat bubble needs only its aspect ratio while the picture is shown (`ChatItemView`, `CIImageView`, `ChatPreviewView`); the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` false and without `picture`; `downsampleImage` (:199) used only after status 1 |
 | `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` | the view of core frames in place of `SwiftyGif` (:52), with the timing of section 2 and at most five playing (R7) |
 | `Shared/Views/Chat/ChatItem/CIImageView.swift`, `FullScreenMediaView.swift` | the core frames view in place of `SwiftyGif` (:110, :128; :127) |
 | `Shared/Views/Chat/ChatView.swift` | the item menu's Save (:2488 of master) decodes the picture when tapped: it saves the still image, or the file for an animation or a picture that does not decode; so building the menu, which SwiftUI does with every row, decodes nothing, as master's `getLoadedImage` there returned a `UIImage` decoded only when drawn; Share and Copy decode when tapped, as on master (:2654, :2670 of master) |
