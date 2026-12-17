@@ -2830,8 +2830,16 @@ final class PictureSandboxTests: XCTestCase {
         try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
         let screenshot = picture(CGSize(width: 640, height: 480), .orange)
         for provider in [NSItemProvider(object: screenshot), NSItemProvider(item: screenshot, typeIdentifier: UTType.image.identifier)] {
+            let data: Data? = await withCheckedContinuation { cont in
+                let _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in cont.resume(returning: data) }
+            }
+            let source = "\(provider.registeredTypeIdentifiers), data representation of \(data.map { "\($0.count) bytes" } ?? "none")"
+            print("shared screenshot object: \(source)")
             let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
-            guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared: \(provider.registeredTypeIdentifiers)") }
+            guard case let .success(.image(preview, sent)) = shared else {
+                XCTFail("not prepared: \(source)")
+                continue
+            }
             XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
             removeFile(sent.filePath)
         }
