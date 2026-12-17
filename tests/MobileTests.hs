@@ -47,7 +47,7 @@ import ImageTests (pngShortImageData, pngSideAbove16384)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
-import Simplex.Chat.Controller (ChatCommand (APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRUserServers), PresetServers (..))
+import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRServerOperatorConditions, CRUserServers), PresetServers (..))
 import Simplex.Chat.Image (maxDecodeMemoryMB)
 import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Mobile hiding (error)
@@ -55,7 +55,7 @@ import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Mobile.WebRTC
-import Simplex.Chat.Operators (PresetOperator (..))
+import Simplex.Chat.Operators (PresetOperator (..), ServerOperator' (..), ServerOperatorConditions (..), UsageConditions (..))
 import Simplex.Chat.Options.DB
 import Simplex.Chat.Store
 import Simplex.Chat.Store.Profiles
@@ -63,6 +63,7 @@ import Simplex.Chat.Types (AgentUserId (..), Profile (..))
 import Simplex.Messaging.Agent.Client (AgentClient (AgentClient, agentEnv))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
 import Simplex.Messaging.Agent.Protocol (AgentErrorType (..))
+import Simplex.Messaging.Agent.Store.Entity (DBEntityId' (..))
 import Simplex.Messaging.Agent.Store.Interface (DBOpts (..), closeDBStore, createDBStore)
 import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
 import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationConfig (..), MigrationConfirmation (..))
@@ -207,9 +208,12 @@ testPreviewsFixture :: TestParams -> IO ()
 testPreviewsFixture ps = do
   Right db <- createChatDatabase dbOpts (MigrationConfig MCYesUp Nothing)
   Right cc <- newChatController db Nothing cfg (mobileChatOpts dbOpts $ fromIntegral mobileQueueSize) False
-  let succeeds cmd = chatSendCmd cc cmd >>= (`shouldSatisfy` ("{\"result\":" `LB.isPrefixOf`))
-  succeeds "/_create user {\"profile\": {\"displayName\": \"citester\", \"fullName\": \"\"}, \"pastTimestamp\": false, \"userChatRelay\": false}"
-  succeeds "/_accept_conditions 1 1,2"
+  chatSendCmd cc "/_create user {\"profile\": {\"displayName\": \"citester\", \"fullName\": \"\"}, \"pastTimestamp\": false, \"userChatRelay\": false}"
+    >>= (`shouldSatisfy` ("{\"result\":" `LB.isPrefixOf`))
+  Right (CRServerOperatorConditions ServerOperatorConditions {serverOperators, currentConditions = UsageConditions {conditionsId}}) <-
+    execChatCommand' APIGetServerOperators 0 `runReaderT` cc
+  Right CRServerOperatorConditions {} <-
+    execChatCommand' (APIAcceptConditions conditionsId $ L.fromList [opId | ServerOperator {operatorId = DBEntityId opId, enabled = True} <- serverOperators]) 0 `runReaderT` cc
   Right (CRUserServers _ userServers) <- execChatCommand' (APIGetUserServers 1) 0 `runReaderT` cc
   let userServersJSON = LB.unpack $ J.encode userServers
   responses <- fixtureResponses cc FixtureRequests {frMarkdown = chainAddressTexts, frUris = [], frCommands = startCommands <> previewCommands <> ["/_validate_servers 1 " <> userServersJSON]}
