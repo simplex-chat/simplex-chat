@@ -16124,7 +16124,7 @@ chatListRowsEqualChats TestCC {chatController = cc} = do
     Right (CRApiChats _ rows) -> forM_ rows $ \(AChat _ row@Chat {chatInfo}) -> forM_ (chatRef $ jsonChatInfo chatInfo) $ \ref -> do
       r' <- sendChatCmdStr cc ("/_get chat " <> ref <> " count=1")
       case r' of
-        Right (CRApiChat _ chat_ _) -> J.toJSON chat_ `shouldBe` J.toJSON row {chatStats = emptyChatStats}
+        Right (CRApiChat _ chat_ _) -> J.toJSON row {chatStats = emptyChatStats} `shouldBe` J.toJSON chat_
         _ -> fail $ show r'
     _ -> fail $ show r
   where
