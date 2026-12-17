@@ -27,7 +27,9 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - `tests/tmp` contains a directory per test (`tmpBracket` in Test.hs) and is emptied at the start and the end of a run (`withTmpFiles` in ChatClient.hs).
 - With `CI=true`, set on GitHub's runners, the tests marked `xdescribe''` and `xit''` are skipped, and on macOS those marked `xitMacCI` ([ChatTests/Utils.hs](../../tests/ChatTests/Utils.hs)); the tests marked `xit'` are skipped on Linux.
 - [tests/fixtures](../../tests/fixtures): images and files sent in the tests, TLS credentials of the test servers, and the [app fixtures](#app-fixtures) in `api`.
-- In the full matrix of build.yml, the whole suite runs on Linux x86_64 and on macOS aarch64; on a draft pull request, the tests matched by its `ci-tests` block run.
+- In the full matrix of build.yml, the whole suite runs on Linux x86_64, 8 tests at once,
+  and on a push to master or stable also on macOS aarch64;
+  on a draft pull request, the tests matched by its `ci-tests` block run.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 
 ### Suites

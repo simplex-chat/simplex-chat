@@ -14,6 +14,12 @@ Maven Central refused Gradle downloads (429) in four pull requests on 15 Dec.
 - Slow tests are made faster, not split over runners.
 - Every component is built once; every download is cached in GitHub's Actions cache, with a stale fallback.
 - Cache use is planned so that no needed entry is evicted; its size is not saved.
+- A pull request runs at most one macOS job.
+  The macOS core tests, macOS Intel, the Nix iOS cores and Ubuntu 22.04 run after the merge.
+- Android armv7a: in a draft for the android scope; ready for review, also for every core change.
+- SQLite tests: 8 at once.
+- One run per pull request: a newer push cancels the older run.
+  A closed pull request's runs are cancelled and its caches deleted.
 
 ## Changes
 
@@ -24,6 +30,10 @@ Maven Central refused Gradle downloads (429) in four pull requests on 15 Dec.
 | Android cores | the Nix store of each core's build kept in the Actions cache as a binary cache, keyed by the Nix files and cabal.project, with an older entry as fallback; the core jobs use it as a substituter; a workflow on master saves it when those files change and weekly | android-emu.yml, nix-cache.yml, scripts/ci/android/build-core.sh |
 | Gradle | the downloaded dependencies and the wrapper (~/.gradle/caches/modules-2, ~/.gradle/wrapper) restored in each Gradle job, keyed by the job kind (kotlin, desktop, android) and the Gradle files' hash, with any older Gradle entry as fallback; saved when the key missed; build-linux mounts ~/.gradle into its container | build.yml, android-emu.yml, desktop-linux.yml |
 | iOS previews | rendered in build-ios with the stub libraries, on two simulators in parallel, after the unit tests from the same build; the core's responses recorded by a core test in tests/fixtures/api/previews.json; ios-sim no longer runs for the ios scope or a core change | build.yml, ios-sim.yml, scripts/ci/ios-sim/snapshots.sh, scripts/ci/ios-stub-libs.sh, SnapshotTests.swift, RecordedCore.swift, tests/MobileTests.hs |
+| Ready pull requests | build-linux-full (24.04) in place of build-linux (22.04), with its library, package and scope tests; build-macos only on pushes, without its pull request steps and -O0 caches; the Nix iOS cores on dispatches, drafts and the pushes to master or stable that change them | build.yml |
+| Android armv7a | android-emu, with armv7a, also for a core change in a ready pull request and in the merge queue | build.yml |
+| SQLite tests | `--jobs=8` in build-linux and build-linux-full | build.yml |
+| Closed and superseded pull requests | one concurrency group for a pull request's runs; pr-cleanup cancels a closed pull request's runs and deletes its caches, with `actions: write` and no checkout | build.yml, pr-cleanup.yml, test_packages_release.py |
 
 ```mermaid
 flowchart LR
@@ -33,9 +43,15 @@ flowchart LR
   M["push to master"] -->|"save"| K["Actions cache: Gradle, cabal store, image"]
   K -->|"restore, older entry on a miss"| P["pull request jobs"]
   R["core test: /previews recorded for the apps/"] -->|"tests/fixtures/api/previews.json"| S["build-ios: previews on 2 simulators, no core"]
+  D["draft push"] --> DJ["22.04; armv7a for the android scope"]
+  PR["ready pull request push"] -->|"cancels the older run"| PJ["24.04, PostgreSQL, Windows, one macOS job; armv7a for a core change"]
+  MS["push to master or stable"] --> MJ["also 22.04, macOS core tests, Intel, Nix iOS cores"]
+  C["pull request closed"] -->|"pr-cleanup"| CJ["runs cancelled, caches deleted"]
 ```
 
 ## Tests
 
 - PostgreSQL suite on a fork runner: time against 40.6–66.4 min today, examples and failures unchanged.
 - Build image built twice with different GHC arguments: the apt layers cached in the second build.
+- SQLite suite with `--jobs=8` in a dispatch on 22.04: time, examples and failures.
+- pr-cleanup on a closed fork pull request: its runs cancelled, its caches deleted.

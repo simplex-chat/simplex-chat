@@ -1,10 +1,18 @@
 # CI on GitHub's runners
 
-Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files or cabal.project, `android-emu` also for one that changes the Nix files ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
+Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files or cabal.project, `android-emu` also for one that changes the Nix files or, ready for review, the core ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
 
 ## Reduced build
 
-GitHub runs the reduced build of `build.yml` on a dispatch (workflow_dispatch), on each push to a draft pull request and on a push to master or stable in a fork. Once the pull request is marked ready for review, GitHub runs the full matrix, as on a push to master or stable in simplex-chat/simplex-chat.
+GitHub runs the reduced build of `build.yml` on a dispatch (workflow_dispatch), on each push to a draft pull request
+and on a push to master or stable in a fork.
+Once the pull request is marked ready for review, GitHub runs the full matrix on each push.
+In a pull request and in the merge queue, the full matrix runs build-linux-full (ubuntu-24.04 x86_64)
+in place of build-linux, with the steps of build-linux for the core, the library, the packages and the scopes;
+of the macOS jobs, only build-ios and ios-sim, for their scopes;
+and android-emu also for a change of the core (`CORE_SOURCES` of packages_release.py).
+build-linux (ubuntu-22.04 x86_64), build-macos (the core tests on macOS arm64, and macOS Intel)
+and the Nix iOS cores of the ios-core scope run on a push to master or stable in simplex-chat/simplex-chat.
 
 On a push to master or stable in a fork, the release steps and tests are skipped; build-linux saves the -O0 build caches, and on master the Docker image cache, that the fork's dispatches restore.
 
@@ -12,7 +20,16 @@ On a draft pull request, the tests are selected by a fenced block with the info 
 
 GitHub runs `build.yml` on every pull request: the jobs of its changed scopes run, and the others are skipped. In the merge queue of any branch, GitHub runs `build.yml` on the queue's commit (`merge_group`) as on a pull request ready for review, with the scopes of its changes over the commit before it in the queue. A queue run keys its build caches by the full ref of its target branch, such as `refs/heads/master`, and restores the newest cache of its toolchain through the fallback key.
 
-The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub counts a skipped job as passed; it fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
+The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub counts a skipped job as passed; it passes only when every other job passed or was skipped, and fails on any other result, such as `abandoned` for a job that no runner took, and names those jobs; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
+
+The runs of `build.yml` for one pull request share one concurrency group, so a newer push cancels the older run;
+every other run has a group of its own.
+When a pull request is closed, merged or not, the workflow `pr-cleanup` cancels its runs that are queued or in progress,
+those of its merge queue entries included, waits until they complete,
+and deletes the Actions caches of `refs/pull/<number>/merge` and of its merge queue refs.
+It runs on `pull_request_target` with the base repository's token, limited to `actions: write`, and checks out no code;
+`test_pull_request_target_workflows_run_no_code_or_text_of_the_pull_request` of test_packages_release.py checks that
+such a workflow checks out no code and passes the pull request's fields to its scripts only in `env`.
 
 ### Dispatch
 
@@ -50,7 +67,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - caches (the steps "Restore ... from cache");
   - `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI");
   - the store service web app, `npm ci` and `npm run build` in apps/simplex-store-service/web with Node.js 22, for the test "serves the built web app" (step "Build badge web app for tests");
-  - simplex-chat-test with the selected tests (step "Run tests"), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
+  - simplex-chat-test with the selected tests (step "Run tests"), 8 at once (`--jobs=8`), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
   - step "Check generated files": it fails if a test changed a tracked file or wrote a new file in tests/fixtures, and uploads the change as artifact `generated-files-<job>`. The tests "verify and overwrite schema dump", "verify and overwrite query plans" and the "generate ..." tests of the API docs overwrite their files, so a stale file fails here even when the test passes on retry.
 - App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/record upload/` and `/send and receive small standalone file with extra information/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures:`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/` to tests/fixtures/api/links; `/should refuse pending migrations without applying them via C API/` to tests/fixtures/api/migrations; `/start chat recorded for the apps/` to tests/fixtures/api/database); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
   - `/read more recorded for the apps/` writes to tests/fixtures/api and tests/fixtures/api/updates.
@@ -118,7 +135,10 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 - Globs: `BUILD_CHANGES["ios-core"]` in packages_release.py:
   the Nix files (flake.nix, flake.lock, scripts/nix/**), cabal.project and simplex-chat.cabal,
   which set the C code of the iOS core and its compiler flags.
-- CI, in build-ios: Nix 2.35.6 with the zw3rk Hydra's cache,
+- CI, in build-ios, on a dispatch, on a draft pull request,
+  and on a push to master or stable in simplex-chat/simplex-chat
+  that changes these files since the branch's previous head (`github.event.before`):
+  Nix 2.35.6 with the zw3rk Hydra's cache,
   then `aarch64-darwin-ios:lib:simplex-chat` of flake.nix, the iOS core that Hydra builds for releases
   (step "Build iOS core with Nix"),
   and `aarch64-darwin:lib:simplex-chat`, the same core with tagged JSON
@@ -136,7 +156,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 #### app workflows
 
 - Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
-- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds and tests the 32-bit core and app (`armv7a`). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
+- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds and tests the 32-bit core and app (`armv7a`), and runs in the full matrix of a pull request and of the merge queue also for a change of the core (`CORE_SOURCES` of packages_release.py). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
 #### packages
@@ -175,7 +195,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
     then the voice message test file and the call sounds played with the arguments of `vlcFactory`,
     with decoded and played audio; the voice message test file is played again at rate 2,
     which ends within three quarters of the time at rate 1 and loads the `scaletempo` filter, which keeps the pitch.
-  - build-linux, and in the full matrix build-linux-full, run for a change of the vlc scope alone; build-macos and build-windows run when the core changed, so a change of only vlc-test.py or RecAndPlay.desktop.kt is tested on macOS and Windows at the next push to master or stable.
+  - build-linux in the reduced build and on pushes, and build-linux-full in the full matrix, run for a change of the vlc scope alone; build-windows runs when the core changed, and build-macos on a push to master or stable, so a change of only vlc-test.py or RecAndPlay.desktop.kt is tested on macOS and Windows at the next push to master or stable.
   - On Ubuntu 22.04 the avcodec plugin of the Linux bundle does not load: the bundled libpango-1.0.so.0 requires a HarfBuzz newer than that of Ubuntu 22.04, which the bundle takes from the system. There the step runs only `vlc-test.py audio`.
 - Test media: tests/fixtures/vlc, 2-second files of the formats the apps send and an FLV file, made with FFmpeg by `python3 scripts/ci/vlc-test.py media tests/fixtures/vlc`.
 - Local, with Python 3.10 or newer:
@@ -302,7 +322,7 @@ The scope commands run in build-linux after the core tests, with Node 22 and Pyt
 
 ## Starting a run
 
-Pushes start none of the app workflows. build.yml runs each for a pull request that changes its CI files or cabal.project, android-emu also for one that changes the Nix files ([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
+Pushes start none of the app workflows. build.yml runs each for a pull request that changes its CI files or cabal.project, android-emu also for one that changes the Nix files or, ready for review, the core ([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
 
 | Input | iOS | Desktop | Android |
 |---|---|---|---|

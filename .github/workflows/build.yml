@@ -24,6 +24,10 @@ on:
         type: string
         default: master
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   opt: ${{ github.event_name == 'push' && 'O2' || 'O0' }}
   ghc_options: ${{ github.event_name != 'push' && '--ghc-options=-O0' || '' }}
@@ -91,7 +95,7 @@ jobs:
       haskell: ${{ steps.changes.outputs.haskell }}
       kotlin: ${{ steps.changes.outputs.kotlin }}
       ios: ${{ steps.changes.outputs.ios }}
-      ios-core: ${{ steps.changes.outputs.ios-core }}
+      ios-core: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == true) && steps.changes.outputs.ios-core || '' }}
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
@@ -125,6 +129,7 @@ jobs:
         shell: bash
         env:
           BASE_BRANCH: ${{ inputs.base }}
+          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           case "$GITHUB_EVENT_NAME" in
@@ -143,6 +148,8 @@ jobs:
                 echo "ios=true"
                 echo "vlc=true"
                 python3 scripts/ci/packages_release.py scopes
+                git fetch -q --depth=1 origin "$BEFORE"
+                python3 scripts/ci/packages_release.py changes "$BEFORE" | grep '^ios-core='
               fi
               ;;
           esac >> "$GITHUB_OUTPUT"
@@ -241,7 +248,7 @@ jobs:
   build-linux:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.scopes != '' || needs.maybe-release.outputs.vlc == 'true' || (needs.maybe-release.outputs.reduced == 'true' && (needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.packages == 'true'))
+    if: (needs.maybe-release.outputs.reduced == 'true' || github.event_name == 'push') && (needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.scopes != '' || needs.maybe-release.outputs.vlc == 'true' || (needs.maybe-release.outputs.reduced == 'true' && (needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.packages == 'true')))
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -670,7 +677,7 @@ jobs:
           TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || '' }}
           PR_BODY: ${{ github.event.pull_request.draft == true && github.event.pull_request.body || '' }}
           ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
-        run: scripts/ci/run-tests.sh timeout ${{ env.test_timeout || '35m' }} ./simplex-chat-test
+        run: scripts/ci/run-tests.sh timeout ${{ env.test_timeout || '35m' }} ./simplex-chat-test ${{ !matrix.postgres && '--jobs=8' || '' }}
 
       - name: Run store tests
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && matrix.postgres == true && needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.store-service == 'true' }}
@@ -862,7 +869,7 @@ jobs:
   build-linux-full:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && (needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.vlc == 'true')
+    if: needs.maybe-release.outputs.reduced != 'true' && (needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.vlc == 'true' || needs.maybe-release.outputs.scopes != '')
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -881,7 +888,9 @@ jobs:
             should_run: ${{ needs.maybe-release.outputs.haskell == 'true' }}
             ghc: ${{ needs.variables.outputs.GHC_VER }}
             hash: 'sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237'
+            libs: ${{ github.event_name != 'push' }}
             kotlin: ${{ needs.maybe-release.outputs.kotlin == 'true' }}
+            scope_tests: ${{ github.event_name != 'push' && needs.maybe-release.outputs.scopes != '' }}
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check audio' || '' }}
     steps: *linux-steps
 
@@ -1082,11 +1091,10 @@ jobs:
   build-macos:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
+    if: needs.maybe-release.outputs.reduced != 'true' && github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1400,7 +1408,7 @@ jobs:
 
       - name: Setup Node.js
         id: setup-node
-        if: ${{ !cancelled() && matrix.should_run == true && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
+        if: ${{ !cancelled() && matrix.should_run == true && (needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
         uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -1411,14 +1419,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-
-      - name: Package tests (pull request)
-        if: ${{ !cancelled() && matrix.should_run == true && steps.setup-python.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
-        timeout-minutes: 30
-        shell: bash
-        run: |
-          scripts/ci/package-tests.sh build macos-${{ matrix.arch }}
-          scripts/ci/package-tests.sh test
 
       - name: Add-on
         if: ${{ !cancelled() && matrix.should_run == true && steps.setup-python.outcome == 'success' && needs.maybe-release.outputs.addon_draft }}
@@ -1453,42 +1453,6 @@ jobs:
         with:
           libs: mac-${{ matrix.arch }}
           checks: ${{ matrix.vlc_checks }}
-
-      - name: Remove -O2 build directory
-        id: remove-o2
-        if: matrix.should_run == true && env.cache_o0 == 'true' && !cancelled() && steps.mac_cli_build.outcome == 'success'
-        shell: bash
-        run: find dist-newstyle -mindepth 1 -maxdepth 1 ! -name src -exec rm -rf {} +
-
-      - name: Restore -O0 build directory from cache
-        id: restore-build-o0
-        if: ${{ !cancelled() && matrix.should_run == true && steps.remove-o2.outcome == 'success' }}
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            dist-newstyle/*
-            !dist-newstyle/src
-          key: ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-${{ github.sha }}
-          restore-keys: |
-            ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-
-            ${{ steps.keys.outputs.dist }}-O0-
-
-      - name: Build at -O0 for pull request caches
-        id: build-o0
-        if: ${{ !cancelled() && matrix.should_run == true && steps.remove-o2.outcome == 'success' }}
-        shell: bash
-        run: |
-          scripts/ci/prune-old-builds.sh dist-newstyle
-          cabal build -j --enable-tests --ghc-options=-O0
-
-      - name: Save -O0 build directory to cache
-        if: ${{ !cancelled() && matrix.should_run == true && steps.build-o0.outcome == 'success' && steps.restore-build-o0.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            dist-newstyle/*
-            !dist-newstyle/src
-          key: ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-${{ github.sha }}
 
   build-ios:
     name: "macos-latest (iOS)"
@@ -1623,7 +1587,7 @@ jobs:
 
   android-emu:
     needs: maybe-release
-    if: needs.maybe-release.outputs.android == 'true'
+    if: needs.maybe-release.outputs.android == 'true' || (needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.core_changed == 'true')
     permissions:
       contents: read
       actions: read
@@ -2170,6 +2134,12 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Fail when a job failed or was cancelled
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Fail unless every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          others=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<< "$NEEDS")
+          if [ -n "$others" ]; then
+            echo "$others"
+            exit 1
+          fi
