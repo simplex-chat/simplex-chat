@@ -484,6 +484,9 @@ class ChangesTest(GitRepoTest):
     def test_ios_stub_script_builds_only_ios(self):
         self.assertEqual(self.builds("scripts/ci/ios-stub-libs.sh"), {"ios"})
 
+    def test_ios_snapshot_script_builds_ios_and_runs_the_ios_workflow(self):
+        self.assertEqual(self.builds("scripts/ci/ios-sim/snapshots.sh"), {"ios", "ios-sim"})
+
     def test_other_ci_script_builds_the_core(self):
         self.assertEqual(self.builds("scripts/ci/prune-old-builds.sh"), {"haskell"})
 

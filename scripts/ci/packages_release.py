@@ -75,7 +75,7 @@ BUILD_CHANGES = {
         ".github/changelog_conf.json",
     ],
     "kotlin": ["apps/multiplatform/**", "tests/fixtures/api/**", "Dockerfile*", ".github/workflows/build.yml", ".github/actions/**"],
-    "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh"],
+    "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh", "scripts/ci/ios-sim/snapshots.sh"],
     "ios-core": ["flake.nix", "flake.lock", "scripts/nix/**", "cabal.project", "simplex-chat.cabal"],
     "packages": [
         "packages/simplex-chat-nodejs/**",

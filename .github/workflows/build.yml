@@ -1512,22 +1512,27 @@ jobs:
         shell: bash
         run: python3 "apps/ios/SimpleX Snapshots/check-previews.py"
 
-      - name: Build iOS app
+      - name: Build iOS app and tests
+        id: ios-build
         if: needs.maybe-release.outputs.ios == 'true'
         timeout-minutes: 60
         shell: bash
         run: |
           scripts/ci/ios-stub-libs.sh
-          xcodebuild build -quiet \
+          xcodebuild build-for-testing -quiet \
             -project apps/ios/SimpleX.xcodeproj \
-            -scheme "SimpleX (iOS)" \
+            -scheme "SimpleX Unit Tests" \
             -configuration Debug \
             -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -onlyUsePackageVersionsFromResolvedFile \
             -skipPackagePluginValidation \
             -skipMacroValidation \
             ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER=
 
       - name: Run iOS unit tests
         if: needs.maybe-release.outputs.ios == 'true'
@@ -1537,11 +1542,12 @@ jobs:
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
           device=$(xcrun simctl list runtimes --json | python3 -c 'import json, sys; r = next(r for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == sys.argv[1]); print(next(t["identifier"] for t in r["supportedDeviceTypes"] if t["productFamily"] == "iPhone"))' "$runtime")
           udid=$(xcrun simctl create unit-tests "$device" "$runtime")
-          xcodebuild test \
+          xcodebuild test-without-building \
             -project apps/ios/SimpleX.xcodeproj \
             -scheme "SimpleX Unit Tests" \
             -configuration Debug \
             -destination "id=$udid" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -onlyUsePackageVersionsFromResolvedFile \
             -skipPackagePluginValidation \
             -skipMacroValidation \
@@ -1552,6 +1558,28 @@ jobs:
             CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER=
+
+      - name: Compare iOS snapshots
+        id: ios-snapshots
+        if: ${{ !cancelled() && steps.ios-build.outcome == 'success' }}
+        timeout-minutes: 40
+        shell: bash
+        env:
+          SNAPSHOT_TESTS: SimpleX Snapshots/SnapshotTests/testPreviews,SimpleX Snapshots/VoicePlaybackTests
+        run: |
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
+          SIM_UDID=$(for i in 1 2 3; do xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime"; done | xargs)
+          export SIM_UDID
+          for sim in $SIM_UDID; do xcrun simctl boot "$sim"; done
+          for sim in $SIM_UDID; do xcrun simctl bootstatus "$sim" -b; done
+          scripts/ci/ios-sim/snapshots.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/ios-snapshots/snapshots"
+
+      - name: Upload iOS snapshots
+        if: ${{ !cancelled() && steps.ios-snapshots.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-snapshots
+          path: ${{ runner.temp }}/ios-snapshots
 
       - name: Build iOS core with Nix
         id: ios-core
@@ -1613,13 +1641,11 @@ jobs:
 
   ios-sim:
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios-sim == 'true' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')
+    if: needs.maybe-release.outputs.ios-sim == 'true'
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/ios-sim.yml
-    with:
-      previews: ${{ needs.maybe-release.outputs.ios-sim != 'true' }}
 
 # =========================
 #      Windows Build
