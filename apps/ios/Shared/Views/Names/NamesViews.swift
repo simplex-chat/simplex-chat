@@ -456,6 +456,7 @@ struct NamesStepLayout<Content: View>: View {
     var primary: (label: LocalizedStringKey, action: () -> Void)
     var primaryEnabled = true
     var textButtons: [(label: String, action: () -> Void)] = []
+    var investorOffer = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -480,6 +481,7 @@ struct NamesStepLayout<Content: View>: View {
                             }
                             .frame(height: 22)
                         }
+                        if investorOffer { InvestorOffer(offer: "Invest in SimpleX Chat!") }
                     }
                 }
                 .padding(.horizontal, 25)
@@ -649,6 +651,7 @@ struct NameSearchView: View {
             onSearch: searchName,
             onUseCode: { c in onUseCode?(label, c) },
             onYourNames: yourNames ? onYourNames : nil,
+            investorOffer: canPay && onUseCode != nil,
             onRegister: onRegister
         )
         .onAppear {
@@ -718,6 +721,7 @@ struct NameSearchLayout: View {
     var onSearch: () -> Void
     var onUseCode: (CheckedNameCode) -> Void = { _ in }
     var onYourNames: (() -> Void)? = nil
+    var investorOffer = false
     var onRegister: (String) -> Void
 
     var body: some View {
@@ -734,7 +738,8 @@ struct NameSearchLayout: View {
         NamesStepLayout(
             title: NSLocalizedString("Your SimpleX name", comment: "names title"),
             primary: primary,
-            primaryEnabled: codeCheck != nil ? usableCode != nil : found == nil ? searchable : available
+            primaryEnabled: codeCheck != nil ? usableCode != nil : found == nil ? searchable : available,
+            investorOffer: investorOffer
         ) {
             HStack {
                 TextField("name", text: Binding(get: { label }, set: { label = nameLabel($0) }))

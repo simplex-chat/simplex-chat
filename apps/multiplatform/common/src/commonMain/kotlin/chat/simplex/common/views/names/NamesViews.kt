@@ -41,6 +41,7 @@ import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.*
+import chat.simplex.common.views.badges.InvestorOffer
 import chat.simplex.common.views.badges.badgeBrowserAllowed
 import chat.simplex.common.views.badges.badgeStoreAvailable
 import chat.simplex.common.views.chat.item.previewDate
@@ -681,7 +682,8 @@ fun NameSearchView(
     canPay = canPay,
     codeCheck = codeCheck.value,
     onUseCode = { c -> onUseCode?.invoke(label.value.text, c) },
-    onYourNames = if (yourNames) {{ showYourNames(user) }} else null
+    onYourNames = if (yourNames) {{ showYourNames(user) }} else null,
+    investorOffer = canPay && onUseCode != null
   )
 }
 
@@ -706,7 +708,8 @@ internal fun NameSearchLayout(
   canPay: Boolean = true,
   codeCheck: CheckedNameCode? = null,
   onUseCode: (CheckedNameCode) -> Unit = {},
-  onYourNames: (() -> Unit)? = null
+  onYourNames: (() -> Unit)? = null,
+  investorOffer: Boolean = false
 ) {
   val name = label.value.text + nameTLD
   val found = search?.takeIf { it.simplexDomain == name }
@@ -773,7 +776,11 @@ internal fun NameSearchLayout(
         found == null -> NamesPrimaryButton(MR.strings.search_verb, enabled = searchable, onSearch)
         else -> NamesPrimaryButton(if (kept != null) MR.strings.names_register_with_payment else MR.strings.names_register, enabled = available != null && !ordering) { onRegister(name) }
       }
-      TextButtonBelowOnboardingButton(if (onRemoveCode != null) stringResource(MR.strings.names_remove_code) else "", onRemoveCode)
+      if (investorOffer) {
+        InvestorOffer(stringResource(MR.strings.invest_banner_title))
+      } else {
+        TextButtonBelowOnboardingButton(if (onRemoveCode != null) stringResource(MR.strings.names_remove_code) else "", onRemoveCode)
+      }
     }
   }
 }

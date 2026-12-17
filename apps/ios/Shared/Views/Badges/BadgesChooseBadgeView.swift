@@ -183,12 +183,20 @@ struct BadgesChooseBadgeView: View {
 }
 
 struct BadgeInvestorOffer: View {
-    @EnvironmentObject var theme: AppTheme
     let level: BadgeLevel
 
     var body: some View {
+        InvestorOffer(offer: level.investorOffer)
+    }
+}
+
+struct InvestorOffer: View {
+    @EnvironmentObject var theme: AppTheme
+    let offer: LocalizedStringKey
+
+    var body: some View {
         VStack(spacing: 4) {
-            Text(level.investorOffer)
+            Text(offer)
                 .font(.footnote)
             Link(destination: wefunderURL) {
                 Text("Learn more on Wefunder")
