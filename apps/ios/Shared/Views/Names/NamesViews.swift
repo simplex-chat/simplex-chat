@@ -696,24 +696,41 @@ struct NameSearchView: View {
     @State private var label = ""
     @State private var search: NameSearch? = nil
     @State private var searchError: String? = nil
+    @State private var searching = false
 
     var body: some View {
-        NameSearchLayout(label: $label, check: check, search: search, searchError: searchError, kept: kept, onRegister: onRegister)
+        NameSearchLayout(label: $label, check: check, search: search, searchError: searchError, searching: searching, kept: kept, onSearch: searchName, onRegister: onRegister)
             .onAppear {
-                if label.isEmpty { label = initialLabel }
-            }
-            .task(id: label) {
-                search = nil
-                searchError = nil
-                guard label.count >= (check?.minLength ?? 1) else { return }
-                try? await Task.sleep(nanoseconds: 500_000000)
-                if Task.isCancelled { return }
-                do {
-                    search = try await apiSearchName(user.userId, label + nameTLD)
-                } catch let error {
-                    searchError = nameErrorText(error)
+                if label.isEmpty && !initialLabel.isEmpty {
+                    label = initialLabel
+                    searchName()
                 }
             }
+            .onChange(of: label) { _ in
+                search = nil
+                searchError = nil
+            }
+    }
+
+    private func searchName() {
+        let name = label + nameTLD
+        searching = true
+        Task {
+            let r: Result<NameSearch, Error>
+            do {
+                r = .success(try await apiSearchName(user.userId, name))
+            } catch let error {
+                r = .failure(error)
+            }
+            await MainActor.run {
+                searching = false
+                guard label + nameTLD == name else { return }
+                switch r {
+                case let .success(s): search = s
+                case let .failure(error): searchError = nameErrorText(error)
+                }
+            }
+        }
     }
 }
 
@@ -723,22 +740,28 @@ struct NameSearchLayout: View {
     var check: NameCodeCheck?
     var search: NameSearch?
     var searchError: String?
+    var searching: Bool
     var kept: (price: Int64, years: Int)? = nil
+    var onSearch: () -> Void
     var onRegister: (String) -> Void
 
     var body: some View {
         let name = label + nameTLD
-        let available = if let search, search.simplexDomain == name, case let .available(price, _) = search.availability, kept == nil || price <= kept!.price { true } else { false }
-        let primaryLabel: LocalizedStringKey = kept != nil ? "Register with your payment" : "Register"
+        let found: NameSearch? = if let search, search.simplexDomain == name { search } else { nil }
+        let available = if let found, case let .available(price, _) = found.availability, kept == nil || price <= kept!.price { true } else { false }
+        let searchable = found == nil && label.count >= (check?.minLength ?? 1) && !searching
+        let primaryLabel: LocalizedStringKey = found == nil ? "Search" : kept != nil ? "Register with your payment" : "Register"
         NamesStepLayout(
             title: NSLocalizedString("Your SimpleX name", comment: "names title"),
-            primary: (label: primaryLabel, action: { onRegister(name) }),
-            primaryEnabled: available
+            primary: (label: primaryLabel, action: { if found == nil { onSearch() } else { onRegister(name) } }),
+            primaryEnabled: found == nil ? searchable : available
         ) {
             HStack {
                 TextField("name", text: Binding(get: { label }, set: { label = nameLabel($0) }))
                     .autocorrectionDisabled(true)
                     .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                    .onSubmit { if searchable { onSearch() } }
                 Text(nameTLD).foregroundColor(theme.colors.secondary)
             }
             .padding(.horizontal, 12)
@@ -756,8 +779,8 @@ struct NameSearchLayout: View {
             .font(.caption)
             .foregroundColor(theme.colors.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let search, search.simplexDomain == name {
-                NameSearchResult(search: search, codeYears: check?.years, kept: kept)
+            if let found {
+                NameSearchResult(search: found, codeYears: check?.years, kept: kept)
             } else if let searchError {
                 Text(searchError).foregroundColor(.red)
             }
@@ -1814,6 +1837,8 @@ struct NameSearchLayout_Previews: PreviewProvider {
             check: NameCodeCheck(codeShown: "SN8-4K2P7…8HJ52", minLength: 8, years: 5, state: .unused),
             search: NameSearch(simplexDomain: "dynamism.simplex", availability: .available(price: 10000, years: 2)),
             searchError: nil,
+            searching: false,
+            onSearch: {},
             onRegister: { _ in }
         )
     }

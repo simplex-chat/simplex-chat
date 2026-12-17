@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.*
 import androidx.compose.runtime.*
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -719,19 +721,28 @@ fun NameSearchView(rhId: Long?, user: User, code: String?, check: NameCodeCheck?
   val label = remember { mutableStateOf(TextFieldValue(initialLabel, selection = TextRange(initialLabel.length))) }
   val search = remember { mutableStateOf<NameSearch?>(null) }
   val searchError = remember { mutableStateOf<String?>(null) }
-  LaunchedEffect(label.value.text) {
-    search.value = null
-    searchError.value = null
-    val l = label.value.text
-    if (l.length >= (check?.minLength ?: 1)) {
-      delay(500)
-      when (val r = chatModel.controller.apiSearchName(rhId, user.userId, l + nameTLD)) {
+  val searching = remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
+  fun searchName() {
+    val name = label.value.text + nameTLD
+    searching.value = true
+    scope.launch {
+      val r = chatModel.controller.apiSearchName(rhId, user.userId, name)
+      searching.value = false
+      if (label.value.text + nameTLD == name) when (r) {
         is NameResult.Ok -> search.value = r.value
         is NameResult.Failed -> searchError.value = chatModel.controller.nameErrorText(r.err)
       }
     }
   }
-  NameSearchLayout(label, code, check, search.value, searchError.value, ordering, onRegister, onRemoveCode, kept)
+  LaunchedEffect(label.value.text) {
+    search.value = null
+    searchError.value = null
+  }
+  LaunchedEffect(Unit) {
+    if (initialLabel.isNotEmpty()) searchName()
+  }
+  NameSearchLayout(label, code, check, search.value, searchError.value, ordering, searching.value, ::searchName, onRegister, onRemoveCode, kept)
 }
 
 @Composable
@@ -742,12 +753,16 @@ internal fun NameSearchLayout(
   search: NameSearch?,
   searchError: String?,
   ordering: Boolean,
+  searching: Boolean,
+  onSearch: () -> Unit,
   onRegister: (String) -> Unit,
   onRemoveCode: (() -> Unit)?,
   kept: NameOrderKind.Paid? = null
 ) {
   val name = label.value.text + nameTLD
-  val available = search?.takeIf { s -> s.simplexDomain == name && s.availability.let { it is NameAvailability.Available && (kept == null || it.price <= kept.price) } }
+  val found = search?.takeIf { it.simplexDomain == name }
+  val available = found?.takeIf { s -> s.availability.let { it is NameAvailability.Available && (kept == null || it.price <= kept.price) } }
+  val searchable = found == null && label.value.text.length >= (check?.minLength ?: 1) && !searching
   ColumnWithScrollBar(
     Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = 20.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -763,7 +778,8 @@ internal fun NameSearchLayout(
         onValueChange = { v -> val l = nameLabel(v.text); label.value = if (l == v.text) v else TextFieldValue(l, selection = TextRange(l.length)) },
         singleLine = true,
         textStyle = TextStyle.Default.copy(color = MaterialTheme.colors.onBackground, fontSize = 16.sp),
-        keyboardOptions = KeyboardOptions(autoCorrect = false),
+        keyboardOptions = KeyboardOptions(autoCorrect = false, imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { if (searchable) onSearch() }),
         cursorBrush = SolidColor(MaterialTheme.colors.primary),
         modifier = Modifier.weight(1f),
         decorationBox = { inner ->
@@ -784,14 +800,18 @@ internal fun NameSearchLayout(
       style = MaterialTheme.typography.caption,
       color = MaterialTheme.colors.secondary
     )
-    if (search != null && search.simplexDomain == name) {
-      NameSearchResult(search, check?.years, kept)
+    if (found != null) {
+      NameSearchResult(found, check?.years, kept)
     } else if (searchError != null) {
       Text(searchError, color = MaterialTheme.colors.error)
     }
     Spacer(Modifier.weight(1f))
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-      NamesPrimaryButton(if (kept != null) MR.strings.names_register_with_payment else MR.strings.names_register, enabled = available != null && !ordering) { onRegister(name) }
+      if (found == null) {
+        NamesPrimaryButton(MR.strings.search_verb, enabled = searchable, onSearch)
+      } else {
+        NamesPrimaryButton(if (kept != null) MR.strings.names_register_with_payment else MR.strings.names_register, enabled = available != null && !ordering) { onRegister(name) }
+      }
       TextButtonBelowOnboardingButton(if (onRemoveCode != null) stringResource(MR.strings.names_remove_code) else "", onRemoveCode)
     }
   }
@@ -1581,6 +1601,8 @@ fun PreviewNameSearch() {
       NameSearch("dynamism.simplex", NameAvailability.Available(price = 10000, years = 2)),
       null,
       ordering = false,
+      searching = false,
+      onSearch = {},
       onRegister = {},
       onRemoveCode = {}
     )

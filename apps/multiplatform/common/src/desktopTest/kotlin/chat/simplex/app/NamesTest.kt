@@ -4,14 +4,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performTextInput
 import chat.simplex.common.model.*
 import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import chat.simplex.common.views.names.BringInNameLayout
 import chat.simplex.common.views.names.BringInNameView
 import chat.simplex.common.views.names.NameOrderView
+import chat.simplex.common.views.names.NameSearchView
 import chat.simplex.common.views.names.namesEditUrl
 import chat.simplex.common.views.names.NameRegistrationLayout
 import chat.simplex.common.views.names.NameRegistrationView
@@ -201,6 +206,27 @@ class NamesTest : RecordedApiTest() {
   fun nameAvailable() = recorded("names/search-available") {
     val r = runBlocking { ChatController.apiSearchName(null, 1, "alicebakery.simplex") }
     assertEquals(NameSearch("alicebakery.simplex", NameAvailability.Available(price = 10000, years = 2)), assertIs<NameResult.Ok<NameSearch>>(r).value)
+  }
+
+  @Test
+  fun nameLookedUpOnSearch() = recorded("names/search-available") {
+    val recordedSend = chatSendCmdRetry
+    val sent = mutableListOf<String>()
+    chatSendCmdRetry = { ctrl, cmd, retryNum -> synchronized(sent) { sent += cmd }; recordedSend(ctrl, cmd, retryNum) }
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameSearchView(null, User.sampleData, null, null, ordering = false, onRegister = {}, onRemoveCode = null)
+      }
+    }
+    onNode(hasSetTextAction()).performTextInput("alicebakery")
+    mainClock.advanceTimeBy(2_000)
+    waitForIdle()
+    assertEquals(listOf(), synchronized(sent) { sent.toList() })
+    onNodeWithText("Register").assertDoesNotExist()
+    press("Search")
+    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Available").fetchSemanticsNodes().isNotEmpty() }
+    assertEquals(listOf("/_name search 1 alicebakery.simplex"), synchronized(sent) { sent.toList() })
+    onNodeWithText("Register").assertIsEnabled()
   }
 
   @Test

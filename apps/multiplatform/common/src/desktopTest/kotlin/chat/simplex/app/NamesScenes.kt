@@ -98,7 +98,7 @@ fun RecordedNameMoved() = RecordedRegistration("move-registered")
 fun RecordedNameSearch() = SimpleXTheme {
   val (code, check) = recordedCode()
   val search = (recordedResult(recordedCommands("search-available").values.single()) as CR.NameSearchR).nameSearch
-  NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, code, check, search, null, ordering = false, onRegister = {}, onRemoveCode = {})
+  NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, code, check, search, null, ordering = false, searching = false, onSearch = {}, onRegister = {}, onRemoveCode = {})
 }
 
 @Composable
@@ -194,7 +194,7 @@ fun RecordedSimplexNameRemoved() = RecordedSimplexName("order-removed")
 @Composable
 fun RecordedPaidNameSearch() = SimpleXTheme {
   val search = (recordedResult(recordedCommands("search-available").values.single()) as CR.NameSearchR).nameSearch
-  NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, null, null, search, null, ordering = false, onRegister = {}, onRemoveCode = null)
+  NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, null, null, search, null, ordering = false, searching = false, onSearch = {}, onRegister = {}, onRemoveCode = null)
 }
 
 @Composable
@@ -224,7 +224,7 @@ fun RecordedPaidTaken() = RecordedRegistration("order-taken-paid")
 fun RecordedPaymentKept() = SimpleXTheme {
   val taken = recordedOrders("order-taken-paid").nameOrders.single()
   val search = (recordedResult(recordedCommands("search-available").values.single()) as CR.NameSearchR).nameSearch.copy(simplexDomain = "alicebakers.simplex")
-  NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, null, null, search, null, ordering = false, onRegister = {}, onRemoveCode = null, kept = taken.kind as NameOrderKind.Paid)
+  NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, null, null, search, null, ordering = false, searching = false, onSearch = {}, onRegister = {}, onRemoveCode = null, kept = taken.kind as NameOrderKind.Paid)
 }
 
 @Composable

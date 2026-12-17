@@ -130,7 +130,7 @@ name: the app shows what it covers and no price.
    **Get SimpleX name (BETA)**, then **I have a code**.
 2. Paste the code. The app shows the shortest name and the years it covers. Tap
    **Use this code**.
-3. Type the name. When it is available, tap **Register**.
+3. Type the name and tap **Search**. When it is available, tap **Register**.
 4. The first time, the app creates the key that holds your names on this device:
    tap **Create a new key**. **Show** shows its words: write them down, in
    order, and keep them safe, as anyone with them can take your names. You can
@@ -143,7 +143,7 @@ name: the app shows what it covers and no price.
    sets the name on your address or your channel.
 
 When a name you connect to is available, **Register** in its alert opens this
-search with the name.
+search with the name, already looked up.
 
 If SimpleX changes the conditions of use before the name is registered, the
 screen asks you to accept them: tap **Review conditions**, read them and tap
@@ -159,7 +159,8 @@ support with the order reference and the name address.
 
 If someone registers the name just before your order, the screen says so, and
 the code stays with your order: tap **Search another name**, type another name,
-tap **Register**, accept the conditions and tap **Register with your code**.
+tap **Search**, then **Register**, accept the conditions and tap **Register with
+your code**.
 
 In the terminal app, `/name code <code>` checks a code, `/name search <name>`
 shows whether a name is available, `/name register <name> <code>` shows the
@@ -174,8 +175,8 @@ simplex.domains for the app's own order: no code, no wallet app and no move.
 
 1. Open your SimpleX address, tap **Get SimpleX name (BETA)**, then **Register
    a name**.
-2. Type the name. When it is available, the app shows its price for 2 years.
-   Tap **Register**.
+2. Type the name and tap **Search**. When it is available, the app shows its
+   price for 2 years. Tap **Register**.
 3. The first time, the app creates the key that holds your names on this
    device, as with a code.
 4. On **Check your order**, accept the conditions and tap **Pay in browser**.
