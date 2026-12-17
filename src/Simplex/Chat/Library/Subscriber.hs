@@ -1254,7 +1254,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               -- Update relay member with key, memberId and profile from link
               relayLinkData_ <- liftIO $ decodeLinkUserData cData
               relayMemberId <- case (relayLinkData_, linkEntityId) of
-                (Just RelayShortLinkData {relayProfile = p}, Just entityId) -> do
+                (Just RelayShortLinkData {relayProfile = p}, Just entityId) | validMemberId (MemberId entityId) -> do
                   withStore $ \db -> updateRelayMemberData db cxt user m (MemberId entityId) (MemberKey relayKey) p
                   pure $ MemberId entityId
                 _ -> throwChatError $ CEException "relay link: no relay link data or entity id"
@@ -1718,6 +1718,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     existing_ <- withStore' $ \db -> eitherToMaybe <$> runExceptT (getGroupMemberByMemberId db cxt user gInfo joiningMemberId)
                     let signed = memberSigned gInfo joiningMemberId joiningKey signedMsg_
                     case existing_ of
+                      Just prevMem
+                        | memberRemoved prevMem -> do
+                            dropRequest invId
+                            messageError "memberJoinRequestViaRelay: rejected join with the member ID of a member that left or was removed"
                       Just rosterMem
                         -- a privileged memberId's key is owner-authoritative (the roster); the joiner must prove
                         -- possession of that exact key, otherwise this is an attempt to impersonate it
@@ -2877,12 +2881,16 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     xGrpLinkAcpt :: GroupInfoKeys -> GroupMember -> GroupAcceptance -> GroupMemberRole -> MemberId -> RcvMessage -> UTCTime -> CM ()
     xGrpLinkAcpt g@(GIK gInfo@GroupInfo {membership} _) m acceptance role memberId msg brokerTs
       -- same rule as role change (moderators grant up to member); pending member's role is a stand-in, so treat it as member
-      | memberRole' m < roleRequiredToChange GRMember role =
+      | memberRole' m < roleRequiredToChange GRMember role || (useRelays' gInfo && memberRole' m /= GROwner) =
           messageError "x.grp.link.acpt with insufficient member permissions"
-      | sameMemberId memberId membership = processUserAccepted
+      | role <= GRRelay =
+          messageError "x.grp.link.acpt: relay or unknown role can't be assigned"
+      | sameMemberId memberId membership =
+          if memberPending membership then processUserAccepted else messageError "x.grp.link.acpt: member is not pending"
       | otherwise =
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memberId) >>= \case
             Left _ -> messageError "x.grp.link.acpt error: referenced member does not exist"
+            Right referencedMember | not (memberPending referencedMember) -> messageError "x.grp.link.acpt: member is not pending"
             Right referencedMember -> do
               (referencedMember', gInfo') <- withStore' $ \db -> do
                 referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role

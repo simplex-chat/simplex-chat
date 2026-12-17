@@ -2351,7 +2351,7 @@ processChatCommand cxt nm = \case
         g'@(GIK gInfo' _) <- withFastStore $ \db -> do
           g'@(GIK gInfo' _) <- updatePreparedRelayedGroup db cxt user gInfo mainCReq cReqHash incognitoProfile rootKey publicMemberCount_
           -- Pre-emptively create owner members with trusted keys from link data
-          forM_ owners $ \OwnerAuth {ownerId, ownerKey} -> do
+          forM_ (filter (\OwnerAuth {ownerId} -> validMemberId (MemberId ownerId)) owners) $ \OwnerAuth {ownerId, ownerKey} -> do
             let ctId_ = case ownerContact of
                   Just GroupOwnerContact {contactId, memberId}
                     | memberId == MemberId ownerId -> Just contactId
@@ -4023,7 +4023,7 @@ processChatCommand cxt nm = \case
         (FixedLinkData {rootKey = relayKey, linkEntityId}, cData, cReq) <- getShortLinkConnReq nm user relayLink
         relayLinkData_ <- liftIO $ decodeLinkUserData cData
         relayMemberId <- case (relayLinkData_, linkEntityId) of
-          (Just RelayShortLinkData {relayProfile = p}, Just entityId) -> do
+          (Just RelayShortLinkData {relayProfile = p}, Just entityId) | validMemberId (MemberId entityId) -> do
             withFastStore $ \db -> updateRelayMemberData db cxt user relayMember (MemberId entityId) (MemberKey relayKey) p
             pure $ MemberId entityId
           _ -> throwChatError $ CEException "relay link: no relay link data or entity id"

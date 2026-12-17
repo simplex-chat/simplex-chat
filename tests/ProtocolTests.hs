@@ -26,7 +26,8 @@ import Simplex.Messaging.Agent.Protocol
 import Simplex.Messaging.Compression (compress1)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Ratchet
-import Simplex.Messaging.Encoding (smpEncode)
+import Simplex.Messaging.Encoding (smpDecode, smpEncode)
+import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (EntityId (..), supportedSMPClientVRange)
 import Simplex.Messaging.ServiceScheme
 import Simplex.Messaging.Version
@@ -39,6 +40,20 @@ protocolTests = do
   batchLimitTests
   forwardDepthTests
   preferencesJSONTests
+  memberIdTests
+
+memberIdTests :: Spec
+memberIdTests = describe "member IDs" $
+  it "member IDs longer than 64 bytes are refused" $ do
+    smpDecode (smpEncode $ memberIdOf 64) `shouldBe` Right (memberIdOf 64)
+    (smpDecode (smpEncode $ memberIdOf 65) :: Either String MemberId) `shouldSatisfy` either (const True) (const False)
+    strDecode (strEncode $ memberIdOf 64) `shouldBe` Right (memberIdOf 64)
+    (strDecode (strEncode $ memberIdOf 65) :: Either String MemberId) `shouldBe` Left "member ID is too long"
+    J.eitherDecode (J.encode $ memberIdOf 64) `shouldBe` Right (memberIdOf 64)
+    (J.eitherDecode (J.encode $ memberIdOf 65) :: Either String MemberId) `shouldSatisfy` either (const True) (const False)
+    validFwdSender (FwdMember (memberIdOf 65) "bob") `shouldBe` False
+  where
+    memberIdOf n = MemberId $ B.replicate n 'a'
 
 preferencesJSONTests :: Spec
 preferencesJSONTests = describe "preferences JSON" $ do

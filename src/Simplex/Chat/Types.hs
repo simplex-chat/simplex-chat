@@ -1323,14 +1323,31 @@ data NewGroupMember = NewGroupMember
 
 newtype MemberId = MemberId {unMemberId :: ByteString}
   deriving (Eq, Ord, Show)
-  deriving newtype (Encoding, FromField)
+  deriving newtype (FromField)
+
+instance Encoding MemberId where
+  smpEncode (MemberId m) = smpEncode m
+  smpP = smpP >>= either fail pure . memberIdFromBytes
 
 instance ToField MemberId where toField (MemberId m) = toField $ Binary m
 
 instance StrEncoding MemberId where
   strEncode (MemberId m) = strEncode m
-  strDecode s = MemberId <$> strDecode s
-  strP = MemberId <$> strP
+  strDecode s = strDecode s >>= memberIdFromBytes
+  strP = strP >>= either fail pure . memberIdFromBytes
+
+maxMemberIdLength :: Int
+maxMemberIdLength = 64
+
+validMemberId :: MemberId -> Bool
+validMemberId (MemberId m) = B.length m <= maxMemberIdLength
+
+memberIdFromBytes :: ByteString -> Either String MemberId
+memberIdFromBytes m
+  | validMemberId memberId = Right memberId
+  | otherwise = Left "member ID is too long"
+  where
+    memberId = MemberId m
 
 instance FromJSON MemberId where
   parseJSON = strParseJSON "MemberId"
