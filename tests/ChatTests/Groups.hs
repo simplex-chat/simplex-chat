@@ -14205,6 +14205,7 @@ testChannelRejoinWithMemberIdRefused ps =
           ]
         sendRelayJoinWithMembership cath 1
         bob <##. "chat db error: SEInvalidMemberStatusUpdate {groupMemberId = "
+        checkPendingInvitations bob 0
         memberStatusByName bob "cath" `shouldReturn` ["left"]
 
 sendRelayJoinWithMembership :: TestCC -> GroupId -> IO ()

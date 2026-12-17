@@ -170,7 +170,7 @@ No protocol message, encoding or version changes.
 
 | Item | Change |
 |---|---|
-| `StoreError` | the case `invalidMemberStatusUpdate`, with `groupMemberId` and `memberStatus`; Bot API types regenerated |
+| `StoreError` | the case `invalidMemberStatusUpdate`, with `groupMemberId` and `currentStatus`; Bot API types regenerated |
 | Kotlin `StoreError` (SimpleXAPI.kt:8266) and Swift `StoreError` | unchanged: they list a part of the store errors (not `invalidMemberRelationUpdate`), and the apps send no command that the new error refuses |
 | APILeaveGroup | refused with the new error, before any message is sent, when the membership is removed, left, deleted, rejected or invited; the apps offer leaving only to current and waiting members (GroupChatInfoView.kt:929, ChatListNavLinkView.kt:327, :348; GroupChatInfoView.swift:248; ChatListNavLink.swift:239, :263) |
 | APIAcceptMember | runs under the group lock (`withGroupLock`), as joining, removal and leaving do (C:2980, :3232, :3349) |
@@ -203,6 +203,7 @@ No migration. `member_status` keeps its values (R6).
 | Store/Groups.hs | `updateUnknownMemberAnnounced` :3665-3682, `updateRosterMemberAnnounced` :3694-3707 | `MTAnnounced` or `MTAnnouncedForReview` from the caller's scope; the other columns beside it |
 | Store/Groups.hs | export list | `transitionMember`, `AdmittedMember`, `admittedMember`, `fromAdmittedMember`; not the replaced functions |
 | Library/Internal.hs | I:1070 `acceptGroupJoinRequestAsync` | `MTRejoined` |
+| Library/Subscriber.hs | S:1758-1760 `memberJoinRequestViaRelay` | a join request that the relay fails to accept is dropped, as its refusals are (S:1746, :1750) |
 | Library/Internal.hs | I:2254-2286 `deleteOrUpdateMemberRecordIO`, `fullyDeleteMemberRecordIO`, `updateMemberRecordDeleted` | `MTRemoved`, or `MTLeft` for the caller's status; `updateMemberRecordDeleted` takes the transition in place of a status |
 | Library/Internal.hs | `sendHistory` :1421 | takes `AdmittedMember` |
 | Library/Subscriber.hs | S:810, :834, :906, :910, :944, :964, :1000, :1305 | the transitions of section 2 |
@@ -224,9 +225,9 @@ No migration. `member_status` keeps its values (R6).
 | R3 | ProtocolTests.hs: `admittedMember` is Just for each current status and Nothing for each other | unit | does not compile |
 | R4 | none: an acceptance before the connection completes needs the member's connection held incomplete, which the test clients do not control; the existing approval and review tests run the other orders | scenario | |
 | R2 | Groups.hs, "leaving a group after removal is refused": the error, and no leave message at the other members | scenario | fails |
-| R7 | Groups.hs, channels, "relay refuses a join with the member ID of a member that left": a moderator leaves, then sends a signed join with its member ID and key to the relay; the relay shows the error and keeps it left | scenario | fails |
+| R7 | Groups.hs, channels, "relay refuses a join with the member ID of a member that left": a moderator leaves, then sends a signed join with its member ID and key to the relay; the relay shows the error, drops the request and keeps it left | scenario | fails |
 | R7 | Groups.hs, channels, "introduction of a member that left is refused": a relay's x.grp.mem.intro of a subscriber that left, sent past the API; the subscriber shows the error and keeps it left | scenario | fails |
-| R1-R6 | the group, chat relay and directory tests: unchanged expectations | scenario | passes |
+| R1-R7 | the group, chat relay and directory tests: unchanged expectations | scenario | passes |
 
 CI selection of the pull request:
 
