@@ -153,6 +153,9 @@ module Simplex.Chat.Store.Groups
     setGroupRootKey,
     updateRelayGroupKeys,
     transitionMember,
+    AdmittedMember,
+    admittedMember,
+    fromAdmittedMember,
     updateGroupMemberRemovedAt,
     updateGroupMemberAccepted,
     deleteGroupMemberSupportChat,
@@ -2406,6 +2409,16 @@ transitionMember db User {userId} m@GroupMember {groupMemberId} t = do
         |]
         (status', currentTs, userId, groupMemberId, status)
   pure m {memberStatus = status', updatedAt}
+
+newtype AdmittedMember = AdmittedMember GroupMember
+
+admittedMember :: GroupMember -> Maybe AdmittedMember
+admittedMember m
+  | memberCurrent m = Just $ AdmittedMember m
+  | otherwise = Nothing
+
+fromAdmittedMember :: AdmittedMember -> GroupMember
+fromAdmittedMember (AdmittedMember m) = m
 
 updateGroupMemberRemovedAt :: DB.Connection -> User -> GroupMember -> ExceptT StoreError IO ()
 updateGroupMemberRemovedAt db user m = do

@@ -1418,9 +1418,9 @@ buildGroupRoster mods = take maxGroupRosterSize $ mapMaybe rosterMember mods
       | isRosterRole memberRole = (\k -> RosterMember {memberId, key = MemberKey k, role = memberRole, privileges = 0}) <$> memberPubKey
       | otherwise = Nothing
 
-sendHistory :: User -> GroupInfo -> GroupMember -> CM ()
-sendHistory _ _ GroupMember {activeConn = Nothing} = throwChatError $ CEInternalError "member connection not active"
-sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just conn} = do
+sendHistory :: User -> GroupInfo -> AdmittedMember -> CM ()
+sendHistory user gInfo@GroupInfo {membership} admitted = do
+  conn <- maybe (throwChatError $ CEInternalError "member connection not active") pure activeConn
   (errs, items) <- partitionEithers <$> withStore' (\db -> getGroupHistoryItems db user gInfo m 100)
   (errs', fwdMsgsByItem) <- partitionEithers <$> mapM (tryAllErrors . itemForwardMsgs) items
   let errors = map ChatErrorStore errs <> errs'
@@ -1434,6 +1434,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
   forM_ batches $ \body ->
     void $ withAgent $ \a -> sendMessages a [(aConnId conn, PQEncOff, MsgFlags False, VRValue Nothing body)]
   where
+    m@GroupMember {activeConn} = fromAdmittedMember admitted
     welcomeElement :: CM (Maybe ByteString)
     welcomeElement = case descrEvent_ of
       Just descr ->

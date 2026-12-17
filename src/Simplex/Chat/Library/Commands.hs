@@ -3035,7 +3035,7 @@ processChatCommand cxt nm = \case
                   m' <- updateGroupMemberAccepted db user m MTApproved role
                   gInfo' <- liftIO $ updateGroupMembersRequireAttention db user gInfo m m'
                   pure (m', gInfo')
-                when (groupFeatureAllowed SGFHistory gInfo) $ sendHistory user gInfo m'
+                when (groupFeatureAllowed SGFHistory gInfo) $ forM_ (admittedMember m') $ sendHistory user gInfo
                 -- create item in both scopes
                 createInternalChatItem user (CDGroupRcv gInfo' Nothing m') (CIRcvGroupEvent RGEMemberConnected) Nothing
                 let scopeInfo = Just GCSIMemberSupport {groupMember_ = Just m'}
@@ -3059,7 +3059,7 @@ processChatCommand cxt nm = \case
           m' <- updateGroupMemberAccepted db user m reviewed role
           gInfo' <- liftIO $ updateGroupMembersRequireAttention db user gInfo m m'
           pure (m', gInfo')
-        when (memberCategory m == GCInviteeMember && groupFeatureAllowed SGFHistory gInfo) $ sendHistory user gInfo m'
+        when (memberCategory m == GCInviteeMember && groupFeatureAllowed SGFHistory gInfo) $ forM_ (admittedMember m') $ sendHistory user gInfo
         -- create item in both scopes
         createInternalChatItem user (CDGroupRcv gInfo' Nothing m') (CIRcvGroupEvent RGEMemberConnected) Nothing
         let scopeInfo = Just GCSIMemberSupport {groupMember_ = Just m'}

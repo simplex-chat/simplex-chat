@@ -14,11 +14,12 @@ import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import Data.List (isInfixOf)
 import qualified Data.List.NonEmpty as L
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
 import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData)
 import Simplex.Chat.Protocol
+import Simplex.Chat.Store.Groups (admittedMember)
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
@@ -54,6 +55,9 @@ memberTransitionTests = describe "member status transitions" $ do
       forM_ (L.toList every) $ \s -> memberTransitionAllowed t s `shouldBe` (s `elem` from)
   it "transitions that start also from their own status" $
     [t | (t, from, to) <- rules, to `elem` from] `shouldBe` repeatable
+  it "admitted members have a current status" $
+    forM_ (L.toList every) $ \s ->
+      isJust (admittedMember (testMember GRMember GCInviteeMember) {memberStatus = s}) `shouldBe` memberCurrent' s
   where
     rules :: [(MemberTransition, L.NonEmpty GroupMemberStatus, GroupMemberStatus)]
     rules =
@@ -122,41 +126,44 @@ groupEventAuthorTests = describe "group event author" $
       ]
     senders :: [(String, Maybe GroupMember)]
     senders =
-      [ ("owner", Just $ sender GROwner GCPostMember),
-        ("admin", Just $ sender GRAdmin GCPostMember),
-        ("member", Just $ sender GRMember GCPostMember),
-        ("host", Just $ sender GRMember GCHostMember),
-        ("invitee", Just $ sender GRMember GCInviteeMember),
-        ("relay", Just $ sender GRRelay GCPostMember),
+      [ ("owner", Just $ testMember GROwner GCPostMember),
+        ("admin", Just $ testMember GRAdmin GCPostMember),
+        ("member", Just $ testMember GRMember GCPostMember),
+        ("host", Just $ testMember GRMember GCHostMember),
+        ("invitee", Just $ testMember GRMember GCInviteeMember),
+        ("relay", Just $ testMember GRRelay GCPostMember),
         ("channel", Nothing)
       ]
-    sender r c =
-      GroupMember
-        { groupMemberId = 2,
-          groupId = 1,
-          indexInGroup = 1,
-          memberId = MemberId "bob",
-          memberRole = r,
-          memberCategory = c,
-          memberStatus = GSMemConnected,
-          memberSettings = defaultMemberSettings,
-          blockedByAdmin = False,
-          invitedBy = IBUnknown,
-          invitedByGroupMemberId = Nothing,
-          localDisplayName = "bob",
-          memberProfile = toLocalProfile 1 (profileFromName "bob") "" epoch Nothing Nothing,
-          memberContactId = Nothing,
-          memberContactProfileId = 1,
-          activeConn = Nothing,
-          memberChatVRange = supportedChatVRange,
-          createdAt = epoch,
-          updatedAt = epoch,
-          supportChat = Nothing,
-          memberPubKey = Nothing,
-          relayLink = Nothing,
-          memberVerifiedCode = Nothing,
-          memberBadgeProof = NoJSON Nothing
-        }
+
+testMember :: GroupMemberRole -> GroupMemberCategory -> GroupMember
+testMember r c =
+  GroupMember
+    { groupMemberId = 2,
+      groupId = 1,
+      indexInGroup = 1,
+      memberId = MemberId "bob",
+      memberRole = r,
+      memberCategory = c,
+      memberStatus = GSMemConnected,
+      memberSettings = defaultMemberSettings,
+      blockedByAdmin = False,
+      invitedBy = IBUnknown,
+      invitedByGroupMemberId = Nothing,
+      localDisplayName = "bob",
+      memberProfile = toLocalProfile 1 (profileFromName "bob") "" epoch Nothing Nothing,
+      memberContactId = Nothing,
+      memberContactProfileId = 1,
+      activeConn = Nothing,
+      memberChatVRange = supportedChatVRange,
+      createdAt = epoch,
+      updatedAt = epoch,
+      supportChat = Nothing,
+      memberPubKey = Nothing,
+      relayLink = Nothing,
+      memberVerifiedCode = Nothing,
+      memberBadgeProof = NoJSON Nothing
+    }
+  where
     epoch = systemToUTCTime $ MkSystemTime 0 0
 
 groupEventPolicyTests :: Spec
