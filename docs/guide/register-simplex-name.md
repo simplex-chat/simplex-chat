@@ -126,9 +126,11 @@ A prepaid code from SimpleX registers one name for your contact address or your
 channel in the app, without a website or a wallet app. The code pays for the
 name: the app shows what it covers and no price.
 
-1. Open your SimpleX address, or the information of a channel you own, tap
-   **Get SimpleX name (BETA)**, then **I have a code**.
-2. Paste the code. The app shows the shortest name and the years it covers. Tap
+1. Open your SimpleX address, or the information of a channel you own, and tap
+   **Get SimpleX name (BETA)**. Until a name is bought on this device, a welcome
+   screen comes first: tap **Continue**.
+2. Paste the code into the field, which takes a name, a code or a key, and tap
+   **Search**. The app shows the shortest name and the years it covers. Tap
    **Use this code**.
 3. Type the name and tap **Search**. When it is available, tap **Register**.
 4. The first time, the app creates the key that holds your names on this device:
@@ -173,8 +175,9 @@ terms=<hash>` registers it, and `/name orders` shows your orders. Add
 In the apps without a store payment, and in US store builds, a name is paid on
 simplex.domains for the app's own order: no code, no wallet app and no move.
 
-1. Open your SimpleX address, tap **Get SimpleX name (BETA)**, then **Register
-   a name**.
+1. Open your SimpleX address and tap **Get SimpleX name (BETA)**, then
+   **Continue** on the welcome screen, which shows until a name is bought on
+   this device.
 2. Type the name and tap **Search**. When it is available, the app shows its
    price for 2 years. Tap **Register**.
 3. The first time, the app creates the key that holds your names on this
@@ -198,8 +201,8 @@ is then controlled by your recovery key, and the code can no longer be used for
 it.
 
 1. On simplex.domains, tap **Open in SimpleX**. Or open your SimpleX address,
-   tap **Get SimpleX name (BETA)**, then **I have a code**, paste the name code
-   and tap **Continue**.
+   tap **Get SimpleX name (BETA)**, paste the name code into the field, tap
+   **Search**, then **Continue**.
 2. **Bring in a name** shows the name, until when it is registered and what it
    opens. Accept the conditions and tap **Move into this app**.
 3. The first time, the app creates the key that holds your names on this
@@ -219,8 +222,9 @@ conditions' hash, and `/_name move <user ID> <code> <hash>` moves it.
 **Settings** > **SimpleX names** lists the names of the current profile, each
 with its state: until when it is registered and what it opens, **Replaced by**
 when your address shows another name, or **not shown on your address** after you
-removed it. **Register a name** opens the welcome screen. With no names, the row
-opens the welcome screen itself.
+removed it. **Register a name** opens the search, after the welcome screen until
+a name is bought on this device; with no names, the **SimpleX names** row opens
+them the same way. The search lists the profile's names under **Your names**.
 
 Tap a name to see it: **Copy** copies the name, **Until** is the end of its
 registration, **Opens** is what it opens. **Remove name** removes the name from
