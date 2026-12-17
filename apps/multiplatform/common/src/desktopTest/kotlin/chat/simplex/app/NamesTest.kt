@@ -232,6 +232,24 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
+  fun nameOpensChatUsed() = recorded("names/search-opens-chat") {
+    val r = runBlocking { ChatController.apiSearchName(null, 1, "alicebakery.simplex", NameOpens.Address) }
+    assertEquals(NameSearch("alicebakery.simplex", NameAvailability.OpensChat), assertIs<NameResult.Ok<NameSearch>>(r).value)
+    var used: String? = null
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameSearchView(null, User.sampleData, null, null, ordering = false, opens = NameOpens.Address, onRegister = {}, onRemoveCode = null, onUseName = { used = it })
+      }
+    }
+    onNode(hasSetTextAction()).performTextInput("alicebakery")
+    press("Search")
+    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Use this name").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("Registered · opens this chat").assertExists()
+    press("Use this name")
+    assertEquals("alicebakery.simplex", used)
+  }
+
+  @Test
   fun codeEnteredInSearch() = recorded("names/code-prepaid") {
     val recordedSend = chatSendCmdRetry
     chatSendCmdRetry = { ctrl, cmd, retryNum -> recordedSend(ctrl, cmd.replace("sn8-4k2p7-9qw3e-mx6tr-8hj52", "NAME_CODE"), retryNum) }

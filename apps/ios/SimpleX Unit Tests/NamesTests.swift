@@ -37,6 +37,13 @@ final class NamesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testSearchOpensChat() async throws {
+        try recorded("names/search-opens-chat")
+        let search = try await apiSearchName(1, "alicebakery.simplex", .address)
+        XCTAssertEqual(search, NameSearch(simplexDomain: "alicebakery.simplex", availability: .opensChat))
+    }
+
+    @MainActor
     func testDraftOrder() async throws {
         try recorded("names/order-draft")
         let order = try await apiCreateNameOrder(1, "alicebakery.simplex", .address, "NAME_CODE")
