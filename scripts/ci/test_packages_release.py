@@ -526,6 +526,18 @@ class ChangesTest(GitRepoTest):
     def test_desktop_player_change_builds_kotlin_and_tests_the_vlc_bundles(self):
         self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt"), {"kotlin", "vlc"})
 
+    def test_qt_view_change_builds_kotlin_and_tests_the_qt_view(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/QtView.kt"), {"kotlin", "qt"})
+
+    def test_qt_bridge_change_builds_kotlin_and_tests_the_qt_view(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/commonMain/cpp/desktop/qt/sxqt.cpp"), {"kotlin", "qt"})
+
+    def test_qt_packaging_change_builds_the_core_and_tests_the_qt_view(self):
+        self.assertEqual(self.builds("scripts/desktop/prepare-qt-windows.sh"), {"haskell", "qt"})
+
+    def test_qt_view_test_change_tests_only_the_qt_view(self):
+        self.assertEqual(self.builds("scripts/ci/qt-host/linux-test.sh"), {"qt"})
+
     def test_other_desktop_script_does_not_test_the_vlc_bundles(self):
         self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell"})
 

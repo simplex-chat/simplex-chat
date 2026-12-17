@@ -208,6 +208,7 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
           }
         })
         if (desktopPlatform.isMac()) addPinchListener(window.rootPane)
+        if (qtAvailable) startQt(window.graphicsConfiguration.defaultTransform.scaleX)
       }
     }
   }

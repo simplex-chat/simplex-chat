@@ -179,6 +179,46 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   python3 scripts/ci/vlc-test.py audio apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   ```
 
+#### qt
+
+- Globs: `BUILD_CHANGES["qt"]` in packages_release.py:
+  the Qt view's bridge (apps/multiplatform/common/src/commonMain/cpp/desktop/qt),
+  QtView.kt and ChatListView.desktop.kt, which host it,
+  the scripts that package Qt (scripts/desktop/*qt*) and its tests (scripts/ci/qt-host).
+  The packaging scripts are also in the core globs, and the Kotlin files in the kotlin globs.
+- Builds with Qt: build-lib-linux.sh and build-lib-windows.sh with `QT=1`
+  run prepare-qt-linux.sh or prepare-qt-windows.sh,
+  which download Qt 6.12.1's archives pinned by SHA-256,
+  build the bridge against them (on Windows with Visual Studio)
+  and put the bridge, its root QML file and the parts of Qt it loads in the app's resources, in `qt`;
+  the app starts Qt and shows the view in place of the chat list below its toolbar only when that folder exists.
+  No release build sets `QT=1`.
+  With `QT_ARCHIVES`, the archives are kept in that folder and reused when their hashes match.
+- CI, in the reduced build and the full matrix:
+  - desktop-linux with the input `qt`, in its app job after the smoke test:
+    the smoke test's app, built without Qt, has no Qt file and maps no Qt library;
+    then the app built with Qt, with scripts/ci/qt-host/test.qml as the view's root,
+    and `linux-test.sh` in the modes xvfb, fcitx, default-renderer, hidpi, zoom, xwayland and old-x11,
+    which loads libX11 of Ubuntu 22.04 (1.7.5) in place of the runner's;
+    the results are the artifact `desktop-qt-view`;
+  - build-windows, whose core steps run only for a core change outside the reduced build:
+    the app built with Qt and the core library of the simplex-chat-libs release of simplex-chat.cabal's version,
+    then `windows-test.ps1`; the results are the artifact `windows-qt-view`;
+  - both steps state the app's size with and without Qt in the job summary.
+- The tests start the app with a profile that `create-profile.py` makes with the app's core library,
+  and Qt with its software renderer, except in the mode default-renderer. Checks:
+  - the view's window and its magenta border at the canvas's place,
+    also after a resize, a move, at scale 2 and at the app's zoom 1.5;
+  - focus by Tab and by click both ways, and typing;
+  - IBus, Fcitx 5 and the Windows IME; wheel; clipboard;
+  - hostile rows refused, with a listener's and SMB connection counts at 0;
+  - the user picker, New chat and an alert replacing the view by its last frame, the scroll position kept,
+    and after the alert the focus back in the view;
+  - on Windows, keys typed into the view while the app window's thread is suspended,
+    and the window hidden to the tray and shown again;
+  - exit with status 0.
+- Local: the scripts run on GitHub's runners only.
+
 #### badge-web
 
 - Globs:
@@ -305,6 +345,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), with the scripted test on API 30, without images |
+| `qt` | — | also the app built with Qt and the tests of the Qt view ([qt](#qt)) | — |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 

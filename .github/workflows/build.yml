@@ -96,6 +96,7 @@ jobs:
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
       vlc: ${{ steps.changes.outputs.vlc }}
+      qt: ${{ steps.changes.outputs.qt }}
       store-service: ${{ steps.changes.outputs.store-service }}
       addon_tag: ${{ steps.addon.outputs.tag }}
       addon_draft: ${{ steps.addon.outputs.draft }}
@@ -1581,11 +1582,13 @@ jobs:
 
   desktop-linux:
     needs: maybe-release
-    if: needs.maybe-release.outputs.desktop-linux == 'true'
+    if: needs.maybe-release.outputs.desktop-linux == 'true' || needs.maybe-release.outputs.qt == 'true'
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/desktop-linux.yml
+    with:
+      qt: ${{ needs.maybe-release.outputs.qt == 'true' }}
 
   ios-sim:
     needs: maybe-release
@@ -1604,7 +1607,7 @@ jobs:
   build-windows:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
+    if: (needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true') || needs.maybe-release.outputs.qt == 'true'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1615,9 +1618,11 @@ jobs:
         include:
           - os: windows-latest
             ghc: ${{ needs.variables.outputs.GHC_VER }}
+            should_run: ${{ needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true' }}
             cli_asset_name: simplex-chat-windows-x86-64
             desktop_asset_name: simplex-desktop-windows-x86_64.msi
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
+            qt: ${{ needs.maybe-release.outputs.qt == 'true' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
@@ -1626,6 +1631,7 @@ jobs:
 
       - name: Prepare build
         id: prepare
+        if: matrix.should_run == true
         uses: ./.github/actions/prepare-build
         with:
           java_ver: ${{ needs.variables.outputs.JAVA_VER }}
@@ -1633,6 +1639,7 @@ jobs:
           github_ref: ${{ github.ref }}
 
       - name: Configure pagefile (Windows)
+        if: matrix.should_run == true
         uses: simplex-chat/configure-pagefile-action@v1.4
         with:
           minimum-size: 16GB
@@ -1655,7 +1662,7 @@ jobs:
 
       - name: Compute cache key prefixes
         id: keys
-        if: env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         shell: msys2 {0}
         run: |
           toolchain=$(gcc --version | sha256sum | cut -c1-16)
@@ -1665,7 +1672,7 @@ jobs:
 
       - name: Restore dependencies from cache
         id: restore-deps
-        if: env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ steps.prepare.outputs.cabal-store }}
@@ -1675,12 +1682,12 @@ jobs:
             ${{ steps.keys.outputs.deps }}-
 
       - name: Warn if dependencies not in cache
-        if: env.release != 'true' && steps.restore-deps.outputs.cache-matched-key == ''
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-deps.outputs.cache-matched-key == ''
         run: echo "::warning title=Cache miss::${{ steps.keys.outputs.deps }}-${{ env.branch }}"
 
       - name: Restore source repositories from cache
         id: restore-src
-        if: env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         uses: actions/cache/restore@v4
         with:
           path: dist-newstyle/src
@@ -1690,7 +1697,7 @@ jobs:
       # A checkout restored for other pins can keep untracked files of a submodule those pins lack,
       # such as a .git file whose repository is gone, and cabal's submodule update then fails.
       - name: Clean source repositories restored for other pins
-        if: env.release != 'true' && steps.restore-src.outputs.cache-matched-key != '' && steps.restore-src.outputs.cache-hit != 'true'
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-src.outputs.cache-matched-key != '' && steps.restore-src.outputs.cache-hit != 'true'
         shell: bash
         run: |
           for repo in dist-newstyle/src/*/; do
@@ -1700,12 +1707,12 @@ jobs:
           done
 
       - name: Warn if source repositories not in cache
-        if: env.release != 'true' && steps.restore-src.outputs.cache-matched-key == ''
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-src.outputs.cache-matched-key == ''
         run: echo "::warning title=Cache miss::src-${{ runner.os }}"
 
       - name: Restore build directory from cache
         id: restore-build
-        if: env.release != 'true' && !needs.maybe-release.outputs.libs_tag
+        if: matrix.should_run == true && env.release != 'true' && !needs.maybe-release.outputs.libs_tag
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -1724,6 +1731,7 @@ jobs:
       # (simplexmq, hs-jpeg-turbo and JuicyPixels-stbir are removed because cabal cannot delete their read-only git submodule pack files - blst, libbbs, mozjpeg, stb - on Windows)
       - name: Build CLI
         id: windows_cli_build
+        if: matrix.should_run == true
         shell: msys2 {0}
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
@@ -1747,26 +1755,26 @@ jobs:
 
       - name: Compute dependency cache key
         id: hash-deps
-        if: env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         shell: msys2 {0}
         run: echo "hash=$(ls "$(cygpath -u '${{ steps.prepare.outputs.cabal-store }}')"/ghc-*/ | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Save dependencies to cache
-        if: env.release != 'true' && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, env.branch, steps.hash-deps.outputs.hash)
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, env.branch, steps.hash-deps.outputs.hash)
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.prepare.outputs.cabal-store }}
           key: ${{ steps.keys.outputs.deps }}-${{ env.branch }}-${{ steps.hash-deps.outputs.hash }}
 
       - name: Save source repositories to cache
-        if: env.release != 'true' && steps.restore-src.outputs.cache-hit != 'true'
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-src.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: dist-newstyle/src
           key: src-${{ runner.os }}-${{ hashFiles('cabal.project') }}
 
       - name: Save build directory to cache
-        if: env.release != 'true' && steps.restore-build.outputs.cache-hit != 'true'
+        if: matrix.should_run == true && env.release != 'true' && steps.restore-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -1797,7 +1805,7 @@ jobs:
 
       - name: Setup Node.js
         id: setup-node
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
+        if: ${{ !cancelled() && matrix.should_run == true && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
         uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -1884,6 +1892,73 @@ jobs:
         with:
           libs: windows-x86_64
           checks: ${{ matrix.vlc_checks }}
+
+      - name: Setup Java for the Qt view
+        if: ${{ !cancelled() && matrix.qt == true }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ needs.variables.outputs.JAVA_VER }}
+
+      - name: Restore Qt archives
+        if: ${{ !cancelled() && matrix.qt == true }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\qt-archives
+          key: qt-archives-windows-${{ hashFiles('scripts/desktop/prepare-qt-windows.sh') }}
+          restore-keys: qt-archives-windows-
+
+      - name: Build desktop app with Qt
+        id: qt-build
+        if: ${{ !cancelled() && matrix.qt == true }}
+        shell: msys2 {0}
+        run: |
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          version=$(sed -n 's/^version: *//p' simplex-chat.cabal)
+          libs=apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64
+          mkdir -p "$libs" "$temp/core"
+          curl -fsSL -o "$temp/core.zip" "https://github.com/simplex-chat/simplex-chat-libs/releases/download/core-$version/simplex-chat-libs-windows-x86_64.zip"
+          unzip -q -o "$temp/core.zip" -d "$temp/core"
+          cp "$temp"/core/libs/*.dll "$libs/"
+          scripts/desktop/prepare-vlc-windows.sh
+          QT_ARCHIVES="$temp/qt-archives" scripts/desktop/prepare-qt-windows.sh
+          mkdir -p apps/multiplatform/build/links
+          rm -rf apps/multiplatform/build/links/windows-x64
+          cp -r "$libs" apps/multiplatform/build/links/windows-x64
+          cd apps/multiplatform
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable
+
+      - name: Test the Qt view
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          $app = "apps\multiplatform\release\main\app\SimpleX"
+          $qt = "$app\app\resources\qt"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\qt-view" | Out-Null
+          7z a -t7z -mx=9 "$env:RUNNER_TEMP\app.7z" "$app\*" | Out-Null
+          7z a -t7z -mx=9 "-xr!qt" "$env:RUNNER_TEMP\app-without-qt.7z" "$app\*" | Out-Null
+          7z a -t7z -mx=9 "$env:RUNNER_TEMP\qt.7z" "$qt\*" | Out-Null
+          $sizes = @(
+            "with Qt: app {0} bytes, 7z {1} bytes" -f (Get-ChildItem -Recurse -File $app | Measure-Object -Sum Length).Sum, (Get-Item "$env:RUNNER_TEMP\app.7z").Length
+            "without Qt: app {0} bytes, 7z {1} bytes" -f (Get-ChildItem -Recurse -File $app | Where-Object { $_.FullName -notlike "*\resources\qt\*" } | Measure-Object -Sum Length).Sum, (Get-Item "$env:RUNNER_TEMP\app-without-qt.7z").Length
+            "Qt: {0} bytes, 7z {1} bytes" -f (Get-ChildItem -Recurse -File $qt | Measure-Object -Sum Length).Sum, (Get-Item "$env:RUNNER_TEMP\qt.7z").Length
+          )
+          $sizes | Tee-Object "$env:RUNNER_TEMP\qt-view\sizes.txt"
+          "### App sizes on Windows`n" + ($sizes | ForEach-Object { "- $_" } | Out-String) | Add-Content $env:GITHUB_STEP_SUMMARY
+          Copy-Item scripts\ci\qt-host\test.qml "$qt\main.qml"
+          Copy-Item apps\multiplatform\desktop\src\jvmMain\resources\distribute\simplex.png "$qt\avatar.png"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\qt-host\windows-test.ps1 -App $app -Out "$env:RUNNER_TEMP\qt-view"
+          exit $LASTEXITCODE
+
+      - name: Upload Qt view test results
+        if: ${{ !cancelled() && steps.qt-build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-qt-view
+          path: ${{ runner.temp }}/qt-view
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Remove -O2 build directory
         id: remove-o2

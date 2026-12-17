@@ -11,6 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.AppLock
+import chat.simplex.common.QtView
+import chat.simplex.common.qtAvailable
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.*
@@ -20,11 +23,38 @@ import chat.simplex.common.views.helpers.*
 import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import kotlinx.coroutines.flow.MutableStateFlow
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 actual fun TagsRow(content: @Composable() (() -> Unit)) {
   FlowRow(modifier = Modifier.padding(horizontal = 14.dp)) { content() }
+}
+
+actual val qtChatList: Boolean = qtAvailable
+
+@Composable
+actual fun QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>) {
+  val oneHandUI = remember { appPrefs.oneHandUI.state }.value
+  val toolbar = AppBarHeight * fontSizeSqrtMultiplier
+  QtView(
+    covered = startColumnCovered(userPickerState),
+    Modifier.fillMaxSize().padding(top = if (oneHandUI) 0.dp else toolbar, bottom = if (oneHandUI) toolbar else 0.dp)
+  )
+}
+
+@Composable
+private fun startColumnCovered(userPickerState: MutableStateFlow<AnimatedViewState>): Boolean {
+  val userPicker = userPickerState.collectAsState().value.isVisible()
+  val startModal = ModalManager.start.hasModalsOpen
+  val fullscreenModal = ModalManager.fullscreen.hasModalsOpen
+  val alert = AlertManager.shared.hasAlertsShown
+  val privacyAlert = AlertManager.privacySensitive.hasAlertsShown
+  val menu = shownDropdownMenus.value > 0
+  val locked = AppLock.userAuthorized.value != true
+  val callInvitation = chatModel.activeCallInvitation.value != null
+  val switchingUsers = chatModel.switchingUsersAndHosts.value
+  return userPicker || startModal || fullscreenModal || alert || privacyAlert || menu || locked || callInvitation || switchingUsers
 }
 
 @Composable

@@ -19,6 +19,11 @@ Every run builds the core library, and the backend when it's asked for, from the
 | `backend` (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
 | `release` (opt-in) | the latest release's .deb for this Ubuntu, onboarding only, to tell a branch's failure from the runner's | 1.5 min |
 
+With the input `qt`, which build.yml sets for a change of the Qt view ([qt](../README.md#qt)),
+the app job then checks that the smoke test's app has no Qt,
+builds the app with Qt and tests the Qt view inside its window (`scripts/ci/qt-host`);
+its results are the artifact `desktop-qt-view`.
+
 Queueing for a runner adds from under a minute to 20 minutes. Results are artifacts: `desktop-smoke-test` (numbered screenshots, the text OCR read from each, `steps.log`, `checks.txt`, `app.log`), `desktop-test-report`, `desktop-snapshots` (below), `desktop-opengl-test` ([OpenGL](#opengl)), `desktop-claude-test`, and the backend's logs; `desktop-app`, the distributable for manual tests and the Claude job, is kept 14 days. The job summaries list the checks, the desktopTest results and the Claude usage.
 
 ## Scripts

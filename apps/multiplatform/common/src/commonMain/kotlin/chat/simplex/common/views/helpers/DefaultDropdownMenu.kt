@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 
+val shownDropdownMenus = mutableStateOf(0)
+
 @Composable
 fun DefaultDropdownMenu(
   showMenu: MutableState<Boolean>,
@@ -36,7 +38,9 @@ fun DefaultDropdownMenu(
         dropdownMenuItems?.invoke()
       }
         DisposableEffect(Unit) {
+          shownDropdownMenus.value++
           onDispose {
+            shownDropdownMenus.value--
             onClosed.value()
           }
       }

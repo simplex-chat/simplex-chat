@@ -15,7 +15,15 @@ on:
         description: Also test the latest released app, to tell a branch's failure from the runner's
         type: boolean
         default: false
+      qt:
+        description: Also build the app with Qt and test the Qt view inside its window
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      qt:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -186,7 +194,7 @@ jobs:
     # core and backend are skipped when an earlier run built them, and backend also when the run doesn't start it
     if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && needs.core.result != 'cancelled' && needs.backend.result != 'cancelled' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -313,6 +321,109 @@ jobs:
       - name: Stop test backend
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
         run: scripts/ci/desktop-linux/backend.sh stop "$RUNNER_TEMP/backend"
+
+      - name: Check the app built without Qt
+        id: without-qt
+        if: ${{ !cancelled() && inputs.qt && steps.build.outcome == 'success' }}
+        run: |
+          app=apps/multiplatform/release/main/app/simplex
+          mkdir -p "$RUNNER_TEMP/qt-view"
+          pid=$(cat "$RUNNER_TEMP/ui/app.pid")
+          qt_files=$(find "$app" -path '*/resources/qt*' | wc -l)
+          qt_maps=$(grep -c 'libQt6' "/proc/$pid/maps" || true)
+          XZ_OPT=-6T0 tar -C "$app/.." -cJf "$RUNNER_TEMP/app.tar.xz" simplex
+          {
+            echo "without Qt: Qt files in the app $qt_files, Qt libraries mapped by the running app $qt_maps"
+            echo "without Qt: app $(du -sb "$app" | cut -f1) bytes, tar.xz $(stat -c %s "$RUNNER_TEMP/app.tar.xz") bytes"
+          } | tee "$RUNNER_TEMP/qt-view/sizes.txt"
+          rm "$RUNNER_TEMP/app.tar.xz"
+          "$(pwd)/scripts/ci/desktop-linux/ui" stop
+          [ "$qt_files" -eq 0 ] && [ "$qt_maps" -eq 0 ]
+
+      - name: Install Qt build and test packages
+        if: ${{ !cancelled() && steps.without-qt.outcome != 'skipped' }}
+        run: |
+          sudo apt-get install -y ninja-build p7zip-full patchelf extra-cmake-modules libgl-dev libegl-dev libvulkan-dev \
+            libxkbcommon-dev libx11-dev libxcb1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-randr0 libxcb-shape0 libxkbcommon-x11-0 x11-utils \
+            xclip dbus-x11 at-spi2-core python3-pyatspi gir1.2-atspi-2.0 ibus ibus-libpinyin fcitx5 fcitx5-chinese-addons \
+            sway xwayland grim netcat-openbsd fonts-noto-cjk libgl1-mesa-dri
+
+      - name: Restore Qt archives
+        if: ${{ !cancelled() && steps.without-qt.outcome != 'skipped' }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/qt-archives
+          key: qt-archives-linux-${{ hashFiles('scripts/desktop/prepare-qt-linux.sh') }}
+          restore-keys: qt-archives-linux-
+
+      - name: Build app with Qt
+        id: qt-build
+        if: ${{ !cancelled() && steps.without-qt.outcome != 'skipped' }}
+        run: |
+          QT_ARCHIVES="$RUNNER_TEMP/qt-archives" scripts/desktop/prepare-qt-linux.sh
+          (cd apps/multiplatform && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable --rerun)
+          app=apps/multiplatform/release/main/app/simplex
+          qt=$app/lib/app/resources/qt
+          readelf -d "$qt/lib/libsxqt.so" | grep -E 'NEEDED|RUNPATH'
+          XZ_OPT=-6T0 tar -C "$app/.." -cJf "$RUNNER_TEMP/app.tar.xz" simplex
+          XZ_OPT=-6T0 tar -C "$qt/.." -cJf "$RUNNER_TEMP/qt.tar.xz" qt
+          {
+            echo "with Qt: app $(du -sb "$app" | cut -f1) bytes, tar.xz $(stat -c %s "$RUNNER_TEMP/app.tar.xz") bytes"
+            echo "with Qt: Qt $(du -sb "$qt" | cut -f1) bytes, tar.xz $(stat -c %s "$RUNNER_TEMP/qt.tar.xz") bytes, of them ICU $(du -cb "$qt"/lib/libicu* | tail -n 1 | cut -f1) bytes"
+          } | tee -a "$RUNNER_TEMP/qt-view/sizes.txt"
+          rm "$RUNNER_TEMP/app.tar.xz" "$RUNNER_TEMP/qt.tar.xz"
+          { echo "### App sizes"; echo; sed 's/^/- /' "$RUNNER_TEMP/qt-view/sizes.txt"; } >> "$GITHUB_STEP_SUMMARY"
+          cp scripts/ci/qt-host/test.qml "$qt/main.qml"
+          cp apps/multiplatform/desktop/src/jvmMain/resources/distribute/simplex.png "$qt/avatar.png"
+
+      - name: Test the Qt view under Xvfb
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 20
+        run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/xvfb" "$RUNNER_TEMP/qt-view-state" xvfb
+
+      - name: Test the Qt view with Fcitx 5
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 8
+        run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/fcitx" "$RUNNER_TEMP/qt-view-state" fcitx
+
+      - name: Test the Qt view with Qt's default renderer
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 8
+        run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/default-renderer" "$RUNNER_TEMP/qt-view-state" default-renderer
+
+      - name: Test the Qt view at scale 2
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 8
+        run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/hidpi" "$RUNNER_TEMP/qt-view-state" hidpi
+
+      - name: Test the Qt view at the app's zoom 1.5
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 8
+        run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/zoom" "$RUNNER_TEMP/qt-view-state" zoom
+
+      - name: Test the Qt view under XWayland
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/xwayland" "$RUNNER_TEMP/qt-view-state" xwayland
+
+      - name: Test the Qt view with libX11 of Ubuntu 22.04
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/qt-view-state/old-x11"
+          docker run --rm -v "$RUNNER_TEMP/qt-view-state/old-x11:/out" ubuntu:22.04 bash -c \
+            'apt-get update -qq && apt-get install -y -qq --no-install-recommends libx11-6 libx11-xcb1 > /dev/null && cp -P /usr/lib/x86_64-linux-gnu/libX11.so.6* /usr/lib/x86_64-linux-gnu/libX11-xcb.so.1* /out/ && dpkg-query -W -f "\${Version}" libx11-6 > /out/version'
+          scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/old-x11" "$RUNNER_TEMP/qt-view-state" old-x11
+
+      - name: Upload Qt view test results
+        if: ${{ !cancelled() && steps.without-qt.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-qt-view
+          path: ${{ runner.temp }}/qt-view
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Upload smoke test results
         if: ${{ !cancelled() }}

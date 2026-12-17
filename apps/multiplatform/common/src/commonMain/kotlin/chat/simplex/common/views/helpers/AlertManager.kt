@@ -59,6 +59,9 @@ class AlertManager {
 
   fun hasAlertsShown() = alertViews.value.isNotEmpty()
 
+  val hasAlertsShown: Boolean
+    @Composable get() = alertViews.collectAsState().value.isNotEmpty()
+
   fun showAlertDialogButtons(
     title: String,
     text: String? = null,

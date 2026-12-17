@@ -55,6 +55,7 @@ mkdir -p apps/multiplatform/common/src/commonMain/cpp/desktop/libs/$OS-$ARCH/
 cp -r $BUILD_DIR/build/deps/* apps/multiplatform/common/src/commonMain/cpp/desktop/libs/$OS-$ARCH/
 cp $BUILD_DIR/build/libsimplex.so apps/multiplatform/common/src/commonMain/cpp/desktop/libs/$OS-$ARCH/
 [ -n "$SKIP_VLC" ] || scripts/desktop/prepare-vlc-linux.sh
+[ -z "$QT" ] || scripts/desktop/prepare-qt-linux.sh
 
 links_dir=apps/multiplatform/build/links
 mkdir -p $links_dir

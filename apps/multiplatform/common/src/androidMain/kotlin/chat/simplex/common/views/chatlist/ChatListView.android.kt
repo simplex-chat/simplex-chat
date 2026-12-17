@@ -18,9 +18,11 @@ import chat.simplex.common.model.durationText
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.call.*
+import chat.simplex.common.views.helpers.AnimatedViewState
 import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.datetime.Clock
 
 private val CALL_INTERACTIVE_AREA_HEIGHT = 74.dp
@@ -41,6 +43,11 @@ actual fun TagsRow(content: @Composable() (() -> Unit)) {
     content()
   }
 }
+
+actual val qtChatList: Boolean = false
+
+@Composable
+actual fun QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>) {}
 
 @Composable
 actual fun ActiveCallInteractiveArea(call: Call) {

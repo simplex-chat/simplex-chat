@@ -102,6 +102,13 @@ BUILD_CHANGES = {
         ".github/actions/vlc-test/**",
         "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt",
     ],
+    "qt": [
+        "apps/multiplatform/common/src/commonMain/cpp/desktop/qt/**",
+        "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/QtView.kt",
+        "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.desktop.kt",
+        "scripts/desktop/*qt*",
+        "scripts/ci/qt-host/**",
+    ],
     "store-service": [
         "apps/simplex-store-service/**",
         "tests/Bots/StoreService/**",
