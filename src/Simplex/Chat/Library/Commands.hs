@@ -4262,7 +4262,7 @@ processChatCommand cxt nm = \case
       let msgMemIds = itemsMsgMemIds gInfo items
           -- moderation deletes always sign (attributable; avoids the catch-up-moderator divergence)
           signedEvents = L.nonEmpty $ map (\(msgId, memId) -> let evt = XMsgDel msgId memId (toMsgScope gInfo <$> chatScopeInfo) False in (groupMsgSigning True g evt, evt)) msgMemIds
-      mapM_ (sendGroupSignedMessages_ gInfo ms) signedEvents
+      mapM_ (sendGroupSignedMessages_ (Just maxEncodedMsgLength) gInfo ms) signedEvents
       delGroupChatItems user gInfo chatScopeInfo items True
       where
         assertDeletable :: GroupInfo -> [CChatItem 'CTGroup] -> CM ()

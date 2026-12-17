@@ -369,6 +369,7 @@ chatGroupTests = do
         it "owner promotion pins the key of a member known without a key" testChannelPromotionPinsMemberKey
         it "should add relay to channel with roster (relay caches roster before joinable)" testChannelAddRelayWithRoster
         it "roster blob spanning multiple chunks reassembles" testChannelRosterMultipartReassembly
+        it "roster of 231 members reaches the relay and new subscribers" testChannelLargeRosterReachesRelay
         it "corrupted roster blob is rejected on digest mismatch" testChannelRosterDigestMismatchRejected
         it "promoted member enters the roster and can post" testChannelPromotedMemberCanPost
         it "observer cannot post until promoted" testChannelObserverCannotPost
@@ -12442,6 +12443,49 @@ testChannelRosterMultipartReassembly ps =
           waitMemberRow dan "cath" (Just "moderator")
   where
     cfg = testCfg {fileChunkSize = 30}
+
+testChannelLargeRosterReachesRelay :: HasCallStack => TestParams -> IO ()
+testChannelLargeRosterReachesRelay ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan -> do
+          (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+          memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+          threadDelay 100000
+          alice ##> "/mr #team cath moderator"
+          alice <## "#team: you changed the role of cath to moderator (signed)"
+          concurrentlyN_
+            [ bob <## "#team: alice changed the role of cath from observer to moderator (signed)",
+              cath <## "#team: alice changed your role from observer to moderator (signed)"
+            ]
+          threadDelay 100000
+          [Only cathGMId] <- withCCTransaction alice $ \db ->
+            DB.query db "SELECT group_member_id FROM group_members WHERE local_display_name = ?" (Only ("cath" :: T.Text)) :: IO [Only Int64]
+          g <- C.newRandom
+          forM_ [1 .. 230 :: Int] $ \i -> do
+            (memberKey :: C.PublicKeyEd25519, _) <- atomically $ C.generateKeyPair g
+            withCCTransaction alice $ \db ->
+              DB.execute
+                db
+                [sql|
+                  INSERT INTO group_members
+                    (group_id, member_id, member_role, member_category, member_status, user_id, local_display_name,
+                     contact_profile_id, created_at, updated_at, index_in_group, member_pub_key)
+                  SELECT group_id, ?, ?, member_category, member_status, user_id, local_display_name,
+                    contact_profile_id, created_at, updated_at, ?, ?
+                  FROM group_members WHERE group_member_id = ?
+                |]
+                (MemberId $ B.pack $ "member-id-" <> show (100000 + i), GRMember, 1000 + i, memberKey, cathGMId)
+          alice ##> ("/_member role #1 " <> show cathGMId <> " admin")
+          alice <## "#team: you changed the role of cath to admin (signed)"
+          concurrentlyN_
+            [ bob <## "#team: alice changed the role of cath from moderator to admin (signed)",
+              cath <## "#team: alice changed your role from moderator to admin (signed)"
+            ]
+          threadDelay 100000
+          memberJoinChannel "team" [bob] [alice, cath] shortLink fullLink dan
+          waitMemberRow dan "cath" (Just "admin")
 
 testChannelRosterDigestMismatchRejected :: HasCallStack => TestParams -> IO ()
 testChannelRosterDigestMismatchRejected ps =
