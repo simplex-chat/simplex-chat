@@ -44,6 +44,64 @@ protocolTests = do
   connectTargetTests
   groupEventPolicyTests
   groupEventAuthorTests
+  memberTransitionTests
+
+memberTransitionTests :: Spec
+memberTransitionTests = describe "member status transitions" $ do
+  forM_ rules $ \(t, from, to) ->
+    it (show t) $ do
+      memberTransitionRule t `shouldBe` MemberTransitionRule from to
+      forM_ (L.toList every) $ \s -> memberTransitionAllowed t s `shouldBe` (s `elem` from)
+  it "transitions that start also from their own status" $
+    [t | (t, from, to) <- rules, to `elem` from] `shouldBe` repeatable
+  where
+    rules :: [(MemberTransition, L.NonEmpty GroupMemberStatus, GroupMemberStatus)]
+    rules =
+      [ (MTInvitationAccepted, [GSMemInvited, GSMemAccepted], GSMemAccepted),
+        (MTJoinFailed, [GSMemAccepted], GSMemInvited),
+        (MTLinkInvited GAAccepted, linkInvited, GSMemAccepted),
+        (MTLinkInvited GAPendingApproval, linkInvited, GSMemPendingApproval),
+        (MTLinkInvited GAPendingReview, linkInvited, GSMemPendingReview),
+        (MTLinkRejected, [GSMemUnknown, GSMemRejected], GSMemRejected),
+        (MTRejoined GAAccepted, rejoined, GSMemAccepted),
+        (MTRejoined GAPendingApproval, rejoined, GSMemPendingApproval),
+        (MTRejoined GAPendingReview, rejoined, GSMemPendingReview),
+        (MTConnected, [GSMemAccepted, GSMemIntroInvited, GSMemAnnounced, GSMemConnected], GSMemConnected),
+        (MTApproved, [GSMemPendingApproval], GSMemConnected),
+        (MTReviewed, [GSMemPendingReview], GSMemConnected),
+        (MTReviewedAnnounced, [GSMemPendingReview], GSMemAnnounced),
+        (MTReviewRequested, [GSMemPendingApproval], GSMemPendingReview),
+        (MTAccepted, every, GSMemConnected),
+        (MTAcceptedAnnounced, every, GSMemAnnounced),
+        (MTAdmitted, every, GSMemConnected),
+        (MTAdmittedForReview, every, GSMemPendingReview),
+        (MTAnnounced, [GSMemUnknown], GSMemAnnounced),
+        (MTAnnouncedForReview, [GSMemUnknown], GSMemPendingReview),
+        (MTIntroducedByRelay, [GSMemUnknown, GSMemIntroduced, GSMemAnnounced], GSMemIntroduced),
+        (MTIntroInvited, [GSMemIntroduced, GSMemAnnounced, GSMemUnknown], GSMemIntroInvited),
+        (MTRelayRejected, [GSMemInvited], GSMemLeft),
+        (MTLeft, [GSMemUnknown, GSMemPendingApproval, GSMemPendingReview, GSMemIntroduced, GSMemIntroInvited, GSMemAccepted, GSMemAnnounced, GSMemConnected, GSMemComplete, GSMemCreator], GSMemLeft),
+        (MTRemoved, [GSMemRejected, GSMemRemoved, GSMemLeft, GSMemUnknown, GSMemInvited, GSMemPendingApproval, GSMemPendingReview, GSMemIntroduced, GSMemIntroInvited, GSMemAccepted, GSMemAnnounced, GSMemConnected, GSMemComplete, GSMemCreator], GSMemRemoved),
+        (MTGroupDeleted, [GSMemPendingApproval, GSMemPendingReview, GSMemConnected, GSMemComplete, GSMemCreator], GSMemGroupDeleted)
+      ]
+    linkInvited = [GSMemUnknown, GSMemAccepted, GSMemPendingApproval, GSMemPendingReview, GSMemRejected]
+    rejoined = [GSMemUnknown, GSMemAccepted, GSMemConnected]
+    every = [minBound .. maxBound]
+    repeatable =
+      [ MTInvitationAccepted,
+        MTLinkInvited GAAccepted,
+        MTLinkInvited GAPendingApproval,
+        MTLinkInvited GAPendingReview,
+        MTLinkRejected,
+        MTRejoined GAAccepted,
+        MTConnected,
+        MTAccepted,
+        MTAcceptedAnnounced,
+        MTAdmitted,
+        MTAdmittedForReview,
+        MTIntroducedByRelay,
+        MTRemoved
+      ]
 
 groupEventAuthorTests :: Spec
 groupEventAuthorTests = describe "group event author" $

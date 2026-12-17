@@ -34,8 +34,8 @@ data MemberTransition
   deriving (Eq, Show)
 
 data MemberTransitionRule = MemberTransitionRule
-  { fromStatuses :: NonEmpty GroupMemberStatus,
-    toStatus :: GroupMemberStatus
+  { transitionFrom :: NonEmpty GroupMemberStatus,
+    transitionTo :: GroupMemberStatus
   }
   deriving (Eq, Show)
 
@@ -48,7 +48,8 @@ admissionAcceptance :: Maybe GroupMemberAdmission -> GroupAcceptance -> GroupAcc
 
 `acceptanceToStatus` (:1472-1477) becomes `acceptanceStatus . admissionAcceptance`, with the same results.
 `memberTransitionRule` has one equation per constructor and no default case (section 2).
-`memberTransitionAllowed t s` is `s` in `fromStatuses (memberTransitionRule t)`.
+`memberTransitionAllowed t s` is `s` in `transitionFrom (memberTransitionRule t)`.
+`GroupMemberStatus` derives `Enum` and `Bounded`, for "every status".
 
 Simplex.Chat.Store.Shared, `StoreError`, beside `SEInvalidMemberRelationUpdate`:
 
@@ -112,8 +113,10 @@ Paths: S = Library/Subscriber.hs, C = Library/Commands.hs, I = Library/Internal.
 `MTLinkInvited` at G:814 takes `maybe GAAccepted (admissionAcceptance (memberAdmission groupProfile)) accepted`,
 the same status as today.
 Transitions with their own result among their from-states, as repeated events and second relays need (R5):
-`MTInvitationAccepted`, `MTLinkInvited`, `MTLinkRejected`, `MTRejoined`, `MTConnected`, `MTAccepted`,
+`MTInvitationAccepted`, `MTLinkInvited`, `MTLinkRejected`, `MTRejoined GAAccepted`, `MTConnected`, `MTAccepted`,
 `MTAcceptedAnnounced`, `MTAdmitted`, `MTAdmittedForReview`, `MTIntroducedByRelay`, `MTRemoved`.
+Relays join members with `GAAccepted` (S:1760), and channels refuse admission review (C:4300, :4461),
+so `MTRejoined` sets Accepted.
 Complete is never written (no write at this head or at v5.4.0);
 members in it, from older versions, can still leave, be removed or have their group deleted.
 The creations of members, with their initial statuses, are not transitions and are unchanged:
