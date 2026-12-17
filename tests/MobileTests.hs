@@ -60,7 +60,7 @@ import Simplex.Chat.Options.DB
 import Simplex.Chat.Store
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types (AgentUserId (..), Profile (..))
-import Simplex.Messaging.Agent.Client (AgentClient (agentEnv))
+import Simplex.Messaging.Agent.Client (AgentClient (AgentClient, agentEnv))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
 import Simplex.Messaging.Agent.Protocol (AgentErrorType (..))
 import Simplex.Messaging.Agent.Store.Interface (DBOpts (..), closeDBStore, createDBStore)
