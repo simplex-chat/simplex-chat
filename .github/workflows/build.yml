@@ -95,7 +95,7 @@ jobs:
       haskell: ${{ steps.changes.outputs.haskell }}
       kotlin: ${{ steps.changes.outputs.kotlin }}
       ios: ${{ steps.changes.outputs.ios }}
-      ios-core: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == true) && steps.changes.outputs.ios-core || '' }}
+      ios-core: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.changes.outputs.ios-core || '' }}
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
