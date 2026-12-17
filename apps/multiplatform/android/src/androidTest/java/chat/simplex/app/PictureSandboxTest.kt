@@ -148,40 +148,41 @@ class PictureSandboxTest {
       return
     }
     val jpeg = file("clamped.jpg", compressed(Bitmap.CompressFormat.JPEG, 1280, 720))
+    val still = {
+      val (info, image) = open(jpeg.path, picked = 0)
+      chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
+    }
     try {
-      clampAll(0)
+      assertEquals(0, still())
+      val beforeStill = clampAll(0)
       var status = -1
-      val still = thread {
-        val (info, image) = open(jpeg.path, picked = 0)
-        status = chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
-      }
+      val call = thread { status = still() }
       var boostedWhileRunning = false
-      while (still.isAlive) if (MAX_UTILIZATION in minimums() && still.isAlive) boostedWhileRunning = true
-      still.join()
+      while (call.isAlive) if (anyClamped(beforeStill, MAX_UTILIZATION) && call.isAlive) boostedWhileRunning = true
+      call.join()
       assertEquals(0, status)
       assertTrue(boostedWhileRunning)
       val (_, gif) = open(asset("animated.gif").path, picked = 0)
       val frame = ImageBitmap(160, 128)
-      clampAll(0)
+      val beforeFirstFrame = clampAll(0)
       assertEquals(500, chatImageNextFrame(gif, frame))
-      assertTrue(MAX_UTILIZATION in minimums())
-      val boostedBeforeFrame = clampAll(MAX_UTILIZATION)
+      assertTrue(anyClamped(beforeFirstFrame, MAX_UTILIZATION))
+      val beforeSecondFrame = clampAll(MAX_UTILIZATION)
       assertEquals(500, chatImageNextFrame(gif, frame))
       chatImageClose(gif)
-      assertTrue(boostedBeforeFrame.any { ThreadClamps.minimum(it) == 0 })
-      val boostedBeforePrepare = clampAll(MAX_UTILIZATION)
+      assertTrue(anyClamped(beforeSecondFrame, 0))
+      val beforePrepare = clampAll(MAX_UTILIZATION)
       assertEquals("prepared", prepared(jpeg.path, """{"picked":true,"square":false,"previewMaxSize":14000}""").getString("type"))
-      assertTrue(boostedBeforePrepare.any { ThreadClamps.minimum(it) == 0 })
+      assertTrue(anyClamped(beforePrepare, 0))
     } finally {
       clampAll(0)
     }
   }
 
-  private fun threads(): List<Int> = File("/proc/self/task").list().orEmpty().map { it.toInt() }
+  private fun clampAll(minimum: Int): List<Int> =
+    File("/proc/self/task").list().orEmpty().map { it.toInt() }.filter { ThreadClamps.setMinimum(it, minimum) == 0 }
 
-  private fun minimums(): List<Int> = threads().map { ThreadClamps.minimum(it) }
-
-  private fun clampAll(minimum: Int): List<Int> = threads().filter { ThreadClamps.setMinimum(it, minimum) == 0 }
+  private fun anyClamped(threads: List<Int>, minimum: Int): Boolean = threads.any { ThreadClamps.minimum(it) == minimum }
 
   private fun report(line: String) =
     InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, "$line\n") })
