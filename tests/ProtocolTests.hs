@@ -43,6 +43,63 @@ protocolTests = do
   preferencesJSONTests
   connectTargetTests
   groupEventPolicyTests
+  groupEventAuthorTests
+
+groupEventAuthorTests :: Spec
+groupEventAuthorTests = describe "group event author" $
+  forM_ allowedSenders $ \(author, allowed) ->
+    it (show author) $
+      map fst (filter (eventAuthorAllowed author . snd) senders) `shouldBe` allowed
+  where
+    allowedSenders :: [(EventAuthor, [String])]
+    allowedSenders =
+      [ (AuthorMember, ["owner", "admin", "member", "host", "invitee", "relay"]),
+        (AuthorMemberOrChannel, ["owner", "admin", "member", "host", "invitee", "relay", "channel"]),
+        (AuthorOwner, ["owner"]),
+        (AuthorHost, ["host"]),
+        (AuthorInvitee, ["invitee"]),
+        (AuthorRelay, ["relay"]),
+        (AuthorRole GRAdmin, ["owner", "admin"]),
+        (AuthorRefused, [])
+      ]
+    senders :: [(String, Maybe GroupMember)]
+    senders =
+      [ ("owner", Just $ sender GROwner GCPostMember),
+        ("admin", Just $ sender GRAdmin GCPostMember),
+        ("member", Just $ sender GRMember GCPostMember),
+        ("host", Just $ sender GRMember GCHostMember),
+        ("invitee", Just $ sender GRMember GCInviteeMember),
+        ("relay", Just $ sender GRRelay GCPostMember),
+        ("channel", Nothing)
+      ]
+    sender r c =
+      GroupMember
+        { groupMemberId = 2,
+          groupId = 1,
+          indexInGroup = 1,
+          memberId = MemberId "bob",
+          memberRole = r,
+          memberCategory = c,
+          memberStatus = GSMemConnected,
+          memberSettings = defaultMemberSettings,
+          blockedByAdmin = False,
+          invitedBy = IBUnknown,
+          invitedByGroupMemberId = Nothing,
+          localDisplayName = "bob",
+          memberProfile = toLocalProfile 1 (profileFromName "bob") "" epoch Nothing Nothing,
+          memberContactId = Nothing,
+          memberContactProfileId = 1,
+          activeConn = Nothing,
+          memberChatVRange = supportedChatVRange,
+          createdAt = epoch,
+          updatedAt = epoch,
+          supportChat = Nothing,
+          memberPubKey = Nothing,
+          relayLink = Nothing,
+          memberVerifiedCode = Nothing,
+          memberBadgeProof = NoJSON Nothing
+        }
+    epoch = systemToUTCTime $ MkSystemTime 0 0
 
 groupEventPolicyTests :: Spec
 groupEventPolicyTests = describe "group event policy" $

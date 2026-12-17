@@ -1060,25 +1060,15 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               case fwd_ of
                 Just fwd | SJson <- enc -> do
                   logInfo $ "group fwd=" <> tshow tag <> " " <> eInfo
-                  if senderAllowed XGrpMsgForward_
-                    then
-                      xGrpMsgForward (GIK gInfo' gks) scopeInfo m' fwd parsedMsg brokerTs
-                        `catchAllErrors` \e -> eToView e
-                    else eventRejected XGrpMsgForward_
+                  xGrpMsgForward (GIK gInfo' gks) scopeInfo m' fwd parsedMsg brokerTs
+                    `catchAllErrors` \e -> eToView e
                   pure newDeliveryTasks
                 -- direct JSON and binary messages; binary events don't produce delivery tasks
                 _ -> do
                   logInfo $ "group msg=" <> tshow tag <> " " <> eInfo
                   newTask_ <- join <$> withVerifiedMsg gInfo' scopeInfo m' parsedMsg brokerTs
-                    ( \verifiedMsg ->
-                        if senderAllowed tag
-                          then processEvent gInfo' m' verifiedMsg `catchAllErrors` \e -> eToView e $> Nothing
-                          else Nothing <$ eventRejected tag
-                    )
+                    (\verifiedMsg -> processEvent gInfo' m' verifiedMsg `catchAllErrors` \e -> eToView e $> Nothing)
                   pure $ maybe id (:) newTask_ newDeliveryTasks
-              where
-                senderAllowed :: CMEventTag e' -> Bool
-                senderAllowed t = eventAuthorAllowed (eventAuthor $ eventPolicy (groupKind gInfo') t) (Just m')
             Left e -> do
               atomically $ modifyTVar' tags ("error" :)
               logInfo $ "group msg=error " <> eInfo <> " " <> tshow e
@@ -1101,6 +1091,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   | otherwise = a
             -- ! see eventPolicy: processing functions should return DeliveryJobScope for events routed RouteDirectOrForwarded
             deliveryTaskContext_ <- case event of
+              _ | not (eventAuthorAllowed (eventAuthor $ eventPolicy (groupKind gInfo') tag) (Just m'')) -> Nothing <$ eventRejected tag
+                where
+                  tag = toCMEventTag event
               XMsgNew mc ->
                 checkSendAsGroup asGroup $
                   memberCanSend (Just m'') scope $ newGroupContentMessage gInfo' (Just m'') mc msg brokerTs False
@@ -4112,8 +4105,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       createInternalChatItem user (CDDirectRcv ct) (CIRcvConnEvent RCEVerificationCodeReset) Nothing
 
     xGrpMsgForward :: GroupInfoKeys -> Maybe GroupChatScopeInfo -> GroupMember -> GrpMsgForward -> ParsedMsg 'Json -> UTCTime -> CM ()
-    xGrpMsgForward g@(GIK gInfo@GroupInfo {membership} _) scopeInfo m GrpMsgForward {fwdSender, fwdBrokerTs = msgTs} parsedMsg@(ParsedMsg _ _ chatMsg@ChatMessage {chatMsgEvent}) brokerTs =
-      case fwdSender of
+    xGrpMsgForward g@(GIK gInfo@GroupInfo {membership} _) scopeInfo m GrpMsgForward {fwdSender, fwdBrokerTs = msgTs} parsedMsg@(ParsedMsg _ _ chatMsg@ChatMessage {chatMsgEvent}) brokerTs
+      | not (eventAuthorAllowed (eventAuthor $ eventPolicy (groupKind gInfo) XGrpMsgForward_) (Just m)) = eventRejected XGrpMsgForward_
+      | otherwise = case fwdSender of
         FwdMember memberId memberName -> do
           unknownRole <- unknownMemberRole gInfo
           let allowCreate = toCMEventTag chatMsgEvent /= XGrpLeave_
@@ -4141,41 +4135,41 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             || memberStatus author == GSMemUnknown
         -- ! see eventPolicy: forwarded group events should include msgId to be deduplicated
         processForwardedMsg :: VerifiedMsg 'Json -> Maybe GroupMember -> CM ()
-        processForwardedMsg verifiedMsg author_
-          | eventRoute fwdPolicy == RouteDirect || not (eventAuthorAllowed (eventAuthor fwdPolicy) author_) = eventRejected fwdTag
-          | otherwise = do
-              rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
-              forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
-                XMsgNew mc ->
-                  void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
-                  where
-                    MsgContainer {scope} = mc
-                -- file description is always allowed, to allow sending files to support scope
-                XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
-                XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
-                  void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
-                XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
-                XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
-                XFileCancel sharedMsgId -> void $ xFileCancelGroup gInfo author_ sharedMsgId
-                XInfo p mKey -> withAuthor $ \author -> void $ xInfoMember gInfo author p mKey rcvMsg msgTs
-                XGrpRelayNew rl -> void $ xGrpRelayNew gInfo rl
-                XGrpMemNew memInfo msgScope memRestrictions_ -> withAuthor $ \author -> void $ xGrpMemNew g author memInfo msgScope memRestrictions_ rcvMsg msgTs
-                XGrpMemRole memId memRole memberKey rosterVer -> withAuthor $ \author -> void $ xGrpMemRole g (Just m) author memId memRole memberKey rosterVer rcvMsg msgTs
-                XGrpMemRestrict memId memRestrictions -> withAuthor $ \author -> void $ xGrpMemRestrict gInfo author memId memRestrictions rcvMsg msgTs
-                XGrpMemDel (GrpMemDel memId withMessages rosterVer silent notice_) -> withAuthor $ \author -> void $ xGrpMemDel g (Just m) author memId withMessages rosterVer silent notice_ verifiedMsg rcvMsg msgTs True
-                XGrpLeave -> withAuthor $ \author -> void $ xGrpLeave g author rcvMsg msgTs
-                XGrpDel -> withAuthor $ \author -> void $ xGrpDel gInfo author rcvMsg msgTs
-                XGrpInfo p' -> withAuthor $ \author -> void $ xGrpInfo g author p' rcvMsg msgTs
-                XGrpPrefs ps' -> withAuthor $ \author -> void $ xGrpPrefs gInfo author ps' rcvMsg
-                XGrpRoster gr -> withAuthor $ \author -> void $ xGrpRoster gInfo m author gr verifiedMsg sharedMsgId_ msgTs
-                _ -> throwChatError $ CEInternalError $ "x.grp.msg.forward: no handler of forwarded event " <> show (toCMEventTag event) <> " accepted by eventPolicy"
+        processForwardedMsg verifiedMsg author_ = do
+          rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
+          forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
+            _ | eventRoute policy == RouteDirect || not (eventAuthorAllowed (eventAuthor policy) author_) -> eventRejected tag
+              where
+                tag = toCMEventTag event
+                policy = eventPolicy (groupKind gInfo) tag
+            XMsgNew mc ->
+              void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
+              where
+                MsgContainer {scope} = mc
+            -- file description is always allowed, to allow sending files to support scope
+            XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
+            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
+              void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
+            XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
+            XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor XMsgReact_ $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
+            XFileCancel sharedMsgId -> void $ xFileCancelGroup gInfo author_ sharedMsgId
+            XInfo p mKey -> withAuthor XInfo_ $ \author -> void $ xInfoMember gInfo author p mKey rcvMsg msgTs
+            XGrpRelayNew rl -> void $ xGrpRelayNew gInfo rl
+            XGrpMemNew memInfo msgScope memRestrictions_ -> withAuthor XGrpMemNew_ $ \author -> void $ xGrpMemNew g author memInfo msgScope memRestrictions_ rcvMsg msgTs
+            XGrpMemRole memId memRole memberKey rosterVer -> withAuthor XGrpMemRole_ $ \author -> void $ xGrpMemRole g (Just m) author memId memRole memberKey rosterVer rcvMsg msgTs
+            XGrpMemRestrict memId memRestrictions -> withAuthor XGrpMemRestrict_ $ \author -> void $ xGrpMemRestrict gInfo author memId memRestrictions rcvMsg msgTs
+            XGrpMemDel (GrpMemDel memId withMessages rosterVer silent notice_) -> withAuthor XGrpMemDel_ $ \author -> void $ xGrpMemDel g (Just m) author memId withMessages rosterVer silent notice_ verifiedMsg rcvMsg msgTs True
+            XGrpLeave -> withAuthor XGrpLeave_ $ \author -> void $ xGrpLeave g author rcvMsg msgTs
+            XGrpDel -> withAuthor XGrpDel_ $ \author -> void $ xGrpDel gInfo author rcvMsg msgTs
+            XGrpInfo p' -> withAuthor XGrpInfo_ $ \author -> void $ xGrpInfo g author p' rcvMsg msgTs
+            XGrpPrefs ps' -> withAuthor XGrpPrefs_ $ \author -> void $ xGrpPrefs gInfo author ps' rcvMsg
+            XGrpRoster gr -> withAuthor XGrpRoster_ $ \author -> void $ xGrpRoster gInfo m author gr verifiedMsg sharedMsgId_ msgTs
+            _ -> throwChatError $ CEInternalError $ "x.grp.msg.forward: no handler of forwarded event " <> show (toCMEventTag event) <> " accepted by eventPolicy"
           where
-            fwdTag = toCMEventTag chatMsgEvent
-            fwdPolicy = eventPolicy (groupKind gInfo) fwdTag
-            withAuthor :: (GroupMember -> CM ()) -> CM ()
-            withAuthor action = case author_ of
+            withAuthor :: CMEventTag e -> (GroupMember -> CM ()) -> CM ()
+            withAuthor tag action = case author_ of
               Just author -> action author
-              Nothing -> throwChatError $ CEInternalError $ "x.grp.msg.forward: forwarded event " <> show fwdTag <> " without author accepted by eventPolicy"
+              Nothing -> throwChatError $ CEInternalError $ "x.grp.msg.forward: forwarded event " <> show tag <> " without author accepted by eventPolicy"
 
     withVerifiedMsg :: GroupInfo -> Maybe GroupChatScopeInfo -> GroupMember -> ParsedMsg e -> UTCTime -> (VerifiedMsg e -> CM a) -> CM (Maybe a)
     withVerifiedMsg gInfo@GroupInfo {membership} scopeInfo member@GroupMember {memberPubKey, memberId} (ParsedMsg _ signedMsg_ chatMsg@ChatMessage {chatMsgEvent}) ts action =
