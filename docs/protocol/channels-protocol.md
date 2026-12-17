@@ -254,6 +254,9 @@ memberId = idLength *OCTET
 memberKey = keyLength *OCTET ; X.509 Ed25519 public key
 memberRole = roleLength *OCTET ; "member", "moderator" or "admin"
 privileges = 2*2 OCTET ; reserved, sent as 0
+idLength = 1*1 OCTET
+keyLength = 1*1 OCTET
+roleLength = 1*1 OCTET
 ```
 
 The roster includes members whose keys the owner has, up to 256;
