@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1070 746" width="1070" height="746" role="img" aria-label="U9. Link a phone and a desktop once">
+<rect width="1070" height="746" fill="#faf9f6"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#62666d"/></marker></defs>
+<text x="16.0" y="24.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1c1d20" text-anchor="start">U9. Link a phone and a desktop once</text>
+<rect x="16.0" y="44.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<rect x="16.0" y="44.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<rect x="16.0" y="53.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<circle cx="25.0" cy="51.5" r="3.0" fill="#ec6a5e" stroke="none" stroke-width="1"/>
+<circle cx="35.0" cy="51.5" r="3.0" fill="#f4bf4f" stroke="none" stroke-width="1"/>
+<circle cx="45.0" cy="51.5" r="3.0" fill="#61c554" stroke="none" stroke-width="1"/>
+<text x="206.0" y="54.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="middle">SimpleX</text>
+<clipPath id="d16_44"><rect x="16" y="59" width="380" height="222" rx="5"/></clipPath>
+<g clip-path="url(#d16_44)">
+<rect x="16.0" y="59.0" width="112.0" height="223.0" rx="0" fill="#fbfaf7" stroke="none" stroke-width="1"/>
+<line x1="128.0" y1="59.0" x2="128.0" y2="282.0" stroke="#d6d3ca" stroke-width="1"/>
+<circle cx="30.0" cy="74.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="30.0" y="77.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">A</text>
+<text x="43.0" y="72.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1c1d20" text-anchor="start">Alice</text>
+<text x="43.0" y="81.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="400" fill="#62666d" text-anchor="start">Hello!</text>
+<circle cx="30.0" cy="99.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="30.0" y="102.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">B</text>
+<text x="43.0" y="97.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1c1d20" text-anchor="start">Bob</text>
+<text x="43.0" y="106.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="400" fill="#62666d" text-anchor="start">See you</text>
+<circle cx="30.0" cy="124.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="30.0" y="127.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">T</text>
+<text x="43.0" y="122.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1c1d20" text-anchor="start">Team</text>
+<text x="43.0" y="131.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="400" fill="#62666d" text-anchor="start">Deploy done</text>
+<circle cx="30.0" cy="149.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="30.0" y="152.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">C</text>
+<text x="43.0" y="147.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1c1d20" text-anchor="start">Carol</text>
+<text x="43.0" y="156.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="400" fill="#62666d" text-anchor="start">Thanks</text>
+<text x="138.0" y="73.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#1c1d20" text-anchor="start">Link a mobile</text>
+<line x1="128.0" y1="80.0" x2="396.0" y2="80.0" stroke="#d6d3ca" stroke-width="1"/>
+<rect x="220.0" y="87.0" width="84.0" height="84.0" rx="0" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<path d="M224.9 91.9h4.9v4.9h-4.9zM229.9 91.9h4.9v4.9h-4.9zM234.8 91.9h4.9v4.9h-4.9zM239.8 91.9h4.9v4.9h-4.9zM244.7 91.9h4.9v4.9h-4.9zM264.5 91.9h4.9v4.9h-4.9zM269.4 91.9h4.9v4.9h-4.9zM274.4 91.9h4.9v4.9h-4.9zM279.3 91.9h4.9v4.9h-4.9zM284.2 91.9h4.9v4.9h-4.9zM289.2 91.9h4.9v4.9h-4.9zM294.1 91.9h4.9v4.9h-4.9zM224.9 96.9h4.9v4.9h-4.9zM244.7 96.9h4.9v4.9h-4.9zM249.6 96.9h4.9v4.9h-4.9zM254.6 96.9h4.9v4.9h-4.9zM274.4 96.9h4.9v4.9h-4.9zM294.1 96.9h4.9v4.9h-4.9zM224.9 101.8h4.9v4.9h-4.9zM234.8 101.8h4.9v4.9h-4.9zM244.7 101.8h4.9v4.9h-4.9zM249.6 101.8h4.9v4.9h-4.9zM264.5 101.8h4.9v4.9h-4.9zM274.4 101.8h4.9v4.9h-4.9zM284.2 101.8h4.9v4.9h-4.9zM294.1 101.8h4.9v4.9h-4.9zM224.9 106.8h4.9v4.9h-4.9zM244.7 106.8h4.9v4.9h-4.9zM249.6 106.8h4.9v4.9h-4.9zM264.5 106.8h4.9v4.9h-4.9zM274.4 106.8h4.9v4.9h-4.9zM294.1 106.8h4.9v4.9h-4.9zM224.9 111.7h4.9v4.9h-4.9zM229.9 111.7h4.9v4.9h-4.9zM234.8 111.7h4.9v4.9h-4.9zM239.8 111.7h4.9v4.9h-4.9zM244.7 111.7h4.9v4.9h-4.9zM249.6 111.7h4.9v4.9h-4.9zM254.6 111.7h4.9v4.9h-4.9zM264.5 111.7h4.9v4.9h-4.9zM274.4 111.7h4.9v4.9h-4.9zM279.3 111.7h4.9v4.9h-4.9zM284.2 111.7h4.9v4.9h-4.9zM289.2 111.7h4.9v4.9h-4.9zM294.1 111.7h4.9v4.9h-4.9zM224.9 116.6h4.9v4.9h-4.9zM229.9 116.6h4.9v4.9h-4.9zM234.8 116.6h4.9v4.9h-4.9zM239.8 116.6h4.9v4.9h-4.9zM249.6 116.6h4.9v4.9h-4.9zM254.6 116.6h4.9v4.9h-4.9zM264.5 116.6h4.9v4.9h-4.9zM294.1 116.6h4.9v4.9h-4.9zM249.6 121.6h4.9v4.9h-4.9zM254.6 121.6h4.9v4.9h-4.9zM264.5 121.6h4.9v4.9h-4.9zM269.4 121.6h4.9v4.9h-4.9zM274.4 121.6h4.9v4.9h-4.9zM279.3 121.6h4.9v4.9h-4.9zM284.2 121.6h4.9v4.9h-4.9zM294.1 121.6h4.9v4.9h-4.9zM224.9 126.5h4.9v4.9h-4.9zM269.4 126.5h4.9v4.9h-4.9zM224.9 131.5h4.9v4.9h-4.9zM234.8 131.5h4.9v4.9h-4.9zM239.8 131.5h4.9v4.9h-4.9zM259.5 131.5h4.9v4.9h-4.9zM284.2 131.5h4.9v4.9h-4.9zM289.2 131.5h4.9v4.9h-4.9zM234.8 136.4h4.9v4.9h-4.9zM239.8 136.4h4.9v4.9h-4.9zM244.7 136.4h4.9v4.9h-4.9zM269.4 136.4h4.9v4.9h-4.9zM274.4 136.4h4.9v4.9h-4.9zM279.3 136.4h4.9v4.9h-4.9zM284.2 136.4h4.9v4.9h-4.9zM294.1 136.4h4.9v4.9h-4.9zM224.9 141.4h4.9v4.9h-4.9zM229.9 141.4h4.9v4.9h-4.9zM234.8 141.4h4.9v4.9h-4.9zM239.8 141.4h4.9v4.9h-4.9zM244.7 141.4h4.9v4.9h-4.9zM269.4 141.4h4.9v4.9h-4.9zM274.4 141.4h4.9v4.9h-4.9zM279.3 141.4h4.9v4.9h-4.9zM284.2 141.4h4.9v4.9h-4.9zM289.2 141.4h4.9v4.9h-4.9zM294.1 141.4h4.9v4.9h-4.9zM224.9 146.3h4.9v4.9h-4.9zM244.7 146.3h4.9v4.9h-4.9zM264.5 146.3h4.9v4.9h-4.9zM284.2 146.3h4.9v4.9h-4.9zM224.9 151.2h4.9v4.9h-4.9zM234.8 151.2h4.9v4.9h-4.9zM244.7 151.2h4.9v4.9h-4.9zM249.6 151.2h4.9v4.9h-4.9zM259.5 151.2h4.9v4.9h-4.9zM269.4 151.2h4.9v4.9h-4.9zM279.3 151.2h4.9v4.9h-4.9zM289.2 151.2h4.9v4.9h-4.9zM294.1 151.2h4.9v4.9h-4.9zM224.9 156.2h4.9v4.9h-4.9zM244.7 156.2h4.9v4.9h-4.9zM264.5 156.2h4.9v4.9h-4.9zM274.4 156.2h4.9v4.9h-4.9zM279.3 156.2h4.9v4.9h-4.9zM224.9 161.1h4.9v4.9h-4.9zM229.9 161.1h4.9v4.9h-4.9zM234.8 161.1h4.9v4.9h-4.9zM239.8 161.1h4.9v4.9h-4.9zM244.7 161.1h4.9v4.9h-4.9zM254.6 161.1h4.9v4.9h-4.9zM264.5 161.1h4.9v4.9h-4.9zM279.3 161.1h4.9v4.9h-4.9zM284.2 161.1h4.9v4.9h-4.9zM289.2 161.1h4.9v4.9h-4.9zM294.1 161.1h4.9v4.9h-4.9z" fill="#1c1d20" stroke="none" stroke-width="1"/>
+<text x="138.0" y="184.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">On your phone, open Use from desktop, tap Link a desktop</text>
+<text x="138.0" y="194.4" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">and scan this code.</text>
+<text x="138.0" y="207.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">The code works once and expires in 10 minutes. Your phone</text>
+<text x="138.0" y="217.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">needs SimpleX Chat 7.x or later.</text>
+</g>
+<rect x="16.0" y="287.0" width="47.8" height="12.0" rx="3" fill="#f9e2df" stroke="none" stroke-width="1"/>
+<text x="39.9" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#b93a32" text-anchor="middle">changed</text>
+<text x="68.8" y="296.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Desktop: a code for one use</text>
+<text x="16.0" y="313.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Address, port, firewall and local-network discovery settings removed</text>
+<line x1="414.0" y1="164.0" x2="474.0" y2="164.0" stroke="#62666d" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="444.0" y="158.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">on the phone</text>
+<rect x="480.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c480_44"><rect x="481" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c480_44)">
+<text x="492.0" y="56.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
+<text x="488.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1a73e8" text-anchor="start">‹</text>
+<text x="555.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Use from desktop</text>
+<line x1="480.0" y1="82.0" x2="630.0" y2="82.0" stroke="#d6d3ca" stroke-width="1"/>
+<text x="488.0" y="97.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">THIS DEVICE NAME</text>
+<rect x="486.0" y="102.0" width="138.0" height="19.0" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="490.0" y="115.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#1c1d20" text-anchor="start">My phone</text>
+<line x1="488.0" y1="121.0" x2="622.0" y2="121.0" stroke="#d6d3ca" stroke-width="1"/>
+<text x="488.0" y="131.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">LINKED DESKTOPS</text>
+<rect x="486.0" y="136.0" width="138.0" height="19.0" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="490.0" y="149.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#1a73e8" text-anchor="start">Link a desktop</text>
+<line x1="488.0" y1="155.0" x2="622.0" y2="155.0" stroke="#d6d3ca" stroke-width="1"/>
+<text x="488.0" y="163.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">Link a desktop to use your chats</text>
+<text x="488.0" y="173.2" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">from it. The desktop can be on</text>
+<text x="488.0" y="183.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">any network.</text>
+</g>
+<rect x="480.0" y="341.0" width="47.8" height="12.0" rx="3" fill="#f9e2df" stroke="none" stroke-width="1"/>
+<text x="503.9" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#b93a32" text-anchor="middle">changed</text>
+<text x="532.8" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Phone: Link a desktop</text>
+<line x1="648.0" y1="164.0" x2="708.0" y2="164.0" stroke="#62666d" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="678.0" y="148.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">first scan,</text>
+<text x="678.0" y="158.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">iPhone</text>
+<rect x="714.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c714_44"><rect x="715" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c714_44)">
+<text x="726.0" y="56.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
+<text x="722.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1a73e8" text-anchor="start">‹</text>
+<text x="789.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Link a desktop</text>
+<line x1="714.0" y1="82.0" x2="864.0" y2="82.0" stroke="#d6d3ca" stroke-width="1"/>
+<text x="789.0" y="118.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#1c1d20" text-anchor="middle">Allow local network</text>
+<text x="789.0" y="131.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#1c1d20" text-anchor="middle">access</text>
+<text x="722.0" y="145.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="start">When your phone and desktop are</text>
+<text x="722.0" y="155.4" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="start">on the same network, SimpleX</text>
+<text x="722.0" y="165.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="start">Chat connects them directly.</text>
+<text x="722.0" y="176.2" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="start">iOS will ask for permission. If</text>
+<text x="722.0" y="186.6" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="start">you don't allow it, the devices</text>
+<text x="722.0" y="197.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="start">connect through the internet or</text>
+<text x="722.0" y="207.4" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="start">a SimpleX relay.</text>
+<rect x="722.0" y="218.8" width="134.0" height="18.0" rx="9" fill="#1a73e8" stroke="#1a73e8" stroke-width="1"/>
+<text x="789.0" y="231.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#ffffff" text-anchor="middle">Continue</text>
+</g>
+<rect x="714.0" y="341.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="727.1" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="745.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">iPhone: local network</text>
+<text x="745.2" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">access</text>
+<rect x="16.0" y="398.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c16_398"><rect x="17" y="399" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c16_398)">
+<text x="28.0" y="410.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
+<text x="24.0" y="428.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1a73e8" text-anchor="start">‹</text>
+<text x="91.0" y="428.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Link a desktop</text>
+<line x1="16.0" y1="436.0" x2="166.0" y2="436.0" stroke="#d6d3ca" stroke-width="1"/>
+<text x="91.0" y="450.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#62666d" text-anchor="middle">Scan QR code from desktop</text>
+<rect x="36.0" y="456.1" width="110.0" height="110.0" rx="0" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<path d="M42.5 462.5h6.5v6.5h-6.5zM48.9 462.5h6.5v6.5h-6.5zM55.4 462.5h6.5v6.5h-6.5zM61.9 462.5h6.5v6.5h-6.5zM68.4 462.5h6.5v6.5h-6.5zM94.2 462.5h6.5v6.5h-6.5zM100.7 462.5h6.5v6.5h-6.5zM107.2 462.5h6.5v6.5h-6.5zM113.6 462.5h6.5v6.5h-6.5zM120.1 462.5h6.5v6.5h-6.5zM126.6 462.5h6.5v6.5h-6.5zM133.1 462.5h6.5v6.5h-6.5zM42.5 469.0h6.5v6.5h-6.5zM68.4 469.0h6.5v6.5h-6.5zM74.8 469.0h6.5v6.5h-6.5zM81.3 469.0h6.5v6.5h-6.5zM107.2 469.0h6.5v6.5h-6.5zM133.1 469.0h6.5v6.5h-6.5zM42.5 475.5h6.5v6.5h-6.5zM55.4 475.5h6.5v6.5h-6.5zM68.4 475.5h6.5v6.5h-6.5zM74.8 475.5h6.5v6.5h-6.5zM94.2 475.5h6.5v6.5h-6.5zM107.2 475.5h6.5v6.5h-6.5zM120.1 475.5h6.5v6.5h-6.5zM133.1 475.5h6.5v6.5h-6.5zM42.5 481.9h6.5v6.5h-6.5zM68.4 481.9h6.5v6.5h-6.5zM74.8 481.9h6.5v6.5h-6.5zM94.2 481.9h6.5v6.5h-6.5zM107.2 481.9h6.5v6.5h-6.5zM133.1 481.9h6.5v6.5h-6.5zM42.5 488.4h6.5v6.5h-6.5zM48.9 488.4h6.5v6.5h-6.5zM55.4 488.4h6.5v6.5h-6.5zM61.9 488.4h6.5v6.5h-6.5zM68.4 488.4h6.5v6.5h-6.5zM74.8 488.4h6.5v6.5h-6.5zM81.3 488.4h6.5v6.5h-6.5zM94.2 488.4h6.5v6.5h-6.5zM107.2 488.4h6.5v6.5h-6.5zM113.6 488.4h6.5v6.5h-6.5zM120.1 488.4h6.5v6.5h-6.5zM126.6 488.4h6.5v6.5h-6.5zM133.1 488.4h6.5v6.5h-6.5zM42.5 494.9h6.5v6.5h-6.5zM48.9 494.9h6.5v6.5h-6.5zM55.4 494.9h6.5v6.5h-6.5zM61.9 494.9h6.5v6.5h-6.5zM74.8 494.9h6.5v6.5h-6.5zM81.3 494.9h6.5v6.5h-6.5zM94.2 494.9h6.5v6.5h-6.5zM133.1 494.9h6.5v6.5h-6.5zM74.8 501.3h6.5v6.5h-6.5zM81.3 501.3h6.5v6.5h-6.5zM94.2 501.3h6.5v6.5h-6.5zM100.7 501.3h6.5v6.5h-6.5zM107.2 501.3h6.5v6.5h-6.5zM113.6 501.3h6.5v6.5h-6.5zM120.1 501.3h6.5v6.5h-6.5zM133.1 501.3h6.5v6.5h-6.5zM42.5 507.8h6.5v6.5h-6.5zM100.7 507.8h6.5v6.5h-6.5zM42.5 514.3h6.5v6.5h-6.5zM55.4 514.3h6.5v6.5h-6.5zM61.9 514.3h6.5v6.5h-6.5zM87.8 514.3h6.5v6.5h-6.5zM120.1 514.3h6.5v6.5h-6.5zM126.6 514.3h6.5v6.5h-6.5zM55.4 520.8h6.5v6.5h-6.5zM61.9 520.8h6.5v6.5h-6.5zM68.4 520.8h6.5v6.5h-6.5zM100.7 520.8h6.5v6.5h-6.5zM107.2 520.8h6.5v6.5h-6.5zM113.6 520.8h6.5v6.5h-6.5zM120.1 520.8h6.5v6.5h-6.5zM133.1 520.8h6.5v6.5h-6.5zM42.5 527.2h6.5v6.5h-6.5zM48.9 527.2h6.5v6.5h-6.5zM55.4 527.2h6.5v6.5h-6.5zM61.9 527.2h6.5v6.5h-6.5zM68.4 527.2h6.5v6.5h-6.5zM100.7 527.2h6.5v6.5h-6.5zM107.2 527.2h6.5v6.5h-6.5zM113.6 527.2h6.5v6.5h-6.5zM120.1 527.2h6.5v6.5h-6.5zM126.6 527.2h6.5v6.5h-6.5zM133.1 527.2h6.5v6.5h-6.5zM42.5 533.7h6.5v6.5h-6.5zM68.4 533.7h6.5v6.5h-6.5zM94.2 533.7h6.5v6.5h-6.5zM120.1 533.7h6.5v6.5h-6.5zM42.5 540.2h6.5v6.5h-6.5zM55.4 540.2h6.5v6.5h-6.5zM68.4 540.2h6.5v6.5h-6.5zM74.8 540.2h6.5v6.5h-6.5zM87.8 540.2h6.5v6.5h-6.5zM100.7 540.2h6.5v6.5h-6.5zM113.6 540.2h6.5v6.5h-6.5zM126.6 540.2h6.5v6.5h-6.5zM133.1 540.2h6.5v6.5h-6.5zM42.5 546.6h6.5v6.5h-6.5zM68.4 546.6h6.5v6.5h-6.5zM94.2 546.6h6.5v6.5h-6.5zM107.2 546.6h6.5v6.5h-6.5zM113.6 546.6h6.5v6.5h-6.5zM42.5 553.1h6.5v6.5h-6.5zM48.9 553.1h6.5v6.5h-6.5zM55.4 553.1h6.5v6.5h-6.5zM61.9 553.1h6.5v6.5h-6.5zM68.4 553.1h6.5v6.5h-6.5zM81.3 553.1h6.5v6.5h-6.5zM94.2 553.1h6.5v6.5h-6.5zM113.6 553.1h6.5v6.5h-6.5zM120.1 553.1h6.5v6.5h-6.5zM126.6 553.1h6.5v6.5h-6.5zM133.1 553.1h6.5v6.5h-6.5z" fill="#1c1d20" stroke="none" stroke-width="1"/>
+</g>
+<rect x="16.0" y="695.0" width="53.2" height="12.0" rx="3" fill="#ecebe5" stroke="none" stroke-width="1"/>
+<text x="42.6" y="704.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#6b6f76" text-anchor="middle">as today</text>
+<text x="74.2" y="704.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Scanner</text>
+<line x1="184.0" y1="518.0" x2="244.0" y2="518.0" stroke="#62666d" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="214.0" y="512.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">scan</text>
+<rect x="250.0" y="398.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c250_398"><rect x="251" y="399" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c250_398)">
+<text x="262.0" y="410.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
+<text x="258.0" y="428.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1a73e8" text-anchor="start">‹</text>
+<text x="325.0" y="428.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Verify connection</text>
+<line x1="250.0" y1="436.0" x2="400.0" y2="436.0" stroke="#d6d3ca" stroke-width="1"/>
+<text x="325.0" y="451.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#1c1d20" text-anchor="middle">Work laptop (new)</text>
+<text x="325.0" y="465.4" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">v7.x</text>
+<text x="258.0" y="485.2" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#62666d" text-anchor="start">Verify code with desktop</text>
+<rect x="258.0" y="490.8" width="134.0" height="20.0" rx="4" fill="#f2f1ec" stroke="none" stroke-width="1"/>
+<text x="325.0" y="504.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#1c1d20" text-anchor="middle">38104 72215 90463</text>
+<rect x="258.0" y="514.8" width="134.0" height="18.0" rx="9" fill="#1a73e8" stroke="#1a73e8" stroke-width="1"/>
+<text x="325.0" y="527.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#ffffff" text-anchor="middle">Confirm</text>
+<rect x="258.0" y="536.8" width="134.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="325.0" y="549.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1a73e8" text-anchor="middle">Cancel</text>
+</g>
+<rect x="250.0" y="695.0" width="53.2" height="12.0" rx="3" fill="#ecebe5" stroke="none" stroke-width="1"/>
+<text x="276.6" y="704.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#6b6f76" text-anchor="middle">as today</text>
+<text x="308.2" y="704.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Phone: verify the</text>
+<text x="308.2" y="715.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">code once</text>
+<rect x="438.0" y="398.0" width="380.0" height="238.0" rx="6" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<rect x="438.0" y="398.0" width="380.0" height="15.0" rx="6" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<rect x="438.0" y="407.0" width="380.0" height="6.0" rx="0" fill="#e9e7e1" stroke="none" stroke-width="1"/>
+<circle cx="447.0" cy="405.5" r="3.0" fill="#ec6a5e" stroke="none" stroke-width="1"/>
+<circle cx="457.0" cy="405.5" r="3.0" fill="#f4bf4f" stroke="none" stroke-width="1"/>
+<circle cx="467.0" cy="405.5" r="3.0" fill="#61c554" stroke="none" stroke-width="1"/>
+<text x="628.0" y="408.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="middle">SimpleX</text>
+<clipPath id="d438_398"><rect x="438" y="413" width="380" height="222" rx="5"/></clipPath>
+<g clip-path="url(#d438_398)">
+<rect x="438.0" y="413.0" width="112.0" height="223.0" rx="0" fill="#fbfaf7" stroke="none" stroke-width="1"/>
+<line x1="550.0" y1="413.0" x2="550.0" y2="636.0" stroke="#d6d3ca" stroke-width="1"/>
+<circle cx="452.0" cy="428.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="452.0" y="431.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">A</text>
+<text x="465.0" y="426.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1c1d20" text-anchor="start">Alice</text>
+<text x="465.0" y="435.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="400" fill="#62666d" text-anchor="start">Hello!</text>
+<circle cx="452.0" cy="453.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="452.0" y="456.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">B</text>
+<text x="465.0" y="451.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1c1d20" text-anchor="start">Bob</text>
+<text x="465.0" y="460.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="400" fill="#62666d" text-anchor="start">See you</text>
+<circle cx="452.0" cy="478.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="452.0" y="481.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">T</text>
+<text x="465.0" y="476.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1c1d20" text-anchor="start">Team</text>
+<text x="465.0" y="485.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="400" fill="#62666d" text-anchor="start">Deploy done</text>
+<circle cx="452.0" cy="503.0" r="8.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="452.0" y="506.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.4" font-weight="600" fill="#2a3b5a" text-anchor="middle">C</text>
+<text x="465.0" y="501.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1c1d20" text-anchor="start">Carol</text>
+<text x="465.0" y="510.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="400" fill="#62666d" text-anchor="start">Thanks</text>
+<text x="560.0" y="427.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#1c1d20" text-anchor="start">Verify connection</text>
+<line x1="550.0" y1="434.0" x2="818.0" y2="434.0" stroke="#d6d3ca" stroke-width="1"/>
+<text x="560.0" y="449.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#62666d" text-anchor="start">Verify code on mobile</text>
+<rect x="560.0" y="455.1" width="248.0" height="20.0" rx="4" fill="#f2f1ec" stroke="none" stroke-width="1"/>
+<text x="684.0" y="469.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="10" font-weight="600" fill="#1c1d20" text-anchor="middle">38104 72215 90463</text>
+<text x="560.0" y="486.6" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">Check that your phone shows the same code, then tap Confirm on</text>
+<text x="560.0" y="496.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">the phone.</text>
+</g>
+<rect x="438.0" y="641.0" width="53.2" height="12.0" rx="3" fill="#ecebe5" stroke="none" stroke-width="1"/>
+<text x="464.6" y="650.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#6b6f76" text-anchor="middle">as today</text>
+<text x="496.2" y="650.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Desktop: the same code</text>
+<line x1="836.0" y1="518.0" x2="896.0" y2="518.0" stroke="#62666d" stroke-width="1.3" marker-end="url(#ar)"/>
+<text x="866.0" y="512.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">Confirm</text>
+<rect x="902.0" y="398.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c902_398"><rect x="903" y="399" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c902_398)">
+<text x="914.0" y="410.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
+<text x="910.0" y="428.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#1a73e8" text-anchor="start">‹</text>
+<text x="977.0" y="428.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Use from desktop</text>
+<line x1="902.0" y1="436.0" x2="1052.0" y2="436.0" stroke="#d6d3ca" stroke-width="1"/>
+<rect x="910.0" y="442.0" width="134.0" height="38.0" rx="4" fill="#e4ecfa" stroke="none" stroke-width="1"/>
+<text x="915.0" y="453.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">Desktop linked. Next time,</text>
+<text x="915.0" y="463.4" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">connect from either device</text>
+<text x="915.0" y="473.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#1c1d20" text-anchor="start">without a QR code.</text>
+<text x="910.0" y="493.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">LINKED DESKTOPS</text>
+<rect x="908.0" y="498.0" width="138.0" height="19.0" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="912.0" y="511.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#1a73e8" text-anchor="start">Work laptop</text>
+<text x="1042.0" y="511.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#62666d" text-anchor="end">Connect</text>
+<line x1="910.0" y1="517.0" x2="1044.0" y2="517.0" stroke="#d6d3ca" stroke-width="1"/>
+<rect x="908.0" y="518.0" width="138.0" height="19.0" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="912.0" y="531.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#1a73e8" text-anchor="start">Link a desktop</text>
+<line x1="910.0" y1="537.0" x2="1044.0" y2="537.0" stroke="#d6d3ca" stroke-width="1"/>
+</g>
+<rect x="902.0" y="695.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="915.1" y="704.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="933.2" y="704.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Linked</text>
+</svg>
