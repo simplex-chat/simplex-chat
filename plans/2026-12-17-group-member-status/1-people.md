@@ -19,6 +19,7 @@ History is sent to a member that its caller checks; the function that sends it a
 | U2 | A host or moderator admitting a member before the member's connection completes | The member is introduced and receives history once |
 | U3 | A member joining, through an invitation, a group link or a channel's relays | Joining works as today, with several relays and repeated connection events |
 | U4 | A developer adding a group event | The event changes a member's status only through a named transition |
+| U5 | A member of a channel, after another member leaves or is removed | The member stays left or removed until it joins again as a new member |
 
 ## 3. Product surface
 
@@ -29,6 +30,7 @@ History is sent to a member that its caller checks; the function that sends it a
 | History to a new member | hosts and relays | sent where the caller checks admission | sent only to an admitted member |
 | A member approved or accepted before its connection completes, then connected | hosts | introduced and sent history at admission and again at connection | once |
 | `/leave` for a group the user was removed from, or that was deleted | terminal app and bots | the group is marked as left, and a leave message is sent | refused before sending; the apps do not offer it |
+| A relay's introduction of, or a join with the member ID of, a member that left or was removed, in a channel | subscribers, relays | the member made current again | refused |
 
 ## 4. Flows
 
@@ -53,6 +55,7 @@ sequenceDiagram
 | R4 (U2) | A member admitted before its connection completes is introduced and sent history at admission only. |
 | R5 (U3) | A transition that a repeated event or a second relay causes again starts also from its own result. |
 | R6 (U4) | The statuses in the database, the API and the apps stay as they are; only how they are written changes. |
+| R7 (U5) | In channels, an introduction or a join with the same member ID does not make a member that left or was removed current again. |
 
 ```mermaid
 stateDiagram-v2

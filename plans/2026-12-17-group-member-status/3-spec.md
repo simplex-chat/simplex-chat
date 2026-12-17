@@ -88,7 +88,7 @@ Simplex.Chat.Library.Internal: `sendHistory :: User -> GroupInfo -> AdmittedMemb
 | `MTJoinFailed` | Accepted | Invited | C:3007, C:3008 |
 | `MTLinkInvited a` | Unknown, Accepted, PendingApproval, PendingReview, Rejected | `acceptanceStatus a` | S:849 (G:857) |
 | `MTLinkRejected` | Unknown, Rejected | Rejected | S:857 (G:857) |
-| `MTRejoined a` | every status | `acceptanceStatus a` | I:1070 |
+| `MTRejoined a` | Unknown, Accepted, Connected | `acceptanceStatus a` | I:1070 |
 | `MTConnected` | Accepted, IntroInvited, Announced, Connected | Connected | S:906, S:910, S:944, S:964, S:1000 |
 | `MTApproved` | PendingApproval | Connected | C:3037 |
 | `MTReviewed` | PendingReview | Connected | C:3061 |
@@ -100,7 +100,7 @@ Simplex.Chat.Library.Internal: `sendHistory :: User -> GroupInfo -> AdmittedMemb
 | `MTAdmittedForReview` | every status | PendingReview | S:3003 |
 | `MTAnnounced` | Unknown | Announced | S:3347 (G:3700), S:3358 (G:3672) |
 | `MTAnnouncedForReview` | Unknown | PendingReview | S:3347 (G:3700), S:3358 (G:3672) |
-| `MTIntroducedByRelay` | every status | Introduced | S:3419 (G:3650) |
+| `MTIntroducedByRelay` | Unknown, Introduced, Announced | Introduced | S:3419 (G:3650) |
 | `MTIntroInvited` | Introduced, Announced, Unknown | IntroInvited | S:3452, S:3480 |
 | `MTRelayRejected` | Invited | Left | S:834 |
 | `MTLeft` | Unknown, PendingApproval, PendingReview, Introduced, IntroInvited, Accepted, Announced, Connected, Complete, Creator | Left | S:3924 (I:2284), C:3363 |
@@ -169,6 +169,8 @@ What receivers do differently, for events of released senders of every version:
 |---|---|---|
 | an introduction forwarded again for a member that is connected | the member set back to introduction invited, and a second connection | refused |
 | a link rejection after a relay accepted the user | applied | refused; released relays send no rejection |
+| a relay's introduction of a member that left or was removed (channels) | the member made current again | refused |
+| a join at a relay with the member ID of a member that left or was removed (channels) | the member made current again | refused |
 | the connection of a member that the host approved, reviewed or another moderator accepted before it completed | the member introduced and sent history at admission and again at connection | at admission only |
 
 Released senders are unaffected: no message they send changes.
@@ -212,6 +214,8 @@ No migration. `member_status` keeps its values (R6).
 | R4 | Groups.hs, "approval before the connection completes introduces the member once": the host approves a waiting member whose connection has not completed; one introduction and one history when it completes | scenario | fails |
 | R4 | Groups.hs, "acceptance before the connection completes, then the connection": a member waiting for review is accepted before its connection completes; it is connected once the connection completes, introduced once | scenario | fails |
 | R2 | Groups.hs, "leaving a group after removal is refused": the error, and no leave message at the other members | scenario | fails |
+| R7 | Groups.hs, channels, "relay refuses a join with the member ID of a member that left": a moderator leaves, then sends a signed join with its member ID and key to the relay | scenario | fails |
+| R7 | Groups.hs, channels, "introduction of a member that left is refused": a relay's x.grp.mem.intro of a subscriber that left, sent past the API | scenario | fails |
 | R1-R6 | the group, chat relay and directory tests: unchanged expectations | scenario | passes |
 
 CI selection of the pull request:
