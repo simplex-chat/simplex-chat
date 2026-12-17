@@ -176,7 +176,7 @@ public var parseSimpleXMarkdownText: (String) -> ParsedMarkdown? = { s in
     return nil
 }
 
-public func chatJsonLength(_ s: String) -> Int {
+public var chatJsonLength: (String) -> Int = { s in
     var c = s.cString(using: .utf8)!
     return Int(chat_json_length(&c))
 }
@@ -194,7 +194,7 @@ public struct ParsedMarkdown: Decodable {
     public var markdownBlocks: [MarkdownBlock]?
 }
 
-public func parseServerAddress(_ s: String) -> ServerAddress? {
+public var parseServerAddress: (String) -> ServerAddress? = { s in
     var c = s.cString(using: .utf8)!
     if let cjson = chat_parse_server(&c) {
          if let d = dataFromCString(cjson) {
