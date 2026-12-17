@@ -63,11 +63,13 @@ case "$mode" in
     done
     ;;
   apple)
-    build "$out/macos-arm64" -DCMAKE_OSX_ARCHITECTURES=arm64
-    run_tests "$out/macos-arm64" ""
-    size macos-arm64 "$out/macos-arm64/libsxlayout.dylib" strip -x
-    build "$out/macos-x86_64" -DCMAKE_OSX_ARCHITECTURES=x86_64
-    size macos-x86_64 "$out/macos-x86_64/libsxlayout.dylib" strip -x
+    for arch in arm64 x86_64; do
+      build "$out/macos-$arch" -DCMAKE_OSX_ARCHITECTURES=$arch
+      if [ "$arch" = "$(uname -m)" ]; then
+        run_tests "$out/macos-$arch" ""
+      fi
+      size "macos-$arch" "$out/macos-$arch/libsxlayout.dylib" strip -x
+    done
     for sdk in iphoneos iphonesimulator; do
       build "$out/ios-$sdk" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES=arm64 \
         -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DSXL_TESTS=OFF

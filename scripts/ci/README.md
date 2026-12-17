@@ -190,7 +190,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   |---|---|---|---|---|
   | build-linux | ubuntu-22.04 x86_64 | `linux`, `android` | Linux x86-64; Android armeabi-v7a and arm64-v8a with the apps' NDK 23.1.7779620 | Linux x86-64 |
   | layout-arm | ubuntu-24.04-arm | `linux`, `armhf` | Linux aarch64; 32-bit ARM Linux, static | both; the 32-bit programs natively, or under qemu-arm on a runner without 32-bit mode |
-  | build-ios | macos-latest | `apple` | macOS arm64 and x86_64; iOS arm64 for devices and the simulator | macOS arm64 |
+  | build-ios | macos-latest | `apple` | macOS arm64 and x86_64; iOS arm64 for devices and the simulator | macOS of the runner's architecture |
   | build-windows | windows-latest, MSYS2 UCRT64 | `windows` | Windows x86-64 | Windows x86-64 |
 
   - `sxlayout-api`: the C API of include/sxlayout.h: both text width modes, right to left, a changed text measured alone
