@@ -24,6 +24,7 @@ import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -77,5 +78,21 @@ class ChatWallpaperTest {
       assertEquals(4 to 3, shown.last()!!.let { it.width to it.height })
     }
     file.delete()
+  }
+
+  @Test
+  fun aCachedWallpaperIsShownInTheFirstComposition() = runComposeUiTest {
+    val filename = "test-wallpaper-${System.nanoTime()}.png"
+    val cached = ImageBitmap(4, 3)
+    WallpaperType.cachedImages[filename] = cached
+    try {
+      val type = WallpaperType.Image(filename, null, null)
+      val shown = mutableListOf<ImageBitmap?>()
+      setContent { shown += type.loadedImage() }
+      waitForIdle()
+      assertSame(cached, shown.first(), "the first composition shows the cached bitmap")
+    } finally {
+      WallpaperType.cachedImages.remove(filename)
+    }
   }
 }
