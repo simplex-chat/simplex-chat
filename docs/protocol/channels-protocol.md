@@ -215,7 +215,8 @@ When a subscriber receives a signed message:
 
 3. No signature is present: the message is accepted only if the event does not require a signature (i.e., the channel does not use relays, or the event is a content message).
 
-If verification fails for a message that requires a signature, the message is rejected and a bad signature event is shown to the user.
+If a group signature fails verification against the sender's known key, the message is rejected for every event,
+and a bad signature event is shown to the user.
 
 ### Rosters
 
