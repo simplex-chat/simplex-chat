@@ -125,7 +125,9 @@ A client tests a chat relay address:
    containing `challenge` - 32 random bytes.
 3. The relay signs the challenge with the private key of its address link,
    and accepts the request with `x.grp.relay.test` message containing the `challenge` and the `signature`.
-4. The client waits for the reply for up to 40 seconds, and then deletes the connection.
+4. The client verifies the signature of the challenge with the root key of the relay address link.
+   The test passes when the signature verifies, and fails when it is absent or invalid,
+   or when the reply does not arrive within 40 seconds. The client then deletes the connection.
 
 ### Relay capabilities and web preview
 
