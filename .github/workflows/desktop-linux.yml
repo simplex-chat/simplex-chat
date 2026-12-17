@@ -273,6 +273,11 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Test JNI library with -Xcheck:jni and NMT
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: java -Xcheck:jni -XX:NativeMemoryTracking=summary scripts/ci/desktop-linux/jni-test.java apps/multiplatform/release/main/app/simplex/lib/app/resources/libapp-lib.so tests/fixtures/test.jpg
+
       - name: Start app with OpenGL on Debian 13
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 5

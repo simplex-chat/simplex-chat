@@ -502,6 +502,9 @@ class ChangesTest(GitRepoTest):
     def test_nix_change_runs_the_android_workflow_and_builds_the_ios_core(self):
         self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android", "ios-core"})
 
+    def test_desktop_jni_library_change_builds_kotlin_and_runs_the_desktop_workflow(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/commonMain/cpp/desktop/simplex-api.c"), {"kotlin", "desktop-linux"})
+
     def test_dependency_change_builds_the_core_and_runs_the_android_and_desktop_workflows(self):
         self.assertEqual(self.builds("cabal.project"), {"haskell", "android", "desktop-linux", "store-service", "ios-core"})
 

@@ -1,10 +1,10 @@
 # Desktop app CI on Linux
 
-`.github/workflows/desktop-linux.yml` builds the desktop app from the branch on a GitHub runner (Ubuntu 24.04), starts it twice in Debian 13 with Mesa's OpenGL ([OpenGL](#opengl)), runs its JVM tests (`:common:desktopTest`), and drives the app on a virtual display: onboarding to the chat list, then the chat list with the toolbar at the bottom (the default) and at the top. On request it also runs Claude Code driving the same path, a test backend, and the latest release as a baseline.
+`.github/workflows/desktop-linux.yml` builds the desktop app from the branch on a GitHub runner (Ubuntu 24.04), tests its JNI library with the JVM's checks ([JNI library](#jni-library)), starts it twice in Debian 13 with Mesa's OpenGL ([OpenGL](#opengl)), runs its JVM tests (`:common:desktopTest`), and drives the app on a virtual display: onboarding to the chat list, then the chat list with the toolbar at the bottom (the default) and at the top. On request it also runs Claude Code driving the same path, a test backend, and the latest release as a baseline.
 
 ## Running it
 
-build.yml runs the workflow for a pull request that changes it, its scripts or cabal.project ([app workflows](../README.md#app-workflows)). Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`: [CI on GitHub's runners](../README.md) says how and lists the inputs.
+build.yml runs the workflow for a pull request that changes it, its scripts, cabal.project or the app's JNI library ([app workflows](../README.md#app-workflows)). Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`: [CI on GitHub's runners](../README.md) says how and lists the inputs.
 
 Every run builds the core library, and the backend when it's asked for, from the branch's own Haskell code. It reuses an earlier build only when the sources are unchanged, as an artifact of the same branch named after a hash of its sources (30 days): for the core `src/**`, `cabal.project`, `simplex-chat.cabal`, `PRIVACY.md` and the build scripts, for the backend `src/**`, the CLI's and the directory's sources, `cabal.project`, `simplex-chat.cabal` and its build script. So a branch that changes core and app code together tests both. The workflow saves no Actions caches, which this repository evicts within hours and shares with `build.yml`.
 
@@ -14,7 +14,7 @@ Every run builds the core library, and the backend when it's asked for, from the
 |---|---|---|
 | `plan` | chooses the jobs, finds earlier core and backend builds | 10 s |
 | `core` | `scripts/desktop/build-lib-linux.sh` via `build-core.sh` | skipped when reused, about 24 min not |
-| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `opengl-test.sh`, desktopTest with the snapshots, `smoke-test.sh` | 13–16 min: build 3.5–4.7, OpenGL test 1.7, desktopTest 1.6–2.2, smoke test 3.9–5.2, the other steps 2–3 |
+| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `jni-test.java`, `opengl-test.sh`, desktopTest with the snapshots, `smoke-test.sh` | 13–16 min: build 3.5–4.7, OpenGL test 1.7, desktopTest 1.6–2.2, smoke test 3.9–5.2, the other steps 2–3 |
 | `claude` (opt-in) | after `app` passed: its distributable at the first screen, then Claude Code drives it | about 4 min, Claude 3 |
 | `backend` (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
 | `release` (opt-in) | the latest release's .deb for this Ubuntu, onboarding only, to tell a branch's failure from the runner's | 1.5 min |
@@ -25,10 +25,15 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 
 - `ui`: the UI driver. Compose for Desktop has no accessibility tree on Linux, so it finds text on screenshots by OCR (tesseract) and acts with xdotool on an Xvfb display. `ui` alone prints its commands: start (with app settings), shot, text, find, wait, click, right-click, click-text, scroll, type, key, avatar (a profile image's colour), ink (a text's height), do (several in a row), stop. `screen-text.py`, `screen-colour.py` and `screen-ink.py` are its helpers.
 - `smoke-test.sh <app dir> <out dir> [start|onboarding|setup|backend]`: the scripted cases; the default is onboarding, a local group, both layouts, and `tests/fixtures/test.jpg` and `logo-large-rgba.png` picked in the file dialog, resized by the core, previewed and sent in the group. `setup` also creates a local group and makes the test SMP server the app's only names server; `backend` does that, connects to the seeded name, and checks both layouts.
+- `jni-test.java <libapp-lib.so> <image>`: each function of the app's JNI library that takes strings, and a null string ([JNI library](#jni-library)).
 - `opengl-test.sh <app dir> <out dir>`: two starts of the app with Mesa's OpenGL, in a Debian 13 container ([OpenGL](#opengl)).
 - `backend.sh start <tar.gz> <dir>` / `stop <dir>`: the test backend, below.
 - `claude-test.sh`, `claude-test.md` (the prompt), `claude-scope` (whether the prompt uses the test backend, and optionally the session's turns and budget), `claude-guard.py`, `claude-usage.py`: the Claude job.
 - `build-core.sh`, `install-core.sh`, `build-backend.sh`, `earlier-run.sh`, `release-app.sh`, `test-summary.py`: builds, reuse and reports.
+
+## JNI library
+
+The app job's step "Test JNI library with -Xcheck:jni and NMT" runs `jni-test.java` in Java's source-file mode with the job's JDK and the options `-Xcheck:jni` and `-XX:NativeMemoryTracking=summary`. The program loads the distributable's `libapp-lib.so`, as the app does, starts the core's runtime (`initHS`) and opens a new database. It then calls each function of the library that takes strings, and `chatJsonLength` with a null string, for which the core receives an empty string. Its class has the package and the name of the app's Core.kt, `chat.simplex.common.platform.CoreKt`, as the names of the library's functions contain them. When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error, and the step fails. The step is limited to 5 minutes.
 
 ## OpenGL
 
