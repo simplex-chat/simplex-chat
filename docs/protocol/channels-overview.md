@@ -1,4 +1,4 @@
-Revision 1, 2026-04-28
+Revision 2, 2026-12-17
 
 # SimpleX Channels: stateful information delivery and management
 
@@ -160,7 +160,12 @@ The root key is a bootstrap key - it certifies owners, then need not be used aga
 
 The channel link is the out-of-band trust anchor - relays and SMP routers cannot modify link content. All members announce their signing keys on joining. Owner keys are verifiable against the link. Role changes (promoting members to admin, moderator) are signed by owners at the protocol level.
 
-A planned extension will record role changes as a linearly ordered signed roster log with consistent sequencing across all owners, relays, and subscribers. This linearization prevents ambiguous roster states from concurrent unordered changes, and creates a verifiable chain of trust from the channel link through owners to all elevated roles. Out-of-band key verification for non-owner members will further extend this to E2E encrypted conversations.
+The owner records the members with elevated roles and their keys in a roster, signed by the owner,
+with a version that increases with each change (see [Rosters](./channels-protocol.md#rosters)).
+A planned extension will order the roster changes consistently across all owners, relays, and subscribers.
+This linearization prevents ambiguous roster states from concurrent unordered changes,
+and creates a verifiable chain of trust from the channel link through owners to all elevated roles.
+Out-of-band key verification for non-owner members will further extend this to E2E encrypted conversations.
 
 ### Governance
 
@@ -179,6 +184,9 @@ The low-level protocol supports multiple owners from the initial release. The ap
 - **Owners** create the channel, hold the authoritative state and private keys on their devices, publish content, and manage the member roster. Owners sign administrative messages and optionally content messages. A channel must have at least one owner.
 
 - **Relays** receive content from owners and members with posting rights, optionally cache it, and forward it to subscribers. They accept new subscriber connections and introduce them to the channel owners. Relays cannot author messages. A channel must have at least one active relay. Relays are ordinary SimpleX clients - a relay can be operated by anyone (a channel operator, a third-party service provider, or a self-hosted instance) and each creates its own contact address link, bound to the channel's identity. The relay's relationship with the channel is transient - owners can add and remove relays without changing the channel's identity.
+  Relays can publish web previews of the channels they serve
+  (see [Relay capabilities and web preview](./channels-protocol.md#relay-capabilities-and-web-preview)),
+  and clients can test relay addresses (see [Relay test](./channels-protocol.md#relay-test)).
 
 - **Subscribers** connect to relays and receive content. They cannot send messages by default, but can be given posting rights.
 
@@ -195,7 +203,9 @@ For protocol-level detail - wire formats, message types, signing and verificatio
 
 - **Double ratchet with post-quantum KEM** (inherited from [SimpleX agent layer](https://github.com/simplex-chat/simplexmq/blob/stable/protocol/agent-protocol.md)) - end-to-end encryption for all SMP transport. Not channel-specific - channels inherit it by being built on the agent layer. Future E2E side conversations (support scope, member DMs, private channels) will use the same mechanism.
 
-Content messages are not signed by default to preserve cryptographic deniability - see [Signing scope](#signing-scope-roster-only-content-optional). Owners may opt into signing all content in a future release.
+Content messages are not signed by default to preserve cryptographic deniability -
+see [Signing scope](#signing-scope-roster-only-content-optional).
+Owners can sign all content with the channel preference to sign messages, or sign individual messages.
 
 
 ## Security
@@ -222,7 +232,8 @@ By default, only roster-modifying and administrative messages are signed. Conten
 
 2. **Proportional defense.** Changes to roster, channel profile, and permissions can be disruptive and irreversible - they must be authenticated at processing time. Content manipulation is detectable post-hoc through cross-relay consistency, and the authoritative record on the owner's device is unaffected.
 
-Owners will be able to opt into signing content on a per-channel or per-message basis - some publishers want non-repudiable authorship, others prefer deniability.
+Owners can opt into signing content on a per-channel or per-message basis -
+some publishers want non-repudiable authorship, others prefer deniability.
 
 ### Threat model
 
@@ -304,7 +315,8 @@ Currently, relays send recent cached history on join but do not support navigati
 
 ### Transcript integrity
 
-- **Opt-in content signing.** Per-channel or per-message choice to sign content, making it non-repudiable. This will be released in SimpleX Chat v7.
+- **Opt-in content signing.** Per-channel or per-message choice to sign content, making it non-repudiable.
+  It is available (see [Signing scope](#signing-scope-roster-only-content-optional)).
 - **Subscriber transcript acknowledgment.** Subscribers periodically sign a digest of received history ("I've seen it" rather than "I've authored it"), enabling detection of relay manipulation through diverging digests.
 - **Merkle tree signing.** Owner periodically publishes a signed Merkle root. Subscribers verify their copies against the owner's authoritative record.
 
@@ -316,7 +328,13 @@ Currently, relays send recent cached history on join but do not support navigati
 
 ### Relay addition and removal
 
-Dynamic relay addition with cache population from existing relays or owner. Relay removal with subscriber migration. Relay rotation with continuity - new relay connects before old relay is removed. It will be added in v6.5.x.
+Owners can add relays to a channel, announced to subscribers, and relay operators can leave a channel and reject it
+(see [Relay addition](./channels-protocol.md#relay-addition)
+and [Relay rejection](./channels-protocol.md#relay-rejection)).
+Subscribers connect to added relays and remove relays that the channel link no longer lists,
+when their app retrieves the channel link data.
+Planned: cache population of a new relay from existing relays or owner,
+and relay rotation with continuity - new relay connects before old relay is removed.
 
 ### Governance evolution
 

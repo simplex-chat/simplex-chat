@@ -166,6 +166,7 @@ The context of a conversation is the same string over which message signatures a
 - In a direct chat it is a hash derived from the state of the end-to-end encryption, which only the two sides hold.
 - In a group it is the member's identifier together with the member's signing key.
 - In a channel it is the channel's identifier together with the member's identifier, or the channel's identifier alone when a message is sent in the name of the channel.
+  The proof in the profile of a channel member is bound also to the member's signing key.
 
 A session with a server is identified by the TLS session identifier, which both sides derive from the TLS handshake and which differs on every connection.
 
