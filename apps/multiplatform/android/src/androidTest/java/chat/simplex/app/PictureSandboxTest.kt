@@ -1,6 +1,8 @@
 package chat.simplex.app
 
+import android.app.Instrumentation
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.system.OsConstants
@@ -14,6 +16,7 @@ import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatPrepareImage
 import chat.simplex.testjni.SignalHandlers
+import chat.simplex.testjni.ThreadClamps
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -26,6 +29,8 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+
+private const val MAX_UTILIZATION = 1024
 
 @RunWith(AndroidJUnit4::class)
 class PictureSandboxTest {
@@ -133,6 +138,53 @@ class PictureSandboxTest {
     assertEquals(5, statusWithIgnored(SignalHandlers.deadlineSignal(), jpeg))
     assertEquals(0, statusWithIgnored(null, jpeg))
   }
+
+  @Test
+  fun utilizationClamps() {
+    val unavailable = ThreadClamps.setMinimum(Process.myTid(), 0)
+    if (unavailable != 0) {
+      assertTrue("sched_setattr: errno $unavailable", unavailable == OsConstants.EINVAL || unavailable == OsConstants.EOPNOTSUPP)
+      report("utilizationClamps: the kernel lacks uclamp, sched_setattr returned errno $unavailable")
+      return
+    }
+    val jpeg = file("clamped.jpg", compressed(Bitmap.CompressFormat.JPEG, 1280, 720))
+    try {
+      clampAll(0)
+      var status = -1
+      val still = thread {
+        val (info, image) = open(jpeg.path, picked = 0)
+        status = chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
+      }
+      var boostedWhileRunning = false
+      while (still.isAlive) if (MAX_UTILIZATION in minimums() && still.isAlive) boostedWhileRunning = true
+      still.join()
+      assertEquals(0, status)
+      assertTrue(boostedWhileRunning)
+      val (_, gif) = open(asset("animated.gif").path, picked = 0)
+      val frame = ImageBitmap(160, 128)
+      clampAll(0)
+      assertEquals(500, chatImageNextFrame(gif, frame))
+      assertTrue(MAX_UTILIZATION in minimums())
+      val boostedBeforeFrame = clampAll(MAX_UTILIZATION)
+      assertEquals(500, chatImageNextFrame(gif, frame))
+      chatImageClose(gif)
+      assertTrue(boostedBeforeFrame.any { ThreadClamps.minimum(it) == 0 })
+      val boostedBeforePrepare = clampAll(MAX_UTILIZATION)
+      assertEquals("prepared", prepared(jpeg.path, """{"picked":true,"square":false,"previewMaxSize":14000}""").getString("type"))
+      assertTrue(boostedBeforePrepare.any { ThreadClamps.minimum(it) == 0 })
+    } finally {
+      clampAll(0)
+    }
+  }
+
+  private fun threads(): List<Int> = File("/proc/self/task").list().orEmpty().map { it.toInt() }
+
+  private fun minimums(): List<Int> = threads().map { ThreadClamps.minimum(it) }
+
+  private fun clampAll(minimum: Int): List<Int> = threads().filter { ThreadClamps.setMinimum(it, minimum) == 0 }
+
+  private fun report(line: String) =
+    InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, "$line\n") })
 
   private fun statusWithIgnored(signal: Int?, jpeg: File): Int {
     if (signal != null) assertTrue(SignalHandlers.ignore(signal))

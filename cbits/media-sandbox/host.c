@@ -17,6 +17,9 @@
 #ifdef __linux__
 #include <sys/syscall.h>
 #endif
+#ifdef __ANDROID__
+#include <linux/sched.h>
+#endif
 #ifdef __APPLE__
 #include <sys/event.h>
 #endif
@@ -1150,6 +1153,26 @@ static int execute(worker *w)
   return status;
 }
 
+#ifdef __ANDROID__
+#define MAX_UTILIZATION 1024u
+
+struct sched_attributes {
+  uint32_t size, policy;
+  uint64_t flags;
+  int32_t nice;
+  uint32_t priority;
+  uint64_t runtime, deadline, period;
+  uint32_t util_min, util_max;
+};
+
+static void clamp_utilization(uint32_t minimum)
+{
+  struct sched_attributes attributes = {.size = sizeof(attributes), .flags = SCHED_FLAG_KEEP_ALL | SCHED_FLAG_UTIL_CLAMP_MIN, .util_min = minimum};
+
+  syscall(__NR_sched_setattr, 0, &attributes, 0);
+}
+#endif
+
 static void serve(worker *w)
 {
   set_worker(w);
@@ -1163,6 +1186,9 @@ static void serve(worker *w)
     unlock_worker(w);
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
+#endif
+#ifdef __ANDROID__
+    clamp_utilization(w->session->call == CALL_DISPLAY && !w->session->frame_read ? MAX_UTILIZATION : 0);
 #endif
     w->status = execute(w);
     w->session = NULL;
@@ -1533,6 +1559,7 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
   session->env.deadline_ns = deadline_ns;
   if ((status = host_guarded(session, next_frame, &call)) != 0 || (status = host_read_frame(session, call.record, order, pixels, row_bytes, duration)) != 0)
     return stop_frames(session, status);
+  session->frame_read = 1;
   return 0;
 }
 

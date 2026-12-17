@@ -45,6 +45,7 @@ struct sandbox {
   sandbox_header header;
   uint32_t frame_width;
   uint32_t frame_height;
+  int frame_read;
   int frames_failure;
   char message[SANDBOX_MESSAGE_SIZE];
   volatile sig_atomic_t in_module;
