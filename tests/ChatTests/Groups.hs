@@ -39,7 +39,7 @@ import qualified Data.Text as T
 import Simplex.Chat.Badges (FileSizeLimits (..))
 import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
 import Simplex.Chat.Core (sendChatCmdStr)
-import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, getShortLinkConnReq, memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
+import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, encodeXMemberConnInfo, getShortLinkConnReq, getShortLinkConnReq', memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonChatInfo, toChatType)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
@@ -137,6 +137,7 @@ chatGroupTests = do
     it "remove member with messages (full deletion is enabled)" testDeleteMemberWithMessages
     it "remove member with messages mark deleted" testDeleteMemberMarkMessagesDeleted
     it "remove member - delete messages of left/removed members" testDeleteMemberMessagesLeftRemoved
+    it "leaving a group after removal is refused" testGroupLeaveAfterRemovalRefused
     it "file chunks from a member who did not send the file are ignored" testGroupFileChunkOtherMember
 #if defined(dbPostgres)
     it "should stop a message error update at its time limit" testGroupMsgErrorsTimeLimit
@@ -440,6 +441,8 @@ chatGroupTests = do
       it "should delete channel and clean up relay connections" testChannelDeleteGroupCleanup
       it "owner should leave channel (signed)" testChannelOwnerLeave
       it "subscriber should leave channel (signed)" testChannelSubscriberLeave
+      it "introduction of a member that left is refused" testChannelIntroOfLeftMemberRefused
+      it "relay refuses a join with the member ID of a member that left" testChannelRejoinWithMemberIdRefused
       it "relay should leave channel" testChannelRelayLeave
       it "owner should update profile in channel (signed)" testChannelOwnerProfileUpdate
       it "subscriber should update profile in channel (signed)" testChannelSubscriberProfileUpdate
@@ -2454,6 +2457,26 @@ testDeleteMemberMessagesLeftRemoved =
       bob #$> ("/_get chat #1 count=4", chat, [(0, "1 [marked deleted by alice]"), (0, "2 [marked deleted by alice]"), (0, "left (signed) [marked deleted by alice]"), (0, "removed dan (signed)")])
       cath #$> ("/_get chat #1 count=3", chat, [(1, "1"), (0, "2"), (1, "left (signed)")])
       dan #$> ("/_get chat #1 count=4", chat, [(0, "1"), (1, "2"), (0, "left (signed)"), (0, "removed you (signed)")])
+
+testGroupLeaveAfterRemovalRefused :: HasCallStack => TestParams -> IO ()
+testGroupLeaveAfterRemovalRefused =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+      alice ##> "/rm team cath"
+      concurrentlyN_
+        [ alice <## "#team: you removed cath from the group (signed)",
+          bob <## "#team: alice removed cath from the group (signed)",
+          do
+            cath <## "#team: alice removed you from the group (signed)"
+            cath <## "use /d #team to delete the group"
+        ]
+      cath ##> "/leave #team"
+      cath <##. "chat db error: SEInvalidMemberStatusUpdate {groupMemberId = "
+      withCCTransaction cath (\db -> DB.query db "SELECT member_status FROM group_members WHERE local_display_name = ?" (Only ("cath" :: T.Text)))
+        `shouldReturn` [Only ("removed" :: T.Text)]
+      alice #> "#team hello"
+      bob <# "#team alice> hello"
 
 testGroupFileChunkOtherMember :: HasCallStack => TestParams -> IO ()
 testGroupFileChunkOtherMember =
@@ -14120,6 +14143,87 @@ testChannelSubscriberLeave ps =
     checkMemberStatus cc name expected =
       (map (\(Only s) -> s) <$> withCCTransaction cc (\db -> DB.query db "SELECT member_status FROM group_members WHERE local_display_name = ?" (Only name) :: IO [Only T.Text]))
         `shouldEventuallyReturn` maybeToList expected
+
+testChannelIntroOfLeftMemberRefused :: HasCallStack => TestParams -> IO ()
+testChannelIntroOfLeftMemberRefused ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan ->
+          withNewTestChat ps "eve" eveProfile $ \eve -> do
+            createChannel1Relay "team" alice bob cath dan eve
+            promoteChannelMember "team" alice bob cath [dan, eve]
+            threadDelay 1000000
+            cath #> "#team hello from cath"
+            bob <# "#team cath> hello from cath"
+            concurrentlyN_
+              [ alice <# "#team cath> hello from cath [>>]",
+                do
+                  dan <### [EndsWith "updated to cath"]
+                  dan <## "#team: bob introduced cath (Catherine) in the channel"
+                  dan <# "#team cath> hello from cath [>>]",
+                do
+                  eve <### [EndsWith "updated to cath"]
+                  eve <## "#team: bob introduced cath (Catherine) in the channel"
+                  eve <# "#team cath> hello from cath [>>]"
+              ]
+            threadDelay 1000000
+            cath ##> "/leave #team"
+            cath <## "#team: you left the group"
+            cath <## "use /d #team to delete the group"
+            bob <## "#team: cath left the group (signed)"
+            alice <## "#team: cath left the group (signed)"
+            memberStatusByName dan "cath" `shouldEventuallyReturn` ["left"]
+            cathMemId <- memberIdByName dan "cath"
+            danConnId <- relayConnIdToMember bob "dan"
+            agentSendBody bob danConnId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemIntro (MemberInfo cathMemId GRMember Nothing cathProfile Nothing) Nothing)
+            dan <##. "chat db error: SEInvalidMemberStatusUpdate {groupMemberId = "
+            memberStatusByName dan "cath" `shouldReturn` ["left"]
+
+testChannelRejoinWithMemberIdRefused :: HasCallStack => TestParams -> IO ()
+testChannelRejoinWithMemberIdRefused ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        threadDelay 1000000
+        alice ##> "/mr #team cath moderator"
+        alice <## "#team: you changed the role of cath to moderator (signed)"
+        concurrentlyN_
+          [ bob <## "#team: alice changed the role of cath from observer to moderator (signed)",
+            cath <## "#team: alice changed your role from observer to moderator (signed)"
+          ]
+        threadDelay 1000000
+        cath ##> "/leave #team"
+        concurrentlyN_
+          [ do
+              cath <## "#team: you left the group"
+              cath <## "use /d #team to delete the group",
+            bob <## "#team: cath left the group (signed)",
+            alice <## "#team: cath left the group (signed)"
+          ]
+        sendRelayJoinWithMembership cath 1
+        bob <##. "chat db error: SEInvalidMemberStatusUpdate {groupMemberId = "
+        memberStatusByName bob "cath" `shouldReturn` ["left"]
+
+sendRelayJoinWithMembership :: TestCC -> GroupId -> IO ()
+sendRelayJoinWithMembership cc groupId =
+  withCCUser cc $ \user -> do
+    let joinRelay = do
+          cxt <- chatStoreCxt
+          g@(GIK gInfo _) <- withStore $ \db -> getGroupInfoKeys db cxt user groupId
+          relayMems <- withStore' $ \db -> getGroupRelayMembers db cxt user gInfo
+          forM_ [(rId, rLink) | GroupMember {memberId = rId, relayLink = Just rLink} <- relayMems] $ \(relayMemberId, rLink) -> do
+            (_, _, cReq, _) <- getShortLinkConnReq' NRMInteractive user rLink
+            (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
+            dm <- encodeXMemberConnInfo PQSupportOff g relayMemberId cathProfile
+            void $ withAgent $ \a -> joinConnection a NRMInteractive (aUserId user) connId True cReq dm PQSupportOff SMSubscribe
+    runExceptT joinRelay `runReaderT` chatController cc >>= either (fail . show) (\_ -> pure ())
+
+memberStatusByName :: TestCC -> T.Text -> IO [T.Text]
+memberStatusByName cc name =
+  map fromOnly <$> withCCTransaction cc (\db -> DB.query db "SELECT member_status FROM group_members WHERE local_display_name = ?" (Only name))
 
 testChannelRelayLeave :: HasCallStack => TestParams -> IO ()
 testChannelRelayLeave ps =

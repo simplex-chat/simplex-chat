@@ -54,18 +54,25 @@ admissionAcceptance :: Maybe GroupMemberAdmission -> GroupAcceptance -> GroupAcc
 Simplex.Chat.Store.Shared, `StoreError`, beside `SEInvalidMemberRelationUpdate`:
 
 ```haskell
-  | SEInvalidMemberStatusUpdate {groupMemberId :: GroupMemberId, memberStatus :: GroupMemberStatus}
+  | SEInvalidMemberStatusUpdate {groupMemberId :: GroupMemberId, currentStatus :: GroupMemberStatus}
 ```
 
-Simplex.Chat.Store.Groups, exported in place of `updateGroupMemberStatus`, `updateGroupMemberStatusById`,
-`updateGroupMemberRemovedAt` and `updateGroupMemberAccepted` (:155-158):
+Simplex.Chat.Store.Groups, exported in place of `updateGroupMemberStatus` and `updateGroupMemberStatusById`
+(:155-156); `updateGroupMemberRemovedAt` and `updateGroupMemberAccepted` call it,
+then write `removed_at` or the role:
 
 ```haskell
 transitionMember :: DB.Connection -> User -> GroupMember -> MemberTransition -> ExceptT StoreError IO GroupMember
+updateGroupMemberRemovedAt :: DB.Connection -> User -> GroupMember -> ExceptT StoreError IO ()
+updateGroupMemberAccepted :: DB.Connection -> User -> GroupMember -> MemberTransition -> GroupMemberRole -> ExceptT StoreError IO GroupMember
 
-newtype AdmittedMember = AdmittedMember {admitted :: GroupMember} -- the constructor is not exported
+newtype AdmittedMember = AdmittedMember GroupMember -- the constructor is not exported
 admittedMember :: GroupMember -> Maybe AdmittedMember -- Just for a member whose status is current
+fromAdmittedMember :: AdmittedMember -> GroupMember
 ```
+
+`currentStatus` names the field, as `memberStatus` of `GroupMember` is used as a selector in the modules
+that import `StoreError`.
 
 `transitionMember`, in one transaction of its caller:
 1. reads `member_status` of the member;
@@ -140,8 +147,10 @@ sequenceDiagram
   end
 ```
 
-A refusal is returned at the write: the writes of the same transaction are rolled back,
-and the effects that the handler or command caused before the write stay (a message sent, a connection deleted).
+A refusal is returned at the write.
+A store call commits the writes made before its error (`withStorePriority`, Controller.hs:1855-1858),
+so each site calls `transitionMember` before the other writes of its store call.
+The effects that the handler or command caused before the store call stay (a message sent, a connection deleted).
 `/leave` checks `memberTransitionAllowed MTLeft` before it sends x.grp.leave and saves its item (C:3351-3356).
 
 ```mermaid
@@ -162,7 +171,7 @@ No protocol message, encoding or version changes.
 | Item | Change |
 |---|---|
 | `StoreError` | the case `invalidMemberStatusUpdate`, with `groupMemberId` and `memberStatus`; Bot API types regenerated |
-| Kotlin `StoreError` (SimpleXAPI.kt:8266) and Swift `StoreError` | the same case, as for every store error the apps decode |
+| Kotlin `StoreError` (SimpleXAPI.kt:8266) and Swift `StoreError` | unchanged: they list a part of the store errors (not `invalidMemberRelationUpdate`), and the apps send no command that the new error refuses |
 | APILeaveGroup | refused with the new error, before any message is sent, when the membership is removed, left, deleted, rejected or invited; the apps offer leaving only to current and waiting members (GroupChatInfoView.kt:929, ChatListNavLinkView.kt:327, :348; GroupChatInfoView.swift:248; ChatListNavLink.swift:239, :263) |
 | APIAcceptMember | runs under the group lock (`withGroupLock`), as joining, removal and leaving do (C:2980, :3232, :3349) |
 
@@ -188,11 +197,11 @@ No migration. `member_status` keeps its values (R6).
 |---|---|---|
 | Types.hs | after `GroupMemberStatus` | section 1; `acceptanceToStatus` from its two parts |
 | Store/Shared.hs | `StoreError` | `SEInvalidMemberStatusUpdate` |
-| Store/Groups.hs | :2390-2428 | `updateGroupMemberStatus`, `updateGroupMemberStatusById`, `updateGroupMemberRemovedAt` and `updateGroupMemberAccepted` replaced by `transitionMember`; the role of an acceptance and `removed_at` written beside it, in the same transaction |
+| Store/Groups.hs | :2390-2428 | `updateGroupMemberStatus` and `updateGroupMemberStatusById` replaced by `transitionMember`; `updateGroupMemberRemovedAt` and `updateGroupMemberAccepted` call it, then write `removed_at` or the role |
 | Store/Groups.hs | `updatePreparedUserAndHostMembers'` :849-861 | the status written by `transitionMember` (`MTLinkInvited` or `MTLinkRejected`); the skip for Connected (:839) stays |
 | Store/Groups.hs | `updatePreparedChannelMember` :3645-3656 | `MTIntroducedByRelay`; the versions written beside it |
 | Store/Groups.hs | `updateUnknownMemberAnnounced` :3665-3682, `updateRosterMemberAnnounced` :3694-3707 | `MTAnnounced` or `MTAnnouncedForReview` from the caller's scope; the other columns beside it |
-| Store/Groups.hs | export list | `transitionMember`, `AdmittedMember`, `admittedMember`; not the replaced functions |
+| Store/Groups.hs | export list | `transitionMember`, `AdmittedMember`, `admittedMember`, `fromAdmittedMember`; not the replaced functions |
 | Library/Internal.hs | I:1070 `acceptGroupJoinRequestAsync` | `MTRejoined` |
 | Library/Internal.hs | I:2254-2286 `deleteOrUpdateMemberRecordIO`, `fullyDeleteMemberRecordIO`, `updateMemberRecordDeleted` | `MTRemoved`, or `MTLeft` for the caller's status; `updateMemberRecordDeleted` takes the transition in place of a status |
 | Library/Internal.hs | `sendHistory` :1421 | takes `AdmittedMember` |
@@ -205,7 +214,6 @@ No migration. `member_status` keeps its values (R6).
 | Library/Commands.hs | APILeaveGroup :3346-3366 | `memberTransitionAllowed MTLeft` before :3351 |
 | Library/Commands.hs | APIAcceptMember :3015-3074 | under the group lock; the transition before `sendHistory` (:3035, :3059), which takes its result |
 | bots/src/API/Docs, generated types | `StoreError` | the new case |
-| apps/multiplatform …/SimpleXAPI.kt, apps/ios SimpleXChat | `StoreError` | the new case |
 
 ## 7. Tests
 
@@ -214,11 +222,10 @@ No migration. `member_status` keeps its values (R6).
 | R1, R5 | ProtocolTests.hs, "member status transitions": for each transition, its from-states and its status | unit | does not compile |
 | R2 | ProtocolTests.hs, the same table: for each transition and each status outside its from-states, `memberTransitionAllowed` is false | unit | does not compile |
 | R3 | ProtocolTests.hs: `admittedMember` is Just for each current status and Nothing for each other | unit | does not compile |
-| R4 | Groups.hs, "approval before the connection completes introduces the member once": the host approves a waiting member whose connection has not completed; one introduction and one history when it completes | scenario | fails |
-| R4 | Groups.hs, "acceptance before the connection completes, then the connection": a member waiting for review is accepted before its connection completes; it is connected once the connection completes, introduced once | scenario | fails |
+| R4 | none: an acceptance before the connection completes needs the member's connection held incomplete, which the test clients do not control; the existing approval and review tests run the other orders | scenario | |
 | R2 | Groups.hs, "leaving a group after removal is refused": the error, and no leave message at the other members | scenario | fails |
-| R7 | Groups.hs, channels, "relay refuses a join with the member ID of a member that left": a moderator leaves, then sends a signed join with its member ID and key to the relay | scenario | fails |
-| R7 | Groups.hs, channels, "introduction of a member that left is refused": a relay's x.grp.mem.intro of a subscriber that left, sent past the API | scenario | fails |
+| R7 | Groups.hs, channels, "relay refuses a join with the member ID of a member that left": a moderator leaves, then sends a signed join with its member ID and key to the relay; the relay shows the error and keeps it left | scenario | fails |
+| R7 | Groups.hs, channels, "introduction of a member that left is refused": a relay's x.grp.mem.intro of a subscriber that left, sent past the API; the subscriber shows the error and keeps it left | scenario | fails |
 | R1-R6 | the group, chat relay and directory tests: unchanged expectations | scenario | passes |
 
 CI selection of the pull request:
@@ -229,6 +236,7 @@ CI selection of the pull request:
 /SimpleX chat protocol/
 /SimpleX Directory service bot/
 /Bot API docs/
+/Save query plans/
 ```
 
 ## 8. Order of work
@@ -239,4 +247,4 @@ branch ep/group-member-transitions, stacked on #8593:
 2. core: the transition type, its rule and its table test;
 3. core: `transitionMember` and every write of section 6, with the scenario tests;
 4. core: `AdmittedMember` and `sendHistory`;
-5. ui: the store error in the apps; docs.
+5. docs: the protocol and API documents, if they state the replaced behaviour.

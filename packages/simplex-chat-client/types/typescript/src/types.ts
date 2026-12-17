@@ -5180,6 +5180,7 @@ export type StoreError =
   | StoreError.GroupMemberNotFoundByMemberId
   | StoreError.MemberContactGroupMemberNotFound
   | StoreError.InvalidMemberRelationUpdate
+  | StoreError.InvalidMemberStatusUpdate
   | StoreError.GroupWithoutUser
   | StoreError.DuplicateGroupMember
   | StoreError.DuplicateMemberId
@@ -5272,6 +5273,7 @@ export namespace StoreError {
     | "groupMemberNotFoundByMemberId"
     | "memberContactGroupMemberNotFound"
     | "invalidMemberRelationUpdate"
+    | "invalidMemberStatusUpdate"
     | "groupWithoutUser"
     | "duplicateGroupMember"
     | "duplicateMemberId"
@@ -5471,6 +5473,12 @@ export namespace StoreError {
 
   export interface InvalidMemberRelationUpdate extends Interface {
     type: "invalidMemberRelationUpdate"
+  }
+
+  export interface InvalidMemberStatusUpdate extends Interface {
+    type: "invalidMemberStatusUpdate"
+    groupMemberId: number // int64
+    currentStatus: GroupMemberStatus
   }
 
   export interface GroupWithoutUser extends Interface {

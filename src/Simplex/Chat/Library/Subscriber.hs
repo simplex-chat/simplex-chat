@@ -807,7 +807,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             case chatMsgEvent of
               XGrpAcpt memId mKey memProfile_
                 | sameMemberId memId m -> do
-                    withStore $ \db -> liftIO $ updateGroupMemberStatus db userId m GSMemAccepted
+                    void $ withStore $ \db -> transitionMember db user m MTInvitationAccepted
                     m' <- case mKey of
                       Just (MemberKey k) -> m {memberPubKey = Just k} <$ withStore' (\db -> setMemberPubKey db (groupMemberId' m) k)
                       Nothing -> pure m
@@ -828,11 +828,11 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     -- GSMemLeft (not GSMemRejected): owner UI treats this identically to an explicit /leave from the relay; GSMemRejected has knocking-admission semantics.
                     (relay', m') <- withStore $ \db -> do
                       relay <- getGroupRelayByGMId db (groupMemberId' m)
+                      m' <- transitionMember db user m MTRelayRejected
                       relay' <- if relayStatus relay == RSInvited
                         then liftIO $ updateRelayStatusFromTo db relay RSInvited RSRejected
                         else pure relay
-                      liftIO $ updateGroupMemberStatus db userId m GSMemLeft
-                      pure (relay', m {memberStatus = GSMemLeft})
+                      pure (relay', m')
                     -- complete the contact handshake so the relay receives INFO and cleans up its transient bookkeeping
                     allowAgentConnectionAsync user conn' confId (Just g) XOk
                     toView $ CEvtGroupRelayUpdated user gInfo m' relay'
@@ -902,15 +902,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         withAgent $ \a -> toggleConnectionNtfs a (aConnId conn) $ chatHasNtfs chatSettings
         case memberCategory m of
           GCHostMember -> do
-            (m', gInfo') <- withStore' $ \db -> do
-              updateGroupMemberStatus db userId m GSMemConnected
+            (m', gInfo') <- withStore $ \db -> do
+              m' <- transitionMember db user m MTConnected
               gInfo' <-
                 if not (memberPending membership)
-                  then do
-                    updateGroupMemberStatus db userId membership GSMemConnected
-                    pure gInfo {membership = membership {memberStatus = GSMemConnected}}
+                  then (\membership' -> gInfo {membership = membership'}) <$> transitionMember db user membership MTConnected
                   else pure gInfo
-              pure (m {memberStatus = GSMemConnected}, gInfo')
+              pure (m', gInfo')
             when (isRelay membership) $ do
               cc <- ask
               atomically $ channelProfileUpdated cc groupId groupProfile
@@ -941,7 +939,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 | otherwise = pure True
           GCInviteeMember
             | isRelay m -> do
-                withStore' $ \db -> updateGroupMemberStatus db userId m GSMemConnected
+                void $ withStore $ \db -> transitionMember db user m MTConnected
                 if m `supportsVersion` groupRosterVersion
                   then do
                     -- send the relay a roster (materializing version 0 for old channels with NULL roster_version);
@@ -958,46 +956,47 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     gLink <- withStore $ \db -> getGroupLink db user gInfo
                     setGroupLinkDataAsync user g gLink
             | otherwise -> do
-                (gInfo', mStatus) <-
+                (gInfo', connectedMember) <-
                   if not (memberPending m)
-                    then do
-                      mStatus <- withStore' $ \db -> updateGroupMemberStatus db userId m GSMemConnected $> GSMemConnected
-                      pure (gInfo, mStatus)
+                    then (gInfo,) <$> withStore (\db -> transitionMember db user m MTConnected)
                     else do
                       gInfo' <- withStore' $ \db -> increaseGroupMembersRequireAttention db user gInfo
-                      pure (gInfo', memberStatus m)
-                (gInfo'', m', scopeInfo) <- mkGroupChatScope gInfo' m
+                      pure (gInfo', m)
+                let mStatus = memberStatus connectedMember
+                    admittedBefore = memberStatus m == GSMemConnected || memberStatus m == GSMemAnnounced
+                (gInfo'', m', scopeInfo) <- mkGroupChatScope gInfo' connectedMember
                 memberConnectedChatItem gInfo'' scopeInfo m'
                 case scopeInfo of
                   Just (GCSIMemberSupport _) -> do
                     createInternalChatItem user (CDGroupRcv gInfo'' scopeInfo m') (CIRcvGroupEvent RGENewMemberPendingReview) Nothing
                   _ -> pure ()
-                toView $ CEvtJoinedGroupMember user gInfo'' m' {memberStatus = mStatus}
+                toView $ CEvtJoinedGroupMember user gInfo'' m'
                 let Connection {viaUserContactLink} = conn
                 when (isJust viaUserContactLink && isNothing (memberContactId m')) $ sendXGrpLinkMem gInfo''
-                if useRelays' gInfo''
-                  then do
-                    introduceInChannel cxt user (GIK gInfo'' gks) m'
-                    case mStatus of
+                unless admittedBefore $
+                  if useRelays' gInfo''
+                    then do
+                      introduceInChannel cxt user (GIK gInfo'' gks) m'
+                      case mStatus of
+                        GSMemPendingApproval -> pure ()
+                        GSMemPendingReview -> pure ()
+                        _ -> when (groupFeatureAllowed SGFHistory gInfo'') $ sendHistory user gInfo'' m'
+                    else case mStatus of
                       GSMemPendingApproval -> pure ()
-                      GSMemPendingReview -> pure ()
-                      _ -> when (groupFeatureAllowed SGFHistory gInfo'') $ sendHistory user gInfo'' m'
-                  else case mStatus of
-                    GSMemPendingApproval -> pure ()
-                    GSMemPendingReview -> introduceToModerators cxt user (GIK gInfo'' gks) m'
-                    _ -> do
-                      introduceToAll cxt user (GIK gInfo'' gks) m'
-                      let memberIsCustomer = case businessChat gInfo'' of
-                            Just BusinessChatInfo {chatType = BCCustomer, customerId} -> memberId' m' == customerId
-                            _ -> False
-                      when (groupFeatureAllowed SGFHistory gInfo'' && not memberIsCustomer) $ sendHistory user gInfo'' m'
+                      GSMemPendingReview -> introduceToModerators cxt user (GIK gInfo'' gks) m'
+                      _ -> do
+                        introduceToAll cxt user (GIK gInfo'' gks) m'
+                        let memberIsCustomer = case businessChat gInfo'' of
+                              Just BusinessChatInfo {chatType = BCCustomer, customerId} -> memberId' m' == customerId
+                              _ -> False
+                        when (groupFeatureAllowed SGFHistory gInfo'' && not memberIsCustomer) $ sendHistory user gInfo'' m'
             where
               sendXGrpLinkMem gInfo'' = do
                 let incognitoProfile = ExistingIncognito <$> incognitoMembershipProfile gInfo''
                 profileToSend <- presentUserBadge user incognitoProfile (groupPresHeader gInfo'') $ userProfileInGroup user gInfo'' (fromIncognitoProfile <$> incognitoProfile)
                 sendGroupMemberMessages user (GIK gInfo'' gks) conn [XGrpLinkMem profileToSend (Just $ groupMemberKey gks)]
           _ -> do
-            unless (memberPending m) $ withStore' $ \db -> updateGroupMemberStatus db userId m GSMemConnected
+            unless (memberPending m) $ void $ withStore $ \db -> transitionMember db user m MTConnected
             notifyMemberConnected gInfo m Nothing
             let memCategory = memberCategory m
                 connectedIncognito = memberIncognito membership
@@ -1302,7 +1301,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     Nothing -> throwChatError $ CEException "relay link: no relay link data"
                   (confId, m', relay)  <- withStore $ \db -> do
                     confId <- getRelayConfId db m
-                    liftIO $ updateGroupMemberStatus db userId m GSMemAccepted
+                    void $ transitionMember db user m MTInvitationAccepted
                     (m', relay) <- setRelayLinkAccepted db cxt user m (MemberKey relayKey) relayProfile
                     pure (confId, m', relay)
                   allowAgentConnectionAsync user conn confId (Just g) XOk
@@ -2834,13 +2833,16 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       subMode <- chatReadVar subscriptionMode
       dm <- encodeXGrpAcpt user (GIK gInfo gks) peerChatVRange
       (connIds@(cmdId, acId), _) <- prepareAgentJoin user True connRequest
-      withStore' $ \db -> do
-        when sameLink $ setViaGroupLinkUri db groupId connId
-        createMemberConnectionAsync db user hostId connIds connChatVersion peerChatVRange subMode
-        updateGroupMemberStatusById db userId hostId GSMemAccepted
-        updateGroupMemberStatus db userId membership GSMemAccepted
+      membership' <- withStore $ \db -> do
+        host <- getGroupMemberById db cxt user hostId
+        void $ transitionMember db user host MTInvitationAccepted
+        membership' <- transitionMember db user membership MTInvitationAccepted
+        liftIO $ do
+          when sameLink $ setViaGroupLinkUri db groupId connId
+          createMemberConnectionAsync db user hostId connIds connChatVersion peerChatVRange subMode
+        pure membership'
       joinAgentConnectionAsync cmdId False acId True connRequest dm subMode
-      toView $ CEvtUserAcceptedGroupSent user gInfo {membership = membership {memberStatus = GSMemAccepted}} hostContact_
+      toView $ CEvtUserAcceptedGroupSent user gInfo {membership = membership'} hostContact_
 
     checkIntegrityCreateItem :: forall c. ChatTypeI c => ChatDirection c 'MDRcv -> MsgMeta -> CM ()
     checkIntegrityCreateItem cd MsgMeta {integrity, broker = (_, brokerTs)} = case integrity of
@@ -2967,9 +2969,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memberId) >>= \case
             Left _ -> messageError "x.grp.link.acpt error: referenced member does not exist"
             Right referencedMember -> do
-              (referencedMember', gInfo') <- withStore' $ \db -> do
-                referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
-                gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
+              (referencedMember', gInfo') <- withStore $ \db -> do
+                referencedMember' <- updateGroupMemberAccepted db user referencedMember (acceptTransition referencedMember) role
+                gInfo' <- liftIO $ updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
                 pure (referencedMember', gInfo')
               when (memberCategory referencedMember == GCInviteeMember) $ introduceToRemainingMembers referencedMember'
               -- create item in both scopes
@@ -2980,13 +2982,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               groupMsgToView cInfo ci
               toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
               where
-                newMemberStatus refMem = case memberConn refMem of
-                  Just c | connReady c -> GSMemConnected
-                  _ -> GSMemAnnounced
+                acceptTransition refMem = case memberConn refMem of
+                  Just c | connReady c -> MTAccepted
+                  _ -> MTAcceptedAnnounced
       where
         processUserAccepted = case acceptance of
           GAAccepted -> do
-            membership' <- withStore' $ \db -> updateGroupMemberAccepted db user membership GSMemConnected role
+            membership' <- withStore $ \db -> updateGroupMemberAccepted db user membership MTAdmitted role
             -- create item in both scopes
             let gInfo' = gInfo {membership = membership'}
                 cd = CDGroupRcv gInfo' Nothing m
@@ -3000,7 +3002,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             createInternalChatItem user (CDGroupRcv gInfo' scopeInfo m) (CIRcvGroupEvent RGEUserAccepted) Nothing
             toView $ CEvtUserJoinedGroup user gInfo' m
           GAPendingReview -> do
-            membership' <- withStore' $ \db -> updateGroupMemberAccepted db user membership GSMemPendingReview role
+            membership' <- withStore $ \db -> updateGroupMemberAccepted db user membership MTAdmittedForReview role
             let gInfo' = gInfo {membership = membership'}
                 scopeInfo = Just $ GCSIMemberSupport {groupMember_ = Nothing}
             createInternalChatItem user (CDGroupSnd gInfo' scopeInfo) (CISndGroupEvent SGEUserPendingReview) Nothing
@@ -3344,7 +3346,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   -- TODO [relays] member: surface relay-key-mismatch as a dedicated event / chat item / relay state
                   when (assertedKey /= memberPubKey unknownMember) $
                     messageWarning $ "x.grp.mem.new: relay asserted key differs from roster-established key, keeping roster key, memberId=" <> safeDecodeUtf8 (strEncode memId)
-                  updatedMember <- withStore $ \db -> updateRosterMemberAnnounced db cxt user m unknownMember memInfo (memberPresHeader gInfo memId (memberPubKey unknownMember)) initialStatus >>= liftIO . setAnnouncedRestrictions db
+                  updatedMember <- withStore $ \db -> updateRosterMemberAnnounced db cxt user m unknownMember memInfo (memberPresHeader gInfo memId (memberPubKey unknownMember)) announcedTransition >>= liftIO . setAnnouncedRestrictions db
                   -- roster members can't be pending, so no members-require-attention update
                   gInfo' <- updatePublicGroupData user gInfo gks
                   toView $ CEvtUnknownMemberAnnounced user gInfo' m unknownMember updatedMember
@@ -3355,7 +3357,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   messageError "x.grp.mem.new: privileged role not established by roster" $> Nothing
               | otherwise -> do
                   (updatedMember, gInfo') <- withStore $ \db -> do
-                    updatedMember <- updateUnknownMemberAnnounced db cxt user m unknownMember memInfo presHeader_ initialStatus >>= liftIO . setAnnouncedRestrictions db
+                    updatedMember <- updateUnknownMemberAnnounced db cxt user m unknownMember memInfo presHeader_ announcedTransition >>= liftIO . setAnnouncedRestrictions db
                     gInfo' <-
                       if memberPending updatedMember
                         then liftIO $ increaseGroupMembersRequireAttention db user gInfo
@@ -3387,9 +3389,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           Just MemberRestrictions {restriction}
             | not (useRelays' gInfo && memberRole' announced >= GRModerator) -> updateGroupMemberBlocked db user gInfo restriction announced
           _ -> pure announced
-        initialStatus = case msgScope_ of
-          Just (MSMember _) -> GSMemPendingReview
-          _ -> GSMemAnnounced
+        announcedTransition = case msgScope_ of
+          Just (MSMember _) -> MTAnnouncedForReview
+          _ -> MTAnnounced
+        initialStatus = transitionTo $ memberTransitionRule announcedTransition
         deliveryJobScope GroupMember {groupMemberId, memberStatus}
           | memberStatus == GSMemPendingApproval = Nothing
           | memberStatus == GSMemPendingReview = Just $ DJSMemberSupport groupMemberId
@@ -3449,7 +3452,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       hostConn <- withStore $ \db -> getConnectionById db cxt user hostConnId
       let msg = XGrpMemInv memberId IntroInvitation {groupConnReq}
       void $ sendDirectMemberMessage hostConn msg groupId
-      withStore' $ \db -> updateGroupMemberStatusById db userId groupMemberId GSMemIntroInvited
+      void $ withStore $ \db -> do
+        reMember <- getGroupMemberById db cxt user groupMemberId
+        transitionMember db user reMember MTIntroInvited
 
     xGrpMemInv :: GroupInfo -> GroupMember -> MemberId -> IntroInvitation -> CM ()
     xGrpMemInv gInfo m memId introInv =
@@ -3476,8 +3481,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         -- TODO [knocking] separate pending statuses from GroupMemberStatus?
         -- TODO            add GSMemIntroInvitedPending, GSMemConnectedPending, etc.?
         -- TODO            keep as is? (GSMemIntroInvited has no purpose)
-        let newMemberStatus = if memberPending toMember then memberStatus toMember else GSMemIntroInvited
-        when fromAnnouncer $ liftIO $ updateGroupMemberStatus db userId toMember newMemberStatus
+        when (fromAnnouncer && not (memberPending toMember)) $ void $ transitionMember db user toMember MTIntroInvited
         pure (toMember, fromAnnouncer)
       unless fromAnnouncer $ throwChatError (CEGroupContactRole c)
       subMode <- chatReadVar subscriptionMode
@@ -3845,10 +3849,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             else do
               -- TODO [relays] possible improvement is to immediately delete rcv queues if isUserGrpFwdRelay
               unless (isUserGrpFwdRelay gInfo) $ deleteGroupConnections user gInfo False
-              withStore' $ \db -> do
-                updateGroupMemberStatus db userId membership GSMemRemoved
-                when (maybe False (/= RSRejected) (relayOwnStatus gInfo)) $ updateRelayOwnStatus_ db gInfo RSInactive
-              let membership' = membership {memberStatus = GSMemRemoved}
+              membership' <- withStore $ \db -> do
+                membership' <- transitionMember db user membership MTRemoved
+                when (maybe False (/= RSRejected) (relayOwnStatus gInfo)) $ liftIO $ updateRelayOwnStatus_ db gInfo RSInactive
+                pure membership'
               when withMessages $ deleteMessages gInfo membership'
               deleteMemberItem msg gInfo RGEUserDeleted
               toView $ CEvtDeletedMemberUser user gInfo {membership = membership'} m withMessages msgSigned
@@ -3873,7 +3877,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 when withMessages $ deleteMessages gInfo deletedMember'
                 gInfo' <- case deliveryScope of
                   -- Keep member record if it's support scope - it will be required for forwarding inside that scope.
-                  Just (DJSMemberSupport _) | shouldForward -> updateMemberRecordDeleted user gInfo deletedMember GSMemRemoved
+                  Just (DJSMemberSupport _) | shouldForward -> updateMemberRecordDeleted user gInfo deletedMember MTRemoved
                   _
                     | withMessages && groupFeatureMemberAllowed SGFFullDelete m gInfo ->
                         fullyDeleteMemberRecord user gInfo deletedMember
@@ -3921,7 +3925,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     xGrpLeave (GIK gInfo gks) m msg@RcvMessage {msgSigned} brokerTs = do
       deleteMemberConnection m
       -- member record is not deleted to allow creation of "member left" chat item
-      gInfo' <- updateMemberRecordDeleted user gInfo m GSMemLeft
+      gInfo' <- updateMemberRecordDeleted user gInfo m MTLeft
       gInfo'' <- updatePublicGroupData user gInfo' gks
       unless (muteEventInChannel gInfo'' m) $ do
         (gInfo''', m', scopeInfo) <- mkGroupChatScope gInfo'' m
@@ -3933,7 +3937,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     xGrpDel :: GroupInfo -> GroupMember -> RcvMessage -> UTCTime -> CM ()
     xGrpDel gInfo@GroupInfo {membership} m msg@RcvMessage {msgSigned} brokerTs = do
       deleteGroupLinkIfExists user gInfo
-      withStore' $ \db -> updateGroupMemberStatus db userId membership GSMemGroupDeleted
+      void $ withStore $ \db -> transitionMember db user membership MTGroupDeleted
       -- TODO [relays] possible improvement is to immediately delete rcv queues if isUserGrpFwdRelay
       unless (isUserGrpFwdRelay gInfo) $ deleteGroupConnections user gInfo False
       (gInfo'', m', scopeInfo) <- mkGroupChatScope gInfo m
