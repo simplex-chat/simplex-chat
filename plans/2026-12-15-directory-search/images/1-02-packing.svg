@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600">
+<rect width="900" height="600" fill="#ffffff"/>
+<text x="20" y="28" font-size="15" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0a64d6">How the directory&#x27;s entries compress and pack</text>
+<text x="20" y="47" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">directory.simplex.chat listing, 2026-12-16: 532 groups and channels, 520 with a picture; zstd level 3</text>
+<text x="20" y="82" font-size="12.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">An entry as a line, bytes: median, with 10% and 90%</text>
+<text x="20" y="111" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">with its picture</text>
+<rect x="490.9" y="96" width="77.2" height="20" fill="#ffffff" stroke="#9aa3ae"/>
+<line x1="554.6" y1="93" x2="554.6" y2="119" stroke="#9aa3ae" stroke-width="2.5"/>
+<text x="620" y="111" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">median 12,327 · 9,979 to 12,822 · largest 13,059</text>
+<text x="20" y="143" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">compressed alone</text>
+<rect x="389.9" y="128" width="88.3" height="20" fill="#e5f4eb" stroke="#2f7d4f"/>
+<line x1="460.9" y1="125" x2="460.9" y2="151" stroke="#2f7d4f" stroke-width="2.5"/>
+<text x="620" y="143" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">median 8,875 · 6,260 to 9,512 · largest 9,889</text>
+<text x="220.0" y="172" font-size="10.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">0 KB</text>
+<text x="328.57142857142856" y="172" font-size="10.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">4 KB</text>
+<text x="437.1428571428571" y="172" font-size="10.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">8 KB</text>
+<text x="545.7142857142858" y="172" font-size="10.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">12 KB</text>
+<text x="20" y="206" font-size="12.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Messages for a page of 10, over the 54 pages of the listing</text>
+<text x="190" y="237" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="end" fill="#1b2330">2 messages</text>
+<rect x="220" y="222" width="14" height="20" fill="#e6f0fd" stroke="#0a64d6"/>
+<text x="242" y="237" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">1 page · the last page: 2 entries</text>
+<text x="190" y="263" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="end" fill="#1b2330">6 messages</text>
+<rect x="220" y="248" width="182" height="20" fill="#e6f0fd" stroke="#0a64d6"/>
+<text x="410" y="263" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">13 pages</text>
+<text x="190" y="289" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="end" fill="#1b2330">7 messages</text>
+<rect x="220" y="274" width="546" height="20" fill="#e6f0fd" stroke="#0a64d6"/>
+<text x="774" y="289" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">39 pages</text>
+<text x="190" y="315" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="end" fill="#1b2330">8 messages</text>
+<rect x="220" y="300" width="14" height="20" fill="#e6f0fd" stroke="#0a64d6"/>
+<text x="242" y="315" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">1 page</text>
+<text x="20" y="352" font-size="12.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">The same pages by other methods</text>
+<rect x="20" y="366" width="860" height="30" rx="5" fill="#e6f0fd" stroke="#0a64d6"/>
+<text x="32" y="386" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Lines alone, framed (this plan)</text>
+<text x="300" y="386" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">82.0 KB a page on average · 7 messages · an entry decoded alone</text>
+<rect x="20" y="402" width="860" height="30" rx="5" fill="#f6f7f9" stroke="#9aa3ae"/>
+<text x="32" y="422" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">The page as one stream</text>
+<text x="300" y="422" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">77.6 KB · 5.3% less · saves a message on 12 of 54 pages</text>
+<rect x="20" y="438" width="860" height="30" rx="5" fill="#f6f7f9" stroke="#9aa3ae"/>
+<text x="32" y="458" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Entries without pictures</text>
+<text x="300" y="458" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">alone 2.17 times one stream · a page still fits the first message</text>
+<rect x="20" y="474" width="860" height="30" rx="5" fill="#f6f7f9" stroke="#9aa3ae"/>
+<text x="32" y="494" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">A trained dictionary, 16 KB</text>
+<text x="300" y="494" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">whole entries 2% smaller; their text 61% smaller</text>
+<rect x="20" y="510" width="860" height="30" rx="5" fill="#f6f7f9" stroke="#9aa3ae"/>
+<text x="32" y="530" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Not compressed</text>
+<text x="300" y="530" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">9 messages a page</text>
+<rect x="20" y="546" width="860" height="30" rx="5" fill="#f6f7f9" stroke="#9aa3ae"/>
+<text x="32" y="566" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Thumbnails of 4,000 bytes</text>
+<text x="300" y="566" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">4 messages a page · all shown at 5.5 s on a slow network</text>
+</svg>
