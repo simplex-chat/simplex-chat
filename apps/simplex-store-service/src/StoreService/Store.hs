@@ -1,5 +1,6 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE QuasiQuotes #-}
@@ -52,10 +53,16 @@ module StoreService.Store
     revokeCode,
     BadgeCounts (..),
     badgeCounts,
+    SaleKind (..),
+    RefundKind (..),
+    NameRefundSource (..),
+    Booking (..),
+    sales,
+    refunds,
   )
 where
 
-import StoreService.Store.Invoices (executeChanging, paymentStatusText)
+import StoreService.Store.Invoices (InvoiceKind (..), executeChanging, paymentStatusText)
 import StoreService.StoreReceipts (StoreCharge (..), SubscriptionRef (..))
 import qualified Data.Aeson as J
 import Data.ByteString.Char8 (ByteString)
@@ -70,10 +77,10 @@ import Simplex.Chat.StoreService (StatementCreditType (..), StatementDebitType (
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..), BadgePurchaseStatus (..))
 import Simplex.Chat.PaymentService.Types (CurrencyAmount (..), InvoiceId (..), PaymentProvider (..), PaymentStatus (..))
 import Simplex.Chat.Store.Shared (insertedRowId)
-import Simplex.Messaging.Agent.Store.DB (Binary (..), BoolInt (..))
+import Simplex.Messaging.Agent.Store.DB (Binary (..), BoolInt (..), FromField (..), ToField (..), fromTextField_)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (textDecode, textEncode)
+import Simplex.Messaging.Encoding.String (TextEncoding (..))
 import Simplex.Messaging.Util (maybeFirstRow, maybeFirstRow')
 
 #if defined(dbPostgres)
@@ -562,16 +569,17 @@ getSubscriptionCharge db paymentId chargeRef =
 
 -- | A charge the store reports again is recorded once, by its own reference.
 insertSubscriptionCharge :: DB.Connection -> Text -> Text -> StoreCharge -> UTCTime -> IO ()
-insertSubscriptionCharge db paymentId chargeId StoreCharge {chargeRef, planId, periodStart, periodEnd, chargePaid = paid} now =
+insertSubscriptionCharge db paymentId chargeId StoreCharge {chargeRef, planId, periodStart, periodEnd, chargePaid = paid, revokedAt} now =
   DB.execute
     db
     [sql|
       INSERT INTO sx_badge_service_subscription_charges
-        (charge_id, payment_id, provider_charge_ref, plan_id, period_start, period_end, amount, currency, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?)
-      ON CONFLICT (payment_id, provider_charge_ref) DO NOTHING
+        (charge_id, payment_id, provider_charge_ref, plan_id, period_start, period_end, amount, currency, revoked_at, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT (payment_id, provider_charge_ref) DO UPDATE SET revoked_at = excluded.revoked_at
+      WHERE sx_badge_service_subscription_charges.revoked_at IS NULL AND excluded.revoked_at IS NOT NULL
     |]
-    ((chargeId, paymentId, chargeRef, planId, periodStart, periodEnd) :. ((\(CurrencyAmount a) -> a) . fst <$> paid, snd <$> paid, now))
+    ((chargeId, paymentId, chargeRef, planId, periodStart, periodEnd) :. ((\(CurrencyAmount a) -> a) . fst <$> paid, snd <$> paid, revokedAt, now))
 
 -- | Revoked and AlreadyRevoked carry the code id, so the caller can retire the code's group tracker,
 -- or repair one an earlier revoke left live.
@@ -672,3 +680,96 @@ badgeCounts db now = do
         |]
         (textEncode CPSPaid, textEncode CPSFree, now)
   pure BadgeCounts {bcPurchases, bcSubscriptions, bcOpenCodes}
+
+data SaleKind = SKNew | SKRenewal
+  deriving (Eq, Show)
+
+data RefundKind = RKRefund | RKDispute
+  deriving (Eq, Show)
+
+data NameRefundSource = NRBalance | NRCardRefund | NRCardDispute
+  deriving (Eq, Show)
+
+instance TextEncoding NameRefundSource where
+  textEncode = \case
+    NRBalance -> "balance"
+    NRCardRefund -> "card_refund"
+    NRCardDispute -> "card_dispute"
+  textDecode = \case
+    "balance" -> Just NRBalance
+    "card_refund" -> Just NRCardRefund
+    "card_dispute" -> Just NRCardDispute
+    _ -> Nothing
+
+instance FromField NameRefundSource where fromField = fromTextField_ textDecode
+
+instance ToField NameRefundSource where toField = toField . textEncode
+
+data Booking k = Booking
+  { bookedAt :: UTCTime,
+    bookedProduct :: InvoiceKind,
+    bookedProvider :: PaymentProvider,
+    bookedKind :: k,
+    bookedAmount :: Maybe (Int64, Text)
+  }
+  deriving (Eq, Show)
+
+sales :: DB.Connection -> IO [Booking SaleKind]
+sales db = do
+  payments <-
+    DB.query
+      db
+      [sql|
+        SELECT CASE WHEN p.invoice_id IS NULL THEN p.created_at ELSE p.updated_at END, COALESCE(i.product, ?), p.provider, p.amount, LOWER(p.currency)
+        FROM sx_badge_service_payments p
+        LEFT JOIN sx_badge_service_invoices i ON i.invoice_id = p.invoice_id
+        WHERE p.status = ?
+      |]
+      (IKBadge, paymentStatusText PSSettled)
+  renewals <-
+    DB.query
+      db
+      [sql|
+        SELECT c.period_start, ?, p.provider, c.amount, LOWER(c.currency)
+        FROM sx_badge_service_subscription_charges c
+        JOIN sx_badge_service_payments p ON p.payment_id = c.payment_id
+        WHERE c.created_at > p.created_at
+      |]
+      (Only IKBadge)
+  pure $ map (booked SKNew) payments <> map (booked SKRenewal) renewals
+
+refunds :: DB.Connection -> IO [Booking RefundKind]
+refunds db = do
+  revoked <-
+    DB.query
+      db
+      [sql|
+        SELECT c.revoked_at, ?, p.provider, c.amount, LOWER(c.currency)
+        FROM sx_badge_service_subscription_charges c
+        JOIN sx_badge_service_payments p ON p.payment_id = c.payment_id
+        WHERE c.revoked_at IS NOT NULL
+      |]
+      (Only IKBadge)
+  names <-
+    DB.query
+      db
+      [sql|
+        SELECT r.created_at, r.source, p.provider, r.cents, LOWER(p.currency)
+        FROM sx_badge_service_name_refunds r
+        JOIN sx_badge_service_name_invoices ni ON ni.registration_id = r.registration_id
+        JOIN sx_badge_service_invoices i ON i.invoice_id = ni.invoice_id
+        JOIN sx_badge_service_payments p ON p.invoice_id = ni.invoice_id
+        WHERE r.source <> ? OR i.payment_crypto_currency IS NOT NULL
+      |]
+      (Only NRBalance)
+  pure $ map (booked RKRefund) revoked <> map nameRefund names
+  where
+    nameRefund (at, source, provider, cents, currency_) = booked (refundKind source) (at, IKName, provider, Just cents, currency_)
+    refundKind = \case
+      NRCardDispute -> RKDispute
+      NRBalance -> RKRefund
+      NRCardRefund -> RKRefund
+
+booked :: k -> (UTCTime, InvoiceKind, PaymentProvider, Maybe Int64, Maybe Text) -> Booking k
+booked bookedKind (bookedAt, bookedProduct, bookedProvider, amount_, currency_) =
+  Booking {bookedAt, bookedProduct, bookedProvider, bookedKind, bookedAmount = (,) <$> amount_ <*> currency_}

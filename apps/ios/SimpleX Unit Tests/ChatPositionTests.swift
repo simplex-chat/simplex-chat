@@ -10,6 +10,7 @@ final class ChatPositionTests: XCTestCase {
     private var window: UIWindow?
     private var scrollView: EndlessScrollView<MergedItem>!
     private var lastFillerId: Int64 = 10_000
+    private var extended: Set<Int64>? = nil
 
     @MainActor
     override func setUp() async throws {
@@ -314,14 +315,73 @@ final class ChatPositionTests: XCTestCase {
     }
 
     @MainActor
+    func testNewestRowReadMoreKeepsItsTop() async throws {
+        let events = try recordedEvents("updates/group-read-more")
+        extended = []
+        try await openChat(events[0])
+        try await receive(events[0])
+        let long = try newItemId(events[0])
+        try await place(long, at: scrollView.insetTop + 20)
+        XCTAssertEqual(scrollView.listState.firstVisibleItemIndex, 0)
+        try await readMore(long)
+        XCTAssertEqual(try y(long), scrollView.insetTop + 20, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testLowestVisibleRowReadMoreKeepsItsTop() async throws {
+        let events = try recordedEvents("updates/group-read-more")
+        extended = []
+        try await openChat(events[0])
+        try await receive(events[0])
+        try await addNewerFillers()
+        let long = try newItemId(events[0])
+        try await place(long, at: scrollView.insetTop + 20)
+        XCTAssertEqual(scrollView.listState.firstVisibleItemId as? Int64, long)
+        let height0 = try height(long)
+        try await readMore(long)
+        XCTAssertEqual(try y(long), scrollView.insetTop + 20, accuracy: 0.5)
+        XCTAssertGreaterThan(try height(long), height0)
+    }
+
+    @MainActor
+    func testRowAboveTheLowestReadMoreKeepsItsTop() async throws {
+        let events = try recordedEvents("updates/group-read-more")
+        extended = []
+        try await openChat(events[0])
+        try await receive(events[2])
+        try await addNewerFillers()
+        let silent = try newItemId(events[2])
+        try await place(silent, at: scrollView.insetTop + 20)
+        XCTAssertNotEqual(scrollView.listState.firstVisibleItemId as? Int64, silent)
+        try await readMore(silent)
+        XCTAssertEqual(try y(silent), scrollView.insetTop + 20, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testOldestRowReadMoreKeepsItsTop() async throws {
+        let events = try recordedEvents("updates/group-read-more")
+        extended = []
+        try await openChat(events[0])
+        let long = try XCTUnwrap(newItem(events[0]))
+        ChatModel.shared.im.reversedChatItems = fillers(3) + [long]
+        try await update()
+        scrollView.scrollToItem(try index(of: long.id))
+        try await settle()
+        XCTAssertEqual(try index(of: long.id), scrollView.listState.items.count - 1)
+        let top = try y(long.id)
+        try await readMore(long.id)
+        XCTAssertEqual(try y(long.id), top, accuracy: 0.5)
+    }
+
+    @MainActor
     private func openChat(_ event: ChatEvent) async throws {
         try listChat(event)
         ChatModel.shared.chatId = try chatInfo(event).id
         ChatModel.shared.im.reversedChatItems = fillers(30)
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let scrollView = EndlessScrollView<MergedItem>(frame: .zero)
-        let host = UIHostingController(rootView: ScrollRepresentable(scrollView: scrollView) { (_: Int, item: MergedItem) in
-            Text(item.newest().item.text)
+        let host = UIHostingController(rootView: ScrollRepresentable(scrollView: scrollView) { [unowned self] (_: Int, item: MergedItem) in
+            Text(self.rowText(item.newest().item))
         })
         if #available(iOS 16.4, *) {
             host.safeAreaRegions = []
@@ -334,6 +394,18 @@ final class ChatPositionTests: XCTestCase {
         self.scrollView = scrollView
         try await settle()
         try await update()
+    }
+
+    private func rowText(_ ci: ChatItem) -> String {
+        guard let extended, !extended.contains(ci.id) else { return ci.text }
+        return ci.text.components(separatedBy: "\n").prefix(foldLimits(ci.meta).shownLines).joined(separator: "\n")
+    }
+
+    @MainActor
+    private func readMore(_ id: Int64) async throws {
+        extended?.insert(id)
+        updateItemsKeepingTop(of: id, scrollView, MergedItems.create(ChatModel.shared.im, []).items)
+        try await settle()
     }
 
     private func fillers(_ count: Int) -> [ChatItem] {
