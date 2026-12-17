@@ -64,7 +64,7 @@ patch_library stb stb
 patch_library hs-jpeg-turbo hs-jpeg-turbo
 spng=$(path hs-jpeg-turbo/JuicyPixels-spng/cbits)
 webp_flags="-DNDEBUG -I $root/libwebp"
-spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -I $spng -I $spng/libspng/spng -I $spng/miniz"
+spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -I $spng -I $spng/libspng/spng -I $spng/miniz -I $root/wabt/third_party/simde"
 jpeg_flags="-DNO_GETENV -DNO_PUTENV -I $(path hs-jpeg-turbo/jpeg-turbo/cbits) -I $(path hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg)"
 tiff_flags="-I $root/libtiff/libtiff -I $root/zlib $jpeg_flags"
 skcms_flags="-DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -fno-exceptions -fno-rtti -I $root/skcms"

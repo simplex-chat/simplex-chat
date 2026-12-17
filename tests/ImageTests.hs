@@ -24,7 +24,7 @@ import qualified Data.Sequence as Seq
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
 import Data.Word (Word32, Word8)
-import MediaSandboxTests (jpegOfSize, jpegWithExif, pixelsOf)
+import MediaSandboxTests (jpegOfSize, jpegWithExif, pixelsOf, pngDir, premultipliedImage, premultipliedSamples)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
@@ -82,6 +82,8 @@ imageTests = do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
     it "should inflate PNG pixels in the sandbox as zlib does: literals, runs, and matches at distances 1 to 40 of lengths 3 to 258" testSandboxInflate
+    it "should defilter PNG rows of each filter type in the sandbox, at bit depths 8 and 16 with 1 to 4 channels" testSandboxDefilter
+    it "should decode libspng's filter and 8-bit test images in the sandbox as JuicyPixels does" testLibraryFilterImages
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -343,9 +345,48 @@ sameAsZlib name width rows stream = do
   (name, V.length pixels, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (name, V.length expected, 0)
   where
     inflated = LB.toStrict $ Z.decompress $ LB.fromStrict stream
-    ihdr = bigEndian 4 width <> bigEndian 4 (B.length inflated `div` (width + 1)) <> B.pack [8, 0, 0, 0, 0]
-    png = "\137PNG\r\n\26\n" <> pngChunk "IHDR" ihdr <> pngChunk "IDAT" stream <> pngChunk "IEND" ""
+    png = pngOf width (B.length inflated `div` (width + 1)) 8 0 stream
     expected = V.fromList $ concatMap (\g -> [g, g, g, 255]) $ unfilteredGrey width inflated
+
+pngOf :: Int -> Int -> Word8 -> Word8 -> B.ByteString -> B.ByteString
+pngOf width height depth colour stream =
+  "\137PNG\r\n\26\n" <> pngChunk "IHDR" (bigEndian 4 width <> bigEndian 4 height <> B.pack [depth, colour, 0, 0, 0]) <> pngChunk "IDAT" stream <> pngChunk "IEND" ""
+
+testSandboxDefilter :: IO ()
+testSandboxDefilter =
+  forM_ [(depth, channels, first) | depth <- [8, 16], channels <- [1 .. 4], first <- [0 .. 4]] $ \(depth, channels, first) -> do
+    let bpp = channels * fromIntegral depth `div` 8
+        rows = [B.pack [fromIntegral (x * 37 + y * 101 + i * 59 + x * y * 7 + x `div` 3 * i) | x <- [0 .. 36], i <- [0 .. bpp - 1]] | y <- [0 .. 19 :: Int]]
+        filtered = B.concat $ zipWith3 (filteredRow bpp) [fromIntegral $ (first + y) `mod` 5 | y <- [0 .. 19 :: Int]] (B.replicate (37 * bpp) 0 : rows) rows
+        png = pngOf 37 20 depth ([0, 4, 2, 6] !! (channels - 1)) $ LB.toStrict $ Z.compress $ LB.fromStrict filtered
+        expected = premultipliedSamples $ V.fromList $ concatMap (rgbaOf depth channels) rows
+    Right pixels <- pixelsOf png
+    ((depth, channels, first), V.length pixels, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` ((depth, channels, first), V.length expected, 0)
+
+filteredRow :: Int -> Word8 -> B.ByteString -> B.ByteString -> B.ByteString
+filteredRow bpp kind prior row = B.cons kind $ B.pack [B.index row i - predicted kind (at row (i - bpp)) (B.index prior i) (at prior (i - bpp)) | i <- [0 .. B.length row - 1]]
+  where
+    at s i = if i < 0 then 0 else B.index s i
+
+rgbaOf :: Word8 -> Int -> B.ByteString -> [Word8]
+rgbaOf depth channels row = concat [pixel $ take channels $ drop (x * channels) samples | x <- [0 .. length samples `div` channels - 1]]
+  where
+    samples = if depth == 16 then [B.index row i | i <- [0, 2 .. B.length row - 1]] else B.unpack row
+    pixel [g] = [g, g, g, 255]
+    pixel [g, a] = [g, g, g, a]
+    pixel [r, g, b] = [r, g, b, 255]
+    pixel rgba = rgba
+
+testLibraryFilterImages :: IO ()
+testLibraryFilterImages =
+  forM_ names $ \name -> do
+    input <- B.readFile $ pngDir </> name
+    Right image <- pure $ decodeImage input
+    Right pixels <- pixelsOf input
+    let expected = premultipliedImage image
+    (name, V.length pixels, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (name, V.length expected, 0)
+  where
+    names = [f <> n <> ".png" | f <- ["f00", "f01", "f02", "f03", "f04"], n <- ["n0g08", "n2c08"]] <> ["basn0g08.png", "basn2c08.png", "basn4a08.png", "basn6a08.png", "basi2c08.png", "basi4a08.png", "basi6a08.png", "z00n2c08.png", "z03n2c08.png", "z06n2c08.png", "z09n2c08.png"]
 
 unfilteredGrey :: Int -> B.ByteString -> [Word8]
 unfilteredGrey width inflated = concat $ drop 1 $ scanl unfilterRow (replicate width 0) scanlines
@@ -355,17 +396,23 @@ unfilteredGrey width inflated = concat $ drop 1 $ scanl unfilterRow (replicate w
     unfilterRow prior (kind, pixels) = reverse $ foldl' (\done (x, b, c) -> x + predicted kind (lastOf done) b c : done) [] (zip3 pixels prior (0 : prior))
     lastOf (a : _) = a
     lastOf [] = 0
-    predicted :: Word8 -> Word8 -> Word8 -> Word8 -> Word8
-    predicted kind a b c = case kind of
-      1 -> a
-      2 -> b
-      3 -> fromIntegral ((fromIntegral a + fromIntegral b :: Int) `div` 2)
-      4 -> paeth a b c
-      _ -> 0
-    paeth a b c =
-      let p = toInt a + toInt b - toInt c
-          (pa, pb, pc) = (abs (p - toInt a), abs (p - toInt b), abs (p - toInt c))
-       in if pa <= pb && pa <= pc then a else if pb <= pc then b else c
+
+predicted :: Word8 -> Word8 -> Word8 -> Word8 -> Word8
+predicted kind a b c = case kind of
+  1 -> a
+  2 -> b
+  3 -> fromIntegral ((fromIntegral a + fromIntegral b :: Int) `div` 2)
+  4 -> paethOf a b c
+  _ -> 0
+
+paethOf :: Word8 -> Word8 -> Word8 -> Word8
+paethOf a b c
+  | pa <= pb && pa <= pc = a
+  | pb <= pc = b
+  | otherwise = c
+  where
+    p = toInt a + toInt b - toInt c
+    (pa, pb, pc) = (abs (p - toInt a), abs (p - toInt b), abs (p - toInt c))
     toInt = fromIntegral :: Word8 -> Int
 
 craftedRows :: B.ByteString
