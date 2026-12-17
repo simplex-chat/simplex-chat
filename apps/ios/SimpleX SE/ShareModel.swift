@@ -543,16 +543,16 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
     }
 
     func dataFile(type: UTType) async -> URL? {
-        await withCheckedContinuation { cont in
+        var data: Data? = await withCheckedContinuation { cont in
             let _ = ip.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
-                let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "shared", "data", fullPath: true))
-                if let data, (try? data.write(to: url)) != nil {
-                    cont.resume(returning: url)
-                } else {
-                    cont.resume(returning: nil)
-                }
+                cont.resume(returning: data)
             }
         }
+        if data == nil {
+            data = (try? await ip.loadItem(forTypeIdentifier: type.identifier) as? UIImage)?.pngData()
+        }
+        let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "shared", "data", fullPath: true))
+        return if let data, (try? data.write(to: url)) != nil { url } else { nil }
     }
 }
 

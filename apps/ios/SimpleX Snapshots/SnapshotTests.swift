@@ -2824,6 +2824,19 @@ final class PictureSandboxTests: XCTestCase {
         removeFile(sent.filePath)
     }
 
+    func testSharedScreenshotObject() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let screenshot = picture(CGSize(width: 640, height: 480), .orange)
+        for provider in [NSItemProvider(object: screenshot), NSItemProvider(item: screenshot, typeIdentifier: UTType.image.identifier)] {
+            let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
+            guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared: \(provider.registeredTypeIdentifiers)") }
+            XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
+            removeFile(sent.filePath)
+        }
+    }
+
     func testFrameTiming() {
         XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
         XCTAssertEqual([0, 2, 70].map { frameWait(70, $0) }, [70, 70, 70])
