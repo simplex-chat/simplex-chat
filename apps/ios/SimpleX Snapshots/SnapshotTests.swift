@@ -2690,6 +2690,7 @@ final class PictureSandboxTests: XCTestCase {
             RunLoop.main.run(until: Date.now.addingTimeInterval(0.05))
         }
         XCTAssertEqual(added, [0, 1])
+        XCTAssertTrue(ChatModel.shared.filesToDelete.contains { written.contains($0.lastPathComponent) })
     }
 
     func testWallpaperOfPreparedBytesAndOfAnAnimationsFirstFrame() throws {

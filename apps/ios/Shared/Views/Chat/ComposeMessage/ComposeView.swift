@@ -376,7 +376,7 @@ enum UploadContent: Equatable {
             logger.error("UploadContent write error: \(err.localizedDescription)")
             return nil
         }
-        _ = ChatModel.shared.filesToDelete.insert(tempUrl)
+        DispatchQueue.main.async { _ = ChatModel.shared.filesToDelete.insert(tempUrl) }
         return loadImageFileFromURL(url: tempUrl)
     }
 
