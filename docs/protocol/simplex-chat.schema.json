@@ -773,7 +773,8 @@
     "imageData": {
       "type": "string",
       "metadata": {
-        "format": "data URI format for base64 encoded image"
+        "format": "data:image/jpg;base64, or data:image/png;base64, followed by base64 of a JPEG or PNG image, or an empty string",
+        "comment": "senders send other values as an empty string; receivers accept any string"
       }
     },
     "base64url": {
