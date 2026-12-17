@@ -1014,13 +1014,10 @@ contactQuery =
   |]
 
 getContactsByIds :: DB.Connection -> StoreCxt -> User -> UTCTime -> [ContactId] -> IO (Map ContactId Contact)
-getContactsByIds db cxt user@User {userId} currentTs contactIds = do
+getContactsByIds db cxt user currentTs contactIds = do
   tags <- getChatTags
   M.fromListWith (\_ ct -> ct) . map (withTags tags . toContact currentTs cxt user [])
-    <$> DB.query
-      db
-      (contactQuery <> " WHERE ct.user_id = ? AND ct.deleted = 0 AND ct.contact_id" <> inIdList)
-      (userId, IdList contactIds)
+    <$> DB.query db (contactQuery <> " WHERE ct.deleted = 0 AND ct.contact_id" <> inIdList) (Only (IdList contactIds))
   where
     getChatTags :: IO (Map ContactId [ChatTagId])
     getChatTags =

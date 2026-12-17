@@ -905,11 +905,11 @@ findDirectChatPreviews_ db User {userId} pagination clq =
       PTBefore ts count -> DB.query db (query <> " AND ct.chat_ts < ? ORDER BY ct.chat_ts DESC LIMIT ?") (params :. (ts, count))
 
 getDirectChatPreviews_ :: DB.Connection -> StoreCxt -> User -> [AChatPreviewData] -> IO (ChatPreviewData 'CTDirect -> Either StoreError AChat)
-getDirectChatPreviews_ db cxt user@User {userId} refs = do
+getDirectChatPreviews_ db cxt user refs = do
   ts <- getCurrentTime
   contacts <- getContactsByIds db cxt user ts [contactId | ACPD _ (DirectChatPD _ contactId _ _) <- refs]
-  items <- itemRowsById <$> DB.query db (directChatItemQuery <> " WHERE i.user_id = ? AND i.chat_item_id" <> inIdList) (userId, IdList itemIds)
-  itemReactions <- getDirectCIReactionsByIds db user itemIds
+  items <- itemRowsById <$> DB.query db (directChatItemQuery <> " WHERE i.chat_item_id" <> inIdList) (Only (IdList itemIds))
+  itemReactions <- getDirectCIReactionsByIds db itemIds
   let previewItem itemId =
         safeToDirectItem ts itemId $ case M.lookup itemId items of
           Just row -> withReactions <$> toDirectChatItem ts row
@@ -1034,12 +1034,12 @@ findGroupChatPreviews_ db User {userId} pagination clq =
       PTBefore ts count -> DB.query db (query <> " AND g.chat_ts < ? ORDER BY g.chat_ts DESC LIMIT ?") (params :. (ts, count))
 
 getGroupChatPreviews_ :: DB.Connection -> StoreCxt -> User -> [AChatPreviewData] -> IO (ChatPreviewData 'CTGroup -> Either StoreError AChat)
-getGroupChatPreviews_ db cxt user@User {userId, userContactId} refs = do
+getGroupChatPreviews_ db cxt user@User {userContactId} refs = do
   ts <- getCurrentTime
   groups <- getGroupInfosByIds db cxt user ts [groupId | ACPD _ (GroupChatPD _ groupId _ _) <- refs]
-  items <- itemRowsById <$> DB.query db (groupChatItemQuery <> " WHERE i.user_id = ? AND i.chat_item_id" <> inIdList) (userId, IdList itemIds)
+  items <- itemRowsById <$> DB.query db (groupChatItemQuery <> " WHERE i.chat_item_id" <> inIdList) (Only (IdList itemIds))
   itemMentions <- getGroupCIMentionsByIds db itemIds
-  itemReactions <- getGroupCIReactionsByIds db user itemIds
+  itemReactions <- getGroupCIReactionsByIds db itemIds
   let previewItem g itemId =
         safeToGroupItem ts itemId $ case M.lookup itemId items of
           Just row -> withMentionsReactions <$> toGroupChatItem ts userContactId g row
@@ -3557,8 +3557,8 @@ getGroupCIMentionsByIds db itemIds =
       )
       (Only (IdList itemIds))
 
-getDirectCIReactionsByIds :: DB.Connection -> User -> [ChatItemId] -> IO (Map ChatItemId [CIReactionCount])
-getDirectCIReactionsByIds db User {userId} itemIds =
+getDirectCIReactionsByIds :: DB.Connection -> [ChatItemId] -> IO (Map ChatItemId [CIReactionCount])
+getDirectCIReactionsByIds db itemIds =
   M.fromListWith (flip (<>)) . map (\(Only itemId :. row) -> (itemId, [toCIReaction row]))
     <$> DB.query
       db
@@ -3566,15 +3566,15 @@ getDirectCIReactionsByIds db User {userId} itemIds =
           SELECT i.chat_item_id, r.reaction, MAX(r.reaction_sent), COUNT(r.chat_item_reaction_id)
           FROM chat_items i
           JOIN chat_item_reactions r ON r.contact_id = i.contact_id AND r.shared_msg_id = i.shared_msg_id
-          WHERE i.user_id = ? AND i.chat_item_id
+          WHERE i.chat_item_id
         |]
           <> inIdList
           <> " GROUP BY i.chat_item_id, r.reaction"
       )
-      (userId, IdList itemIds)
+      (Only (IdList itemIds))
 
-getGroupCIReactionsByIds :: DB.Connection -> User -> [ChatItemId] -> IO (Map (ChatItemId, Maybe MemberId) [CIReactionCount])
-getGroupCIReactionsByIds db User {userId} itemIds =
+getGroupCIReactionsByIds :: DB.Connection -> [ChatItemId] -> IO (Map (ChatItemId, Maybe MemberId) [CIReactionCount])
+getGroupCIReactionsByIds db itemIds =
   M.fromListWith (flip (<>)) . map (\(itemMember :. row) -> (itemMember, [toCIReaction row]))
     <$> DB.query
       db
@@ -3582,12 +3582,12 @@ getGroupCIReactionsByIds db User {userId} itemIds =
           SELECT i.chat_item_id, r.item_member_id, r.reaction, MAX(r.reaction_sent), COUNT(r.chat_item_reaction_id)
           FROM chat_items i
           JOIN chat_item_reactions r ON r.group_id = i.group_id AND r.shared_msg_id = i.shared_msg_id
-          WHERE i.user_id = ? AND i.chat_item_id
+          WHERE i.chat_item_id
         |]
           <> inIdList
           <> " GROUP BY i.chat_item_id, r.item_member_id, r.reaction"
       )
-      (userId, IdList itemIds)
+      (Only (IdList itemIds))
 
 getACIReactions :: DB.Connection -> AChatItem -> IO AChatItem
 getACIReactions db aci@(AChatItem _ md chat ci@ChatItem {meta = CIMeta {itemSharedMsgId}}) = case itemSharedMsgId of
