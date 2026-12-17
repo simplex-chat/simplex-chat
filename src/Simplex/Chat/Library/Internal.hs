@@ -1418,34 +1418,43 @@ buildGroupRoster mods = take maxGroupRosterSize $ mapMaybe rosterMember mods
       | isRosterRole memberRole = (\k -> RosterMember {memberId, key = MemberKey k, role = memberRole, privileges = 0}) <$> memberPubKey
       | otherwise = Nothing
 
-sendHistory :: User -> GroupInfo -> GroupMember -> CM ()
+sendHistory :: User -> GroupInfoKeys -> GroupMember -> CM ()
 sendHistory _ _ GroupMember {activeConn = Nothing} = throwChatError $ CEInternalError "member connection not active"
-sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just conn} = do
+sendHistory user g@(GIK gInfo@GroupInfo {membership} _) m@GroupMember {activeConn = Just conn} = do
   (errs, items) <- partitionEithers <$> withStore' (\db -> getGroupHistoryItems db user gInfo m 100)
   (errs', fwdMsgsByItem) <- partitionEithers <$> mapM (tryAllErrors . itemForwardMsgs) items
   let errors = map ChatErrorStore errs <> errs'
   unless (null errors) $ toView $ CEvtChatErrors errors
-  -- signed items keep the author's original bytes/signature, unsigned are re-encoded; the welcome message
-  -- (regular groups only; never channels) is an authored element -- all batch together in order.
-  let fwdEls = map (uncurry encodeFwdElement) (concat fwdMsgsByItem)
-  welcomeEl <- welcomeElement
-  let (batches, dropped) = batchElements maxForwardBatchLength (fwdEls <> maybe [] (: []) welcomeEl)
-  when (dropped > 0) $ toView $ CEvtChatErrors [ChatError $ CEInternalError ("sendHistory: dropped " <> show dropped <> " oversized history messages")]
-  forM_ batches $ \body ->
-    void $ withAgent $ \a -> sendMessages a [(aConnId conn, PQEncOff, MsgFlags False, VRValue Nothing body)]
+  let fwdMsgs = concat fwdMsgsByItem
+  welcome_ <- welcomeEvent
+  case batchMode gInfo m of
+    BMBinary -> do
+      -- signed items keep the author's original bytes/signature, unsigned are re-encoded; the welcome message
+      -- (regular groups only; never channels) is an authored element -- all batch together in order.
+      let fwdEls = map (uncurry encodeFwdElement) fwdMsgs
+      welcomeEl <- maybe (pure Nothing) welcomeElement welcome_
+      let (batches, dropped) = batchElements maxForwardBatchLength (fwdEls <> maybe [] (: []) welcomeEl)
+      when (dropped > 0) $ toView $ CEvtChatErrors [ChatError $ CEInternalError ("sendHistory: dropped " <> show dropped <> " oversized history messages")]
+      forM_ batches $ \body ->
+        void $ withAgent $ \a -> sendMessages a [(aConnId conn, PQEncOff, MsgFlags False, VRValue Nothing body)]
+    BMJson ->
+      forM_ (L.nonEmpty $ map (\(fwd, vm) -> XGrpMsgForward fwd (verifiedChatMsg vm)) fwdMsgs <> maybe [] (: []) welcome_) $
+        sendGroupMemberMessages user g conn
   where
-    welcomeElement :: CM (Maybe ByteString)
-    welcomeElement = case descrEvent_ of
+    welcomeEvent :: CM (Maybe (ChatMsgEvent 'Json))
+    welcomeEvent = case descrEvent_ of
       Just descr ->
         withStore' (\db -> getMemberJoinRequest db user gInfo m) >>= \case
           Just (_, Just _welcomeMsgId) -> pure Nothing
-          _ -> do
-            vr <- chatVersionRange
-            sharedMsgId <- SharedMsgId <$> drgRandomBytes 24
-            case encodeChatMessage maxEncodedMsgLength ChatMessage {chatVRange = vr, msgId = Just sharedMsgId, chatMsgEvent = descr} of
-              ECMEncoded body -> pure $ Just (encodeBatchElement Nothing body)
-              ECMLarge -> Nothing <$ toView (CEvtChatErrors [ChatError $ CEInternalError "sendHistory: welcome message too large"])
+          _ -> pure $ Just descr
       Nothing -> pure Nothing
+    welcomeElement :: ChatMsgEvent 'Json -> CM (Maybe ByteString)
+    welcomeElement descr = do
+      vr <- chatVersionRange
+      sharedMsgId <- SharedMsgId <$> drgRandomBytes 24
+      case encodeChatMessage maxEncodedMsgLength ChatMessage {chatVRange = vr, msgId = Just sharedMsgId, chatMsgEvent = descr} of
+        ECMEncoded body -> pure $ Just (encodeBatchElement Nothing body)
+        ECMLarge -> Nothing <$ toView (CEvtChatErrors [ChatError $ CEInternalError "sendHistory: welcome message too large"])
     descrEvent_ :: Maybe (ChatMsgEvent 'Json)
     descrEvent_
       -- in channels sendHistory runs on the relay, which cannot author XMsgNew (GRRelay < GRObserver);

@@ -269,6 +269,7 @@ chatGroupTests = do
     it "high priority message is received as normal" testGroupHistoryHighPriority
     it "signed high priority message keeps its priority" testGroupHistorySignedHighPriority
     it "history is sent when joining via group link" testGroupHistoryGroupLink
+    it "history is sent to a member of chat version 17 or earlier" testGroupHistoryOldMember
     it "file with badge proof is received from history" testGroupHistoryFileBadgeProof
     it "file received from member with badge proof is received from history" testGroupHistoryRcvFileBadgeProof
     it "history is not sent if preference is disabled" testGroupHistoryPreferenceOff
@@ -8091,6 +8092,55 @@ testGroupHistoryGroupLink =
       [alice, cath] *<# "#team bob> 2"
       cath #> "#team 3"
       [alice, bob] *<# "#team cath> 3"
+
+testGroupHistoryOldMember :: HasCallStack => TestParams -> IO ()
+testGroupHistoryOldMember ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChat ps "bob" bobProfile $ \bob ->
+      withNewTestChatCfg ps oldCfg "cath" cathProfile $ \cath -> do
+        createGroup2 "team" alice bob
+
+        threadDelay 1000000
+
+        alice #> "#team hello"
+        bob <# "#team alice> hello"
+
+        threadDelay 1000000
+
+        bob #> "#team hey!"
+        alice <# "#team bob> hey!"
+
+        threadDelay 1000000
+
+        alice ##> "/create link #team"
+        gLink <- getGroupLink alice "team" GRMember True
+
+        cath ##> ("/c " <> gLink)
+        cath <## "connection request sent!"
+        alice <## "cath (Catherine): accepting request to join group #team..."
+        concurrentlyN_
+          [ alice <## "#team: cath joined the group",
+            cath
+              <### [ "#team: joining the group...",
+                     "#team: you joined the group",
+                     WithTime "#team alice> hello [>>]",
+                     WithTime "#team bob> hey! [>>]",
+                     "#team: member bob (Bob) is connected"
+                   ],
+            do
+              bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+              bob <## "#team: new member cath is connected"
+          ]
+
+        withCCTransaction alice (\db -> DB.query_ db "SELECT count(1) FROM messages WHERE msg_sent = 1 AND chat_msg_event = 'x.grp.msg.forward'")
+          `shouldReturn` [Only (2 :: Int)]
+
+        alice #> "#team 1"
+        [bob, cath] *<# "#team alice> 1"
+        cath #> "#team 3"
+        [alice, bob] *<# "#team cath> 3"
+  where
+    oldCfg = testCfg {chatVRange = mkVersionRange (VersionChat 9) (VersionChat 17)}
 
 testGroupHistoryPreferenceOff :: HasCallStack => TestParams -> IO ()
 testGroupHistoryPreferenceOff =

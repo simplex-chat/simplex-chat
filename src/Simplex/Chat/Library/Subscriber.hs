@@ -981,7 +981,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     case mStatus of
                       GSMemPendingApproval -> pure ()
                       GSMemPendingReview -> pure ()
-                      _ -> when (groupFeatureAllowed SGFHistory gInfo'') $ sendHistory user gInfo'' m'
+                      _ -> when (groupFeatureAllowed SGFHistory gInfo'') $ sendHistory user (GIK gInfo'' gks) m'
                   else case mStatus of
                     GSMemPendingApproval -> pure ()
                     GSMemPendingReview -> introduceToModerators cxt user (GIK gInfo'' gks) m'
@@ -990,7 +990,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       let memberIsCustomer = case businessChat gInfo'' of
                             Just BusinessChatInfo {chatType = BCCustomer, customerId} -> memberId' m' == customerId
                             _ -> False
-                      when (groupFeatureAllowed SGFHistory gInfo'' && not memberIsCustomer) $ sendHistory user gInfo'' m'
+                      when (groupFeatureAllowed SGFHistory gInfo'' && not memberIsCustomer) $ sendHistory user (GIK gInfo'' gks) m'
             where
               sendXGrpLinkMem gInfo'' = do
                 let incognitoProfile = ExistingIncognito <$> incognitoMembershipProfile gInfo''
@@ -3003,7 +3003,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             messageWarning "x.grp.link.acpt: unexpected group acceptance - pending approval"
         introduceToRemainingMembers acceptedMember = do
           introduceToRemaining cxt user g acceptedMember
-          when (groupFeatureAllowed SGFHistory gInfo) $ sendHistory user gInfo acceptedMember
+          when (groupFeatureAllowed SGFHistory gInfo) $ sendHistory user g acceptedMember
 
     maybeCreateGroupDescrLocal :: GroupInfo -> GroupMember -> CM ()
     maybeCreateGroupDescrLocal gInfo@GroupInfo {groupProfile = GroupProfile {description}} m =

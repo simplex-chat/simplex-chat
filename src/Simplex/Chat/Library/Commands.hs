@@ -3032,7 +3032,7 @@ processChatCommand cxt nm = \case
                 let msg = XGrpLinkAcpt GAAccepted role (memberId' m)
                 void $ sendDirectMemberMessage mConn msg groupId
                 introduceToRemaining cxt user g m {memberRole = role}
-                when (groupFeatureAllowed SGFHistory gInfo) $ sendHistory user gInfo m
+                when (groupFeatureAllowed SGFHistory gInfo) $ sendHistory user g m
                 (m', gInfo') <- withFastStore' $ \db -> do
                   m' <- updateGroupMemberAccepted db user m GSMemConnected role
                   gInfo' <- updateGroupMembersRequireAttention db user gInfo m m'
@@ -3056,7 +3056,7 @@ processChatCommand cxt nm = \case
             void $ sendDirectMemberMessage mConn msg2 groupId
         when (memberCategory m == GCInviteeMember) $ do
           introduceToRemaining cxt user g m {memberRole = role}
-          when (groupFeatureAllowed SGFHistory gInfo) $ sendHistory user gInfo m
+          when (groupFeatureAllowed SGFHistory gInfo) $ sendHistory user g m
         (m', gInfo') <- withFastStore' $ \db -> do
           m' <- updateGroupMemberAccepted db user m newMemberStatus role
           gInfo' <- updateGroupMembersRequireAttention db user gInfo m m'
