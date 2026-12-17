@@ -19,7 +19,7 @@ typedef struct {
   SxlNode id;
   bool live;
   SxlAlign items, self;
-  SxlTextWidth width;
+  SxlTextWidth text_width;
   bc_length basis;
   SxlText *text;
   uint32_t mark;
@@ -183,7 +183,7 @@ static SxlResult add_node(SxlTree *t, SxlNode id, SxlText *text) {
   e->live = true;
   e->items = SXL_ALIGN_STRETCH;
   e->self = SXL_ALIGN_AUTO;
-  e->width = SXL_TEXT_CSS;
+  e->text_width = SXL_TEXT_CSS;
   e->basis = style.basis;
   e->text = text;
   return SXL_OK;
@@ -225,9 +225,9 @@ static void apply(SxlTree *t, int i) {
   SxlAlign align = e->self != SXL_ALIGN_AUTO ? e->self : parent >= 0 ? t->entries[parent].items : SXL_ALIGN_STRETCH;
   bc_style s = bc_style_of(t->engine, i);
   s.align = engine_align(align);
-  s.longest = e->width == SXL_TEXT_FIT;
+  s.longest = e->text_width == SXL_TEXT_FIT;
   s.basis = e->basis;
-  if (e->basis.unit == BC_AUTO && e->width == SXL_TEXT_FIT) s.basis.unit = BC_FIT;
+  if (e->basis.unit == BC_AUTO && e->text_width == SXL_TEXT_FIT) s.basis.unit = BC_FIT;
   bc_set_style(t->engine, i, &s);
 }
 
@@ -270,7 +270,7 @@ SxlResult sxl_style_enum(SxlTree *t, SxlNode node, SxlEnumStyle style, int32_t v
       break;
     case SXL_S_TEXT_WIDTH:
       if (value != SXL_TEXT_CSS && value != SXL_TEXT_FIT) return SXL_BAD_ARG;
-      e->width = (SxlTextWidth)value;
+      e->text_width = (SxlTextWidth)value;
       apply(t, i);
       return SXL_OK;
     default:

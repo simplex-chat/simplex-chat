@@ -1321,9 +1321,9 @@ static bool reaches(const bc_tree *t, int from, int to, bool *seen) {
   return false;
 }
 
-static bool closes_cycle(const bc_tree *t, int target, const bc_term *terms, int count) {
+static bc_result acyclic(const bc_tree *t, int target, const bc_term *terms, int count) {
   bool *seen = calloc((size_t)t->count, sizeof *seen);
-  if (seen == NULL) return true;
+  if (seen == NULL) return BC_FAILED;
   bool cycle = false;
   for (int k = 0; k < count && !cycle; k++) {
     if (terms[k].node < 0) continue;
@@ -1331,7 +1331,7 @@ static bool closes_cycle(const bc_tree *t, int target, const bc_term *terms, int
     cycle = reaches(t, target, terms[k].node, seen);
   }
   free(seen);
-  return cycle;
+  return cycle ? BC_CYCLE : BC_OK;
 }
 
 bc_result bc_ref(bc_tree *t, int target, bc_prop prop, const bc_term *terms, int count, float offset) {
@@ -1339,7 +1339,8 @@ bc_result bc_ref(bc_tree *t, int target, bc_prop prop, const bc_term *terms, int
   for (int k = 0; k < count; k++) {
     if (terms[k].node != BC_PARENT && (terms[k].node < 0 || terms[k].node >= t->count)) return BC_FAILED;
   }
-  if (closes_cycle(t, target, terms, count)) return BC_CYCLE;
+  bc_result graph = acyclic(t, target, terms, count);
+  if (graph != BC_OK) return graph;
   int r = t->free_ref;
   if (r >= 0) {
     t->free_ref = t->refs[r].next;
