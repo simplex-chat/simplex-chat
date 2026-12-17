@@ -44,7 +44,8 @@ Haiku 5.5 drives the app well: the smoke plan takes a few dozen turns and cents;
 
 At the end of the app job's smoke test, `smoke-test.sh` runs `snapshots.sh <derived data> <smoke test dir>/snapshots` when the app it tested lies in the derived data of a build (`…/Build/Products/Debug-iphonesimulator`); the Claude job, which installs the app from a tarball, skips it. While the snapshots render, the smoke test removes its private routing setting (below), since the references show the default.
 The step "Compare iOS snapshots" of build-ios in `build.yml` runs it too, with the stub libraries,
-`testPreviews` and `VoicePlaybackTests` only, and the two simulators named `ci-iphone` of the unit tests.
+`testPreviews` and `VoicePlaybackTests` only, on the simulator `ci-iphone` of the unit tests and its clone,
+whose first start and app installation are already done.
 
 `snapshots.sh` builds the unit-test target `SimpleX Snapshots` (`apps/ios/SimpleX Snapshots/SnapshotTests.swift`, hosted by the app) with `xcodebuild build-for-testing`, then runs it, or the tests that `SNAPSHOT_TESTS` names, after `xcrun simctl ui <udid> content_size` `large`, `extra-extra-extra-large` and `accessibility-medium`, and sets `large` back. With one simulator in `SIM_UDID`, it runs the three sizes there one after another.
 With more, it runs them in parallel: the simulators split the previews at `large` (`SNAPSHOT_SHARD` of `SNAPSHOT_SHARDS`),

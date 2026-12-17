@@ -1540,10 +1540,8 @@ jobs:
         shell: bash
         run: |
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
-          SIM_UDID=$(for i in 1 2; do xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime"; done | xargs)
-          echo "SIM_UDID=$SIM_UDID" >> "$GITHUB_ENV"
-          read -r udid second <<< "$SIM_UDID"
-          xcrun simctl boot "$second"
+          udid=$(xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
           xcodebuild test-without-building \
             -project apps/ios/SimpleX.xcodeproj \
             -scheme "SimpleX Unit Tests" \
@@ -1569,6 +1567,10 @@ jobs:
         env:
           SNAPSHOT_TESTS: SimpleX Snapshots/SnapshotTests/testPreviews,SimpleX Snapshots/VoicePlaybackTests
         run: |
+          xcrun simctl shutdown all
+          SIM_UDID="$SIM_UDID $(xcrun simctl clone "$SIM_UDID" ci-iphone)"
+          export SIM_UDID
+          for sim in $SIM_UDID; do xcrun simctl boot "$sim"; done
           for sim in $SIM_UDID; do xcrun simctl bootstatus "$sim" -b > /dev/null; done
           scripts/ci/ios-sim/snapshots.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/ios-snapshots/snapshots"
 

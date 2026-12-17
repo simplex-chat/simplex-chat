@@ -102,10 +102,10 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - tests/fixtures/api/**
   - scripts/ci/ios-stub-libs.sh
   - scripts/ci/ios-sim/snapshots.sh
-- CI: build-ios: stub libraries, then `xcodebuild build-for-testing` of the app and the target SimpleX Unit Tests for the iOS Simulator (step "Build iOS app and tests"), then that target, hosted by the app, in the first of two new simulators (step "Run iOS unit tests"). The stubs return an empty string, 0 from `chat_json_length`, and `chat_migrate_init_key` also a chat controller, so the app opens its database error screen and calls the core no more, and a call preview gets a controller.
+- CI: build-ios: stub libraries, then `xcodebuild build-for-testing` of the app and the target SimpleX Unit Tests for the iOS Simulator (step "Build iOS app and tests"), then that target, hosted by the app, in a new simulator (step "Run iOS unit tests"). The stubs return an empty string, 0 from `chat_json_length`, and `chat_migrate_init_key` also a chat controller, so the app opens its database error screen and calls the core no more, and a call preview gets a controller.
 - CI, previews: step "Compare iOS snapshots" of build-ios:
   `snapshots.sh` builds the target SimpleX Snapshots from the same build,
-  then runs `testPreviews` and `VoicePlaybackTests` on the two iPhone 17 simulators in parallel,
+  then runs `testPreviews` and `VoicePlaybackTests` on that iPhone 17 simulator and its clone in parallel,
   at the three content sizes,
   with the core's responses recorded in tests/fixtures/api/previews.json
   ([ios-sim README](ios-sim/README.md), "Snapshots").
