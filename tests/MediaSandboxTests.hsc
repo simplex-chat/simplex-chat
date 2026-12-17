@@ -81,7 +81,7 @@ mediaSandboxTests = do
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should decode and trap in concurrent calls" testConcurrent
   describe "frames" $ do
-    it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
+    it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA and into rows longer than its width, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
     it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
     it "should write a PNG still with opaque, transparent and partly transparent pixels in one row, premultiplied" testOpaqueAndTransparentPixels
     it "should write a PNG still scaled by a fraction as the alpha-weighted average of the area of each pixel" testScaledFrames
@@ -539,6 +539,9 @@ testStillFrames = do
       (_, short) <- either (fail . show) pure =<< open defaultLimits (InputBytes input) size
       fmap snd <$> readFrame short PremultipliedRGBA (fst size, snd size - 1) `shouldReturn` Left "invalid argument"
       closeFrames short
+      (_, padded) <- either (fail . show) pure =<< open defaultLimits (InputBytes input) size
+      readPaddedFrame padded size 12 `shouldReturn` ((,V.replicate (snd size * 12) 0xA5) . fst <$> rgba)
+      closeFrames padded
       fmap snd rgba `shouldBe` Right 0
       fmap (swapRedBlue . fst) rgba `shouldBe` fmap fst bgra
 
@@ -894,6 +897,17 @@ readFrame frames pixelFormat (w, h) = do
   duration <- VM.unsafeWith buffer \p -> nextFrame frames pixelFormat p (w * 4) h
   pixels <- V.freeze buffer
   pure $ (pixels,) <$> duration
+
+readPaddedFrame :: Frames -> (Int, Int) -> Int -> IO (Either String (V.Vector Word8, V.Vector Word8))
+readPaddedFrame frames (w, h) padding = do
+  buffer <- VM.replicate (h * stride) 0xA5
+  duration <- VM.unsafeWith buffer \p -> nextFrame frames PremultipliedRGBA p stride h
+  bytes <- V.freeze buffer
+  let rows = V.concat [V.slice (y * stride) (w * 4) bytes | y <- [0 .. h - 1]]
+      pads = V.concat [V.slice (y * stride + w * 4) padding bytes | y <- [0 .. h - 1]]
+  pure $ (rows, pads) <$ duration
+  where
+    stride = w * 4 + padding
 
 premultipliedImage :: DynamicImage -> V.Vector Word8
 premultipliedImage = premultipliedSamples . rgba8
