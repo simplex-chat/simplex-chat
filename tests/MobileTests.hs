@@ -208,8 +208,9 @@ testPreviewsFixture :: TestParams -> IO ()
 testPreviewsFixture ps = do
   Right db <- createChatDatabase dbOpts (MigrationConfig MCYesUp Nothing)
   Right cc <- newChatController db Nothing cfg (mobileChatOpts dbOpts $ fromIntegral mobileQueueSize) False
-  chatSendCmd cc "/_create user {\"profile\": {\"displayName\": \"citester\", \"fullName\": \"\"}, \"pastTimestamp\": false, \"userChatRelay\": false}"
-    >>= (`shouldSatisfy` ("{\"result\":" `LB.isPrefixOf`))
+  let succeeds cmd = chatSendCmd cc cmd >>= (`shouldSatisfy` ("{\"result\":" `LB.isPrefixOf`))
+  succeeds "/_create user {\"profile\": {\"displayName\": \"citester\", \"fullName\": \"\"}, \"pastTimestamp\": false, \"userChatRelay\": false}"
+  succeeds "/_start main=on snd_files=on"
   Right (CRServerOperatorConditions ServerOperatorConditions {serverOperators, currentConditions = UsageConditions {conditionsId}}) <-
     execChatCommand' APIGetServerOperators 0 `runReaderT` cc
   Right CRServerOperatorConditions {} <-
