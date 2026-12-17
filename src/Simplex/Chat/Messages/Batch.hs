@@ -56,7 +56,6 @@ data MsgBatch = MsgBatch ByteString [SndMessage]
 -- Preserves original errors in the list.
 -- If a single element is passed, it is returned as is.
 -- If an element exceeds maxLen, it is returned as ChatError.
--- Without maxLen, batches are limited by maxEncodedMsgLength, and a longer element is a batch of its own.
 -- Elements are encoded with signature prefix via encodeBatchElement.
 batchMessages :: BatchMode -> Maybe Int -> [Either ChatError SndMessage] -> [Either ChatError MsgBatch]
 batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
