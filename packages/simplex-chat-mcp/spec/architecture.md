@@ -988,8 +988,8 @@ The hooks module is heard once it calls either tool.
 | <a id="hub-session-readagents"></a>`Session.onAgents` and its parts | [below](#hub-session-readagents-details) |
 | <a id="hub-session-requestmode"></a>`Session.requestMode`, `askMode` | `requests` applies at once. The hub then ends pending `mode` cards and clears `hostDeclined`. `host` is remembered and asked as a `mode` action while an approver is in the group and `hostDeclined` is unset. The request is forgotten after a rejected or expired card, and `hostDeclined` is set after a rejection. |
 | <a id="hub-session-online"></a>`Session.onLine` | the writer of the session's attachments. The approved tools are sent to a new writer, the reminder of the goal is dropped, and the held prompts are woken at each change. |
-| <a id="hub-session-onmessage"></a>`Session.onMessage`, `pass`, `repliedCard`, `replyTo` | a member's new message, [below](#hub-session-onmessage-details) |
-| <a id="hub-session-onupdate"></a>`Session.onUpdate`, `keepLive`, `passLive`, `bounded` | an update of a member's message, [below](#hub-session-onupdate-details) |
+| <a id="hub-session-onmessage"></a>`Session.onMessage`, `pass`, `repliedCard`, `replyTo` | [below][onmessage] |
+| <a id="hub-session-onupdate"></a>`Session.onUpdate`, `keepLive`, `passLive`, `bounded` | [below][onupdate] |
 | <a id="hub-session-onreaction"></a>`Session.onReaction` | An added reaction of a member whose role sends, other than `User`, to a received or sent message, is handled on the `delivery` chain. One of the apps' eight emoji goes to `prompt` as the text EMOJI. Any other reaction goes to `refuseReaction`. The `replyTo` of an emoji is computed from the reacted item, with the item's file name for an empty text, the hub's profile name as Claude's name and Claude's own text without its end line by `withoutEndLine`. The item's file is not passed. |
 | <a id="hub-session-claimpending"></a>`Session.claimPending` | When a connection of `connect` recorded in the last day completes, its record is removed and its chat is claimed. |
 | <a id="hub-session-permission"></a>`Session.permission` | a `permission` action in mode `requests`, marked `toolApproved` when its tool is approved for the session. Its verdict is written to the attachments, and the action is removed when decided. Its creation wakes the prompts of the PermissionRequest hook that wait in `relayed`. |
@@ -1155,6 +1155,9 @@ The hooks module is heard once it calls either tool.
   Before that, it closes the agents' turns with `Agents.closeTurns` and posts the messages that this releases;
   its promise includes those posts.
 - `endDescribing` sets a waiting description update at once at the hub's stop.
+
+[onmessage]: #hub-session-onmessage-details
+[onupdate]: #hub-session-onupdate-details
 
 <a id="hub-session-onmessage-details"></a>A member's new message:
 - A reply of an approver to a pending question or plan card, found by `repliedCard`,
