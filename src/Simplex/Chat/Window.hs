@@ -17,7 +17,7 @@ import Data.Int (Int64)
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
-import Data.Maybe (maybeToList)
+import Data.Maybe (fromMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import qualified Data.Set as S
@@ -168,13 +168,13 @@ data RowState = RowState {chatTs :: UTCTime, row :: ByteString}
 
 data WindowState = WindowState
   { rows :: Map ChatKey RowState,
-    order :: [ChatKey],
+    order :: Maybe [ChatKey],
     lastMove :: Maybe UTCTime,
     moveDue :: Maybe UTCTime
   }
 
 emptyWindowState :: WindowState
-emptyWindowState = WindowState M.empty [] Nothing Nothing
+emptyWindowState = WindowState M.empty Nothing Nothing Nothing
 
 firstRows :: Int -> Map ChatKey RowState -> Map ChatKey RowState
 firstRows n = M.fromList . take n . sortOn rowOrder . M.toList
@@ -184,10 +184,13 @@ rowOrder (ChatKey cType cId, RowState {chatTs}) = (Down chatTs, cType, Down cId)
 
 heldAfterRead :: Int -> Set ChatKey -> Map ChatKey RowState -> Map ChatKey RowState -> Maybe (Map ChatKey RowState)
 heldAfterRead n ks held rowsRead
-  | M.size held' < n && M.size held >= n = Nothing
+  | M.size held >= n && (M.size held' < n || lastRow held' > lastRow held) = Nothing
   | otherwise = Just held'
   where
     held' = firstRows n $ M.union rowsRead (M.withoutKeys held ks)
+    lastRow m
+      | M.null m = Nothing
+      | otherwise = Just $ maximum $ map rowOrder $ M.toList m
 
 data WindowUpdate = WindowUpdate
   { changedRows :: [ChatKey],
@@ -202,20 +205,21 @@ updateWindow :: UTCTime -> Set ChatKey -> Map ChatKey RowState -> WindowState ->
 updateWindow now sentTo held WindowState {rows, order, lastMove} =
   WindowUpdate
     { changedRows = filter (\k -> M.lookup k rows /= M.lookup k held) target,
-      newOrder = if order' == order then Nothing else Just order',
-      windowState = WindowState held order' lastMove' moveDue'
+      newOrder = if Just order' == order then Nothing else Just order',
+      windowState = WindowState held (Just order') lastMove' moveDue'
     }
   where
     target = map fst $ sortOn rowOrder $ M.toList held
-    sentBefore = S.fromList order
+    sent = fromMaybe [] order
+    sentBefore = S.fromList sent
     existing = filter (`S.member` sentBefore) target
     moveIsDue = maybe True ((now >=) . addUTCTime moveInterval) lastMove
     fixed
       | moveIsDue = S.empty
       | otherwise = S.fromList existing `S.difference` sentTo
-    order' = keepPositions fixed (filter (`S.member` fixed) order) target
+    order' = keepPositions fixed (filter (`S.member` fixed) sent) target
     existingIn = filter (`S.member` sentBefore)
-    moved = existingIn order' /= filter (`M.member` held) order
+    moved = existingIn order' /= filter (`M.member` held) sent
     lastMove'
       | moveIsDue && moved = Just now
       | otherwise = lastMove

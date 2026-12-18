@@ -13,7 +13,7 @@ import ChatTests.DBUtils
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar, threadDelay)
 import Control.Concurrent.Async (concurrently_, mapConcurrently_, race_, wait, withAsync)
 import Control.Concurrent.STM
-import Control.Monad (join, unless, when)
+import Control.Monad (forM_, join, unless, when)
 import Control.Monad.Except (runExceptT)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Key as JK
@@ -26,12 +26,14 @@ import Data.Char (isDigit)
 import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.List (elemIndex, isPrefixOf, isSuffixOf, nub)
+import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), ChatResponse (CRFrame, CRWindowOpened), storeCxt)
+import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
 import Simplex.Chat.Markdown (viewName)
 import Simplex.Chat.Mobile (chatParseMarkdown, chatParseUri, chatSendCmd, eitherToResult)
@@ -46,6 +48,7 @@ import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme (ChatLayout)
+import Simplex.Chat.Window (ChatKey, Frame (Frame), UIVersion (UIVersion), WindowChange (WindowChange), WindowId (WindowId))
 import Simplex.FileTransfer.Description (FileSize (..))
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
@@ -1123,3 +1126,47 @@ setItemAge :: TestCC -> String -> NominalDiffTime -> IO ()
 setItemAge cc ciId age = do
   ts <- addUTCTime (negate age) <$> getCurrentTime
   withCCTransaction cc $ \db -> DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE chat_item_id = ?" (ts, ts, read ciId :: Int64)
+
+openWindow :: HasCallStack => TestCC -> String -> IO (WindowId, Frame)
+openWindow TestCC {chatController = cc} args =
+  sendChatCmdStr cc ("/_window open chats " <> args) >>= \case
+    Right (CRWindowOpened _ wId frame) -> pure (wId, frame)
+    r -> fail $ show r
+
+pullFrame :: HasCallStack => TestCC -> WindowId -> IO Frame
+pullFrame TestCC {chatController = cc} (WindowId wId) =
+  sendChatCmdStr cc ("/_frame " <> show wId) >>= \case
+    Right (CRFrame frame) -> pure frame
+    r -> fail $ show r
+
+pullSettled :: HasCallStack => TestCC -> WindowId -> IO [Frame]
+pullSettled cc wId = go (20 :: Int) []
+  where
+    go n fs = do
+      f@(Frame _ changes) <- pullFrame cc wId
+      if null changes || n <= 1
+        then pure $ reverse $ f : fs
+        else threadDelay 100000 >> go (n - 1) (f : fs)
+
+frameShows :: [Frame] -> ([String], Maybe [String])
+frameShows fs = (map chatKeyStr $ M.keys $ frameRows fs, lastOrder)
+  where
+    lastOrder = case [o | Frame _ changes <- fs, WindowChange _ _ (Just o) <- changes] of
+      [] -> Nothing
+      os -> Just $ map chatKeyStr $ last os
+
+frameRows :: [Frame] -> M.Map ChatKey J.Value
+frameRows fs = M.fromList [r | Frame _ changes <- fs, WindowChange _ rs _ <- changes, Just r <- map chatRow rs]
+
+frameVersion :: [Frame] -> UIVersion
+frameVersion fs = case reverse fs of
+  Frame v _ : _ -> v
+  [] -> UIVersion 0
+
+chatKeyStr :: ChatKey -> String
+chatKeyStr = B.unpack . strEncode
+
+rowsMatch :: HasCallStack => TestCC -> [Frame] -> IO ()
+rowsMatch TestCC {chatController = cc} fs = do
+  Just expected <- fmap M.fromList <$> chatListRows cc
+  forM_ (M.toList $ frameRows fs) $ \(k, row) -> (chatKeyStr k, Just row) `shouldBe` (chatKeyStr k, M.lookup k expected)

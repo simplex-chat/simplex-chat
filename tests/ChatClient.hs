@@ -22,18 +22,25 @@ import Control.Logger.Simple (LogLevel (..))
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader
+import qualified Data.Aeson as J
+import qualified Data.Aeson.KeyMap as KM
 import Data.Functor (($>))
-import Data.List (dropWhileEnd, find)
+import Data.List (dropWhileEnd, find, sortOn)
 import qualified Data.List.NonEmpty as L
-import Data.Maybe (isNothing)
+import Data.Map.Strict (Map)
+import qualified Data.Map.Strict as M
+import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
+import Data.Ord (Down (..))
+import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Time.Clock (getCurrentTime)
+import Data.Time.Clock (UTCTime, diffUTCTime, getCurrentTime)
 import Network.Socket
 import Simplex.Chat
-import Simplex.Chat.Controller (ChatCommand (..), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatLogLevel (..), ChatResponse (..), WebPreviewConfig (..), defaultSimpleNetCfg)
+import Simplex.Chat.Controller (ChatCommand (..), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatLogLevel (..), ChatResponse (..), WebPreviewConfig (..), Window (..), defaultSimpleNetCfg)
 import Simplex.Chat.Core
 import Simplex.Chat.Library.Commands
+import Simplex.Chat.Messages (AChat (..), Chat (..), JSONChatInfo (..), jsonChatInfo)
 import Simplex.Chat.Operators
 import Simplex.Chat.Options
 import Simplex.Chat.Options.DB
@@ -43,6 +50,7 @@ import Simplex.Chat.Terminal
 import Simplex.Chat.Terminal.Output (ChatTerminal, WithTerminal (..), newChatTerminal)
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Shared (GroupMemberRole (..))
+import Simplex.Chat.Window (ChatKey (ChatKey), Frame (Frame), WindowChange (WindowChange), WindowId (WindowId), WindowState (..), chatInfoKey)
 import Simplex.FileTransfer.Description (kb, mb)
 import Simplex.FileTransfer.Server (runXFTPServerBlocking)
 import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig (..), defaultFileExpiration)
@@ -68,11 +76,13 @@ import Simplex.Messaging.Transport.Server (ServerCredentials (..), mkTransportSe
 import Simplex.Messaging.Version
 import Simplex.Messaging.Version.Internal
 import System.Directory (createDirectoryIfMissing, listDirectory, removePathForcibly)
+import System.Environment (lookupEnv)
 import System.FilePath ((</>))
+import System.Random (randomRIO)
 import qualified System.Terminal as C
 import System.Terminal.Internal (Command (..), Terminal (..), VirtualTerminal (..), VirtualTerminalSettings (..), withVirtualTerminal)
 import System.Timeout (timeout)
-import Test.Hspec (Expectation, HasCallStack, shouldReturn)
+import Test.Hspec (Expectation, HasCallStack, shouldBe, shouldReturn)
 #if defined(dbPostgres)
 import qualified Data.ByteString.Char8 as B
 import Data.String (fromString)
@@ -82,7 +92,6 @@ import Simplex.Messaging.Agent.Store.Interface (DBOpts (..))
 import System.FilePath (takeFileName)
 #else
 import Data.ByteArray (ScrubbedBytes)
-import qualified Data.Map.Strict as M
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Store.Common (withConnection)
 #endif
@@ -264,8 +273,18 @@ data TestCC = TestCC
     chatAsync :: Async (),
     termQ :: TQueue String,
     printOutput :: Bool,
-    ccParams :: TestParams
+    ccParams :: TestParams,
+    windowCheck :: Maybe WindowCheck
   }
+
+data WindowCheck = WindowCheck
+  { checkedWindow :: WindowId,
+    stopPulls :: TVar Bool,
+    pulls :: Async Bool,
+    foldedRows :: TVar FoldedRows
+  }
+
+type FoldedRows = (Map ChatKey J.Value, [ChatKey])
 
 data TestTerminal = TestTerminal VirtualTerminal (TQueue String)
 
@@ -408,14 +427,107 @@ startTestChat_ ps@TestParams {tmpPath, printOutput} db cfg_ opts_ dbPrefix user 
   void $ execChatCommand' (SetTempFolder (tmpPath </> dbPrefix)) 0 `runReaderT` cc
   chatAsync <- async $ runSimplexChat cfg opts user cc $ \_u cc' -> runChatTerminal ct cc' opts
   unless maintenance $ atomically $ readTVar (agentAsync cc) >>= \a -> when (isNothing a) retry
-  pure TestCC {chatController = cc, chatTerminal = ct, chatAsync, termQ, printOutput, ccParams = ps}
+  checkOn <- (== Just "1") <$> lookupEnv "WINDOW_CHECK"
+  windowCheck <- if checkOn && not maintenance then startWindowCheck cc else pure Nothing
+  pure TestCC {chatController = cc, chatTerminal = ct, chatAsync, termQ, printOutput, ccParams = ps, windowCheck}
+
+startWindowCheck :: ChatController -> IO (Maybe WindowCheck)
+startWindowCheck cc =
+  sendChatCmdStr cc "/_window open chats 1 pcc=on count=1000" >>= \case
+    Right (CRWindowOpened _ wId frame) -> do
+      foldedRows <- newTVarIO $ foldFrame (M.empty, []) frame
+      stopPulls <- newTVarIO False
+      pulls <- async $ pullFrames cc wId stopPulls foldedRows
+      pure $ Just WindowCheck {checkedWindow = wId, stopPulls, pulls, foldedRows}
+    _ -> pure Nothing
+
+pullFrames :: ChatController -> WindowId -> TVar Bool -> TVar FoldedRows -> IO Bool
+pullFrames cc wId stop folded = do
+  threadDelay =<< randomRIO (20000, 50000)
+  stopped <- readTVarIO stop
+  if stopped
+    then pure True
+    else pullFold cc wId folded >>= maybe (pure False) (\_ -> pullFrames cc wId stop folded)
+
+pullFold :: ChatController -> WindowId -> TVar FoldedRows -> IO (Maybe Bool)
+pullFold cc (WindowId wId) folded =
+  sendChatCmdStr cc ("/_frame " <> show wId) >>= \case
+    Right (CRFrame frame@(Frame _ changes)) -> do
+      atomically $ modifyTVar' folded (`foldFrame` frame)
+      pure $ Just $ null changes
+    _ -> pure Nothing
+
+foldFrame :: FoldedRows -> Frame -> FoldedRows
+foldFrame folded (Frame _ changes) = foldl' foldChange folded changes
+  where
+    foldChange (held, keys) (WindowChange _ changed keys_) =
+      let held' = M.union (M.fromList $ mapMaybe chatRow changed) held
+          keys' = fromMaybe keys keys_
+       in (M.restrictKeys held' (S.fromList keys'), keys')
+
+chatRow :: AChat -> Maybe (ChatKey, J.Value)
+chatRow chat@(AChat _ Chat {chatInfo}) = (,withoutReadTimeFields $ J.toJSON chat) <$> chatInfoKey chatInfo
+
+withoutReadTimeFields :: J.Value -> J.Value
+withoutReadTimeFields = \case
+  J.Object o -> J.Object $ KM.map withoutReadTimeFields $ KM.delete "deletable" $ KM.delete "editable" o
+  J.Array a -> J.Array $ fmap withoutReadTimeFields a
+  v -> v
+
+chatListRows :: ChatController -> IO (Maybe [(ChatKey, J.Value)])
+chatListRows cc =
+  sendChatCmdStr cc "/_get chats 1 pcc=on count=1000" >>= \case
+    Right (CRApiChats _ chats) -> pure $ Just $ mapMaybe chatRow $ sortOn windowOrder chats
+    _ -> pure Nothing
+  where
+    windowOrder (AChat _ Chat {chatInfo}) = (Down $ rowTs $ jsonChatInfo chatInfo, (\(ChatKey t i) -> (t, Down i)) <$> chatInfoKey chatInfo)
+    rowTs :: JSONChatInfo -> Maybe UTCTime
+    rowTs = \case
+      JCInfoDirect Contact {chatTs = ts} -> ts
+      JCInfoGroup GroupInfo {chatTs = ts} _ -> ts
+      JCInfoLocal NoteFolder {chatTs = ts} -> Just ts
+      JCInfoContactRequest UserContactRequest {updatedAt} -> Just updatedAt
+      JCInfoContactConnection PendingContactConnection {updatedAt} -> Just updatedAt
+      JCInfoInvalidJSON {} -> Nothing
+
+checkWindow :: HasCallStack => TestCC -> IO ()
+checkWindow TestCC {chatController = cc, ccParams = TestParams {tmpPath}, windowCheck} =
+  forM_ windowCheck $ \WindowCheck {checkedWindow, stopPulls, pulls, foldedRows} -> do
+    atomically $ writeTVar stopPulls True
+    pulled <- waitCatch pulls
+    waitMoveDue checkedWindow
+    settled <- case pulled of
+      Right True -> pullUntilEmpty checkedWindow foldedRows (5 :: Int)
+      _ -> pure False
+    expected_ <- chatListRows cc
+    case expected_ of
+      Just expected | settled -> do
+        (held, keys) <- readTVarIO foldedRows
+        mapMaybe (\k -> (k,) <$> M.lookup k held) keys `shouldBe` expected
+      _ -> putStrLn $ "window check skipped: " <> tmpPath
+  where
+    waitMoveDue wId = do
+      w_ <- M.lookup wId <$> readTVarIO (windows cc)
+      forM_ w_ $ \Window {windowState} -> do
+        WindowState {moveDue} <- readTVarIO windowState
+        now <- getCurrentTime
+        forM_ moveDue $ \t -> threadDelay $ ceiling (realToFrac (diffUTCTime t now) * 1000000 :: Double) + 10000
+    pullUntilEmpty wId folded n =
+      pullFold cc wId folded >>= \case
+        Just False | n > 1 -> threadDelay 100000 >> pullUntilEmpty wId folded (n - 1)
+        r -> pure $ isJust r
+
+stopWindowCheck :: TestCC -> IO ()
+stopWindowCheck TestCC {windowCheck} =
+  forM_ windowCheck $ \WindowCheck {stopPulls, pulls} -> atomically (writeTVar stopPulls True) >> void (waitCatch pulls)
 
 stopTestChat :: TestParams -> TestCC -> IO ()
 #if defined(dbPostgres)
-stopTestChat _ TestCC {chatController = cc@ChatController {smpAgent, chatStore}, chatAsync} = do
+stopTestChat _ tcc@TestCC {chatController = cc@ChatController {smpAgent, chatStore}, chatAsync} = do
 #else
-stopTestChat ps TestCC {chatController = cc@ChatController {smpAgent, chatStore}, chatAsync} = do
+stopTestChat ps tcc@TestCC {chatController = cc@ChatController {smpAgent, chatStore}, chatAsync} = do
 #endif
+  stopWindowCheck tcc
   stopped <- async $ do
     stopChatController cc
     cancel chatAsync
@@ -467,7 +579,7 @@ withNewTestChatCfgOpts_ ps cfg opts dbPrefix clientService profile runTest =
   bracket
     (createTestChat ps cfg opts dbPrefix clientService profile)
     (stopTestChat ps)
-    (\cc -> runTest cc >>= ((cc <// 100000) $>))
+    (\cc -> runTest cc >>= ((cc <// 100000 >> checkWindow cc) $>))
 
 withTestChatV1 :: HasCallStack => TestParams -> String -> (HasCallStack => TestCC -> IO a) -> IO a
 withTestChatV1 ps = withTestChatCfg ps testCfgV1
@@ -483,7 +595,7 @@ withTestChatOpts ps = withTestChatCfgOpts ps testCfg
 
 withTestChatCfgOpts :: HasCallStack => TestParams -> ChatConfig -> ChatOpts -> String -> (HasCallStack => TestCC -> IO a) -> IO a
 withTestChatCfgOpts ps cfg opts dbPrefix runTest =
-  bracket (startTestChat ps cfg opts dbPrefix) (stopTestChat ps) (\cc -> runTest cc >>= ((cc <// 100000) $>))
+  bracket (startTestChat ps cfg opts dbPrefix) (stopTestChat ps) (\cc -> runTest cc >>= ((cc <// 100000 >> checkWindow cc) $>))
 
 -- enable output for specific test.
 -- usage: withTestOutput $ testChat2 aliceProfile bobProfile $ \alice bob -> do ...
@@ -533,6 +645,7 @@ testChatN cfg opts ps test params =
   bracket (getTestCCs $ zip ps [1 ..]) (mapConcurrently_ $ stopTestChat params) $ \tcs -> do
     test tcs
     mapConcurrently_ (<// 100000) tcs
+    mapConcurrently_ checkWindow tcs
   where
     useClientServices = False
     -- useClientServices = True
