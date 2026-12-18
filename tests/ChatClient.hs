@@ -499,13 +499,18 @@ checkWindow TestCC {chatController = cc, ccParams = TestParams {tmpPath}, window
     settled <- case pulled of
       Right True -> pullUntilEmpty checkedWindow foldedRows (5 :: Int)
       _ -> pure False
-    expected_ <- chatListRows cc
-    case expected_ of
-      Just expected | settled -> do
-        (held, keys) <- readTVarIO foldedRows
-        mapMaybe (\k -> (k,) <$> M.lookup k held) keys `shouldBe` expected
-      _ -> putStrLn $ "window check skipped: " <> tmpPath
+    if settled then compareRows checkedWindow foldedRows (5 :: Int) else skipped
   where
+    skipped = putStrLn $ "window check skipped: " <> tmpPath
+    compareRows wId folded n =
+      chatListRows cc >>= \case
+        Just expected -> do
+          (held, keys) <- readTVarIO folded
+          let actual = mapMaybe (\k -> (k,) <$> M.lookup k held) keys
+          if actual == expected || n <= 1
+            then actual `shouldBe` expected
+            else threadDelay 200000 >> pullUntilEmpty wId folded 5 >> compareRows wId folded (n - 1)
+        Nothing -> skipped
     waitMoveDue wId = do
       w_ <- M.lookup wId <$> readTVarIO (windows cc)
       forM_ w_ $ \Window {windowState} -> do

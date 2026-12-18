@@ -15,6 +15,7 @@ import Control.Concurrent.Async (concurrently_, mapConcurrently_, race_, wait, w
 import Control.Concurrent.STM
 import Control.Monad (forM_, join, unless, when)
 import Control.Monad.Except (runExceptT)
+import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Key as JK
 import qualified Data.Aeson.KeyMap as JM
@@ -32,7 +33,7 @@ import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), ChatResponse (CRFrame, CRWindowOpened), storeCxt)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), ChatResponse (CRFrame, CRWindowOpened), storeCxt, touchWindows)
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
 import Simplex.Chat.Markdown (viewName)
@@ -48,7 +49,7 @@ import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme (ChatLayout)
-import Simplex.Chat.Window (ChatKey, Frame (Frame), UIVersion (UIVersion), WindowChange (WindowChange), WindowId (WindowId))
+import Simplex.Chat.Window (ChatKey, Frame (Frame), Touched (TAll), UIVersion (UIVersion), WindowChange (WindowChange), WindowId (WindowId))
 import Simplex.FileTransfer.Description (FileSize (..))
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
@@ -673,7 +674,7 @@ withCCUser cc action = do
 
 withCCTransaction :: TestCC -> (DB.Connection -> IO a) -> IO a
 withCCTransaction cc action =
-  withTransaction (chatStore $ chatController cc) $ \db -> action db
+  withTransaction (chatStore $ chatController cc) action <* runReaderT (touchWindows TAll) (chatController cc)
 
 withCCAgentTransaction :: TestCC -> (DB.Connection -> IO a) -> IO a
 withCCAgentTransaction TestCC {chatController = ChatController {smpAgent}} action =

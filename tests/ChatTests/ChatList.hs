@@ -15,6 +15,7 @@ import Control.Concurrent.STM (atomically, readTVarIO, swapTVar)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
+import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.List (isInfixOf, isPrefixOf, nub, sort, sortOn)
@@ -34,6 +35,7 @@ import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..))
 import Simplex.Chat.Types (IntDef (..))
 import Simplex.Chat.Types.Shared (GroupMemberRole (..))
 import Simplex.Chat.Window (ChatKey (ChatKey), Dirty (Dirty), Frame (Frame), Marked (..), RowState (RowState), WindowChange (WindowChange), WindowId (WindowId), WindowState (WindowState), WindowUpdate (WindowUpdate), chatInfoKey, emptyWindowState, firstRows, heldAfterRead, noDirty, rowOrder, updateWindow)
+import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Test.Hspec hiding (it)
 import Test.QuickCheck (Args (..), Gen, choose, elements, forAll, isSuccess, quickCheckWithResult, stdArgs, vectorOf)
@@ -672,15 +674,18 @@ testWindowExpiration =
     alice #$> ("/_ttl 1 86400", id, "ok")
     (wId, _) <- openWindow alice "1 pcc=on count=10"
     _ <- pullSettled alice wId
-    row <- bobRow alice
+    let TestCC {chatController = cc} = alice
     past <- addUTCTime (-172800) <$> getCurrentTime
-    withCCTransaction alice $ \db -> DB.execute db (fromString "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE contact_id = 2") (past, past)
-    shouldEventuallyReturn ((/= row) <$> bobRow alice) True
+    withTransaction (chatStore cc) $ \db -> DB.execute db (fromString "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE contact_id = 2") (past, past)
+    shouldEventuallyReturn (bobItems cc) (Just 0)
     fs <- pullSettled alice wId
     frameShows fs `shouldBe` (["@2"], Nothing)
     rowsMatch alice fs
   where
-    bobRow TestCC {chatController = cc} = (>>= lookup (ChatKey CTDirect 2)) <$> chatListRows cc
+    bobItems cc = (>>= fmap itemsCount . lookup (ChatKey CTDirect 2)) <$> chatListRows cc
+    itemsCount = \case
+      J.Object o | Just (J.Array items) <- KM.lookup (fromString "chatItems") o -> length items
+      _ -> -1
 
 testWindowEqualTs :: HasCallStack => TestParams -> IO ()
 testWindowEqualTs =
