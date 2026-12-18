@@ -3179,16 +3179,16 @@ final class PictureSandboxTests: XCTestCase {
             let asArchive = await getSharedContent(NSItemProvider(item: image, typeIdentifier: UTType.image.identifier), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
             let asFile = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: file("archived.\(ext)", data))), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
             XCTAssertEqual(sharedOutcome(asArchive), sharedOutcome(asFile), ext)
-            if ext == "png" {
-                guard case let .success(.image(_, sent)) = asArchive else { return XCTFail("not prepared: \(sharedOutcome(asArchive))") }
-                var sentFile = CIFile.getSample(fileId: 9700, fileName: sent.filePath, filePath: sent.filePath)
-                sentFile.fileSource = sent
-                let frame = try XCTUnwrap(getLoadedPicture(sentFile)?.image.cgImage)
-                let original = try XCTUnwrap(rendered.cgImage)
-                XCTAssertEqual(frame.width, original.width)
-                XCTAssertEqual(frame.height, original.height)
-                XCTAssertLessThanOrEqual(largestDifference(rgba(frame), rgba(original)), 8)
-            }
+            guard case let .success(.image(_, sent)) = asArchive else { return XCTFail("not prepared from \(ext): \(sharedOutcome(asArchive))") }
+            var sentFile = CIFile.getSample(fileId: 9700, fileName: sent.filePath, filePath: sent.filePath)
+            sentFile.fileSource = sent
+            let frame = try XCTUnwrap(getLoadedPicture(sentFile)?.image.cgImage)
+            let input = try XCTUnwrap(image.cgImage)
+            XCTAssertEqual(frame.width, input.width, ext)
+            XCTAssertEqual(frame.height, input.height, ext)
+            let difference = largestDifference(rgba(frame), rgba(input))
+            print("archive of a UIImage from \(ext) data: the sent picture differs from the input by at most \(difference) of 255")
+            XCTAssertLessThanOrEqual(difference, 8, ext)
             for shared in [asArchive, asFile] {
                 if case let .success(content) = shared, let sent = content.cryptoFile { removeFile(sent.filePath) }
             }
