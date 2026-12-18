@@ -1220,10 +1220,12 @@ struct BringInNameView: View {
     var check: NameMoveCheck
     var flow: NamesFlow
     var onMoved: (NameOrder) -> Void
+    @Environment(\.scenePhase) private var scenePhase
     @State private var current: NameMoveCheck? = nil
     @State private var accepted = false
     @State private var moving = false
     @State private var checking = false
+    @State private var leftWhileOff = false
 
     var body: some View {
         let check = current ?? self.check
@@ -1238,6 +1240,14 @@ struct BringInNameView: View {
             checking: checking,
             checkAgain: checkAgain
         )
+        .onChange(of: scenePhase) { phase in
+            if phase == .background && !check.movable {
+                leftWhileOff = true
+            } else if phase == .active && leftWhileOff {
+                leftWhileOff = false
+                checkAgain()
+            }
+        }
     }
 
     private func checkAgain() {
@@ -1288,10 +1298,7 @@ struct BringInNameLayout: View {
     var checkAgain: () -> Void = {}
 
     var body: some View {
-        let moveOff = switch check.opens {
-        case .address, .channel: false
-        case .anotherAddress, .anotherChannel, .nothing: true
-        }
+        let moveOff = !check.movable
         GeometryReader { g in
             ScrollView {
                 VStack(spacing: 0) {

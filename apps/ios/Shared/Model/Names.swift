@@ -45,6 +45,13 @@ struct NameMoveCheck: Decodable, Hashable {
     var opens: NameCodeOpens
     var registrationId: String
     var terms: NameTermsText
+
+    var movable: Bool {
+        switch opens {
+        case .address, .channel: true
+        case .anotherAddress, .anotherChannel, .nothing: false
+        }
+    }
 }
 
 enum CheckedNameCode: Hashable {

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -1160,6 +1161,7 @@ fun BringInNameView(rhId: Long?, user: User, code: String, check: NameMoveCheck,
   val accepted = remember { mutableStateOf(false) }
   val moving = remember { mutableStateOf(false) }
   val checking = remember { mutableStateOf(false) }
+  val leftWhileOff = remember { mutableStateOf(false) }
   val uriHandler = LocalUriHandler.current
   fun checkAgain() {
     if (checking.value) return
@@ -1191,6 +1193,16 @@ fun BringInNameView(rhId: Long?, user: User, code: String, check: NameMoveCheck,
       }
     }
   }
+  val focused = LocalWindowInfo.current.isWindowFocused
+  LaunchedEffect(focused) {
+    when {
+      !focused && !current.value.movable -> leftWhileOff.value = true
+      focused && leftWhileOff.value -> {
+        leftWhileOff.value = false
+        checkAgain()
+      }
+    }
+  }
   val conditions = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden)
   val scope = rememberCoroutineScope()
   fun acceptConditions() {
@@ -1211,7 +1223,7 @@ fun BringInNameView(rhId: Long?, user: User, code: String, check: NameMoveCheck,
 
 @Composable
 internal fun BringInNameLayout(profileName: String, check: NameMoveCheck, accepted: MutableState<Boolean>, moving: Boolean, showConditions: () -> Unit, move: () -> Unit, editLinks: () -> Unit, checking: Boolean = false, checkAgain: () -> Unit = {}) {
-  val moveOff = check.opens !is NameCodeOpens.Address && check.opens !is NameCodeOpens.Channel
+  val moveOff = !check.movable
   ColumnWithScrollBar(
     Modifier.padding(bottom = 20.dp),
     horizontalAlignment = Alignment.CenterHorizontally,

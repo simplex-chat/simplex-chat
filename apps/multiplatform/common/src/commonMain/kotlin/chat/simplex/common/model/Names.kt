@@ -86,7 +86,9 @@ data class NameMoveCheck(
   val opens: NameCodeOpens,
   val registrationId: String,
   val terms: NameTermsText
-)
+) {
+  val movable: Boolean get() = opens is NameCodeOpens.Address || opens is NameCodeOpens.Channel
+}
 
 sealed class CheckedNameCode {
   class Prepaid(val check: NameCodeCheck): CheckedNameCode()
