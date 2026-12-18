@@ -41,7 +41,7 @@ static void keepXlibHandlers(bool beforeQt);
 
 namespace sxqt {
 
-enum Event { EventReady = 1, EventTabOut = 2, EventFocusRequest = 3 };
+enum Event { EventReady = 1, EventTabOut = 2, EventFocusRequest = 3, EventFailed = 4 };
 
 sxqt_callback callback = nullptr;
 std::atomic<bool> hostFocused{false};
@@ -171,6 +171,8 @@ struct Embed
     HostWindow *host = nullptr;
     QElapsedTimer sinceAttach;
     bool framed = false;
+    bool failed = false;
+    QWindow parking;
 };
 
 Embed *embed = nullptr;
@@ -193,13 +195,15 @@ void detach(Embed &e)
     if (!e.host)
         return;
     e.view->hide();
-    e.view->setParent(nullptr);
+    e.view->setParent(&e.parking);
     delete e.host;
     e.host = nullptr;
 }
 
 void attach(Embed &e, WId parent, int width, int height, double scale)
 {
+    if (e.failed)
+        return;
     if (!e.host || e.host->foreignId() != parent) {
         detach(e);
         e.host = new HostWindow(parent, e.view);
@@ -311,6 +315,12 @@ void runQt(QString dir, double scale)
             e.framed = true;
             emitEvent(EventReady, QByteArray::number(e.sinceAttach.elapsed()));
         }
+    });
+    QObject::connect(&view, &QQuickWindow::sceneGraphError, &view, [&e](QQuickWindow::SceneGraphError, const QString &message) {
+        qWarning("sxqt: %s", qPrintable(message));
+        e.failed = true;
+        QMetaObject::invokeMethod(e.view, [&e] { detach(e); }, Qt::QueuedConnection);
+        emitEvent(EventFailed, message.toUtf8());
     });
     {
         std::lock_guard<std::mutex> lock(startMutex);

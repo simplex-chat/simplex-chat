@@ -53,7 +53,7 @@ private interface SxQt : Library {
   fun sxqt_key(qtKey: Int, modifiers: Int, text: String)
 }
 
-private enum class QtEvent(val code: Int) { Ready(1), TabOut(2), FocusRequest(3) }
+private enum class QtEvent(val code: Int) { Ready(1), TabOut(2), FocusRequest(3), Failed(4) }
 
 private enum class QtFocusEdge(val code: Int) { Current(0), First(1), Last(2) }
 
@@ -78,6 +78,10 @@ private object QtBridge {
         }
         QtEvent.TabOut -> canvas?.tabOut(forward = text == "next")
         QtEvent.FocusRequest -> canvas?.let { if (it.isFocusOwner) focus(it, QtFocusEdge.Current) else it.requestFocus(FocusEvent.Cause.MOUSE_EVENT) }
+        QtEvent.Failed -> {
+          Log.e(TAG, "Qt view: Qt Quick failed: $text")
+          ready = false
+        }
         null -> {}
       }
     }

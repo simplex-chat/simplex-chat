@@ -429,6 +429,11 @@ jobs:
           sudo ldconfig
           exit "$status"
 
+      - name: Test the Qt view when Qt Quick cannot create its renderer
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 8
+        run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/renderer-failure" "$RUNNER_TEMP/qt-view-state" renderer-failure
+
       - name: Upload Qt view test results
         if: ${{ !cancelled() && steps.without-qt.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7

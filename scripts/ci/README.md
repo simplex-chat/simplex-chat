@@ -200,16 +200,17 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
     then the app built with Qt, with scripts/ci/qt-host/test.qml as the view's root,
     and `linux-test.sh` in the modes xvfb, fcitx, default-renderer, hidpi, zoom, xwayland, old-x11,
     which loads libX11 of Ubuntu 22.04 (1.7.5) in place of the runner's,
-    and no-xcb-cursor, for which the step moves the runner's libxcb-cursor.so.0 away;
+    no-xcb-cursor, for which the step moves the runner's libxcb-cursor.so.0 away, and renderer-failure;
     the results are the artifact `desktop-qt-view`;
   - build-windows, whose core steps run only for a core change outside the reduced build:
     the app built with Qt and the core library of the simplex-chat-libs release of simplex-chat.cabal's version,
     then `windows-test.ps1`; the results are the artifact `windows-qt-view`;
   - both steps state the app's size with and without Qt in the job summary.
 - The tests start the app with a profile that `create-profile.py` makes with the app's core library,
-  and Qt with its software renderer, except in the mode default-renderer. Checks:
-  - the view's window and its magenta border at the canvas's place,
-    also after a resize, a move, at scale 2 and at the app's zoom 1.5;
+  and Qt with its software renderer, except in the modes default-renderer and renderer-failure;
+  in renderer-failure, Qt Quick is asked for Vulkan, and the Vulkan loader is given no driver. Checks:
+  - the view's window and its magenta border at the canvas's place, and Qt's own geometry equal to the canvas's,
+    also after a resize, a move, each overlay below, at scale 2 and at the app's zoom 1.5;
   - focus by Tab and by click both ways, and typing;
   - IBus, Fcitx 5 and the Windows IME; wheel; clipboard;
   - hostile rows refused, with a listener's and SMB connection counts at 0;
@@ -217,6 +218,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
     and after the alert the focus back in the view;
   - in a group made by the test, an image's menu and the image's full-screen view replacing the view;
   - on Linux, without libxcb-cursor.so.0, Qt not started and the app running on;
+  - when Qt Quick cannot create its renderer, the view's window removed and the app running on;
   - on Windows, keys typed into the view while the app window's thread is suspended,
     and the window hidden to the tray and shown again;
   - exit with status 0.

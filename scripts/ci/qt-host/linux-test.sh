@@ -141,7 +141,11 @@ app_env() {
   export LD_LIBRARY_PATH=$app_dir/lib/app/resources
   [ "$mode" = old-x11 ] && export LD_LIBRARY_PATH=$state/old-x11:$LD_LIBRARY_PATH
   export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
-  [ "$mode" = default-renderer ] || export QT_QUICK_BACKEND=software
+  case "$mode" in
+    default-renderer) ;;
+    renderer-failure) export QSG_RHI_BACKEND=vulkan VK_ICD_FILENAMES=$state/no-driver.json VK_DRIVER_FILES=$state/no-driver.json ;;
+    *) export QT_QUICK_BACKEND=software ;;
+  esac
   [ "$mode" = hidpi ] && export GDK_SCALE=2
 }
 
@@ -338,12 +342,13 @@ last_frame_top() {
 }
 
 geometry_equals_canvas() {
-  local canvas view magenta
+  local canvas view magenta w h
   canvas=$(canvas_rect) || return 1
   view=$(view_rect) || return 1
   magenta=$(colour_rect '#ff00ff') || return 1
-  log "geometry: canvas $canvas, view $view, magenta border $magenta"
-  [ "$canvas" = "$view" ] && [ "$canvas" = "$magenta" ]
+  read -r _ _ w h <<< "$canvas"
+  log "geometry: canvas $canvas, view $view, magenta border $magenta, Qt's $(qt_state | grep -oE 'geometry=[^ ]+ [^ ]+')"
+  [ "$canvas" = "$view" ] && [ "$canvas" = "$magenta" ] && state_shows "geometry=0,0 $((w / scale))x$((h / scale))"
 }
 
 view_started() {
@@ -501,6 +506,7 @@ overlay() {
   after=$(state_value contentY)
   shot "overlay-$name-closed"
   check "$name: the view keeps its scroll position ($before)" awk -v a="${before:-x}" -v b="${after:-y}" 'BEGIN { exit !(a > 0 && a - b < 1 && b - a < 1) }'
+  check "$name: the view's geometry equals the canvas's after it closes" geometry_equals_canvas
   timeout 10 xdotool mousemove "$field_x" "$(row_y 2)" click --repeat 3 --delay 120 4
   sleep 1
 }
@@ -523,6 +529,7 @@ dialog_keeps_focus() {
   sleep 1
   type_text "b"
   check "dialog: the view, focused before the alert, takes the keys after it closes" state_shows 'field="ab"'
+  check "dialog: the view's geometry equals the canvas's after the alert closes" geometry_equals_canvas
 }
 
 image_sent() {
@@ -582,12 +589,16 @@ chat_overlays() {
   shot overlay-menu
   key Escape
   check "menu: the view's window is back after the menu closes" view_shown
+  sleep 2
+  check "menu: the view's geometry equals the canvas's after the menu closes" geometry_equals_canvas
   click "$image_x" "$image_y"
   check "full-screen view: the image is drawn over the chat list column" image_over_column
   check "full-screen view: the view's window is removed while it is shown" view_removed
   shot overlay-full-screen
   key Escape
   check "full-screen view: the view's window is back after it closes" view_shown
+  sleep 2
+  check "full-screen view: the view's geometry equals the canvas's after it closes" geometry_equals_canvas
 }
 
 resize_and_move() {
@@ -734,6 +745,15 @@ case "$mode" in
     check "without libxcb-cursor0, the app's log names the missing libxcb-cursor.so.0" grep -aq 'sxqt: libxcb-cursor.so.0: cannot open shared object file' "$app_log"
     check "without libxcb-cursor0, the app shows no view window" view_removed
     check "without libxcb-cursor0, the app runs 10 s after its window shows" alive "$app_pid"
+    stop_app
+    ;;
+  renderer-failure)
+    start_app
+    sleep 10
+    shot without-view
+    check "when Qt Quick cannot create its renderer, the app's log names the failure" grep -aq 'sxqt: Failed to initialize graphics backend' "$app_log"
+    check "when Qt Quick cannot create its renderer, the app shows no view window" view_removed
+    check "when Qt Quick cannot create its renderer, the app runs 10 s after its window shows" alive "$app_pid"
     stop_app
     ;;
 esac

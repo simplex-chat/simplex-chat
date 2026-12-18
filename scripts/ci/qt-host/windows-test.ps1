@@ -263,8 +263,11 @@ function GeometryEqualsCanvas {
   $view = [Win]::Rect((View))
   $visible = [Win]::VisibleRect((Canvas), $script:hwnd)
   $magenta = ColourRect ([System.Drawing.Color]::Magenta)
-  Log "geometry: canvas $canvas, view $view, canvas in the window's client area $visible, magenta border $magenta"
-  ($canvas -eq $view) -and ($visible -eq $magenta)
+  $size = $canvas.Split(" ")
+  $qt = StateShows ("geometry=0,0 {0}x{1}" -f ([int]$size[2] / $script:scale), ([int]$size[3] / $script:scale))
+  $unset = [regex]::Matches((AppLog), 'Unable to set geometry').Count
+  Log "geometry: canvas $canvas, view $view, canvas in the window's client area $visible, magenta border $magenta, Qt's $([regex]::Match((QtState), 'geometry=[^ ]+ [^ ]+').Value), geometries Qt could not set $unset"
+  ($canvas -eq $view) -and ($visible -eq $magenta) -and $qt -and ($unset -eq 0)
 }
 
 function Setting($name, $value) {
@@ -280,7 +283,7 @@ function FullSize {
 
 function StartApp($javaOptions, $qtScale) {
   $env:QT_FORCE_STDERR_LOGGING = "1"
-  if ($script:mode -eq "default-renderer") { Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue } else { $env:QT_QUICK_BACKEND = "software" }
+  if ($script:mode -in "default-renderer", "renderer-failure") { Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue } else { $env:QT_QUICK_BACKEND = "software" }
   if ($qtScale) { $env:QT_SCALE_FACTOR = $qtScale } else { Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue }
   $env:JAVA_TOOL_OPTIONS = $javaOptions
   $script:stderr = Join-Path $Out "app-$($script:mode)-stderr.log"
@@ -303,6 +306,7 @@ function StartApp($javaOptions, $qtScale) {
   $null = $script:proc.Handle
   FullSize
   [void][Win]::SetForegroundWindow($script:hwnd)
+  if ($script:mode -eq "renderer-failure") { return $true }
   for ($i = 0; $i -lt 120; $i++) {
     if ((QtState) -and ((View) -ne [IntPtr]::Zero)) { break }
     Start-Sleep -Milliseconds 500
@@ -546,6 +550,7 @@ function Overlay($name, $openX, $openY, $closeX, $closeY) {
   Start-Sleep 2
   $after = StateValue "contentY"
   Check "${name}: the view keeps its scroll position ($before)" { $before -and $after -and ([double]$before -gt 0) -and ([Math]::Abs([double]$before - [double]$after) -lt 1) }
+  Check "${name}: the view's geometry equals the canvas's after it closes" { GeometryEqualsCanvas }
   Layout
   [void][Win]::SetCursorPos($script:fieldX, (RowY 2))
   Wheel 120 3
@@ -562,6 +567,7 @@ function DialogKeepsFocus {
   Start-Sleep 1
   Keys "b"
   Check "dialog: the view, focused before the alert, takes the keys after it closes" { StateShows 'field="ab"' }
+  Check "dialog: the view's geometry equals the canvas's after the alert closes" { GeometryEqualsCanvas }
   Layout
 }
 
@@ -628,12 +634,16 @@ function ChatOverlays {
   Shot "overlay-menu"
   Keys "{ESC}"
   Check "menu: the view's window is back after the menu closes" { ViewShown }
+  Start-Sleep 2
+  Check "menu: the view's geometry equals the canvas's after the menu closes" { GeometryEqualsCanvas }
   Click $script:imageX $script:imageY
   Check "full-screen view: the image is drawn over the chat list column" { ImageOverColumn }
   Check "full-screen view: the view's window is removed while it is shown" { ViewRemoved }
   Shot "overlay-full-screen"
   Keys "{ESC}"
   Check "full-screen view: the view's window is back after it closes" { ViewShown }
+  Start-Sleep 2
+  Check "full-screen view: the view's geometry equals the canvas's after it closes" { GeometryEqualsCanvas }
 }
 
 function ResizeAndMove {
@@ -752,6 +762,19 @@ if (StartApp "" $null) {
   Check "the view gets the app's zoom 1.5" { StateShows "zoom=1.5" }
   Check "at zoom 1.5, the canvas is as wide as the chat list column, 1.5 x 388 px" { $script:canvasW -eq 582 }
   Check "at zoom 1.5, the view's geometry equals the canvas's" { GeometryEqualsCanvas }
+  StopApp
+}
+
+$script:mode = "renderer-failure"
+$env:QSG_RHI_BACKEND = "vulkan"
+$env:VK_ICD_FILENAMES = Join-Path $Out "no-driver.json"
+$env:VK_DRIVER_FILES = $env:VK_ICD_FILENAMES
+if (StartApp "" $null) {
+  Start-Sleep 10
+  Shot "without-view"
+  Check "when Qt Quick cannot create its renderer, the app's log names the failure" { (AppLog).Contains("sxqt: Failed to initialize graphics backend") }
+  Check "when Qt Quick cannot create its renderer, the app shows no view window" { ViewRemoved }
+  Check "when Qt Quick cannot create its renderer, the app runs 10 s after its window shows" { -not $script:proc.HasExited }
   StopApp
 }
 
