@@ -2784,8 +2784,11 @@ final class PictureSandboxTests: XCTestCase {
             CGContext(data: buffer.baseAddress, width: cgImage.width, height: cgImage.height, bitsPerComponent: 8, bytesPerRow: cgImage.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
                 .draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
         }
+        func near(_ value: UInt8, _ target: UInt8) -> Bool {
+            abs(Int(value) - Int(target)) < 24
+        }
         return stride(from: 0, to: rgba.count, by: 4).filter { i in
-            abs(Int(rgba[i]) - Int(color.0)) < 24 && abs(Int(rgba[i + 1]) - Int(color.1)) < 24 && abs(Int(rgba[i + 2]) - Int(color.2)) < 24
+            near(rgba[i], color.0) && near(rgba[i + 1], color.1) && near(rgba[i + 2], color.2)
         }.count
     }
 
