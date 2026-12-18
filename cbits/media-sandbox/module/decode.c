@@ -21,6 +21,8 @@ struct scaler {
   uint64_t *next_sums;
   uint32_t row;
   unsigned char *out;
+  PngRows rows;
+  void *context;
 };
 
 static struct span span_of(uint32_t i, uint32_t side, uint32_t scaled)
@@ -36,7 +38,7 @@ static struct span span_of(uint32_t i, uint32_t side, uint32_t scaled)
 static void write_row(struct scaler *s)
 {
   size_t samples = (size_t)s->scaled_width * s->channels, i;
-  unsigned char *pixel = s->out + (size_t)s->row * samples;
+  unsigned char *pixel = s->out + (size_t)(s->rows ? s->row % STRIP_ROWS : s->row) * samples;
   uint64_t area = (uint64_t)s->width * s->height;
   uint64_t *sums;
   int c;
@@ -55,6 +57,8 @@ static void write_row(struct scaler *s)
   s->sums = s->next_sums;
   s->next_sums = sums;
   s->row++;
+  if (s->rows && (s->row % STRIP_ROWS == 0 || s->row == s->scaled_height))
+    s->rows(s->context, s->out, (s->row - 1) % STRIP_ROWS + 1);
 }
 
 static void add_pixels4(struct scaler *s, const unsigned char *row)
@@ -118,7 +122,32 @@ static void add_row(struct scaler *s, const unsigned char *row, uint32_t y)
     add_weighted(s->next_sums, s->row_sums, samples, s->scaled_height - rows.weight);
 }
 
-int png_scaled_rows(spng_ctx *ctx, int fmt, unsigned char *out, uint32_t width, uint32_t height)
+static int unscaled_rows(spng_ctx *ctx, const struct spng_ihdr *ihdr, int fmt, unsigned char *out, size_t row_size, PngRows rows, void *context)
+{
+  unsigned char *pixels;
+  uint32_t y;
+  int rc;
+
+  if (ihdr->interlace_method) {
+    if (!(pixels = malloc(row_size * ihdr->height)))
+      return SPNG_EMEM;
+    if (!(rc = spng_decode_image(ctx, pixels, row_size * ihdr->height, fmt, SPNG_DECODE_TRNS)))
+      rows(context, pixels, ihdr->height);
+    free(pixels);
+    return rc;
+  }
+  rc = spng_decode_image(ctx, NULL, 0, fmt, SPNG_DECODE_TRNS | SPNG_DECODE_PROGRESSIVE);
+  for (y = 0; !rc && y < ihdr->height; y++) {
+    rc = spng_decode_row(ctx, out + (size_t)(y % STRIP_ROWS) * row_size, row_size);
+    if (rc == SPNG_EOI && y + 1 == ihdr->height)
+      rc = 0;
+    if (!rc && ((y + 1) % STRIP_ROWS == 0 || y + 1 == ihdr->height))
+      rows(context, out, y % STRIP_ROWS + 1);
+  }
+  return rc;
+}
+
+int png_scaled_rows(spng_ctx *ctx, int fmt, unsigned char *out, uint32_t width, uint32_t height, PngRows rows, void *context)
 {
   struct spng_ihdr ihdr;
   struct scaler s = {0};
@@ -133,7 +162,8 @@ int png_scaled_rows(spng_ctx *ctx, int fmt, unsigned char *out, uint32_t width, 
   if (!s.channels || width < 1 || height < 1 || width > ihdr.width || height > ihdr.height)
     return SPNG_EINVAL;
   if (width == ihdr.width && height == ihdr.height)
-    return spng_decode_image(ctx, out, (size_t)width * height * s.channels, fmt, SPNG_DECODE_TRNS);
+    return rows ? unscaled_rows(ctx, &ihdr, fmt, out, (size_t)width * s.channels, rows, context)
+                : spng_decode_image(ctx, out, (size_t)width * height * s.channels, fmt, SPNG_DECODE_TRNS);
   if ((uint64_t)ihdr.width * 255 * 255 > UINT32_MAX)
     return SPNG_EOVERFLOW;
   s.width = ihdr.width;
@@ -141,6 +171,8 @@ int png_scaled_rows(spng_ctx *ctx, int fmt, unsigned char *out, uint32_t width, 
   s.scaled_width = width;
   s.scaled_height = height;
   s.out = out;
+  s.rows = rows;
+  s.context = context;
   row_size = (size_t)ihdr.width * s.channels;
   s.columns = malloc((size_t)ihdr.width * sizeof(struct span));
   s.row_sums = malloc((size_t)width * s.channels * sizeof(uint32_t));

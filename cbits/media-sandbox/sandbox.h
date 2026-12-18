@@ -139,4 +139,6 @@ SANDBOX_HIDDEN const char *sandbox_status_message(int status);
 
 SANDBOX_HIDDEN uint64_t sandbox_initial_memory(void);
 
+SANDBOX_HIDDEN uint64_t sandbox_memory_bytes(const sandbox *session);
+
 #endif

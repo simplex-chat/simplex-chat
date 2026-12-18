@@ -8,6 +8,7 @@ IMPORT = re.compile(r"\b(w2c_env|w2c_wasi__snapshot__preview1)_(\w+)\(struct \1\
 IMPORTS = {
     ("w2c_env", "memory"),
     ("w2c_env", "read"),
+    ("w2c_env", "rows"),
     ("w2c_wasi__snapshot__preview1", "clock_time_get"),
     ("w2c_wasi__snapshot__preview1", "fd_close"),
     ("w2c_wasi__snapshot__preview1", "fd_seek"),

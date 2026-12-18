@@ -227,6 +227,53 @@ void w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
   host_enter_module(session);
 }
 
+static void copy_row(uint8_t *destination, const uint8_t *source, uint32_t width, uint32_t order);
+
+static void write_rows(sandbox *session, const uint8_t *source, uint32_t y, uint32_t count)
+{
+  const uint32_t orientation = session->header.orientation;
+  const int swapped = orientation >= 5, mirrored = orientation == 2 || orientation == 3 || orientation == 7 || orientation == 8,
+            flipped = orientation == 3 || orientation == 4 || orientation == 6 || orientation == 7;
+  const size_t width = swapped ? session->frame_height : session->frame_width, height = swapped ? session->frame_width : session->frame_height;
+  const size_t row_bytes = session->rows_bytes;
+  uint8_t *const target = session->rows_target;
+  size_t i, x, row, column;
+
+  if (swapped) {
+    for (x = 0; x < width; x++) {
+      column = mirrored ? width - 1 - x : x;
+      for (i = 0; i < count; i++) {
+        row = flipped ? height - 1 - (y + i) : y + i;
+        copy_row(target + column * row_bytes + row * 4, source + (i * width + x) * 4, 1, session->rows_order);
+      }
+    }
+    return;
+  }
+  for (i = 0; i < count; i++) {
+    row = flipped ? height - 1 - (y + i) : y + i;
+    if (!mirrored)
+      copy_row(target + row * row_bytes, source + i * width * 4, (uint32_t)width, session->rows_order);
+    else
+      for (x = 0; x < width; x++)
+        copy_row(target + row * row_bytes + (width - 1 - x) * 4, source + (i * width + x) * 4, 1, session->rows_order);
+  }
+}
+
+void w2c_env_rows(struct w2c_env *env, u32 address, u32 y, u32 count)
+{
+  sandbox *session = (sandbox *)env;
+  const int swapped = session->header.orientation >= 5;
+  const uint32_t width = swapped ? session->frame_height : session->frame_width, height = swapped ? session->frame_width : session->frame_height;
+
+  host_leave_module(session);
+  if (!session->rows_target || y != session->rows_written || count == 0 || count > height - y ||
+      !host_in_memory(session, address, (uint64_t)count * width * 4))
+    stop(env, SANDBOX_INVALID_OUTPUT);
+  write_rows(session, env->memory.data + address, y, count);
+  session->rows_written += count;
+  host_enter_module(session);
+}
+
 #define WASI_EBADF 8
 #define WASI_ENOSYS 52
 
@@ -1502,11 +1549,13 @@ int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uin
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
   session->env.deadline_ns = deadline_ns;
   status = host_guarded(session, start_frames, &call);
-  session->reader = NULL;
+  if (playback == PLAYBACK_ANIMATION)
+    session->reader = NULL;
   if (status != 0 || (status = host_read_start(session, call.record, frames)) != 0)
     return stop_frames(session, status);
   session->frame_width = frames->width;
   session->frame_height = frames->height;
+  session->still = playback == PLAYBACK_STILL;
   return 0;
 }
 
@@ -1548,11 +1597,17 @@ int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t 
     return failure(session, SANDBOX_INVALID_OUTPUT);
   if (record.message != 0)
     return decoder_failure(session, record.message);
-  if (record.width != width || record.height != height || !host_in_memory(session, record.pixels, (uint64_t)row * height) ||
-      record.duration > MAX_DURATION_MS)
+  if (record.width != width || record.height != height || record.duration > MAX_DURATION_MS)
     return failure(session, SANDBOX_INVALID_OUTPUT);
-  for (y = 0; y < height; y++)
-    copy_row(pixels + y * row_bytes, session->env.memory.data + record.pixels + y * row, width, order);
+  if (session->still) {
+    if (session->rows_written != (session->header.orientation >= 5 ? width : height))
+      return failure(session, SANDBOX_INVALID_OUTPUT);
+  } else {
+    if (!host_in_memory(session, record.pixels, (uint64_t)row * height))
+      return failure(session, SANDBOX_INVALID_OUTPUT);
+    for (y = 0; y < height; y++)
+      copy_row(pixels + y * row_bytes, session->env.memory.data + record.pixels + y * row, width, order);
+  }
   *duration = record.duration;
   return 0;
 }
@@ -1569,7 +1624,19 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
       row_bytes > SIZE_MAX / session->frame_height || !deadline_ns)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
   session->env.deadline_ns = deadline_ns;
-  if ((status = host_guarded(session, next_frame, &call)) != 0 || (status = host_read_frame(session, call.record, order, pixels, row_bytes, duration)) != 0)
+  if (session->still) {
+    session->rows_target = pixels;
+    session->rows_bytes = row_bytes;
+    session->rows_order = order;
+    session->rows_written = 0;
+  }
+  status = host_guarded(session, next_frame, &call);
+  if (status == 0)
+    status = host_read_frame(session, call.record, order, pixels, row_bytes, duration);
+  session->rows_target = NULL;
+  if (session->still)
+    session->reader = NULL;
+  if (status != 0)
     return stop_frames(session, status);
   session->frame_read = 1;
   return 0;
@@ -1594,4 +1661,9 @@ const char *sandbox_message(const sandbox *session)
 uint64_t sandbox_initial_memory(void)
 {
   return (uint64_t)wasm2c_image_min_env_memory * WASM_DEFAULT_PAGE_SIZE;
+}
+
+uint64_t sandbox_memory_bytes(const sandbox *session)
+{
+  return session->env.memory.size;
 }

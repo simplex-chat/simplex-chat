@@ -135,6 +135,32 @@ static const char *decode_frame(const WebPIterator *iter, uint32_t canvas_width,
   return NULL;
 }
 
+const char *webp_colour(const uint8_t *data, size_t size, Image *image)
+{
+  WebPDemuxer *demux;
+  WebPIterator iter;
+  WebPBitstreamFeatures features;
+  VP8StatusCode status;
+  uint32_t canvas_width, canvas_height;
+  const char *error = open_demuxer(data, size, &demux, &canvas_width, &canvas_height);
+
+  if (!error && !WebPDemuxGetFrame(demux, 1, &iter))
+    error = "invalid WebP container";
+  if (!error) {
+    status = WebPGetFeatures(iter.fragment.bytes, iter.fragment.size, &features);
+    WebPDemuxReleaseIterator(&iter);
+    if (status != VP8_STATUS_OK)
+      error = status_error(status);
+  }
+  if (!error) {
+    image->layout = (WebPDemuxGetI(demux, WEBP_FF_FORMAT_FLAGS) & ANIMATION_FLAG) || features.has_alpha ? LAYOUT_RGBA8 : LAYOUT_RGBX8;
+    read_chunk(demux, "ICCP", &image->icc, &image->icc_size);
+    colour_prepare(image, image->layout);
+  }
+  WebPDemuxDelete(demux);
+  return error;
+}
+
 const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
 {
   WebPDemuxer *demux;

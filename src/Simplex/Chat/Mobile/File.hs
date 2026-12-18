@@ -290,7 +290,7 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
       | "data:image/" `B.isPrefixOf` source = case B.breakSubstring ";base64," source of
           (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (opener othersLimits . InputBytes) $ B64.decode $ B.drop 8 encoded
           _ -> pure $ Left $ FRefused "invalid data URI"
-      | cKey == nullPtr && cNonce == nullPtr = readFilePath cSource $ opener limits
+      | cKey == nullPtr && cNonce == nullPtr = opener limits . InputFile =<< peekCString cSource
       | cKey == nullPtr || cNonce == nullPtr = pure $ Left $ FRefused "invalid file key"
       | otherwise = openEncrypted opener =<< peekCString cSource
     openEncrypted opener path = do

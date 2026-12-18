@@ -617,6 +617,19 @@ void tiff_metadata(const Tiff *tiff, Image *image)
   }
 }
 
+const char *tiff_colour(size_t size, Image *image)
+{
+  Tiff *tiff;
+  uint32_t width, height, rows;
+  const char *error = tiff_open(size, &tiff, &width, &height, &rows, image);
+
+  if (!error)
+    tiff_metadata(tiff, image);
+  tiff_close(tiff);
+  image->layout = LAYOUT_RGBA8_PREMULTIPLIED;
+  return error;
+}
+
 void tiff_close(Tiff *tiff)
 {
   if (!tiff)

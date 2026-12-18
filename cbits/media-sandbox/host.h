@@ -45,6 +45,11 @@ struct sandbox {
   sandbox_header header;
   uint32_t frame_width;
   uint32_t frame_height;
+  int still;
+  uint8_t *rows_target;
+  size_t rows_bytes;
+  uint32_t rows_order;
+  uint32_t rows_written;
   int frame_read;
   int frames_failure;
   char message[SANDBOX_MESSAGE_SIZE];

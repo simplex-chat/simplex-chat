@@ -7,6 +7,8 @@
 
 #define SANDBOX_MAX_SIDE 16384
 
+#define STRIP_ROWS 16
+
 enum { LAYOUT_RGBX8 = 5, LAYOUT_RGBA8_PREMULTIPLIED = 6 };
 
 typedef struct {
@@ -39,18 +41,28 @@ typedef struct {
 
 typedef struct Tiff Tiff;
 
+typedef const uint8_t *(*Source)(void *context, uint32_t y, uint32_t *count);
+
 void input_read(uint64_t offset, uint8_t *bytes, uint32_t size);
+
+void emit_rows(const uint8_t *pixels, uint32_t y, uint32_t count);
 
 const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, uint32_t *orientation, DecodeMemory *memory);
 
-const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image);
+const char *jpeg_colour(size_t size, Image *image);
+
+const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image, int streamed);
 
 const char *png_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory);
 
-const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
+const char *png_colour(size_t size, Image *image);
+
+const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed);
 
 const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops, uint32_t *orientation,
                         DecodeMemory *memory);
+
+const char *webp_colour(const uint8_t *data, size_t size, Image *image);
 
 const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
 
@@ -74,7 +86,9 @@ int tiff_camera_raw(size_t size);
 
 const char *tiff_header(size_t size, uint32_t *width, uint32_t *height, uint32_t *orientation, DecodeMemory *memory);
 
-const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
+const char *tiff_colour(size_t size, Image *image);
+
+const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed);
 
 const char *tiff_open(size_t size, Tiff **tiff, uint32_t *width, uint32_t *height, uint32_t *rows, Image *image);
 
@@ -113,6 +127,8 @@ static inline int64_t ceil_div(int64_t side, int64_t divisor)
 
 void unpremultiply(uint8_t *pixels, size_t count);
 
+void premultiply(uint8_t *p, uint32_t layout, size_t count);
+
 int exif_orientation(const uint8_t *tiff, size_t size);
 
 uint8_t *orient(const uint8_t *pixels, uint32_t *width, uint32_t *height, size_t n, int orientation);
@@ -125,9 +141,15 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
 const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t orientation, int square,
                           int fitted, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
 
-const char *resize_premultiplied(uint8_t **pixels, uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height);
+const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, Source source, void *context);
 
-const char *frames_still(Image *image, uint32_t decode_width, uint32_t decode_height, uint32_t width, uint32_t height, uint32_t orientation);
+void still_begin(uint32_t width, uint32_t height);
+
+void still_rows(uint8_t *rows, uint32_t count, uint32_t layout);
+
+uint8_t *still_row(void);
+
+const char *still_source(uint32_t width, uint32_t height, Source source, void *context);
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, uint32_t orientation,
                            Image *metadata);

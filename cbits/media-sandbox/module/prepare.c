@@ -274,19 +274,34 @@ static const char *resize_to_size(Image *image, uint32_t *width, uint32_t *heigh
   return NULL;
 }
 
-const char *resize_premultiplied(uint8_t **pixels, uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height)
-{
-  const Size from = {width, height}, to = {resized_width, resized_height};
-  uint8_t *output = malloc((size_t)resized_width * resized_height * 4 + 1);
+typedef struct {
+  Source source;
+  void *context;
+} Resized;
 
-  if (!output)
-    return "image is too large";
-  if (!resize(*pixels, from, output, to, 4, 3, STBIR_FLAG_ALPHA_PREMULTIPLIED, STBIR_FILTER_DEFAULT)) {
-    free(output);
+static const void *resized_input(void *context, int y)
+{
+  const Resized *resized = context;
+  uint32_t count;
+
+  return resized->source(resized->context, (uint32_t)y, &count);
+}
+
+static void *resized_output(void *context, int y)
+{
+  (void)context;
+  (void)y;
+  return still_row();
+}
+
+const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, Source source, void *context)
+{
+  Resized resized = {source, context};
+
+  if (!stbir_resize_rows(resized_input, (int)width, (int)height, resized_output, (int)resized_width, (int)resized_height, &resized, STBIR_TYPE_UINT8, 4, 3,
+                         STBIR_FLAG_ALPHA_PREMULTIPLIED, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT,
+                         STBIR_COLORSPACE_LINEAR, NULL))
     return "Codec.Picture.STBIR.resize returned an error";
-  }
-  free(*pixels);
-  *pixels = output;
   return NULL;
 }
 

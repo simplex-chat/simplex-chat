@@ -49,8 +49,8 @@ where
 
 import Control.Concurrent (rtsSupportsBoundThreads)
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, withMVar)
-import Control.Exception (SomeException, bracket, bracketOnError, try)
-import Control.Monad (forM, forM_, when)
+import Control.Exception (SomeException, bracketOnError, try)
+import Control.Monad (forM, forM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import qualified Data.Aeson.TH as JQ
@@ -58,22 +58,24 @@ import Data.Bits ((.|.))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
+import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Lazy as LB
-import qualified Data.ByteString.Unsafe as BU
 import Data.Char (toLower)
 import Data.Int (Int64)
 import Data.Word (Word32, Word64, Word8)
-import Foreign (FinalizerPtr, ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newForeignPtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, with, withForeignPtr)
+import Foreign (ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, touchForeignPtr, with, withForeignPtr)
+import qualified Foreign.Concurrent as FC
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt (..), CSize (..))
+import Foreign.ForeignPtr.Unsafe (unsafeForeignPtrToPtr)
 import Simplex.Messaging.Parsers (dropPrefix, enumJSON)
-import System.IO (Handle, SeekMode (..), hGetBuf, hSeek)
+import System.IO (Handle, IOMode (..), SeekMode (..), hClose, hGetBuf, hSeek, openBinaryFile)
 import System.IO.Unsafe (unsafePerformIO)
 import UnliftIO (hFileSize, tryIO)
 
 #include "sandbox.h"
 
-data Input = InputBytes ByteString | InputHandle Handle | InputReader Word64 ReadAt | InputDIB Input
+data Input = InputBytes ByteString | InputHandle Handle | InputFile FilePath | InputReader Word64 ReadAt | InputDIB Input
 
 type ReadAt = Word64 -> Ptr Word8 -> Int -> IO Bool
 
@@ -126,7 +128,8 @@ data Frames = Frames
     framesProfile :: ColourProfile,
     framesStill :: Bool,
     framesSession :: MVar (Maybe Session),
-    framesTimeoutMs :: Int
+    framesTimeoutMs :: Int,
+    framesLimits :: Limits
   }
 
 data PrepareFormat = PrepareAuto | PrepareJPEG | PreparePNG
@@ -153,11 +156,11 @@ shareBox = FittedWithin 2000
 open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Frames))
 open limits input (boxWidth, boxHeight)
   | any (\side -> side < 1 || toInteger side > toInteger (maxBound :: Word32)) [boxWidth, boxHeight] = pure $ Left $ FRefused "invalid picture box"
-  | otherwise = oneLargeAtATime limits $ withSession CallDisplay limits input \session header fileBytes stepMs -> do
+  | otherwise = oneLargeAtATime limits $ withSession CallDisplay limits input \session header fileBytes stepMs releaseInput -> do
       let opened = openedAs fileBytes header
-      (opened,) <$> startFrames session header stepMs (opened /= OpenedAnimation)
+      (opened,) <$> startFrames session header stepMs (opened /= OpenedAnimation) releaseInput
   where
-    startFrames session framesHeader stepMs framesStill = do
+    startFrames session framesHeader stepMs framesStill releaseInput = do
       (alpha, profile, w, h) <- ExceptT $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> runExceptT do
         deadline <- liftIO $ deadlineAfter stepMs
         status <- liftIO $ sandboxStart s (fromIntegral boxWidth) (fromIntegral boxHeight) (if framesStill then #{const PLAYBACK_STILL} else #{const PLAYBACK_ANIMATION}) deadline frames
@@ -168,6 +171,7 @@ open limits input (boxWidth, boxHeight)
             <*> (#{peek sandbox_frames, profile} frames :: IO Word32)
             <*> (#{peek sandbox_frames, width} frames :: IO Word32)
             <*> (#{peek sandbox_frames, height} frames :: IO Word32)
+      liftIO $ unless framesStill releaseInput
       framesSession <- liftIO $ newMVar $ Just session
       pure
         Frames
@@ -177,11 +181,12 @@ open limits input (boxWidth, boxHeight)
             framesProfile = if profile == 1 then CPDisplayP3 else CPNone,
             framesStill,
             framesSession,
-            framesTimeoutMs = stepMs
+            framesTimeoutMs = stepMs,
+            framesLimits = limits
           }
 
 openHeader :: Limits -> Input -> IO (Either Failure (Opened, ImageHeader))
-openHeader limits input = oneLargeAtATime limits $ withSession CallHeader limits input \session header fileBytes _ ->
+openHeader limits input = oneLargeAtATime limits $ withSession CallHeader limits input \session header fileBytes _ _ ->
   (openedAs fileBytes header, header) <$ liftIO (finalizeForeignPtr session)
 
 openedAs :: Int64 -> ImageHeader -> Opened
@@ -195,14 +200,14 @@ openedAs fileBytes ImageHeader {format, frameCount, width, height}
     memory = toInteger initialMemoryBytes + toInteger fileBytes + canvasBuffers * 4 * pixels
     canvasBuffers = if format == GIF then 1 else 2
 
-nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> Int -> IO (Either String Int)
-nextFrame Frames {framesStill, framesSession, framesTimeoutMs} pixelFormat pixels rowBytes height = modifyMVar framesSession \case
-  Nothing -> pure (Nothing, Left "image is closed")
+nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> Int -> IO (Either Failure Int)
+nextFrame Frames {framesStill, framesSession, framesTimeoutMs, framesLimits} pixelFormat pixels rowBytes height = (if framesStill then oneLargeAtATime framesLimits else id) $ modifyMVar framesSession \case
+  Nothing -> pure (Nothing, Left $ FRefused "image is closed")
   Just session -> do
     r <- withForeignPtr session \s -> with 0 \duration -> do
       deadline <- deadlineAfter framesTimeoutMs
       status <- sandboxNext s deadline (pixelCode pixelFormat) pixels (fromIntegral rowBytes) (fromIntegral $ max 0 height) duration
-      if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left <$> statusMessage s status
+      if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left . statusFailure status <$> statusMessage s status
     if framesStill then (Nothing, r) <$ finalizeForeignPtr session else pure (Just session, r)
   where
     pixelCode = \case
@@ -213,7 +218,7 @@ closeFrames :: Frames -> IO ()
 closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ finalizeForeignPtr session
 
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString]))
-prepare limits input box square outputs = oneLargeAtATime limits $ withSession CallPrepare limits input \session header fileBytes stepMs -> do
+prepare limits input box square outputs = oneLargeAtATime limits $ withSession CallPrepare limits input \session header fileBytes stepMs _ -> do
   let opened = openedAs fileBytes header
       requested = outputs opened
       count = length requested
@@ -274,16 +279,16 @@ failureText = \case
   FRefused e -> e
   FTransient e -> e
 
-withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Int -> ExceptT Failure IO a) -> IO (Either Failure a)
+withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Int -> IO () -> ExceptT Failure IO a) -> IO (Either Failure a)
 withSession call limits@Limits {maxPixels, timeoutMs} input action =
-  withInput limits input \fileBytes openSandbox -> withCallLimits call limits \l ->
+  withInput limits input \fileBytes openSandbox releaseInput -> withCallLimits call limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
-      bracketOnError (openSandbox l sessionPtr header >>= \status -> (status,) <$> (peek sessionPtr >>= newForeignPtr sandboxCloseFinalizer)) (finalizeForeignPtr . snd) \(status, session) -> do
+      bracketOnError (openSandbox l sessionPtr header >>= \status -> (status,) <$> (peek sessionPtr >>= \s -> FC.newForeignPtr s (sandboxClose s >> releaseInput))) (finalizeForeignPtr . snd) \(status, session) -> do
         r <- runExceptT do
           imageHeader@ImageHeader {width, height} <- ExceptT $ withForeignPtr session \s -> runExceptT $ checkStatus s status >> ExceptT (peekHeader header)
           let pixels = toInteger width * toInteger height
           when (pixels > toInteger maxPixels) $ throwError FTooLarge
-          action session imageHeader fileBytes $ timeoutMs + fromInteger (nsPerPixel * pixels `div` 1000000)
+          action session imageHeader fileBytes (timeoutMs + fromInteger (nsPerPixel * pixels `div` 1000000)) releaseInput
         r <$ either (const $ finalizeForeignPtr session) (const $ pure ()) r
   where
     nsPerPixel = case call of
@@ -293,28 +298,36 @@ withSession call limits@Limits {maxPixels, timeoutMs} input action =
 
 type Opener = Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
-withInput :: Limits -> Input -> (Int64 -> Opener -> IO (Either Failure a)) -> IO (Either Failure a)
+withInput :: Limits -> Input -> (Int64 -> Opener -> IO () -> IO (Either Failure a)) -> IO (Either Failure a)
 withInput limits@Limits {maxFileBytes} input action = case input of
   InputBytes bytes -> fromBytes bytes
-  InputReader size readAt -> fromReader size readAt
+  InputReader size readAt -> fromReader size readAt $ pure ()
   InputDIB dib -> withInput limits dib \fileBytes openSandbox ->
     action fileBytes \l session header -> #{poke sandbox_limits, input} l (#{const INPUT_DIB} :: Word32) >> openSandbox l session header
-  InputHandle h ->
-    tryIO (hFileSize h) >>= \case
-      Right size -> fromReader (fromInteger size) \offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n
-      Left _ -> fromBytes . LB.toStrict =<< LB.hGet h (fromIntegral maxFileBytes + 1)
+  InputHandle h -> fromHandle h $ pure ()
+  InputFile path -> bracketOnError (openBinaryFile path ReadMode) hClose \h -> fromHandle h $ hClose h
   where
-    fromBytes bytes = within (fromIntegral $ B.length bytes) \fileBytes ->
-      BU.unsafeUseAsCStringLen bytes \(buf, len) -> action fileBytes $ sandboxOpen (castPtr buf) (fromIntegral len)
-    fromReader size readAt = within (fromIntegral size) \fileBytes -> withReader size readAt $ action fileBytes
-    within fileBytes run
-      | fileBytes > maxFileBytes = pure $ Left FTooLarge
+    fromHandle h close =
+      tryIO (hFileSize h) >>= \case
+        Right size -> fromReader (fromInteger size) (\offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n) close
+        Left _ -> fromBytes . LB.toStrict =<< (LB.hGet h (fromIntegral maxFileBytes + 1) <* close)
+    fromBytes bytes = within (fromIntegral $ B.length bytes) (pure ()) \fileBytes -> do
+      let (buf, len) = BI.toForeignPtr0 bytes
+      runOnce (touchForeignPtr buf) >>= action fileBytes (sandboxOpen (unsafeForeignPtrToPtr buf) (fromIntegral len))
+    fromReader size readAt close = within (fromIntegral size) close \fileBytes -> withReader size readAt close $ action fileBytes
+    within fileBytes close run
+      | fileBytes > maxFileBytes = Left FTooLarge <$ close
       | otherwise = run fileBytes
 
-withReader :: Word64 -> ReadAt -> (Opener -> IO a) -> IO a
-withReader size readAt action
-  | rtsSupportsBoundThreads = bracket (newStablePtr readAt) freeStablePtr \context -> action $ sandboxOpenReader sandboxReadInput (castStablePtrToPtr context) size
-  | otherwise = action \_ _ _ -> pure (#{const SANDBOX_INVALID_ARGUMENT})
+withReader :: Word64 -> ReadAt -> IO () -> (Opener -> IO () -> IO a) -> IO a
+withReader size readAt close action
+  | rtsSupportsBoundThreads =
+      bracketOnError (newStablePtr readAt >>= \context -> (context,) <$> runOnce (freeStablePtr context >> close)) snd \(context, releaseInput) ->
+        action (sandboxOpenReader sandboxReadInput (castStablePtrToPtr context) size) releaseInput
+  | otherwise = runOnce close >>= action \_ _ _ -> pure (#{const SANDBOX_INVALID_ARGUMENT})
+
+runOnce :: IO () -> IO (IO ())
+runOnce act = (\pending -> modifyMVar_ pending (pure () <$)) <$> newMVar act
 
 readInput :: ReadInput
 readInput context offset destination size = do
@@ -410,7 +423,7 @@ foreign import ccall safe "sandbox_start" sandboxStart :: Ptr Sandbox -> Word32 
 
 foreign import ccall safe "sandbox_next" sandboxNext :: Ptr Sandbox -> Word64 -> Word32 -> Ptr Word8 -> CSize -> Word32 -> Ptr Word32 -> IO CInt
 
-foreign import ccall "&sandbox_close" sandboxCloseFinalizer :: FinalizerPtr Sandbox
+foreign import ccall "sandbox_close" sandboxClose :: Ptr Sandbox -> IO ()
 
 foreign import ccall unsafe "sandbox_message" sandboxMessage :: Ptr Sandbox -> IO CString
 

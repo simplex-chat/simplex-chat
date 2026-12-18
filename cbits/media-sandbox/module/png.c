@@ -66,38 +66,82 @@ static void read_icc_profile(const struct spng_iccp *iccp, Image *image)
   image->icc_size = iccp->profile_len;
 }
 
-const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
+static const char *read_colour(spng_ctx *ctx, const struct spng_ihdr *ihdr, int four_channels, Image *image, struct spng_iccp *iccp)
+{
+  struct spng_trns trns;
+  int rc = spng_get_trns(ctx, &trns), alpha;
+
+  if (rc && rc != SPNG_ECHUNKAVAIL)
+    return spng_error(rc);
+  alpha = rc != SPNG_ECHUNKAVAIL || ihdr->color_type == SPNG_COLOR_TYPE_GRAYSCALE_ALPHA || ihdr->color_type == SPNG_COLOR_TYPE_TRUECOLOR_ALPHA;
+  image->layout = alpha ? LAYOUT_RGBA8 : four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
+  if ((rc = spng_get_iccp(ctx, iccp)) && rc != SPNG_ECHUNKAVAIL)
+    return spng_error(rc);
+  return NULL;
+}
+
+const char *png_colour(size_t size, Image *image)
 {
   Stream stream = {0, size};
   spng_ctx *ctx;
   struct spng_ihdr ihdr;
-  struct spng_trns trns;
   struct spng_iccp iccp = {0};
-  int rc, alpha, format;
+  const char *error = open_decoder(&stream, &ctx, &ihdr);
+
+  if (!error && !(error = read_colour(ctx, &ihdr, 1, image, &iccp))) {
+    read_icc_profile(&iccp, image);
+    colour_prepare(image, image->layout);
+  }
+  spng_ctx_free(ctx);
+  return error;
+}
+
+typedef struct {
+  uint32_t width;
+  uint32_t layout;
+  int converted;
+} Strip;
+
+static void emit_strip(void *context, unsigned char *rows, uint32_t count)
+{
+  const Strip *strip = context;
+
+  if (strip->converted)
+    colour_apply(rows, (size_t)strip->width * count);
+  still_rows(rows, count, strip->layout);
+}
+
+const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed)
+{
+  Stream stream = {0, size};
+  spng_ctx *ctx;
+  struct spng_ihdr ihdr;
+  struct spng_iccp iccp = {0};
+  Strip strip = {width, 0, 0};
+  int rc;
   size_t channels;
   const char *error = open_decoder(&stream, &ctx, &ihdr);
 
   if (!error && (width < 1 || width > ihdr.width || height < 1 || height > ihdr.height))
     error = "invalid decode options";
-  if (!error) {
-    rc = spng_get_trns(ctx, &trns);
-    if (rc && rc != SPNG_ECHUNKAVAIL)
-      error = spng_error(rc);
-    alpha = rc != SPNG_ECHUNKAVAIL || ihdr.color_type == SPNG_COLOR_TYPE_GRAYSCALE_ALPHA || ihdr.color_type == SPNG_COLOR_TYPE_TRUECOLOR_ALPHA;
-    format = alpha || four_channels ? SPNG_FMT_RGBA8 : SPNG_FMT_RGB8;
-    channels = alpha || four_channels ? 4 : 3;
-    image->layout = alpha ? LAYOUT_RGBA8 : four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
-  }
-  if (!error && (rc = spng_get_iccp(ctx, &iccp)) && rc != SPNG_ECHUNKAVAIL)
-    error = spng_error(rc);
-  if (!error && !(image->pixels = malloc((size_t)width * height * channels)))
-    error = "image is too large";
-  if (!error && ((rc = png_scaled_rows(ctx, format, image->pixels, width, height)) || ((rc = spng_decode_chunks(ctx)) && rc != SPNG_IO_EOF)))
-    error = spng_error(rc);
   if (!error)
+    error = read_colour(ctx, &ihdr, four_channels, image, &iccp);
+  channels = image->layout == LAYOUT_RGB8 ? 3 : 4;
+  if (!error && streamed) {
+    read_icc_profile(&iccp, image);
+    strip.layout = image->layout;
+    strip.converted = colour_prepare(image, image->layout);
+  }
+  if (!error && !(image->pixels = malloc((size_t)width * (streamed ? STRIP_ROWS : height) * channels)))
+    error = "image is too large";
+  if (!error && ((rc = png_scaled_rows(ctx, channels == 3 ? SPNG_FMT_RGB8 : SPNG_FMT_RGBA8, image->pixels, width, height, streamed ? emit_strip : NULL,
+                                       &strip)) ||
+                 ((rc = spng_decode_chunks(ctx)) && rc != SPNG_IO_EOF)))
+    error = spng_error(rc);
+  if (!error && !streamed)
     read_icc_profile(&iccp, image);
   spng_ctx_free(ctx);
-  if (!error)
+  if (!error && !streamed)
     colour_convert(image, (size_t)width * height);
   return error;
 }

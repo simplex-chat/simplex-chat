@@ -18,6 +18,7 @@ import Control.Concurrent (forkIO, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (isEmptyMVar, newEmptyMVar, putMVar, readMVar, takeMVar)
 import Control.Exception (bracket)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, void, when)
+import Control.Monad.Except (ExceptT (..))
 import Control.Monad.IO.Class (liftIO)
 import Data.Bits (complement, shiftR)
 import Data.ByteString (ByteString)
@@ -32,7 +33,7 @@ import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, nullPtr, peek, with)
+import Foreign (Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, nullPtr, peek, peekByteOff, with, withArrayLen, withForeignPtr)
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
@@ -70,6 +71,7 @@ mediaSandboxTests = do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
     it "should refuse a module trap, an access out of bounds after a message and a recursion past the call depth limit" testTraps
     it "should refuse invalid outputs of the module" testModuleOutputChecks
+    it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
@@ -90,6 +92,8 @@ mediaSandboxTests = do
     it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
+    it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
+    it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
   describe "prepare" $ do
     it "should prepare pictures fitted within a box, oriented and cropped to a square" testPrepareFitted
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
@@ -323,9 +327,11 @@ near expected actual = length expected == V.length actual && and (zipWith (\e a 
 testLimits :: IO ()
 testLimits = do
   let png = BL.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 0 255) 4096 4096
+      canvas = BL.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 4096 4096 :: Image Pixel8)
       decoded l input = void <$> framesOf l wholeBox (InputBytes input)
-  decoded defaultLimits {memoryMB = 16} png `shouldReturn` Left FTooLarge
-  decoded defaultLimits {memoryMB = 512} png >>= (`shouldSatisfy` isRight)
+  decoded defaultLimits {memoryMB = 16} png >>= (`shouldSatisfy` isRight)
+  decoded defaultLimits {memoryMB = 16} canvas `shouldReturn` Left FTooLarge
+  decoded defaultLimits {memoryMB = 512} canvas >>= (`shouldSatisfy` isRight)
   progressive <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral $ x + y)) 3000 1500
   decoded defaultLimits {memoryMB = 16} progressive `shouldReturn` Left FTooLarge
   decoded defaultLimits {memoryMB = 512} progressive >>= (`shouldSatisfy` isRight)
@@ -389,6 +395,49 @@ testModuleOutputChecks = do
     frame size fields text = readSandboxFrame small size at (words32 fields <> text)
     prepared count fields bytes = readSandboxPrepared small count 16 at (words32 fields <> bytes)
     words32 = foldMap (le 4 . fromIntegral)
+
+testStripChecks :: IO ()
+testStripChecks = do
+  forM_ [(o, pixelFormat) | o <- [1 .. 8], pixelFormat <- [PremultipliedRGBA, PremultipliedBGRA]] \(o, pixelFormat) ->
+    (o, pixelFormat,) <$> writeRows o pixelFormat True [(0, 2), (2, 1)]
+      `shouldReturn` (o, pixelFormat, Right $ (if pixelFormat == PremultipliedBGRA then swapRedBlue else id) $ orientedSource o)
+  forM_ [(True, [(1, 1)]), (True, [(0, 1), (0, 1)]), (True, [(0, 0)]), (True, [(0, 4)]), (True, [(1, 3)]), (True, [(0, 2)]), (False, [(0, 3)])] \(still, strips) ->
+    (still, strips,) <$> writeRows 1 PremultipliedRGBA still strips `shouldReturn` (still, strips, Left (FRefused "invalid sandbox output"))
+  writeStrips 1 PremultipliedRGBA True [(maxBound - 8, 0, 1)] `shouldReturn` Left (FRefused "invalid sandbox output")
+  where
+    (w, h) = (5, 3)
+    at = 65536
+    source = B.pack [fromIntegral (i * 4 + c) | i <- [0 .. w * h - 1], c <- [0 .. 3 :: Int]]
+    writeRows :: Int -> PixelFormat -> Bool -> [(Int, Int)] -> IO (Either Failure (V.Vector Word8))
+    writeRows orientation pixelFormat still strips = writeStrips orientation pixelFormat still [(at + 64 + fromIntegral (y * w * 4), fromIntegral y, fromIntegral n) | (y, n) <- strips]
+    writeStrips :: Int -> PixelFormat -> Bool -> [(Word32, Word32, Word32)] -> IO (Either Failure (V.Vector Word8))
+    writeStrips orientation pixelFormat still strips = do
+      let (fw, fh) = if orientation >= 5 then (h, w) else (w, h)
+          bytes = foldMap (le 4) [0, fw, fh, 0, 0] <> B.replicate 44 0 <> source
+      buffer <- VM.replicate (fw * fh * 4) 0
+      r <- BU.unsafeUseAsCStringLen bytes \(buf, len) -> withArrayLen (concatMap (\(a, y, n) -> [a, y, n]) strips) \count stripsPtr -> VM.unsafeWith buffer \pixels ->
+        testCall defaultLimits {memoryMB = 16} \l message ->
+          sandboxWriteRows l (fromIntegral w) (fromIntegral h) (fromIntegral orientation) (pixelCode pixelFormat) (if still then 1 else 0) at (castPtr buf) (fromIntegral len) stripsPtr (fromIntegral $ count `div` 3) pixels (fromIntegral $ fw * 4) message
+      written <- V.freeze buffer
+      pure $ written <$ r
+    pixelCode :: PixelFormat -> Word32
+    pixelCode = \case
+      PremultipliedRGBA -> #{const PIXELS_RGBA}
+      PremultipliedBGRA -> #{const PIXELS_BGRA}
+    orientedSource :: Int -> V.Vector Word8
+    orientedSource orientation =
+      let (ow, oh) = if orientation >= 5 then (h, w) else (w, h)
+       in V.fromList [B.index source ((sy * w + sx) * 4 + c) | y <- [0 .. oh - 1], x <- [0 .. ow - 1], let (sx, sy) = sourceOf orientation x y, c <- [0 .. 3]]
+    sourceOf :: Int -> Int -> Int -> (Int, Int)
+    sourceOf orientation x y = case orientation of
+      2 -> (w - 1 - x, y)
+      3 -> (w - 1 - x, h - 1 - y)
+      4 -> (x, h - 1 - y)
+      5 -> (y, x)
+      6 -> (y, h - 1 - x)
+      7 -> (w - 1 - y, h - 1 - x)
+      8 -> (w - 1 - y, x)
+      _ -> (x, y)
 
 testNeverEnding :: IO ()
 testNeverEnding = do
@@ -575,13 +624,13 @@ testStillFrames = do
       framesHeader frames `shouldBe` header
       framesProfile frames `shouldBe` CPNone
       rgba <- readFrame frames PremultipliedRGBA size
-      readFrame frames PremultipliedRGBA size `shouldReturn` Left "image is closed"
+      readFrame frames PremultipliedRGBA size `shouldReturn` Left (FRefused "image is closed")
       closeFrames frames
       (_, again) <- either (fail . show) pure =<< open defaultLimits (InputBytes input) size
       bgra <- readFrame again PremultipliedBGRA size
       closeFrames again
       (_, short) <- either (fail . show) pure =<< open defaultLimits (InputBytes input) size
-      fmap snd <$> readFrame short PremultipliedRGBA (fst size, snd size - 1) `shouldReturn` Left "invalid argument"
+      fmap snd <$> readFrame short PremultipliedRGBA (fst size, snd size - 1) `shouldReturn` Left (FRefused "invalid argument")
       closeFrames short
       (_, padded) <- either (fail . show) pure =<< open defaultLimits (InputBytes input) size
       readPaddedFrame padded size 12 `shouldReturn` ((,V.replicate (snd size * 12) 0xA5) . fst <$> rgba)
@@ -689,6 +738,71 @@ testOrientedFrames = do
       (True, False) -> PixelRGB8 0 0 255
       (False, False) -> PixelRGB8 255 255 255
 
+testStillPeaks :: IO ()
+testStillPeaks = do
+  let size = (2048, 1536)
+      baseline = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty $ photo size
+      png = BL.toStrict $ encodePng $ photo size
+      striped = stripedTiff size 16
+  progressive <- encodeRGB 90 Nothing $ photo size
+  initial <- sandboxInitialMemory
+  forM_
+    [ ("JPEG baseline" :: String, baseline, wholeBox, True),
+      ("JPEG baseline in orientation 6", jpegWithExif 6 baseline, wholeBox, True),
+      ("JPEG baseline resized", baseline, (1500, 1500), True),
+      ("JPEG progressive", progressive, wholeBox, False),
+      ("PNG", png, wholeBox, True),
+      ("PNG scaled", png, (1000, 1000), True),
+      ("TIFF in strips", striped, wholeBox, True),
+      ("TIFF in strips scaled", striped, (1000, 1000), True),
+      ("GIF", BL.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 2048 1536 :: Image Pixel8), wholeBox, False),
+      ("BMP", BL.toStrict $ encodeBitmap $ photo size, wholeBox, False)
+    ]
+    \(name, input, box, streamed) -> do
+      ((w, h), peak) <- either (fail . show) pure =<< stillPeak input box
+      let grown = peak - initial
+          frameBytes = fromIntegral $ w * h * 4
+      putStrLn $ name <> ": frame " <> show w <> "x" <> show h <> ", " <> show (frameBytes `div` 1024) <> " KiB; module memory grown by " <> show (grown `div` 1024) <> " KiB"
+      when streamed $ (name, grown < frameBytes `div` 4) `shouldBe` (name, True)
+
+stillPeak :: ByteString -> (Int, Int) -> IO (Either Failure ((Int, Int), Word64))
+stillPeak input (boxWidth, boxHeight) = withSession CallDisplay defaultLimits (InputBytes input) \session _ _ stepMs _ -> do
+  r <- liftIO $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> do
+    deadline <- (+ fromIntegral stepMs * 1000000) <$> sandboxNowNs
+    started <- startStill (castPtr s) (fromIntegral boxWidth) (fromIntegral boxHeight) #{const PLAYBACK_STILL} deadline frames
+    w <- fromIntegral <$> (#{peek sandbox_frames, width} frames :: IO Word32)
+    h <- fromIntegral <$> (#{peek sandbox_frames, height} frames :: IO Word32)
+    status <-
+      if started /= 0
+        then pure started
+        else allocaBytes (w * h * 4) \pixels -> with 0 \duration -> nextStill (castPtr s) deadline #{const PIXELS_RGBA} pixels (fromIntegral $ w * 4) (fromIntegral h) duration
+    peak <- memoryBytes (castPtr s)
+    pure $ if status == 0 then Right ((w, h), peak) else Left $ FRefused $ "status " <> show status
+  liftIO $ finalizeForeignPtr session
+  ExceptT $ pure r
+
+testInputLifetime :: IO ()
+testInputLifetime = do
+  jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
+  gif <- B.readFile "tests/fixtures/gif/animated.gif"
+  forM_ [jpeg, BL.toStrict $ encodePng $ photo (37, 70), BL.toStrict $ encodeTiff $ photo (37, 70)] \input -> do
+    (readCount, reader) <- countedReader input
+    (_, frames) <- either (fail . show) pure =<< open defaultLimits reader wholeBox
+    opened <- readIORef readCount
+    fmap snd <$> readFrame frames PremultipliedRGBA (framesSize frames) `shouldReturn` Right 0
+    closeFrames frames
+    readIORef readCount >>= (`shouldSatisfy` (> opened))
+  (readCount, reader) <- countedReader gif
+  (_, frames) <- either (fail . show) pure =<< open defaultLimits reader wholeBox
+  opened <- readIORef readCount
+  replicateM_ 3 $ fmap snd <$> readFrame frames PremultipliedRGBA (framesSize frames) `shouldReturn` Right 500
+  closeFrames frames
+  readIORef readCount `shouldReturn` opened
+  where
+    countedReader input = do
+      readCount <- newIORef (0 :: Int)
+      pure (readCount, readerInput input \offset p n -> modifyIORef' readCount (+ 1) >> bytesReader input offset p n)
+
 testPrepareFitted :: IO ()
 testPrepareFitted = do
   jpeg <- encodeRGB 95 Nothing $ photo (200, 100)
@@ -779,7 +893,7 @@ framesOf l box input =
       let size = framesSize frames
       frame <- readFrame frames PremultipliedRGBA size
       closeFrames frames
-      pure $ either (Left . FRefused) (\(pixels, _) -> Right (framesHeader frames, size, pixels)) frame
+      pure $ (\(pixels, _) -> (framesHeader frames, size, pixels)) <$> frame
 
 pixelsOf :: ByteString -> IO (Either Failure (V.Vector Word8))
 pixelsOf input = fmap (\(_, _, pixels) -> pixels) <$> framesOf defaultLimits wholeBox (InputBytes input)
@@ -788,7 +902,7 @@ openFrames :: ByteString -> IO Frames
 openFrames input = either (fail . show) (pure . snd) =<< open defaultLimits (InputBytes input) wholeBox
 
 headerOf :: Limits -> Input -> IO (Either Failure ImageHeader)
-headerOf l input = withSession CallHeader l input \session header _ _ -> header <$ liftIO (finalizeForeignPtr session)
+headerOf l input = withSession CallHeader l input \session header _ _ _ -> header <$ liftIO (finalizeForeignPtr session)
 
 sandboxFailure :: Failure -> Bool
 sandboxFailure = \case
@@ -906,6 +1020,18 @@ greyTiff orientation (w, h) = tiffWith entries <> B.pack [fromIntegral (x * 40 +
   where
     entries = [(256, 3, w), (257, 3, h), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 8 + 2 + 12 * 10 + 4), (274, 3, orientation), (277, 3, 1), (278, 3, h), (279, 4, w * h)]
 
+stripedTiff :: (Int, Int) -> Int -> ByteString
+stripedTiff (w, h) rows = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap entry entries <> le 4 0 <> foldMap (le 4) offsets <> foldMap (le 4) counts <> pixels
+  where
+    strips = (h + rows - 1) `div` rows
+    offsetsAt = 8 + 2 + 12 * length entries + 4
+    pixelsAt = offsetsAt + 8 * strips
+    offsets = [pixelsAt + i * rows * w | i <- [0 .. strips - 1]]
+    counts = [min rows (h - i * rows) * w | i <- [0 .. strips - 1]]
+    entries = [(256, 3, 1, w), (257, 3, 1, h), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1), (273, 4, strips, offsetsAt), (277, 3, 1, 1), (278, 3, 1, rows), (279, 4, strips, offsetsAt + 4 * strips)]
+    entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
+    pixels = B.pack [fromIntegral (x * 3 + y * 5) | y <- [0 .. h - 1], x <- [0 .. w - 1]]
+
 orientedQuadrants :: [(Int, (Int, Int), [(Word8, Word8, Word8)])]
 orientedQuadrants =
   [ (1, (64, 32), [red, green, blue, white]),
@@ -935,14 +1061,14 @@ timed action = do
   end <- sandboxNowNs
   pure (result, fromIntegral (end - start) / 1e9)
 
-readFrame :: Frames -> PixelFormat -> (Int, Int) -> IO (Either String (V.Vector Word8, Int))
+readFrame :: Frames -> PixelFormat -> (Int, Int) -> IO (Either Failure (V.Vector Word8, Int))
 readFrame frames pixelFormat (w, h) = do
   buffer <- VM.new (w * h * 4)
   duration <- VM.unsafeWith buffer \p -> nextFrame frames pixelFormat p (w * 4) h
   pixels <- V.freeze buffer
   pure $ (pixels,) <$> duration
 
-readPaddedFrame :: Frames -> (Int, Int) -> Int -> IO (Either String (V.Vector Word8, V.Vector Word8))
+readPaddedFrame :: Frames -> (Int, Int) -> Int -> IO (Either Failure (V.Vector Word8, V.Vector Word8))
 readPaddedFrame frames (w, h) padding = do
   buffer <- VM.replicate (h * stride) 0xA5
   duration <- VM.unsafeWith buffer \p -> nextFrame frames PremultipliedRGBA p stride h
@@ -1034,3 +1160,13 @@ foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Wor
 foreign import ccall safe "sandbox_read_frame" sandboxReadFrame :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_prepared" sandboxReadPrepared :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> Ptr Word32 -> CString -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_write_rows" sandboxWriteRows :: Ptr () -> Word32 -> Word32 -> Word32 -> Word32 -> CInt -> Word32 -> Ptr Word8 -> Word32 -> Ptr Word32 -> Word32 -> Ptr Word8 -> CSize -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_start" startStill :: Ptr () -> Word32 -> Word32 -> Word32 -> Word64 -> Ptr () -> IO CInt
+
+foreign import ccall safe "sandbox_next" nextStill :: Ptr () -> Word64 -> Word32 -> Ptr Word8 -> CSize -> Word32 -> Ptr Word32 -> IO CInt
+
+foreign import ccall unsafe "sandbox_memory_bytes" memoryBytes :: Ptr () -> IO Word64
+
+foreign import ccall unsafe "sandbox_initial_memory" sandboxInitialMemory :: IO Word64

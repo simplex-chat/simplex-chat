@@ -175,6 +175,49 @@ int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t he
   return status ? status : placed.status;
 }
 
+typedef struct {
+  Placed placed;
+  uint32_t orientation;
+  int still;
+  const uint32_t *strips;
+  uint32_t count;
+  uint8_t *pixels;
+  size_t row_bytes;
+} Rows;
+
+static void write_placed_rows(sandbox *session, void *argument)
+{
+  Rows *rows = argument;
+  const int swapped = rows->orientation >= 5;
+  uint32_t duration, i;
+
+  place(session, &rows->placed);
+  session->header.orientation = rows->orientation;
+  session->frame_width = swapped ? rows->placed.height : rows->placed.width;
+  session->frame_height = swapped ? rows->placed.width : rows->placed.height;
+  session->still = 1;
+  if (rows->still) {
+    session->rows_target = rows->pixels;
+    session->rows_bytes = rows->row_bytes;
+    session->rows_order = rows->placed.format;
+  }
+  for (i = 0; i < rows->count; i++)
+    w2c_env_rows(&session->env, rows->strips[3 * i], rows->strips[3 * i + 1], rows->strips[3 * i + 2]);
+  host_leave_module(session);
+  rows->placed.status = host_read_frame(session, rows->placed.address, rows->placed.format, rows->pixels, rows->row_bytes, &duration);
+  host_enter_module(session);
+}
+
+int sandbox_write_rows(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t orientation, uint32_t order, int still, uint32_t address,
+                       const uint8_t *data, uint32_t length, const uint32_t *strips, uint32_t count, uint8_t *pixels, size_t row_bytes, char *message)
+{
+  Rows rows = {{.address = address, .length = length, .format = order, .width = width, .height = height, .data = data}, orientation, still, strips, count,
+               pixels, row_bytes};
+  int status = run_test(limits, 0, write_placed_rows, &rows, message);
+
+  return status ? status : rows.placed.status;
+}
+
 static void read_placed_prepared(sandbox *session, void *argument)
 {
   Placed *placed = argument;

@@ -229,6 +229,38 @@ static void read_markers(j_decompress_ptr cinfo, jpeg_saved_marker_ptr last, Ima
   image->icc_size = total;
 }
 
+static jpeg_saved_marker_ptr last_marker(j_decompress_ptr cinfo)
+{
+  jpeg_saved_marker_ptr last;
+
+  for (last = cinfo->marker_list; last && last->next; last = last->next)
+    ;
+  return last;
+}
+
+const char *jpeg_colour(size_t size, Image *image)
+{
+  Decoder *d = calloc(1, sizeof(Decoder));
+  const char *error;
+
+  if (!d)
+    return "out of memory";
+  if (setjmp(d->jerr.jump)) {
+    error = d->jerr.message;
+    close_decoder(d);
+    return error;
+  }
+  open_decoder(d, size);
+  jpeg_save_markers(&d->cinfo, JPEG_APP0 + 2, 0xFFFF);
+  if (!(error = read_header(d, TRUE))) {
+    image->layout = d->cinfo.jpeg_color_space == JCS_CMYK || d->cinfo.jpeg_color_space == JCS_YCCK ? LAYOUT_CMYK8 : LAYOUT_RGBX8;
+    read_markers(&d->cinfo, last_marker(&d->cinfo), image);
+    colour_prepare(image, image->layout);
+  }
+  close_decoder(d);
+  return error;
+}
+
 static int scale_of(j_decompress_ptr cinfo, uint32_t width, uint32_t height, unsigned int *denominator)
 {
   static const unsigned int factors[][2] = {{1, 1}, {7, 8}, {3, 4}, {5, 8}, {1, 2}, {3, 8}, {1, 4}, {1, 8}};
@@ -247,14 +279,63 @@ static int scale_of(j_decompress_ptr cinfo, uint32_t width, uint32_t height, uns
   return 0;
 }
 
-const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image)
+static void invert_cmyk(j_decompress_ptr cinfo, uint8_t *pixels, size_t bytes)
+{
+  size_t i;
+
+  if (cinfo->out_color_space == JCS_CMYK)
+    for (i = 0; i < bytes; i++)
+      pixels[i] = (uint8_t)~pixels[i];
+}
+
+typedef struct {
+  j_decompress_ptr cinfo;
+  Image *image;
+  JSAMPROW rows[STRIP_ROWS];
+  size_t row_bytes;
+  uint32_t width;
+  uint32_t first;
+  uint32_t filled;
+  int converted;
+} Strip;
+
+static const uint8_t *strip_rows(void *context, uint32_t y, uint32_t *count)
+{
+  Strip *strip = context;
+  j_decompress_ptr cinfo = strip->cinfo;
+  uint8_t *pixels = strip->image->pixels;
+
+  while (y >= strip->first + strip->filled) {
+    strip->first += strip->filled;
+    for (strip->filled = 0; strip->filled < STRIP_ROWS && cinfo->output_scanline < cinfo->output_height;)
+      strip->filled += jpeg_read_scanlines(cinfo, strip->rows + strip->filled, STRIP_ROWS - strip->filled);
+    invert_cmyk(cinfo, pixels, strip->row_bytes * strip->filled);
+    if (strip->converted)
+      colour_apply(pixels, (size_t)strip->width * strip->filled);
+    premultiply(pixels, strip->image->layout, (size_t)strip->width * strip->filled);
+  }
+  *count = strip->first + strip->filled - y;
+  return pixels + (y - strip->first) * strip->row_bytes;
+}
+
+static const char *stream_rows(j_decompress_ptr cinfo, Image *image, uint32_t width, uint32_t height, size_t channels)
+{
+  Strip strip = {cinfo, image, {0}, (size_t)width * channels, width, 0, 0, colour_prepare(image, image->layout)};
+  uint32_t i;
+
+  for (i = 0; i < STRIP_ROWS; i++)
+    strip.rows[i] = image->pixels + i * strip.row_bytes;
+  return still_source(width, height, strip_rows, &strip);
+}
+
+const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image, int streamed)
 {
   Decoder *d = calloc(1, sizeof(Decoder));
   j_decompress_ptr cinfo;
   jpeg_saved_marker_ptr last;
   JSAMPROW row;
   unsigned int denominator;
-  size_t channels, bytes, i;
+  size_t channels, bytes;
   const char *error;
 
   if (!d)
@@ -271,8 +352,7 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
   cinfo->mem->max_memory_to_use = (long)(memory_mb < 2047 ? memory_mb : 2047) * 1048576L;
   jpeg_save_markers(cinfo, JPEG_APP0 + 2, 0xFFFF);
   error = read_header(d, TRUE);
-  for (last = cinfo->marker_list; last && last->next; last = last->next)
-    ;
+  last = last_marker(cinfo);
   if (!error && !scale_of(cinfo, width, height, &denominator))
     error = "invalid decode options";
   if (!error) {
@@ -288,11 +368,17 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
     channels = cinfo->out_color_space == JCS_GRAYSCALE ? 1 : cinfo->out_color_space == JCS_EXT_RGB ? 3 : 4;
     cinfo->do_fancy_upsampling = TRUE;
     cinfo->dct_method = JDCT_ISLOW;
-    bytes = (size_t)width * height * channels;
+    bytes = (size_t)width * (streamed ? STRIP_ROWS : height) * channels;
     if (!(image->pixels = malloc(bytes)))
       error = "image is too large";
   }
-  if (!error) {
+  if (!error && streamed) {
+    jpeg_start_decompress(cinfo);
+    read_markers(cinfo, last, image);
+    error = cinfo->output_width != width || cinfo->output_height != height ? "invalid decode options" : stream_rows(cinfo, image, width, height, channels);
+    if (!error)
+      jpeg_finish_decompress(cinfo);
+  } else if (!error) {
     jpeg_start_decompress(cinfo);
     while (cinfo->output_scanline < cinfo->output_height) {
       row = image->pixels + (size_t)cinfo->output_scanline * width * channels;
@@ -300,12 +386,10 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
     }
     read_markers(cinfo, last, image);
     jpeg_finish_decompress(cinfo);
-    if (cinfo->out_color_space == JCS_CMYK)
-      for (i = 0; i < bytes; i++)
-        image->pixels[i] = (uint8_t)~image->pixels[i];
+    invert_cmyk(cinfo, image->pixels, bytes);
   }
   close_decoder(d);
-  if (!error)
+  if (!error && !streamed)
     colour_convert(image, (size_t)width * height);
   return error;
 }

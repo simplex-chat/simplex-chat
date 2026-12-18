@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "guest.h"
+#include "src/dsp/dsp.h"
 #include "src/utils/rescaler_utils.h"
 
 static struct {
@@ -14,6 +15,8 @@ static struct {
   uint32_t orientation;
   uint8_t *pixels;
   uint8_t *oriented;
+  uint32_t emitted;
+  uint32_t pending;
 } frames;
 
 typedef struct {
@@ -21,23 +24,28 @@ typedef struct {
   rescaler_t *work;
 } Scaler;
 
-static const char *start_scaler(Scaler *scaler, uint32_t source_width, uint32_t source_height, uint8_t *destination, uint32_t width, uint32_t height)
+static const char *start_scaler(Scaler *scaler, uint32_t source_width, uint32_t source_height, uint8_t *destination, uint32_t width, uint32_t height,
+                                int streamed)
 {
   scaler->work = malloc((size_t)WebPRescalerWorkSize((int)source_width, (int)source_height, (int)width, (int)height, 4));
-  if (!scaler->work ||
-      !WebPRescalerInit(&scaler->rescaler, (int)source_width, (int)source_height, destination, (int)width, (int)height, (int)width * 4, 4, scaler->work))
+  if (!scaler->work || !WebPRescalerInit(&scaler->rescaler, (int)source_width, (int)source_height, destination, (int)width, (int)height,
+                                         streamed ? 0 : (int)width * 4, 4, scaler->work))
     return "image is too large";
   return NULL;
 }
 
-static void scale_rows(Scaler *scaler, const uint8_t *rows, uint32_t count)
+static void scale_rows(Scaler *scaler, const uint8_t *rows, uint32_t count, int streamed)
 {
   const int stride = scaler->rescaler.src_width * 4;
   int y = 0;
 
   while (y < (int)count) {
     y += WebPRescalerImport(&scaler->rescaler, (int)count - y, rows + (size_t)y * stride, stride);
-    WebPRescalerExport(&scaler->rescaler);
+    while (WebPRescalerHasPendingOutput(&scaler->rescaler)) {
+      WebPRescalerExportRow(&scaler->rescaler);
+      if (streamed)
+        still_rows(scaler->rescaler.dst, 1, LAYOUT_RGBA8_PREMULTIPLIED);
+    }
   }
 }
 
@@ -45,10 +53,10 @@ static const char *scale_pixels(const uint8_t *source, uint32_t source_width, ui
                                 uint32_t height)
 {
   Scaler scaler;
-  const char *error = start_scaler(&scaler, source_width, source_height, destination, width, height);
+  const char *error = start_scaler(&scaler, source_width, source_height, destination, width, height, 0);
 
   if (!error)
-    scale_rows(&scaler, source, source_height);
+    scale_rows(&scaler, source, source_height, 0);
   free(scaler.work);
   return error;
 }
@@ -99,7 +107,7 @@ const char *gif_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
   return error ? error : scale_canvas(image, canvas_width, canvas_height, width, height, four_channels);
 }
 
-static void premultiply(uint8_t *p, uint32_t layout, size_t count)
+void premultiply(uint8_t *p, uint32_t layout, size_t count)
 {
   size_t i;
 
@@ -138,7 +146,7 @@ const char *bmp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_
   return scale_canvas(image, canvas_width, canvas_height, width, height, four_channels);
 }
 
-const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
+const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed)
 {
   Tiff *tiff;
   Scaler scaler = {0};
@@ -148,20 +156,21 @@ const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_c
 
   if (!error)
     error = check_size(width, height, canvas_width, canvas_height);
-  if (!error && !(image->pixels = malloc((size_t)width * height * 4)))
+  if (!error && !(image->pixels = malloc((size_t)width * (streamed ? 1 : height) * 4)))
     error = "image is too large";
-  if (!error && (width != canvas_width || height != canvas_height)) {
-    error = start_scaler(&scaler, canvas_width, canvas_height, image->pixels, width, height);
-    if (!error && !(band = malloc((size_t)canvas_width * band_height * 4)))
-      error = "image is too large";
-  }
+  if (!error && (width != canvas_width || height != canvas_height))
+    error = start_scaler(&scaler, canvas_width, canvas_height, image->pixels, width, height, streamed);
+  if (!error && (scaler.work || streamed) && !(band = malloc((size_t)canvas_width * band_height * 4)))
+    error = "image is too large";
   for (y = 0; !error && y < canvas_height; y += count) {
     count = canvas_height - y < band_height ? canvas_height - y : band_height;
     rows = band ? band : image->pixels + (size_t)y * canvas_width * 4;
     if (!(error = tiff_rows(tiff, rows, y, count))) {
       premultiply(rows, image->layout, (size_t)canvas_width * count);
-      if (band)
-        scale_rows(&scaler, rows, count);
+      if (scaler.work)
+        scale_rows(&scaler, rows, count, streamed);
+      else if (streamed)
+        still_rows(rows, count, LAYOUT_RGBA8_PREMULTIPLIED);
     }
   }
   free(band);
@@ -183,24 +192,52 @@ void frames_close(void)
   memset(&frames, 0, sizeof(frames));
 }
 
-const char *frames_still(Image *image, uint32_t decode_width, uint32_t decode_height, uint32_t width, uint32_t height, uint32_t orientation)
+static void emit(const uint8_t *rows, uint32_t count)
 {
-  const char *error;
+  emit_rows(rows, frames.emitted, count);
+  frames.emitted += count;
+}
 
-  memset(&frames, 0, sizeof(frames));
+void still_begin(uint32_t width, uint32_t height)
+{
+  frames_close();
   frames.width = width;
   frames.height = height;
-  premultiply(image->pixels, image->layout, (size_t)decode_width * decode_height);
-  if ((decode_width != width || decode_height != height) && (error = resize_premultiplied(&image->pixels, decode_width, decode_height, width, height)))
-    return error;
-  frames.pixels = image->pixels;
-  image->pixels = NULL;
-  if (orientation >= 2) {
-    if (!(frames.oriented = orient(frames.pixels, &width, &height, 4, (int)orientation)))
-      return "image is too large";
-    free(frames.pixels);
-    frames.pixels = NULL;
+}
+
+void still_rows(uint8_t *rows, uint32_t count, uint32_t layout)
+{
+  premultiply(rows, layout, (size_t)frames.width * count);
+  emit(rows, count);
+}
+
+uint8_t *still_row(void)
+{
+  if (frames.pending == STRIP_ROWS) {
+    emit(frames.pixels, frames.pending);
+    frames.pending = 0;
   }
+  return frames.pixels + (size_t)frames.pending++ * frames.width * 4;
+}
+
+const char *still_source(uint32_t width, uint32_t height, Source source, void *context)
+{
+  const uint8_t *rows;
+  uint32_t y, count;
+  const char *error;
+
+  if (width == frames.width && height == frames.height) {
+    for (y = 0; y < height; y += count) {
+      rows = source(context, y, &count);
+      emit(rows, count);
+    }
+    return NULL;
+  }
+  if (!(frames.pixels = malloc((size_t)frames.width * STRIP_ROWS * 4)))
+    return "image is too large";
+  if ((error = resize_rows(width, height, frames.width, frames.height, source, context)))
+    return error;
+  emit(frames.pixels, frames.pending);
   return NULL;
 }
 

@@ -23,15 +23,31 @@ static uint8_t *whole;
 
 static size_t whole_size;
 
+static struct {
+  uint32_t size;
+  uint32_t memory_mb;
+  uint32_t decode_width;
+  uint32_t decode_height;
+  uint32_t width;
+  uint32_t height;
+} still;
+
 #define ADDRESS(p) ((uint32_t)(uintptr_t)(p))
 
 #define BMP_FILE_HEADER_SIZE 14
 
 __attribute__((import_module("env"), import_name("read"))) void host_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
+__attribute__((import_module("env"), import_name("rows"))) void host_rows(const uint8_t *pixels, uint32_t y, uint32_t count);
+
 void input_read(uint64_t offset, uint8_t *bytes, uint32_t size)
 {
   host_read(offset, bytes, size);
+}
+
+void emit_rows(const uint8_t *pixels, uint32_t y, uint32_t count)
+{
+  host_rows(pixels, y, count);
 }
 
 const char guest_too_large[] = "image is too large";
@@ -175,23 +191,48 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size, uint32
   return ADDRESS(&probed);
 }
 
-static const char *decode_image(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image)
+static const char *decode_image(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image, int streamed)
+{
+  const char *error;
+
+  switch (header.format) {
+  case FORMAT_JPEG:
+    return jpeg_decode(size, width, height, memory_mb, four_channels, image, streamed);
+  case FORMAT_PNG:
+    return png_decode(size, width, height, four_channels, image, streamed);
+  case FORMAT_WEBP:
+    error = webp_decode(whole, size, width, height, four_channels, image);
+    break;
+  case FORMAT_GIF:
+    error = gif_decode(whole, size, width, height, four_channels, image);
+    break;
+  case FORMAT_BMP:
+    error = bmp_decode(whole, whole_size, width, height, four_channels, image);
+    break;
+  case FORMAT_TIFF:
+    return tiff_decode(size, width, height, four_channels, image, streamed);
+  default:
+    return "unsupported image format";
+  }
+  if (!error && streamed)
+    still_rows(image->pixels, height, image->layout);
+  return error;
+}
+
+static const char *still_colour(size_t size, Image *image)
 {
   switch (header.format) {
   case FORMAT_JPEG:
-    return jpeg_decode(size, width, height, memory_mb, four_channels, image);
+    return jpeg_colour(size, image);
   case FORMAT_PNG:
-    return png_decode(size, width, height, four_channels, image);
+    return png_colour(size, image);
   case FORMAT_WEBP:
-    return webp_decode(whole, size, width, height, four_channels, image);
-  case FORMAT_GIF:
-    return gif_decode(whole, size, width, height, four_channels, image);
-  case FORMAT_BMP:
-    return bmp_decode(whole, whole_size, width, height, four_channels, image);
+    return webp_colour(whole, size, image);
   case FORMAT_TIFF:
-    return tiff_decode(size, width, height, four_channels, image);
+    return tiff_colour(size, image);
   default:
-    return "unsupported image format";
+    image->layout = LAYOUT_RGBA8_PREMULTIPLIED;
+    return NULL;
   }
 }
 
@@ -236,10 +277,17 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32
   uint32_t width, height, decode_width, decode_height;
   const char *error = decode_size(box_width, box_height, playback, &width, &height, &decode_width, &decode_height);
 
+  memset(&still, 0, sizeof(still));
   if (!error && playback == PLAYBACK_STILL) {
-    error = decode_image(size, decode_width, decode_height, memory_mb, 1, &image);
-    if (!error)
-      error = frames_still(&image, decode_width, decode_height, width, height, header.orientation);
+    error = still_colour(size, &image);
+    if (!error) {
+      still.size = size;
+      still.memory_mb = memory_mb;
+      still.decode_width = decode_width;
+      still.decode_height = decode_height;
+      still.width = width;
+      still.height = height;
+    }
   } else if (!error) {
     error = frames_animate(whole, size, header.format, width, height, header.frames, header.orientation, &image);
   }
@@ -269,7 +317,7 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
     error = "invalid prepare options";
   else if (!(error = prepare_size(header.format, header.width, header.height, &decode_memory, max_side, (options & PREPARE_FITTED) != 0, memory_mb,
                                   &decode_width, &decode_height, &display_width, &display_height)) &&
-           !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image)))
+           !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image, 0)))
     error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.orientation, (options & PREPARE_SQUARE) != 0,
                           (options & PREPARE_FITTED) != 0, count, requests, max_sizes, images, errors);
   prepared.message = ADDRESS(error);
@@ -283,11 +331,20 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
   return ADDRESS(&prepared);
 }
 
+static const char *decode_still(void)
+{
+  Image image = {0};
+
+  still_begin(still.width, still.height);
+  return decode_image(still.size, still.decode_width, still.decode_height, still.memory_mb, 1, &image, 1);
+}
+
 __attribute__((export_name("next"))) uint32_t guest_next(void)
 {
-  const uint8_t *pixels;
+  const uint8_t *pixels = NULL;
 
-  frame.message = ADDRESS(frames_next(&pixels, &frame.duration));
+  frame.duration = 0;
+  frame.message = ADDRESS(still.width ? decode_still() : frames_next(&pixels, &frame.duration));
   frame.pixels = ADDRESS(pixels);
   return ADDRESS(&frame);
 }
