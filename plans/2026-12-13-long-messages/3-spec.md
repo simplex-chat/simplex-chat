@@ -69,7 +69,8 @@ data CIMeta c d = CIMeta {..., itemPartial :: Maybe Bool}
 ### 1.3. Store, `Store/Messages.hs`
 
 ```haskell
--- the parts still expected; Nothing when the item is complete
+-- the parts still expected; Nothing when the item is complete;
+-- no write when both the parts and the item's itemPartial are Nothing
 setItemParts :: DB.Connection -> Maybe (NonEmpty MsgPart) -> ChatItem c d -> IO (ChatItem c d)
 getItemParts :: DB.Connection -> ChatItemId -> IO (Maybe (NonEmpty MsgPart))
 -- the mentions of the item's latest message, its head
@@ -457,6 +458,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - a reply quotes 1,000 characters;
   - an edit sends the whole new text.
 - "forward long message" (R5): received whole after a forward.
+- "edit of a message without parts does not write its parts" (D26), SQLite only:
+  - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
 - "complete long message with its reactions and links" (R3, D20):
   - the update of a continuation keeps the reaction to the start;
   - a link in the continuation is found by the link filter.

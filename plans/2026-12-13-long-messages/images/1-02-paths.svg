@@ -38,9 +38,9 @@
 <text x="462" y="213" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">drops continuations, so the post is</text>
 <text x="462" y="230" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">refused before sending (D5)</text>
 <rect x="20" y="276" width="406" height="75" rx="8" fill="#fbe9dc" stroke="#a4511a"/>
-<text x="30" y="296" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Continuation lost (D9)</text>
-<text x="30" y="313" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the author's next message arrives first:</text>
-<text x="30" y="330" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the text received, then a small line</text>
+<text x="30" y="296" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Continuation lost (D9, D26)</text>
+<text x="30" y="313" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the item keeps the text received,</text>
+<text x="30" y="330" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">marked as partial in the API</text>
 <rect x="452" y="276" width="406" height="75" rx="8" fill="#fbe9dc" stroke="#a4511a"/>
 <text x="462" y="296" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Older app (D10)</text>
 <text x="462" y="313" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">shows the head and a small line;</text>
