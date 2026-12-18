@@ -2618,7 +2618,8 @@ final class PictureSandboxTests: XCTestCase {
         let name = "bubble-\(UUID().uuidString).jpg"
         try XCTUnwrap(picture(CGSize(width: 400, height: 300), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
         defer { removeFile(name) }
-        let preview = try previewUri(picture(CGSize(width: 40 + Int.random(in: 0...400), height: 30), .green))
+        let k = Int.random(in: 101...200)
+        let preview = try previewUri(picture(CGSize(width: 4 * k, height: 3 * k), .green))
         XCTAssertNotNil(imageFromBase64(preview))
         let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileId: 9500, fileName: name, filePath: name))
         let rendered = try renderedOffTheMainThread(CIImageView(chatItem: item, preview: preview, maxWidth: 300, showFullScreenImage: .constant(false)))
