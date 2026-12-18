@@ -34,6 +34,11 @@ case "${1:-}" in
     .venv/bin/pyright
     .venv/bin/pytest tests
     ;;
+  release-bot)
+    (cd apps/simplex-release-bot && npm ci --no-audit --no-fund && npm run build && npm test)
+    docker build -t simplex-release-bot apps/simplex-release-bot
+    docker run --rm --entrypoint node simplex-release-bot -e 'require("simplex-chat").api.ChatApi.init({type: "sqlite", filePrefix: "/data/check"}).then(() => process.exit(0))'
+    ;;
   names-page)
     fixtures="$PWD/tests/fixtures/store-service/rest-api"
     cd apps/simplex-domains/webapp
@@ -59,7 +64,7 @@ case "${1:-}" in
     ENS_CONTRACTS_DIR="$tools/ens-contracts" ANVIL="$tools/anvil" scripts/store-service/dev/contract-run.sh
     ;;
   *)
-    echo "usage: $0 badge-web | ci-scripts | website | mcp | support-bot | support-bot-light | names-page | names-e2e" >&2
+    echo "usage: $0 badge-web | ci-scripts | website | mcp | support-bot | support-bot-light | release-bot | names-page | names-e2e" >&2
     exit 1
     ;;
 esac
