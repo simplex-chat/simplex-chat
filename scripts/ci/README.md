@@ -16,11 +16,13 @@ Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android]
 GitHub runs the reduced build of `build.yml` on a dispatch (workflow_dispatch), on each push to a draft pull request
 and on a push to master or stable in a fork.
 Once the pull request is marked ready for review, GitHub runs the full matrix on each push.
-In a pull request and in the merge queue, the full matrix runs build-linux-full (ubuntu-24.04 x86_64)
-in place of build-linux, with the steps of build-linux for the core, the library, the packages and the scopes;
+build-linux takes its matrix from the step "Linux matrix" of maybe-release, which lists the environments of the event.
+In a pull request and in the merge queue, the full matrix runs build-linux on ubuntu-24.04 x86_64
+in place of ubuntu-22.04 x86_64, with the steps for the core, the library, the packages and the scopes;
 one macOS job, `ios`, with the stub libraries for ios and, for a change of the core, with the core in the simulator;
 and the armv7a job also for a change of the core (`CORE_SOURCES` of packages_release.py).
-build-linux (ubuntu-22.04 x86_64), build-macos (the core tests on macOS arm64, and macOS Intel)
+build-linux on ubuntu-22.04 x86_64 and on aarch64, build-macos (the core tests on macOS arm64, and macOS Intel),
+the iOS simulator core with its smoke test
 and the Nix iOS cores of the ios-core scope run on a push to master or stable in simplex-chat/simplex-chat.
 
 On a push to master or stable in a fork, the release steps and tests are skipped; build-linux saves the -O0 build caches, and on master the Docker image cache, that the fork's dispatches restore.
@@ -181,8 +183,10 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
     the 32-bit core and app, with the emulator of API 30.
   - `ios` (`ios.yml`, macos-26) for ios, ios-sim, ios-core on a dispatch and a push,
     and in the full matrix of a pull request and of the merge queue also for a change of `CORE_SOURCES`:
-    the steps of [ios](#ios) for ios; the simulator core, the app and its smoke test with images for ios-sim
-    and a change of the core, with the previews for ios-sim only; the Nix iOS cores for ios-core.
+    the steps of [ios](#ios) for ios; the simulator core, the app and its smoke test with images for ios-sim,
+    a change of the core and a push to master or stable, with the previews for ios-sim only;
+    the Nix iOS cores for ios-core.
+    The simulator core is built at -O0 from the cabal store and build directory that a push to master or stable saves.
   Each reuses the cores and backends that earlier runs of the pull request's branch built,
   also for a pull request from a fork.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
@@ -213,8 +217,8 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   | Job | Environment | Commands |
   |---|---|---|
   | build-linux | ubuntu-22.04 x86_64 | `audio` |
-  | build-linux-full | ubuntu-24.04 x86_64 | `check audio` |
-  | build-linux-push | ubuntu-24.04 aarch64 | `check audio` |
+  | build-linux | ubuntu-24.04 x86_64 | `check audio` |
+  | build-linux | ubuntu-24.04 aarch64 | `check audio` |
   | build-macos | macos-latest aarch64<br>macos-15-intel x86_64 | `check` |
   | build-windows | windows-latest x86_64 | `check` |
 
@@ -223,7 +227,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
     then the voice message test file and the call sounds played with the arguments of `vlcFactory`,
     with decoded and played audio; the voice message test file is played again at rate 2,
     which ends within three quarters of the time at rate 1 and loads the `scaletempo` filter, which keeps the pitch.
-  - build-linux in the reduced build and on pushes, and build-linux-full in the full matrix, run for a change of the vlc scope alone; build-windows runs when the core changed, and build-macos on a push to master or stable, so a change of only vlc-test.py or RecAndPlay.desktop.kt is tested on macOS and Windows at the next push to master or stable.
+  - build-linux runs for a change of the vlc scope alone; build-windows runs when the core changed, and build-macos on a push to master or stable, so a change of only vlc-test.py or RecAndPlay.desktop.kt is tested on macOS and Windows at the next push to master or stable.
   - On Ubuntu 22.04 the avcodec plugin of the Linux bundle does not load: the bundled libpango-1.0.so.0 requires a HarfBuzz newer than that of Ubuntu 22.04, which the bundle takes from the system. There the step runs only `vlc-test.py audio`.
 - Test media: tests/fixtures/vlc, 2-second files of the formats the apps send and an FLV file, made with FFmpeg by `python3 scripts/ci/vlc-test.py media tests/fixtures/vlc`.
 - Local, with Python 3.10 or newer:

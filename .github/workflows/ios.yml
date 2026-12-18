@@ -200,6 +200,7 @@ jobs:
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
 
       - name: Setup Haskell
+        id: setup-haskell
         if: ${{ !cancelled() && (env.BUILD_CORE == 'true' || env.BUILD_BACKEND == 'true') }}
         uses: simplex-chat/setup-haskell-action@v2
         with:
@@ -210,10 +211,32 @@ jobs:
         if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
         run: brew install openssl@3 libffi gmp
 
+      - name: Restore core build from cache
+        id: core-cache
+        if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.setup-haskell.outputs.cabal-store }}
+            dist-newstyle
+          key: ios-sim-core-ghc${{ env.GHC_VER }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}-${{ github.sha }}
+          restore-keys: |
+            ios-sim-core-ghc${{ env.GHC_VER }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}-
+            ios-sim-core-ghc${{ env.GHC_VER }}-
+
       - name: Build core library
         id: build-core
         if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
         run: scripts/ci/ios-sim/build-core.sh ~/Downloads/${{ env.CORE_PKG }}
+
+      - name: Save core build to cache
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.build-core.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.setup-haskell.outputs.cabal-store }}
+            dist-newstyle
+          key: ${{ steps.core-cache.outputs.cache-primary-key }}
 
       - name: Upload core library
         if: ${{ !cancelled() && steps.build-core.outcome == 'success' }}
