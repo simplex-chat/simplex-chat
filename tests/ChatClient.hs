@@ -430,18 +430,18 @@ startTestChat_ ps@TestParams {tmpPath, printOutput} db cfg_ opts_ dbPrefix user 
   chatAsync <- async $ runSimplexChat cfg opts user cc $ \_u cc' -> runChatTerminal ct cc' opts
   unless maintenance $ atomically $ readTVar (agentAsync cc) >>= \a -> when (isNothing a) retry
   checkOn <- (/= Just "0") <$> lookupEnv "WINDOW_CHECK"
-  windowCheck <- if checkOn && not maintenance then startWindowCheck cc else pure Nothing
+  windowCheck <- if checkOn && not maintenance then startWindowCheck tmpPath cc else pure Nothing
   pure TestCC {chatController = cc, chatTerminal = ct, chatAsync, termQ, printOutput, ccParams = ps, windowCheck}
 
-startWindowCheck :: ChatController -> IO (Maybe WindowCheck)
-startWindowCheck cc =
+startWindowCheck :: FilePath -> ChatController -> IO (Maybe WindowCheck)
+startWindowCheck tmpPath cc =
   sendChatCmdStr cc "/_window open chats 1 pcc=on count=1000" >>= \case
     Right (CRWindowOpened _ wId frame) -> do
       foldedRows <- newTVarIO $ foldFrame (M.empty, []) frame
       stopPulls <- newTVarIO False
       pulls <- async $ pullFrames cc wId stopPulls foldedRows
       pure $ Just WindowCheck {checkedWindow = wId, stopPulls, pulls, foldedRows}
-    _ -> pure Nothing
+    r -> Nothing <$ putStrLn ("window check skipped: " <> tmpPath <> ": " <> show r)
 
 pullFrames :: ChatController -> WindowId -> TVar Bool -> TVar FoldedRows -> IO Bool
 pullFrames cc wId stop folded = do
