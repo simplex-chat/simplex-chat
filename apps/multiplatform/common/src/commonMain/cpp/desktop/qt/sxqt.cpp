@@ -339,7 +339,7 @@ void onQt(F f, Qt::ConnectionType type = Qt::QueuedConnection)
         QMetaObject::invokeMethod(qApp, std::move(f), type);
 }
 
-} // namespace sxqt
+}
 
 using namespace sxqt;
 
