@@ -136,7 +136,7 @@ class PictureBenchTest {
 
   private fun headerRows(): List<String> {
     val deadline = System.nanoTime() + CONTROLLER_WAIT_NANOS
-    while (ChatController.getChatCtrl() == null) {
+    while (!ChatController.hasChatCtrl()) {
       check(System.nanoTime() < deadline) { "the chat controller starts within ${CONTROLLER_WAIT_NANOS / 1_000_000_000L} s" }
       Thread.sleep(100)
     }
