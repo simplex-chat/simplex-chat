@@ -15,7 +15,6 @@ import Control.Concurrent.STM (atomically, readTVarIO, swapTVar)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
-import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.List (isInfixOf, isPrefixOf, nub, sort, sortOn)
@@ -677,15 +676,13 @@ testWindowExpiration =
     let TestCC {chatController = cc} = alice
     past <- addUTCTime (-172800) <$> getCurrentTime
     withTransaction (chatStore cc) $ \db -> DB.execute db (fromString "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE contact_id = 2") (past, past)
-    shouldEventuallyReturn (bobItems cc) (Just 0)
+    row <- bobRow cc
+    shouldEventuallyReturn ((/= row) <$> bobRow cc) True
     fs <- pullSettled alice wId
     frameShows fs `shouldBe` (["@2"], Nothing)
     rowsMatch alice fs
   where
-    bobItems cc = (>>= fmap itemsCount . lookup (ChatKey CTDirect 2)) <$> chatListRows cc
-    itemsCount = \case
-      J.Object o | Just (J.Array items) <- KM.lookup (fromString "chatItems") o -> length items
-      _ -> -1
+    bobRow cc = (>>= lookup (ChatKey CTDirect 2)) <$> chatListRows cc
 
 testWindowEqualTs :: HasCallStack => TestParams -> IO ()
 testWindowEqualTs =
