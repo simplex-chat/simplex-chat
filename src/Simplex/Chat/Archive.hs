@@ -56,8 +56,8 @@ exportArchive :: ArchiveConfig -> CM' [ArchiveError]
 exportArchive cfg@ArchiveConfig {archivePath, disableCompression} =
   withTempDir cfg "simplex-chat." $ \dir -> do
     StorageFiles {chatStore, agentStore, filesPath, assetsPath} <- storageFiles
-    copyFile (dbFilePath chatStore) $ dir </> archiveChatDbFile
-    copyFile (dbFilePath agentStore) $ dir </> archiveAgentDbFile
+    copyFileWithMetadata (dbFilePath chatStore) $ dir </> archiveChatDbFile
+    copyFileWithMetadata (dbFilePath agentStore) $ dir </> archiveAgentDbFile
     errs <-
       forM filesPath $ \fp ->
         copyValidDirectoryFiles entrySelectorError fp $ dir </> archiveFilesFolder
@@ -164,7 +164,7 @@ sqlCipherExport DBEncryptionConfig {currentKey = DBEncryptionKey key, newKey = D
     (moveExported `withStores` fs)
       `catchAllErrors` \e -> (restore `withDBs` fs) >> throwError e
   where
-    backup f = copyFile f (f <> ".bak")
+    backup f = copyFileWithMetadata f (f <> ".bak")
     restore f = copyFile (f <> ".bak") f
     checkFile f = unlessM (doesFileExist f) $ throwDBError $ DBErrorNoFile f
     checkEncryption DBStore {dbKey} = do
