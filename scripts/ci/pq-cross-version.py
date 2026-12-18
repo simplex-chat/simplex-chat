@@ -20,8 +20,7 @@ from websockets.sync.client import connect
 MESSAGES = 12
 WAIT = 120
 CHAT_PQ = ("pqSupport", "pqEncryption", "pqSndEnabled", "pqRcvEnabled")
-RATCHET_PQ = ("rcSupportKEM", "rcSndKEM", "rcRcvKEM")
-PQ_ON = ((True,) * len(CHAT_PQ), (True,) * len(RATCHET_PQ))
+PQ_ON = ((True,) * len(CHAT_PQ), (True,) * 5)
 RCV_DIRS = ("directRcv", "groupRcv", "channelRcv")
 
 if len(sys.argv) != 5:
@@ -180,9 +179,11 @@ class Scenario:
 
 
 def pq_str(status: tuple[tuple, tuple]) -> str:
-    chat, ratchet = status
-    fields = [f"{k}={json.dumps(v)}" for k, v in zip(CHAT_PQ, chat)]
-    return " ".join(fields) + "; ratchet: " + " ".join(f"{k}={json.dumps(v)}" for k, v in zip(RATCHET_PQ, ratchet))
+    chat, (support, snd, rcv, kem, kems) = status
+    fields = " ".join(f"{k}={json.dumps(v)}" for k, v in zip(CHAT_PQ, chat))
+    steps = f"KEM in the last ratchet steps (rcSndKEM, rcRcvKEM): {json.dumps(snd)}, {json.dumps(rcv)}"
+    keys = f"rcKEM: {'present' if kem else 'absent'}, rcKEM.rcKEMs: {'present' if kems else 'absent'}"
+    return f"{fields}; ratchet: rcSupportKEM={json.dumps(support)}, {steps}, {keys}"
 
 
 def conn_pq(c: Chat, conn: dict | None) -> tuple[tuple, tuple]:
@@ -197,7 +198,9 @@ def conn_pq(c: Chat, conn: dict | None) -> tuple[tuple, tuple]:
     if row is None:
         raise Failure(f"{c.label}: no ratchet of the connection {conn['agentConnId']}")
     ratchet = json.loads(row[0])
-    return tuple(conn.get(k) for k in CHAT_PQ), tuple(ratchet.get(k) for k in RATCHET_PQ)
+    kem = ratchet.get("rcKEM")
+    kem_flags = (kem is not None, kem is not None and kem.get("rcKEMs") is not None)
+    return tuple(conn.get(k) for k in CHAT_PQ), (ratchet.get("rcSupportKEM"), ratchet.get("rcSndKEM"), ratchet.get("rcRcvKEM"), *kem_flags)
 
 
 def contact_pq(c: Chat, contact_id: int) -> tuple[tuple, tuple]:
@@ -231,7 +234,7 @@ def exchange(s: Scenario, a: Chat, a_to_b: str, b: Chat, b_to_a: str, after: Cal
     s.record(f"{MESSAGES} messages delivered, alternating, {MESSAGES // 2} from each side")
 
 
-def direct_pq(s: Scenario, a: Chat, ca: dict, b: Chat, cb: dict) -> None:
+def direct_pq(s: Scenario, a: Chat, ca: dict, b: Chat, cb: dict, max_first: int) -> None:
     def status() -> tuple[tuple[tuple, tuple], tuple[tuple, tuple]]:
         return contact_pq(a, ca["contactId"]), contact_pq(b, cb["contactId"])
 
@@ -250,14 +253,16 @@ def direct_pq(s: Scenario, a: Chat, ca: dict, b: Chat, cb: dict) -> None:
     if on != list(range(first, MESSAGES + 1)):
         raise Failure(f"post-quantum encryption is on for both sides after messages {on} only")
     s.record(f"post-quantum encryption on both sides, in the chat and in both ratchets, after each of messages {first} to {MESSAGES}")
+    if first > max_first:
+        raise Failure(f"post-quantum encryption is on for both sides from message {first}, required from message {max_first}")
 
 
 def hop_pq(s: Scenario, a: Chat, a_ref: tuple[int, int], b: Chat, b_ref: tuple[int, int]) -> None:
     pa, pb = member_pq(a, *a_ref), member_pq(b, *b_ref)
     s.record(f"{a.role} {a.version} to {b.role} {b.version}: {a.role}: {pq_str(pa)}")
     s.record(f"{a.role} {a.version} to {b.role} {b.version}: {b.role}: {pq_str(pb)}")
-    kem = any(pa[1][1:]) or any(pb[1][1:])
-    s.record(f"{a.role} {a.version} to {b.role} {b.version}: KEM secret in a ratchet: {'yes' if kem else 'no'}")
+    kem = any(pa[1][1:3]) or any(pb[1][1:3])
+    s.record(f"{a.role} {a.version} to {b.role} {b.version}: KEM in the last ratchet steps of either side: {'yes' if kem else 'no'}")
 
 
 def one_time_link(s: Scenario, creator: str) -> None:
@@ -266,7 +271,7 @@ def one_time_link(s: Scenario, creator: str) -> None:
     link = a.cmd(f"/_connect {a.user_id}", "invitation")["connLinkInvitation"]["connShortLink"]
     b.cmd(f"/c {link}", "sentConfirmation")
     ca, cb = a.event("contactConnected")["contact"], b.event("contactConnected")["contact"]
-    direct_pq(s, a, ca, b, cb)
+    direct_pq(s, a, ca, b, cb, 2)
 
 
 def contact_address(s: Scenario, creator: str) -> None:
@@ -277,7 +282,7 @@ def contact_address(s: Scenario, creator: str) -> None:
     request = a.event("receivedContactRequest")["contactRequest"]
     a.cmd(f"/_accept {request['contactRequestId']}", "acceptingContactRequest")
     ca, cb = a.event("contactConnected")["contact"], b.event("contactConnected")["contact"]
-    direct_pq(s, a, ca, b, cb)
+    direct_pq(s, a, ca, b, cb, 3)
 
 
 def group_link(s: Scenario, creator: str) -> None:
