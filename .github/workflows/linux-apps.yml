@@ -232,15 +232,22 @@ jobs:
           key: ${{ steps.names.outputs.desktop-core }}
           fail-on-cache-miss: true
 
+      - name: Find backend
+        id: backend-run
+        if: ${{ !cancelled() && inputs.backend }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.backend }}"
+
       - name: Setup Haskell
-        if: ${{ !cancelled() && ((inputs.desktop && !inputs.wait-for-core && steps.desktop-core-cache.outputs.cache-hit != 'true') || inputs.backend) }}
+        if: ${{ !cancelled() && ((inputs.desktop && !inputs.wait-for-core && steps.desktop-core-cache.outputs.cache-hit != 'true') || (inputs.backend && steps.backend-run.outputs.run-id == '')) }}
         uses: simplex-chat/setup-haskell-action@v2
         with:
           ghc-version: ${{ env.GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
 
       - name: Install libraries
-        if: ${{ !cancelled() && ((inputs.desktop && !inputs.wait-for-core && steps.desktop-core-cache.outputs.cache-hit != 'true') || inputs.backend) }}
+        if: ${{ !cancelled() && ((inputs.desktop && !inputs.wait-for-core && steps.desktop-core-cache.outputs.cache-hit != 'true') || (inputs.backend && steps.backend-run.outputs.run-id == '')) }}
         run: |
           sudo apt-get update
           sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev patchelf
@@ -265,13 +272,6 @@ jobs:
       - name: Prepare VLC
         if: ${{ !cancelled() && steps.desktop-core.outcome == 'success' }}
         run: scripts/desktop/prepare-vlc-linux.sh
-
-      - name: Find backend
-        id: backend-run
-        if: ${{ !cancelled() && inputs.backend }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.backend }}"
 
       - name: Build backend
         id: build-backend
