@@ -466,6 +466,8 @@ flowchart TD
 
 ### Q67. Does Get SimpleX name become one search screen?
 
+- brenzi's recommendations to EP, 2026-12-18: the API, try the connect plan as EP suggested; R23, the drafts and "name key" in the app; Bring in A, move and show the name where it points; Bring in B, Move off with the note and the button Edit links on simplex.domains; #75, Open in SimpleX as the main button.
+
 - Asked by EP on 2026-12-16: "maybe one search UX is enough - as you type, all owned names will show at once, and if you tap search it would both find the new names and if external name points to this address it would allow attaching". Drawn: https://app.simplex.chat/artifacts/p/alain/names-one-search
 - As built: Welcome offers Register a name (1·2, a lookup 0.5 s after the last key), I have a code (2·1) and I already have a name (a typed dialog, `APISetUserDomain`, saved when the name's record opens the address); a removed name returns only through that dialog.
 - Proposed, A to E: one screen in place of Welcome, from the address and from a channel; the profile's names listed at once, a free one with Use, one on another chat grey; the list filtered on the device as the person types; Search looks the name up once: Available with Register, Registered and opening this chat with Use this name, or Registered; I have a code under the button; Remove name detaches, and the name returns to the list.
