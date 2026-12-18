@@ -296,7 +296,7 @@ class PictureSandboxTest {
     val nextFrame = chatImageNextFrame
     try {
       runBlocking { getLoadedImage(file, IntSize(40, 30)) }
-      picture.writeBytes(solid(android.graphics.Color.BLUE))
+      picture.writeBytes(solid(android.graphics.Color.BLUE, 80, 60))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       val gallery = object : ImageGalleryProvider {
         override val initialIndex = 0
@@ -356,8 +356,8 @@ class PictureSandboxTest {
     }
   }
 
-  private fun solid(color: Int): ByteArray {
-    val bitmap = Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+  private fun solid(color: Int, width: Int = 40, height: Int = 30): ByteArray {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
     return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }.toByteArray()
   }
 

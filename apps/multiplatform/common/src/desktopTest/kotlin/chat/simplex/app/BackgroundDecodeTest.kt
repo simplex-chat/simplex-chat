@@ -109,7 +109,7 @@ class BackgroundDecodeTest {
     val pictures = FakePictures()
     try {
       runBlocking { getLoadedImage(file, IntSize(40, 30)) }
-      picture.writeBytes(png(java.awt.Color.BLUE))
+      picture.writeBytes(png(java.awt.Color.BLUE, 80, 60))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
       runBlocking(Dispatchers.Swing) {
@@ -127,6 +127,30 @@ class BackgroundDecodeTest {
       }
     } finally {
       fullDecode.countDown()
+      simplexWindowState.windowState = windowState
+      pictures.close()
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun theFullScreenShowsTheChatsPictureWithoutADecodeWhenItIsAtFullSize() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN))
+    val name = "picture-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.RED)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val windowState = simplexWindowState.windowState
+    val pictures = FakePictures()
+    try {
+      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      val decodes = recordDecodes(emptyMap())
+      simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
+      assertEquals("red" to false, fullScreen(path, file, preview))
+      assertEquals(emptyList(), decodes)
+    } finally {
       simplexWindowState.windowState = windowState
       pictures.close()
       clearImageCaches()
@@ -253,10 +277,10 @@ class BackgroundDecodeTest {
     }
   }
 
-  private fun png(color: java.awt.Color): ByteArray {
-    val image = BufferedImage(40, 30, BufferedImage.TYPE_INT_RGB)
-    image.createGraphics().apply { this.color = color; fillRect(0, 0, 40, 30); dispose() }
-    image.setRGB(39, 29, Random.nextInt())
+  private fun png(color: java.awt.Color, width: Int = 40, height: Int = 30): ByteArray {
+    val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+    image.createGraphics().apply { this.color = color; fillRect(0, 0, width, height); dispose() }
+    image.setRGB(width - 1, height - 1, Random.nextInt())
     return ByteArrayOutputStream().also { ImageIO.write(image, "png", it) }.toByteArray()
   }
 
