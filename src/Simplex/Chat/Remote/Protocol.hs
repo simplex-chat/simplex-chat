@@ -30,6 +30,7 @@ import qualified Data.ByteString as B
 import Data.ByteString.Builder (Builder, byteString, lazyByteString)
 import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Lazy.Internal as LB
+import qualified Data.ByteString.Short as SB
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8)
@@ -328,7 +329,7 @@ parseDecryptHTTP2Body maxSize rc@RemoteCrypto {sessionCode, signatures, compress
       Nothing -> throwError $ RPEInvalidBody "empty body"
       Just (scLen, rest) -> do
         (sessCode', s') <- takeBytes (fromIntegral scLen) rest
-        unless (sessCode' == sessionCode) $ throwError PRESessionCode
+        unless (SB.toShort sessCode' == sessionCode) $ throwError PRESessionCode
         pure s'
       where
         takeBytes n s' = do

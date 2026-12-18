@@ -1648,7 +1648,7 @@ throwDBError :: DatabaseError -> CM ()
 throwDBError = throwError . ChatErrorDatabase
 
 chatErrorAgent :: AgentErrorType -> ChatError
-chatErrorAgent e = ChatErrorAgent e (AgentConnId B.empty) Nothing
+chatErrorAgent e = ChatErrorAgent e (AgentConnId "") Nothing
 
 -- TODO review errors, some of it can be covered by HTTP2 errors
 data RemoteHostError

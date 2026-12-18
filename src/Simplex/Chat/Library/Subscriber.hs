@@ -4544,7 +4544,7 @@ runDeliveryJobWorker a deliveryKey Worker {doWork} = do
                                       | IS.member bid issued = VRRef bid
                                       | otherwise = VRValue (Just bid) msgBody
                                     issued' = IS.insert bid issued
-                                    connId = if k == 0 then aConnId conn else B.empty
+                                    connId = if k == 0 then aConnId conn else ""
                                  in (k + 1, (issued', (connId, PQEncOff, MsgFlags {notification = ntf}, vor) : reqs))
                               recipientBodyPieces r =
                                 [(i, False, b) | (i, (b, ss)) <- overflowWithIds, any missing ss]
