@@ -1,10 +1,11 @@
 // Runs two headless Chromium peers with call.js; the test plays the native app and the chat core.
 // Media can only flow through UDP relays controlled by the test, so outages and path changes are simulated
-// by dropping packets in the relays.
+// by dropping packets in the relays, and slow or lossy networks by delaying and dropping them.
 const http = require("http")
 const fs = require("fs")
 const path = require("path")
 const dgram = require("dgram")
+const crypto = require("crypto")
 const {chromium} = require("playwright-core")
 const LZString = require("lz-string")
 
@@ -42,6 +43,35 @@ function bindUdp(ip) {
   })
 }
 
+// One direction of the network: packets are lost with probability loss (%), wait in a drop-tail queue of
+// up to queue ms to be sent at rate kbit/s (0 - unlimited), and arrive after delay plus 0..jitter ms, in order.
+class Link {
+  constructor() {
+    this.set()
+  }
+
+  set({delay = 0, jitter = 0, loss = 0, rate = 0, queue = 300} = {}) {
+    Object.assign(this, {delay, jitter, loss, rate, queue})
+    this.busyUntil = 0
+    this.lastArrival = 0
+  }
+
+  send(size, deliver) {
+    if (Math.random() * 100 < this.loss) return
+    const now = performance.now()
+    let sent = now
+    if (this.rate) {
+      sent = Math.max(now, this.busyUntil)
+      if (sent - now > this.queue) return
+      this.busyUntil = sent + (size * 8) / this.rate
+    }
+    const arrival = Math.max(sent + this.delay + Math.random() * this.jitter, this.lastArrival)
+    this.lastArrival = arrival
+    if (arrival - now < 1) deliver()
+    else setTimeout(deliver, arrival - now)
+  }
+}
+
 // Relays one ICE generation: each peer is told that the other peer is at the relay socket.
 class Relay {
   constructor(network, ip) {
@@ -66,7 +96,9 @@ class Relay {
     const to = this.real[receiver]
     if (!to) return
     this.forwarded++
-    this.sockets[sender].send(msg, to.port, to.address)
+    this.network.links[sender].send(msg.length, () => {
+      if (!this.dead && !this.closed) this.sockets[sender].send(msg, to.port, to.address)
+    })
   }
 
   port(side) {
@@ -74,6 +106,7 @@ class Relay {
   }
 
   close() {
+    this.closed = true
     this.sockets.A.close()
     this.sockets.B.close()
   }
@@ -83,6 +116,13 @@ class Network {
   constructor() {
     this.down = false
     this.relays = []
+    // links by sender: links.A delivers packets from A to B
+    this.links = {A: new Link(), B: new Link()}
+  }
+
+  setLink(conditions) {
+    this.links.A.set(conditions)
+    this.links.B.set(conditions)
   }
 
   // Returns the rewritten candidate, or undefined if the candidate cannot be relayed.
@@ -216,6 +256,71 @@ class Peer {
     return (await this.inboundAudio()).totalAudioEnergy
   }
 
+  // Resolves with the time when the first frame of the peer's media is decoded, or undefined after timeout.
+  async firstMedia(kind, timeout) {
+    const until = Date.now() + timeout
+    while (Date.now() < until) {
+      const decoded = await this.page
+        .evaluate(async (kind) => {
+          if (!activeCall?.connection) return false
+          let found = false
+          ;(await activeCall.connection.getStats()).forEach((s) => {
+            if (s.type === "inbound-rtp" && s.kind === kind && (kind === "video" ? s.framesDecoded : s.totalAudioEnergy) > 0) found = true
+          })
+          return found
+        }, kind)
+        .catch(() => undefined)
+      if (decoded === undefined) return
+      if (decoded) return Date.now()
+      await sleep(50)
+    }
+  }
+
+  // Cumulative counters of the main media streams and the selected candidate pair, as reported by getStats
+  mediaStats() {
+    return this.page.evaluate(async () => {
+      const report = await activeCall.connection.getStats()
+      const main = {}
+      const pick = (key, s, bytes) => {
+        if (!main[key] || s[bytes] > main[key][bytes]) main[key] = s
+      }
+      report.forEach((s) => {
+        if (s.type === "inbound-rtp") pick("in-" + s.kind, s, "bytesReceived")
+        if (s.type === "outbound-rtp") pick("out-" + s.kind, s, "bytesSent")
+        if (s.type === "transport" && s.selectedCandidatePairId) main.pair = report.get(s.selectedCandidatePairId)
+      })
+      const fields = (s, names) => s && Object.fromEntries(names.map((n) => [n, s[n]]))
+      const rtp = ["bytesReceived", "packetsReceived", "packetsLost", "jitter", "jitterBufferDelay", "jitterBufferEmittedCount"]
+      return {
+        time: Date.now(),
+        videoIn: fields(main["in-video"], [
+          ...rtp,
+          "framesDecoded",
+          "frameWidth",
+          "frameHeight",
+          "freezeCount",
+          "totalFreezesDuration",
+          "keyFramesDecoded",
+          "pliCount",
+          "nackCount",
+          "retransmittedBytesReceived",
+        ]),
+        videoCodec: main["in-video"] && report.get(main["in-video"].codecId)?.mimeType,
+        audioIn: fields(main["in-audio"], [...rtp, "concealedSamples", "totalSamplesReceived"]),
+        videoOut: fields(main["out-video"], [
+          "bytesSent",
+          "frameWidth",
+          "frameHeight",
+          "framesEncoded",
+          "targetBitrate",
+          "qualityLimitationReason",
+          "encoderImplementation",
+        ]),
+        pair: fields(main.pair, ["currentRoundTripTime", "availableOutgoingBitrate"]),
+      }
+    })
+  }
+
   inboundAudio() {
     return this.page.evaluate(async () => {
       let audio
@@ -243,8 +348,10 @@ class Signaling {
   }
 }
 
-// useWorker encrypts media in a worker with RTCRtpScriptTransform, as the desktop app does
-async function openPeers({useWorker = false} = {}) {
+// useWorker encrypts media in a worker with RTCRtpScriptTransform, as the desktop app does;
+// fakeVideo is a .y4m or .mjpeg file that the fake camera plays in a loop instead of a test pattern;
+// link sets the network conditions in both directions (Link).
+async function openPeers({useWorker = false, fakeVideo = process.env.FAKE_VIDEO, link} = {}) {
   const server = await servePage()
   const url = `http://localhost:${server.address().port}/android/call.html`
   const browser = await chromium.launch({
@@ -254,6 +361,7 @@ async function openPeers({useWorker = false} = {}) {
       "--use-fake-device-for-media-stream",
       "--disable-features=WebRtcHideLocalIpsWithMdns",
       "--autoplay-policy=no-user-gesture-required",
+      ...(fakeVideo ? [`--use-file-for-fake-video-capture=${fakeVideo}`] : []),
     ],
   })
   const newPeer = async (name) => {
@@ -267,6 +375,7 @@ async function openPeers({useWorker = false} = {}) {
   const a = await newPeer("A")
   const b = await newPeer("B")
   const network = new Network()
+  if (link) network.setLink(link)
   const signaling = new Signaling(network)
   const close = async () => {
     signaling.closed = true
@@ -278,8 +387,11 @@ async function openPeers({useWorker = false} = {}) {
 }
 
 // The test relays signaling between the peers directly, as the apps and the chat core would do.
-async function startCall({media = "audio", canReconnect = true} = {}) {
-  const peers = await openPeers()
+// timing has the times in ms from the call start (as B accepts the invitation) to B's offer, A's answer, both
+// peers connected and, once mediaDecoded resolves, both peers decoding the other's media.
+// encrypt sets a shared key, as the chat core does, so that media frames are encrypted.
+async function startCall({media = "audio", canReconnect = true, encrypt = false, ...opts} = {}) {
+  const peers = await openPeers(opts)
   const {a, b, network, signaling, close} = peers
   const relayIce = (from, to) => async (resp) => {
     if (resp.type !== "ice") return
@@ -289,24 +401,34 @@ async function startCall({media = "audio", canReconnect = true} = {}) {
   a.onResponse = relayIce(a, b)
   b.onResponse = relayIce(b, a)
 
+  const aesKey = encrypt ? crypto.randomBytes(32).toString("base64").replace(/\+/g, "-").replace(/\//g, "_") : undefined
+  const start = Date.now()
+  const since = (t) => t && t - start
+  const timing = (peers.timing = {})
+  const firstMedia = Promise.all([a.firstMedia(media, 30000), b.firstMedia(media, 30000)])
+  peers.mediaDecoded = firstMedia.then((ts) => (timing.media = ts.every((t) => t) ? since(Math.max(...ts)) : undefined))
   try {
     await a.command({type: "capabilities", media})
-    const offer = await b.command({type: "start", media, iceServers: [], canReconnect})
+    const offer = await b.command({type: "start", media, aesKey, iceServers: [], canReconnect})
     if (offer.resp.type !== "offer") throw new Error(`B start: ${JSON.stringify(offer.resp)}`)
+    timing.offer = since(Date.now())
     const offerSignal = await network.routeSignal("B", offer.resp.offer, offer.resp.iceCandidates)
     const answer = await a.command({
       type: "offer",
       offer: offerSignal.session,
       iceCandidates: offerSignal.iceCandidates,
       media,
+      aesKey,
       iceServers: [],
       canReconnect,
     })
     if (answer.resp.type !== "answer") throw new Error(`A offer: ${JSON.stringify(answer.resp)}`)
+    timing.answer = since(Date.now())
     const answerSignal = await network.routeSignal("A", answer.resp.answer, answer.resp.iceCandidates)
     const ok = await b.command({type: "answer", answer: answerSignal.session, iceCandidates: answerSignal.iceCandidates})
     if (ok.resp.type !== "ok") throw new Error(`B answer: ${JSON.stringify(ok.resp)}`)
     await Promise.all([a.waitForState("connected", 20000), b.waitForState("connected", 20000)])
+    timing.connected = since(Date.now())
   } catch (e) {
     await close()
     throw e
