@@ -1157,6 +1157,7 @@ Code:
   - `onAgent`
   - `readAgents`
   - `showCard`
+  - `moveCards`
 - [`Agents`, `cardText`, `agentsLine`, `small`](../src/agents.ts)
 - [`cardState`](../src/agents.ts)
 - [`agentEvent`, `agentRole`, `leadTask`, `taskOf`](../src/hook.ts)
@@ -1202,7 +1203,8 @@ Code:
   - an idle teammate's message has no clock and no stall;
   - in a workflow's text, d is the ended agents of a phase and t its started ones;
   - RESULT of a failed teammate is its error.
-- A live message is edited only when its state changes between working, stalled and a teammate's idle state.
+- A live message is edited only when its state changes between working, stalled and a teammate's idle state,
+  or after each answer of Claude.
   Its counts and times show the values of that edit.
   A stall is found at the next read of the agents, every 2 s while the session is attached.
   Its end is edited at once with `liveMessage: false`, and again when the task's figures arrive.
@@ -1213,6 +1215,8 @@ Code:
   when a message follows it that is not of the session's agents and workflows, ended ones included (`followedByOthers`).
   Otherwise it stays in place, so the agents' messages at the end of the group keep their order.
   An idle teammate's message always stays in place.
+- After each answer of Claude, each live message other than an idle teammate's is edited with its current text,
+  as new with priority -1 and without a read, so the working agents and workflows show below the answer.
 - A teammate goes idle at the end of each of its turns, and ends at its approved shutdown.
   An idle teammate works again in its own message at a start, step, report or message no older than its idle time.
 - An agent whose message ended gets a new message, as a subagent does, at any event no older than that end.

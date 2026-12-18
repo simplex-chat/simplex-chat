@@ -4646,6 +4646,21 @@ describe("named agents", () => {
     expect(chat.updatePriorities.map(({asNew}) => asNew === true)).toEqual([false, true])
   })
 
+  it("moves a working agent's progress message below each answer as new and silent, and leaves an idle teammate's in place", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    jest.spyOn(Date, "now").mockReturnValue(1_000)
+    const working = chat.nextItemId
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: tester, start: true}})
+    await session.turn({id: id1, at: 2_000, agent: {id: "t2", agent: tester, stop: "Tests pass."}})
+    await Promise.all(session["agents"].all().map(({edits}) => edits))
+    await session.turn({id: id1, at: 3_000, answer: "The tests pass."})
+    await Promise.all(session["agents"].all().map(({edits}) => edits))
+    expect(chat.updatePriorities).toEqual([{itemId: working + 1, priority: -1}, {itemId: working, priority: -1, asNew: true}])
+  })
+
   it("edits an agent's progress message only when its state changes: when it goes idle, works again or stalls", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
