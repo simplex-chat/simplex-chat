@@ -66,6 +66,22 @@
     "secret": "0x1111111111111111111111111111111111111111111111111111111111111111",
     "sponsor": "0x9A676e781A523b5d0C0e43731313A708CB607508"
   },
+  "registerNameCleared": {
+    "chainId": 31337,
+    "channel": null,
+    "commitment": "0x43de2796e55e38b630e658cab21d2daefd6608112fdca59f0836a01a9761ad8b",
+    "contact": "https://smp8.simplex.im/a#contact",
+    "deadline": 1800000000,
+    "digest": "0x73100e644ffdaf81edcd87bbf712b0f9ecef1aad03ba34bcac6414c5fed2114e",
+    "disputeDays": 120,
+    "duration": 69259500,
+    "label": "dynamis",
+    "nonce": 0,
+    "owner": "0x014f9c09CcEeDEF1B713110d04D3a07d5B5D9b73",
+    "resolver": "0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6",
+    "secret": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "sponsor": "0x9A676e781A523b5d0C0e43731313A708CB607508"
+  },
   "registerNameCode": {
     "chainId": 31337,
     "channel": null,

@@ -83,6 +83,7 @@ workerTests = describe "StoreService names: worker" $ do
     it "commits a code order, relays the acceptance its order stored, waits for revealAfter and registers it with the stored signature, spending its code and publishing each change" testCommitWaitRegister
     it "registers a paid order from its payment to the registered view with the signature its order stored, with no reveal request" testPaidRegister
     it "registers a card order over its 120 dispute days, judging its register by a dispute end 120 days after the register's block" testCardRegister
+    it "registers an order in the form of its commitment, with the records cleared first or without" testRegisterForm
     it "registers a code order with codes_only on, from the code check to the registered view, refusing a paid order" testCodesOnlyRegister
     it "waits for a pending commit without sending another, following its fee-bumped replacement" testPendingCommit
     it "goes to committed when the commit reverts UnexpiredCommitmentExists, in its dry run or mined, with the commitment's times" testUnexpiredCommitment
@@ -250,7 +251,7 @@ revealBeforeOf = fmap (fromIntegral . roundedSeconds . cmRevealBefore) . phaseCo
 -- | The reveal the page sends, its intent signed with the owner's key.
 signedReveal :: Ctx -> Secp256k1PrivateKey -> NameReveal -> NameRegistrationOrder -> IO NameReveal
 signedReveal Ctx {cRandom, cOrders, cNode} key rv r@NameRegistrationOrder {nrCommitment, nrOwner} = do
-  let RegisterIntent {riRegistration, riDisputeDays} = intentOf (oeConfig cOrders) nrOwner (nrDuration r) (nrDisputeDays r) rv
+  let RegisterIntent {riRegistration, riDisputeDays} = intentOf (oeConfig cOrders) nrOwner (nrDuration r) nrCommitment (nrDisputeDays r) rv
   sig <- either (error . show) id <$> signRecoverable cRandom key (registerIntentDigest (sponsorDomain fakeChainId fakeSponsor) riRegistration riDisputeDays (rvNonce rv) (rvDeadline rv))
   answerCall cNode fakeNamePolicy (selector "acceptedTerms(bytes32,address)" <> unHex32 nrCommitment <> addressWord nrOwner) $ Returns $ unHex32 $ termsHash $ rvAcceptance rv
   pure rv {rvSignature = sig}
@@ -396,7 +397,19 @@ testCardRegister = withWorker $ \w@W {wCtx = ctx@Ctx {cOrders}} -> do
   rv <- maybe (fail "no reveal") pure $ nrReveal r
   commitWaitRegister w r
   registerRaw <- last <$> sent w
-  (txData <$> decodeSignedTx registerRaw) `shouldBe` Right (registerWithCreditCalldata $ intentOf (oeConfig cOrders) (nrOwner r) (nrDuration r) (nrDisputeDays r) rv)
+  (txData <$> decodeSignedTx registerRaw) `shouldBe` Right (registerWithCreditCalldata $ intentOf (oeConfig cOrders) (nrOwner r) (nrDuration r) (nrCommitment r) (nrDisputeDays r) rv)
+
+testRegisterForm :: IO ()
+testRegisterForm = forM_ [True, False] $ \clear -> withWorker $ \w@W {wCtx = ctx} -> do
+  let o = aliceOrder {oClearRecords = clear, oContact = Just "https://smp8.simplex.im/a#Y8m3qT0vLw2Ab7cD9eF1gH3jK5mN7pQ9rSAAAAAAAAA"}
+  (invId, _) <- placed ctx o
+  settleNow ctx invId settled `shouldReturn` ISPaid
+  r <- invoiceRegistration ctx invId
+  rv <- maybe (fail "no reveal") pure $ nrReveal r
+  commitWaitRegister w r
+  registerRaw <- last <$> sent w
+  (txData <$> decodeSignedTx registerRaw)
+    `shouldBe` Right (registerWithCreditCalldata RegisterIntent {riRegistration = orderRegistration o, riDisputeDays = nrDisputeDays r, riNonce = rvNonce rv, riDeadline = rvDeadline rv, riSignature = rvSignature rv})
 
 testCodesOnlyRegister :: IO ()
 testCodesOnlyRegister = withWorkerAs codesOnly $ \w@W {wCtx = ctx@Ctx {cClient}} -> do
@@ -831,7 +844,7 @@ testAllowanceAcrossLapse = withWorker $ \w@W {wCtx = ctx@Ctx {cNode, cOrders}} -
   let lapse = orderSeconds + 10
   r <- paidIn ctx aliceOrder (\o -> o {nrPhase = OCommitted openCommit {cmRevealBefore = RoundedSystemTime $ fromIntegral lapse}}) >>= revealed ctx keyA "alicebakery"
   rv <- maybe (fail "no reveal") pure $ nrReveal r
-  let registerCall = registerWithCreditCalldata $ intentOf (oeConfig cOrders) (nrOwner r) (nrDuration r) (nrDisputeDays r) rv
+  let registerCall = registerWithCreditCalldata $ intentOf (oeConfig cOrders) (nrOwner r) (nrDuration r) (nrCommitment r) (nrDisputeDays r) rv
   answerAvailable w True
   answerCommitment w r (lapse - maxAge)
   revertDryRun cNode registerCall $ Just $ selector "InsufficientAllowance(uint256,uint256)"
@@ -1252,7 +1265,7 @@ testRestartRegisterSaved = withWorker $ \w@W {wCtx = ctx@Ctx {cOrders}, wSender}
   r <- paidIn ctx aliceOrder openPhase >>= revealed ctx keyA "alicebakery"
   rv <- maybe (fail "no reveal") pure $ nrReveal r
   -- the register saved and sent, the service stopped before recording registering
-  Right p <- submitTransaction wSender (TxRegistration RTRegister $ nrId r) fakeSponsor (registerWithCreditCalldata $ intentOf (oeConfig cOrders) (nrOwner r) (nrDuration r) (nrDisputeDays r) rv)
+  Right p <- submitTransaction wSender (TxRegistration RTRegister $ nrId r) fakeSponsor (registerWithCreditCalldata $ intentOf (oeConfig cOrders) (nrOwner r) (nrDuration r) (nrCommitment r) (nrDisputeDays r) rv)
   w1 <- started ctx
   steps w1 r >>= awaiting >>= (`shouldBe` ptHash p) . ptHash
   x <- stored ctx r
