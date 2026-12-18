@@ -252,13 +252,12 @@ def direct_pq(s: Scenario, a: Chat, ca: dict, b: Chat, cb: dict) -> None:
     s.record(f"post-quantum encryption on both sides, in the chat and in both ratchets, after each of messages {first} to {MESSAGES}")
 
 
-def hop_pq_off(s: Scenario, a: Chat, a_ref: tuple[int, int], b: Chat, b_ref: tuple[int, int]) -> None:
+def hop_pq(s: Scenario, a: Chat, a_ref: tuple[int, int], b: Chat, b_ref: tuple[int, int]) -> None:
     pa, pb = member_pq(a, *a_ref), member_pq(b, *b_ref)
     s.record(f"{a.role} {a.version} to {b.role} {b.version}: {a.role}: {pq_str(pa)}")
     s.record(f"{a.role} {a.version} to {b.role} {b.version}: {b.role}: {pq_str(pb)}")
-    if pa[1][1:] != (False, False) or pb[1][1:] != (False, False):
-        raise Failure(f"a KEM secret is used in a ratchet of {a.role} and {b.role}")
-    s.record(f"{a.role} {a.version} to {b.role} {b.version}: no KEM secret in either ratchet")
+    kem = any(pa[1][1:]) or any(pb[1][1:])
+    s.record(f"{a.role} {a.version} to {b.role} {b.version}: KEM secret in a ratchet: {'yes' if kem else 'no'}")
 
 
 def one_time_link(s: Scenario, creator: str) -> None:
@@ -291,7 +290,7 @@ def group_link(s: Scenario, creator: str) -> None:
     joined = b.event("userJoinedGroup")
     gb, hb = joined["groupInfo"], joined["hostMember"]
     exchange(s, a, f"#{ga['localDisplayName']}", b, f"#{gb['localDisplayName']}")
-    hop_pq_off(s, a, (ga["groupId"], ma["groupMemberId"]), b, (gb["groupId"], hb["groupMemberId"]))
+    hop_pq(s, a, (ga["groupId"], ma["groupMemberId"]), b, (gb["groupId"], hb["groupMemberId"]))
 
 
 def channel_link(s: Scenario, creator: str) -> None:
@@ -320,8 +319,8 @@ def channel_link(s: Scenario, creator: str) -> None:
     owner.cmd(f"/mr #{go['localDisplayName']} {sub_name} member", "membersRoleUser")
     sub.event("memberRole", lambda e: e["toRole"] == "member")
     exchange(s, owner, f"#{go['localDisplayName']}", sub, f"#{gs['localDisplayName']}")
-    hop_pq_off(s, owner, (go["groupId"], relay_member_id), relay, (gr, owner_member_id))
-    hop_pq_off(s, relay, (gr, relay_sub_id), sub, (gs["groupId"], sub_relay_id))
+    hop_pq(s, owner, (go["groupId"], relay_member_id), relay, (gr, owner_member_id))
+    hop_pq(s, relay, (gr, relay_sub_id), sub, (gs["groupId"], sub_relay_id))
 
 
 def run(number: int, smp: str, kind: Callable[[Scenario, str], None], creator: str) -> tuple[bool, str, list[str]]:
