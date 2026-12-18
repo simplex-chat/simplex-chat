@@ -210,7 +210,8 @@ fun ModalData.GroupChatInfoView(
           }
         }
         val user = chatModel.currentUser.value
-        if (user == null) setNameByHand() else showChannelNames(user, groupInfo.groupId, claimed = domain != null, setNameByHand = { setNameByHand() })
+        val claimedName = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.domain
+        if (user == null) setNameByHand() else showChannelNames(user, groupInfo.groupId, claimedName = claimedName, setNameByHand = { setNameByHand() })
       },
       onSearchClicked = onSearchClicked,
       deletingItems = deletingItems

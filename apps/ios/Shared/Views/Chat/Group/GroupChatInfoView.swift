@@ -696,7 +696,7 @@ struct GroupChatInfoView: View {
         return ZStack {
             Button {
                 if let user = chatModel.currentUser {
-                    showChannelNames(user, groupId: groupInfo.groupId, claimed: claimed != nil, setNameByHand: { channelNameByHand = true })
+                    showChannelNames(user, groupId: groupInfo.groupId, claimedName: groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.domain, setNameByHand: { channelNameByHand = true })
                 } else {
                     channelNameByHand = true
                 }

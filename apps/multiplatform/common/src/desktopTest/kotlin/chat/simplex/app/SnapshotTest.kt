@@ -225,6 +225,7 @@ private val nameOrderScenes = listOf(
   SnapshotScene("NameOrders.Names") { RecordedSimplexNames() },
   SnapshotScene("NameOrders.NameShown") { RecordedSimplexNameShown() },
   SnapshotScene("NameOrders.NameRemoved") { RecordedSimplexNameRemoved() },
+  SnapshotScene("NameOrders.NameSetByHand") { HandSetAddressName() },
   SnapshotScene("NameOrders.RecoveryKey") { RecoveryKeyMasked() },
   SnapshotScene("NameOrders.PaidSearch") { RecordedPaidNameSearch() },
   SnapshotScene("NameOrders.PaidOrder") { RecordedPaidOrder() },

@@ -304,7 +304,8 @@ flowchart TD
 
 ### Q42. What does the row of a name set by hand before this release open?
 
-- Accepted on 2026-12-18 by brenzi: the recommendation. Not built yet: the address and channel rows of a name set by hand still open the typed dialog (UserAddressView.kt, `setNameByHand`); found by the UX review of 18 December.
+- Accepted on 2026-12-18 by brenzi: the recommendation. Found not built by the UX review of 18 December.
+- Built on 2026-12-18: the address and channel rows of a name set by hand open Your SimpleX name, without the key row, with Move into this app (the search for its name key) and Change or remove by hand (the typed field).
 
 - Open: today the address and channel rows open a screen where a name is typed by hand ("Get SimpleX name (BETA)", UserAddressView.swift:199-219, 820). Part 1: 1·1 opens Welcome; 1·9 with a name opens 1·11; D72 removes Show on your profile. A name set by hand is controlled by its name code, not by the device's key.
 - Options: a. 1·11 without the key row, with Move into this app (flow 4); b. the typed-name screen stays for such names.
@@ -525,4 +526,5 @@ flowchart TD
 ### Q69. What does Copy of the 24 words do?
 
 - Decided on 2026-12-18 by brenzi: Copy stays, marked private: sensitive on Android, local to the device with a 60-second expiry on iOS.
+- Built on 2026-12-18: on Android, the copied words are marked sensitive (`EXTRA_IS_SENSITIVE`); on iOS, they stay on the device and expire after 60 seconds; on desktop, the clipboard has no such mark.
 - Open: Copy puts the words on the general clipboard. Android 13 and later show them in the clipboard preview, keyboards keep them in their history, and iOS Universal Clipboard sends them to the person's other devices (UX review of 18 December, F17; D66).

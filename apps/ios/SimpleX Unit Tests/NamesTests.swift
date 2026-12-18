@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import SimpleX
 @testable import SimpleXChat
 
@@ -202,5 +203,11 @@ final class NamesTests: RecordedAPITestCase {
     func testUnknownCodeState() throws {
         let check = try jsonDecoder.decode(NameCodeCheck.self, from: Data(#"{"codeShown": "SN8-CODE…SHOWN", "minLength": 8, "years": 2, "state": "frozen"}"#.utf8))
         XCTAssertEqual(check.state, .unknown("frozen"))
+    }
+
+    func testWordsCopiedPrivately() {
+        copyWordsPrivately(["abandon", "ability", "able"])
+        XCTAssertEqual(UIPasteboard.general.string, "abandon ability able")
+        UIPasteboard.general.items = []
     }
 }

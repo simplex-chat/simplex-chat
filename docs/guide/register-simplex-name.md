@@ -220,6 +220,11 @@ return to it, and **Check again** checks it at once.
 If the move is refused, the screen says **Not moved**: the name stays with its
 name key, and pasting the key in the search again starts a new move.
 
+A name set by hand, as in [Step 4](#step-4-claim-the-name-in-the-app), is
+controlled by its name key. Its row on your address or channel opens **Your
+SimpleX name**: **Move into this app** opens the search for its name key, and
+**Change or remove by hand** opens the field where it was typed.
+
 In the terminal app, `/name code <key>` shows the name of a name key with the
 conditions' hash, and `/_name move <user ID> <key> <hash>` moves it.
 

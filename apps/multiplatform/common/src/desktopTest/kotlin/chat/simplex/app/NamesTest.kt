@@ -10,12 +10,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runComposeUiTest
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import chat.simplex.common.views.names.BringInNameLayout
 import chat.simplex.common.views.names.BringInNameView
+import chat.simplex.common.views.names.HandSetNameLayout
 import chat.simplex.common.views.names.NameOrderView
 import chat.simplex.common.views.names.NameSearchView
 import chat.simplex.common.views.names.namesEditUrl
@@ -365,6 +368,24 @@ class NamesTest : RecordedApiTest() {
     runBlocking { loadNameOrders(null, User.sampleData) }
     waitForIdle()
     assertEquals(listOf(), NamesModel.orders.value)
+  }
+
+  @Test
+  fun nameSetByHand() = runComposeUiTest {
+    var movedIn = false
+    var byHand = false
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        HandSetNameLayout("alice", "alicebakery.simplex", NameOpens.Channel(1), copy = {}, moveIn = { movedIn = true }, setByHand = { byHand = true })
+      }
+    }
+    onNodeWithText("alicebakery.simplex").assertExists()
+    onNodeWithText("#1").assertExists()
+    onNodeWithText("The key that protects your names").assertDoesNotExist()
+    onNodeWithText("Move into this app").performClick()
+    onNodeWithText("Change or remove by hand").performClick()
+    assertTrue(movedIn)
+    assertTrue(byHand)
   }
 
   @Test

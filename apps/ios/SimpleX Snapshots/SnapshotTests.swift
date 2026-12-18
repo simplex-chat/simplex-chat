@@ -830,6 +830,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ShowMessagesAlert_Previews.self, alert: true),
         SnapshotScene(SimpleXInfo_Previews.self, device: true),
         SnapshotScene(SimplexNameLayout_Previews.self, device: true),
+        SnapshotScene(HandSetNameLayout_Previews.self, device: true),
         SnapshotScene(SimplexNamesLayout_Previews.self, device: true),
         SnapshotScene(SmallLinkPreview_Previews.self),
         SnapshotScene(SupportSimpleXBanner_Previews.self),

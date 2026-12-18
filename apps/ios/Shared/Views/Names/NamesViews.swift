@@ -1,5 +1,6 @@
 import SwiftUI
 import SimpleXChat
+import UniformTypeIdentifiers
 
 private let nameTLD = ".simplex"
 
@@ -17,6 +18,13 @@ func namesPageUrl(_ browserOrder: String) -> String {
 
 func namesEditUrl(_ registrationId: String) -> String {
     "https://simplex.domains/#/edit/\(registrationId)"
+}
+
+func copyWordsPrivately(_ words: [String]) {
+    UIPasteboard.general.setItems(
+        [[UTType.utf8PlainText.identifier: words.joined(separator: " ")]],
+        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)]
+    )
 }
 
 func localDate(_ date: Date) -> String {
@@ -37,6 +45,7 @@ enum NamesScreen {
     case saveKey
     case bringIn(code: String, check: NameMoveCheck)
     case setByHand
+    case handSet(name: String, setByHand: (() -> Void)?)
 }
 
 final class NamesFlow: ObservableObject {
@@ -109,7 +118,7 @@ func showNames(_ user: User, _ root: NamesScreen, target: NameOpens = .address) 
     }
 }
 
-func showChannelNames(_ user: User, groupId: Int64, claimed: Bool, setNameByHand: @escaping () -> Void) {
+func showChannelNames(_ user: User, groupId: Int64, claimedName: String?, setNameByHand: @escaping () -> Void) {
     if user.hidden { return setNameByHand() }
     Task {
         await loadNameOrders(user)
@@ -118,8 +127,8 @@ func showChannelNames(_ user: User, groupId: Int64, claimed: Bool, setNameByHand
             let order = names.orders.first { $0.opens == .channel(groupId: groupId) && !$0.draft && !$0.shownElsewhere }
             if let order, names.userId == user.userId {
                 showNames(user, orderScreen(order), target: order.opens)
-            } else if claimed {
-                setNameByHand()
+            } else if let claimedName {
+                showNames(user, .handSet(name: claimedName, setByHand: setNameByHand), target: .channel(groupId: groupId))
             } else {
                 showNames(user, getNameScreen(), target: .channel(groupId: groupId))
             }
@@ -295,6 +304,22 @@ struct NamesFlowView: View {
         case .saveKey: RecoveryKeyView(created: true, onContinue: flow.back)
         case let .bringIn(code, check): BringInNameView(user: user, code: code, check: check, flow: flow, onMoved: { placed($0, depth: flow.orderDepth) })
         case .setByHand: setByHand()
+        case let .handSet(name, setNameByHand):
+            HandSetNameLayout(
+                profileName: user.displayName,
+                name: name,
+                opens: flow.target,
+                copy: { UIPasteboard.general.string = name },
+                moveIn: { flow.push(getNameScreen()) },
+                setByHand: {
+                    if let setNameByHand {
+                        flow.close()
+                        setNameByHand()
+                    } else {
+                        flow.push(.setByHand)
+                    }
+                }
+            )
         }
     }
 
@@ -890,7 +915,7 @@ struct RecoveryKeyView: View {
 
     var body: some View {
         if created || keyCreated {
-            KeyCreatedLayout(words: $words, showWords: { withWords { words = $0 } }, copyWords: { withWords { UIPasteboard.general.string = $0.joined(separator: " ") } }, onContinue: onContinue)
+            KeyCreatedLayout(words: $words, showWords: { withWords { words = $0 } }, copyWords: { withWords { copyWordsPrivately($0) } }, onContinue: onContinue)
         } else {
             SetUpKeyLayout(createKey: createKey)
         }
@@ -1004,7 +1029,7 @@ private struct RecoveryWords: View {
                     .font(.caption)
                     .foregroundColor(theme.colors.secondary)
                 Spacer()
-                Button { UIPasteboard.general.string = words.joined(separator: " ") } label: {
+                Button { copyWordsPrivately(words) } label: {
                     Image(systemName: "doc.on.doc").foregroundColor(theme.colors.primary)
                 }
             }
@@ -1839,6 +1864,36 @@ struct SimplexNameLayout: View {
     }
 }
 
+struct HandSetNameLayout: View {
+    @EnvironmentObject var theme: AppTheme
+    var profileName: String
+    var name: String
+    var opens: NameOpens
+    var copy: () -> Void
+    var moveIn: () -> Void
+    var setByHand: () -> Void
+
+    var body: some View {
+        List {
+            Section {
+                HStack {
+                    Text(name).fontWeight(.medium)
+                    Spacer()
+                    Button("Copy", action: copy).foregroundColor(theme.colors.primary)
+                }
+                NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: opensText(profileName, opens))
+            } footer: {
+                Text("This name was set by hand: its name key controls it. Move it into this app with its key, and your recovery key controls it.")
+            }
+            Section {
+                Button(action: moveIn) { Label("Move into this app", systemImage: "arrow.down.to.line") }
+                Button(action: setByHand) { Label("Change or remove by hand", systemImage: "pencil").foregroundColor(theme.colors.onBackground) }
+            }
+        }
+        .navigationTitle("Your SimpleX name")
+    }
+}
+
 struct YourRecoveryKeyView: View {
     @State private var words: [String]? = nil
 
@@ -2044,6 +2099,14 @@ struct SimplexNameLayout_Previews: PreviewProvider {
     static var previews: some View {
         NavigationView {
             SimplexNameLayout(profileName: "Alice", order: previewOrder(.placed(registrationId: "r1", registration: .registered(expiresAt: previewDay, shownOn: .this))), wordsShown: false, copy: {}, showKey: {}, removeName: {})
+        }
+    }
+}
+
+struct HandSetNameLayout_Previews: PreviewProvider {
+    static var previews: some View {
+        NavigationView {
+            HandSetNameLayout(profileName: "Alice", name: "alicebakery.simplex", opens: .address, copy: {}, moveIn: {}, setByHand: {})
         }
     }
 }

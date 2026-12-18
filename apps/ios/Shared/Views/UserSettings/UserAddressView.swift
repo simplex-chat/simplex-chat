@@ -233,6 +233,10 @@ struct UserAddressView: View {
                 Button { showNames(user, .name(nameOrderId: shownName.nameOrderId)) } label: {
                     Label(shownName.simplexDomain, systemImage: "at")
                 }
+            } else if let domain, let user, !user.hidden {
+                Button { showNames(user, .handSet(name: domain, setByHand: nil)) } label: {
+                    Label(domain, systemImage: "at")
+                }
             } else if let domain {
                 setNameByHandLink(Label("\(domain)", systemImage: "at"))
             } else if let user, let nameOrder {

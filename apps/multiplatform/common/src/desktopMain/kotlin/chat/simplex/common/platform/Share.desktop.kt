@@ -26,6 +26,10 @@ actual fun ClipboardManager.shareText(text: String) {
   showToast(MR.strings.copied.localized())
 }
 
+actual fun ClipboardManager.copyPrivateText(text: String) {
+  setText(AnnotatedString(text))
+}
+
 actual fun copyToPrimarySelection(text: String) {
   try {
     Toolkit.getDefaultToolkit().systemSelection?.setContents(StringSelection(text), null)

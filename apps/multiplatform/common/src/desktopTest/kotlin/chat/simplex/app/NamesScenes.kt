@@ -188,6 +188,11 @@ fun RecordedSimplexNameShown() = RecordedSimplexName("order-registered")
 fun RecordedSimplexNameRemoved() = RecordedSimplexName("order-removed")
 
 @Composable
+fun HandSetAddressName() = SimpleXTheme {
+  HandSetNameLayout("alice", "alicebakery.simplex", NameOpens.Address, copy = {}, moveIn = {}, setByHand = {})
+}
+
+@Composable
 fun RecordedPaidNameSearch() = SimpleXTheme {
   val search = (recordedResult(recordedCommands("search-available").values.single()) as CR.NameSearchR).nameSearch
   NameSearchLayout(remember { mutableStateOf(TextFieldValue(search.simplexDomain.substringBefore("."))) }, null, null, search, null, ordering = false, searching = false, onSearch = {}, onRegister = {}, onRemoveCode = null)

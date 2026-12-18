@@ -127,7 +127,7 @@ fun showSimplexNames(user: User, setNameByHand: () -> Unit) {
   }
 }
 
-fun showChannelNames(user: User, groupId: Long, claimed: Boolean, setNameByHand: () -> Unit) {
+fun showChannelNames(user: User, groupId: Long, claimedName: String?, setNameByHand: () -> Unit) {
   if (user.remoteHostId != null) {
     showUseMobileForNames()
     return
@@ -142,7 +142,7 @@ fun showChannelNames(user: User, groupId: Long, claimed: Boolean, setNameByHand:
       val order = NamesModel.orders.value.firstOrNull { (it.opens as? NameOpens.Channel)?.groupId == groupId && it.stage !is NameOrderStage.Draft && !it.shownElsewhere }
       when {
         order != null && NamesModel.userId.value == user.userId -> showNameOrder(user.remoteHostId, user, order)
-        claimed -> setNameByHand()
+        claimedName != null -> showHandSetName(user, claimedName, NameOpens.Channel(groupId), setNameByHand)
         else -> showGetSimplexName(user.remoteHostId, user, NameOpens.Channel(groupId))
       }
     }
@@ -595,6 +595,44 @@ internal fun SimplexNameLayout(profileName: String, order: NameOrder, wordsShown
   }
 }
 
+fun showHandSetName(user: User, name: String, opens: NameOpens, setNameByHand: () -> Unit) {
+  ModalManager.start.showModal(settings = true, cardScreen = true) {
+    val clipboard = LocalClipboardManager.current
+    HandSetNameLayout(
+      user.displayName,
+      name,
+      opens,
+      copy = {
+        clipboard.setText(AnnotatedString(name))
+        showToast(generalGetString(MR.strings.copied))
+      },
+      moveIn = { showGetSimplexName(user.remoteHostId, user, opens) },
+      setByHand = setNameByHand
+    )
+  }
+}
+
+@Composable
+internal fun HandSetNameLayout(profileName: String, name: String, opens: NameOpens, copy: () -> Unit, moveIn: () -> Unit, setByHand: () -> Unit) {
+  ColumnWithScrollBar {
+    AppBarTitle(stringResource(MR.strings.your_simplex_name))
+    SectionView {
+      SectionItemViewSpaceBetween {
+        Text(name, fontWeight = FontWeight.Medium)
+        Text(stringResource(MR.strings.copy_verb), Modifier.clickable(onClick = copy), color = MaterialTheme.colors.primary)
+      }
+      NameRow(stringResource(MR.strings.names_order_opens), opensText(profileName, opens))
+    }
+    SectionTextFooter(stringResource(MR.strings.names_set_by_hand_footer))
+    SectionDividerSpaced()
+    SectionView {
+      SettingsActionItem(painterResource(MR.images.ic_login), stringResource(MR.strings.names_move_into_app), moveIn, textColor = MaterialTheme.colors.primary, iconColor = MaterialTheme.colors.primary)
+      SettingsActionItem(painterResource(MR.images.ic_edit), stringResource(MR.strings.names_edit_by_hand), setByHand, iconColor = MaterialTheme.colors.secondary)
+    }
+    SectionBottomSpacer()
+  }
+}
+
 @Composable
 fun YourRecoveryKeyView(rhId: Long?) {
   val words = remember { mutableStateOf<List<String>?>(null) }
@@ -918,7 +956,7 @@ fun RecoveryKeyView(rhId: Long?, created: Boolean, onContinue: () -> Unit) {
     showWords = { withWords { words.value = it } },
     copyWords = {
       withWords {
-        clipboard.setText(AnnotatedString(it.joinToString(" ")))
+        clipboard.copyPrivateText(it.joinToString(" "))
         showToast(generalGetString(MR.strings.copied))
       }
     },
@@ -987,7 +1025,7 @@ private fun RecoveryWords(words: List<String>) {
         painterResource(MR.images.ic_content_copy),
         stringResource(MR.strings.copy_verb),
         Modifier.size(20.dp).clickable {
-          clipboard.setText(AnnotatedString(words.joinToString(" ")))
+          clipboard.copyPrivateText(words.joinToString(" "))
           showToast(generalGetString(MR.strings.copied))
         },
         tint = MaterialTheme.colors.primary

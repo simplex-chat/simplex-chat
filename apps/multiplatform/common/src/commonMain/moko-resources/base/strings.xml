@@ -3568,6 +3568,8 @@
   <string name="names_not_registered_body">%1$s was not registered: %2$s.</string>
   <string name="names_refused_title">Order refused</string>
   <string name="names_check_again">Check again</string>
+  <string name="names_set_by_hand_footer">This name was set by hand: its name key controls it. Move it into this app with its key, and your recovery key controls it.</string>
+  <string name="names_edit_by_hand">Change or remove by hand</string>
   <string name="names_buy_later">Buying a name comes in a later version of the app. A code or a name key works now.</string>
   <string name="names_not_moved_title">Not moved</string>
   <string name="names_not_moved_text">The name stays with its name key. To try again, paste the key in Get SimpleX name.</string>
