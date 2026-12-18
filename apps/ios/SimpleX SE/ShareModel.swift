@@ -604,29 +604,24 @@ fileprivate func archivedPicture(_ url: URL, shareMemoryMB: Int?) -> URL? {
 }
 
 func archivedPictureData(_ archive: Data) -> Data? {
-    guard let plist = try? PropertyListSerialization.propertyList(from: archive, format: nil) as? [String: Any],
-          plist["$archiver"] as? String == "NSKeyedArchiver",
-          let objects = plist["$objects"] as? [Any],
-          let top = plist["$top"] as? [String: Any]
-    else { return nil }
-    func object(_ reference: Any?) -> Any? {
-        guard let i = archiveUID(reference), objects.indices.contains(i) else { return nil }
-        return objects[i]
-    }
-    guard let image = object(top["root"]) as? [String: Any],
-          (object(image["$class"]) as? [String: Any])?["$classname"] as? String == "UIImage"
-    else { return nil }
-    return object(image["UIImageData"]) as? Data
+    guard let unarchiver = try? NSKeyedUnarchiver(forReadingFrom: archive) else { return nil }
+    defer { unarchiver.finishDecoding() }
+    unarchiver.requiresSecureCoding = true
+    unarchiver.decodingFailurePolicy = .setErrorAndReturn
+    unarchiver.setClass(ArchivedPicture.self, forClassName: "UIImage")
+    return unarchiver.decodeObject(of: ArchivedPicture.self, forKey: NSKeyedArchiveRootObjectKey)?.data
 }
 
-private func archiveUID(_ reference: Any?) -> Int? {
-    guard let reference, !(reference is String) else { return nil }
-    let description = String(describing: reference)
-    guard description.hasPrefix("<CFKeyedArchiverUID "),
-          description.hasSuffix("}"),
-          let value = description.range(of: "{value = ", options: .backwards)
-    else { return nil }
-    return Int(description[value.upperBound..<description.index(before: description.endIndex)])
+final class ArchivedPicture: NSObject, NSSecureCoding {
+    static let supportsSecureCoding = true
+    let data: Data
+
+    init?(coder: NSCoder) {
+        guard let data = coder.decodeObject(of: NSData.self, forKey: "UIImageData") else { return nil }
+        self.data = data as Data
+    }
+
+    func encode(with coder: NSCoder) {}
 }
 
 

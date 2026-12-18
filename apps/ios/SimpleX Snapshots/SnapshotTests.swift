@@ -3221,7 +3221,11 @@ final class PictureSandboxTests: XCTestCase {
         let outOfRangeImage = try XCTUnwrap((outOfRangePlist["$objects"] as? [Any])?[i] as? [String: Any])
         XCTAssertTrue(String(describing: try XCTUnwrap(outOfRangeImage["UIImageData"])).hasPrefix("<CFKeyedArchiverUID "))
         let outOfRange = try PropertyListSerialization.data(fromPropertyList: outOfRangePlist, format: .binary, options: 0)
-        for crafted in [withoutData, outOfRange] {
+        let c = try XCTUnwrap(objects.firstIndex { ($0 as? [String: Any])?["$classname"] as? String == "UIImage" })
+        objects[c] = ["$classname": "UIColor", "$classes": ["UIColor", "NSObject"]] as [String: Any]
+        plist["$objects"] = objects
+        let otherClass = try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
+        for crafted in [withoutData, outOfRange, otherClass] {
             XCTAssertNil(archivedPictureData(crafted))
             let provider = NSItemProvider()
             provider.registerDataRepresentation(forTypeIdentifier: UTType.image.identifier, visibility: .all) { completion in
