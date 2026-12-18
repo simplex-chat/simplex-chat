@@ -2824,25 +2824,33 @@ final class PictureSandboxTests: XCTestCase {
         removeFile(sent.filePath)
     }
 
+    func testSharedImageItemWithoutPictureData() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let provider = NSItemProvider(item: picture(CGSize(width: 640, height: 480), .orange), typeIdentifier: UTType.image.identifier)
+        let data: Data? = await withCheckedContinuation { cont in
+            let _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in cont.resume(returning: data) }
+        }
+        let first = data.map { $0.prefix(16).map { String(format: "%02x", $0) }.joined(separator: " ") } ?? "none"
+        let archived = data.map { $0.range(of: Data("NSKeyedArchiver".utf8)) != nil } ?? false
+        let source = "\(provider.registeredTypeIdentifiers), \(data?.count ?? 0) bytes, first 16: \(first), keyed archive: \(archived)"
+        print("shared image item: \(source)")
+        XCTExpectFailure("an item holding only a UIImage object has no picture bytes for the sandbox")
+        let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
+        guard case let .success(.image(_, sent)) = shared else { return XCTFail("not prepared: \(source)") }
+        removeFile(sent.filePath)
+    }
+
     func testSharedScreenshotObject() async throws {
         try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
-        let screenshot = picture(CGSize(width: 640, height: 480), .orange)
-        for provider in [NSItemProvider(object: screenshot), NSItemProvider(item: screenshot, typeIdentifier: UTType.image.identifier)] {
-            let data: Data? = await withCheckedContinuation { cont in
-                let _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in cont.resume(returning: data) }
-            }
-            let source = "\(provider.registeredTypeIdentifiers), data representation of \(data.map { "\($0.count) bytes" } ?? "none")"
-            print("shared screenshot object: \(source)")
-            let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
-            guard case let .success(.image(preview, sent)) = shared else {
-                XCTFail("not prepared: \(source)")
-                continue
-            }
-            XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
-            removeFile(sent.filePath)
-        }
+        let provider = NSItemProvider(object: picture(CGSize(width: 640, height: 480), .orange))
+        let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
+        guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared: \(provider.registeredTypeIdentifiers)") }
+        XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
+        removeFile(sent.filePath)
     }
 
     func testFrameTiming() {

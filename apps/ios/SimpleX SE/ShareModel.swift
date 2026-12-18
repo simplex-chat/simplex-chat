@@ -543,8 +543,12 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
     }
 
     func dataFile(type: UTType) async -> URL? {
-        await withCheckedContinuation { cont in
-            let _ = ip.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+        let registered = ip.registeredTypeIdentifiers.compactMap { UTType($0) }
+        let picture = registered.first { t in [UTType.jpeg, .png, .webP, .gif, .bmp, .tiff].contains { t.conforms(to: $0) } }
+            ?? registered.first { $0.conforms(to: .heic) || $0.conforms(to: .heif) }
+            ?? type
+        return await withCheckedContinuation { cont in
+            let _ = ip.loadDataRepresentation(forTypeIdentifier: picture.identifier) { data, _ in
                 let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "shared", "data", fullPath: true))
                 if let data, (try? data.write(to: url)) != nil {
                     cont.resume(returning: url)
