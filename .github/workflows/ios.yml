@@ -199,6 +199,22 @@ jobs:
         if: ${{ !cancelled() && (inputs.core || inputs.claude) }}
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
 
+      - name: Compute toolchain cache key
+        id: toolchain-key
+        if: ${{ !cancelled() && (env.BUILD_CORE == 'true' || env.BUILD_BACKEND == 'true') }}
+        run: echo "key=ghcup-ios-ghc${{ env.GHC_VER }}-cabal${{ env.CABAL_VER }}-$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore toolchain from cache
+        id: restore-toolchain
+        if: ${{ !cancelled() && steps.toolchain-key.outcome == 'success' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.toolchain-key.outputs.key }}
+
       - name: Setup Haskell
         id: setup-haskell
         if: ${{ !cancelled() && (env.BUILD_CORE == 'true' || env.BUILD_BACKEND == 'true') }}
@@ -206,6 +222,16 @@ jobs:
         with:
           ghc-version: ${{ env.GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Save toolchain to cache
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.setup-haskell.outcome == 'success' && steps.restore-toolchain.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.toolchain-key.outputs.key }}
 
       - name: Install libraries
         if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}

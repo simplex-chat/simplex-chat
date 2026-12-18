@@ -174,7 +174,7 @@ and armv7a for android.
   | `ios` (macos-26) | ios, ios-sim; ios-core on a dispatch or a push; a core change in the full matrix; a push to master or stable | [ios](#ios) for ios; the simulator core, the app and its smoke test with images, for ios-sim, a core change and a push; the previews for ios-sim; the Nix iOS cores for ios-core |
 
   The desktop core library comes from the cache that build-linux saves; for a core change, linux-apps waits for it.
-  The simulator core is built at -O0 from the cabal store and build directory that a push to master or stable saves.
+  The simulator core is built at -O0 with the GHC, cabal store and build directory that a push to master or stable saves.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
 #### packages
