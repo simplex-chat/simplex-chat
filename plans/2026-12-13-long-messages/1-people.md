@@ -79,7 +79,7 @@ The recipient:
   - push notifications with the first and the last block; the last completes the message silently (D17).
 
 A lost continuation:
-- After: the text received, then "... (the rest was not received)" in small font (D9).
+- After: the text received, still marked as partial in the API (D9, D26).
 
 Older apps:
 - After: the head, then "... (long message, upgrade the app)" in small font (D10).
@@ -136,7 +136,7 @@ flowchart LR
 
 A forward to another chat and history check blocks only, up to the 4 that a recipient accepts (D14).
 
-### 4.3. The recipient (R3, R9, D9, D20)
+### 4.3. The recipient (R3, R9, D9, D20, D26)
 
 ```mermaid
 stateDiagram-v2
@@ -144,9 +144,9 @@ stateDiagram-v2
   [*] --> Shown: a message of one block
   Partial --> Partial: the next continuation, matching the head, added in place
   Partial --> Shown: the last continuation, added in place, the mark removed
-  Partial --> Lost: a new message, an edit or a deletion of the same author in the same chat, or the author left
-  Lost --> Shown: "... (the rest was not received)" added, the mark removed
 ```
+
+A partial item whose rest never comes stays partial: other messages do not end it (D26).
 
 A continuation that does not match the next part of the head is dropped (D22).
 An edit replaces the start at once, and its continuations complete it in place (D24).
@@ -201,11 +201,13 @@ Source: D2, D3 and D7.
 - It accepts a continuation whenever it arrives, with no edit time limit.
 - While the rest is expected, the item carries the mark `itemPartial` in the API.
   So bots and Claude act on the whole text.
+  The mark stays when the rest never comes (D26).
+  Claude's plugin and the support bot stop waiting for it at the author's next message.
 - An edit's start replaces the item's text at once, and its continuations complete it in place.
 - An update with the same whole text, such as a change of priority, is not marked "edited" and adds no version.
 - It accepts up to 4 blocks, as sent.
 - A head that announces more is shown as its head, as older apps show it.
-- Source: D7, D14, D20, D22, D24 and D25.
+- Source: D7, D14, D20, D22, D24, D25 and D26.
 
 ### R4 (U3)
 
@@ -232,8 +234,8 @@ Source: D2, D3 and D7.
 - In a chat whose messages are signed, the head is signed; it lists the length and hash of each continuation.
 - So the signature of the head covers the whole text.
 - A continuation that does not match is dropped.
-- An item whose continuations were lost shows as signed, with the line of D9.
-- Source: D18 and D22.
+- An item whose continuations were lost shows as signed, with the text received.
+- Source: D18, D22 and D26.
 
 ### R8 (U5)
 
@@ -244,25 +246,12 @@ Source: D2, D3 and D7.
 
 - A continuation is added only to the item it names, of its author, as the next part that the head lists.
   Otherwise it is dropped.
-- When a new message, an edit or a deletion of the author in the same chat arrives first:
-  - the text received is shown;
-  - then "... (the rest was not received)" in small font.
-- The same happens when the author leaves, deletes the contact or is removed.
-- A signed channel post ends so at its owner's next post, at subscribers and at the relay.
-- With several relays, an unsigned channel post is completed by its rest from any relay.
-  It shows that line only when two things happen:
-  - the relay that delivered its start then delivers the channel's next post;
-  - no relay delivered the rest.
-- An unsigned channel post carries no owner for subscribers.
-  In a channel with two owners, the other owner's post can reach the relay between a post's start and its rest.
-  Then subscribers show that line, and drop the rest that the relay delivers next.
-  The relay's own item is complete.
-- The relay itself keeps an unsigned post sent as the group open for its rest:
-  - the owner's next message does not end it;
-  - its rest is added whenever it arrives;
-  - while its rest is expected, history sends it with that line.
-- When nothing more comes, the start stays as it is.
-- Source: D3, D9 and D20.
+- When the rest never comes, the text received is shown, and the item stays partial.
+  Later messages of the author, and the author's leaving or removal, do not end it.
+- With several relays, a channel post is completed by its rest from any relay.
+- History sends an unsigned item whose rest is expected as a complete message with the text received.
+  A signed one goes as its signed head and the continuations received, so it stays partial.
+- Source: D3, D9, D20 and D26.
 
 ### R11 (U8)
 
@@ -288,9 +277,7 @@ Threat model:
   - For a signed message, its signature covers that list, so a changed continuation does not match it.
 - Relays of one channel.
   - Trusted with: delivery of their own copies.
-  - A channel post without an author waits for its rest from any relay.
-    Only the next post of the relay that delivered its start releases it.
-  - A signed channel post is released by its owner's next post.
+  - A channel post waits for its rest from any relay.
 - Any sender.
   - Trusted with: nothing beyond their own messages.
   - An item keeps at most 3 parts still expected, in its own row.

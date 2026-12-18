@@ -42,10 +42,6 @@ eventMoreParts :: ChatMsgEvent e -> Maybe (NonEmpty MsgPart)
 partsAfter :: Text -> NonEmpty MsgPart -> Text -> [Text]
 -- an update differs from the item: its start and the item's texts that match its parts against the item's content
 updateChanged :: Maybe (NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
--- the content with the line of D9
-withLostRest :: MsgContent -> Maybe MsgContent
--- the events after which the author's partial item gets the line of D9 (2.1)
-releasesPartialItem :: CMEventTag e -> Bool
 -- the head without olderAppsLine
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
 -- the event as it is when it fits one block, or when it needs more than maxMoreParts continuations;
@@ -76,13 +72,6 @@ data CIMeta c d = CIMeta {..., itemPartial :: Maybe Bool}
 -- the parts still expected; Nothing when the item is complete
 setItemParts :: DB.Connection -> Maybe (NonEmpty MsgPart) -> ChatItem c d -> IO (ChatItem c d)
 getItemParts :: DB.Connection -> ChatItemId -> IO (Maybe (NonEmpty MsgPart))
--- the partial item of a contact
-getDirectPartialItem :: DB.Connection -> User -> Contact -> ExceptT StoreError IO (Maybe (CChatItem 'CTDirect))
--- the partial item of a member, or of a channel post the member signed;
--- without a member, of a channel post forwarded by this relay
-getGroupPartialItem ::
-  DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId ->
-  ExceptT StoreError IO (Maybe (CChatItem 'CTGroup))
 -- the mentions of the item's latest message, its head
 getItemHeadMentions :: DB.Connection -> ChatItemId -> IO (Map MemberName MsgMention)
 -- the text of the item's latest version, for an edited item
@@ -92,6 +81,7 @@ updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
 ```
 
 `itemPartial` is `parts_expected IS NOT NULL` in the queries of one item.
+`parts_expected` itself is read by item id, only when a continuation arrives.
 
 ### 1.4. Sending and receiving
 
@@ -108,11 +98,6 @@ continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM ()
 -- the Bool: the notification that the sender requested for the block
 continueGroupMessage ::
   GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext)
--- before an event of releasesPartialItem from an author, or the author's removal (2.1):
--- that author's partial item gets the line of D9 and is complete
-releaseDirectPartialItem :: Contact -> CM ()
--- Library/Internal.hs, also called by APIRemoveMembers
-releaseGroupPartialItem :: User -> GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId -> CM ()
 ```
 
 ### 1.5. Apps, the text as a file (D12, D15)
@@ -163,24 +148,16 @@ state: partial {p : ps}
     dropped with a log, not forwarded
   event: x.msg.cont whose text does not match p
     dropped with a log
-  event: x.msg.new, x.msg.update, x.msg.del, x.grp.leave or x.direct.del of the author;
-         the author's removal: x.grp.mem.del from another member, or the user's own command
-    the line of D9 appended; a failure is reported, and the message is still processed
-    next: complete
-    then the message is processed
+  event: x.msg.update of the item, within the edit time limit
+    the item edited with its start (headStart)
+    next: partial {its moreParts}, or complete without them
+  event: any other message of the author, or the author's leaving or removal
+    processed as now; parts_expected is not changed (D26)
+    next: partial {p : ps}
 ```
 
-The author is:
-- a contact;
-- a group member;
-- for a signed channel post, also its signer;
-- for an unsigned channel post, the relay that forwarded it.
-
-A post sent as the group and received straight from its owner has no author on its item.
-On a relay, its parts are applied when they arrive.
-The owner's next post releases it only when it is signed.
-
-An edit while the item is partial: the edit is another message of the author, so the item is released first.
+A partial item ends only by its rest or by an edit without continuations.
+When the rest never comes, the item keeps the text received and `itemPartial`.
 
 An update is unchanged (`updateChanged`) when every part it lists matches the item's text after its start,
 and its start with those texts makes the item's content.
@@ -203,7 +180,7 @@ splitLongMsg: continuations
 ### 2.3. Continuations at any time (D25)
 
 - A continuation is accepted whenever it arrives; the edit time limit does not apply to it.
-- An item stays partial until its rest arrives or its author's next message releases it (2.1).
+- An item stays partial until its rest arrives (2.1, D26).
 
 ### 2.4. Send in the apps
 
@@ -253,7 +230,6 @@ sequenceDiagram
   participant R as Library/Subscriber.hs
   participant S as Store
   N->>R: x.msg.new with moreParts [p1, p2]
-  R->>S: releaseDirectPartialItem or releaseGroupPartialItem: none
   R->>R: headStart; newContentMessage or newGroupContentMessage, as now
   R->>S: saveRcvChatItem': the item, then setItemParts [p1, p2]
   N->>R: x.msg.cont, text t1
@@ -266,17 +242,19 @@ sequenceDiagram
   Note over R: the head and the last block with the message's notification, the others without
 ```
 
-### 3.3. A lost continuation (D9)
+### 3.3. A lost continuation (D9, D26)
 
 ```mermaid
 sequenceDiagram
   participant N as Agent
   participant R as Library/Subscriber.hs
+  participant B as Plugin or support bot
   N->>R: x.msg.new with moreParts [p1]
-  R->>R: the item with the start of the text, itemPartial
-  N->>R: an event of the author that releases (2.1)
-  R->>R: the author's partial item: the line of D9 appended, complete
-  R->>R: then the other message, as now
+  R->>B: the item with the start of the text, itemPartial
+  B->>B: the item held in memory
+  N->>R: the author's next message
+  R->>B: the next item; the partial item unchanged
+  B->>B: the held item passed as it is, then the next one
 ```
 
 ### 3.4. History
@@ -287,11 +265,10 @@ flowchart LR
   S -- yes --> H["the stored head, as the author signed it"]
   H --> P["the item's text after the head's start, cut by the head's lengths, while each piece matches"]
   S -- no --> U["the current content as a new event"]
-  U --> R{"Its rest expected?"}
-  R -- yes --> D["the text with the line of D9"]
-  R -- no --> L["splitLongMsg: a new head and its continuations"]
-  D --> L
+  U --> L["splitLongMsg: a new head and its continuations"]
 ```
+
+An unsigned item whose rest is expected goes into history with the text received (D26).
 
 The continuations in history have no envelope msgId, as file descriptions there.
 
@@ -331,7 +308,7 @@ flowchart LR
   The continuations between them do not (D17).
 - Relays and admins forward `x.msg.cont` as `x.msg.update`: `isForwardedGroupMsg`.
 - The API:
-  - `itemPartial` is in the item's meta while the rest is expected;
+  - `itemPartial` is in the item's meta while the rest is expected, also when the rest never comes (D26);
   - the item's text grows in `chatItemUpdated` events, and the last one has no `itemPartial`;
   - the completed item is unchanged, with the whole text.
 - Docs:
@@ -343,10 +320,14 @@ Bots:
 - The Claude plugin holds live items until an update ends them (`packages/simplex-chat-mcp/src/hub.ts`).
   - `isLive` (`src/messages.ts`) also returns true for `meta.itemPartial === true`.
     So the plugin holds the start and passes the whole text.
+  - `passLive` passes the member's held items, as they are, before that member's next message.
+    So a start whose rest never comes reaches Claude with the next message (D26).
   - The plugin builds against the published `@simplex-chat/types` (`package.json`).
     So `isLive` reads the field through a local type.
 - The support bot holds a customer's item with `itemPartial` in Grok's profile.
   - Grok answers its `chatItemUpdated` without `itemPartial`, with the whole text.
+  - The customer's next message in that group drops the held item from memory.
+    Grok answers that message; the start is in the chat history that Grok gets (D26).
   - Code: `apps/simplex-support-bot/src/bot.ts`, `onGrokNewChatItems` and `onGrokChatItemUpdated`.
   - The field is read through a local type, as in the plugin.
 - The directory bot reads a new item as a command (`apps/simplex-directory-service/src/Directory/Events.hs`).
@@ -359,15 +340,10 @@ Migration `M20261213_long_messages`, SQLite and PostgreSQL:
 
 ```sql
 ALTER TABLE chat_items ADD COLUMN parts_expected TEXT;
-CREATE INDEX idx_chat_items_contacts_parts_expected ON chat_items(user_id, contact_id)
-  WHERE parts_expected IS NOT NULL;
-CREATE INDEX idx_chat_items_groups_parts_expected
-  ON chat_items(user_id, group_id, group_member_id, forwarded_by_group_member_id)
-  WHERE parts_expected IS NOT NULL;
 ```
 
 - `parts_expected`: the JSON of the parts still expected; NULL on a complete item.
-- The indexes hold only partial items; they serve the query for an author's partial item.
+- It is read by item id, so it needs no index (D26).
 - The signed head for history is the item's stored signed body, as on master (`item_msg_body`).
 - `chat_schema.sql` and the query plans are regenerated by CI.
 
@@ -384,22 +360,17 @@ Design choices of the build:
 5. A continuation that does not match is dropped with a log, as any other; no "bad signature" item is created.
 6. The mentions of a continuation are resolved with the mentions of the item's latest message, its head.
 7. Each continuation also updates the item's last version, so an edited item's history has the whole text.
-8. On a relay, a post sent as the group and received from its owner has no author on its item.
-   A signed one keeps its signer for history, so the signer's next post releases it, on the relay and at subscribers.
-   The owner's next message does not release an unsigned one; its continuations are applied whenever they arrive.
-   Subscribers release an unsigned copy at the relay's next post; it stays partial if that relay is removed first.
-   Releasing it at any owner's next post could drop a valid rest when two owners post at once.
-   History sends an unsigned post whose rest is expected with the line of D9.
-9. The store reads a partial item by contact, or by member, or by the forwarding relay (section 1.3).
-   `CDChannelRcv` has no relay, so a chat direction cannot select it.
+8. A continuation finds its item by the sender's member id, else as a channel post.
+   A channel post is continued by an owner, or by a relay's forward without an author (`validSender`).
+   So its rest from any relay completes it.
+9. A partial item is found only by the continuation that names it, by item id (D26).
+   No query looks for an author's partial items, so other messages cost nothing more.
 10. `sendContactMsgConts` and `sendGroupMsgConts` take no signing: `x.msg.cont` is never signed.
 11. History sends each batch in its own agent call, as on master.
 12. A group send of several items, one of them long, sends one item at a time.
     The results are joined by `Semigroup GroupSndResult`, so the item statuses are created as on master.
-13. Only these events release (`releasesPartialItem`; `xGrpMemDel` and `APIRemoveMembers` for removed members):
-    - `x.msg.new`, `x.msg.update` and `x.msg.del`;
-    - `x.grp.leave`, `x.direct.del` and a removal, after which the author sends nothing more.
-    A profile update is sent outside the contact's lock, so it can arrive between a head and its continuations.
+13. An edit of a partial item replaces its start and its parts (2.1).
+    The continuations of the earlier text then match no part and are dropped.
 14. A relay requests a notification for the last continuation only when its sender requested one.
     The relay's item does not show whether the head was an edit "as new" or one that raised the priority.
     The relay also requires the last block (D17).
@@ -421,15 +392,13 @@ Design choices of the build:
 - `sendContactContentMessages`, `sendGroupContentMessages_`: section 2.2.
 - `APIUpdateChatItem`: the head with today's call, then its continuations.
 - `assertRelaysMsgConts`: a channel with a relay below `msgContVersion` gives `SELargeMsg`.
-- `APIRemoveMembers`: the partial item of each removed member is released first.
 
 `Library/Internal.hs`:
 - `sendContactMsgConts`, `sendGroupMsgConts`;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is;
 - `quoteContent`: the quoted text cut to 1,000 characters;
 - `sendHistory`: section 3.4;
-- `saveRcvChatItem'`: `setItemParts` for an item created from a head;
-- `releaseGroupPartialItem`, `lostRestContent`.
+- `saveRcvChatItem'`: `setItemParts` for an item created from a head.
 
 `Library/Subscriber.hs`:
 - the dispatch of received messages:
@@ -438,14 +407,13 @@ Design choices of the build:
   - `processForwardedMsg`.
 - In each of them:
   - `x.msg.cont` goes to `continueDirectMessage` or `continueGroupMessage`;
-  - the events of `releasesPartialItem` first release the author's partial item, with errors reported;
   - `x.msg.new` and `x.msg.update` are processed with `headStart`.
-- `xGrpMemDel`: the removed member's partial item is released first.
 - `continueGroupMessage`: the group's rule on SimpleX links in the main scope, as for the head.
 - `messageUpdate`, `groupMessageUpdate`: `setItemParts` from the update; `updateChanged`.
 
 `View.hs`:
-- `CEvtChatItemUpdated` of an item with `itemPartial`: the added text only.
+- `CEvtChatItemUpdated` of an item with `itemPartial`, whose new text extends the old: the added text only.
+  An edit of a partial item shows as an edit.
 
 `Store/Messages.hs` (section 1.3).
 
@@ -453,7 +421,8 @@ Plugin `src/messages.ts`:
 - `isLive`: true for `itemPartial` (section 4).
 
 Support bot `src/bot.ts`, `src/index.ts`:
-- `onGrokNewChatItems`, `onGrokChatItemUpdated`: Grok's items with `itemPartial` held until their update without it.
+- `onGrokNewChatItems`, `onGrokChatItemUpdated`: Grok's items with `itemPartial` held until their update without it;
+  the customer's next message in the group drops them (section 4).
 
 `bots/src/API/Docs/Types.hs`:
 - `CIMeta`: the description of `itemPartial`.
@@ -500,16 +469,11 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - two members receive 15,999 characters whole;
   - the notification with the first and the last block;
   - then an edit of 15,999 characters.
-- "show the received text of a long message when the rest is lost" (R9, D9):
-  - a head without its continuation, then another message.
-- "show the received text of a long message when its author leaves" (R9, D9):
-  - a head without its continuation, then its author leaves.
-- "show the received text of a long message when the user removes its author" (R9, D9):
-  - a head without its continuation, then the user removes its author.
-- "keep a long message open for its rest after a reaction of its author" (R9, 2.1):
-  - a reaction between the head and its continuation; the continuation completes the item.
+- "keep a long message partial with its start when the rest is lost" (R9, D9, D26):
+  - a head without its continuation, then another message;
+  - the start keeps its text, without "edited", with `itemPartial`.
 - "drop continuations with SimpleX links where the group prohibits them, in the main scope only" (R6, 2.1):
-  - in the main scope the continuation is dropped, and the next message adds the line of D9;
+  - in the main scope the continuation is dropped, and the item keeps its start;
   - in a member support scope it completes the item.
 - "drop continuations that do not match the next part of the long message" (R3, R9, D22):
   - a continuation without a head;
@@ -518,8 +482,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - a continuation that matches no part;
   - a head announcing 4 continuations, shown as received;
   - no "bad signature" in a group without signatures.
-- "show an edit of a long message at once and complete it in place" (R3, R4, D9, D24):
-  - the edit releases the earlier start with the line of D9;
+- "show an edit of a long message at once and complete it in place" (R3, R4, D24):
+  - an edit of a partial item;
   - the edit's start is shown at once, and its continuation completes it.
 - "should send long channel post and its history" (R5, R6):
   - through a relay;
@@ -531,31 +495,29 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "should notify the last block of an as-new edit of long channel post" (R2, D17, choice 14):
   - the relay forwards the head and the last block of the edit with a notification.
 - "should refuse long channel post with an older relay" (R6, D5): `SELargeMsg`.
-- "should show the received text of long channel post when the rest is lost" (R6, R9):
-  - the member shows the text received and the line of D9;
-  - the relay shows the start only (2.1).
-- "should show the received text of signed long channel post at the owner's next post" (R9):
-  - a signed post without its continuation, then the owner's next signed post;
-  - the relay and the member show the text received and the line of D9.
 - "should show long channel post at once and complete it with each block" (R2, R3, R6, D20):
   - after the head, the member has the item with the start and `itemPartial`;
   - its text grows with the next block;
   - the last block completes it without "edited" and without `itemPartial`;
   - the relay forwards each block as it arrives.
 - "should complete long channel post with the continuation from another relay" (R9):
-  - a post without an author from one relay is not released by another relay's message;
+  - a post without an author from one relay, then another relay's message;
   - that relay's continuation completes it.
 - "should reject continuation that does not match signed long channel post" (R7, D22):
   - the relay drops it, and the matching continuation completes the item.
 - "should complete long channel post with a continuation after the edit time limit" (R3, 2.3, D25):
   - a continuation 4 days after its head completes the item.
-- "should send the received start of long channel post in history with the line of a lost rest" (R6, R9):
-  - a member who joins while the rest is expected gets the start with the line of D9;
+- "should send the received start of long channel post in history" (R6, R9, D26):
+  - a member who joins while the rest is expected gets the start;
   - the member keeps it when the rest arrives.
 
-Bots (U4, D20):
-- plugin `sessions.test.ts`: "passes a long message once, with its whole text";
-- support bot `bot.test.ts`: "long message: Grok answers once, at the update with its whole text".
+Bots (U4, D20, D26):
+- plugin `sessions.test.ts`:
+  - "passes a long message once, with its whole text";
+  - "passes the start of a member's long message whose rest never comes before that member's next message".
+- support bot `bot.test.ts`:
+  - "long message: Grok answers once, at the update with its whole text";
+  - "long message whose rest never comes: Grok answers the customer's next message with its start in history".
 
 Apps:
 - R11, D15, D16: the same title, text and buttons for an image in both apps; Send as file calls its action.

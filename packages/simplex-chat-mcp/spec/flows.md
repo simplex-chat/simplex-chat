@@ -1999,6 +1999,7 @@ Notes:
 - A long message arrives as its start with `itemPartial`, and its text grows in updates.
   The hub keeps it as a live message, and passes it once, at the update without `itemPartial`
   ([`isLive`](../src/messages.ts)).
+  When its rest never comes, it reaches Claude at its received text before that member's next message.
 
 Source: [`Session.onMessage`, `onUpdate`, `pass`, `keepLive`, `passLive`, `replyTo`, `prompt`, `deliver`, `bounded`, `Hub.onEvent`](../src/hub.ts), [`channelNotification`](../src/session.ts).
 

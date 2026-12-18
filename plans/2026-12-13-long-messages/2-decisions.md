@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D25 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D26 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -140,9 +140,9 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D9 (Q4). A lost continuation
 - Decision: when a continuation is lost, the recipient sees the text received.
-- Then a line in small font: "... (the rest was not received)".
-- Date: 2026-12-13.
-- Place: the decision page, Q4, option A.
+- The line in small font after it is not shown (D26).
+- Date: 2026-12-13; changed 2026-12-18.
+- Place: the decision page, Q4, option A; the change: D26.
 - Shapes:
   - R9;
   - part 3, section 2.1.
@@ -171,13 +171,13 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - images/1-13-ios-notifications.svg.
 
 ### D18 (Q12). Signed parts
-- Decision: a signed message whose rest was lost shows as signed, with the line of D9.
+- Decision: a signed message whose rest was lost shows as signed, with the text received.
 - Its head is signed, and lists its continuations (D22).
-- Date: 2026-12-13; changed 2026-12-15.
+- Date: 2026-12-13; changed 2026-12-15 and 2026-12-18 (D26).
 - Place: the SimpleX group of the session, the answer to Q12 on R7.
 - Shapes:
   - R7;
-  - images/1-10-signed-lost.svg.
+  - images/1-10-signed-lost.svg without its line in small font.
 
 ### D19 (Q12). Notes
 - Decision: notes keep no length limit, as today.
@@ -190,18 +190,17 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Decision: the head of a new message is shown at once as an ordinary message.
   - It has no LIVE mark and no typing dots.
 - Each continuation completes the same item in place, with no "edited" mark and no notification.
-- When the rest never comes, the start stays as it is.
-- The line of D9 follows the author's next message.
+- When the rest never comes, the start stays as it is (D26).
 - Relays forward each block as it arrives.
 - While the rest is expected, the item carries a mark in the API, so that bots and Claude act on the whole text.
-- Date: 2026-12-13.
+- Date: 2026-12-13; changed 2026-12-18 (D26).
 - Place: the decision page, Q13, option A.
   - Its note: a LIVE mark misleads, and a message is shown before it is complete.
 - Shapes:
   - U4;
   - R3, R6 and R9;
   - flows 4.1 and 4.3;
-  - images/1-11-r9-at-once.svg without its LIVE mark.
+  - images/1-11-r9-at-once.svg without its LIVE mark and its line in small font.
 
 ### D24. An edit shown at once, completed in place
 - Decision: the start of an edit of a long message replaces the item's text at once.
@@ -223,6 +222,20 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Shapes:
   - R3 and R9;
   - part 3, sections 2.1 and 2.3.
+
+### D26. A lost rest is not told apart
+- Decision: an item whose rest is still expected and an item whose rest was lost are the same.
+  - Only its rest, or an edit of it, ends a partial item.
+  - The item keeps the mark of D20 for as long as its rest has not arrived.
+  - No line follows the text received, at the author's next message or at any other event.
+- Bots that wait for the whole text hold a partial item in memory.
+  They pass it as it is at its author's next message, or whole when it completes.
+- Date: 2026-12-18.
+- Place: #8555, the owner's review of the cost of finding a partial item at each received message.
+  - Its note: telling the two apart is worth little, and a lost rest is very rare.
+- Shapes:
+  - R3, R7 and R9;
+  - part 3, sections 2.1, 3.3, 3.4 and 6.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.
