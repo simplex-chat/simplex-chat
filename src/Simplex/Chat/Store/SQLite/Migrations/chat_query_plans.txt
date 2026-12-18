@@ -8600,7 +8600,7 @@ SCAN chat_items
 
 Query: SELECT chat_item_id FROM chat_items WHERE user_id = ? AND contact_id = ? AND parts_expected IS NOT NULL
 Plan:
-SEARCH chat_items USING INDEX idx_chat_items_contacts_parts_expected (user_id=? AND contact_id=?)
+SEARCH chat_items USING INDEX idx_chat_items_contacts_item_viewed (user_id=? AND contact_id=?)
 
 Query: SELECT chat_item_id FROM chat_items WHERE user_id = ? AND contact_id = ? AND shared_msg_id = ? AND item_sent = ?
 Plan:
@@ -8628,11 +8628,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_group_shared_msg_id (user_
 
 Query: SELECT chat_item_id FROM chat_items WHERE user_id = ? AND group_id = ? AND parts_expected IS NOT NULL AND (group_member_id = ? OR item_signed_by_group_member_id = ?)
 Plan:
-SEARCH chat_items USING INDEX idx_chat_items_groups_parts_expected (user_id=? AND group_id=?)
+SEARCH chat_items USING INDEX idx_chat_items_groups_item_viewed (user_id=? AND group_id=?)
 
 Query: SELECT chat_item_id FROM chat_items WHERE user_id = ? AND group_id = ? AND parts_expected IS NOT NULL AND group_member_id IS NULL AND forwarded_by_group_member_id IS NOT DISTINCT FROM ?
 Plan:
-SEARCH chat_items USING INDEX idx_chat_items_groups_parts_expected (user_id=? AND group_id=? AND group_member_id=? AND forwarded_by_group_member_id=?)
+SEARCH chat_items USING INDEX idx_chat_items_group_shared_msg_id (user_id=? AND group_id=? AND group_member_id=?)
 
 Query: SELECT chat_item_id FROM chat_items WHERE user_id = ? AND group_id = ? AND shared_msg_id = ? AND item_sent = ? AND group_member_id = ?
 Plan:
