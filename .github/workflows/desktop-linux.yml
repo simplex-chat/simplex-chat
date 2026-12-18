@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       claude:
-        description: Also run the Claude job, which spends the Claude subscription's usage limits
+        description: Also run the Claude steps, which spend the Claude subscription's usage limits
         type: boolean
         default: false
       backend:
