@@ -8,11 +8,16 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutId
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.ChatController.appPrefs
@@ -208,7 +213,8 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
 
 @Composable
 fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongClick: () -> Unit) {
-  val image = rememberPreview(linkPreview.image) ?: emptyPicture
+  val preview = rememberPreview(linkPreview.image)
+  val image = preview ?: emptyPicture
   val shownSize = remember(linkPreview.image) { previewSize(linkPreview.image) }
   val tall = isTallMedia(shownSize.width, shownSize.height)
   Column(
@@ -218,11 +224,10 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
   ) {
     val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
     Image(
-      image,
+      remember(preview, shownSize) { if (preview != null) BitmapPainter(preview) else SizedEmptyPainter(shownSize) },
       stringResource(MR.strings.image_descr_link_preview),
       modifier = Modifier
         .fillMaxWidth()
-        .aspectRatio(shownSize.width.toFloat() / shownSize.height)
         .desktopModifyBlurredState(blurred, showMenu)
         .privacyBlur(true, image, blurred, chatViewScrollState.collectAsState(), onLongClick = onLongClick),
       contentScale = ContentScale.FillWidth,
@@ -235,6 +240,12 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
       Text(linkPreview.uri, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = MaterialTheme.colors.secondary)
     }
   }
+}
+
+private class SizedEmptyPainter(size: IntSize) : Painter() {
+  override val intrinsicSize = Size(size.width.toFloat(), size.height.toFloat())
+
+  override fun DrawScope.onDraw() {}
 }
 
 private fun normalizeImageUri(u: URL, imageUri: String) = when {
