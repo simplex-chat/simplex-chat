@@ -27,7 +27,8 @@ every other run has a group of its own.
 When a pull request is closed, merged or not, the workflow `pr-cleanup` cancels its runs that are queued or in progress,
 those of its merge queue entries included, waits until they complete,
 and deletes the Actions caches of `refs/pull/<number>/merge` and of its merge queue refs.
-It runs on `pull_request_target` with the base repository's token, limited to `actions: write`, and checks out no code;
+It runs on `pull_request_target`, which GitHub takes from the default branch for a pull request into any branch,
+with the base repository's token, limited to `actions: write`, and checks out no code;
 `test_pull_request_target_workflows_run_no_code_or_text_of_the_pull_request` of test_packages_release.py checks that
 such a workflow checks out no code and passes the pull request's fields to its scripts only in `env`.
 
@@ -57,7 +58,7 @@ Results:
 
 ### Scopes
 
-The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios and ios-core. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim.
+The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios, and on a dispatch also for ios-core. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim.
 
 #### core
 
@@ -135,9 +136,11 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 - Globs: `BUILD_CHANGES["ios-core"]` in packages_release.py:
   the Nix files (flake.nix, flake.lock, scripts/nix/**), cabal.project and simplex-chat.cabal,
   which set the C code of the iOS core and its compiler flags.
-- CI, in build-ios, on a dispatch, on a draft pull request,
+- CI, in build-ios, on a dispatch,
   and on a push to master or stable in simplex-chat/simplex-chat
-  that changes these files since the branch's previous head (`github.event.before`):
+  that changes these files since the branch's previous head (`github.event.before`);
+  a pull request does not build them, so a change of these files is tested before the merge
+  by a [dispatch](#dispatch) of build.yml on its branch:
   Nix 2.35.6 with the zw3rk Hydra's cache,
   then `aarch64-darwin-ios:lib:simplex-chat` of flake.nix, the iOS core that Hydra builds for releases
   (step "Build iOS core with Nix"),

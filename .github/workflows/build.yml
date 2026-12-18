@@ -95,7 +95,7 @@ jobs:
       haskell: ${{ steps.changes.outputs.haskell }}
       kotlin: ${{ steps.changes.outputs.kotlin }}
       ios: ${{ steps.changes.outputs.ios }}
-      ios-core: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == true) && steps.changes.outputs.ios-core || '' }}
+      ios-core: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.changes.outputs.ios-core || '' }}
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
@@ -420,7 +420,7 @@ jobs:
 
       - name: Restore library build directory from cache
         id: restore-build-lib
-        if: env.release != 'true' && matrix.libs && needs.maybe-release.outputs.core_changed && matrix.arch == 'x86_64' && (needs.maybe-release.outputs.reduced != 'true' || matrix.packages == true)
+        if: env.release != 'true' && ((matrix.libs && needs.maybe-release.outputs.core_changed && matrix.arch == 'x86_64' && (needs.maybe-release.outputs.reduced != 'true' || matrix.packages == true)) || (env.cache_o0 == 'true' && matrix.cache_libs))
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -462,7 +462,7 @@ jobs:
       # Also for pull requests that change the chat core, for the package tests.
       - name: Build library
         id: build-lib
-        if: matrix.libs && (needs.maybe-release.outputs.libs_tag || (needs.maybe-release.outputs.core_changed && matrix.arch == 'x86_64' && (needs.maybe-release.outputs.reduced != 'true' || matrix.packages == true)))
+        if: (matrix.libs && (needs.maybe-release.outputs.libs_tag || (needs.maybe-release.outputs.core_changed && matrix.arch == 'x86_64' && (needs.maybe-release.outputs.reduced != 'true' || matrix.packages == true)))) || (env.cache_o0 == 'true' && matrix.cache_libs)
         shell: docker exec -t builder sh -eu {0}
         run: |
           scripts/ci/prune-old-builds.sh dist-lib
@@ -889,6 +889,7 @@ jobs:
             ghc: ${{ needs.variables.outputs.GHC_VER }}
             hash: 'sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237'
             libs: ${{ github.event_name != 'push' }}
+            cache_libs: true
             kotlin: ${{ needs.maybe-release.outputs.kotlin == 'true' }}
             scope_tests: ${{ github.event_name != 'push' && needs.maybe-release.outputs.scopes != '' }}
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check audio' || '' }}
