@@ -43,23 +43,24 @@ fun renderScene(direction: LayoutDirection = LayoutDirection.Ltr, width: Int = 4
 
 fun ImageComposeScene.renderDecoded(nanoTime: Long): Image {
   var image = render(nanoTime)
-  while (awaitDecodes()) {
+  repeat(DECODED_RENDERS) {
+    awaitDecodes()
     Snapshot.sendApplyNotifications()
+    if (!hasInvalidations()) return image
     image = render(nanoTime)
   }
   return image
 }
 
-fun awaitDecodes(lanes: List<PictureLane<*>> = listOf(PictureDecoder.previews, PictureDecoder.pictures)): Boolean {
+fun awaitDecodes(lanes: List<PictureLane<*>> = listOf(PictureDecoder.previews, PictureDecoder.pictures)) {
   val deadline = System.nanoTime() + DECODES_WAIT_NANOS
-  var waited = false
   while (synchronized(PictureDecoder) { lanes.any { it.requests.isNotEmpty() } }) {
     check(System.nanoTime() < deadline) { "pictures are decoded within ${DECODES_WAIT_NANOS / 1_000_000_000L} s" }
-    waited = true
     Thread.sleep(1)
   }
-  return waited
 }
+
+private const val DECODED_RENDERS = 3
 
 private const val DECODES_WAIT_NANOS = 10_000_000_000L
 
