@@ -2916,9 +2916,11 @@ updateCIHasLink db hasLink' ci@ChatItem {meta = meta@CIMeta {itemId, hasLink = B
       pure ci {meta = meta {hasLink = BoolDef hasLink'}}
 
 setItemParts :: DB.Connection -> Maybe (NonEmpty MsgPart) -> ChatItem c d -> IO (ChatItem c d)
-setItemParts db parts ci@ChatItem {meta = meta@CIMeta {itemId}} = do
-  DB.execute db "UPDATE chat_items SET parts_expected = ? WHERE chat_item_id = ?" (encodeJSON <$> parts, itemId)
-  pure ci {meta = meta {itemPartial = justTrue $ isJust parts}}
+setItemParts db parts ci@ChatItem {meta = meta@CIMeta {itemId, itemPartial}}
+  | isNothing parts && isNothing itemPartial = pure ci
+  | otherwise = do
+      DB.execute db "UPDATE chat_items SET parts_expected = ? WHERE chat_item_id = ?" (encodeJSON <$> parts, itemId)
+      pure ci {meta = meta {itemPartial = justTrue $ isJust parts}}
 
 getItemParts :: DB.Connection -> ChatItemId -> IO (Maybe (NonEmpty MsgPart))
 getItemParts db itemId =

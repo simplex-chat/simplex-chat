@@ -67,6 +67,7 @@ import Database.SQLite.Simple (Only (..))
 import Simplex.Chat.Options.DB
 import Simplex.Chat.Terminal.Input (updateTermState)
 import Simplex.Chat.Terminal.Output (TerminalState (inputString), mkTermState)
+import Simplex.Messaging.Agent.Store.Common (withConnection)
 import System.Terminal (Key (TabKey))
 #endif
 
@@ -102,6 +103,9 @@ chatDirectTests = do
     it "send, quote and edit long message" testLongMessage
     it "complete long message with its reactions and links" testLongMessageContinued
     it "forward long message" testForwardLongMessage
+#if !defined(dbPostgres)
+    it "edit of a message without parts does not write its parts" testEditWithoutParts
+#endif
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
     it "initial chat pagination" testChatPaginationInitial
@@ -1300,6 +1304,21 @@ testForwardLongMessage =
       cath <# "bob> -> forwarded"
       cath <## ("      " <> replicate 999 'a')
       replicateM_ 15 $ cath <## replicate 999 'a'
+
+#if !defined(dbPostgres)
+testEditWithoutParts :: HasCallStack => TestParams -> IO ()
+testEditWithoutParts =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice #> "@bob hello"
+      bob <# "alice> hello"
+      alice ##> ("/_update item @2 " <> itemId 1 <> " text hey")
+      alice <# "@bob [edited] hey"
+      bob <# "alice> [edited] hey"
+      queries <- withConnection (chatStore $ chatController bob) $ readTVarIO . DB.slow
+      M.member "UPDATE chat_items SET parts_expected = ? WHERE chat_item_id = ?" queries `shouldBe` False
+#endif
 
 testChainAddressesMessage :: HasCallStack => TestParams -> IO ()
 testChainAddressesMessage ps =
