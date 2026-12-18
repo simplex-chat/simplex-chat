@@ -1538,11 +1538,10 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
           if isNothing fInvDescr_ && not (msgContentHasText mc)
             then pure []
             else do
-              let CIMeta {itemTs, itemSharedMsgId, itemTimed, showGroupAsSender, priority, itemPartial} = meta
+              let CIMeta {itemTs, itemSharedMsgId, itemTimed, showGroupAsSender, priority} = meta
                   quotedItemId_ = quoteItemId =<< quotedItem
                   fInv_ = (\(fInv, _, _, _) -> fInv) <$> fInvDescr_
                   (mc', _, mentions') = updatedMentionNames mc formattedText mentions
-                  historyMC = if itemPartial == Just True then fromMaybe mc' (withLostRest mc') else mc'
                   mentions'' = M.map (\CIMention {memberId} -> MsgMention {memberId}) mentions'
                   -- for channel messages default chat version range to membership range
                   senderVRange = maybe (memberChatVRange' membership) memberChatVRange' member_
@@ -1557,7 +1556,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                       pure (VMSigned MSSVerified sm chatMsg, receivedConts chatMsgEvent)
                 _ -> do
                   -- TODO [knocking] send history to other scopes too?
-                  (chatMsgEvent, _) <- withStore $ \db -> prepareGroupMsg db user gInfo Nothing showGroupAsSender historyMC mentions'' quotedItemId_ Nothing fInv_ itemTimed False (allowedPriority False priority)
+                  (chatMsgEvent, _) <- withStore $ \db -> prepareGroupMsg db user gInfo Nothing showGroupAsSender mc' mentions'' quotedItemId_ Nothing fInv_ itemTimed False (allowedPriority False priority)
                   let (headEvt, conts) = splitLongMsg senderVRange chatMsgEvent
                   pure (VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent = headEvt}, conts)
               fileDescrEvents <- case (fInvDescr_, itemSharedMsgId) of
@@ -2702,25 +2701,6 @@ sendGroupMsgConts gInfo members notification sharedMsgId conts =
     sendGroupSignedMessages_ gInfo members MsgFlags {notification = notification && n == length conts} ((Nothing, XMsgCont sharedMsgId cont) :| []) >>= \case
       (r :| [], _) -> void $ liftEither r
       _ -> throwChatError $ CEInternalError "sendGroupMsgConts: expected 1 message"
-
-releaseGroupPartialItem :: User -> GroupInfo -> Maybe GroupMemberId -> Maybe GroupMemberId -> CM ()
-releaseGroupPartialItem user gInfo@GroupInfo {groupId} authorId_ forwardedById_ =
-  withStore (\db -> getGroupPartialItem db user gInfo authorId_ forwardedById_) >>= \case
-    Just (CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemLive}, content}) -> do
-      cxt <- chatStoreCxt
-      (scopeInfo, ci') <- withStore $ \db -> do
-        scopeInfo <- getGroupChatScopeInfoForItem db cxt user gInfo (chatItemId' ci)
-        let updateContent mc = do
-              updateLastChatItemVersion db (chatItemId' ci) mc
-              updateGroupChatItem db user groupId ci (CIRcvMsgContent mc) False (itemLive == Just True) Nothing
-        (scopeInfo,) <$> liftIO (maybe (pure ci) updateContent (lostRestContent content) >>= setItemParts db Nothing)
-      toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci' ci)
-    _ -> pure ()
-
-lostRestContent :: CIContent 'MDRcv -> Maybe MsgContent
-lostRestContent = \case
-  CIRcvMsgContent mc -> withLostRest mc
-  _ -> Nothing
 
 sendGroupMessage' :: MsgEncodingI e => User -> GroupInfoKeys -> [GroupMember] -> ChatMsgEvent e -> CM SndMessage
 sendGroupMessage' user gInfo members chatMsgEvent =

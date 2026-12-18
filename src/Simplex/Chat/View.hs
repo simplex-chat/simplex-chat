@@ -454,9 +454,11 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
     | testView && showReceipts ->
         ttyUser u [sShow (length chatItems) <> " message statuses updated"]
     | otherwise -> []
-  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item ChatItem {meta = CIMeta {itemPartial, itemText = prevText}}) -> ttyUser u $ unmuted u chat item $ case itemPartial of
-    Just True -> viewItemContinued item prevText
-    _ -> viewItemUpdate chat item liveItems ts tz
+  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item@ChatItem {meta = CIMeta {itemText = newText}} ChatItem {meta = CIMeta {itemPartial, itemText = prevText}}) ->
+    ttyUser u $ unmuted u chat item $
+      if itemPartial == Just True && prevText `T.isPrefixOf` newText
+        then viewItemContinued item prevText
+        else viewItemUpdate chat item liveItems ts tz
   CEvtChatItemNotChanged u ci -> ttyUser u $ viewItemNotChanged ci
   CEvtChatItemReaction u added (ACIReaction _ _ chat reaction) -> ttyUser u $ unmutedReaction u chat reaction $ viewItemReaction showReactions chat reaction added ts tz
   CEvtChatItemsDeleted u deletions byUser timed -> ttyUser u $ viewChatItemsDeleted (unmuted u) deletions byUser timed ts tz testView

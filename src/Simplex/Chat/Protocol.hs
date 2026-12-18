@@ -1117,18 +1117,6 @@ updateChanged parts mc oldMC = case (parts, splittableText mc, splittableText ol
       conts = partsAfter start ps t
   _ -> mc /= oldMC
 
-releasesPartialItem :: CMEventTag e -> Bool
-releasesPartialItem = \case
-  XMsgNew_ -> True
-  XMsgUpdate_ -> True
-  XMsgDel_ -> True
-  XGrpLeave_ -> True
-  XDirectDel_ -> True
-  _ -> False
-
-withLostRest :: MsgContent -> Maybe MsgContent
-withLostRest mc = (\t -> mc {text = t <> "\n!- ... (the rest was not received)!"} :: MsgContent) <$> splittableText mc
-
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
 headStart ev = fromMaybe ev $ do
   (t, parts@(Just _), setText) <- eventText ev
