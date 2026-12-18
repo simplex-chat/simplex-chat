@@ -64,7 +64,7 @@ const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint3
 
 const char *webp_colour(const uint8_t *data, size_t size, Image *image);
 
-const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image);
+const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed);
 
 const char *webp_animation(const uint8_t *data, size_t size, Animation *animation, Image *metadata);
 

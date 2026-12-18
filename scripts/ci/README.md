@@ -95,11 +95,11 @@ The table is written to the job summary, after the line "Patches:" with the vari
 The A/B of a patch compares tables of one runner, with `none` or the patches before it among its variants,
 as the runners of one label differ in speed.
 
-The module's patches are cbits/media-sandbox/patches/<library>/*.patch for mozjpeg, stb and hs-jpeg-turbo.
+The module's patches are cbits/media-sandbox/patches/<library>/*.patch for mozjpeg, stb, hs-jpeg-turbo and libwebp.
 generate.sh copies a patched library into its work directory and applies the patches there with `patch -p1 -F0`.
 `SANDBOX_PATCHES` selects them: shell patterns of `<library>/<file>`, separated by spaces, `*` when unset.
-stb's 0005, whose function the module calls, is applied with any value,
-so that `none` applies it alone, and `mozjpeg/0001-*` the first patch of mozjpeg with it.
+stb's 0005 and libwebp's patch, whose functions the module calls, are applied with any value,
+so that `none` applies them alone, and `mozjpeg/0001-*` the first patch of mozjpeg with them.
 
 Local, after `cbits/media-sandbox/tools/prepare.sh`: `cabal bench picture-bench`, which writes picture-bench.md;
 for a variant, `SANDBOX_PATCHES='<patterns>' cbits/media-sandbox/tools/prepare.sh` before it.

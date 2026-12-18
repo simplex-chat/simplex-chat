@@ -12,7 +12,7 @@ work=$gen/work
 src=$work/src
 cc="$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -msimd128 -ffile-prefix-map=$root=."
 link="-mexec-model=reactor -Wl,--import-memory -Wl,--stack-first -Wl,-z,stack-size=1048576"
-read -ra selected <<< "${SANDBOX_PATCHES-*} stb/0005-*"
+read -ra selected <<< "${SANDBOX_PATCHES-*} stb/0005-* libwebp/*"
 
 patch_library() {
   local name=$1 dir=$2 patch pattern
@@ -62,8 +62,9 @@ mkdir -p "$src"
 patch_library mozjpeg hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg
 patch_library stb stb
 patch_library hs-jpeg-turbo hs-jpeg-turbo
+patch_library libwebp libwebp
 spng=$(path hs-jpeg-turbo/JuicyPixels-spng/cbits)
-webp_flags="-DNDEBUG -I $root/libwebp"
+webp_flags="-DNDEBUG -I $(path libwebp)"
 spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -I $spng -I $spng/libspng/spng -I $spng/miniz -I $root/wabt/third_party/simde"
 jpeg_flags="-DNO_GETENV -DNO_PUTENV -I $(path hs-jpeg-turbo/jpeg-turbo/cbits) -I $(path hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg)"
 tiff_flags="-I $root/libtiff/libtiff -I $root/zlib $jpeg_flags"

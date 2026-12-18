@@ -201,8 +201,7 @@ static const char *decode_image(size_t size, uint32_t width, uint32_t height, ui
   case FORMAT_PNG:
     return png_decode(size, width, height, four_channels, image, streamed);
   case FORMAT_WEBP:
-    error = webp_decode(whole, size, width, height, four_channels, image);
-    break;
+    return webp_decode(whole, size, width, height, four_channels, image, streamed);
   case FORMAT_GIF:
     error = gif_decode(whole, size, width, height, four_channels, image);
     break;

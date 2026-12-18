@@ -1,10 +1,12 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "guest.h"
 #include "src/webp/decode.h"
 #include "src/webp/demux.h"
 
 #define MAX_SCALE_DOWN 256
+#define FRAME_ROWS 32
 
 static const char *status_error(VP8StatusCode status)
 {
@@ -161,12 +163,97 @@ const char *webp_colour(const uint8_t *data, size_t size, Image *image)
   return error;
 }
 
-const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image)
+typedef struct {
+  uint8_t *rows;
+  uint32_t width;
+  uint32_t x;
+  uint32_t frame_width;
+  uint32_t layout;
+  int converted;
+} Canvas;
+
+static void canvas_rows(const Canvas *canvas, const uint8_t *decoded, uint32_t count)
+{
+  const size_t bytes = (size_t)canvas->width * count * 4;
+  size_t i;
+
+  memset(canvas->rows, 0, bytes);
+  for (i = 0; decoded && i < count; i++)
+    memcpy(canvas->rows + (i * canvas->width + canvas->x) * 4, decoded + i * canvas->frame_width * 4, (size_t)canvas->frame_width * 4);
+  for (i = 3; canvas->layout == LAYOUT_RGBX8 && i < bytes; i += 4)
+    canvas->rows[i] = 255;
+  if (canvas->converted)
+    colour_apply(canvas->rows, (size_t)canvas->width * count);
+  still_rows(canvas->rows, count, canvas->layout);
+}
+
+static void blank_rows(const Canvas *canvas, uint32_t from, uint32_t to)
+{
+  uint32_t y, count;
+
+  for (y = from; y < to; y += count) {
+    count = to - y < FRAME_ROWS ? to - y : FRAME_ROWS;
+    canvas_rows(canvas, NULL, count);
+  }
+}
+
+static void frame_rows(void *opaque, const uint8_t *rows, int y, int count)
+{
+  (void)y;
+  canvas_rows(opaque, rows, (uint32_t)count);
+}
+
+static const char *stream_frame(const WebPIterator *iter, uint32_t canvas_width, uint32_t canvas_height, uint32_t width, uint32_t height, int animated,
+                                Image *image)
+{
+  WebPDecoderConfig config;
+  VP8StatusCode status;
+  Canvas canvas;
+  uint8_t *rows;
+  int x, y, w, h;
+
+  if (!WebPInitDecoderConfig(&config))
+    return status_error(VP8_STATUS_INVALID_PARAM);
+  if ((status = WebPGetFeatures(iter->fragment.bytes, iter->fragment.size, &config.input)) != VP8_STATUS_OK)
+    return status_error(status);
+  image->layout = animated || config.input.has_alpha ? LAYOUT_RGBA8 : LAYOUT_RGBX8;
+  scaled_span(canvas_width, width, iter->x_offset, config.input.width, &x, &w);
+  scaled_span(canvas_height, height, iter->y_offset, config.input.height, &y, &h);
+  canvas = (Canvas){malloc((size_t)width * FRAME_ROWS * 4), width, (uint32_t)x, (uint32_t)w, image->layout, colour_prepare(image, image->layout)};
+  if (!canvas.rows || !(rows = malloc((size_t)w * FRAME_ROWS * 4)))
+    return "image is too large";
+  config.output.colorspace = MODE_RGBA;
+  config.output.is_external_memory = 1;
+  config.output.u.RGBA.rgba = rows;
+  config.output.u.RGBA.stride = w * 4;
+  config.output.u.RGBA.size = (size_t)w * h * 4;
+  if (w != config.input.width || h != config.input.height) {
+    config.options.use_scaling = 1;
+    config.options.scaled_width = w;
+    config.options.scaled_height = h;
+  }
+  blank_rows(&canvas, 0, (uint32_t)y);
+  if ((status = WebPDecodeRows(iter->fragment.bytes, iter->fragment.size, &config, rows, frame_rows, &canvas)) != VP8_STATUS_OK)
+    return status_error(status);
+  blank_rows(&canvas, (uint32_t)(y + h), height);
+  free(rows);
+  free(canvas.rows);
+  return NULL;
+}
+
+static int lossy_frame(const WebPIterator *iter)
+{
+  WebPBitstreamFeatures features;
+
+  return WebPGetFeatures(iter->fragment.bytes, iter->fragment.size, &features) == VP8_STATUS_OK && features.format == 1;
+}
+
+const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed)
 {
   WebPDemuxer *demux;
   WebPIterator iter;
   uint32_t canvas_width, canvas_height;
-  int animated;
+  int animated, lossy = 0;
   const char *error = open_demuxer(data, size, &demux, &canvas_width, &canvas_height);
 
   if (!error && ((uint64_t)width * MAX_SCALE_DOWN < canvas_width || width > canvas_width || (uint64_t)height * MAX_SCALE_DOWN < canvas_height ||
@@ -174,16 +261,20 @@ const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32
     error = "invalid decode options";
   if (!error) {
     animated = (WebPDemuxGetI(demux, WEBP_FF_FORMAT_FLAGS) & ANIMATION_FLAG) != 0;
+    read_chunk(demux, "ICCP", &image->icc, &image->icc_size);
     if (!WebPDemuxGetFrame(demux, 1, &iter)) {
       error = "invalid WebP container";
     } else {
-      error = decode_frame(&iter, canvas_width, canvas_height, width, height, animated, four_channels, image);
+      lossy = streamed && lossy_frame(&iter);
+      error = lossy ? stream_frame(&iter, canvas_width, canvas_height, width, height, animated, image)
+                    : decode_frame(&iter, canvas_width, canvas_height, width, height, animated, four_channels, image);
       WebPDemuxReleaseIterator(&iter);
     }
   }
-  if (!error) {
-    read_chunk(demux, "ICCP", &image->icc, &image->icc_size);
+  if (!error && !lossy) {
     colour_convert(image, (size_t)width * height);
+    if (streamed)
+      still_rows(image->pixels, height, image->layout);
   }
   WebPDemuxDelete(demux);
   return error;

@@ -1,0 +1,185 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 00:00:00 +0000
+Subject: [PATCH] dec: write the rows of a lossy picture to a row sink
+
+WebPDecodeRows decodes a lossy picture as WebPDecode does, into RGB or RGBA, with the same emitters: point sampling or fancy upsampling, the rescaler, and the alpha rows.  Each call of the output function writes its finished rows into 'rows', from the first row that the previous call left unfinished, and passes them to 'sink' with their first row's index, so that the caller holds the rows of one call instead of the whole picture.  'config->output' is external memory whose size covers the whole picture, as WebPDecode checks it; only 'rows' is written, and it holds 32 rows of the output's stride, as one call writes at most 25 rows: 16 of a macroblock row, 8 of the loop filter's delay and 1 of the fancy upsampler's.
+
+libwebp's public API has no such output: WebPDecode and WebPIDecode write into one buffer of the whole picture, and a crop of each strip decodes the picture from its top again.  WebPDecodeRows refuses lossless pictures, which the caller decodes with WebPDecode.
+---
+ src/dec/io_dec.c    | 23 ++++++++++++++++-------
+ src/dec/webp_dec.c  | 32 ++++++++++++++++++++++++++++++++
+ src/dec/webpi_dec.h |  4 ++++
+ src/webp/decode.h   | 10 ++++++++++
+ 4 files changed, 62 insertions(+), 7 deletions(-)
+
+diff --git a/src/dec/io_dec.c b/src/dec/io_dec.c
+index b423a08..4aa3a69 100644
+--- a/src/dec/io_dec.c
++++ b/src/dec/io_dec.c
+@@ -29,6 +29,12 @@
+ 
+ WEBP_ASSUME_UNSAFE_INDEXABLE_ABI
+ 
++static uint8_t* RGBARow(const WebPDecParams* const p, int y) {
++  const WebPRGBABuffer* const buf = &p->output->u.RGBA;
++  return (p->rows != NULL) ? p->rows + (ptrdiff_t)(y - p->last_y) * buf->stride
++                           : buf->rgba + (ptrdiff_t)y * buf->stride;
++}
++
+ //------------------------------------------------------------------------------
+ // Main YUV<->RGB conversion functions
+ 
+@@ -52,7 +58,7 @@ static int EmitYUV(const VP8Io* const io, WebPDecParams* const p) {
+ static int EmitSampledRGB(const VP8Io* const io, WebPDecParams* const p) {
+   WebPDecBuffer* const output = p->output;
+   WebPRGBABuffer* const buf = &output->u.RGBA;
+-  uint8_t* const dst = buf->rgba + (ptrdiff_t)io->mb_y * buf->stride;
++  uint8_t* const dst = RGBARow(p, io->mb_y);
+   WebPSamplerProcessPlane(io->y, io->y_stride, io->u, io->v, io->uv_stride, dst,
+                           buf->stride, io->mb_w, io->mb_h,
+                           WebPSamplers[output->colorspace]);
+@@ -66,7 +72,7 @@ static int EmitSampledRGB(const VP8Io* const io, WebPDecParams* const p) {
+ static int EmitFancyRGB(const VP8Io* const io, WebPDecParams* const p) {
+   int num_lines_out = io->mb_h;  // a priori guess
+   const WebPRGBABuffer* const buf = &p->output->u.RGBA;
+-  uint8_t* dst = buf->rgba + (ptrdiff_t)io->mb_y * buf->stride;
++  uint8_t* dst = RGBARow(p, io->mb_y);
+   WebPUpsampleLinePairFunc upsample = WebPUpsamplers[p->output->colorspace];
+   const uint8_t* cur_y = io->y;
+   const uint8_t* cur_u = io->u;
+@@ -190,7 +196,7 @@ static int EmitAlphaRGB(const VP8Io* const io, WebPDecParams* const p,
+     const WebPRGBABuffer* const buf = &p->output->u.RGBA;
+     int num_rows;
+     const int start_y = GetAlphaSourceRow(io, &alpha, &num_rows);
+-    uint8_t* const base_rgba = buf->rgba + (ptrdiff_t)start_y * buf->stride;
++    uint8_t* const base_rgba = RGBARow(p, start_y);
+     uint8_t* const dst = base_rgba + (alpha_first ? 0 : 3);
+     const int has_alpha =
+         WebPDispatchAlpha(alpha, io->width, mb_w, num_rows, dst, buf->stride);
+@@ -214,7 +220,7 @@ static int EmitAlphaRGBA4444(const VP8Io* const io, WebPDecParams* const p,
+     const WebPRGBABuffer* const buf = &p->output->u.RGBA;
+     int num_rows;
+     const int start_y = GetAlphaSourceRow(io, &alpha, &num_rows);
+-    uint8_t* const base_rgba = buf->rgba + (ptrdiff_t)start_y * buf->stride;
++    uint8_t* const base_rgba = RGBARow(p, start_y);
+ #if (WEBP_SWAP_16BIT_CSP == 1)
+     uint8_t* alpha_dst = base_rgba;
+ #else
+@@ -391,7 +397,7 @@ static int ExportRGB(WebPDecParams* const p, int y_pos) {
+   const WebPYUV444Converter convert =
+       WebPYUV444Converters[p->output->colorspace];
+   const WebPRGBABuffer* const buf = &p->output->u.RGBA;
+-  uint8_t* dst = buf->rgba + (ptrdiff_t)y_pos * buf->stride;
++  uint8_t* dst = RGBARow(p, y_pos);
+   int num_lines_out = 0;
+   // For RGB rescaling, because of the YUV420, current scan position
+   // U/V can be +1/-1 line from the Y one.  Hence the double test.
+@@ -438,7 +444,7 @@ static int EmitRescaledRGB(const VP8Io* const io, WebPDecParams* const p) {
+ 
+ static int ExportAlpha(WebPDecParams* const p, int y_pos, int max_lines_out) {
+   const WebPRGBABuffer* const buf = &p->output->u.RGBA;
+-  uint8_t* const base_rgba = buf->rgba + (ptrdiff_t)y_pos * buf->stride;
++  uint8_t* const base_rgba = RGBARow(p, y_pos);
+   const WEBP_CSP_MODE colorspace = p->output->colorspace;
+   const int alpha_first = (colorspace == MODE_ARGB || colorspace == MODE_Argb);
+   uint8_t* dst = base_rgba + (alpha_first ? 0 : 3);
+@@ -465,7 +471,7 @@ static int ExportAlpha(WebPDecParams* const p, int y_pos, int max_lines_out) {
+ static int ExportAlphaRGBA4444(WebPDecParams* const p, int y_pos,
+                                int max_lines_out) {
+   const WebPRGBABuffer* const buf = &p->output->u.RGBA;
+-  uint8_t* const base_rgba = buf->rgba + (ptrdiff_t)y_pos * buf->stride;
++  uint8_t* const base_rgba = RGBARow(p, y_pos);
+ #if (WEBP_SWAP_16BIT_CSP == 1)
+   uint8_t* alpha_dst = base_rgba;
+ #else
+@@ -689,6 +695,9 @@ WEBP_NODISCARD static int CustomPut(const VP8Io* io) {
+   if (p->emit_alpha != NULL) {
+     p->emit_alpha(io, p, num_lines_out);
+   }
++  if (p->sink != NULL && num_lines_out > 0) {
++    p->sink(p->sink_opaque, p->rows, p->last_y, num_lines_out);
++  }
+   p->last_y += num_lines_out;
+   return 1;
+ }
+diff --git a/src/dec/webp_dec.c b/src/dec/webp_dec.c
+index 45e1edc..a56c162 100644
+--- a/src/dec/webp_dec.c
++++ b/src/dec/webp_dec.c
+@@ -900,6 +900,38 @@ VP8StatusCode WebPDecode(const uint8_t* WEBP_COUNTED_BY(data_size) data,
+   return status;
+ }
+ 
++VP8StatusCode WebPDecodeRows(const uint8_t* WEBP_COUNTED_BY(data_size) data,
++                             size_t data_size, WebPDecoderConfig* config,
++                             uint8_t* rows, WebPRowSink sink, void* opaque) {
++  WebPDecParams params;
++  VP8StatusCode status;
++
++  if (config == NULL || rows == NULL || sink == NULL ||
++      config->output.is_external_memory != 1 ||
++      !WebPIsRGBMode(config->output.colorspace) || config->options.flip) {
++    return VP8_STATUS_INVALID_PARAM;
++  }
++
++  status = GetFeatures(data, data_size, &config->input);
++  if (status != VP8_STATUS_OK) {
++    if (status == VP8_STATUS_NOT_ENOUGH_DATA) {
++      return VP8_STATUS_BITSTREAM_ERROR;
++    }
++    return status;
++  }
++  if (config->input.format != 1) {
++    return VP8_STATUS_UNSUPPORTED_FEATURE;
++  }
++
++  WebPResetDecParams(&params);
++  params.options = &config->options;
++  params.output = &config->output;
++  params.rows = rows;
++  params.sink = sink;
++  params.sink_opaque = opaque;
++  return DecodeInto(data, data_size, &params);
++}
++
+ //------------------------------------------------------------------------------
+ // Cropping and rescaling.
+ 
+diff --git a/src/dec/webpi_dec.h b/src/dec/webpi_dec.h
+index c17e95c..8b5b016 100644
+--- a/src/dec/webpi_dec.h
++++ b/src/dec/webpi_dec.h
+@@ -54,6 +54,10 @@ struct WebPDecParams {
+   OutputFunc emit;               // output RGB or YUV samples
+   OutputAlphaFunc emit_alpha;    // output alpha channel
+   OutputRowFunc emit_alpha_row;  // output one line of rescaled alpha values
++
++  uint8_t* rows;
++  WebPRowSink sink;
++  void* sink_opaque;
+ };
+ 
+ // Should be called first, before any use of the WebPDecParams object.
+diff --git a/src/webp/decode.h b/src/webp/decode.h
+index a576db9..39bee28 100644
+--- a/src/webp/decode.h
++++ b/src/webp/decode.h
+@@ -545,6 +545,16 @@ WEBP_EXTERN VP8StatusCode WebPDecode(const uint8_t* WEBP_COUNTED_BY(data_size)
+                                      size_t data_size,
+                                      WebPDecoderConfig* config);
+ 
++typedef void (*WebPRowSink)(void* opaque, const uint8_t* rows, int y,
++                            int count);
++
++WEBP_EXTERN VP8StatusCode WebPDecodeRows(const uint8_t* WEBP_COUNTED_BY(
++                                             data_size) data,
++                                         size_t data_size,
++                                         WebPDecoderConfig* config,
++                                         uint8_t* rows, WebPRowSink sink,
++                                         void* opaque);
++
+ #ifdef __cplusplus
+ }  // extern "C"
+ #endif
