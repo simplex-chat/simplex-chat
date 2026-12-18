@@ -3654,7 +3654,7 @@ private suspend fun tryBlockAndSetLoadingMore(loadingMoreItems: MutableState<Boo
 }
 
 sealed class ProviderMedia {
-  data class Image(val file: CryptoFile, val animated: Boolean, val image: ImageBitmap): ProviderMedia()
+  data class Image(val file: CryptoFile, val ciFile: CIFile?, val preview: String): ProviderMedia()
   data class Video(val uri: URI, val fileSource: CryptoFile?, val preview: String): ProviderMedia()
 }
 
@@ -3694,11 +3694,10 @@ fun providerForGallery(
       val item = item(internalIndex, initialChatId)?.second ?: return null
       return when (item.content.msgContent) {
         is MsgContent.MCImage -> {
-          val res = runBlocking { getLoadedImage(item.file, previewSize((item.content.msgContent as MsgContent.MCImage).image)) }
-          val filePath = getLoadedFilePath(item.file)
-          if (res != null && filePath != null) {
-            val (imageBitmap: ImageBitmap, animated: Boolean) = res
-            ProviderMedia.Image(CryptoFile(filePath, item.file?.fileSource?.cryptoArgs), animated, imageBitmap)
+          val remoteFile = item.file?.fileSource?.filePath?.takeIf { chatModel.connectedToRemote() && item.file?.loaded == true }
+          val filePath = if (remoteFile != null) getAppFilePath(remoteFile) else getLoadedFilePath(item.file)
+          if (filePath != null) {
+            ProviderMedia.Image(CryptoFile(filePath, item.file?.fileSource?.cryptoArgs), item.file, (item.content.msgContent as MsgContent.MCImage).image)
           } else null
         }
         is MsgContent.MCVideo -> {

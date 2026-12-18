@@ -172,6 +172,8 @@ actual fun getAppFileUri(fileName: String): URI =
 
 internal fun loadedImageKey(file: CIFile): String = "${file.fileId} ${file.fileSource?.filePath}"
 
+private const val MAX_THUMBNAIL_DIMENSION = 1000
+
 private val loadedImageCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
   object : LruCache<String, Pair<ImageBitmap, Boolean>>(memoryClassMB * 1024 * 1024 / 8) {
@@ -196,7 +198,7 @@ actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize): Pair<ImageBi
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
     val key = loadedImageKey(file)
-    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, sourceBox)?.also { loadedImageCache.put(key, it) }
+    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, coverBox(MAX_THUMBNAIL_DIMENSION, preview))?.also { loadedImageCache.put(key, it) }
   } else {
     null
   }

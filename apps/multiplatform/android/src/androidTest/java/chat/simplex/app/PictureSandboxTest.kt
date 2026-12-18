@@ -32,9 +32,15 @@ import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatPrepareImage
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.pictureSize
+import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
+import chat.simplex.common.views.chat.item.ImageFullScreenView
+import chat.simplex.common.views.chat.item.ImageGalleryProvider
+import chat.simplex.common.views.helpers.clearImageCaches
+import chat.simplex.common.views.helpers.getLoadedImage
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -259,6 +265,45 @@ class PictureSandboxTest {
       chatImageOpen = open
       chatImageNextFrame = nextFrame
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun theFullScreenShowsTheChatsPictureThenItsOwnDecodedOffTheMainThread() {
+    val name = "full-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.RED)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.GREEN), Base64.NO_WRAP)
+    val fullDecode = CountDownLatch(1)
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    try {
+      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      picture.writeBytes(solid(android.graphics.Color.BLUE))
+      val decodes = recordDecodes(mapOf(path to fullDecode))
+      val gallery = object : ImageGalleryProvider {
+        override val initialIndex = 0
+        override val totalMediaSize = mutableStateOf(1)
+        override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file, preview) else null
+        override fun currentPageChanged(index: Int) {}
+        override fun scrollToStart() {}
+        override fun onDismiss(index: Int) {}
+      }
+      ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+        scenario.onActivity { it.setContent { ImageFullScreenView({ gallery }) {} } }
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown { width, height -> width / 2 to height / 2 } == "red" }
+        fullDecode.countDown()
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown { width, height -> width / 2 to height / 2 } == "blue" }
+      }
+      assertTrue(decodes.isNotEmpty())
+      assertTrue("decoded on the main thread", decodes.none { it == Looper.getMainLooper().thread })
+    } finally {
+      fullDecode.countDown()
+      chatImageOpen = open
+      chatImageNextFrame = nextFrame
+      clearImageCaches()
       picture.delete()
     }
   }

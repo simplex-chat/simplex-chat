@@ -6,6 +6,7 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Bundle
 import android.util.Base64
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import chat.simplex.common.model.CryptoFile
@@ -40,7 +41,7 @@ class PictureBenchTest {
     instrumentation.sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, lines.joinToString("") { "BENCH $it\n" }) })
   }
 
-  private class Picture(val name: String, val file: File)
+  private class Picture(val name: String, val file: File, val landscape: Boolean)
 
   private fun pictures(): List<Picture> {
     fun written(name: String, format: Bitmap.CompressFormat, bitmap: () -> Bitmap) =
@@ -66,9 +67,9 @@ class PictureBenchTest {
       }
     }
     return listOf(
-      Picture("photo 4032 x 3024 JPEG", written("photo.jpg", Bitmap.CompressFormat.JPEG) { photo(4032, 3024) }),
-      Picture("photo 1600 x 1200 JPEG", written("chat-photo.jpg", Bitmap.CompressFormat.JPEG) { photo(1600, 1200) }),
-      Picture("screenshot 1179 x 2556 PNG", written("screenshot.png", Bitmap.CompressFormat.PNG) { screenshot(1179, 2556) }),
+      Picture("photo 4032 x 3024 JPEG", written("photo.jpg", Bitmap.CompressFormat.JPEG) { photo(4032, 3024) }, true),
+      Picture("photo 1600 x 1200 JPEG", written("chat-photo.jpg", Bitmap.CompressFormat.JPEG) { photo(1600, 1200) }, true),
+      Picture("screenshot 1179 x 2556 PNG", written("screenshot.png", Bitmap.CompressFormat.PNG) { screenshot(1179, 2556) }, false),
     )
   }
 
@@ -116,8 +117,10 @@ class PictureBenchTest {
   private fun displayRows(): List<String> = pictures().flatMap { picture ->
     val bytes = picture.file.readBytes()
     val preview = previewUri(picture)
+    val shown = if (picture.landscape) IntSize(2, 1) else IntSize(1, 2)
     listOf(
-      Triple("chat and full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, sourceBox).let { it.width to it.height } }),
+      Triple("chat", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, coverBox(1000, shown)).let { it.width to it.height } }),
+      Triple("full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, sourceBox).let { it.width to it.height } }),
       Triple("its preview, ${preview.length} characters", { masterPreview(preview).let { it.width to it.height } }, { coreDecode(preview, pictureBox).let { it.width to it.height } }),
     ).map { (shownAs, master, core) ->
       val (masterMs, masterSize) = timed(master)

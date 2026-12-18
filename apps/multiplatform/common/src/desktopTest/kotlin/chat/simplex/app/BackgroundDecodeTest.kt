@@ -9,22 +9,31 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.platform.*
+import chat.simplex.common.simplexWindowState
+import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
+import chat.simplex.common.views.chat.item.ImageFullScreenView
+import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
+import chat.simplex.common.views.helpers.getLoadedImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.swing.Swing
 import org.jetbrains.skia.Bitmap
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -82,6 +91,52 @@ class BackgroundDecodeTest {
       pictureDecode.countDown()
       pictures.close()
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun theFullScreenShowsTheChatsPictureThenItsOwnDecodedOutsideTheComposition() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN))
+    val name = "picture-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.RED)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val fullDecode = CountDownLatch(1)
+    val windowState = simplexWindowState.windowState
+    val pictures = FakePictures()
+    try {
+      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      picture.writeBytes(png(java.awt.Color.BLUE))
+      val decodes = recordDecodes(mapOf(path to fullDecode))
+      simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
+      val gallery = object : ImageGalleryProvider {
+        override val initialIndex = 0
+        override val totalMediaSize = mutableStateOf(1)
+        override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file, preview) else null
+        override fun currentPageChanged(index: Int) {}
+        override fun scrollToStart() {}
+        override fun onDismiss(index: Int) {}
+      }
+      runBlocking(Dispatchers.Swing) {
+        val composition = Thread.currentThread()
+        ImageComposeScene(400, 300, Density(1f), coroutineContext = Dispatchers.Unconfined) {
+          ImageFullScreenView({ gallery }) {}
+        }.use { scene ->
+          assertEquals("red", scene.shown(200, 150))
+          until { decodes.isNotEmpty() }
+          fullDecode.countDown()
+          awaitDecodes()
+          assertEquals("blue", scene.shown(200, 150))
+        }
+        assertTrue(decodes.none { it == composition }, "decoded on the composition's thread")
+      }
+    } finally {
+      fullDecode.countDown()
+      simplexWindowState.windowState = windowState
+      pictures.close()
       clearImageCaches()
       picture.delete()
     }

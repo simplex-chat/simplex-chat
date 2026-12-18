@@ -38,9 +38,7 @@ internal val pinchZooms = MutableSharedFlow<Float>(extraBufferCapacity = Int.MAX
 
 @Composable
 actual fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap) {
-  // Decoded once, as an animation recomposes this on every frame
-  val still = remember(file) { decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, sourceBox)?.first ?: imageBitmap }
-  val image = if (animated) rememberAnimatedImage(file, still) else still
+  val image = if (animated) rememberAnimatedImage(file, imageBitmap) else imageBitmap
   Image(
     image,
     contentDescription = stringResource(MR.strings.image_descr),

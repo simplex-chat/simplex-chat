@@ -10,7 +10,6 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -29,10 +28,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
 import org.jetbrains.skia.Bitmap
-import org.jetbrains.skia.Image
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Base64
 import javax.imageio.ImageIO
 import kotlin.math.pow
 import kotlin.test.Test
@@ -62,7 +61,7 @@ class ImageFullScreenZoomTest {
     private val files = mutableMapOf<ByteArray, CryptoFile>()
     override val initialIndex = 0
     override val totalMediaSize = mutableStateOf(1)
-    override fun getMedia(index: Int) = if (index == 0) data().let { ProviderMedia.Image(file(it), false, Image.makeFromEncoded(it).toComposeImageBitmap()) } else null
+    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(file(data()), null, "data:image/png;base64," + Base64.getEncoder().encodeToString(image)) else null
     private fun file(bytes: ByteArray) = files.getOrPut(bytes) {
       CryptoFile(File.createTempFile("gallery", ".png").apply { writeBytes(bytes); deleteOnExit() }.absolutePath, null)
     }
@@ -118,7 +117,11 @@ class ImageFullScreenZoomTest {
       runBlocking(Dispatchers.Swing) {
         ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
           wrapper { ImageFullScreenView({ provider }) { closed = true } }
-        }.use { scene -> scene.test { closed } }
+        }.use { scene ->
+          scene.renderDecoded(0)
+          scene.test { closed }
+          awaitDecodes()
+        }
       }
     }
   }
