@@ -1718,16 +1718,15 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     existing_ <- withStore' $ \db -> eitherToMaybe <$> runExceptT (getGroupMemberByMemberId db cxt user gInfo joiningMemberId)
                     let signed = memberSigned gInfo joiningMemberId joiningKey signedMsg_
                     case existing_ of
-                      Just prevMem
-                        | memberRemoved prevMem -> do
+                      Just mem
+                        | memberRemoved mem -> do
                             dropRequest invId
                             messageError "memberJoinRequestViaRelay: rejected join with the member ID of a member that left or was removed"
-                      Just rosterMem
                         -- a privileged memberId's key is owner-authoritative (the roster); the joiner must prove
                         -- possession of that exact key, otherwise this is an attempt to impersonate it
-                        | isRosterRole (memberRole' rosterMem) ->
-                            if verifyKey gInfo rosterMem signed
-                              then acceptJoin g signed (Just rosterMem) (memberRole' rosterMem)
+                        | isRosterRole (memberRole' mem) ->
+                            if verifyKey gInfo mem signed
+                              then acceptJoin g signed (Just mem) (memberRole' mem)
                               else do
                                 dropRequest invId
                                 messageError "memberJoinRequestViaRelay: rejected join claiming privileged memberId (key mismatch or invalid signature)"
