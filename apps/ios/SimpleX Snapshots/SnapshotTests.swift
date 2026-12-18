@@ -2717,12 +2717,12 @@ final class PictureSandboxTests: XCTestCase {
 
     @MainActor
     func testEndedAnimationClosesItsPicture() throws {
-        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 1, secondFrameCodes: [0x44, 0x01]), fileId: 9301), [1, 1])
-        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 0, secondFrameCodes: [0xFF, 0xFF]), fileId: 9302), [1, 1])
+        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 1), fileId: 9301), [1, 1])
+        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 0), fileId: 9302, failingFrame: 2), [1, 1])
     }
 
     @MainActor
-    private func closesWhileShownAndAfterRemoval(_ gif: Data, fileId: Int64) throws -> [Int] {
+    private func closesWhileShownAndAfterRemoval(_ gif: Data, fileId: Int64, failingFrame: Int? = nil) throws -> [Int] {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "closed-\(UUID().uuidString).gif"
@@ -2744,6 +2744,13 @@ final class PictureSandboxTests: XCTestCase {
             close(handle)
         }
         defer { chatImageClose = close }
+        var frames = 0
+        let next = chatImageNextFrame
+        chatImageNextFrame = { image, pixels, rowBytes, height, bgra in
+            frames += 1
+            return frames == failingFrame ? -1 : next(image, pixels, rowBytes, height, bgra)
+        }
+        defer { chatImageNextFrame = next }
         let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
         let window = UIWindow(windowScene: windowScene)
         window.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
@@ -2882,13 +2889,11 @@ final class PictureSandboxTests: XCTestCase {
         return data as Data
     }
 
-    private func twoFrameGif(loops: UInt8, secondFrameCodes: [UInt8]) -> Data {
-        func frame(_ codes: [UInt8]) -> [UInt8] {
-            [0x21, 0xF9, 0x04, 0x00, 0x05, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, UInt8(codes.count)] + codes + [0x00]
-        }
+    private func twoFrameGif(loops: UInt8) -> Data {
         let header: [UInt8] = Array("GIF89a".utf8) + [0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF]
         let netscape: [UInt8] = [0x21, 0xFF, 0x0B] + Array("NETSCAPE2.0".utf8) + [0x03, 0x01, loops, 0x00, 0x00]
-        return Data(header + netscape + frame([0x44, 0x01]) + frame(secondFrameCodes) + [0x3B])
+        let frame: [UInt8] = [0x21, 0xF9, 0x04, 0x00, 0x05, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00]
+        return Data(header + netscape + frame + frame + [0x3B])
     }
 
     private func file(_ name: String, _ data: Data) throws -> URL {

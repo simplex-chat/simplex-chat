@@ -61,6 +61,10 @@ public var chatImageOpen: (UnsafeMutablePointer<CChar>?, UnsafeMutablePointer<CC
     chat_image_open($0, $1, $2, $3, $4, $5, $6)
 }
 
+public var chatImageNextFrame: (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>, Int32, Int32, Int32) -> Int32 = {
+    chat_image_next_frame($0, $1, $2, $3, $4)
+}
+
 public var chatImageClose: (UnsafeMutableRawPointer) -> Void = { chat_image_close($0) }
 
 public final class PictureFrames {
@@ -92,7 +96,7 @@ public final class PictureFrames {
         let rowBytes = (width * 4 + FRAME_ROW_ALIGNMENT - 1) / FRAME_ROW_ALIGNMENT * FRAME_ROW_ALIGNMENT
         let size = rowBytes * height
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
-        let duration = chat_image_next_frame(handle, pixels, Int32(rowBytes), Int32(height), 1)
+        let duration = chatImageNextFrame(handle, pixels, Int32(rowBytes), Int32(height), 1)
         guard duration >= 0,
               let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
         else {
