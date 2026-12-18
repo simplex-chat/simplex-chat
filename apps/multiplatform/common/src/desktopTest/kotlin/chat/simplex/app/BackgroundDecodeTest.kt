@@ -9,7 +9,6 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import chat.simplex.common.model.CIFile
@@ -54,48 +53,33 @@ class BackgroundDecodeTest {
     val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE)) }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val composition = Thread.currentThread()
-    val decodes = Collections.synchronizedList(mutableListOf<Thread>())
-    val sized = Collections.synchronizedList(mutableListOf<String>())
+    val previewDecode = CountDownLatch(1)
     val pictureDecode = CountDownLatch(1)
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
-    val size = chatImageSize
     val pictures = FakePictures()
     try {
       appPrefs.privacyMediaBlurRadius.set(0)
-      val open = chatImageOpen
-      val nextFrame = chatImageNextFrame
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
-        decodes += Thread.currentThread()
-        if (source == path) pictureDecode.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
-      }
-      chatImageNextFrame = { image, frame ->
-        decodes += Thread.currentThread()
-        nextFrame(image, frame)
-      }
-      chatImageSize = { source ->
-        sized += source
-        IntSize(40, 30)
-      }
+      val decodes = recordDecodes(mapOf(preview to previewDecode, path to pictureDecode))
       row(preview, file).use { scene ->
         assertEquals("neither", scene.shown())
+        previewDecode.countDown()
         until { cachedBase64Bitmap(preview) != null }
         awaitDecodes(listOf(PictureDecoder.previews))
-        assertEquals("preview", scene.shown())
+        assertEquals("red", scene.shown())
         pictureDecode.countDown()
         until { cachedLoadedImage(file) != null }
         awaitDecodes()
-        assertEquals("picture", scene.shown())
+        assertEquals("blue", scene.shown())
       }
       val opened = pictures.opened.toList()
-      row(preview, file).use { scene -> assertEquals("picture", scene.shown()) }
+      row(preview, file).use { scene -> assertEquals("blue", scene.shown()) }
       assertEquals(opened, pictures.opened.toList())
-      assertEquals(listOf(preview, path).sorted(), opened.sorted())
-      assertEquals(listOf(preview), sized)
+      assertEquals(listOf(preview, preview, path).sorted(), opened.sorted())
       assertTrue(decodes.isNotEmpty())
       assertTrue(decodes.none { it == composition }, "decoded on the composition's thread")
     } finally {
-      chatImageSize = size
+      previewDecode.countDown()
+      pictureDecode.countDown()
       pictures.close()
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
       clearImageCaches()
@@ -138,6 +122,24 @@ class BackgroundDecodeTest {
     until { synchronized(PictureDecoder) { PictureDecoder.previews.requests.isEmpty() && PictureDecoder.pictures.requests.isEmpty() } }
   }
 
+  private fun recordDecodes(gates: Map<String, CountDownLatch>): List<Thread> {
+    val decodes = Collections.synchronizedList(mutableListOf<Thread>())
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      if (maxWidth != 0 || maxHeight != 0) {
+        decodes += Thread.currentThread()
+        gates[source]?.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+      }
+      open(source, key, nonce, picked, maxWidth, maxHeight, info)
+    }
+    chatImageNextFrame = { image, frame ->
+      decodes += Thread.currentThread()
+      nextFrame(image, frame)
+    }
+    return decodes
+  }
+
   private fun row(preview: String, file: CIFile): ImageComposeScene =
     ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
       Box(Modifier.width(402.dp).background(Color.White)) {
@@ -145,12 +147,12 @@ class BackgroundDecodeTest {
       }
     }
 
-  private fun ImageComposeScene.shown(): String {
+  private fun ImageComposeScene.shown(x: Int = 20, y: Int = 20): String {
     Snapshot.sendApplyNotifications()
-    val pixel = Color(Bitmap.makeFromImage(render(0)).getColor(20, 20))
+    val pixel = Color(Bitmap.makeFromImage(render(0)).getColor(x, y))
     return when {
-      pixel.red > 0.8f && pixel.green < 0.2f && pixel.blue < 0.2f -> "preview"
-      pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "picture"
+      pixel.red > 0.8f && pixel.green < 0.2f && pixel.blue < 0.2f -> "red"
+      pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "blue"
       else -> "neither"
     }
   }

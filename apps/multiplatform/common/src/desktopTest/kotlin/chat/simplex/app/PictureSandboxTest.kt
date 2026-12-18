@@ -59,6 +59,13 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun aPicturesSizeIsReadFromItsHeader() {
+    assertEquals(IntSize(1280, 720), pictureSize(TEST_JPG, null))
+    assertEquals(IntSize(1280, 720), pictureSize(dataUri(TEST_JPG), null))
+    assertEquals(IntSize(160, 128), pictureSize("$GIFS/animated.gif", null))
+  }
+
+  @Test
   fun animation() {
     val (info, image) = open("$GIFS/animated.gif", picked = 0)
     assertContentEquals(intArrayOf(4, 160, 128, 2, 0, 1, 0), info)

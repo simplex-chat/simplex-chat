@@ -62,7 +62,6 @@ internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
 
 var chatImageNextFrame: (Long, ImageBitmap) -> Int = ::writeFrame
 
-var chatImageSize: (String) -> IntSize? = { source -> (openPicture(source, null, picked = false, pictureBox) as? PictureResult.Opened)?.value?.use { it.size } }
 
 sealed class PictureResult<out T> {
   class Opened<out T>(val value: T) : PictureResult<T>()
@@ -86,7 +85,6 @@ class PictureFrames(private val image: Long, info: IntArray) : AutoCloseable {
   private val height = info[2]
   private val hasAlpha = info[5] != 0
   private val colorSpace = if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb
-  val size = IntSize(width, height)
 
   fun newFrame(): ImageBitmap = ImageBitmap(width, height, hasAlpha = hasAlpha, colorSpace = colorSpace)
 
@@ -108,6 +106,19 @@ fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, bo
   } catch (e: Throwable) {
     Log.e(TAG, "openPicture error: $e")
     PictureResult.Failed
+  }
+
+fun pictureSize(source: String, cryptoArgs: CryptoFileArgs?): IntSize? =
+  try {
+    val info = IntArray(7)
+    chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, 0, 0, 0, info)
+    when (info[0]) {
+      0, 3, 4 -> IntSize(info[1], info[2])
+      else -> null
+    }
+  } catch (e: Throwable) {
+    Log.e(TAG, "pictureSize error: $e")
+    null
   }
 
 fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
@@ -221,7 +232,7 @@ private val previewSizes: MutableMap<String, IntSize> = Collections.synchronized
 })
 
 fun previewSize(dataUri: String): IntSize =
-  cachedBase64Bitmap(dataUri)?.let { IntSize(it.width, it.height) } ?: previewSizes.getOrPut(dataUri) { chatImageSize(dataUri) ?: IntSize(1, 1) }
+  cachedBase64Bitmap(dataUri)?.let { IntSize(it.width, it.height) } ?: previewSizes.getOrPut(dataUri) { pictureSize(dataUri, null) ?: IntSize(1, 1) }
 
 const val DIB_EXTENSION = "dib"
 

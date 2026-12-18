@@ -29,9 +29,9 @@ import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
-import chat.simplex.common.platform.chatImageSize
 import chat.simplex.common.platform.chatPrepareImage
 import chat.simplex.common.platform.getAppFilePath
+import chat.simplex.common.platform.pictureSize
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
@@ -78,6 +78,15 @@ class PictureSandboxTest {
     val (uriInfo, uriImage) = open("data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP), picked = 0)
     assertArrayEquals(intArrayOf(0, 16, 8), uriInfo.copyOf(3))
     chatImageClose(uriImage)
+  }
+
+  @Test
+  fun aPicturesSizeIsReadFromItsHeader() {
+    val jpeg = file("header.jpg", compressed(Bitmap.CompressFormat.JPEG, 64, 32))
+    assertEquals(IntSize(64, 32), pictureSize(jpeg.path, null))
+    val png = compressed(Bitmap.CompressFormat.PNG, 16, 8)
+    assertEquals(IntSize(16, 8), pictureSize("data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP), null))
+    assertEquals(null, pictureSize(File(context.cacheDir, "missing.jpg").path, null))
   }
 
   @Test
@@ -228,31 +237,20 @@ class PictureSandboxTest {
     val path = getAppFilePath(name)
     val picture = File(path).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.BLUE)) }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
-    val decodes = Collections.synchronizedList(mutableListOf<Thread>())
     val pictureDecode = CountDownLatch(1)
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
-    val size = chatImageSize
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
     try {
       appPrefs.privacyMediaBlurRadius.set(0)
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
-        decodes += Thread.currentThread()
-        if (source == path) pictureDecode.await(DECODE_WAIT_MILLIS, TimeUnit.MILLISECONDS)
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
-      }
-      chatImageNextFrame = { image, frame ->
-        decodes += Thread.currentThread()
-        nextFrame(image, frame)
-      }
-      chatImageSize = { IntSize(40, 30) }
+      val decodes = recordDecodes(mapOf(path to pictureDecode))
       ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
         scenario.onActivity {
           it.setContent { CIImageView(preview, file, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {}) }
         }
-        compose.waitUntil(DECODE_WAIT_MILLIS) { shown() == "preview" }
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown { _, _ -> 20 to 20 } == "red" }
         pictureDecode.countDown()
-        compose.waitUntil(DECODE_WAIT_MILLIS) { shown() == "picture" }
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown { _, _ -> 20 to 20 } == "blue" }
       }
       assertTrue(decodes.isNotEmpty())
       assertTrue("decoded on the main thread", decodes.none { it == Looper.getMainLooper().thread })
@@ -260,21 +258,40 @@ class PictureSandboxTest {
       pictureDecode.countDown()
       chatImageOpen = open
       chatImageNextFrame = nextFrame
-      chatImageSize = size
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
       picture.delete()
     }
   }
 
-  private fun shown(): String {
-    val pixel = try {
-      compose.onRoot().captureToImage().toPixelMap()[20, 20]
+  private fun recordDecodes(gates: Map<String, CountDownLatch>): List<Thread> {
+    val decodes = Collections.synchronizedList(mutableListOf<Thread>())
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      if (maxWidth != 0 || maxHeight != 0) {
+        decodes += Thread.currentThread()
+        gates[source]?.await(DECODE_WAIT_MILLIS, TimeUnit.MILLISECONDS)
+      }
+      open(source, key, nonce, picked, maxWidth, maxHeight, info)
+    }
+    chatImageNextFrame = { image, frame ->
+      decodes += Thread.currentThread()
+      nextFrame(image, frame)
+    }
+    return decodes
+  }
+
+  private fun shown(at: (width: Int, height: Int) -> Pair<Int, Int>): String {
+    val pixels = try {
+      compose.onRoot().captureToImage().toPixelMap()
     } catch (e: AssertionError) {
       return "no window"
     }
+    val (x, y) = at(pixels.width, pixels.height)
+    val pixel = pixels[x, y]
     return when {
-      pixel.red > 0.8f && pixel.green < 0.2f && pixel.blue < 0.2f -> "preview"
-      pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "picture"
+      pixel.red > 0.8f && pixel.green < 0.2f && pixel.blue < 0.2f -> "red"
+      pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "blue"
       else -> "neither"
     }
   }

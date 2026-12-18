@@ -45,6 +45,11 @@ class FakePictures(private val status: (String) -> Int? = { null }) : AutoClosea
     }
     val bytes = if (source.startsWith("data:")) Base64.getDecoder().decode(source.substringAfter(";base64,")) else File(source).readBytes()
     val codec = Codec.makeFromData(Data.makeFromBytes(bytes))
+    if (maxWidth == 0 && maxHeight == 0) {
+      intArrayOf(refusal ?: if (codec.frameCount > 1) 4 else 0, codec.width, codec.height, codec.frameCount, 0, 0, 0).copyInto(info)
+      codec.close()
+      return 0
+    }
     val scale = minOf(1.0, maxWidth.toDouble() / codec.width, maxHeight.toDouble() / codec.height)
     val handle = handles.incrementAndGet()
     pictures[handle] = Picture(codec, 0)
