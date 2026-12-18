@@ -75,7 +75,7 @@ import Simplex.Chat.Types
 import Simplex.Chat.Types.MemberRelations
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
-import Simplex.Chat.Window (entityChats)
+import Simplex.Chat.Window (ChatKey (ChatKey), entityChats, groupChats, touchChats)
 import Simplex.FileTransfer.Description (ValidFileDescription)
 import qualified Simplex.FileTransfer.Description as FD
 import Simplex.FileTransfer.Protocol (FileParty (..), FilePartyI, GrantedStorageTime (..))
@@ -1694,8 +1694,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               if rejected
                 then rejectRelayInvitationAsync user uclId cxt groupRelayInv presHeader_ invId chatVRange initialDelay RRRRejoinRejected
                 else do
-                  (_gInfo, _ownerMember) <- withStore $ \db ->
+                  (gInfo, _ownerMember) <- withStore $ \db ->
                     createRelayRequestGroup db cxt user groupRelayInv presHeader_ invId chatVRange initialDelay GSMemAccepted RSInvited
+                  lift $ touchWindows $ groupChats gInfo
                   lift $ void $ getRelayRequestWorker True
           where
             presHeader_ = relayInvPresHeader signedMsg_ groupRelayInv
@@ -4659,6 +4660,7 @@ runRelayRequestWorker a Worker {doWork} = do
           liftIO $ waitWhileSuspended a
           liftIO $ waitForUserNetwork a
           processRelayRequest groupId rrd `catchAllErrors` retryTmpError relayRequestExpiry groupId rrd
+          lift $ touchWindows $ touchChats [ChatKey CTGroup groupId]
       where
         getReadyRelayRequest :: CM (Either StoreError (Maybe (GroupId, RelayRequestData)))
         getReadyRelayRequest =

@@ -502,7 +502,7 @@ windowChange cxt wId Window {spec = WindowSpec {userId, pendingConnections, quer
         MChats ks -> do
           (rs, es) <- readRows (Right $ S.toList ks)
           maybe readFirst (\h -> pure (h, rs, es)) $ heldAfterRead n ks rows (fst <$> rs)
-  unless (null errs) $ toView $ CEvtChatErrors $ map ChatErrorStore errs
+  unless (null errs) $ logError $ "chat list window rows not read: " <> tshow errs
   now <- liftIO getCurrentTime
   let WindowUpdate {changedRows, newOrder, windowState = st'} = updateWindow now sentTo held st
   atomically $ writeTVar windowState st'
