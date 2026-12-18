@@ -13,7 +13,7 @@ Every run builds the core library, and the backend when it's asked for, from the
 | Steps | Do | Time |
 |---|---|---|
 | Android core, in the Linux apps job | `build-core.sh`: `lib:simplex-chat` for aarch64-android with Nix, as `scripts/android/build-android.sh` builds them | skipped when reused, about 27 min not |
-| Android app, in the Linux apps job | the debug APK (`:android:assembleFossDebug` for arm64-v8a only), `check-imports.py`, the emulator, `smoke-test.sh` | about 13 min: APK 7–8, emulator 1.5, smoke test 3.5 (4 with the backend case, after 2.5 to start the backend) |
+| Android app, in the Linux apps job | the debug APK (`:android:assembleFossDebug` for arm64-v8a only), `check-imports.py`, the emulator, `smoke-test.sh` | about 11–13 min: APK 5–6 (2 after the Kotlin tests), emulator 1–1.5, smoke test 4.3–4.7 without the backend case; the backend starts in 2.5 |
 | Claude (opt-in), in the Linux apps job | after the smoke test: the APK installed again in the same emulator at the first screen, then Claude Code drives it | about 5 min, Claude 2.5 |
 | backend (opt-in), in the Linux apps job | desktop-linux's `build-backend.sh` | about 30 min, skipped when reused |
 | release (opt-in), in the Linux apps job | the latest release's arm64 APK, its signer checked against SimpleX's key, in the same emulator after the branch's app is removed, onboarding only | about 4 min |

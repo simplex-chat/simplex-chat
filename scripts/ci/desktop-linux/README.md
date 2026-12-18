@@ -12,9 +12,9 @@ Every run takes the core library built from the branch's own Haskell code, and b
 
 | Steps | Do | Time |
 |---|---|---|
-| Kotlin tests | `:common:desktopTest` with the snapshots, and the desktop and Android compilations and Android unit tests that `build.yml` runs | about 8 min |
+| Kotlin tests | `:common:desktopTest` with the snapshots, and the desktop and Android compilations and Android unit tests that `build.yml` runs | 6.5–8.5 min |
 | desktop core | restored from the cache, waited for, or `scripts/desktop/build-lib-linux.sh` via `build-core.sh` | built: about 24 min |
-| desktop app | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `opengl-test.sh`, `smoke-test.sh` | build 3.5–4.7, OpenGL test 1.7, smoke test 3.9–5.2 |
+| desktop app | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `opengl-test.sh`, `smoke-test.sh` | build 0.4 after the Kotlin tests, 4.5 without them, OpenGL test 1.7, smoke test 3.3–5.2 |
 | Claude (opt-in) | after the smoke test: the distributable at the first screen with new app data, then Claude Code drives it | about 4 min, Claude 3 |
 | backend (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
 | release (opt-in) | the latest release's .deb for this Ubuntu, onboarding only, to tell a branch's failure from the runner's | 1.5 min |
