@@ -5060,12 +5060,6 @@ processChatCommand cxt nm = \case
       ts <- liftIO getCurrentTime
       withFastStore' (\db -> getLinkNotice db ts $ contactCReqHashes cReq)
         >>= mapM_ (throwChatError . CELinkNotice)
-    -- This function is needed, as UI uses simplex:/ schema in message view, so that the links can be handled without browser,
-    -- and short links are stored with server hostname schema, so they wouldn't match without it.
-    serverShortLink :: ConnShortLink m -> ConnShortLink m
-    serverShortLink = \case
-      CSLInvitation _ srv lnkId linkKey -> CSLInvitation SLSServer srv lnkId linkKey
-      CSLContact _ ct srv linkKey -> CSLContact SLSServer ct srv linkKey
     mkLinkOwnerSig :: ConnectionModeI m => C.PrivateKeyEd25519 -> ConnShortLink m -> Maybe MemberId -> (ChatBinding, ByteString) -> LinkOwnerSig
     mkLinkOwnerSig privKey connLink ownerMemberId (cbTag, bindingData) =
       let ownerId = (\MemberId {unMemberId} -> B64UrlByteString unMemberId) <$> ownerMemberId
@@ -5447,6 +5441,13 @@ processChatCommand cxt nm = \case
     getSharedMsgId = do
       gVar <- asks random
       liftIO $ SharedMsgId <$> encodedRandomBytes gVar 12
+
+-- This function is needed, as UI uses simplex:/ schema in message view, so that the links can be handled without browser,
+-- and short links are stored with server hostname schema, so they wouldn't match without it.
+serverShortLink :: ConnShortLink m -> ConnShortLink m
+serverShortLink = \case
+  CSLInvitation _ srv lnkId linkKey -> CSLInvitation SLSServer srv lnkId linkKey
+  CSLContact _ ct srv linkKey -> CSLContact SLSServer ct srv linkKey
 
 firstNameLink :: ContactConnType -> [Text] -> Maybe (ConnShortLink 'CMContact)
 firstNameLink ctType = foldr (\t r -> nameLink t <|> r) Nothing
