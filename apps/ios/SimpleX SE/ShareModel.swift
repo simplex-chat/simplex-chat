@@ -438,6 +438,11 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
                 temporary = await dataFile(type: type)
                 url = temporary
             }
+            if let archived = url.flatMap({ archivedPicture($0, shareMemoryMB: shareMemoryMB) }) {
+                if let temporary { try? FileManager.default.removeItem(at: temporary) }
+                temporary = archived
+                url = archived
+            }
             defer {
                 if let temporary { try? FileManager.default.removeItem(at: temporary) }
             }
@@ -586,6 +591,42 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
 fileprivate func shareMemoryLeftMB() -> Int? {
     let available = os_proc_available_memory()
     return available > 0 ? available >> 20 : nil
+}
+
+fileprivate func archivedPicture(_ url: URL, shareMemoryMB: Int?) -> URL? {
+    if let shareMemoryMB, (fileSize(url) ?? 0) > shareMemoryMB << 20 { return nil }
+    guard let archive = try? Data(contentsOf: url, options: .alwaysMapped),
+          archive.starts(with: "bplist00".utf8),
+          let picture = archivedPictureData(archive)
+    else { return nil }
+    let pictureUrl = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "shared", "data", fullPath: true))
+    return (try? picture.write(to: pictureUrl)) != nil ? pictureUrl : nil
+}
+
+func archivedPictureData(_ archive: Data) -> Data? {
+    guard let plist = try? PropertyListSerialization.propertyList(from: archive, format: nil) as? [String: Any],
+          plist["$archiver"] as? String == "NSKeyedArchiver",
+          let objects = plist["$objects"] as? [Any],
+          let top = plist["$top"] as? [String: Any]
+    else { return nil }
+    func object(_ reference: Any?) -> Any? {
+        guard let i = archiveUID(reference), objects.indices.contains(i) else { return nil }
+        return objects[i]
+    }
+    guard let image = object(top["root"]) as? [String: Any],
+          (object(image["$class"]) as? [String: Any])?["$classname"] as? String == "UIImage"
+    else { return nil }
+    return object(image["UIImageData"]) as? Data
+}
+
+private func archiveUID(_ reference: Any?) -> Int? {
+    guard let reference, !(reference is String) else { return nil }
+    let description = String(describing: reference)
+    guard description.hasPrefix("<CFKeyedArchiverUID "),
+          description.hasSuffix("}"),
+          let value = description.range(of: "{value = ", options: .backwards)
+    else { return nil }
+    return Int(description[value.upperBound..<description.index(before: description.endIndex)])
 }
 
 

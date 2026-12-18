@@ -3161,6 +3161,129 @@ final class PictureSandboxTests: XCTestCase {
         removeFile(sent.filePath)
     }
 
+    func testSharedImageArchiveSentAsItsPictureFile() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let rendered = picture(CGSize(width: 640, height: 480), .orange)
+        let inputs: [(String, Data)] = [
+            ("png", try XCTUnwrap(rendered.pngData())),
+            ("jpg", try XCTUnwrap(rendered.jpegData(compressionQuality: 0.9))),
+            ("heic", try heicData(rendered))
+        ]
+        for (ext, data) in inputs {
+            let image = try XCTUnwrap(UIImage(data: data))
+            let archive = try await archivedImage(image)
+            let held = try XCTUnwrap(archivedPictureData(archive))
+            print("archive of a UIImage from \(ext) data of \(data.count) bytes: \(archive.count) bytes, UIImageData \(pictureFormat(held)) of \(held.count) bytes, equal to the input: \(held == data)")
+            let asArchive = await getSharedContent(NSItemProvider(item: image, typeIdentifier: UTType.image.identifier), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
+            let asFile = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: file("archived.\(ext)", data))), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
+            XCTAssertEqual(sharedOutcome(asArchive), sharedOutcome(asFile), ext)
+            if ext == "png" {
+                guard case let .success(.image(_, sent)) = asArchive else { return XCTFail("not prepared: \(sharedOutcome(asArchive))") }
+                var sentFile = CIFile.getSample(fileId: 9700, fileName: sent.filePath, filePath: sent.filePath)
+                sentFile.fileSource = sent
+                let frame = try XCTUnwrap(getLoadedPicture(sentFile)?.image.cgImage)
+                let original = try XCTUnwrap(rendered.cgImage)
+                XCTAssertEqual(frame.width, original.width)
+                XCTAssertEqual(frame.height, original.height)
+                XCTAssertLessThanOrEqual(largestDifference(rgba(frame), rgba(original)), 8)
+            }
+            for shared in [asArchive, asFile] {
+                if case let .success(content) = shared, let sent = content.cryptoFile { removeFile(sent.filePath) }
+            }
+        }
+    }
+
+    func testSharedImageArchiveWithoutItsPictureRefused() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let archive = try await archivedImage(picture(CGSize(width: 640, height: 480), .orange))
+        var plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: archive, format: nil) as? [String: Any])
+        var objects = try XCTUnwrap(plist["$objects"] as? [Any])
+        let i = try XCTUnwrap(objects.firstIndex { ($0 as? [String: Any])?["UIImageData"] != nil })
+        var image = try XCTUnwrap(objects[i] as? [String: Any])
+        let reference = try XCTUnwrap(image["UIImageData"])
+        image["UIImageData"] = nil
+        objects[i] = image
+        plist["$objects"] = objects
+        let withoutData = try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
+        image["UIImageData"] = reference
+        objects[i] = image
+        plist["$objects"] = objects
+        let xml = String(decoding: try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0), as: UTF8.self)
+        let key = try XCTUnwrap(xml.range(of: "<key>UIImageData</key>"))
+        let start = try XCTUnwrap(xml.range(of: "<integer>", range: key.upperBound..<xml.endIndex))
+        let end = try XCTUnwrap(xml.range(of: "</integer>", range: start.upperBound..<xml.endIndex))
+        let edited = xml.replacingCharacters(in: start.upperBound..<end.lowerBound, with: "\(objects.count)")
+        let outOfRangePlist = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(edited.utf8), format: nil) as? [String: Any])
+        let outOfRangeImage = try XCTUnwrap((outOfRangePlist["$objects"] as? [Any])?[i] as? [String: Any])
+        XCTAssertTrue(String(describing: try XCTUnwrap(outOfRangeImage["UIImageData"])).hasPrefix("<CFKeyedArchiverUID "))
+        let outOfRange = try PropertyListSerialization.data(fromPropertyList: outOfRangePlist, format: .binary, options: 0)
+        for crafted in [withoutData, outOfRange] {
+            XCTAssertNil(archivedPictureData(crafted))
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.image.identifier, visibility: .all) { completion in
+                completion(crafted, nil)
+                return nil
+            }
+            let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
+            guard case let .failure(alert) = shared else { return XCTFail("not refused: \(sharedOutcome(shared))") }
+            XCTAssertEqual(alert.title, "Error preparing message")
+        }
+    }
+
+    private func archivedImage(_ image: UIImage) async throws -> Data {
+        let provider = NSItemProvider(item: image, typeIdentifier: UTType.image.identifier)
+        let data: Data? = await withCheckedContinuation { cont in
+            let _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in cont.resume(returning: data) }
+        }
+        return try XCTUnwrap(data)
+    }
+
+    private func heicData(_ image: UIImage) throws -> Data {
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.heic.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(image.cgImage), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    private func pictureFormat(_ data: Data) -> String {
+        let bytes = [UInt8](data.prefix(12))
+        if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "PNG" }
+        if bytes.starts(with: [0xFF, 0xD8, 0xFF]) { return "JPEG" }
+        if bytes.count == 12 && bytes[4..<8].elementsEqual("ftyp".utf8) { return "ISO media " + String(decoding: bytes[8..<12], as: UTF8.self) }
+        return "unknown, first bytes " + bytes.map { String(format: "%02x", $0) }.joined(separator: " ")
+    }
+
+    private func sharedOutcome(_ shared: Result<SharedContent, ErrorAlert>) -> String {
+        switch shared {
+        case .success(.image): "picture"
+        case .success: "other content"
+        case let .failure(alert): "refused: \(alert.title)"
+        }
+    }
+
+    private func rgba(_ image: CGImage) -> [UInt8] {
+        var rgba = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        rgba.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return rgba
+    }
+
+    private func largestDifference(_ a: [UInt8], _ b: [UInt8]) -> Int {
+        guard a.count == b.count else { return 255 }
+        var largest = 0
+        for i in a.indices {
+            largest = max(largest, abs(Int(a[i]) - Int(b[i])))
+        }
+        return largest
+    }
+
     func testSharedPictureOverTheFileSizeLimit() async throws {
         try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
         let large = FileManager.default.temporaryDirectory.appendingPathComponent("large-\(UUID().uuidString).gif")
