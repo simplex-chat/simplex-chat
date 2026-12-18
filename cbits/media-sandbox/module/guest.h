@@ -41,7 +41,7 @@ typedef struct {
 
 typedef struct Tiff Tiff;
 
-typedef const uint8_t *(*Source)(void *context, uint32_t y, uint32_t *count);
+typedef const uint8_t *(*RowSource)(void *context, uint32_t y, uint32_t *count);
 
 void input_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
@@ -141,7 +141,7 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
 const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t orientation, int square,
                           int fitted, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
 
-const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, Source source, void *context);
+const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, RowSource source, void *context);
 
 void still_begin(uint32_t width, uint32_t height);
 
@@ -149,7 +149,7 @@ void still_rows(uint8_t *rows, uint32_t count, uint32_t layout);
 
 uint8_t *still_row(void);
 
-const char *still_source(uint32_t width, uint32_t height, Source source, void *context);
+const char *still_source(uint32_t width, uint32_t height, RowSource source, void *context);
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, uint32_t orientation,
                            Image *metadata);

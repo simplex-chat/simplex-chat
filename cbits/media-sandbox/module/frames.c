@@ -220,7 +220,7 @@ uint8_t *still_row(void)
   return frames.pixels + (size_t)frames.pending++ * frames.width * 4;
 }
 
-const char *still_source(uint32_t width, uint32_t height, Source source, void *context)
+const char *still_source(uint32_t width, uint32_t height, RowSource source, void *context)
 {
   const uint8_t *rows;
   uint32_t y, count;

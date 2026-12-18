@@ -275,7 +275,7 @@ static const char *resize_to_size(Image *image, uint32_t *width, uint32_t *heigh
 }
 
 typedef struct {
-  Source source;
+  RowSource source;
   void *context;
 } Resized;
 
@@ -294,7 +294,7 @@ static void *resized_output(void *context, int y)
   return still_row();
 }
 
-const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, Source source, void *context)
+const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, RowSource source, void *context)
 {
   Resized resized = {source, context};
 
