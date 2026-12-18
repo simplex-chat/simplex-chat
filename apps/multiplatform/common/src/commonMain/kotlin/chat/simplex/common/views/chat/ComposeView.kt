@@ -894,9 +894,9 @@ fun ComposeView(
       if (cs.message.text.isNotEmpty()) {
         sent?.mapIndexed { index, message ->
           if (index == sent!!.lastIndex) {
-            // the current state, not cs: forwarding is never reached from the chat switch, and keeps what was typed
-            // while it was in flight
-            send(chat, checkLinkPreview(), quoted = message.id, live = false, ttl = ttl, mentions = cs.memberMentions, sign = sign)
+            // The forward call suspends, so the shared compose state may be cleared or replaced by another chat's draft.
+            // Use the state captured when sending rather than reading the current chat's compose state.
+            send(chat, checkLinkPreview(cs), quoted = message.id, live = false, ttl = ttl, mentions = cs.memberMentions, sign = sign)
           } else {
             message
           }
