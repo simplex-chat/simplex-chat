@@ -1606,8 +1606,8 @@ processChatCommand cxt nm = \case
   APICheckNameCode userId code -> withUserId userId $ \user -> case parseNameOwnerCode code of
     Just ownerCode -> CRNameMoveCheck user <$> checkMovedName nm user ownerCode
     Nothing -> CRNameCodeCheck user <$> checkNameCode nm user code
-  APISearchName userId (StrJSON domain) opens -> withUserId userId $ \user ->
-    CRNameSearch user <$> searchName nm user domain opens
+  APISearchName userId (StrJSON domain) -> withUserId userId $ \user ->
+    CRNameSearch user <$> searchName nm user domain
   APICreateNameOrder userId (StrJSON domain) opens code -> withUserId userId $ \user ->
     CRNameOrder user <$> draftNameOrder nm user domain opens code
   APIRegisterNameWithCode userId nameOrderId termsHash -> withUserId userId $ \user ->
@@ -1641,7 +1641,7 @@ processChatCommand cxt nm = \case
     user' <- withStore (`getUser` userId)
     CRNameOrder user' . storedNameOrder <$> withStore (\db -> getNameOrder db user' serviceNow nameOrderId)
   CheckNameCode code -> withUser $ \User {userId} -> processChatCommand cxt nm $ APICheckNameCode userId code
-  SearchName domain -> withUser $ \User {userId} -> processChatCommand cxt nm $ APISearchName userId domain NOAddress
+  SearchName domain -> withUser $ \User {userId} -> processChatCommand cxt nm $ APISearchName userId domain
   RegisterName (StrJSON domain) code opens termsHash_ -> withUser $ \user@User {userId} -> do
     order@NameOrder {nameOrderId} <- draftNameOrder nm user domain opens (Just code)
     case termsHash_ of
@@ -4744,8 +4744,10 @@ processChatCommand cxt nm = \case
               Just r -> knownNamePlan r contactLinkPlan
               Nothing -> do
                 when (resolveMode == PRMNever) $ throwChatError CENotResolvedLocally
-                resolveSLink >>= contactLinkPlan Nothing
+                l' <- resolveSLink
+                ownNamePlan ownLinkPlan l' >>= maybe (contactLinkPlan Nothing l') pure
             where
+              ownLinkPlan db t = fmap (\UserContactLink {connLinkContact} -> (ACCL SCMContact connLinkContact, CPContactAddress CAPOwnLink Nothing)) <$> getUserContactLinkViaTarget db user t
               contactLinkPlan knownChat_ l' = do
                 (FixedLinkData {rootKey}, cData, cReq, sLinkData_) <- getShortLinkConnReq nm user l'
                 let presHeader = linkPresHeader l'
@@ -4783,8 +4785,8 @@ processChatCommand cxt nm = \case
                       _ -> pure (con l' cReq, plan)
               knownLinkPlans :: CM (Maybe (ACreatedConnLink, ConnectionPlan))
               knownLinkPlans = withFastStore $ \db ->
-                liftIO (getUserContactLinkViaTarget db user nl') >>= \case
-                  Just UserContactLink {connLinkContact} -> pure $ Just (ACCL SCMContact connLinkContact, CPContactAddress CAPOwnLink Nothing)
+                liftIO (ownLinkPlan db nl') >>= \case
+                  r@Just {} -> pure r
                   Nothing ->
                     getContactToConnect db cxt user nl' >>= \case
                       Just (ccl, ct') -> pure $ if contactDeleted ct' then Nothing else Just (ACCL SCMContact ccl, CPContactAddress (CAPKnown ct') Nothing)
@@ -4804,6 +4806,9 @@ processChatCommand cxt nm = \case
             CTLink l' -> pure l'
             CTName n -> serverShortLink <$> resolveNameLink n
           con l' cReq = ACCL SCMContact $ CCLink cReq (Just l')
+          ownNamePlan ownLinkPlan l' = case nl of
+            CTName _ -> withFastStore' $ \db -> ownLinkPlan db (CTLink l')
+            CTLink _ -> pure Nothing
           gPlan (ccl, g) = if memberRemoved (membership g) then Nothing else Just (ACCL SCMContact ccl, CPGroupLink (GLPKnown g False Nothing (ListDef [])) Nothing)
           groupShortLinkPlan :: CM (ACreatedConnLink, ConnectionPlan)
           groupShortLinkPlan =
@@ -4813,8 +4818,10 @@ processChatCommand cxt nm = \case
               Just r -> knownNamePlan r groupLinkPlan
               Nothing -> do
                 when (resolveMode == PRMNever) $ throwChatError CENotResolvedLocally
-                resolveSLink >>= groupLinkPlan Nothing
+                l' <- resolveSLink
+                ownNamePlan ownLinkPlan l' >>= maybe (groupLinkPlan Nothing l') pure
             where
+              ownLinkPlan db t = fmap (\(ccl, g) -> (ACCL SCMContact ccl, CPGroupLink (GLPOwnLink g) Nothing)) <$> getGroupInfoViaUserTarget db cxt user t
               groupLinkPlan knownChat_ l' = do
                 (fd, ContactLinkData _ UserContactData {direct, owners, relays}, cReq, sLinkData_) <- getShortLinkConnReq' nm user l'
                 let groupSLinkData_ = shortLinkGroupData =<< sLinkData_
@@ -4857,8 +4864,8 @@ processChatCommand cxt nm = \case
                 _ -> False
               knownLinkPlans :: CM (Maybe (ACreatedConnLink, ConnectionPlan))
               knownLinkPlans = withFastStore $ \db ->
-                liftIO (getGroupInfoViaUserTarget db cxt user nl') >>= \case
-                  Just (ccl, g) -> pure $ Just (ACCL SCMContact ccl, CPGroupLink (GLPOwnLink g) Nothing)
+                liftIO (ownLinkPlan db nl') >>= \case
+                  r@Just {} -> pure r
                   Nothing -> (gPlan =<<) <$> getGroupToConnect db cxt user nl'
               resolveKnownGroup g = do
                 l' <- resolveSLink
@@ -5901,13 +5908,11 @@ paymentCode = \case
   NPPaid {} -> throwNameOrderError NOEInvalidCode
   NPMoved -> throwNameOrderError NOEInvalidCode
 
-searchName :: NetworkRequestMode -> User -> SimplexDomain -> NameOpens -> CM NameSearch
-searchName nm user sDomain@SimplexDomain {domain = label} opens = do
+searchName :: NetworkRequestMode -> User -> SimplexDomain -> CM NameSearch
+searchName nm user sDomain@SimplexDomain {domain = label} = do
   NameResponse {registration} <- withAgent $ \a -> resolveSimplexName a nm (aUserId user) sDomain
   availability <- case registration of
-    NRRegistered {expires, nameRecord} -> do
-      let expiresAt = roundedToUTCTime <$> expires
-      ifM (recordOpensChat user opens nameRecord) (pure NAOpensChat {expiresAt}) (pure NARegistered {expiresAt})
+    NRRegistered {expires} -> pure NARegistered {expiresAt = roundedToUTCTime <$> expires}
     NRReserved {} -> pure NAReserved
     NRAvailable {pricing = pricing@NamePricing {minLabelLength}, nameTerms}
       | T.length label < minLabelLength -> pure NATooShort {minLength = minLabelLength}
@@ -5917,19 +5922,6 @@ searchName nm user sDomain@SimplexDomain {domain = label} opens = do
           terms <- mapM validTerms $ lookupNameTerms chainId =<< nameTerms
           pure NAAvailable {price = amount, years, terms}
   pure NameSearch {simplexDomain = StrJSON sDomain, availability}
-
-recordOpensChat :: User -> NameOpens -> NameRecord -> CM Bool
-recordOpensChat user opens NameRecord {nrSimplexContact, nrSimplexChannel} = case opens of
-  NOAddress ->
-    withStore' (\db -> runExceptT $ getUserAddress db user) <&> \case
-      Right UserContactLink {shortLinkDataSet = True, connLinkContact = CCLink _ (Just sl)} -> nameResolvesTo sl nrSimplexContact
-      _ -> False
-  NOChannel {groupId} -> do
-    cxt <- chatStoreCxt
-    GroupInfo {groupProfile = GroupProfile {publicGroup}} <- withStore $ \db -> getGroupInfo db cxt user groupId
-    pure $ any (\PublicGroupProfile {groupLink} -> nameResolvesTo groupLink nrSimplexChannel) publicGroup
-  NOChannelDeleted -> pure False
-  NONothing -> pure False
 
 readNameTerms :: NetworkRequestMode -> User -> Word64 -> SimplexDomain -> CM NameTermsText
 readNameTerms nm user chainId sDomain@SimplexDomain {domain = label} = do
@@ -5999,7 +5991,7 @@ draftNameOrder nm user@User {viewPwdHash} sDomain@SimplexDomain {domain = label,
       when (T.length label < minLength) $ throwNameOrderError NOECodeNotCovering {minLength}
       pure (NPCode {code}, codeYears)
     Nothing ->
-      searchName nm user sDomain opens >>= \case
+      searchName nm user sDomain >>= \case
         NameSearch {availability = NAAvailable {price, years}} -> pure (NPPaid {price}, years)
         _ -> throwNameOrderError NOENameNotOrderable
   (config@ServiceNamesConfig {termStart}, terms) <- orderableName nm user sDomain
@@ -6066,7 +6058,7 @@ selectOrderName nm user@User {viewPwdHash} nameOrderId sDomain@SimplexDomain {do
       when (T.length label < minLength) $ throwNameOrderError NOECodeNotCovering {minLength}
       pure (codeYears, codeDays)
     NPPaid {price = paid} -> do
-      searchName nm user sDomain opens >>= \case
+      searchName nm user sDomain >>= \case
         NameSearch {availability = NAAvailable {price}} | price <= paid -> pure ()
         _ -> throwNameOrderError NOENameNotOrderable
       RegistrationView {vwDisputeDays} <- maybe (throwNameOrderError NOEOrderNotTaken) pure lastView
@@ -7891,7 +7883,7 @@ chatCommandP =
       "/_wallet delete" $> APIDeleteWallet,
       "/_wallet " *> (APIGetWallet <$> A.decimal),
       "/_name code " *> (APICheckNameCode <$> A.decimal <* A.space <*> textP),
-      "/_name search " *> (APISearchName <$> A.decimal <* A.space <*> (StrJSON <$> strP) <* A.space <*> nameOpensP),
+      "/_name search " *> (APISearchName <$> A.decimal <* A.space <*> (StrJSON <$> strP)),
       "/_name order " *> (APICreateNameOrder <$> A.decimal <* A.space <*> (StrJSON <$> strP) <* A.space <*> nameOpensP <*> optional (A.space *> textP)),
       "/_name browser " *> (APIPayNameInBrowser <$> A.decimal <* A.space <*> A.decimal <* A.space <*> strP),
       "/_name delete " *> (APIDeleteNameOrder <$> A.decimal <* A.space <*> A.decimal),

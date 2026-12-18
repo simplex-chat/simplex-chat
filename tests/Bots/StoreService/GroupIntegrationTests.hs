@@ -540,9 +540,9 @@ testAppNameRegistered ps = withSmpServerAndNames ps $ \names -> withAppOrderServ
     enableNamesRole alice
     alice ##> "/ad"
     (shortLink, _) <- getContactLinks alice True
-    alice ##> "/_name search 1 alicebakery.simplex address"
+    alice ##> "/_name search 1 alicebakery.simplex"
     alice <## "alicebakery.simplex is available, to see its terms: /name register alicebakery.simplex <code>"
-    apiFixture "names/search-available" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name search 1 alicebakery.simplex address"]}
+    apiFixture "names/search-available" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name search 1 alicebakery.simplex"]}
     draftAppOrder ao alice
     rid <- placeAppOrder ao alice
     placeholders <- placedOrderPlaceholders ao alice rid
@@ -566,9 +566,11 @@ testAppNameRegistered ps = withSmpServerAndNames ps $ \names -> withAppOrderServ
     alice ##> "/_name orders 1"
     alice <## "name order 1 alicebakery.simplex: registered until 2028-12-31 00:00:00 UTC, not shown on your address"
     alice <## "the wallet words are not shown yet, to show: /_wallet export master"
-    alice ##> "/_name search 1 alicebakery.simplex address"
-    alice <## "alicebakery.simplex is registered and opens this chat"
-    apiFixture "names/search-opens-chat" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name search 1 alicebakery.simplex address"]}
+    alice ##> "/_name search 1 alicebakery.simplex"
+    alice <## "alicebakery.simplex is registered"
+    alice ##> "/_connect plan 1 @alicebakery.simplex"
+    alice <## "contact address: own address"
+    apiFixture "names/search-registered-own" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name search 1 alicebakery.simplex", "/_connect plan 1 @alicebakery.simplex"]}
     registerName names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakes" []) (contactNameRecord "alicebakes.simplex" $ T.pack shortLink)
     alice ##> "/_set domain 1 alicebakes.simplex"
     withCCTransaction alice (\db -> DB.query_ db "SELECT contact_domain FROM contact_profiles WHERE contact_domain IS NOT NULL" :: IO [Only Text]) `shouldEventuallyReturn` [Only "alicebakes.simplex"]

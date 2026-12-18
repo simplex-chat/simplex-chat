@@ -2381,10 +2381,25 @@ func apiCheckNameCode(_ userId: Int64, _ code: String) async throws -> CheckedNa
     }
 }
 
-func apiSearchName(_ userId: Int64, _ name: String, _ opens: NameOpens) async throws -> NameSearch {
-    let r: ChatResponse2 = try await chatSendCmd(.apiSearchName(userId: userId, name: name, opens: opens))
+func apiSearchName(_ userId: Int64, _ name: String) async throws -> NameSearch {
+    let r: ChatResponse2 = try await chatSendCmd(.apiSearchName(userId: userId, name: name))
     if case let .nameSearch(_, nameSearch) = r { return nameSearch }
     throw r.unexpected
+}
+
+func apiNameOpensChat(_ userId: Int64, _ name: String, _ opens: NameOpens) async -> Bool {
+    let target: String
+    switch opens {
+    case .address: target = "@\(name)"
+    case .channel: target = "#\(name)"
+    case .channelDeleted, .nothing: return false
+    }
+    let r: APIResult<ChatResponse1> = await chatApiSendCmd(.apiConnectPlan(userId: userId, connLink: target, resolveMode: .unknown, linkOwnerSig: nil))
+    switch (r, opens) {
+    case (.result(.connectionPlan(_, _, _, _, .contactAddress(.ownLink, _))), .address): return true
+    case let (.result(.connectionPlan(_, _, _, _, .groupLink(.ownLink(groupInfo), _))), .channel(groupId)): return groupInfo.groupId == groupId
+    default: return false
+    }
 }
 
 func apiCreateNameOrder(_ userId: Int64, _ name: String, _ opens: NameOpens, _ code: String?) async throws -> NameOrder {

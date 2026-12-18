@@ -691,7 +691,7 @@ fun NameSearchView(
     searching.value = true
     scope.launch {
       val checked = if (onUseCode != null && nameCodeForm(text)) chatModel.controller.apiCheckNameCode(rhId, user.userId, text) else null
-      val r = if (checked == null || invalidCode(checked)) chatModel.controller.apiSearchName(rhId, user.userId, text + nameTLD, opens) else null
+      val r = if (checked == null || invalidCode(checked)) searchName(rhId, user.userId, text + nameTLD, opens) else null
       searching.value = false
       if (label.value.text == text) when {
         r is NameResult.Ok -> search.value = r.value
@@ -720,6 +720,13 @@ fun NameSearchView(
     onUseName = onUseName,
     ownName = NamesModel.userId.value == user.userId && NamesModel.orders.value.any { it.simplexDomain == label.value.text + nameTLD }
   )
+}
+
+suspend fun searchName(rhId: Long?, userId: Long, name: String, opens: NameOpens): NameResult<NameSearch> {
+  val r = chatModel.controller.apiSearchName(rhId, userId, name)
+  return if (r is NameResult.Ok && r.value.availability is NameAvailability.Registered && chatModel.controller.apiNameOpensChat(rhId, userId, name, opens)) {
+    NameResult.Ok(r.value.copy(availability = NameAvailability.OpensChat))
+  } else r
 }
 
 private fun nameCodeForm(text: String): Boolean = text.startsWith("sn") && nameCodeComplete(text)

@@ -1,6 +1,6 @@
 {
   "commands": {
-    "/_name search 1 alicebakery.simplex address": {
+    "/_name search 1 alicebakery.simplex": {
       "result": {
         "nameSearch": {
           "availability": {

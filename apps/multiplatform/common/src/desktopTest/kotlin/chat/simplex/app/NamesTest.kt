@@ -27,6 +27,7 @@ import chat.simplex.common.views.names.showSimplexNames
 import chat.simplex.common.views.names.loadNameOrders
 import chat.simplex.common.views.names.namesPageUrl
 import chat.simplex.common.views.names.removeOrderName
+import chat.simplex.common.views.names.searchName
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Instant
 import kotlinx.serialization.json.Json
@@ -207,7 +208,7 @@ class NamesTest : RecordedApiTest() {
 
   @Test
   fun nameAvailable() = recorded("names/search-available") {
-    val r = runBlocking { ChatController.apiSearchName(null, 1, "alicebakery.simplex", NameOpens.Address) }
+    val r = runBlocking { searchName(null, 1, "alicebakery.simplex", NameOpens.Address) }
     assertEquals(NameSearch("alicebakery.simplex", NameAvailability.Available(price = 10000, years = 2)), assertIs<NameResult.Ok<NameSearch>>(r).value)
   }
 
@@ -228,7 +229,7 @@ class NamesTest : RecordedApiTest() {
     onNodeWithText("Register").assertDoesNotExist()
     press("Search")
     waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Available").fetchSemanticsNodes().isNotEmpty() }
-    assertEquals(listOf("/_name search 1 alicebakery.simplex address"), synchronized(sent) { sent.toList() })
+    assertEquals(listOf("/_name search 1 alicebakery.simplex"), synchronized(sent) { sent.toList() })
     onNodeWithText("Register").assertIsEnabled()
   }
 
@@ -239,8 +240,18 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
-  fun nameOpensChatUsed() = recorded("names/search-opens-chat") {
-    val r = runBlocking { ChatController.apiSearchName(null, 1, "alicebakery.simplex", NameOpens.Address) }
+  fun channelNameOpensChat() = recorded("names/plan-own-not-shown") {
+    val opens = runBlocking { searchName(null, 1, "team.simplex", NameOpens.Channel(1)) }
+    assertEquals(NameSearch("team.simplex", NameAvailability.OpensChat), assertIs<NameResult.Ok<NameSearch>>(opens).value)
+    val other = runBlocking { searchName(null, 1, "team.simplex", NameOpens.Channel(2)) }
+    assertEquals(NameSearch("team.simplex", NameAvailability.Registered), assertIs<NameResult.Ok<NameSearch>>(other).value)
+    val address = runBlocking { searchName(null, 1, "team.simplex", NameOpens.Address) }
+    assertEquals(NameSearch("team.simplex", NameAvailability.OpensChat), assertIs<NameResult.Ok<NameSearch>>(address).value)
+  }
+
+  @Test
+  fun nameOpensChatUsed() = recorded("names/search-registered-own") {
+    val r = runBlocking { searchName(null, 1, "alicebakery.simplex", NameOpens.Address) }
     assertEquals(NameSearch("alicebakery.simplex", NameAvailability.OpensChat), assertIs<NameResult.Ok<NameSearch>>(r).value)
     var used: String? = null
     setContent {

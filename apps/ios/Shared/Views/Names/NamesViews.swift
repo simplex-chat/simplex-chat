@@ -643,6 +643,14 @@ private func nameCodeForm(_ text: String) -> Bool {
     text.hasPrefix("sn") && nameCodeComplete(text)
 }
 
+func searchName(_ userId: Int64, _ name: String, _ opens: NameOpens) async throws -> NameSearch {
+    var search = try await apiSearchName(userId, name)
+    if search.availability == .registered, await apiNameOpensChat(userId, name, opens) {
+        search.availability = .opensChat
+    }
+    return search
+}
+
 private func nameLabel(_ text: String) -> String {
     String(text.lowercased().filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }.prefix(63))
 }
@@ -715,7 +723,7 @@ struct NameSearchView: View {
             var found: Result<NameSearch, Error>? = nil
             if checked == nil || invalidCode(checked) {
                 do {
-                    found = .success(try await apiSearchName(user.userId, text + nameTLD, opens))
+                    found = .success(try await searchName(user.userId, text + nameTLD, opens))
                 } catch let error {
                     found = .failure(error)
                 }

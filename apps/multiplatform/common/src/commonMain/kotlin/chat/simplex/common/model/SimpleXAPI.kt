@@ -704,8 +704,23 @@ object ChatController {
     }
   }
 
-  suspend fun apiSearchName(rh: Long?, userId: Long, name: String, opens: NameOpens): NameResult<NameSearch> {
-    val r = sendCmd(rh, CC.ApiSearchName(userId, name, opens))
+  suspend fun apiNameOpensChat(rh: Long?, userId: Long, name: String, opens: NameOpens): Boolean {
+    val target = when (opens) {
+      is NameOpens.Address -> "@$name"
+      is NameOpens.Channel -> "#$name"
+      is NameOpens.ChannelDeleted, is NameOpens.Empty -> return false
+    }
+    val r = sendCmd(rh, CC.APIConnectPlan(userId, target))
+    val plan = ((r as? API.Result)?.res as? CR.CRConnectionPlan)?.connectionPlan
+    return when {
+      plan is ConnectionPlan.ContactAddress -> opens is NameOpens.Address && plan.contactAddressPlan is ContactAddressPlan.OwnLink
+      plan is ConnectionPlan.GroupLink -> plan.groupLinkPlan.let { it is GroupLinkPlan.OwnLink && opens is NameOpens.Channel && it.groupInfo.groupId == opens.groupId }
+      else -> false
+    }
+  }
+
+  suspend fun apiSearchName(rh: Long?, userId: Long, name: String): NameResult<NameSearch> {
+    val r = sendCmd(rh, CC.ApiSearchName(userId, name))
     return when {
       r is API.Result && r.res is CR.NameSearchR -> NameResult.Ok(r.res.nameSearch)
       r is API.Error -> NameResult.Failed(r.err)
@@ -4455,7 +4470,7 @@ sealed class CC {
   class ApiCreateWallet: CC()
   class ApiExportWalletMnemonic: CC()
   class ApiCheckNameCode(val userId: Long, val code: String): CC()
-  class ApiSearchName(val userId: Long, val name: String, val opens: NameOpens): CC()
+  class ApiSearchName(val userId: Long, val name: String): CC()
   class ApiCreateNameOrder(val userId: Long, val name: String, val opens: NameOpens, val code: String?): CC()
   class ApiPayNameInBrowser(val userId: Long, val nameOrderId: Long, val termsHash: String): CC()
   class ApiDeleteNameOrder(val userId: Long, val nameOrderId: Long): CC()
@@ -4698,7 +4713,7 @@ sealed class CC {
     is ApiCreateWallet -> "/_wallet create new"
     is ApiExportWalletMnemonic -> "/_wallet export master"
     is ApiCheckNameCode -> "/_name code $userId $code"
-    is ApiSearchName -> "/_name search $userId $name ${opens.cmdString}"
+    is ApiSearchName -> "/_name search $userId $name"
     is ApiCreateNameOrder -> "/_name order $userId $name ${opens.cmdString}" + (if (code != null) " $code" else "")
     is ApiPayNameInBrowser -> "/_name browser $userId $nameOrderId $termsHash"
     is ApiDeleteNameOrder -> "/_name delete $userId $nameOrderId"

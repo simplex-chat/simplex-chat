@@ -468,7 +468,7 @@ data ChatCommand
   | APIExportWalletMnemonic
   | APIDeleteWallet
   | APICheckNameCode {userId :: UserId, code :: Text}
-  | APISearchName {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens}
+  | APISearchName {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain}
   | APICreateNameOrder {userId :: UserId, simplexName :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, nameCode :: Maybe Text}
   | APIRegisterNameWithCode {userId :: UserId, nameOrderId :: Int64, termsHash :: Hex32}
   | APIPayNameInBrowser {userId :: UserId, nameOrderId :: Int64, termsHash :: Hex32}

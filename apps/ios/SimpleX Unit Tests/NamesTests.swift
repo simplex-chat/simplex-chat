@@ -32,15 +32,26 @@ final class NamesTests: RecordedAPITestCase {
     @MainActor
     func testSearchAvailable() async throws {
         try recorded("names/search-available")
-        let search = try await apiSearchName(1, "alicebakery.simplex", .address)
+        let search = try await searchName(1, "alicebakery.simplex", .address)
         XCTAssertEqual(search, NameSearch(simplexDomain: "alicebakery.simplex", availability: .available(price: 10000, years: 2)))
     }
 
     @MainActor
     func testSearchOpensChat() async throws {
-        try recorded("names/search-opens-chat")
-        let search = try await apiSearchName(1, "alicebakery.simplex", .address)
+        try recorded("names/search-registered-own")
+        let search = try await searchName(1, "alicebakery.simplex", .address)
         XCTAssertEqual(search, NameSearch(simplexDomain: "alicebakery.simplex", availability: .opensChat))
+    }
+
+    @MainActor
+    func testSearchOpensChannel() async throws {
+        try recorded("names/plan-own-not-shown")
+        let channel = try await searchName(1, "team.simplex", .channel(groupId: 1))
+        XCTAssertEqual(channel, NameSearch(simplexDomain: "team.simplex", availability: .opensChat))
+        let other = try await searchName(1, "team.simplex", .channel(groupId: 2))
+        XCTAssertEqual(other, NameSearch(simplexDomain: "team.simplex", availability: .registered))
+        let address = try await searchName(1, "team.simplex", .address)
+        XCTAssertEqual(address, NameSearch(simplexDomain: "team.simplex", availability: .opensChat))
     }
 
     @MainActor
