@@ -27,13 +27,16 @@ import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
+import chat.simplex.common.views.helpers.WallpaperType
 import chat.simplex.common.views.helpers.getLoadedImage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.Bitmap
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -48,6 +51,8 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val DECODE_WAIT_SECONDS = 10L
@@ -182,6 +187,45 @@ class BackgroundDecodeTest {
       clearImageCaches()
       clearRefusedPictures()
       picture.delete()
+    }
+  }
+
+  @Test
+  fun aPreviewTheUiThreadMissesIsDecodedOffItAndReportedOnIt() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val pictures = FakePictures()
+    try {
+      val decodes = recordDecodes(emptyMap())
+      val reported = CompletableDeferred<Thread>()
+      val (shown, ui) = runBlocking(Dispatchers.Main) {
+        cachedPreviewOrDecode(preview) { reported.complete(Thread.currentThread()) } to Thread.currentThread()
+      }
+      assertNull(shown)
+      assertEquals(ui, runBlocking { withTimeout(TimeUnit.SECONDS.toMillis(DECODE_WAIT_SECONDS)) { reported.await() } })
+      assertNotNull(cachedPreviewOrDecode(preview) { error("decoded again") })
+      assertTrue(decodes.isNotEmpty())
+      assertTrue(decodes.none { it == ui }, "decoded on the UI thread")
+    } finally {
+      pictures.close()
+    }
+  }
+
+  @Test
+  fun aWallpaperChosenOnTheUiThreadIsDecodedOffIt() {
+    awaitDecodes()
+    val file = File(wallpapersDir, "test-wallpaper-${UUID.randomUUID()}.png").apply { parentFile.mkdirs(); writeBytes(png(java.awt.Color.RED)) }
+    val pictures = FakePictures()
+    try {
+      val decodes = recordDecodes(emptyMap())
+      val (image, ui) = runBlocking(Dispatchers.Main) { WallpaperType.Image(file.name, null, null).loadImage() to Thread.currentThread() }
+      assertEquals(40 to 30, image?.let { it.width to it.height })
+      assertTrue(decodes.isNotEmpty())
+      assertTrue(decodes.none { it == ui }, "decoded on the UI thread")
+    } finally {
+      pictures.close()
+      WallpaperType.cachedImages.remove(file.name)
+      file.delete()
     }
   }
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.IntSize
 import boofcv.struct.image.GrayU8
 import chat.simplex.common.model.CryptoFileArgs
 import chat.simplex.common.model.json
+import chat.simplex.common.views.helpers.withApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -226,6 +227,14 @@ fun rememberPreview(dataUri: String): ImageBitmap? {
   }
   return preview.value
 }
+
+fun cachedPreviewOrDecode(dataUri: String, onDecoded: () -> Unit): ImageBitmap? =
+  cachedBase64Bitmap(dataUri) ?: null.also {
+    withApi {
+      PictureDecoder.decoded(PictureDecoder.previews, dataUri) { base64ToBitmap(dataUri) }
+      if (cachedBase64Bitmap(dataUri) != null) onDecoded()
+    }
+  }
 
 private val previewSizes: MutableMap<String, IntSize> = Collections.synchronizedMap(object : LinkedHashMap<String, IntSize>(1000, 0.75f, true) {
   override fun removeEldestEntry(eldest: Map.Entry<String, IntSize>): Boolean = size > 1000

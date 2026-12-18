@@ -307,9 +307,11 @@ sealed class WallpaperType {
 
   val image by decodedImage
 
+  suspend fun loadImage(): ImageBitmap? = withContext(Dispatchers.IO) { image }
+
   @Composable
   fun loadedImage(): ImageBitmap? =
-    if (this is Image) produceState(cachedImages[filename], this) { value = withContext(Dispatchers.IO) { image } }.value
+    if (this is Image) produceState(cachedImages[filename], this) { value = loadImage() }.value
     else image
 
   fun sameType(other: WallpaperType?): Boolean =

@@ -86,10 +86,11 @@ class CallService: Service() {
       call?.contact?.profile?.displayName ?: ""
     val text = generalGetString(if (call?.hasVideo == true) MR.strings.call_service_notification_video_call else MR.strings.call_service_notification_audio_call)
     val image = call?.contact?.image
-    val largeIcon = if (image == null || previewMode == NotificationPreviewMode.HIDDEN.name)
-      BitmapFactory.decodeResource(resources, R.drawable.icon)
+    val avatar = if (image == null || previewMode == NotificationPreviewMode.HIDDEN.name)
+      null
     else
-      base64ToBitmap(image).asAndroidBitmap()
+      cachedPreviewOrDecode(image) { if (chatModel.activeCall.value?.contact?.image == image) updateNotification() }
+    val largeIcon = avatar?.asAndroidBitmap() ?: BitmapFactory.decodeResource(resources, R.drawable.icon)
 
     val ntf = createNotification(title, text, largeIcon, call?.connectedAt)
     serviceNotification = ntf

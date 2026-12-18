@@ -24,6 +24,8 @@ import chat.simplex.common.views.usersettings.AppearanceScope.editColor
 import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import java.net.URI
 
@@ -87,13 +89,16 @@ fun ModalData.UserWallpaperEditor(
       ThemeManager.currentColors(type, null, perUserOverride, appPrefs.themeOverrides.get())
     }
     val onChooseType: (WallpaperType?) -> Unit = { type: WallpaperType? ->
-      when {
-        // don't have image in parent or already selected wallpaper with custom image
-        type is WallpaperType.Image && chatModel.remoteHostId() != null -> { /* do nothing */ }
-        type is WallpaperType.Image && (wallpaperType is WallpaperType.Image || currentColors(type).wallpaper.type.image == null) -> withLongRunningApi { importWallpaperLauncher.launch("image/*") }
-        type is WallpaperType.Image -> onTypeCopyFromSameTheme(currentColors(type).wallpaper.type)
-        themeModeOverride.value.type != type || currentTheme.wallpaper.type != type -> onTypeCopyFromSameTheme(type)
-        else -> onTypeChange(type)
+      withApi {
+        val image = if (type is WallpaperType.Image) currentColors(type).wallpaper.type.loadImage() else null
+        when {
+          // don't have image in parent or already selected wallpaper with custom image
+          type is WallpaperType.Image && chatModel.remoteHostId() != null -> { /* do nothing */ }
+          type is WallpaperType.Image && (wallpaperType is WallpaperType.Image || image == null) -> withLongRunningApi { importWallpaperLauncher.launch("image/*") }
+          type is WallpaperType.Image -> onTypeCopyFromSameTheme(currentColors(type).wallpaper.type)
+          themeModeOverride.value.type != type || currentTheme.wallpaper.type != type -> onTypeCopyFromSameTheme(type)
+          else -> onTypeChange(type)
+        }
       }
     }
 
@@ -316,7 +321,7 @@ fun ModalData.ChatWallpaperEditor(
             initialColor,
             CurrentColors.collectAsState().value.base,
             themeModeOverride.value.type,
-            themeModeOverride.value.type?.image,
+            themeModeOverride.value.type?.loadedImage(),
             currentTheme.wallpaper.background,
             currentTheme.wallpaper.tint,
             currentColors = {
@@ -358,21 +363,24 @@ fun ModalData.ChatWallpaperEditor(
         baseTheme = CurrentColors.collectAsState().value.base,
         currentColors = { type -> currentColors(type) },
         onChooseType = { type ->
-          when {
-            type is WallpaperType.Image && chatModel.remoteHostId() != null -> { /* do nothing */ }
-            type is WallpaperType.Image && ((themeModeOverride.value.type is WallpaperType.Image && !globalThemeUsed.value) || currentColors(type).wallpaper.type.image == null) -> {
-              withLongRunningApi { importWallpaperLauncher.launch("image/*") }
-            }
-            type is WallpaperType.Image -> {
-              if (!onTypeCopyFromSameTheme(currentColors(type).wallpaper.type)) {
+          withApi {
+            val image = if (type is WallpaperType.Image) currentColors(type).wallpaper.type.loadImage() else null
+            when {
+              type is WallpaperType.Image && chatModel.remoteHostId() != null -> { /* do nothing */ }
+              type is WallpaperType.Image && ((themeModeOverride.value.type is WallpaperType.Image && !globalThemeUsed.value) || image == null) -> {
                 withLongRunningApi { importWallpaperLauncher.launch("image/*") }
               }
-            }
-            globalThemeUsed.value || themeModeOverride.value.type != type -> {
-              onTypeCopyFromSameTheme(type)
-            }
-            else -> {
-              onTypeChange(type)
+              type is WallpaperType.Image -> {
+                if (!onTypeCopyFromSameTheme(currentColors(type).wallpaper.type)) {
+                  withLongRunningApi { importWallpaperLauncher.launch("image/*") }
+                }
+              }
+              globalThemeUsed.value || themeModeOverride.value.type != type -> {
+                onTypeCopyFromSameTheme(type)
+              }
+              else -> {
+                onTypeChange(type)
+              }
             }
           }
         },
@@ -498,11 +506,13 @@ private fun ImportExportThemeSection(perChat: ThemeModeOverride?, perUser: Theme
       }
     }
     SectionItemView({
-      val overrides = ThemeManager.currentThemeOverridesForExport(perChat, perUser)
-      val lines = yaml.encodeToString<ThemeOverrides>(overrides).lines()
-      // Removing theme id without using custom serializer or data class
-      theme.value = lines.subList(1, lines.size).joinToString("\n")
-      withLongRunningApi { exportThemeLauncher.launch("simplex.theme") }
+      withLongRunningApi {
+        val overrides = ThemeManager.currentThemeOverridesForExport(perChat, perUser)
+        val lines = yaml.encodeToString<ThemeOverrides>(overrides).lines()
+        // Removing theme id without using custom serializer or data class
+        theme.value = lines.subList(1, lines.size).joinToString("\n")
+        exportThemeLauncher.launch("simplex.theme")
+      }
     }) {
       Text(generalGetString(MR.strings.export_theme), color = colors.primary)
     }
@@ -510,8 +520,12 @@ private fun ImportExportThemeSection(perChat: ThemeModeOverride?, perUser: Theme
       if (to != null) {
         val theme = getThemeFromUri(to)
         if (theme != null) {
-          val res = ThemeModeOverride(mode = theme.base.mode, colors = theme.colors, wallpaper = theme.wallpaper?.importFromString()).removeSameColors(theme.base)
-          save(res)
+          withLongRunningApi {
+            val wallpaper = theme.wallpaper?.importFromString()
+            withContext(Dispatchers.Main) {
+              save(ThemeModeOverride(mode = theme.base.mode, colors = theme.colors, wallpaper = wallpaper).removeSameColors(theme.base))
+            }
+          }
         }
       }
     }
