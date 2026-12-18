@@ -4530,6 +4530,38 @@ Query:
           WHERE user_id = ? AND note_folder_id IS NOT NULL AND item_status = ?
           GROUP BY note_folder_id
         ) ChatStats ON ChatStats.note_folder_id = nf.note_folder_id
+       WHERE nf.user_id = ? AND nf.note_folder_id IN (SELECT value FROM json_each(?))
+Plan:
+MATERIALIZE ChatStats
+SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
+SEARCH nf USING INDEX note_folders_user_id (user_id=? AND rowid=?)
+LIST SUBQUERY 3
+SCAN json_each VIRTUAL TABLE INDEX 1:
+SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
+CORRELATED SCALAR SUBQUERY 1
+SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
+
+Query: 
+        SELECT
+          nf.note_folder_id,
+          nf.chat_ts,
+          (
+            SELECT chat_item_id
+            FROM chat_items ci
+            WHERE ci.user_id = ? AND ci.note_folder_id = nf.note_folder_id
+            ORDER BY ci.created_at DESC, ci.chat_item_id DESC
+            LIMIT 1
+          ) AS chat_item_id,
+          COALESCE(ChatStats.UnreadCount, 0),
+          COALESCE(ChatStats.MinUnread, 0),
+          nf.unread_chat
+        FROM note_folders nf
+        LEFT JOIN (
+          SELECT note_folder_id, COUNT(1) AS UnreadCount, MIN(chat_item_id) AS MinUnread
+          FROM chat_items
+          WHERE user_id = ? AND note_folder_id IS NOT NULL AND item_status = ?
+          GROUP BY note_folder_id
+        ) ChatStats ON ChatStats.note_folder_id = nf.note_folder_id
        WHERE nf.user_id = ? ORDER BY nf.chat_ts DESC LIMIT ?
 Plan:
 MATERIALIZE ChatStats
