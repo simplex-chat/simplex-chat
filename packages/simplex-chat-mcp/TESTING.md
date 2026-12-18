@@ -395,6 +395,8 @@ In step 1, a packed build is laid out in the same way.
     It is edited in place while only the messages of the session's agents follow it, ended ones included,
     and as new once another message follows it.
     After each answer, a working agent's message is edited as new and silent, and an idle teammate's is not.
+    A blank answer that posts nothing moves no message.
+    A message moved during a stall is not edited again while the stall lasts, and is edited when the agent works again.
     The hub's stop waits for the edit of a message that ended before the stop,
     and closes the core when the last render of the board and the last edits do not end within the wait.
     It sets the descriptions of a session's group that wait for the minute, and no other.

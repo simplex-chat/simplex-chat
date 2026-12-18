@@ -1217,6 +1217,7 @@ Code:
   An idle teammate's message always stays in place.
 - After each answer of Claude, each live message other than an idle teammate's is edited with its current text,
   as new with priority -1 and without a read, so the working agents and workflows show below the answer.
+  A blank answer that completes no opening message posts nothing, and moves no message.
 - A teammate goes idle at the end of each of its turns, and ends at its approved shutdown.
   An idle teammate works again in its own message at a start, step, report or message no older than its idle time.
 - An agent whose message ended gets a new message, as a subagent does, at any event no older than that end.
