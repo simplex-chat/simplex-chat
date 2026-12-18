@@ -177,7 +177,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Place: the SimpleX group of the session, the answer to Q12 on R7.
 - Shapes:
   - R7;
-  - images/1-10-signed-lost.svg without its line in small font.
+  - images/1-10-signed-lost.svg.
 
 ### D19 (Q12). Notes
 - Decision: notes keep no length limit, as today.
@@ -200,7 +200,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - U4;
   - R3, R6 and R9;
   - flows 4.1 and 4.3;
-  - images/1-11-r9-at-once.svg without its LIVE mark and its line in small font.
+  - images/1-11-r9-at-once.svg.
 
 ### D24. An edit shown at once, completed in place
 - Decision: the start of an edit of a long message replaces the item's text at once.
@@ -235,7 +235,8 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - Its note: telling the two apart is worth little, and a lost rest is very rare.
 - Shapes:
   - R3, R7 and R9;
-  - part 3, sections 2.1, 3.3, 3.4 and 6.
+  - part 3, sections 2.1, 3.3, 3.4 and 6;
+  - images/1-10-signed-lost.svg and images/1-11-r9-at-once.svg.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.
