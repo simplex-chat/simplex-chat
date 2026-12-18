@@ -30,12 +30,14 @@ import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatPrepareImage
+import chat.simplex.common.platform.decodeReceivedPicture
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.pictureSize
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
+import chat.simplex.common.views.helpers.chatPictureBox
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.getLoadedImage
 import chat.simplex.testjni.SignalHandlers
@@ -93,6 +95,19 @@ class PictureSandboxTest {
     val png = compressed(Bitmap.CompressFormat.PNG, 16, 8)
     assertEquals(IntSize(16, 8), pictureSize("data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP), null))
     assertEquals(null, pictureSize(File(context.cacheDir, "missing.jpg").path, null))
+  }
+
+  @Test
+  fun aChatPictureIsDecodedAtFullSizeUnlessItsSmallerSideIsAtLeast2000() {
+    fun decoded(name: String, width: Int, height: Int): Pair<Int, Int>? {
+      val jpeg = ByteArrayOutputStream().also { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+      val path = file(name, jpeg).path
+      return decodeReceivedPicture(path, path, null, chatPictureBox(path, null))?.first?.let { it.width to it.height }
+    }
+    assertEquals(1600 to 1200, decoded("chat-1600x1200.jpg", 1600, 1200))
+    assertEquals(1999 to 2400, decoded("chat-1999x2400.jpg", 1999, 2400))
+    assertEquals(1200 to 1000, decoded("chat-2400x2000.jpg", 2400, 2000))
+    assertEquals(1000 to 1500, decoded("chat-2000x3000.jpg", 2000, 3000))
   }
 
   @Test

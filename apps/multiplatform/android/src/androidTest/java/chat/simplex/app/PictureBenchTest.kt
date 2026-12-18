@@ -6,11 +6,13 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Bundle
 import android.util.Base64
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.unit.IntSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import chat.simplex.common.model.ChatController
 import chat.simplex.common.model.CryptoFile
+import chat.simplex.common.model.encryptCryptoFile
 import chat.simplex.common.platform.*
+import chat.simplex.common.views.helpers.chatPictureBox
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -18,6 +20,8 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.random.Random
+
+private const val CONTROLLER_WAIT_NANOS = 60_000_000_000L
 
 @RunWith(AndroidJUnit4::class)
 class PictureBenchTest {
@@ -33,15 +37,17 @@ class PictureBenchTest {
     val lines = when {
       case == "send" -> sendRows()
       case == "display" -> displayRows()
+      case == "header" -> headerRows()
       case == "wait" -> waitRows()
       case == "memory" -> listOf("| shown pictures | $variant | ${displayMemory(variant)} |")
+      case == "memory-steps" -> displayMemorySteps(variant)
       animations != null -> listOf("| $animations animations | $variant | ${animationsMemory(animations, variant)} |")
       else -> error("unknown case $case")
     }
     instrumentation.sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, lines.joinToString("") { "BENCH $it\n" }) })
   }
 
-  private class Picture(val name: String, val file: File, val landscape: Boolean)
+  private class Picture(val name: String, val file: File)
 
   private fun pictures(): List<Picture> {
     fun written(name: String, format: Bitmap.CompressFormat, bitmap: () -> Bitmap) =
@@ -67,9 +73,9 @@ class PictureBenchTest {
       }
     }
     return listOf(
-      Picture("photo 4032 x 3024 JPEG", written("photo.jpg", Bitmap.CompressFormat.JPEG) { photo(4032, 3024) }, true),
-      Picture("photo 1600 x 1200 JPEG", written("chat-photo.jpg", Bitmap.CompressFormat.JPEG) { photo(1600, 1200) }, true),
-      Picture("screenshot 1179 x 2556 PNG", written("screenshot.png", Bitmap.CompressFormat.PNG) { screenshot(1179, 2556) }, false),
+      Picture("photo 4032 x 3024 JPEG", written("photo.jpg", Bitmap.CompressFormat.JPEG) { photo(4032, 3024) }),
+      Picture("photo 1600 x 1200 JPEG", written("chat-photo.jpg", Bitmap.CompressFormat.JPEG) { photo(1600, 1200) }),
+      Picture("screenshot 1179 x 2556 PNG", written("screenshot.png", Bitmap.CompressFormat.PNG) { screenshot(1179, 2556) }),
     )
   }
 
@@ -117,15 +123,29 @@ class PictureBenchTest {
   private fun displayRows(): List<String> = pictures().flatMap { picture ->
     val bytes = picture.file.readBytes()
     val preview = previewUri(picture)
-    val shown = if (picture.landscape) IntSize(2, 1) else IntSize(1, 2)
     listOf(
-      Triple("chat", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, coverBox(1000, shown)).let { it.width to it.height } }),
+      Triple("chat, the header read included", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, chatPictureBox(picture.file.path, null)).let { it.width to it.height } }),
       Triple("full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, sourceBox).let { it.width to it.height } }),
       Triple("its preview, ${preview.length} characters", { masterPreview(preview).let { it.width to it.height } }, { coreDecode(preview, pictureBox).let { it.width to it.height } }),
     ).map { (shownAs, master, core) ->
       val (masterMs, masterSize) = timed(master)
       val (coreMs, coreSize) = timed(core)
       "| ${picture.name} | $shownAs | ${"%.1f".format(masterMs)} | ${"%.1f".format(coreMs)} | ${masterSize.first} x ${masterSize.second} | ${coreSize.first} x ${coreSize.second} |"
+    }
+  }
+
+  private fun headerRows(): List<String> {
+    val deadline = System.nanoTime() + CONTROLLER_WAIT_NANOS
+    while (ChatController.getChatCtrl() == null) {
+      check(System.nanoTime() < deadline) { "the chat controller starts within ${CONTROLLER_WAIT_NANOS / 1_000_000_000L} s" }
+      Thread.sleep(100)
+    }
+    return pictures().map { picture ->
+      val encrypted = File(dir, "encrypted-${picture.file.name}")
+      val cryptoArgs = encryptCryptoFile(picture.file.path, encrypted.path)
+      val (plainMs, size) = timed { pictureSize(picture.file.path, null)!!.let { it.width to it.height } }
+      val (encryptedMs, _) = timed { pictureSize(encrypted.path, cryptoArgs)!!.let { it.width to it.height } }
+      "| ${picture.name} | ${"%.1f".format(plainMs)} | ${"%.1f".format(encryptedMs)} | ${size.first} x ${size.second} |"
     }
   }
 
@@ -154,6 +174,21 @@ class PictureBenchTest {
       }
     }
     return residentMB("VmHWM")
+  }
+
+  private fun displayMemorySteps(variant: String): List<String> {
+    fun step(name: String) = "| $name | $variant | ${residentMB("VmRSS")} | ${residentMB("VmHWM")} |"
+    val kept = mutableListOf<Any>()
+    val lines = mutableListOf(step("start"))
+    for (picture in pictures()) {
+      val preview = previewUri(picture)
+      lines += step("${picture.name}: its preview prepared")
+      kept += if (variant == "master") masterDecode(picture.file.readBytes(), MAX_PICTURE_SIDE) else coreDecode(picture.file.path, sourceBox)
+      lines += step("${picture.name}: shown")
+      kept += if (variant == "master") masterPreview(preview) else coreDecode(preview, pictureBox)
+      lines += step("${picture.name}: its preview shown")
+    }
+    return lines
   }
 
   private fun animationsMemory(count: Int, variant: String): Long {

@@ -39,6 +39,12 @@ run() {
   echo "|---|---|---|---|---|---|"
   run -e case display
   echo
+  echo "### A chat picture's header, read for its size before its decode: chat_image_open in a box of 0 x 0"
+  echo
+  echo "| Picture | Plain file, ms | Encrypted file, ms | Size |"
+  echo "|---|---|---|---|"
+  run -e case header
+  echo
   echo "### A preview decoded, as base64ToBitmap decodes it in composition, while the core's host threads are busy"
   echo
   echo "| Load | Median, ms | 95th percentile, ms | Max, ms |"
@@ -54,6 +60,14 @@ run() {
       for decoder in master core; do
         run -e case "$case" -e variant "$decoder"
       done
+    done
+    echo
+    echo "### Memory after each step of the shown pictures above, in another app process per decoder"
+    echo
+    echo "| Step | Decoder | RSS, MB | Peak RSS, MB |"
+    echo "|---|---|---|---|"
+    for decoder in master core; do
+      run -e case memory-steps -e variant "$decoder"
     done
   fi
 } > "$report"

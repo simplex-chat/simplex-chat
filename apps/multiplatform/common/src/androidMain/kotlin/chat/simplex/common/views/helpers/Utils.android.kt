@@ -198,11 +198,14 @@ actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize): Pair<ImageBi
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
     val key = loadedImageKey(file)
-    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, coverBox(MAX_THUMBNAIL_DIMENSION, preview))?.also { loadedImageCache.put(key, it) }
+    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, chatPictureBox(filePath, file.fileSource?.cryptoArgs))?.also { loadedImageCache.put(key, it) }
   } else {
     null
   }
 }
+
+fun chatPictureBox(path: String, cryptoArgs: CryptoFileArgs?): IntSize =
+  pictureSize(path, cryptoArgs)?.takeIf { minOf(it.width, it.height) >= 2 * MAX_THUMBNAIL_DIMENSION }?.let { coverBox(MAX_THUMBNAIL_DIMENSION, it) } ?: sourceBox
 
 actual fun cachedLoadedImage(file: CIFile?): Pair<ImageBitmap, Boolean>? =
   if (file != null && getLoadedFilePath(file) != null) loadedImageCache[loadedImageKey(file)] else null
