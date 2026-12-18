@@ -427,7 +427,7 @@ startTestChat_ ps@TestParams {tmpPath, printOutput} db cfg_ opts_ dbPrefix user 
   void $ execChatCommand' (SetTempFolder (tmpPath </> dbPrefix)) 0 `runReaderT` cc
   chatAsync <- async $ runSimplexChat cfg opts user cc $ \_u cc' -> runChatTerminal ct cc' opts
   unless maintenance $ atomically $ readTVar (agentAsync cc) >>= \a -> when (isNothing a) retry
-  checkOn <- (== Just "1") <$> lookupEnv "WINDOW_CHECK"
+  checkOn <- (/= Just "0") <$> lookupEnv "WINDOW_CHECK"
   windowCheck <- if checkOn && not maintenance then startWindowCheck cc else pure Nothing
   pure TestCC {chatController = cc, chatTerminal = ct, chatAsync, termQ, printOutput, ccParams = ps, windowCheck}
 
