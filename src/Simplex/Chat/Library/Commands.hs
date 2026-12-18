@@ -504,8 +504,8 @@ windowChange cxt wId Window {spec = WindowSpec {userId, pendingConnections, quer
           maybe readFirst (\h -> pure (h, rs, es)) $ heldAfterRead n ks rows (fst <$> rs)
   unless (null errs) $ logError $ "chat list window rows not read: " <> tshow errs
   now <- liftIO getCurrentTime
-  let WindowUpdate {changedRows, newOrder, windowState = st'} = updateWindow now sentTo held st
-  atomically $ writeTVar windowState st'
+  let WindowUpdate {changedRows, newOrder, nextState} = updateWindow now sentTo held st
+  atomically $ writeTVar windowState nextState
   pure $ case (mapMaybe (fmap snd . (`M.lookup` rowsRead)) changedRows, newOrder) of
     ([], Nothing) -> Nothing
     (cs, order_) -> Just $ WindowChange wId cs order_

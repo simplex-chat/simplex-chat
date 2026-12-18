@@ -195,7 +195,7 @@ heldAfterRead n ks held rowsRead
 data WindowUpdate = WindowUpdate
   { changedRows :: [ChatKey],
     newOrder :: Maybe [ChatKey],
-    windowState :: WindowState
+    nextState :: WindowState
   }
 
 moveInterval :: NominalDiffTime
@@ -206,7 +206,7 @@ updateWindow now sentTo held WindowState {rows, order, lastMove} =
   WindowUpdate
     { changedRows = filter (\k -> M.lookup k rows /= M.lookup k held) target,
       newOrder = if Just order' == order then Nothing else Just order',
-      windowState = WindowState held (Just order') lastMove' moveDue'
+      nextState = WindowState held (Just order') lastMove' moveDue'
     }
   where
     target = map fst $ sortOn rowOrder $ M.toList held
