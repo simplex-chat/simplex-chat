@@ -319,7 +319,7 @@
     "msgPart": {
       "properties": {
         "partLength": {
-          "type": "integer",
+          "type": "int32",
           "metadata": {"comment": "the length of the continuation's text, in Unicode code points"}
         },
         "partHash": {
@@ -975,11 +975,14 @@
             "moreParts": {"elements": {"ref": "msgPart"}}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.msg.cont": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "msgId": {"ref": "base64url"},

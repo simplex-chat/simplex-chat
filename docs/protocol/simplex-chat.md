@@ -366,6 +366,8 @@ This message is used to update previously created chat item. Its `params` proper
 If the referenced message does not exist, the clients MUST create a new chat item with the ID of the referenced message. If the referenced message is not a content message, the clients MUST ignore this message.
 
 Optional `priority` property sets the priority of the chat item, as in `x.msg.new`; an update without it makes the item normal. Optional `asNew` property with the value `true` moves the item to the time of the update and marks it unread, in groups only.
+
+Optional properties `mentions`, `ttl`, `live`, `scope` and `asGroup` are the same as in `x.msg.new`.
 Optional `moreParts` property, as in `x.msg.new`.
 
 ### x.msg.cont - continuation of a long message
@@ -380,8 +382,6 @@ Receiving clients show the message at once, without its last line for clients wi
 They append the text of each continuation that matches the next entry of `moreParts`, whenever it arrives.
 When another `x.msg.new`, `x.msg.update` or `x.msg.del` of the sender is received first, they show the text received.
 They do the same when the sender leaves (`x.grp.leave`, `x.direct.del`) or is removed (`x.grp.mem.del`).
-
-Optional properties `mentions`, `ttl`, `live`, `scope` and `asGroup` are the same as in `x.msg.new`.
 
 ### x.msg.del - request to delete previously sent message
 
