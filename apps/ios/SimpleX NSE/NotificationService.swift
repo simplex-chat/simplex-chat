@@ -281,7 +281,7 @@ struct NotificationEntity {
     // - to false in nextThread
     var shouldProcessNtf: Bool = false
 
-    // this semaphone is used to wait for another NSE instance processing events for the same entity
+    // this semaphore is used to wait for another NSE instance processing events for the same entity
     var semaphore: DispatchSemaphore = DispatchSemaphore(value: 0)
 
     var connMsgReq: ConnMsgReq? {
@@ -321,7 +321,7 @@ class NotificationService: UNNotificationServiceExtension {
         logger.debug("NotificationService: app is \(appState.rawValue)")
         switch appState {
         case .stopped:
-//            Use this block to debug notificaitons delivery in CLI, with "ejected" database and stopped chat
+//            Use this block to debug notifications delivery in CLI, with "ejected" database and stopped chat
 //            if let nrData = ntfRequestData(request) {
 //                logger.debug("NotificationService get notification connections: /_ntf conns \(nrData.nonce) \(nrData.encNtfInfo)")
 //                contentHandler(receivedNtf)

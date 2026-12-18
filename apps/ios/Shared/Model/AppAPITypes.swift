@@ -10,7 +10,7 @@
 import SimpleXChat
 import SwiftUI
 
-// some constructors are used in SEChatCommand or NSEChatCommand types as well - they must be syncronised
+// some constructors are used in SEChatCommand or NSEChatCommand types as well - they must be synchronised
 // Spec: spec/api.md#ChatCommand
 enum ChatCommand: ChatCmdProtocol {
     case showActiveUser
