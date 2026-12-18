@@ -302,13 +302,14 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 | `webapp/vite.config.ts` | `__MAINNET__`; the CSP without Stripe's hosts, `frame-src` `SITE.cardOrigin` |
 | `webapp/index.html` | the preload's comment without the Stripe key |
 | `webapp/package.json`, `tsconfig.json`, `.gitignore`, `compose.yaml`, `playwright.config.ts` | `dev:card`, `build:card` into `dist-card/`; the card page's dev server for the tests and compose |
-| `.github/workflows/webapp.yml` | the built page's tests on `vite build --mode devchain`, with the card tests; the job `card`, on a push to master, with read-only contents, in the environment `pay-simplex-domains` (D20): `npm run build:card`, then simplex-chat/pay.simplex.domains checked out with the deploy key in that environment's secret `PAY_DEPLOY_KEY`, and `dist-card/` pushed to its master branch, its `CNAME` and `README.md` kept; then the step "Wait for pay.simplex.domains to serve this card page", which reads https://pay.simplex.domains/ every 10 seconds until it serves the pushed `index.html` and fails after 10 minutes (D19); `pages` waits for `card` (D13), so a missing, revoked or wrong key, or a card page not served in time, fails `card` and skips `pages`, and no change of the names page deploys until it is fixed |
+| `.github/workflows/webapp.yml` | the built page's tests on `vite build --mode devchain`, with the card tests; the job `card`, on a push to master, with read-only contents, in the environment "pay.simplex.domain release" (D20): `npm run build:card`, then simplex-chat/pay.simplex.domains checked out with the deploy key in that environment's secret `PAY_DEPLOY_KEY`, and `dist-card/` pushed to its master branch, its `CNAME` and `README.md` kept; then the step "Wait for pay.simplex.domains to serve this card page", which reads https://pay.simplex.domains/, the address `card-frame.ts` frames, every 10 seconds until it is the pushed `index.html` byte for byte, and fails after 15 minutes, within the job's 20 (D19); `pages` waits for `card` (D13), so a missing, revoked or wrong key, or a card page not served in time, fails `card` and skips `pages`, and no change of the names page deploys until it is fixed |
 | `webapp/README.md` | the card page, its messages and checks; the `card` job; Hosting |
 
 pay.simplex.domains keeps no code: its master holds `CNAME`, `README.md` and the built card page, which GitHub Pages serves from that branch (legacy Pages) with HTTPS enforced. Made by the owner before PR 1 is merged:
 - an SSH key pair;
 - its public key as a deploy key with write access in simplex-chat/pay.simplex.domains;
-- in simplex-chat/simplex.domains, the environment `pay-simplex-domains`, its deployment branches limited to `master`, and the private key as its secret `PAY_DEPLOY_KEY`.
+- its private key as the secret `PAY_DEPLOY_KEY` of the environment "pay.simplex.domain release" in simplex-chat/simplex.domains, whose deployment branch rule admits `master` alone;
+- no repository secret named `PAY_DEPLOY_KEY` in simplex-chat/simplex.domains: one made earlier is deleted.
 
 ### Pull request 1, simplex-chat
 
@@ -376,7 +377,7 @@ Every screen a change alters is recorded in `webapp/e2e/screens/`.
 
 ```mermaid
 flowchart LR
-  K["the owner: deploy key, environment pay-simplex-domains, PAY_DEPLOY_KEY"] --> C["1a and 1d merged"]
+  K["the owner: deploy key, PAY_DEPLOY_KEY in the environment pay.simplex.domain release"] --> C["1a and 1d merged"]
   A["1a simplex.domains: card page with its keys, card job"] --> C
   A2["1d simplex-chat: docs of the card page"] --> C
   C --> D["card job: card page pushed to pay.simplex.domains and served, then the names page deployed"]
@@ -415,7 +416,7 @@ Not taken: the cleared reveal and the page's reload for a refused signature, #83
 
 ### Release
 
-1. The owner makes the deploy key, the environment `pay-simplex-domains` and its secret `PAY_DEPLOY_KEY`; 1a and 1d, PR 1's simplex-chat docs, are merged; on that push to master the `card` job publishes the card page at pay.simplex.domains and waits until it is served, and then `pages` deploys the names page that frames it.
+1. The owner makes the deploy key and the secret `PAY_DEPLOY_KEY` of the environment "pay.simplex.domain release", and keeps no repository secret of that name; 1a and 1d, PR 1's simplex-chat docs, are merged; on that push to master the `card` job publishes the card page at pay.simplex.domains and waits until it is served, and then `pages` deploys the names page that frames it.
 2. 2a merged and the service released with `[names_btcpay]`'s keys, `cancel_unproven` off, and `[names_stripe] card_origin`.
 3. The owner runs the payee keys script offline on each wallet's own public keys, never the server's, and compares its output with the wallet's first receiving address, with BTCPay's, and with the service's start line (R13). The entries go into `MAINNET`'s lists in 2b, which is merged with `withholdUnproven` false and never with an empty list; it draws every address, so an invoice made before the service's release keeps its payment details. 2c pins the merge.
 4. Watching: `simplex_store_names_address_derivations_total{result="mismatched"}` and `simplex_store_names_address_reports_total{result="failed"}` stay unchanged for the period the owner sets (D17).
