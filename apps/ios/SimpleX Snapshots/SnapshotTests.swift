@@ -2803,7 +2803,7 @@ final class PictureSandboxTests: XCTestCase {
         var target: (ChatItem, LoadedPicture?, URL?)?
         let swiped = expectation(description: "swiped")
         Task {
-            target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false)
+            target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope)
             swiped.fulfill()
         }
         wait(for: [swiped], timeout: 5)
@@ -2934,6 +2934,93 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertEqual(opens, 2)
+    }
+
+    func testRefusedPictureKeptPerChat() async throws {
+        let (request, opens, restore) = try refusedPreview()
+        defer { restore() }
+        let chats = PictureScopes()
+        let chat = chats.scope(for: "@1")
+        for _ in 0..<2 {
+            let picture = await loadPicture(request, in: chat)
+            XCTAssertNil(picture)
+        }
+        XCTAssertTrue(chats.scope(for: "@1") === chat)
+        XCTAssertEqual(opens(), 1)
+        let picture = await loadPicture(request, in: chats.scope(for: "#2"))
+        XCTAssertNil(picture)
+        XCTAssertEqual(opens(), 2)
+        let reopened = chats.scope(for: "@1")
+        XCTAssertFalse(reopened === chat)
+        for _ in 0..<2 {
+            let picture = await loadPicture(request, in: reopened)
+            XCTAssertNil(picture)
+        }
+        XCTAssertEqual(opens(), 3)
+        clearRefusedPictures()
+        for _ in 0..<2 {
+            let picture = await loadPicture(request, in: reopened)
+            XCTAssertNil(picture)
+        }
+        XCTAssertEqual(opens(), 4)
+    }
+
+    func testChatListRefusalsForgottenOnProfileSwitch() async throws {
+        let (request, opens, restore) = try refusedPreview()
+        defer { restore() }
+        let chatList = PictureScopes()
+        let user: Int64 = 1
+        let otherUser: Int64 = 2
+        let first = chatList.scope(for: user)
+        for _ in 0..<2 {
+            let picture = await loadPicture(request, in: chatList.scope(for: user))
+            XCTAssertNil(picture)
+        }
+        XCTAssertTrue(chatList.scope(for: user) === first)
+        XCTAssertEqual(opens(), 1)
+        let other = await loadPicture(request, in: chatList.scope(for: otherUser))
+        XCTAssertNil(other)
+        XCTAssertEqual(opens(), 2)
+        XCTAssertFalse(chatList.scope(for: user) === first)
+        let back = await loadPicture(request, in: chatList.scope(for: user))
+        XCTAssertNil(back)
+        XCTAssertEqual(opens(), 3)
+    }
+
+    @MainActor
+    func testPictureViewRefusesWithinItsEnvironmentScope() throws {
+        let (request, opens, restore) = try refusedPreview()
+        defer { restore() }
+        let (chat, otherChat) = (PictureScope(), PictureScope())
+        func scoped(_ scope: PictureScope) -> some View {
+            PictureView(request) { Image(uiImage: $0.image) } placeholder: { Color.clear.frame(width: 10, height: 10) }
+                .environment(\.pictureScope, scope)
+        }
+        _ = try renderedOffTheMainThread(VStack { scoped(chat); scoped(otherChat); scoped(chat) })
+        XCTAssertEqual(opens(), 2)
+        _ = try renderedOffTheMainThread(VStack { scoped(chat); scoped(otherChat) })
+        XCTAssertEqual(opens(), 2)
+    }
+
+    private func refusedPreview() throws -> (request: PictureRequest, opens: () -> Int, restore: () -> Void) {
+        let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        let lock = NSLock()
+        var opens = 0
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            if let source, String(cString: source) == broken {
+                lock.lock()
+                opens += 1
+                lock.unlock()
+            }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        let count: () -> Int = {
+            lock.lock()
+            defer { lock.unlock() }
+            return opens
+        }
+        return (try XCTUnwrap(previewRequest(broken)), count, { chatImageOpen = open })
     }
 
     func testComposedPictures() throws {

@@ -169,6 +169,7 @@ struct ChatListView: View {
     @State private var sheet: SomeSheet<AnyView>? = nil
     @StateObject private var chatTagsModel = ChatTagsModel.shared
     @State private var scrollToItemId: ChatItem.ID? = nil
+    @State private var pictureScopes = PictureScopes()
 
     // iOS 15 is required it to show/hide toolbar while chat is hidden/visible
     @State private var viewOnScreen = true
@@ -245,6 +246,7 @@ struct ChatListView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationBarHidden(searchMode || oneHandUI)
         }
+        .environment(\.pictureScope, pictureScopes.scope(for: chatModel.currentUser?.userId))
         .scaleEffect(x: 1, y: oneHandUI ? -1 : 1, anchor: .center)
         .onAppear {
             if #unavailable(iOS 16.0), !viewOnScreen {

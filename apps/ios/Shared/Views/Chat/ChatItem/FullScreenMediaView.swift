@@ -14,6 +14,7 @@ import AVKit
 // Spec: spec/client/chat-view.md#FullScreenMediaView
 struct FullScreenMediaView: View {
     @EnvironmentObject var m: ChatModel
+    @Environment(\.pictureScope) private var pictureScope
     @State var chatItem: ChatItem
     var scrollToItem: ((ChatItem.ID) -> Void)?
     @State var image: LoadedPicture?
@@ -66,7 +67,7 @@ struct FullScreenMediaView: View {
             player?.pause()
         }
         .task(id: chatItem.id) {
-            if case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file), let full = await loadPicture(request) {
+            if case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file), let full = await loadPicture(request, in: pictureScope) {
                 if showNext {
                     nextImage = full
                 } else {
@@ -88,7 +89,7 @@ struct FullScreenMediaView: View {
                     let id = chatItem.id
                     scrolling = true
                     Task { @MainActor in
-                        if let item = await FullScreenMediaView.swipeTarget(m, from: id, previous: previous), chatItem.id == id {
+                        if let item = await FullScreenMediaView.swipeTarget(m, from: id, previous: previous, in: pictureScope), chatItem.id == id {
                             var img: LoadedPicture?
                             var url: URL?
                             (chatItem, img, url) = item
@@ -146,15 +147,15 @@ struct FullScreenMediaView: View {
         VideoPlayerView(player: player, url: url, showControls: true)
     }
 
-    @MainActor static func swipeTarget(_ m: ChatModel, from id: ChatItem.ID, previous: Bool) async -> (ChatItem, LoadedPicture?, URL?)? {
+    @MainActor static func swipeTarget(_ m: ChatModel, from id: ChatItem.ID, previous: Bool, in scope: PictureScope) async -> (ChatItem, LoadedPicture?, URL?)? {
         var id = id
         while var item = m.nextChatItemData(id, previous: previous, map: chatItemImage) {
             if item.1 == nil, case let .image(_, preview) = item.0.content.msgContent {
                 if let request = previewRequest(preview) {
-                    item.1 = await loadPicture(request)
+                    item.1 = await loadPicture(request, in: scope)
                 }
                 if item.1 == nil, let request = pictureRequest(item.0.file) {
-                    item.1 = await loadPicture(request)
+                    item.1 = await loadPicture(request, in: scope)
                 }
             }
             if item.1 != nil || item.2 != nil { return item }
