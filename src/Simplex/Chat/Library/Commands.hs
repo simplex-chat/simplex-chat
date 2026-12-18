@@ -866,7 +866,7 @@ processChatCommand cxt nm = \case
                     then do
                       ciMentions <- withFastStore $ \db -> getCIMentions db user gInfo ft_ mentions
                       let msgScope = toMsgScope gInfo <$> chatScopeInfo
-                          mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId = toSentMemberId memberId}) ciMentions
+                          mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
                           event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender)
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
                       SndMessage {msgId} <- sendGroupMessage user g scope recipients reuseSign event
@@ -3029,6 +3029,8 @@ processChatCommand cxt nm = \case
         throwCmdError "only the group owner can change moderator and admin roles"
       when (useRelays' gInfo && isRosterRole newRole && finalPrivilegedCount > maxGroupRosterSize) $
         throwCmdError $ "the number of members, moderators and admins would exceed the limit of " <> show maxGroupRosterSize
+      when (useRelays' gInfo && isRosterRole newRole && any (not . validMemberId . memberId') (invitedMems <> currentMems)) $
+        throwCmdError "member ID is too long for this role"
       (errs1, changed1) <- changeRoleInvitedMems user (GIK gInfo gks) invitedMems
       let doBumpRoster = useRelays' gInfo && memberRole' (membership gInfo) == GROwner && anyRosterChange
       -- roster (with the change projected in) before the delta, so a relay stores the blob at this version before forwarding the delta
@@ -4221,7 +4223,7 @@ processChatCommand cxt nm = \case
           -- this is a fallback to send the members with the old version correct profile of the business when preferences change
           unless (null oldMs) $ do
             GroupMember {memberProfile = LocalProfile {displayName, fullName, shortDescr, image}} <-
-              withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo' (toMemberId businessId)
+              withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo' businessId
             let p'' = p' {displayName, fullName, shortDescr, image} :: GroupProfile
                 recipients = filter memberCurrentOrPending oldMs
             void $ sendGroupMessage user (GIK gInfo' gks) Nothing recipients False (XGrpInfo p'')
@@ -4382,9 +4384,9 @@ processChatCommand cxt nm = \case
           GroupMember {memberRole = userRole, memberId = userMemberId} = membership
           groupInv =
             GroupInvitation
-              { fromMember = MemberIdRole (toSentMemberId userMemberId) userRole,
+              { fromMember = MemberIdRole userMemberId userRole,
                 fromMemberKey = Just $ groupMemberKey gks,
-                invitedMember = MemberIdRole (toSentMemberId memberId) memRole,
+                invitedMember = MemberIdRole memberId memRole,
                 connRequest = cReq,
                 groupProfile,
                 business = businessChat,
@@ -4404,9 +4406,9 @@ processChatCommand cxt nm = \case
           GroupMember {memberRole = userRole, memberId = userMemberId} = membership
           groupInv =
             GroupInvitation
-              { fromMember = MemberIdRole (toSentMemberId userMemberId) userRole,
+              { fromMember = MemberIdRole userMemberId userRole,
                 fromMemberKey = Just $ groupMemberKey gks,
-                invitedMember = MemberIdRole (toSentMemberId memberId) memRole,
+                invitedMember = MemberIdRole memberId memRole,
                 connRequest = cReq,
                 groupProfile,
                 business = businessChat,
@@ -4440,9 +4442,9 @@ processChatCommand cxt nm = \case
                   GroupMember {memberId = relayMemberId} = relayMember
               membershipProfile <- membershipHandshakeProfile user gInfo
               let relayInv = GroupRelayInvitation {
-                    fromMember = MemberIdRole (toSentMemberId userMemberId) userRole,
+                    fromMember = MemberIdRole userMemberId userRole,
                     fromMemberProfile = membershipProfile,
-                    relayMemberId = toSentMemberId relayMemberId,
+                    relayMemberId,
                     groupLink = groupSLink,
                     publicGroupId = (\PublicGroupProfile {publicGroupId = gId} -> gId) <$> publicGroup' gInfo,
                     fromMemberKey = Just $ groupMemberKey gks
@@ -5033,7 +5035,7 @@ processChatCommand cxt nm = \case
             prepareMsgs cmsFileInvs timed_ = withFastStore $ \db ->
               forM cmsFileInvs $ \((ComposedMessage {quotedItemId, msgContent = mc}, itemForwarded, _, ciMentions), fInv_) ->
                 let msgScope = toMsgScope gInfo <$> chatScopeInfo
-                    mentions = M.map (\CIMention {memberId} -> MsgMention {memberId = toSentMemberId memberId}) ciMentions
+                    mentions = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
                  in prepareGroupMsg db user gInfo msgScope showGroupAsSender mc mentions quotedItemId itemForwarded fInv_ timed_ live
             createMemberSndStatuses ::
               [Either ChatError (ChatItem 'CTGroup 'MDSnd)] ->

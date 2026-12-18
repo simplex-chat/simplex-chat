@@ -185,7 +185,7 @@ toChatScope = \case
 
 toMsgScope :: GroupInfo -> GroupChatScopeInfo -> MsgScope
 toMsgScope GroupInfo {membership} = \case
-  GCSIMemberSupport {groupMember_} -> MSMember $ toSentMemberId $ memberId' $ fromMaybe membership groupMember_
+  GCSIMemberSupport {groupMember_} -> MSMember $ memberId' $ fromMaybe membership groupMember_
 
 chatInfoToRef :: ChatInfo c -> Maybe ChatRef
 chatInfoToRef = \case

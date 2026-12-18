@@ -226,7 +226,7 @@ instance StrEncoding AppMessageBinary where
     let msgId = if B.null msgId' then Nothing else Just (SharedMsgId msgId')
     pure AppMessageBinary {tag, msgId, body}
 
-data MsgScope = MSMember {memberId :: SentMemberId} -- Admins can use any member id; members can use only their own id
+data MsgScope = MSMember {memberId :: MemberId} -- Admins can use any member id; members can use only their own id
   deriving (Eq, Show)
 
 $(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "MS") ''MsgScope)
@@ -237,7 +237,7 @@ data MsgRef = MsgRef
   { msgId :: Maybe SharedMsgId,
     sentAt :: UTCTime,
     sent :: Bool,
-    memberId :: Maybe SentMemberId -- present in group message references, Nothing for channel messages
+    memberId :: Maybe MemberId -- present in group message references, Nothing for channel messages
   }
   deriving (Eq, Show)
 
@@ -716,7 +716,7 @@ data ForwardLink = ForwardLink
   { displayName :: Text,
     groupLink :: ShortLinkContact,
     publicGroupId :: B64UrlByteString,
-    memberId :: Maybe SentMemberId,
+    memberId :: Maybe MemberId,
     msgId :: SharedMsgId
   }
   deriving (Eq, Show)
@@ -832,7 +832,7 @@ msgContentTag = \case
   MCChat {} -> MCChat_
   MCUnknown {tag} -> MCUnknown_ tag
 
-data MsgMention = MsgMention {memberId :: SentMemberId}
+data MsgMention = MsgMention {memberId :: MemberId}
   deriving (Eq, Show)
 
 newtype MsgMentions = MsgMentions (Map MemberName MsgMention)
@@ -1438,9 +1438,9 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
         scope <- opt "scope"
         asGroup <- opt "asGroup"
         pure XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup}
-      XMsgDel_ -> XMsgDel <$> p "msgId" <*> (fmap toMemberId <$> opt "memberId") <*> opt "scope" <*> (fromMaybe False <$> opt "onlyHistory")
+      XMsgDel_ -> XMsgDel <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> (fromMaybe False <$> opt "onlyHistory")
       XMsgDeleted_ -> pure XMsgDeleted
-      XMsgReact_ -> XMsgReact <$> p "msgId" <*> (fmap toMemberId <$> opt "memberId") <*> opt "scope" <*> p "reaction" <*> p "add"
+      XMsgReact_ -> XMsgReact <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> p "reaction" <*> p "add"
       XFile_ -> XFile <$> p "file"
       XFileAcpt_ -> XFileAcpt <$> p "fileName"
       XFileAcptInv_ -> XFileAcptInv <$> p "msgId" <*> opt "fileConnReq" <*> p "fileName"
@@ -1455,14 +1455,14 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
         reqContent <- opt "content"
         let requestMsg = (,) <$> reqMsgId <*> reqContent
         pure XContact {profile, memberKey, contactReqId, welcomeMsgId, requestMsg}
-      XMember_ -> XMember <$> p "profile" <*> (toMemberId <$> p "newMemberId") <*> p "newMemberKey" <*> (fmap toMemberId <$> opt "viaRelay")
+      XMember_ -> XMember <$> p "profile" <*> p "newMemberId" <*> p "newMemberKey" <*> opt "viaRelay"
       XDirectDel_ -> pure XDirectDel
       XGrpInv_ -> XGrpInv <$> p "groupInvitation"
-      XGrpAcpt_ -> XGrpAcpt . toMemberId <$> p "memberId" <*> opt "memberKey" <*> opt "profile"
+      XGrpAcpt_ -> XGrpAcpt <$> p "memberId" <*> opt "memberKey" <*> opt "profile"
       XGrpLinkInv_ -> XGrpLinkInv <$> p "groupLinkInvitation"
       XGrpLinkReject_ -> XGrpLinkReject <$> p "groupLinkRejection"
       XGrpLinkMem_ -> XGrpLinkMem <$> p "profile" <*> opt "memberKey"
-      XGrpLinkAcpt_ -> XGrpLinkAcpt <$> p "acceptance" <*> p "role" <*> (toMemberId <$> p "memberId")
+      XGrpLinkAcpt_ -> XGrpLinkAcpt <$> p "acceptance" <*> p "role" <*> p "memberId"
       XGrpRelayInv_ -> XGrpRelayInv <$> p "groupRelayInvitation"
       XGrpRelayAcpt_ -> XGrpRelayAcpt <$> p "relayLink" <*> (fromMaybe defaultRelayCapabilities <$> opt "relayCap")
       XGrpRelayCap_ -> XGrpRelayCap <$> p "relayCap"
@@ -1474,14 +1474,14 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
       XGrpRelayReject_ -> XGrpRelayReject <$> p "reason"
       XGrpMemNew_ -> XGrpMemNew <$> p "memberInfo" <*> opt "scope"
       XGrpMemIntro_ -> XGrpMemIntro <$> p "memberInfo" <*> opt "memberRestrictions"
-      XGrpMemInv_ -> XGrpMemInv . toMemberId <$> p "memberId" <*> p "memberIntro"
+      XGrpMemInv_ -> XGrpMemInv <$> p "memberId" <*> p "memberIntro"
       XGrpMemFwd_ -> XGrpMemFwd <$> p "memberInfo" <*> p "memberIntro"
-      XGrpMemInfo_ -> XGrpMemInfo . toMemberId <$> p "memberId" <*> p "profile"
-      XGrpMemRole_ -> XGrpMemRole . toMemberId <$> p "memberId" <*> p "role" <*> opt "memberKey" <*> opt "rosterVersion"
-      XGrpMemRestrict_ -> XGrpMemRestrict . toMemberId <$> p "memberId" <*> p "memberRestrictions"
-      XGrpMemCon_ -> XGrpMemCon . toMemberId <$> p "memberId"
-      XGrpMemConAll_ -> XGrpMemConAll . toMemberId <$> p "memberId"
-      XGrpMemDel_ -> XGrpMemDel . toMemberId <$> p "memberId" <*> Right (fromRight False $ p "messages") <*> opt "rosterVersion"
+      XGrpMemInfo_ -> XGrpMemInfo <$> p "memberId" <*> p "profile"
+      XGrpMemRole_ -> XGrpMemRole <$> p "memberId" <*> p "role" <*> opt "memberKey" <*> opt "rosterVersion"
+      XGrpMemRestrict_ -> XGrpMemRestrict <$> p "memberId" <*> p "memberRestrictions"
+      XGrpMemCon_ -> XGrpMemCon <$> p "memberId"
+      XGrpMemConAll_ -> XGrpMemConAll <$> p "memberId"
+      XGrpMemDel_ -> XGrpMemDel <$> p "memberId" <*> Right (fromRight False $ p "messages") <*> opt "rosterVersion"
       XGrpLeave_ -> pure XGrpLeave
       XGrpDel_ -> pure XGrpDel
       XGrpInfo_ -> XGrpInfo <$> p "groupProfile"
@@ -1493,7 +1493,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
       XGrpMsgForward_ -> do
         when (fwdDepth >= maxFwdDepth) $ Left "forward depth exceeds limit"
         fwdSender <- opt "memberId" >>= \case
-          Just memberId -> FwdMember (toMemberId memberId) . fromMaybe "" <$> opt "memberName"
+          Just memberId -> FwdMember memberId . fromMaybe "" <$> opt "memberName"
           Nothing -> pure FwdChannel
         fwdBrokerTs <- p "msgTs"
         XGrpMsgForward (GrpMsgForward {fwdSender, fwdBrokerTs}) <$> (appJsonToCM (fwdDepth + 1) =<< p "msg")

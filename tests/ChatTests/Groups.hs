@@ -235,6 +235,7 @@ chatGroupTests = do
     it "disappearing message is sent as disappearing" testGroupHistoryDisappearingMessage
     it "welcome message (group description) is sent after history" testGroupHistoryWelcomeMessage
     it "unknown member messages are processed" testGroupHistoryUnknownMember
+    it "messages of a member with a too long member ID are not sent" testGroupHistoryLongMemberIdSkipped
   describe "membership profile updates" $ do
     it "send profile update on next message to group" testMembershipProfileUpdateNextGroupMessage
     it "multiple groups with same member, update is applied only once" testMembershipProfileUpdateSameMember
@@ -332,6 +333,7 @@ chatGroupTests = do
       it "should change member role (signed)" testChannelChangeRoleSigned
       it "acceptance from a channel moderator is refused" testChannelAcceptFromModeratorRefused
       it "relay refuses a join with the member ID of a member that left" testChannelRejoinWithMemberIdRefused
+      it "promotion of a member with a too long member ID is refused" testChannelPromoteLongMemberIdRefused
       it "should block member for all (signed)" testChannelBlockMemberSigned
       it "should remove member (signed)" testChannelRemoveMemberSigned
       it "should verify member security code via membership keys" testChannelMemberSecurityCode
@@ -1839,7 +1841,7 @@ testGroupMemFwdInvalidMember =
         runExceptT (createConnection smpAgent NRMInteractive (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff False SMSubscribe)
           >>= either (fail . show) (\(_, CCLink groupConnReq _) -> pure IntroInvitation {groupConnReq})
       connId <- relayConnIdToMember cc toName
-      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo (toSentMemberId memId) GRMember Nothing p Nothing) introInv)
+      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo memId GRMember Nothing p Nothing) introInv)
     memberConnCount :: TestCC -> T.Text -> IO Int
     memberConnCount cc name = do
       [Only n] <- withCCTransaction cc $ \db ->
@@ -7341,6 +7343,56 @@ testGroupHistoryUnknownMember =
       dan #> "#team 3"
       [alice, cath] *<# "#team dan> 3"
 
+testGroupHistoryLongMemberIdSkipped :: HasCallStack => TestParams -> IO ()
+testGroupHistoryLongMemberIdSkipped =
+  testChat4 aliceProfile bobProfile cathProfile danProfile $
+    \alice bob cath dan -> do
+      createGroup3 "team" alice bob cath
+
+      threadDelay 1000000
+
+      alice #> "#team hi from alice"
+      [bob, cath] *<# "#team alice> hi from alice"
+
+      threadDelay 1000000
+
+      bob #> "#team hi from bob"
+      [alice, cath] *<# "#team bob> hi from bob"
+
+      bob ##> "/l team"
+      concurrentlyN_
+        [ do
+            bob <## "#team: you left the group"
+            bob <## "use /d #team to delete the group",
+          alice <## "#team: bob left the group (signed)",
+          cath <## "#team: bob left the group (signed)"
+        ]
+      setMemberIdTooLong alice "bob"
+
+      connectUsers alice dan
+      addMember "team" alice dan GRAdmin
+      dan ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: dan joined the group",
+          dan
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> hi from alice [>>]",
+                   "#team: member cath (Catherine) is connected"
+                 ],
+          do
+            cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
+            cath <## "#team: new member dan is connected"
+        ]
+
+      dan ##> "/_get chat #1 count=100"
+      r <- chat <$> getTermLine dan
+      r `shouldSatisfy` notElem (0, "hi from bob")
+
+setMemberIdTooLong :: TestCC -> T.Text -> IO ()
+setMemberIdTooLong cc name =
+  withCCTransaction cc $ \db ->
+    DB.execute db "UPDATE group_members SET member_id = ? WHERE local_display_name = ?" (MemberId $ B.replicate (maxMemberIdLength + 1) 'a', name)
+
 testMembershipProfileUpdateNextGroupMessage :: HasCallStack => TestParams -> IO ()
 testMembershipProfileUpdateNextGroupMessage =
   testChat3 aliceProfile bobProfile cathProfile $
@@ -8690,7 +8742,7 @@ testUniqueMsgMentions = do
     uniqueMsgMentions 2 (mm [("alice", "abcd"), ("alice2", "abcd"), ("bob", "efgh"), ("bob2", "efgh")]) ["alice", "alice2", "bob", "bob2"]
       `shouldBe` (mm [("alice", "abcd"), ("bob", "efgh")])
   where
-    mm = M.fromList . map (second $ MsgMention . SentMemberId)
+    mm = M.fromList . map (second $ MsgMention . MemberId)
 
 testUpdatedMentionNames :: SpecWith TestParams
 testUpdatedMentionNames = do
@@ -11041,6 +11093,22 @@ testChannelAcceptFromModeratorRefused ps =
           sendGroupEvent getGroupRelayMembers cath 1 $ XGrpLinkAcpt GAAccepted GRObserver danMemId
           bob <## "error: x.grp.link.acpt with insufficient member permissions"
 
+testChannelPromoteLongMemberIdRefused :: HasCallStack => TestParams -> IO ()
+testChannelPromoteLongMemberIdRefused ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        threadDelay 1000000
+        setMemberIdTooLong alice "cath"
+        alice ##> "/mr #team cath moderator"
+        alice <## "bad chat command: member ID is too long for this role"
+        alice #> "#team hi"
+        bob <# "#team> hi"
+        cath <# "#team> hi [>>]"
+        checkMemberRow alice "cath" (Just "observer")
+
 testChannelRejoinWithMemberIdRefused :: HasCallStack => TestParams -> IO ()
 testChannelRejoinWithMemberIdRefused ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -11577,7 +11645,7 @@ testChannelRelayCannotForgePrivilegedMember ps =
         ts <- getCurrentTime
         let ChatController {smpAgent = bobAgent} = chatController bob
             attackerPub = fst kp :: C.PublicKeyEd25519
-            forgedMemId = SentMemberId "forgedadmin1"
+            forgedMemId = MemberId "forgedadmin1"
             forgedProfile = (aliceProfile :: Profile) {displayName = "forgery", fullName = "Forgery"}
             memInfo =
               MemberInfo
@@ -11620,7 +11688,7 @@ testChannelOwnMemberIntroKeepsProfile ps =
         cathMemId <- memberIdByName bob "cath"
         connId <- relayConnIdToMember bob "cath"
         let otherProfile = (cathProfile :: Profile) {displayName = "other", fullName = "Other"}
-            memInfo = MemberInfo {memberId = toSentMemberId cathMemId, memberRole = GRObserver, v = Nothing, profile = otherProfile, memberKey = Nothing}
+            memInfo = MemberInfo {memberId = cathMemId, memberRole = GRObserver, v = Nothing, profile = otherProfile, memberKey = Nothing}
         agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange Nothing (XGrpMemIntro memInfo Nothing)
         cath <## "error: x.grp.mem.intro ignored: member already exists"
         ownMember cath `shouldReturn` [("cath", "connected")]
@@ -11651,7 +11719,7 @@ testChannelPromotionDifferentKeyKeepsRole ps =
           g <- C.newRandom
           kp <- atomically $ C.generateKeyPair g
           let relayKey = fst kp :: C.PublicKeyEd25519
-              memInfo = MemberInfo {memberId = toSentMemberId danId, memberRole = GRObserver, v = Nothing, profile = danProfile, memberKey = Just (MemberKey relayKey)}
+              memInfo = MemberInfo {memberId = danId, memberRole = GRObserver, v = Nothing, profile = danProfile, memberKey = Just (MemberKey relayKey)}
           agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange Nothing (XGrpMemNew memInfo Nothing)
           cath <## "#team: bob introduced dan (Daniel) in the channel"
           threadDelay 1000000
@@ -12349,9 +12417,9 @@ sendUnsignedRelayInv cc relayAddress =
     (memberKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
     let inv =
           GroupRelayInvitation
-            { fromMember = MemberIdRole (SentMemberId "owner") GROwner,
+            { fromMember = MemberIdRole (MemberId "owner") GROwner,
               fromMemberProfile = aliceProfile,
-              relayMemberId = SentMemberId "relay",
+              relayMemberId = MemberId "relay",
               groupLink = relayLink,
               publicGroupId = Just $ B64UrlByteString "group id",
               fromMemberKey = Just $ MemberKey memberKey

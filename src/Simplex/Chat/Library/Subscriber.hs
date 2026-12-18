@@ -129,8 +129,8 @@ relayInvPresHeader signedMsg_ GroupRelayInvitation {fromMember = MemberIdRole {m
   gId <- publicGroupId
   MemberKey k <- fromMemberKey
   SignedMsg {chatBinding = CBGroup, signatures, signedBody} <- signedMsg_
-  guard $ verifyMemberSig k (smpEncode (gId, toMemberId memberId)) signatures signedBody
-  pure $ memberKeyPresHeader (Just gId) (toMemberId memberId) k
+  guard $ verifyMemberSig k (smpEncode (gId, memberId)) signatures signedBody
+  pure $ memberKeyPresHeader (Just gId) memberId k
 
 processAgentMessage :: ACorrId -> ConnId -> AEvent 'AEConn -> CM ()
 processAgentMessage _ _ (DEL_RCVQS delQs) =
@@ -979,7 +979,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     _ -> do
                       introduceToAll cxt user (GIK gInfo'' gks) m'
                       let memberIsCustomer = case businessChat gInfo'' of
-                            Just BusinessChatInfo {chatType = BCCustomer, customerId} -> memberId' m' == toMemberId customerId
+                            Just BusinessChatInfo {chatType = BCCustomer, customerId} -> memberId' m' == customerId
                             _ -> False
                       when (groupFeatureAllowed SGFHistory gInfo'' && not memberIsCustomer) $ sendHistory user gInfo'' m'
             where
@@ -1335,7 +1335,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               GroupMember {memberId = joiningMemberId} = m
           case businessChat of
             Just BusinessChatInfo {customerId, chatType = BCCustomer}
-              | joiningMemberId == toMemberId customerId -> useReply <$> withStore (`getUserAddress` user)
+              | joiningMemberId == customerId -> useReply <$> withStore (`getUserAddress` user)
               where
                 useReply UserContactLink {addressSettings = AddressSettings {autoReply}} = autoReply
             _ -> pure Nothing
@@ -1762,7 +1762,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     memberCanSend Nothing _ a = a -- channel message - was previously checked and allowed by relay
     memberCanSend (Just m@GroupMember {memberRole}) msgScope a = case msgScope of
       Just (MSMember mId)
-        | sameMemberId (toMemberId mId) m || memberRole >= GRModerator -> a
+        | sameMemberId mId m || memberRole >= GRModerator -> a
         | otherwise -> messageError "member is not allowed to send to this support chat" $> Nothing
       Nothing
         | memberRole > GRObserver || memberPending m -> a
@@ -2189,10 +2189,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             then
               updateChatItemReaction `catchCINotFound` \_ -> case scope_ of
                 Just (MSMember scopeMemberId)
-                  | memberRole' m >= GRModerator || toMemberId scopeMemberId == memberId' m -> do
+                  | memberRole' m >= GRModerator || scopeMemberId == memberId' m -> do
                       djScope <- withStore $ \db -> do
                         liftIO $ setGroupReaction db g m itemMemberId sharedMsgId False reaction add msgId brokerTs
-                        Just . DJSMemberSupport <$> getScopeMemberIdViaMemberId db user g m (toMemberId scopeMemberId)
+                        Just . DJSMemberSupport <$> getScopeMemberIdViaMemberId db user g m scopeMemberId
                       pure $ fmap (\js -> DeliveryTaskContext js False) djScope
                   | otherwise -> pure Nothing
                 Nothing -> do
@@ -2460,7 +2460,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   Just (MSMember scopeMemberId) ->
                     withStore $ \db -> do
                       liftIO $ createCIModeration db gInfo m msgMemberId sharedMsgId msgId brokerTs
-                      supportGMId <- getScopeMemberIdViaMemberId db user gInfo m (toMemberId scopeMemberId)
+                      supportGMId <- getScopeMemberIdViaMemberId db user gInfo m scopeMemberId
                       pure $ Just $ DeliveryTaskContext {jobScope = DJSMemberSupport supportGMId, sentAsGroup = False}
                   Nothing -> do
                     withStore' $ \db -> createCIModeration db gInfo m msgMemberId sharedMsgId msgId brokerTs
@@ -2981,8 +2981,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             toView $ CEvtGroupUpdated user g g' (Just m) ((\(RcvMessage {msgSigned}, _) -> msgSigned) =<< msgTs_)
           _ -> pure ()
         isMainBusinessMember BusinessChatInfo {chatType, businessId, customerId} GroupMember {memberId} = case chatType of
-          BCBusiness -> toMemberId businessId == memberId
-          BCCustomer -> toMemberId customerId == memberId
+          BCBusiness -> businessId == memberId
+          BCCustomer -> customerId == memberId
         createProfileUpdatedItem m' (msg, brokerTs) = do
           (gInfo', m'', scopeInfo) <- mkGroupChatScope gInfo m'
           let createItem scopeInfo_ m_ = do
@@ -3253,10 +3253,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     xGrpMemNew (GIK gInfo gks) m memInfo@(MemberInfo memId memRole _ _ assertedKey_) msgScope_ msg brokerTs = do
       unless (useRelays' gInfo) $ checkHostRole m memRole
       let presHeader_ = memberInfoPresHeader gInfo memInfo
-      if sameMemberId (toMemberId memId) (membership gInfo)
+      if sameMemberId memId (membership gInfo)
         then pure Nothing
         else
-          withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo (toMemberId memId)) >>= \case
+          withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memId) >>= \case
             Right unknownMember@GroupMember {memberStatus = GSMemUnknown}
               -- roster-established privileged member: the relay may update the profile only,
               -- never the role or key (those are owner-authoritative via the roster, and
@@ -3269,7 +3269,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   -- TODO [relays] member: surface relay-key-mismatch as a dedicated event / chat item / relay state
                   when (assertedKey /= memberPubKey unknownMember) $
                     messageWarning $ "x.grp.mem.new: relay asserted key differs from roster-established key, keeping roster key, memberId=" <> safeDecodeUtf8 (strEncode memId)
-                  updatedMember <- withStore $ \db -> updateRosterMemberAnnounced db cxt user m unknownMember memInfo (memberPresHeader gInfo (toMemberId memId) (memberPubKey unknownMember)) initialStatus
+                  updatedMember <- withStore $ \db -> updateRosterMemberAnnounced db cxt user m unknownMember memInfo (memberPresHeader gInfo memId (memberPubKey unknownMember)) initialStatus
                   -- roster members can't be pending, so no members-require-attention update
                   gInfo' <- updatePublicGroupData user gInfo gks
                   toView $ CEvtUnknownMemberAnnounced user gInfo' m unknownMember updatedMember
@@ -3336,10 +3336,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     xGrpMemIntro gInfo@GroupInfo {chatSettings} m@GroupMember {memberRole, localDisplayName = c} memInfo@(MemberInfo memId _ memChatVRange _ _) memRestrictions = do
       case memberCategory m of
         GCHostMember ->
-          withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo (toMemberId memId)) >>= \case
+          withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memId) >>= \case
             Right existingMember
-              | useRelays' gInfo && not (sameMemberId (toMemberId memId) (membership gInfo)) -> do
-                  updatedMember <- withStore $ \db -> updatePreparedChannelMember db cxt user existingMember memInfo (memberPresHeader gInfo (toMemberId memId) (memberPubKey existingMember))
+              | useRelays' gInfo && not (sameMemberId memId (membership gInfo)) -> do
+                  updatedMember <- withStore $ \db -> updatePreparedChannelMember db cxt user existingMember memInfo (memberPresHeader gInfo memId (memberPubKey existingMember))
                   toView $ CEvtGroupMemberUpdated user gInfo existingMember updatedMember
               | otherwise ->
                   messageError "x.grp.mem.intro ignored: member already exists"
@@ -3387,10 +3387,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     xGrpMemFwd g@(GIK gInfo@GroupInfo {membership, chatSettings} _) m@GroupMember {localDisplayName = c} memInfo@(MemberInfo memId memRole memChatVRange _ _) IntroInvitation {groupConnReq} = do
       let GroupMember {memberId = membershipMemId} = membership
       checkHostRole m memRole
-      when (toMemberId memId == membershipMemId) $ throwChatError CEGroupDuplicateMemberId
+      when (memId == membershipMemId) $ throwChatError CEGroupDuplicateMemberId
       (toMember, fromAnnouncer) <- withStore $ \db -> do
         toMember <-
-          getGroupMemberByMemberId db cxt user gInfo (toMemberId memId)
+          getGroupMemberByMemberId db cxt user gInfo memId
             -- TODO if the missed messages are correctly sent as soon as there is connection before anything else is sent
             -- the situation when member does not exist is an error
             -- member receiving x.grp.mem.fwd should have also received x.grp.mem.new prior to that.

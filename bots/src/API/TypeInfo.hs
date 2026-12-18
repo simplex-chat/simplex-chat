@@ -226,7 +226,6 @@ toTypeInfo tr =
         "ProtocolServer",
         "RCSignedInvitation",
         "SbKey",
-        "SentMemberId",
         "SharedMsgId",
         "Signature",
         "SocksProxyWithAuth",
