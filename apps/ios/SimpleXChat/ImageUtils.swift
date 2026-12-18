@@ -112,6 +112,12 @@ private let pendingDecodesLock = NSLock()
 
 private var pendingDecodes = 0
 
+private func countPendingDecodes(_ change: Int) {
+    pendingDecodesLock.lock()
+    pendingDecodes += change
+    pendingDecodesLock.unlock()
+}
+
 private actor PictureDecoder {
     static let shared = PictureDecoder()
     private var decodes: [PictureRequest: Decode] = [:]
@@ -143,9 +149,7 @@ private actor PictureDecoder {
         }
         lastId += 1
         let id = lastId
-        pendingDecodesLock.lock()
-        pendingDecodes += 1
-        pendingDecodesLock.unlock()
+        countPendingDecodes(1)
         let task = Task { await run(request, id) }
         decodes[request] = Decode(id: id, task: task, waiters: 1)
         return task
@@ -172,9 +176,7 @@ private actor PictureDecoder {
         if decodes[request]?.id == id {
             decodes[request] = nil
         }
-        pendingDecodesLock.lock()
-        pendingDecodes -= 1
-        pendingDecodesLock.unlock()
+        countPendingDecodes(-1)
         return picture
     }
 
