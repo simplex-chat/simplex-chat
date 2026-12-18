@@ -7,6 +7,8 @@ Every question is answered or deferred, as of 2026-12-18: Q31 to the recovery re
 ### Q31. How does a restored key find its names?
 
 - Deferred on 2026-12-18 by brenzi to the restore release.
+- Recommended on 2026-12-18 by brenzi: d, to close the gap; EP to confirm, as it replaces D45.
+- Proposed on 2026-12-18 by brenzi, d. Recovery by search, in place of D45's scan: the person searches a name of theirs; the lookup's answer names its owner (`nrOwner` of `NameRecord`), the device derives its accounts (`m/44'/60'/n'/0/0`, `deriveAccountKey`) and compares them with it, with no request of its own; a match offers to attach the name to the active profile, which updates the name's record, signed by that account. Gains: no address and no extended key leave the device, beyond the lookup the search makes anyway; no gap rule. Costs: a name the person does not remember stays unfound until searched; the new device's account counter must skip the accounts found, and an account it would reuse may hold a forgotten name; attaching needs record edits, which come after store payments (Q16, Q48).
 
 - Problem: a restore asks which names each account of the key holds. The chain answers it: the registrar lists an owner's names (`ERC721Enumerable`: `balanceOf`, `tokenOfOwnerByIndex`; `contracts/ethregistrar/BaseRegistrarImplementation.sol` on the contracts' `simplex` branch). The store service reads the chain for it and assumes no orders; its orders serve only free changes of links. The SMP name lookup answers by name or label hash only (`NameQuery`: `NQDomain`, `NQHash`).
 - Options:
@@ -302,7 +304,7 @@ flowchart TD
 
 ### Q42. What does the row of a name set by hand before this release open?
 
-- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
+- Accepted on 2026-12-18 by brenzi: the recommendation. Not built yet: the address and channel rows of a name set by hand still open the typed dialog (UserAddressView.kt, `setNameByHand`); found by the UX review of 18 December.
 
 - Open: today the address and channel rows open a screen where a name is typed by hand ("Get SimpleX name (BETA)", UserAddressView.swift:199-219, 820). Part 1: 1·1 opens Welcome; 1·9 with a name opens 1·11; D72 removes Show on your profile. A name set by hand is controlled by its name code, not by the device's key.
 - Options: a. 1·11 without the key row, with Move into this app (flow 4); b. the typed-name screen stays for such names.
