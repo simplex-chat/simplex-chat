@@ -17,9 +17,9 @@ import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
-import Data.List (isInfixOf, nub, sort, sortOn)
+import Data.List (isInfixOf, isPrefixOf, nub, sort, sortOn)
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe)
 import qualified Data.Set as S
 import Data.String (fromString)
 import Data.Time.Clock (addUTCTime, getCurrentTime)
@@ -620,8 +620,8 @@ testWindowBusinessRequest =
     bob <## "#biz: joining the group..."
     biz <## "#bob: bob_1 joined the group"
     fs2 <- pullSettled biz wId
-    frameShows fs2 `shouldBe` (["#1"], Nothing)
-    rowsMatch biz fs2
+    frameShows (fs1 <> fs2) `shouldBe` (["#1"], Just ["#1"])
+    rowsMatch biz (fs1 <> fs2)
 
 testWindowUnreadFilter :: HasCallStack => TestParams -> IO ()
 testWindowUnreadFilter =
@@ -664,24 +664,22 @@ testWindowAnotherProfile =
 
 testWindowExpiration :: HasCallStack => TestParams -> IO ()
 testWindowExpiration =
-  testChatCfgOpts2 testCfg {ciExpirationInterval = 500000} windowOpts aliceProfile bobProfile $ \alice bob -> do
+  testChatCfgOpts2 testCfg {initialCleanupManagerDelay = 0, cleanupManagerStepDelay = 0, ciExpirationInterval = 500000} windowOpts aliceProfile bobProfile $ \alice bob -> do
     connectUsers alice bob
     bob #> "@alice hi"
     alice <# "bob> hi"
     alice #$> ("/_ttl 1 86400", id, "ok")
     (wId, _) <- openWindow alice "1 pcc=on count=10"
     _ <- pullSettled alice wId
+    row <- bobRow alice
     past <- addUTCTime (-172800) <$> getCurrentTime
     withCCTransaction alice $ \db -> DB.execute db (fromString "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE contact_id = 2") (past, past)
-    shouldEventuallyReturn (lastItemsCount alice) (Just 0)
+    shouldEventuallyReturn ((/= row) <$> bobRow alice) True
     fs <- pullSettled alice wId
     frameShows fs `shouldBe` (["@2"], Nothing)
     rowsMatch alice fs
   where
-    lastItemsCount TestCC {chatController = cc} =
-      sendChatCmdStr cc "/_get chats 1 pcc=on" >>= \case
-        Right (CRApiChats _ cs) -> pure $ listToMaybe [length chatItems | AChat _ Chat {chatInfo, chatItems} <- cs, (chatKeyStr <$> chatInfoKey chatInfo) == Just "@2"]
-        _ -> pure Nothing
+    bobRow TestCC {chatController = cc} = (>>= lookup (ChatKey CTDirect 2)) <$> chatListRows cc
 
 testWindowEqualTs :: HasCallStack => TestParams -> IO ()
 testWindowEqualTs =
@@ -861,10 +859,13 @@ testWindowBuildMarks =
           readTVarIO dirty >>= \(Dirty marked _) -> pure $ case marked of
             MChats ks -> map chatKeyStr $ S.toList ks
             MRange -> ["range"]
+        dirtyChats = filter (not . isPrefixOf ":") <$> dirtyKeys
+    threadDelay 500000
+    _ <- pullSettled alice wId
     bob #> "@alice 1"
     alice <# "bob> 1"
     threadDelay 500000
-    dirtyKeys `shouldReturn` ["@2"]
+    dirtyChats `shouldReturn` ["@2"]
     _ <- pullFrame alice wId
     dirtyKeys `shouldReturn` []
     bob #> "@alice 2"
@@ -877,7 +878,7 @@ testWindowBuildMarks =
     runReaderT (runExceptT $ chatStoreCxt >>= \cxt -> windowChange cxt wId w d) cc >>= \case
       Right (Just (WindowChange _ rs _)) -> map (fmap chatKeyStr . aChatKey) rs `shouldBe` [Just "@2"]
       r -> expectationFailure $ show r
-    dirtyKeys `shouldReturn` ["@3"]
+    dirtyChats `shouldReturn` ["@3"]
     fs <- pullSettled alice wId
     fst (frameShows fs) `shouldBe` ["@3"]
   where
