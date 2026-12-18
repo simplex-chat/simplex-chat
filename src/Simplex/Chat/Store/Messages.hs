@@ -805,6 +805,11 @@ getPreviewsOf db cxt user refs = do
 
 data PreviewRange = PRPage PaginationByTime | PRFirst Int | PRIds [Int64]
 
+statsRangeCond :: Query -> PreviewRange -> (Query, [IdList])
+statsRangeCond column = \case
+  PRIds ids -> (" AND " <> column <> inIdList <> "\n", [IdList ids])
+  _ -> ("\n", [])
+
 data ChatPreviewData (c :: ChatType) where
   DirectChatPD :: UTCTime -> ContactId -> Maybe ChatItemId -> ChatStats -> ChatPreviewData 'CTDirect
   GroupChatPD :: UTCTime -> GroupId -> Maybe ChatItemId -> ChatStats -> ChatPreviewData 'CTGroup
@@ -869,17 +874,20 @@ findDirectChatPreviews_ db User {userId} pagination clq =
         LEFT JOIN (
           SELECT contact_id, COUNT(1) AS UnreadCount, MIN(chat_item_id) AS MinUnread
           FROM chat_items
-          WHERE user_id = ? AND contact_id IS NOT NULL AND item_status = ?
-          GROUP BY contact_id
+          WHERE user_id = ? AND contact_id IS NOT NULL AND item_status = ?|]
+        <> statsCond
+        <> [sql|          GROUP BY contact_id
         ) ChatStats ON ChatStats.contact_id = ct.contact_id
         LEFT JOIN (
           SELECT contact_id, COUNT(1) AS UnreadSilent
           FROM chat_items
-          WHERE user_id = ? AND item_status = ? AND contact_id IS NOT NULL AND item_priority < 0
-          GROUP BY contact_id
+          WHERE user_id = ? AND item_status = ? AND contact_id IS NOT NULL AND item_priority < 0|]
+        <> statsCond
+        <> [sql|          GROUP BY contact_id
         ) SilentStats ON SilentStats.contact_id = ct.contact_id
       |]
-    baseParams = (userId, userId, CISRcvNew, userId, CISRcvNew)
+    baseParams = (userId, userId, CISRcvNew) :. statsParams :. (userId, CISRcvNew) :. statsParams
+    (statsCond, statsParams) = statsRangeCond "contact_id" pagination
     getPreviews = case clq of
       CLQFilters {favorite = False, unread = False} -> do
         let q = baseQuery <> " WHERE ct.user_id = ? AND ct.is_user = 0 AND ct.deleted = 0 AND ct.contact_used = 1"
@@ -991,26 +999,30 @@ findGroupChatPreviews_ db User {userId} pagination clq =
         LEFT JOIN (
           SELECT group_id, COUNT(1) AS UnreadCount, SUM(user_mention) as UnreadMentions, MIN(chat_item_id) AS MinUnread
           FROM chat_items
-          WHERE user_id = ? AND group_id IS NOT NULL AND group_scope_tag IS NULL AND group_scope_group_member_id IS NULL AND item_status = ?
-          GROUP BY group_id
+          WHERE user_id = ? AND group_id IS NOT NULL AND group_scope_tag IS NULL AND group_scope_group_member_id IS NULL AND item_status = ?|]
+        <> statsCond
+        <> [sql|          GROUP BY group_id
         ) ChatStats ON ChatStats.group_id = g.group_id
         LEFT JOIN (
           SELECT group_id,
             SUM(CASE WHEN item_priority < 0 THEN 1 ELSE 0 END) AS UnreadSilent,
             SUM(CASE WHEN item_priority > 0 THEN 1 ELSE 0 END) AS UnreadHighPriority
           FROM chat_items
-          WHERE user_id = ? AND item_status = ? AND group_id IS NOT NULL AND group_scope_tag IS NULL AND group_scope_group_member_id IS NULL AND item_priority <> 0
-          GROUP BY group_id
+          WHERE user_id = ? AND item_status = ? AND group_id IS NOT NULL AND group_scope_tag IS NULL AND group_scope_group_member_id IS NULL AND item_priority <> 0|]
+        <> statsCond
+        <> [sql|          GROUP BY group_id
         ) PriorityStats ON PriorityStats.group_id = g.group_id
         LEFT JOIN (
           SELECT group_id, COUNT(1) AS Count
           FROM chat_items
           WHERE user_id = ? AND group_id IS NOT NULL
-            AND msg_content_tag = ? AND item_deleted = ? AND item_sent = 0
-          GROUP BY group_id
+            AND msg_content_tag = ? AND item_deleted = ? AND item_sent = 0|]
+        <> statsCond
+        <> [sql|          GROUP BY group_id
         ) ReportCount ON ReportCount.group_id = g.group_id
       |]
-    baseParams = (userId, userId, CISRcvNew, userId, CISRcvNew, userId, MCReport_, BI False)
+    baseParams = (userId, userId, CISRcvNew) :. statsParams :. (userId, CISRcvNew) :. statsParams :. (userId, MCReport_, BI False) :. statsParams
+    (statsCond, statsParams) = statsRangeCond "group_id" pagination
     getPreviews = case clq of
       CLQFilters {favorite = False, unread = False} -> do
         let q = baseQuery <> " WHERE g.user_id = ? AND g.creating_in_progress = 0"
@@ -1125,11 +1137,13 @@ findLocalChatPreviews_ db User {userId} pagination clq =
         LEFT JOIN (
           SELECT note_folder_id, COUNT(1) AS UnreadCount, MIN(chat_item_id) AS MinUnread
           FROM chat_items
-          WHERE user_id = ? AND note_folder_id IS NOT NULL AND item_status = ?
-          GROUP BY note_folder_id
+          WHERE user_id = ? AND note_folder_id IS NOT NULL AND item_status = ?|]
+        <> statsCond
+        <> [sql|          GROUP BY note_folder_id
         ) ChatStats ON ChatStats.note_folder_id = nf.note_folder_id
       |]
-    baseParams = (userId, userId, CISRcvNew)
+    baseParams = (userId, userId, CISRcvNew) :. statsParams
+    (statsCond, statsParams) = statsRangeCond "note_folder_id" pagination
     getPreviews = case clq of
       CLQFilters {favorite = False, unread = False} -> do
         let q = baseQuery <> " WHERE nf.user_id = ?"

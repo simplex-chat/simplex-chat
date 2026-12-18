@@ -24,6 +24,7 @@ import Control.Monad.Except
 import Control.Monad.Reader
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
+import Data.Either (rights)
 import Data.Functor (($>))
 import Data.List (dropWhileEnd, find, sortOn)
 import qualified Data.List.NonEmpty as L
@@ -37,7 +38,7 @@ import qualified Data.Text as T
 import Data.Time.Clock (UTCTime, diffUTCTime, getCurrentTime)
 import Network.Socket
 import Simplex.Chat
-import Simplex.Chat.Controller (ChatCommand (..), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatLogLevel (..), ChatResponse (..), WebPreviewConfig (..), Window (..), defaultSimpleNetCfg)
+import Simplex.Chat.Controller (ChatCommand (..), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatLogLevel (..), ChatResponse (..), PaginationByTime (..), WebPreviewConfig (..), Window (..), clqNoFilters, defaultSimpleNetCfg, storeCxt)
 import Simplex.Chat.Core
 import Simplex.Chat.Library.Commands
 import Simplex.Chat.Messages (AChat (..), Chat (..), JSONChatInfo (..), jsonChatInfo)
@@ -45,6 +46,7 @@ import Simplex.Chat.Operators
 import Simplex.Chat.Options
 import Simplex.Chat.Options.DB
 import Simplex.Chat.Store
+import Simplex.Chat.Store.Messages (getChatPreviews)
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Terminal
 import Simplex.Chat.Terminal.Output (ChatTerminal, WithTerminal (..), newChatTerminal)
@@ -82,7 +84,7 @@ import System.Random (randomRIO)
 import qualified System.Terminal as C
 import System.Terminal.Internal (Command (..), Terminal (..), VirtualTerminal (..), VirtualTerminalSettings (..), withVirtualTerminal)
 import System.Timeout (timeout)
-import Test.Hspec (Expectation, HasCallStack, shouldBe, shouldReturn)
+import Test.Hspec (Expectation, HasCallStack, expectationFailure, shouldBe, shouldReturn)
 #if defined(dbPostgres)
 import qualified Data.ByteString.Char8 as B
 import Data.String (fromString)
@@ -475,10 +477,11 @@ withoutReadTimeFields = \case
   v -> v
 
 chatListRows :: ChatController -> IO (Maybe [(ChatKey, J.Value)])
-chatListRows cc =
-  sendChatCmdStr cc "/_get chats 1 pcc=on count=1000" >>= \case
-    Right (CRApiChats _ chats) -> pure $ Just $ mapMaybe chatRow $ sortOn windowOrder chats
-    _ -> pure Nothing
+chatListRows cc@ChatController {chatStore} =
+  withTransaction chatStore $ \db ->
+    runExceptT (getUser db 1) >>= \case
+      Right user -> Just . mapMaybe chatRow . sortOn windowOrder . rights <$> getChatPreviews db (storeCxt cc) user True (PTLast 1000) clqNoFilters
+      Left _ -> pure Nothing
   where
     windowOrder (AChat _ Chat {chatInfo}) = (Down $ rowTs $ jsonChatInfo chatInfo, (\(ChatKey t i) -> (t, Down i)) <$> chatInfoKey chatInfo)
     rowTs :: JSONChatInfo -> Maybe UTCTime
@@ -499,7 +502,9 @@ checkWindow TestCC {chatController = cc, ccParams = TestParams {tmpPath}, window
     settled <- case pulled of
       Right True -> pullUntilEmpty checkedWindow foldedRows (5 :: Int)
       _ -> pure False
-    if settled then compareRows checkedWindow foldedRows (10 :: Int) else skipped
+    if settled
+      then compareRows checkedWindow foldedRows (10 :: Int)
+      else chatListRows cc >>= maybe skipped (const $ expectationFailure "chat list window frames not pulled")
   where
     skipped = putStrLn $ "window check skipped: " <> tmpPath
     compareRows wId folded n =
