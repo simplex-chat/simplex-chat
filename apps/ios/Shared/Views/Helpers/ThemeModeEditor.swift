@@ -136,7 +136,7 @@ struct UserWallpaperEditor: View {
                     let importedType = importedFromString?.toAppWallpaper().type
                     let currentTheme = ThemeManager.currentColors(nil, nil, nil, themeOverridesDefault.get())
                     let type: WallpaperType? = if importedType?.sameType(currentTheme.wallpaper.type) == true { nil } else { importedType }
-                    let colors = ThemeManager.currentThemeOverridesForExport(type, nil, nil).colors
+                    let colors = ThemeManager.currentThemeColorsForExport(type, nil, nil)
                     let res = ThemeModeOverride(mode: imported.base.mode, colors: imported.colors, wallpaper: importedFromString).removeSameColors(imported.base, colorsToCompare: colors)
                     themeModeOverride = res
                     await save(applyToMode, res)
@@ -343,7 +343,7 @@ struct ChatWallpaperEditor: View {
                     let importedType = importedFromString?.toAppWallpaper().type
                     let currentTheme = ThemeManager.currentColors(nil, nil, ChatModel.shared.currentUser?.uiThemes, themeOverridesDefault.get())
                     let type: WallpaperType? = if importedType?.sameType(currentTheme.wallpaper.type) == true { nil } else { importedType }
-                    let colors = ThemeManager.currentThemeOverridesForExport(type, nil, ChatModel.shared.currentUser?.uiThemes).colors
+                    let colors = ThemeManager.currentThemeColorsForExport(type, nil, ChatModel.shared.currentUser?.uiThemes)
                     let res = ThemeModeOverride(mode: imported.base.mode, colors: imported.colors, wallpaper: importedFromString).removeSameColors(imported.base, colorsToCompare: colors)
                     themeModeOverride = res
                     await save(applyToMode, res)

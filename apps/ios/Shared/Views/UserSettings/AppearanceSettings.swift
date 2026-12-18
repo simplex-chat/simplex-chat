@@ -637,20 +637,22 @@ struct ImportExportThemeSection: View {
     var body: some View {
         Section {
             Button {
-                let overrides = ThemeManager.currentThemeOverridesForExport(nil, perChat, perUser)
-                do {
-                    let encoded = try encodeThemeOverrides(overrides)
-                    var lines = encoded.split(separator: "\n")
-                    // Removing theme id without using custom serializer or data class
-                    lines.remove(at: 0)
-                    let theme = lines.joined(separator: "\n")
-                    let tempUrl = getTempFilesDirectory().appendingPathComponent("simplex.theme")
-                    try? FileManager.default.removeItem(at: tempUrl)
-                    if FileManager.default.createFile(atPath: tempUrl.path, contents: theme.data(using: .utf8)) {
-                        showShareSheet(items: [tempUrl])
+                Task { @MainActor in
+                    let overrides = await ThemeManager.currentThemeOverridesForExport(nil, perChat, perUser)
+                    do {
+                        let encoded = try encodeThemeOverrides(overrides)
+                        var lines = encoded.split(separator: "\n")
+                        // Removing theme id without using custom serializer or data class
+                        lines.remove(at: 0)
+                        let theme = lines.joined(separator: "\n")
+                        let tempUrl = getTempFilesDirectory().appendingPathComponent("simplex.theme")
+                        try? FileManager.default.removeItem(at: tempUrl)
+                        if FileManager.default.createFile(atPath: tempUrl.path, contents: theme.data(using: .utf8)) {
+                            showShareSheet(items: [tempUrl])
+                        }
+                    } catch {
+                        AlertManager.shared.showAlertMsg(title: "Error", message: "Error exporting theme: \(error.localizedDescription)")
                     }
-                } catch {
-                    AlertManager.shared.showAlertMsg(title: "Error", message: "Error exporting theme: \(error.localizedDescription)")
                 }
             } label: {
                 Text("Export theme").foregroundColor(theme.colors.primary)
