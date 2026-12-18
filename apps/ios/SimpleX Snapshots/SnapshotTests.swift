@@ -2827,9 +2827,21 @@ final class PictureSandboxTests: XCTestCase {
             decodesOnMainThread.append(call)
             lock.unlock()
         }
+        let firstCaptured = DispatchGroup()
+        firstCaptured.enter()
+        var captured = false
+        defer {
+            if !captured { firstCaptured.leave() }
+        }
         let open = chatImageOpen
         chatImageOpen = { source, key, nonce, picked, width, height, info in
-            if Thread.isMainThread && (width != 0 || height != 0) { record("open \(width)x\(height)") }
+            if width != 0 || height != 0 {
+                if Thread.isMainThread {
+                    record("open \(width)x\(height)")
+                } else {
+                    firstCaptured.wait()
+                }
+            }
             return open(source, key, nonce, picked, width, height, info)
         }
         let next = chatImageNextFrame
@@ -2857,6 +2869,8 @@ final class PictureSandboxTests: XCTestCase {
         window.layoutIfNeeded()
         let first = windowImage(window)
         let firstHeight = height()
+        captured = true
+        firstCaptured.leave()
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
         let deadline = Date.now.addingTimeInterval(5)
         while pictureDecodesPending && Date.now < deadline {
