@@ -2687,6 +2687,45 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testGallerySwipeShowsThePreviewThenThePicture() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "swipe-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1600, height: 1200), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let k = Int.random(in: 21...100)
+        let preview = try previewUri(picture(CGSize(width: 4 * k, height: 3 * k), .green))
+        let shown = ChatItem.getSample(1, .directRcv, .now, "")
+        let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: preview)), file: CIFile.getSample(fileId: 9503, fileName: name, filePath: name))
+        XCTAssertNil(previewRequest(preview).flatMap(cachedPicture))
+        XCTAssertNil(pictureRequest(next.file).flatMap(cachedPicture))
+        let items = ItemsModel.shared.reversedChatItems
+        ItemsModel.shared.reversedChatItems = [next, shown]
+        defer { ItemsModel.shared.reversedChatItems = items }
+        var opensOnMainThread = 0
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            if Thread.isMainThread && (width != 0 || height != 0) { opensOnMainThread += 1 }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        var target: (ChatItem, LoadedPicture?, URL?)?
+        let swiped = expectation(description: "swiped")
+        Task {
+            target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false)
+            swiped.fulfill()
+        }
+        wait(for: [swiped], timeout: 5)
+        XCTAssertEqual(opensOnMainThread, 0)
+        let (item, image, _) = try XCTUnwrap(target)
+        XCTAssertEqual(item.id, next.id)
+        let rendered = try renderedOffTheMainThread(FullScreenMediaView(chatItem: item, image: image, showView: .constant(true)))
+        XCTAssertEqual(rendered.decodesOnMainThread, [])
+        XCTAssertGreaterThan(pixels(rendered.first, of: (0, 255, 0)), 100_000)
+        XCTAssertEqual(pixels(rendered.first, of: (255, 0, 0)), 0)
+        XCTAssertGreaterThan(pixels(rendered.settled, of: (255, 0, 0)), 100_000)
+    }
+
+    @MainActor
     private func renderedOffTheMainThread(_ view: some View) throws -> (first: UIImage, settled: UIImage, firstHeight: CGFloat, settledHeight: CGFloat, decodesOnMainThread: [String]) {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let lock = NSLock()

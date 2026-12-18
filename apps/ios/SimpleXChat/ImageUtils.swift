@@ -213,8 +213,6 @@ public struct LoadedPicture {
     public let source: PictureSource
     public let frameCount: Int
     public let animated: Bool
-
-    public static let placeholder = LoadedPicture(image: UIImage(), source: .dataUri(""), frameCount: 1, animated: false)
 }
 
 public enum OpenedPicture {

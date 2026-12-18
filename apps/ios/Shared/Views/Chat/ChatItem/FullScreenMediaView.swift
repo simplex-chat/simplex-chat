@@ -84,38 +84,41 @@ struct FullScreenMediaView: View {
                     scrollToItem?(chatItem.id)
                 } else if w > 60 && w > abs(t.height) * 2 && !scrolling {
                     let previous = t.width > 0
+                    let s = g.size.width
+                    let id = chatItem.id
                     scrolling = true
-                    if let item = m.nextChatItemData(chatItem.id, previous: previous, map: chatItemImage) {
-                        var img: LoadedPicture?
-                        var url: URL?
-                        (chatItem, img, url) = item
-                        nextImage = img
-                        nextPlayer?.pause()
-                        if let url = url {
-                            nextPlayer = VideoPlayerView.getOrCreatePlayer(url, true)
-                        } else {
-                            nextPlayer = nil
-                        }
-                        nextURL = url
-                        let s = g.size.width
-                        var toOffset: CGFloat
-                        (toOffset, nextOffset) = previous ? (s, -s) : (-s, s)
-                        showNext = true
-                        withAnimation(.easeIn(duration: 0.2)) {
-                            offset = toOffset
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                            image = nextImage
-                            player?.pause()
-                            self.url = url
+                    Task { @MainActor in
+                        if let item = await FullScreenMediaView.swipeTarget(m, from: id, previous: previous), chatItem.id == id {
+                            var img: LoadedPicture?
+                            var url: URL?
+                            (chatItem, img, url) = item
+                            nextImage = img
+                            nextPlayer?.pause()
                             if let url = url {
-                                player = VideoPlayerView.getOrCreatePlayer(url, true)
-                                startPlayerAndNotify()
+                                nextPlayer = VideoPlayerView.getOrCreatePlayer(url, true)
                             } else {
-                                player = nil
+                                nextPlayer = nil
                             }
-                            showNext = false
-                            offset = 0
+                            nextURL = url
+                            var toOffset: CGFloat
+                            (toOffset, nextOffset) = previous ? (s, -s) : (-s, s)
+                            showNext = true
+                            withAnimation(.easeIn(duration: 0.2)) {
+                                offset = toOffset
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                                image = nextImage
+                                player?.pause()
+                                self.url = url
+                                if let url = url {
+                                    player = VideoPlayerView.getOrCreatePlayer(url, true)
+                                    startPlayerAndNotify()
+                                } else {
+                                    player = nil
+                                }
+                                showNext = false
+                                offset = 0
+                            }
                         }
                     }
                 }
@@ -143,10 +146,27 @@ struct FullScreenMediaView: View {
         VideoPlayerView(player: player, url: url, showControls: true)
     }
 
-    private func chatItemImage(_ ci: ChatItem) -> (ChatItem, LoadedPicture?, URL?)? {
+    @MainActor static func swipeTarget(_ m: ChatModel, from id: ChatItem.ID, previous: Bool) async -> (ChatItem, LoadedPicture?, URL?)? {
+        var id = id
+        while var item = m.nextChatItemData(id, previous: previous, map: chatItemImage) {
+            if item.1 == nil, case let .image(_, preview) = item.0.content.msgContent {
+                if let request = previewRequest(preview) {
+                    item.1 = await loadPicture(request)
+                }
+                if item.1 == nil, let request = pictureRequest(item.0.file) {
+                    item.1 = await loadPicture(request)
+                }
+            }
+            if item.1 != nil || item.2 != nil { return item }
+            id = item.0.id
+        }
+        return nil
+    }
+
+    private static func chatItemImage(_ ci: ChatItem) -> (ChatItem, LoadedPicture?, URL?)? {
         if case let .image(_, preview) = ci.content.msgContent,
            let request = pictureRequest(ci.file) {
-            return (ci, cachedPicture(request) ?? previewRequest(preview).flatMap(cachedPicture) ?? .placeholder, nil)
+            return (ci, cachedPicture(request) ?? previewRequest(preview).flatMap(cachedPicture), nil)
         }
         // Currently, video support in gallery is not enabled
          /*else if case .video = ci.content.msgContent,
