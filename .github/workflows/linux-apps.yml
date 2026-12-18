@@ -1,0 +1,629 @@
+name: linux-apps
+
+on:
+  workflow_call:
+    inputs:
+      kotlin:
+        description: The Kotlin tests and the desktop snapshots
+        type: boolean
+        default: false
+      desktop:
+        description: The desktop app, its OpenGL check and its smoke test
+        type: boolean
+        default: false
+      android:
+        description: The Android arm64 core, app and emulator smoke test
+        type: boolean
+        default: false
+      wait-for-core:
+        description: Wait for the desktop core that Linux core builds in this run, in place of building it here
+        type: boolean
+        default: false
+      claude:
+        type: boolean
+        default: false
+      backend:
+        type: boolean
+        default: false
+      release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  JAVA_VER: 17
+  DESKTOP_CORE_PKG: desktop-core-linux-x86_64.tar.gz
+  CORE_PKG: android-core-arm64-v8a.tar.gz
+  BACKEND_PKG: desktop-linux-backend.tar.gz
+  APK: android-foss-arm64-v8a-debug.apk
+
+jobs:
+  apps:
+    name: Linux apps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    environment:
+      name: ${{ inputs.claude && 'app-sim-claude' || '' }}
+      deployment: false
+    env:
+      # the same in all app workflows
+      CLAUDE_CODE_VERSION: 2.1.300
+      CLAUDE_MODEL: claude-haiku-5-5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          filter: tree:0
+          persist-credentials: false
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" "$ANDROID_HOME/ndk" || true
+
+      - name: Claude scope
+        id: scope
+        if: inputs.claude
+        env:
+          BACKEND: ${{ inputs.backend }}
+          SCOPES: ${{ inputs.desktop && 'scripts/ci/desktop-linux/claude-scope' || '' }} ${{ inputs.android && 'scripts/ci/android/claude-scope' || '' }}
+        run: |
+          for scope in $SCOPES; do
+            backend=$(sed -n 's/^backend: *//p' "$scope")
+            case "$backend" in
+              yes | no) echo "$scope: backend: $backend" ;;
+              *)
+                echo "::error::$scope must say backend: yes or backend: no"
+                exit 1
+                ;;
+            esac
+            if [ "$backend" = yes ] && [ "$BACKEND" != true ]; then
+              echo "::error::$scope says the Claude session uses the test backend: ask for it too"
+              exit 1
+            fi
+          done
+
+      - name: Install tools
+        run: |
+          packages="xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 libpulse0 libegl1 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35"
+          sudo apt-get update
+          sudo apt-get install -y $packages
+          dpkg-query -W $packages
+
+      # artifacts are named after the sources they are built from, so a run uses one that an earlier run uploaded
+      - name: Artifact and cache names
+        id: names
+        run: |
+          echo "desktop-core=desktop-core-linux-x86_64-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "core=android-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "backend=desktop-linux-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/desktop-linux/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-apps-${{ hashFiles('apps/multiplatform/**/*.gradle.kts', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-apps-
+            gradle-
+
+      # Compiling the desktop and Android targets of :common in parallel exceeds the 2 GB Kotlin daemon heap.
+      # cmakeBuildAndCopy links the JNI library against libsimplex, which this job does not build.
+      - name: Build and test Kotlin apps
+        id: kotlin
+        if: inputs.kotlin
+        timeout-minutes: 90
+        working-directory: apps/multiplatform
+        env:
+          SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
+        run: |
+          ./gradlew --no-daemon --console=plain --max-workers=1 -Psimplex.assets.dir=../../assets \
+            :common:desktopTest \
+            :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy \
+            :android:compileGoogleDebugKotlin \
+            :android:testFossDebugUnitTest
+
+      - name: Report desktop tests
+        if: ${{ !cancelled() && steps.kotlin.outcome != 'skipped' }}
+        run: scripts/ci/desktop-linux/test-summary.py apps/multiplatform/common/build/test-results/desktopTest
+
+      - name: Compare desktop snapshots
+        id: snapshots
+        if: ${{ !cancelled() && steps.kotlin.outcome != 'skipped' }}
+        run: python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots "$RUNNER_TEMP/snapshots" "$RUNNER_TEMP/snapshots-diff"
+
+      - name: Find Android core
+        id: core
+        if: ${{ !cancelled() && inputs.android }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core }}"
+
+      - name: Restore Nix store from cache
+        if: ${{ !cancelled() && inputs.android && steps.core.outputs.run-id == '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/nix-cache
+          key: nix-android-aarch64-${{ hashFiles('flake.nix', 'flake.lock', 'cabal.project', 'scripts/nix/**') }}
+          restore-keys: nix-android-aarch64-
+
+      - name: Build Android core
+        id: build-core
+        if: ${{ !cancelled() && inputs.android && steps.core.outputs.run-id == '' }}
+        env:
+          NIX_CACHE_DIR: /home/runner/nix-cache
+        run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Upload Android core
+        if: ${{ !cancelled() && steps.build-core.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.names.outputs.core }}
+          path: ~/core/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Download Android core
+        if: ${{ !cancelled() && inputs.android && steps.core.outputs.run-id != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.names.outputs.core }}
+          path: ~/core
+          run-id: ${{ steps.core.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Install Android core
+        id: android-core
+        if: ${{ !cancelled() && inputs.android && steps.build-core.outcome != 'failure' }}
+        run: scripts/ci/android/install-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Restore desktop core from cache
+        id: desktop-core-cache
+        if: ${{ !cancelled() && inputs.desktop }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/${{ env.DESKTOP_CORE_PKG }}
+          key: ${{ steps.names.outputs.desktop-core }}
+
+      - name: Wait for the desktop core from Linux core
+        if: ${{ !cancelled() && inputs.desktop && inputs.wait-for-core && steps.desktop-core-cache.outputs.cache-hit != 'true' }}
+        timeout-minutes: 150
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.names.outputs.desktop-core }}
+        run: |
+          until [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=$KEY&ref=$GITHUB_REF" --jq '[.actions_caches[] | select(.key == env.KEY)] | length')" -gt 0 ]; do
+            building=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | select((.name | test("x86_64 \\(CLI,Desktop\\)")) and .status != "completed") | .id')
+            if [ -z "$building" ]; then
+              echo "::error::Linux core ended without saving the desktop core $KEY"
+              exit 1
+            fi
+            sleep 20
+          done
+          echo "$KEY saved by Linux core"
+
+      - name: Restore desktop core saved by Linux core
+        id: desktop-core-wait
+        if: ${{ !cancelled() && inputs.desktop && inputs.wait-for-core && steps.desktop-core-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/${{ env.DESKTOP_CORE_PKG }}
+          key: ${{ steps.names.outputs.desktop-core }}
+          fail-on-cache-miss: true
+
+      - name: Find backend
+        id: backend-run
+        if: ${{ !cancelled() && inputs.backend }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.backend }}"
+
+      - name: Setup Haskell
+        if: ${{ !cancelled() && ((inputs.desktop && !inputs.wait-for-core && steps.desktop-core-cache.outputs.cache-hit != 'true') || (inputs.backend && steps.backend-run.outputs.run-id == '')) }}
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        if: ${{ !cancelled() && ((inputs.desktop && !inputs.wait-for-core && steps.desktop-core-cache.outputs.cache-hit != 'true') || (inputs.backend && steps.backend-run.outputs.run-id == '')) }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev patchelf
+
+      - name: Build desktop core
+        id: build-desktop-core
+        if: ${{ !cancelled() && inputs.desktop && !inputs.wait-for-core && steps.desktop-core-cache.outputs.cache-hit != 'true' }}
+        run: scripts/ci/desktop-linux/build-core.sh "$RUNNER_TEMP/$DESKTOP_CORE_PKG"
+
+      - name: Save desktop core to cache
+        if: ${{ !cancelled() && steps.build-desktop-core.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/${{ env.DESKTOP_CORE_PKG }}
+          key: ${{ steps.names.outputs.desktop-core }}
+
+      - name: Install desktop core
+        id: desktop-core
+        if: ${{ !cancelled() && inputs.desktop && steps.build-desktop-core.outcome != 'failure' && steps.desktop-core-wait.outcome != 'failure' }}
+        run: scripts/ci/desktop-linux/install-core.sh "$RUNNER_TEMP/$DESKTOP_CORE_PKG"
+
+      - name: Prepare VLC
+        if: ${{ !cancelled() && steps.desktop-core.outcome == 'success' }}
+        run: scripts/desktop/prepare-vlc-linux.sh
+
+      - name: Build backend
+        id: build-backend
+        if: ${{ !cancelled() && inputs.backend && steps.backend-run.outputs.run-id == '' }}
+        run: scripts/ci/desktop-linux/build-backend.sh ~/backend/${{ env.BACKEND_PKG }}
+
+      - name: Upload backend
+        if: ${{ !cancelled() && steps.build-backend.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.names.outputs.backend }}
+          path: ~/backend/${{ env.BACKEND_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Download backend
+        if: ${{ !cancelled() && inputs.backend && steps.backend-run.outputs.run-id != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.names.outputs.backend }}
+          path: ~/backend
+          run-id: ${{ steps.backend-run.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Start test backend
+        id: backend
+        if: ${{ !cancelled() && inputs.backend && steps.build-backend.outcome != 'failure' }}
+        timeout-minutes: 30
+        run: scripts/ci/desktop-linux/backend.sh start ~/backend/${{ env.BACKEND_PKG }} "$RUNNER_TEMP/backend"
+
+      # the Kotlin compiler daemon otherwise gets gradle.properties' 2 GB, which compiling :common runs out of
+      - name: Build desktop app
+        id: desktop-build
+        if: ${{ !cancelled() && steps.desktop-core.outcome == 'success' }}
+        working-directory: apps/multiplatform
+        run: |
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable
+          app=release/main/app/simplex
+          ls -la "$app/bin" "$app/lib/app/resources"
+          du -sh "$app"
+          LD_LIBRARY_PATH="$app/lib/app/resources" ldd "$app/lib/app/resources/libapp-lib.so"
+
+      # a tarball keeps the app's file modes, which an artifact drops
+      - name: Pack desktop app
+        if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' }}
+        run: tar -czf "$RUNNER_TEMP/desktop-app.tar.gz" -C apps/multiplatform/release/main/app simplex
+
+      - name: Upload desktop app
+        if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-app
+          path: ${{ runner.temp }}/desktop-app.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      # the injected ABI builds only arm64-v8a, whose core the job has, and puts the APK under build/intermediates
+      - name: Build Android app
+        id: android-build
+        if: ${{ !cancelled() && steps.android-core.outcome == 'success' }}
+        working-directory: apps/multiplatform
+        run: |
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp "android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apk"
+          ls -la "$RUNNER_TEMP/apk"
+          unzip -l "$RUNNER_TEMP/apk/$APK" | grep -E ' lib/'
+
+      - name: Save Gradle cache
+        if: ${{ !cancelled() && (steps.kotlin.outcome == 'success' || steps.desktop-build.outcome == 'success' || steps.android-build.outcome == 'success') && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
+      - name: Upload Android app
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-app
+          path: ${{ runner.temp }}/apk/${{ env.APK }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Check Android core imports
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
+        run: python3 scripts/ci/android/check-imports.py "$RUNNER_TEMP/apk/$APK" arm64-v8a "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26"
+
+      - name: Download released Android app
+        if: ${{ !cancelled() && inputs.release && inputs.android }}
+        run: scripts/ci/android/release-apk.sh "$RUNNER_TEMP/release-android"
+
+      - name: Download released desktop app
+        if: ${{ !cancelled() && inputs.release && inputs.desktop }}
+        run: scripts/ci/desktop-linux/release-app.sh "$RUNNER_TEMP/release-desktop"
+
+      - name: Start desktop app with OpenGL on Debian 13
+        if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$RUNNER_TEMP/opengl-test"
+          docker run --rm \
+            -v "$PWD/apps/multiplatform/release/main/app/simplex:/app:ro" \
+            -v "$PWD/scripts/ci/desktop-linux:/scripts:ro" \
+            -v "$RUNNER_TEMP/opengl-test:/out" \
+            debian:trixie /scripts/opengl-test.sh /app /out
+
+      - name: Run desktop smoke test
+        id: desktop-smoke
+        if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' && steps.backend.outcome != 'failure' }}
+        env:
+          BACKEND: ${{ steps.backend.outcome }}
+          UI_STATE: ${{ runner.temp }}/ui-desktop
+        run: |
+          if [ "$BACKEND" = success ]; then
+            export NAMES_SERVER=$(cat "$RUNNER_TEMP/backend/names-server")
+            cases=backend
+          fi
+          scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/desktop-smoke-test" ${cases:-}
+
+      - name: Stop desktop app
+        if: ${{ !cancelled() && steps.desktop-smoke.outcome != 'skipped' }}
+        env:
+          UI_STATE: ${{ runner.temp }}/ui-desktop
+          UI_OUT: ${{ runner.temp }}/desktop-smoke-test
+        run: scripts/ci/desktop-linux/ui stop
+
+      - name: Run released desktop app
+        if: ${{ !cancelled() && inputs.release && inputs.desktop }}
+        env:
+          UI_STATE: ${{ runner.temp }}/ui-desktop-release
+        run: |
+          scripts/ci/desktop-linux/smoke-test.sh "$RUNNER_TEMP/release-desktop/app/opt/simplex" "$RUNNER_TEMP/desktop-release-smoke-test" onboarding
+          UI_OUT=$RUNNER_TEMP/desktop-release-smoke-test scripts/ci/desktop-linux/ui stop
+
+      - name: Install emulator and system image
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
+
+      - name: Boot emulator
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/android-smoke-test"
+
+      # the test SMP server's addresses have the runner's 127.0.0.1, which adb reverse forwards from the emulator's
+      - name: Reach the test backend
+        id: reach
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.backend.outcome == 'success' }}
+        run: scripts/ci/android/emulator.sh reverse 5223
+
+      - name: Run Android smoke test
+        id: android-smoke
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.backend.outcome != 'failure' && steps.reach.outcome != 'failure' }}
+        env:
+          BACKEND: ${{ steps.reach.outcome }}
+          UI_STATE: ${{ runner.temp }}/ui-android
+        run: |
+          if [ "$BACKEND" = success ]; then
+            export NAMES_SERVER=$(cat "$RUNNER_TEMP/backend/names-server")
+            cases=backend
+          fi
+          scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/android-smoke-test" ${cases:-}
+
+      - name: Emulator state after a failed smoke test
+        if: ${{ !cancelled() && steps.android-smoke.outcome == 'failure' }}
+        run: |
+          adb devices
+          pgrep -af qemu-system || echo "no emulator process"
+          sudo dmesg | tail -n 40
+          free -m
+          crashes=$(ls -d /tmp/android-"$USER"/emu-crash-* 2> /dev/null || true)
+          if [ -n "$crashes" ]; then
+            find $crashes -type f -exec ls -la {} +
+            mkdir -p "$RUNNER_TEMP/android-smoke-test/emulator-crashes"
+            cp -r $crashes "$RUNNER_TEMP/android-smoke-test/emulator-crashes/"
+          fi
+
+      - name: Run released Android app
+        if: ${{ !cancelled() && inputs.release && steps.android-smoke.outcome != 'skipped' }}
+        env:
+          UI_STATE: ${{ runner.temp }}/ui-android-release
+        run: |
+          adb uninstall chat.simplex.app
+          scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/release-android/simplex-aarch64.apk" "$RUNNER_TEMP/android-release-smoke-test" onboarding
+
+      # Claude Code repeats the smoke test with the ui helper. Each run spends the Claude subscription's usage
+      # limits, so it runs only when asked for. The app-sim-claude environment's branch rule decides which branches
+      # may use the token.
+      - name: Install Claude Code
+        if: ${{ !cancelled() && inputs.claude }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/claude-code" "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          echo "$RUNNER_TEMP/claude-code/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # ui goes on every shell's PATH, where Claude's Bash tool finds it whatever environment it builds
+      - name: Start desktop app for Claude
+        id: desktop-claude-start
+        if: ${{ !cancelled() && inputs.claude && steps.desktop-smoke.outcome != 'skipped' }}
+        env:
+          UI_STATE: ${{ runner.temp }}/ui-desktop-claude
+        run: |
+          printf '#!/bin/sh\nexec env UI_STATE=%s %s/scripts/ci/desktop-linux/ui "$@"\n' "$UI_STATE" "$PWD" | sudo tee /usr/local/bin/ui
+          sudo chmod +x /usr/local/bin/ui
+          scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/desktop-claude/claude-test/screens" start
+          mkdir -p "$RUNNER_TEMP/desktop-claude/claude-test/images"
+          cp tests/fixtures/test.jpg "$RUNNER_TEMP/desktop-claude/claude-test/images/test-card.jpg"
+          cp tests/fixtures/logo-large-rgba.png "$RUNNER_TEMP/desktop-claude/claude-test/images/simplex-logo.png"
+
+      # Claude's Bash is limited to single ui commands by the guard hook in claude-test.sh. Claude Code's credential
+      # scrub stays off: on Linux it forces its whole Bash sandbox (bubblewrap, socat), which ui isn't set up for.
+      - name: Run Claude on the desktop app
+        id: desktop-claude
+        if: ${{ !cancelled() && steps.desktop-claude-start.outcome == 'success' }}
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
+          UI_STATE: ${{ runner.temp }}/ui-desktop-claude
+        run: |
+          scripts/ci/desktop-linux/claude-test.sh "$RUNNER_TEMP/desktop-claude/claude-test" "$RUNNER_TEMP/desktop-claude/claude-transcript.jsonl"
+          scripts/ci/desktop-linux/ui stop
+
+      - name: Report Claude usage on the desktop app
+        if: ${{ !cancelled() && steps.desktop-claude.outcome != 'skipped' }}
+        run: scripts/ci/desktop-linux/claude-usage.py "$RUNNER_TEMP/desktop-claude/claude-transcript.jsonl" "$RUNNER_TEMP/desktop-claude/claude-usage.json"
+
+      - name: Start Android app for Claude
+        id: android-claude-start
+        if: ${{ !cancelled() && inputs.claude && steps.android-smoke.outcome != 'skipped' }}
+        env:
+          UI_STATE: ${{ runner.temp }}/ui-android-claude
+        run: |
+          printf '#!/bin/sh\nexec env UI_STATE=%s %s/scripts/ci/android/ui "$@"\n' "$UI_STATE" "$PWD" | sudo tee /usr/local/bin/ui
+          sudo chmod +x /usr/local/bin/ui
+          adb uninstall chat.simplex.app || true
+          adb push tests/fixtures/test.jpg /sdcard/Pictures/test-card.jpg
+          adb push tests/fixtures/logo-large-rgba.png /sdcard/Pictures/simplex-logo.png
+          for image in test-card.jpg simplex-logo.png; do
+            adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$image"
+          done
+          scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/android-claude/claude-test/screens" start
+
+      - name: Run Claude on the Android app
+        id: android-claude
+        if: ${{ !cancelled() && steps.android-claude-start.outcome == 'success' }}
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
+          UI_STATE: ${{ runner.temp }}/ui-android-claude
+        run: scripts/ci/desktop-linux/claude-test.sh "$RUNNER_TEMP/android-claude/claude-test" "$RUNNER_TEMP/android-claude/claude-transcript.jsonl" scripts/ci/android/claude-test.md
+
+      - name: Report Claude usage on the Android app
+        if: ${{ !cancelled() && steps.android-claude.outcome != 'skipped' }}
+        run: scripts/ci/desktop-linux/claude-usage.py "$RUNNER_TEMP/android-claude/claude-transcript.jsonl" "$RUNNER_TEMP/android-claude/claude-usage.json"
+
+      - name: Stop test backend
+        if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
+        run: scripts/ci/desktop-linux/backend.sh stop "$RUNNER_TEMP/backend"
+
+      - name: Upload desktop test report
+        if: ${{ !cancelled() && steps.kotlin.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-test-report
+          path: |
+            apps/multiplatform/common/build/reports/tests/desktopTest
+            apps/multiplatform/common/build/test-results/desktopTest
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload desktop snapshots
+        if: ${{ !cancelled() && steps.kotlin.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-snapshots
+          path: |
+            ${{ runner.temp }}/snapshots
+            ${{ runner.temp }}/snapshots-diff
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload desktop smoke test results
+        if: ${{ !cancelled() && steps.desktop-smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-smoke-test
+          path: ${{ runner.temp }}/desktop-smoke-test
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload OpenGL test results
+        if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-opengl-test
+          path: ${{ runner.temp }}/opengl-test
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload released desktop app results
+        if: ${{ !cancelled() && inputs.release && inputs.desktop }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-release-smoke-test
+          path: ${{ runner.temp }}/desktop-release-smoke-test
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload Android smoke test results
+        if: ${{ !cancelled() && steps.android-smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-smoke-test
+          path: ${{ runner.temp }}/android-smoke-test
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload released Android app results
+        if: ${{ !cancelled() && inputs.release && inputs.android }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-release-smoke-test
+          path: ${{ runner.temp }}/android-release-smoke-test
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload backend logs
+        if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-backend-logs
+          path: ${{ runner.temp }}/backend/*.log
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload desktop Claude test results
+        if: ${{ !cancelled() && steps.desktop-claude.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-claude-test
+          path: ${{ runner.temp }}/desktop-claude
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload Android Claude test results
+        if: ${{ !cancelled() && steps.android-claude.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-claude-test
+          path: ${{ runner.temp }}/android-claude
+          retention-days: 7
+          if-no-files-found: warn

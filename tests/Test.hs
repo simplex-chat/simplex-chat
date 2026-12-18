@@ -204,8 +204,8 @@ main = do
 #if defined(dbPostgres)
     withTestDB =
       bracket_
-        (dropDatabaseAndUser testDBConnectInfo >> createDBAndUserIfNotExists testDBConnectInfo)
-        (dropDatabaseAndUser testDBConnectInfo)
+        (dropTestTemplate >> dropDatabaseAndUser testDBConnectInfo >> createDBAndUserIfNotExists testDBConnectInfo >> createTestTemplate)
+        (dropTestTemplate >> dropDatabaseAndUser testDBConnectInfo)
     testBracket portBases test =
       withPortBase portBases $ \portBase -> tmpBracket $ \tmpPath -> do
         let ps = TestParams {tmpPath, portBase, printOutput = False}
