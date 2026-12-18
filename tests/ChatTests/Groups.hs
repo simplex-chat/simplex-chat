@@ -32,14 +32,16 @@ import Data.List (intercalate, isInfixOf, isSubsequenceOf, isSuffixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import Simplex.Chat.Badges (FileSizeLimits (..))
-import Simplex.Chat.Controller (ChatController (ChatController, smpAgent, subscriptionMode), ChatConfig (..), ChatEvent (CEvtDuplicateGroupMessage), ChatHooks (..), ChatLogLevel (..), defaultChatHooks, withAgent)
-import Simplex.Chat.Library.Internal (encodeConnInfo, getShortLinkConnReq, sendDirectMemberMessage, uniqueMsgMentions, updatedMentionNames)
+import Simplex.Chat.Controller (ChatController (ChatController, smpAgent, subscriptionMode), ChatConfig (..), ChatEvent (CEvtDuplicateGroupMessage), ChatHooks (..), ChatLogLevel (..), defaultChatHooks, withAgent, withStore, withStore')
+import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, encodeXMemberConnInfo, getShortLinkConnReq, getShortLinkConnReq', sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
 import Simplex.Chat.Messages (CIMention (..), CIMentionMember (..), ChatItemId)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (publicGroupNoE2EText)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpRelayInv, XInfo, XMember, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMsgForward (GrpMsgForward), MsgContainer (..), MsgMention (..), MsgContent (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpLinkAcpt, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpRelayInv, XInfo, XMember, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMsgForward (GrpMsgForward), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
+import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
+import Simplex.Chat.Store.Shared (getGroupInfoKeys)
 import Simplex.Chat.Types
 import Simplex.Chat.Types.MemberRelations (MemberRelation (..), getRelation, setRelation)
 import Simplex.Chat.Types.Shared (GroupMemberRole (..), GroupAcceptance (..))
@@ -101,6 +103,8 @@ chatGroupTests = do
     it "update group profile" testUpdateGroupProfile
     it "update member role" testUpdateMemberRole
     it "check owner role change" testOwnerRoleChange
+    it "acceptance of a member who is not pending is refused" testAcceptNotPendingRefused
+    it "acceptance with the relay role is refused" testAcceptRoleRefused
     it "reject member introduction for own membership and from member that did not announce it" testGroupMemFwdInvalidMember
     it "observer cannot post file with legacy x.file" testGroupObserverLegacyFile
     it "group description is shown as the first message to new members" testGroupDescription
@@ -144,6 +148,7 @@ chatGroupTests = do
     it "reject member - blocked name" testGLinkRejectBlockedName
     it "accept member - only host approval" testGLinkApproveMember
     it "accept member - only moderators review" testGLinkReviewMember
+    it "accept member - admin accepts as moderator" testGLinkReviewAcceptAsModerator
     it "accept member - host approval, then moderators review" testGLinkApproveThenReviewMember
     it "delete pending approval member" testGLinkDeletePendingApprovalMember
     it "admin that joined via link introduces member for moderator review" testGLinkReviewIntroduce
@@ -230,6 +235,7 @@ chatGroupTests = do
     it "disappearing message is sent as disappearing" testGroupHistoryDisappearingMessage
     it "welcome message (group description) is sent after history" testGroupHistoryWelcomeMessage
     it "unknown member messages are processed" testGroupHistoryUnknownMember
+    it "messages of a member with a too long member ID are not sent" testGroupHistoryLongMemberIdSkipped
   describe "membership profile updates" $ do
     it "send profile update on next message to group" testMembershipProfileUpdateNextGroupMessage
     it "multiple groups with same member, update is applied only once" testMembershipProfileUpdateSameMember
@@ -325,6 +331,9 @@ chatGroupTests = do
       it "should check entity ID of channel link on refresh" testChannelLinkDataOtherChannel
       it "should update channel preferences (signed)" testChannelUpdatePrefsSigned
       it "should change member role (signed)" testChannelChangeRoleSigned
+      it "acceptance from a channel moderator is refused" testChannelAcceptFromModeratorRefused
+      it "relay refuses a join with the member ID of a member that left" testChannelRejoinWithMemberIdRefused
+      it "promotion of a member with a too long member ID is refused" testChannelPromoteLongMemberIdRefused
       it "should block member for all (signed)" testChannelBlockMemberSigned
       it "should remove member (signed)" testChannelRemoveMemberSigned
       it "should verify member security code via membership keys" testChannelMemberSecurityCode
@@ -362,6 +371,7 @@ chatGroupTests = do
         it "owner promotion pins the key of a member known without a key" testChannelPromotionPinsMemberKey
         it "should add relay to channel with roster (relay caches roster before joinable)" testChannelAddRelayWithRoster
         it "roster blob spanning multiple chunks reassembles" testChannelRosterMultipartReassembly
+        it "roster of 231 members reaches the relay and new subscribers" testChannelLargeRosterReachesRelay
         it "corrupted roster blob is rejected on digest mismatch" testChannelRosterDigestMismatchRejected
         it "promoted member enters the roster and can post" testChannelPromotedMemberCanPost
         it "observer cannot post until promoted" testChannelObserverCannotPost
@@ -1769,6 +1779,32 @@ testOwnerRoleChange =
                "bob (Bob): admin, you, connected",
                "cath (Catherine): admin, connected"
              ]
+
+testAcceptNotPendingRefused :: HasCallStack => TestParams -> IO ()
+testAcceptNotPendingRefused =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
+      cathMemId <- memberIdByName bob "cath"
+      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRObserver cathMemId
+      concurrentlyN_
+        [ alice <## "error: x.grp.link.acpt: member is not pending",
+          cath <## "error: x.grp.link.acpt: member is not pending"
+        ]
+      cath #> "#team hello"
+      [alice, bob] *<# "#team cath> hello"
+
+testAcceptRoleRefused :: HasCallStack => TestParams -> IO ()
+testAcceptRoleRefused =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
+      cathMemId <- memberIdByName bob "cath"
+      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRRelay cathMemId
+      concurrentlyN_
+        [ alice <## "error: x.grp.link.acpt: relay role can't be assigned",
+          cath <## "error: x.grp.link.acpt: relay role can't be assigned"
+        ]
 
 testGroupMemFwdInvalidMember :: HasCallStack => TestParams -> IO ()
 testGroupMemFwdInvalidMember =
@@ -3982,6 +4018,56 @@ testGLinkReviewMember =
 
       eve #> "#team 13"
       [alice, bob, cath, dan] *<# "#team eve> 13"
+
+testGLinkReviewAcceptAsModerator :: HasCallStack => TestParams -> IO ()
+testGLinkReviewAcceptAsModerator =
+  testChat4 aliceProfile cathProfile danProfile eveProfile $
+    \alice cath dan eve -> do
+      createGroup3' "team" alice (cath, GRAdmin) (dan, GRModerator)
+
+      alice ##> "/set admission review #team all"
+      alice <## "changed member admission rules"
+      concurrentlyN_
+        [ do
+            cath <## "alice updated group #team: (signed)"
+            cath <## "changed member admission rules",
+          do
+            dan <## "alice updated group #team: (signed)"
+            dan <## "changed member admission rules"
+        ]
+
+      alice ##> "/create link #team"
+      gLink <- getGroupLink alice "team" GRMember True
+      eve ##> ("/c " <> gLink)
+      eve <## "connection request sent!"
+      alice <## "eve (Eve): accepting request to join group #team..."
+      concurrentlyN_
+        [ alice <## "#team: eve connected and pending review",
+          eve
+            <### [ "#team: alice accepted you to the group, pending review",
+                   "#team: joining the group...",
+                   "#team: you joined the group, connecting to group moderators for admission to group",
+                   "#team: member cath (Catherine) is connected",
+                   "#team: member dan (Daniel) is connected"
+                 ],
+          do
+            cath <##. "#team: alice added eve (Eve) to the group (connecting and pending review...), use /_accept member #1 "
+            cath <##. "#team: new member eve is connected and pending review, use /_accept member #1 ",
+          do
+            dan <##. "#team: alice added eve (Eve) to the group (connecting and pending review...), use /_accept member #1 "
+            dan <##. "#team: new member eve is connected and pending review, use /_accept member #1 "
+        ]
+
+      eveId <- groupMemberId' <$> getTestMember cath "team" "eve"
+      cath ##> ("/_accept member #1 " <> show eveId <> " moderator")
+      concurrentlyN_
+        [ cath <## "#team: eve accepted",
+          alice <## "#team: cath accepted eve to the group (will introduce remaining members)",
+          dan <## "#team: cath accepted eve to the group",
+          eve <## "#team: you joined the group"
+        ]
+      withCCTransaction dan (\db -> DB.query_ db "SELECT member_role FROM group_members WHERE local_display_name = 'eve'") `shouldReturn` [Only ("moderator" :: String)]
+      withCCTransaction eve (\db -> DB.query_ db "SELECT member_role FROM group_members WHERE member_category = 'user'") `shouldReturn` [Only ("moderator" :: String)]
 
 testGLinkApproveThenReviewMember :: HasCallStack => TestParams -> IO ()
 testGLinkApproveThenReviewMember =
@@ -7256,6 +7342,56 @@ testGroupHistoryUnknownMember =
       [alice, dan] *<# "#team cath> 2"
       dan #> "#team 3"
       [alice, cath] *<# "#team dan> 3"
+
+testGroupHistoryLongMemberIdSkipped :: HasCallStack => TestParams -> IO ()
+testGroupHistoryLongMemberIdSkipped =
+  testChat4 aliceProfile bobProfile cathProfile danProfile $
+    \alice bob cath dan -> do
+      createGroup3 "team" alice bob cath
+
+      threadDelay 1000000
+
+      alice #> "#team hi from alice"
+      [bob, cath] *<# "#team alice> hi from alice"
+
+      threadDelay 1000000
+
+      bob #> "#team hi from bob"
+      [alice, cath] *<# "#team bob> hi from bob"
+
+      bob ##> "/l team"
+      concurrentlyN_
+        [ do
+            bob <## "#team: you left the group"
+            bob <## "use /d #team to delete the group",
+          alice <## "#team: bob left the group (signed)",
+          cath <## "#team: bob left the group (signed)"
+        ]
+      setMemberIdTooLong alice "bob"
+
+      connectUsers alice dan
+      addMember "team" alice dan GRAdmin
+      dan ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: dan joined the group",
+          dan
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> hi from alice [>>]",
+                   "#team: member cath (Catherine) is connected"
+                 ],
+          do
+            cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
+            cath <## "#team: new member dan is connected"
+        ]
+
+      dan ##> "/_get chat #1 count=100"
+      r <- chat <$> getTermLine dan
+      r `shouldSatisfy` notElem (0, "hi from bob")
+
+setMemberIdTooLong :: TestCC -> T.Text -> IO ()
+setMemberIdTooLong cc name =
+  withCCTransaction cc $ \db ->
+    DB.execute db "UPDATE group_members SET member_id = ? WHERE local_display_name = ?" (MemberId $ B.replicate (maxMemberIdLength + 1) 'a', name)
 
 testMembershipProfileUpdateNextGroupMessage :: HasCallStack => TestParams -> IO ()
 testMembershipProfileUpdateNextGroupMessage =
@@ -10937,6 +11073,84 @@ testChannelChangeRoleSigned ps =
             alice #$> ("/_get chat #1 count=1", chat, [(1, "changed role of dan to admin (signed)")])
             dan #$> ("/_get chat #1 count=1", chat, [(0, "changed your role to admin (signed)")])
 
+testChannelAcceptFromModeratorRefused :: HasCallStack => TestParams -> IO ()
+testChannelAcceptFromModeratorRefused ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan -> do
+          (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+          memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+          threadDelay 1000000
+          alice ##> "/mr #team cath moderator"
+          alice <## "#team: you changed the role of cath to moderator (signed)"
+          concurrentlyN_
+            [ bob <## "#team: alice changed the role of cath from observer to moderator (signed)",
+              cath <## "#team: alice changed your role from observer to moderator (signed)"
+            ]
+          memberJoinChannel "team" [bob] [alice, cath] shortLink fullLink dan
+          danMemId <- memberIdByName cath "dan"
+          sendGroupEvent getGroupRelayMembers cath 1 $ XGrpLinkAcpt GAAccepted GRObserver danMemId
+          bob <## "error: x.grp.link.acpt with insufficient member permissions"
+
+testChannelPromoteLongMemberIdRefused :: HasCallStack => TestParams -> IO ()
+testChannelPromoteLongMemberIdRefused ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        threadDelay 1000000
+        setMemberIdTooLong alice "cath"
+        alice ##> "/mr #team cath moderator"
+        alice <## "bad chat command: member ID is too long for this role"
+        alice #> "#team hi"
+        bob <# "#team> hi"
+        cath <# "#team> hi [>>]"
+        checkMemberRow alice "cath" (Just "observer")
+
+testChannelRejoinWithMemberIdRefused :: HasCallStack => TestParams -> IO ()
+testChannelRejoinWithMemberIdRefused ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        threadDelay 1000000
+        alice ##> "/mr #team cath moderator"
+        alice <## "#team: you changed the role of cath to moderator (signed)"
+        concurrentlyN_
+          [ bob <## "#team: alice changed the role of cath from observer to moderator (signed)",
+            cath <## "#team: alice changed your role from observer to moderator (signed)"
+          ]
+        threadDelay 1000000
+        cath ##> "/leave #team"
+        concurrentlyN_
+          [ do
+              cath <## "#team: you left the group"
+              cath <## "use /d #team to delete the group",
+            bob <## "#team: cath left the group (signed)",
+            alice <## "#team: cath left the group (signed)"
+          ]
+        sendRelayJoinWithMembership cath 1
+        bob <## "error: memberJoinRequestViaRelay: rejected join with the member ID of a member that left or was removed"
+        withCCTransaction bob (\db -> DB.query db "SELECT member_status FROM group_members WHERE local_display_name = ?" (Only ("cath" :: T.Text)))
+          `shouldReturn` [Only ("left" :: T.Text)]
+
+sendRelayJoinWithMembership :: TestCC -> GroupId -> IO ()
+sendRelayJoinWithMembership cc groupId =
+  withCCUser cc $ \user -> do
+    let joinRelay = do
+          cxt <- chatStoreCxt
+          g@(GIK gInfo _) <- withStore $ \db -> getGroupInfoKeys db cxt user groupId
+          relayMems <- withStore' $ \db -> getGroupRelayMembers db cxt user gInfo
+          forM_ [(rId, rLink) | GroupMember {memberId = rId, relayLink = Just rLink} <- relayMems] $ \(relayMemberId, rLink) -> do
+            (_, _, cReq) <- getShortLinkConnReq' NRMInteractive user rLink
+            (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
+            dm <- encodeXMemberConnInfo PQSupportOff g relayMemberId cathProfile
+            void $ withAgent $ \a -> joinConnection a NRMInteractive (aUserId user) connId True cReq dm PQSupportOff SMSubscribe
+    runExceptT joinRelay `runReaderT` chatController cc >>= either (fail . show) (\_ -> pure ())
+
 testChannelBlockMemberSigned :: HasCallStack => TestParams -> IO ()
 testChannelBlockMemberSigned ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -12297,6 +12511,49 @@ testChannelRosterMultipartReassembly ps =
           waitMemberRow dan "cath" (Just "moderator")
   where
     cfg = testCfg {fileChunkSize = 30}
+
+testChannelLargeRosterReachesRelay :: HasCallStack => TestParams -> IO ()
+testChannelLargeRosterReachesRelay ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan -> do
+          (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+          memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+          threadDelay 100000
+          alice ##> "/mr #team cath moderator"
+          alice <## "#team: you changed the role of cath to moderator (signed)"
+          concurrentlyN_
+            [ bob <## "#team: alice changed the role of cath from observer to moderator (signed)",
+              cath <## "#team: alice changed your role from observer to moderator (signed)"
+            ]
+          threadDelay 100000
+          [Only cathGMId] <- withCCTransaction alice $ \db ->
+            DB.query db "SELECT group_member_id FROM group_members WHERE local_display_name = ?" (Only ("cath" :: T.Text)) :: IO [Only Int64]
+          g <- C.newRandom
+          forM_ [1 .. 230 :: Int] $ \i -> do
+            (memberKey :: C.PublicKeyEd25519, _) <- atomically $ C.generateKeyPair g
+            withCCTransaction alice $ \db ->
+              DB.execute
+                db
+                [sql|
+                  INSERT INTO group_members
+                    (group_id, member_id, member_role, member_category, member_status, user_id, local_display_name,
+                     contact_profile_id, created_at, updated_at, index_in_group, member_pub_key)
+                  SELECT group_id, ?, ?, member_category, member_status, user_id, local_display_name,
+                    contact_profile_id, created_at, updated_at, ?, ?
+                  FROM group_members WHERE group_member_id = ?
+                |]
+                (MemberId $ B.pack $ "member-id-" <> show (100000 + i), GRMember, 1000 + i, memberKey, cathGMId)
+          alice ##> ("/_member role #1 " <> show cathGMId <> " admin")
+          alice <## "#team: you changed the role of cath to admin (signed)"
+          concurrentlyN_
+            [ bob <## "#team: alice changed the role of cath from moderator to admin (signed)",
+              cath <## "#team: alice changed your role from moderator to admin (signed)"
+            ]
+          threadDelay 100000
+          memberJoinChannel "team" [bob] [alice, cath] shortLink fullLink dan
+          waitMemberRow dan "cath" (Just "admin")
 
 testChannelRosterDigestMismatchRejected :: HasCallStack => TestParams -> IO ()
 testChannelRosterDigestMismatchRejected ps =
@@ -13733,6 +13990,19 @@ memberIdByName cc name = do
   case rows of
     (Only mid : _) -> pure (MemberId mid)
     _ -> fail $ "no member " <> T.unpack name
+
+sendGroupEvent :: MsgEncodingI e => (DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]) -> TestCC -> GroupId -> ChatMsgEvent e -> IO ()
+sendGroupEvent getRecipients cc groupId evt =
+  withCCUser cc $ \user -> do
+    let sendToRecipients = do
+          cxt <- chatStoreCxt
+          g@(GIK gInfo _) <- withStore $ \db -> getGroupInfoKeys db cxt user groupId
+          recipients <- withStore' $ \db -> getRecipients db cxt user gInfo
+          void $ sendGroupMessage' user g recipients evt
+    runExceptT sendToRecipients `runReaderT` chatController cc >>= either (fail . show) pure
+
+currentGroupMembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
+currentGroupMembers db cxt user gInfo = filter memberCurrent <$> getGroupMembers db cxt user gInfo
 
 relayConnIdToMember :: TestCC -> T.Text -> IO ByteString
 relayConnIdToMember cc name = do

@@ -48,6 +48,7 @@ batchingTests = describe "message batching tests" $ do
   testBinaryBatchingCorrectness
   it "image x.msg.new and x.msg.file.descr should fit into single batch" testImageFitsSingleBatch
   it "splits a batch that exceeds the element count limit" testBatchElementCountLimit
+  it "batches a large element alone when no element limit is given" testLargeElementWithoutLimit
   it "does not create a relay delivery body when every task is oversized" testRelayBatchAllLarge
   it "classifies a task that fits raw but not as a framed singleton as large" testRelayBatchSingletonOverflow
   it "stops a relay delivery batch at the first task that does not fit" testRelayBatchKeepsOrder
@@ -162,6 +163,16 @@ testBatchElementCountLimit =
   where
     batched = "[" <> B.intercalate "," (replicate maxBatchElementCount "a") <> "]"
 
+testLargeElementWithoutLimit :: IO ()
+testLargeElementWithoutLimit = do
+  let large = B.replicate (maxEncodedMsgLength + 1) 1
+      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing}
+      batched maxLen_ =
+        let (errors, batches) = partitionEithers $ batchMessages BMBinary maxLen_ $ map (Right . msg) ["a", "b", large, "c"]
+         in (length errors, map (\(MsgBatch body _) -> body) batches)
+  batched Nothing `shouldBe` (0, [binaryBatch ["a", "b"], large, "c"])
+  batched (Just maxEncodedMsgLength) `shouldBe` (1, [binaryBatch ["a", "b"], "c"])
+
 testRelayBatchAllLarge :: IO ()
 testRelayBatchAllLarge = do
   let task1 = deliveryTask 1 "one"
@@ -223,7 +234,7 @@ runBatcherTest mode maxLen msgs expectedErrors expectedBatches =
 
 runBatcherTest' :: BatchMode -> Int -> [SndMessage] -> [ChatError] -> [ByteString] -> IO ()
 runBatcherTest' mode maxLen msgs expectedErrors expectedBatches = do
-  let (errors, batches) = partitionEithers $ batchMessages mode maxLen (map Right msgs)
+  let (errors, batches) = partitionEithers $ batchMessages mode (Just maxLen) (map Right msgs)
       batchedStrs = map (\(MsgBatch batchBody _) -> batchBody) batches
   testErrors errors `shouldBe` testErrors expectedErrors
   batchedStrs `shouldBe` expectedBatches

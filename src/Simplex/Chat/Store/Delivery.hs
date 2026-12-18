@@ -155,6 +155,7 @@ getMsgDeliveryTask_ db taskId =
     toTask :: MessageDeliveryTaskRow -> Either StoreError MessageDeliveryTask
     toTask ((Only taskId') :. jobScopeRow :. (senderGMId, senderMemberId, senderMemberName, brokerTs, Binary msgBody, chatBinding_, sigs_, BI showGroupAsSender)) =
       case (toJobScope_ jobScopeRow, J.eitherDecodeStrict' msgBody) of
+        _ | not (validMemberId senderMemberId) -> Left $ SEInvalidDeliveryTask taskId'
         (Just jobScope, Right chatMsg) ->
           let fwdSender = if showGroupAsSender && isNothing chatBinding_ then FwdChannel else FwdMember senderMemberId (fwdMemberName senderMemberName)
               -- Re-parsed from msg_body: validates stored content against current code.

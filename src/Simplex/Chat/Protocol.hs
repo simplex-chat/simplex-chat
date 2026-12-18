@@ -398,6 +398,11 @@ instance Encoding FwdSender where
       'C' -> pure FwdChannel
       c -> fail $ "invalid FwdSender tag: " <> show c
 
+validFwdSender :: FwdSender -> Bool
+validFwdSender = \case
+  FwdMember memberId _ -> validMemberId memberId
+  FwdChannel -> True
+
 instance Encoding GrpMsgForward where
   smpEncode GrpMsgForward {fwdSender, fwdBrokerTs} =
     smpEncode (fwdSender, utcToSystemTime fwdBrokerTs)

@@ -1339,6 +1339,12 @@ instance ToJSON MemberId where
   toJSON = strToJSON
   toEncoding = strToJEncoding
 
+maxMemberIdLength :: Int
+maxMemberIdLength = 255
+
+validMemberId :: MemberId -> Bool
+validMemberId (MemberId m) = B.length m <= maxMemberIdLength
+
 nameFromMemberId :: MemberId -> ContactName
 nameFromMemberId = nameFromBS . unMemberId
 

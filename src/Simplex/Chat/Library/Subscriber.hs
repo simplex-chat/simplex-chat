@@ -1719,6 +1719,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     let signed = memberSigned gInfo joiningMemberId joiningKey signedMsg_
                     case existing_ of
                       Just rosterMem
+                        | memberRemoved rosterMem -> do
+                            dropRequest invId
+                            messageError "memberJoinRequestViaRelay: rejected join with the member ID of a member that left or was removed"
                         -- a privileged memberId's key is owner-authoritative (the roster); the joiner must prove
                         -- possession of that exact key, otherwise this is an attempt to impersonate it
                         | isRosterRole (memberRole' rosterMem) ->
@@ -2877,29 +2880,34 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     xGrpLinkAcpt :: GroupInfoKeys -> GroupMember -> GroupAcceptance -> GroupMemberRole -> MemberId -> RcvMessage -> UTCTime -> CM ()
     xGrpLinkAcpt g@(GIK gInfo@GroupInfo {membership} _) m acceptance role memberId msg brokerTs
       -- same rule as role change (moderators grant up to member); pending member's role is a stand-in, so treat it as member
-      | memberRole' m < roleRequiredToChange GRMember role =
+      | memberRole' m < roleRequiredToChange GRMember role || (useRelays' gInfo && memberRole' m /= GROwner) =
           messageError "x.grp.link.acpt with insufficient member permissions"
-      | sameMemberId memberId membership = processUserAccepted
-      | otherwise =
+      | role == GRRelay =
+          messageError "x.grp.link.acpt: relay role can't be assigned"
+      | not (sameMemberId memberId membership) =
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memberId) >>= \case
             Left _ -> messageError "x.grp.link.acpt error: referenced member does not exist"
-            Right referencedMember -> do
-              (referencedMember', gInfo') <- withStore' $ \db -> do
-                referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
-                gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
-                pure (referencedMember', gInfo')
-              when (memberCategory referencedMember == GCInviteeMember) $ introduceToRemainingMembers referencedMember'
-              -- create item in both scopes
-              memberConnectedChatItem gInfo' Nothing referencedMember'
-              let scopeInfo = Just $ GCSIMemberSupport {groupMember_ = Just referencedMember'}
-                  gEvent = RGEMemberAccepted (groupMemberId' referencedMember') (fromLocalProfile $ memberProfile referencedMember')
-              (ci, cInfo) <- saveRcvChatItemNoParse user (CDGroupRcv gInfo' scopeInfo m) msg brokerTs (CIRcvGroupEvent gEvent)
-              groupMsgToView cInfo ci
-              toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
+            Right referencedMember
+              | memberPending referencedMember -> do
+                  (referencedMember', gInfo') <- withStore' $ \db -> do
+                    referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
+                    gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
+                    pure (referencedMember', gInfo')
+                  when (memberCategory referencedMember == GCInviteeMember) $ introduceToRemainingMembers referencedMember'
+                  -- create item in both scopes
+                  memberConnectedChatItem gInfo' Nothing referencedMember'
+                  let scopeInfo = Just $ GCSIMemberSupport {groupMember_ = Just referencedMember'}
+                      gEvent = RGEMemberAccepted (groupMemberId' referencedMember') (fromLocalProfile $ memberProfile referencedMember')
+                  (ci, cInfo) <- saveRcvChatItemNoParse user (CDGroupRcv gInfo' scopeInfo m) msg brokerTs (CIRcvGroupEvent gEvent)
+                  groupMsgToView cInfo ci
+                  toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
+              | otherwise -> messageError "x.grp.link.acpt: member is not pending"
               where
                 newMemberStatus refMem = case memberConn refMem of
                   Just c | connReady c -> GSMemConnected
                   _ -> GSMemAnnounced
+      | memberPending membership = processUserAccepted
+      | otherwise = messageError "x.grp.link.acpt: member is not pending"
       where
         processUserAccepted = case acceptance of
           GAAccepted -> do
