@@ -1483,20 +1483,22 @@ jobs:
         shell: bash
         run: |
           scripts/ci/ios-stub-libs.sh
-          xcodebuild build-for-testing -quiet \
-            -project apps/ios/SimpleX.xcodeproj \
-            -scheme "SimpleX Unit Tests" \
-            -configuration Debug \
-            -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -onlyUsePackageVersionsFromResolvedFile \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
-            ARCHS=arm64 \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            DEVELOPMENT_TEAM= \
-            PROVISIONING_PROFILE_SPECIFIER=
+          for scheme in "SimpleX Unit Tests" "SimpleX (iOS)"; do
+            xcodebuild build-for-testing -quiet \
+              -project apps/ios/SimpleX.xcodeproj \
+              -scheme "$scheme" \
+              -configuration Debug \
+              -destination "generic/platform=iOS Simulator" \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -onlyUsePackageVersionsFromResolvedFile \
+              -skipPackagePluginValidation \
+              -skipMacroValidation \
+              ARCHS=arm64 \
+              CODE_SIGN_STYLE=Manual \
+              CODE_SIGN_IDENTITY=- \
+              DEVELOPMENT_TEAM= \
+              PROVISIONING_PROFILE_SPECIFIER=
+          done
 
       - name: Run iOS unit tests
         if: needs.maybe-release.outputs.ios == 'true'
