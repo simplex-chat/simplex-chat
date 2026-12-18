@@ -19,6 +19,8 @@ struct UserPicker: View {
     @State private var switchingProfile = false
     @State private var frameWidth: CGFloat = 0
     @State private var resetScroll = ResetScrollAction()
+    @State private var pictureScopes = PictureScopes()
+    @State private var opened = 0
 
     // Inset grouped list dimensions
     private let imageSize: CGFloat = 44
@@ -115,8 +117,13 @@ struct UserPicker: View {
             }
         }
         .onChange(of: userPickerShown) {
-            if !$0 { resetScroll() }
+            if $0 {
+                opened += 1
+            } else {
+                resetScroll()
+            }
         }
+        .environment(\.pictureScope, pictureScopes.scope(for: opened))
         .modifier(ThemedBackground(grouped: true))
         .disabled(switchingProfile)
     }

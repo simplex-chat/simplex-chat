@@ -3002,6 +3002,20 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(opens(), 2)
     }
 
+    @MainActor
+    func testEachPresentedScreenRefusesWithinItsOwnScope() throws {
+        let (request, opens, restore) = try refusedPreview()
+        defer { restore() }
+        func screen() -> some View {
+            PictureView(request) { Image(uiImage: $0.image) } placeholder: { Color.clear.frame(width: 10, height: 10) }
+                .modifier(NewPictureScope())
+        }
+        _ = try renderedOffTheMainThread(VStack { screen(); screen() })
+        XCTAssertEqual(opens(), 2)
+        _ = try renderedOffTheMainThread(screen())
+        XCTAssertEqual(opens(), 3)
+    }
+
     private func refusedPreview() throws -> (request: PictureRequest, opens: () -> Int, restore: () -> Void) {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         let lock = NSLock()

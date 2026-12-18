@@ -31,6 +31,7 @@ struct CIImageView: View {
                 Group { if smallView { smallViewImageView(picture.image, animation: animation) } else { imageView(picture.image, animation: animation) } }
                 .fullScreenCover(isPresented: $showFullScreenImage) {
                     FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: picture, showView: $showFullScreenImage)
+                        .modifier(NewPictureScope())
                 }
                 .if(!smallView) { view in
                     view.modifier(PrivacyBlur(blurred: $blurred))

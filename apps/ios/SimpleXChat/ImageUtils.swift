@@ -138,6 +138,16 @@ public final class PictureScopes {
     }
 }
 
+public struct NewPictureScope: ViewModifier {
+    @State private var scope = PictureScope()
+
+    public init() {}
+
+    public func body(content: Content) -> some View {
+        content.environment(\.pictureScope, scope)
+    }
+}
+
 extension EnvironmentValues {
     struct PictureScopeKey: EnvironmentKey {
         static let defaultValue: PictureScope = appPictureScope
