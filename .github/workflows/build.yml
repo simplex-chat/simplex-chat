@@ -811,7 +811,7 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/cmdline-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
           echo "7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee  $RUNNER_TEMP/cmdline-tools.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$RUNNER_TEMP/android-tools"
-          "$RUNNER_TEMP/android-tools/cmdline-tools/bin/sdkmanager" --sdk_root="$RUNNER_TEMP/android-sdk" --install "ndk;23.1.7779620" < <(yes) > /dev/null
+          JAVA_HOME="$JAVA_HOME_17_X64" "$RUNNER_TEMP/android-tools/cmdline-tools/bin/sdkmanager" --sdk_root="$RUNNER_TEMP/android-sdk" --install "ndk;23.1.7779620" < <(yes) > "$RUNNER_TEMP/sdkmanager.log" || { cat "$RUNNER_TEMP/sdkmanager.log"; exit 1; }
           ANDROID_NDK="$RUNNER_TEMP/android-sdk/ndk/23.1.7779620" apps/layout/ci.sh android "$RUNNER_TEMP/layout"
 
       - name: Remove -O2 build directory
