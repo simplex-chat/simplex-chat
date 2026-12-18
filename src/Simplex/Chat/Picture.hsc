@@ -30,6 +30,7 @@ module Simplex.Chat.Picture
     displayBox,
     shareBox,
     open,
+    openHeader,
     nextFrame,
     closeFrames,
     prepare,
@@ -178,6 +179,10 @@ open limits input (boxWidth, boxHeight)
             framesSession,
             framesTimeoutMs = stepMs
           }
+
+openHeader :: Limits -> Input -> IO (Either Failure (Opened, ImageHeader))
+openHeader limits input = oneLargeAtATime limits $ withSession CallDisplay limits input \session header fileBytes _ ->
+  (openedAs fileBytes header, header) <$ liftIO (finalizeForeignPtr session)
 
 openedAs :: Int64 -> ImageHeader -> Opened
 openedAs fileBytes ImageHeader {format, frameCount, width, height}

@@ -266,33 +266,41 @@ cChatPrepareImage cPath fd cOptions = do
       Left (FTransient e) -> PPTransient {failure = e}
 
 cChatImageOpen :: CString -> CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
-cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info =
-  (openSource =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show) >>= \case
-    Right (opened, frames) -> do
-      let (width, height) = framesSize frames
-          ImageHeader {frameCount, loopCount} = framesHeader frames
-      pokeInfo [openedStatus opened, width, height, frameCount, loopCount, fromEnum $ framesAlpha frames, fromEnum $ framesProfile frames == CPDisplayP3]
-      castStablePtrToPtr <$> newStablePtr frames
-    Left e -> nullPtr <$ pokeInfo [failureStatus e, 0, 0, 0, 0, 0, 0]
+cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
+  | maxWidth == 0 && maxHeight == 0 =
+      openSource openHeader >>= \case
+        Right (opened, ImageHeader {width, height, frameCount, loopCount, orientation}) ->
+          nullPtr <$ pokeInfo [openedStatus opened, if orientation >= 5 then height else width, if orientation >= 5 then width else height, frameCount, loopCount, 0, 0]
+        Left e -> nullPtr <$ pokeInfo [failureStatus e, 0, 0, 0, 0, 0, 0]
+  | otherwise =
+      openSource (\limits' input -> open limits' input box) >>= \case
+        Right (opened, frames) -> do
+          let (width, height) = framesSize frames
+              ImageHeader {frameCount, loopCount} = framesHeader frames
+          pokeInfo [openedStatus opened, width, height, frameCount, loopCount, fromEnum $ framesAlpha frames, fromEnum $ framesProfile frames == CPDisplayP3]
+          castStablePtrToPtr <$> newStablePtr frames
+        Left e -> nullPtr <$ pokeInfo [failureStatus e, 0, 0, 0, 0, 0, 0]
   where
     pokeInfo = zipWithM_ (pokeElemOff info) [0 ..] . map fromIntegral
     box = (fromIntegral maxWidth, fromIntegral maxHeight)
     limits = if picked == 0 then othersLimits else pickedLimits
-    openSource source
+    openSource :: (Limits -> Input -> IO (Either Failure a)) -> IO (Either Failure a)
+    openSource opener = (openFrom opener =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show)
+    openFrom opener source
       | "data:image/" `B.isPrefixOf` source = case B.breakSubstring ";base64," source of
-          (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (\bytes -> open othersLimits (InputBytes bytes) box) $ B64.decode $ B.drop 8 encoded
+          (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (opener othersLimits . InputBytes) $ B64.decode $ B.drop 8 encoded
           _ -> pure $ Left $ FRefused "invalid data URI"
-      | cKey == nullPtr && cNonce == nullPtr = readFilePath cSource $ \input -> open limits input box
+      | cKey == nullPtr && cNonce == nullPtr = readFilePath cSource $ opener limits
       | cKey == nullPtr || cNonce == nullPtr = pure $ Left $ FRefused "invalid file key"
-      | otherwise = openEncrypted =<< peekCString cSource
-    openEncrypted path = do
+      | otherwise = openEncrypted opener =<< peekCString cSource
+    openEncrypted opener path = do
       size <- getFileSize path
       if size > toInteger (maxFileBytes limits) + toInteger C.authTagSize
         then pure $ Left FTooLarge
         else do
           key <- B.packCString cKey
           nonce <- B.packCString cNonce
-          chatReadFile path key nonce >>= either (pure . Left . FRefused) (\s -> open limits (InputBytes $ LB.toStrict s) box)
+          chatReadFile path key nonce >>= either (pure . Left . FRefused) (opener limits . InputBytes . LB.toStrict)
     openedStatus = \case
       OpenedStill -> 0
       OpenedAnimation -> 4
