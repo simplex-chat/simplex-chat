@@ -2884,14 +2884,11 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           messageError "x.grp.link.acpt with insufficient member permissions"
       | role == GRRelay =
           messageError "x.grp.link.acpt: relay role can't be assigned"
-      | sameMemberId memberId membership, memberPending membership = processUserAccepted
-      | sameMemberId memberId membership = messageError "x.grp.link.acpt: member is not pending"
-      | otherwise =
+      | not (sameMemberId memberId membership) =
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memberId) >>= \case
             Left _ -> messageError "x.grp.link.acpt error: referenced member does not exist"
             Right referencedMember
-              | not (memberPending referencedMember) -> messageError "x.grp.link.acpt: member is not pending"
-              | otherwise -> do
+              | memberPending referencedMember -> do
                   (referencedMember', gInfo') <- withStore' $ \db -> do
                     referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
                     gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
@@ -2904,10 +2901,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   (ci, cInfo) <- saveRcvChatItemNoParse user (CDGroupRcv gInfo' scopeInfo m) msg brokerTs (CIRcvGroupEvent gEvent)
                   groupMsgToView cInfo ci
                   toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
+              | otherwise -> messageError "x.grp.link.acpt: member is not pending"
               where
                 newMemberStatus refMem = case memberConn refMem of
                   Just c | connReady c -> GSMemConnected
                   _ -> GSMemAnnounced
+      | memberPending membership = processUserAccepted
+      | otherwise = messageError "x.grp.link.acpt: member is not pending"
       where
         processUserAccepted = case acceptance of
           GAAccepted -> do
