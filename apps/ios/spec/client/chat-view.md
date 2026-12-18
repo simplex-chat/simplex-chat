@@ -77,7 +77,7 @@ The main conversation view. Key responsibilities:
 - Search button: toggles in-chat message search
 
 ### Scroll Behavior
-[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3495) applies each change of the items:
+[`updateItemsKeepingPosition`](../../Shared/Views/Chat/ChatView.swift#L3535) applies each change of the items:
 - At the bottom (the newest message is laid out, `firstVisibleItemIndex == 0` before the change), the list follows new messages, messages moved down and the growth of the newest message
 - Otherwise the top message on the screen stays in place ([`anchorOnTopVisibleItem`](../../Shared/Views/Chat/EndlessScrollView.swift#L302)): a change of a message moves only the messages below it; a removed or moved top message gives its upper edge to the next message, and a top message that shrinks above the screen gives the top of the screen to the next message ([`adaptItems`](../../Shared/Views/Chat/EndlessScrollView.swift#L322))
 - A new sent message scrolls the list by 34 pt when it is not at the bottom
@@ -187,6 +187,25 @@ The standard message bubble. Renders:
 - Attached media (image, video, voice, file, link preview)
 - Reaction summary bar
 - Metadata line (`CIMetaView`)
+
+Read more: a long message text is folded.
+- The text is laid out whole. Taller than 24 lines of its font, it shows the height of 16; a silent one over 8, of 4.
+- The last shown line fades to the background; "Read more" follows on a line of its own, with the time.
+- The fold: `ReadMoreFold` and `foldLimits` in `MsgContentView.swift`; it decides in its `Layout`, before drawing.
+  From iOS 16. iOS 15 decides by `foldsByEstimate` before drawing: the plain text in the body font,
+  at the widest width of the text, is over 28 lines (12 silent); else the text is drawn whole.
+- "Read more" adds the item to `ChatView.extendedItems` (`readMore`, passed to `ChatItemView` and `FramedItemView`).
+  The top of its cell stays in place (`updateItemsKeepingTop`).
+- A folded live message draws its typing dots after "Read more".
+- VoiceOver reads the whole text; the Read more line of an unfolded text is hidden from it.
+- Only a fold candidate is folded: line breaks + characters / 16 over 24, 8 silent (`foldCandidate`).
+  `MergedItems.create` computes it once per item (`foldCandidates`); a candidate row passes `isFoldCandidate`
+  and `readMore` to `ChatItemView` and `FramedItemView`. Other rows are drawn as on master,
+  without `ReadMoreRow`, `ReadMoreFold` and any new environment value.
+- The message menu of a long message, folded or extended, has "Full screen" (`fullScreenButton`),
+  by the preference `LongText` that the fold sets and `ReadMoreRow` reads.
+  It opens `FullMessageView` with the whole text in a sheet; a report has its reason before the text.
+- `ChatItemInfoView` folds each version alike.
 
 ### [EmojiItemView](../../Shared/Views/Chat/ChatItem/EmojiItemView.swift#L14)
 
@@ -714,7 +733,7 @@ Sole channel owner cannot leave (only delete). Guard: `members.filter({ $0.wrapp
 | File | Path | Line |
 |------|------|------|
 | Chat view | [`Shared/Views/Chat/ChatView.swift`](../../Shared/Views/Chat/ChatView.swift) | [L18](../../Shared/Views/Chat/ChatView.swift#L18) |
-| Item router | [`Shared/Views/Chat/ChatItemView.swift`](../../Shared/Views/Chat/ChatItemView.swift) | [L42](../../Shared/Views/Chat/ChatItemView.swift#L42) |
+| Item router | [`Shared/Views/Chat/ChatItemView.swift`](../../Shared/Views/Chat/ChatItemView.swift) | [L51][router] |
 | Framed bubble | [`Shared/Views/Chat/ChatItem/FramedItemView.swift`](../../Shared/Views/Chat/ChatItem/FramedItemView.swift) | [L14](../../Shared/Views/Chat/ChatItem/FramedItemView.swift#L14) |
 | Emoji message | [`Shared/Views/Chat/ChatItem/EmojiItemView.swift`](../../Shared/Views/Chat/ChatItem/EmojiItemView.swift) | [L14](../../Shared/Views/Chat/ChatItem/EmojiItemView.swift#L14) |
 | Image view | [`Shared/Views/Chat/ChatItem/CIImageView.swift`](../../Shared/Views/Chat/ChatItem/CIImageView.swift) | [L14](../../Shared/Views/Chat/ChatItem/CIImageView.swift#L14) |
@@ -740,3 +759,5 @@ Sole channel owner cannot leave (only delete). Guard: `members.filter({ $0.wrapp
 | Terminal layout | [`Shared/Views/Chat/ChatItem/TerminalItemView.swift`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift) | [L4](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L4) |
 | Channel members | [`Shared/Views/Chat/Group/ChannelMembersView.swift`](../../Shared/Views/Chat/Group/ChannelMembersView.swift) | [L12](../../Shared/Views/Chat/Group/ChannelMembersView.swift#L12) |
 | Channel relays | [`Shared/Views/Chat/Group/ChannelRelaysView.swift`](../../Shared/Views/Chat/Group/ChannelRelaysView.swift) | [L12](../../Shared/Views/Chat/Group/ChannelRelaysView.swift#L12) |
+
+[router]: ../../Shared/Views/Chat/ChatItemView.swift#L42
