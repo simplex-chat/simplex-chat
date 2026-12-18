@@ -213,7 +213,11 @@ it.
 When the name opens one of your channels, it is moved and shown on that
 channel. When it opens another address or channel, or nothing, **Opens** says
 so in red and **Move into this app** is off: tap **Edit links on
-simplex.domains** and set your address or channel on the name first.
+simplex.domains**, set your address or channel on the name, then tap **Check
+again**.
+
+If the move is refused, the screen says **Not moved**: the name stays with its
+name key, and pasting the key in the search again starts a new move.
 
 In the terminal app, `/name code <key>` shows the name of a name key with the
 conditions' hash, and `/_name move <user ID> <key> <hash>` moves it.

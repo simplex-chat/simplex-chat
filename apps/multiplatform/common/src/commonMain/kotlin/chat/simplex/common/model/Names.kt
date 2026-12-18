@@ -182,6 +182,8 @@ data class NameOrder(
 ) {
   val registration: RegistrationStage? get() = (stage as? NameOrderStage.Placed)?.registration
 
+  val shownElsewhere: Boolean get() = (registration as? RegistrationStage.Registered)?.let { it.shownOn !is NameShownOn.This } ?: false
+
   val bought: Boolean get() = stage is NameOrderStage.Placed || stage is NameOrderStage.Moving
 
   val active: Boolean get() = stage is NameOrderStage.Sending || stage is NameOrderStage.Browser || stage is NameOrderStage.Moving || when (registration) {

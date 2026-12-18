@@ -138,7 +138,7 @@ fun showChannelNames(user: User, groupId: Long, claimed: Boolean, setNameByHand:
   withBGApi {
     loadNameOrders(user.remoteHostId, user)
     withContext(Dispatchers.Main) {
-      val order = NamesModel.orders.value.firstOrNull { (it.opens as? NameOpens.Channel)?.groupId == groupId && it.stage !is NameOrderStage.Draft }
+      val order = NamesModel.orders.value.firstOrNull { (it.opens as? NameOpens.Channel)?.groupId == groupId && it.stage !is NameOrderStage.Draft && !it.shownElsewhere }
       when {
         order != null && NamesModel.userId.value == user.userId -> showNameOrder(user.remoteHostId, user, order)
         claimed -> setNameByHand()
@@ -442,7 +442,13 @@ fun NameOrderRow(profileName: String, order: NameOrder, click: () -> Unit) {
 
 @Composable
 private fun nameStateText(profileName: String, order: NameOrder): String {
-  if (order.stage is NameOrderStage.Refused) return stringResource(if (order.stage.refusal == ownedByOther) MR.strings.names_step_not_registered else MR.strings.names_refused_title)
+  if (order.stage is NameOrderStage.Refused) return stringResource(
+    when {
+      order.stage.refusal == ownedByOther -> MR.strings.names_step_not_registered
+      order.kind is NameOrderKind.Moved -> MR.strings.names_not_moved_title
+      else -> MR.strings.names_refused_title
+    }
+  )
   if (order.stage is NameOrderStage.Moving) return stringResource(MR.strings.names_row_moving)
   return when (val r = order.registration) {
     is RegistrationStage.Registered -> {
@@ -813,6 +819,9 @@ internal fun NameSearchLayout(
       found != null -> NameSearchResult(found, check?.years, kept, ownName)
       searchError != null -> Text(searchError, color = MaterialTheme.colors.error)
     }
+    if (codeCheck == null && found?.availability is NameAvailability.Available && !canPay && code == null && kept == null) {
+      NamesText(stringResource(MR.strings.names_buy_later), color = MaterialTheme.colors.secondary)
+    }
     Spacer(Modifier.weight(1f))
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
       when {
@@ -1147,16 +1156,32 @@ private fun ConditionsCheckbox(terms: NameTermsText, accepted: MutableState<Bool
 
 @Composable
 fun BringInNameView(rhId: Long?, user: User, code: String, check: NameMoveCheck, onMoved: (NameOrder) -> Unit) {
+  val current = remember { mutableStateOf(check) }
   val accepted = remember { mutableStateOf(false) }
   val moving = remember { mutableStateOf(false) }
+  val checking = remember { mutableStateOf(false) }
   val uriHandler = LocalUriHandler.current
+  fun checkAgain() {
+    if (checking.value) return
+    checking.value = true
+    withBGApi {
+      try {
+        when (val r = chatModel.controller.apiCheckNameCode(rhId, user.userId, code)) {
+          is NameResult.Ok -> (r.value as? CheckedNameCode.Owner)?.let { withContext(Dispatchers.Main) { current.value = it.check } }
+          is NameResult.Failed -> showNameErrorAlert(r.err)
+        }
+      } finally {
+        withContext(Dispatchers.Main) { checking.value = false }
+      }
+    }
+  }
   fun move() {
     if (moving.value) return
     moving.value = true
     withBGApi {
       try {
         withRecoveryKey(rhId, user) {
-          when (val r = chatModel.controller.apiMoveName(rhId, user.userId, code, check.terms.termsHash)) {
+          when (val r = chatModel.controller.apiMoveName(rhId, user.userId, code, current.value.terms.termsHash)) {
             is NameResult.Ok -> withContext(Dispatchers.Main) { onMoved(r.value) }
             is NameResult.Failed -> showNameErrorAlert(r.err)
           }
@@ -1172,18 +1197,20 @@ fun BringInNameView(rhId: Long?, user: User, code: String, check: NameMoveCheck,
     accepted.value = true
     scope.launch { conditions.hide() }
   }
-  NameConditionsSheet(check.terms, conditions, openLink = { uriHandler.openExternalLink(check.terms.link) }, accept = ::acceptConditions) {
+  NameConditionsSheet(current.value.terms, conditions, openLink = { uriHandler.openExternalLink(current.value.terms.link) }, accept = ::acceptConditions) {
     BringInNameLayout(
-      user.displayName, check, accepted, moving.value,
+      user.displayName, current.value, accepted, moving.value,
       showConditions = { scope.launch { conditions.show() } },
       move = ::move,
-      editLinks = { uriHandler.openUriCatching(namesEditUrl(check.registrationId)) }
+      editLinks = { uriHandler.openUriCatching(namesEditUrl(current.value.registrationId)) },
+      checking = checking.value,
+      checkAgain = ::checkAgain
     )
   }
 }
 
 @Composable
-internal fun BringInNameLayout(profileName: String, check: NameMoveCheck, accepted: MutableState<Boolean>, moving: Boolean, showConditions: () -> Unit, move: () -> Unit, editLinks: () -> Unit) {
+internal fun BringInNameLayout(profileName: String, check: NameMoveCheck, accepted: MutableState<Boolean>, moving: Boolean, showConditions: () -> Unit, move: () -> Unit, editLinks: () -> Unit, checking: Boolean = false, checkAgain: () -> Unit = {}) {
   val moveOff = check.opens !is NameCodeOpens.Address && check.opens !is NameCodeOpens.Channel
   ColumnWithScrollBar(
     Modifier.padding(bottom = 20.dp),
@@ -1208,8 +1235,12 @@ internal fun BringInNameLayout(profileName: String, check: NameMoveCheck, accept
       NameNote(stringResource(MR.strings.names_set_address_on_site), MaterialTheme.colors.error)
     }
     Spacer(Modifier.weight(1f))
-    ConditionsCheckbox(check.terms, accepted, locked = false, showConditions)
-    NamesPrimaryButton(MR.strings.names_move_into_app, enabled = accepted.value && !moveOff && !moving, onClick = move)
+    if (moveOff) {
+      NamesPrimaryButton(MR.strings.names_check_again, enabled = !checking, onClick = checkAgain)
+    } else {
+      ConditionsCheckbox(check.terms, accepted, locked = false, showConditions)
+      NamesPrimaryButton(MR.strings.names_move_into_app, enabled = accepted.value && !moving, onClick = move)
+    }
     TextButtonBelowOnboardingButton(if (moveOff) stringResource(MR.strings.names_edit_links_on_site) else "", if (moveOff) editLinks else null)
   }
 }
@@ -1294,6 +1325,13 @@ internal fun NameRegistrationLayout(profileName: String, order: NameOrder, now: 
     maxIntrinsicSize = true
   ) {
     when {
+      stage is NameOrderStage.Refused && kind is NameOrderKind.Moved -> {
+        NamesTitle(stringResource(MR.strings.names_not_moved_title))
+        NamesText(stringResource(MR.strings.names_not_moved_text), Modifier.padding(horizontal = DEFAULT_PADDING))
+        if (stage.reference != null) {
+          NameNote(stringResource(MR.strings.names_not_moved_support), MaterialTheme.colors.error)
+        }
+      }
       stage is NameOrderStage.Refused -> {
         val otherOwner = stage.refusal == ownedByOther
         NamesTitle(stringResource(if (otherOwner) MR.strings.names_not_registered_title else MR.strings.names_refused_title))

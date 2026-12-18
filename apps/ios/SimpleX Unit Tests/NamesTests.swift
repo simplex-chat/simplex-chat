@@ -149,6 +149,14 @@ final class NamesTests: RecordedAPITestCase {
         try recorded("names/channel-order-registered")
         await loadNameOrders(User.sampleData)
         XCTAssertEqual(NamesModel.shared.orders.first?.registration, .registered(expiresAt: expiresAt, shownOn: .this))
+        XCTAssertEqual(NamesModel.shared.orders.first?.shownElsewhere, false)
+    }
+
+    @MainActor
+    func testRemovedNameShownElsewhere() async throws {
+        try recorded("names/order-removed")
+        await loadNameOrders(User.sampleData)
+        XCTAssertEqual(NamesModel.shared.orders.first?.shownElsewhere, true)
     }
 
     @MainActor

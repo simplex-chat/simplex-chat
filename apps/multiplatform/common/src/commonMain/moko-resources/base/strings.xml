@@ -3567,6 +3567,11 @@
   <string name="names_not_registered_title">Not registered</string>
   <string name="names_not_registered_body">%1$s was not registered: %2$s.</string>
   <string name="names_refused_title">Order refused</string>
+  <string name="names_check_again">Check again</string>
+  <string name="names_buy_later">Buying a name comes in a later version of the app. A code or a name key works now.</string>
+  <string name="names_not_moved_title">Not moved</string>
+  <string name="names_not_moved_text">The name stays with its name key. To try again, paste the key in Get SimpleX name.</string>
+  <string name="names_not_moved_support">If it fails again, contact SimpleX support with the order reference.</string>
   <string name="names_close">Close</string>
   <string name="names_error_title">Name not registered</string>
   <string name="names_error_service_not_configured">This app has no SimpleX names service set up.</string>
@@ -3604,7 +3609,7 @@
   <string name="names_pay_in_browser">Pay in browser</string>
   <string name="names_waiting_payment">Waiting for your payment. This goes on by itself once it\'s confirmed. %s isn\'t held until then.</string>
   <string name="names_remove_order">Remove order</string>
-  <string name="names_confirming_payment">Confirming your payment.</string>
+  <string name="names_confirming_payment">Payment received. Placing your order.</string>
   <string name="names_error_order_not_paid_in_browser">This order is paid with a code.</string>
   <string name="names_error_order_paid">This order is paid. It completes without the app.</string>
   <string name="names_error_signature_not_asked">These conditions are no longer the ones to accept. Open the order again.</string>
@@ -3628,7 +3633,7 @@
   <string name="names_order_name_key">Name key</string>
   <string name="names_another_address">Another address</string>
   <string name="names_another_channel">Another channel</string>
-  <string name="names_set_address_on_site">Set your address or channel on the name at simplex.domains first.</string>
+  <string name="names_set_address_on_site">Set your address or channel on the name at simplex.domains first. Saved links reach the app within a few minutes.</string>
   <string name="names_edit_links_on_site">Edit links on simplex.domains</string>
   <string name="names_move_body">Moved into this app, it is controlled by your recovery key, and its name key can no longer be used for it.</string>
   <string name="names_move_into_app">Move into this app</string>

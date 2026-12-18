@@ -115,7 +115,7 @@ func showChannelNames(_ user: User, groupId: Int64, claimed: Bool, setNameByHand
         await loadNameOrders(user)
         await MainActor.run {
             let names = NamesModel.shared
-            let order = names.orders.first { $0.opens == .channel(groupId: groupId) && !$0.draft }
+            let order = names.orders.first { $0.opens == .channel(groupId: groupId) && !$0.draft && !$0.shownElsewhere }
             if let order, names.userId == user.userId {
                 showNames(user, orderScreen(order), target: order.opens)
             } else if claimed {
@@ -830,6 +830,9 @@ struct NameSearchLayout: View {
             case nil:
                 if let found {
                     NameSearchResult(search: found, codeYears: check?.years, kept: kept, ownName: ownName)
+                    if case .available = found.availability, !canPay, code == nil, kept == nil {
+                        NamesText(text: NSLocalizedString("Buying a name comes in a later version of the app. A code or a name key works now.", comment: "names text"), color: theme.colors.secondary)
+                    }
                 } else if let searchError {
                     Text(searchError).foregroundColor(.red)
                 }
@@ -1217,10 +1220,13 @@ struct BringInNameView: View {
     var check: NameMoveCheck
     var flow: NamesFlow
     var onMoved: (NameOrder) -> Void
+    @State private var current: NameMoveCheck? = nil
     @State private var accepted = false
     @State private var moving = false
+    @State private var checking = false
 
     var body: some View {
+        let check = current ?? self.check
         BringInNameLayout(
             profileName: user.displayName,
             check: check,
@@ -1228,18 +1234,37 @@ struct BringInNameView: View {
             moving: moving,
             showConditions: { showConditionsSheet(check.terms) { accepted = true } },
             move: move,
-            editLinks: { _ = UIApplication.shared.open(URL(string: namesEditUrl(check.registrationId))!) }
+            editLinks: { _ = UIApplication.shared.open(URL(string: namesEditUrl(check.registrationId))!) },
+            checking: checking,
+            checkAgain: checkAgain
         )
+    }
+
+    private func checkAgain() {
+        if checking { return }
+        checking = true
+        let userId = user.userId
+        Task {
+            do {
+                if case let .owner(check) = try await apiCheckNameCode(userId, code) {
+                    await MainActor.run { current = check }
+                }
+            } catch let error {
+                await MainActor.run { showNameErrorAlert(error) }
+            }
+            await MainActor.run { checking = false }
+        }
     }
 
     private func move() {
         if moving { return }
         moving = true
         let userId = user.userId
+        let termsHash = (current ?? check).terms.termsHash
         Task {
             await withRecoveryKey(user, flow) {
                 do {
-                    let order = try await apiMoveName(userId, code, check.terms.termsHash)
+                    let order = try await apiMoveName(userId, code, termsHash)
                     await MainActor.run { onMoved(order) }
                 } catch let error {
                     await MainActor.run { showNameErrorAlert(error) }
@@ -1259,6 +1284,8 @@ struct BringInNameLayout: View {
     var showConditions: () -> Void
     var move: () -> Void
     var editLinks: () -> Void
+    var checking = false
+    var checkAgain: () -> Void = {}
 
     var body: some View {
         let moveOff = switch check.opens {
@@ -1289,16 +1316,24 @@ struct BringInNameLayout: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                     if moveOff {
-                        NameNote(text: NSLocalizedString("Set your address or channel on the name at simplex.domains first.", comment: "names note"), color: .red)
+                        NameNote(text: NSLocalizedString("Set your address or channel on the name at simplex.domains first. Saved links reach the app within a few minutes.", comment: "names note"), color: .red)
                     }
                     Spacer(minLength: 0)
-                    ConditionsCheckbox(terms: check.terms, accepted: $accepted, locked: false, showConditions: showConditions)
-                    let enabled = accepted && !moveOff && !moving
-                    Button(action: move) { Text("Move into this app") }
-                        .buttonStyle(OnboardingButtonStyle(isDisabled: !enabled))
-                        .disabled(!enabled)
-                        .padding(.horizontal, 25)
-                        .padding(.top, 10)
+                    if moveOff {
+                        Button(action: checkAgain) { Text("Check again") }
+                            .buttonStyle(OnboardingButtonStyle(isDisabled: checking))
+                            .disabled(checking)
+                            .padding(.horizontal, 25)
+                            .padding(.top, 10)
+                    } else {
+                        ConditionsCheckbox(terms: check.terms, accepted: $accepted, locked: false, showConditions: showConditions)
+                        let enabled = accepted && !moving
+                        Button(action: move) { Text("Move into this app") }
+                            .buttonStyle(OnboardingButtonStyle(isDisabled: !enabled))
+                            .disabled(!enabled)
+                            .padding(.horizontal, 25)
+                            .padding(.top, 10)
+                    }
                     if moveOff {
                         Button(action: editLinks) { Text("Edit links on simplex.domains").fontWeight(.medium).foregroundColor(theme.colors.primary) }
                             .frame(height: 22)
@@ -1508,6 +1543,12 @@ struct NameRegistrationLayout: View {
 
     @ViewBuilder private func header(_ name: String, _ registration: RegistrationStage?, _ paid: Bool) -> some View {
         switch order.stage {
+        case let .refused(reference, _) where order.kind.isMoved:
+            NamesTitle(text: NSLocalizedString("Not moved", comment: "names title"))
+            NamesText(text: NSLocalizedString("The name stays with its name key. To try again, paste the key in Get SimpleX name.", comment: "names text")).padding(.horizontal)
+            if reference != nil {
+                NameNote(text: NSLocalizedString("If it fails again, contact SimpleX support with the order reference.", comment: "names note"), color: .red)
+            }
         case let .refused(reference, refusal):
             let otherOwner = refusal == ownedByOther
             NamesTitle(text: otherOwner ? NSLocalizedString("Not registered", comment: "names title") : NSLocalizedString("Order refused", comment: "names title"))
@@ -1563,7 +1604,7 @@ struct NameRegistrationLayout: View {
                 case .signAgain:
                     NameNote(text: NSLocalizedString("SimpleX changed the conditions of use. Accept them to complete the registration.", comment: "names note"), color: theme.colors.primary)
                 default:
-                    NameNote(text: paid ? NSLocalizedString("Confirming your payment.", comment: "names note") : NSLocalizedString("Placing your order. The wait starts once it is in.", comment: "names note"), color: theme.colors.primary)
+                    NameNote(text: paid ? NSLocalizedString("Payment received. Placing your order.", comment: "names note") : NSLocalizedString("Placing your order. The wait starts once it is in.", comment: "names note"), color: theme.colors.primary)
                 }
             }
         }
@@ -1599,7 +1640,8 @@ struct NameRegistrationLayout: View {
 
 private func nameStateText(_ profileName: String, _ order: NameOrder) -> String {
     if case let .refused(_, refusal) = order.stage {
-        return refusal == ownedByOther ? NSLocalizedString("Not registered", comment: "name state") : NSLocalizedString("Order refused", comment: "name state")
+        if refusal == ownedByOther { return NSLocalizedString("Not registered", comment: "name state") }
+        return order.kind.isMoved ? NSLocalizedString("Not moved", comment: "name state") : NSLocalizedString("Order refused", comment: "name state")
     }
     if case .moving = order.stage { return NSLocalizedString("Moving into this app", comment: "name state") }
     switch order.registration {

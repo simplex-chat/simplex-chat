@@ -381,7 +381,8 @@ The order's transitions, with the actor of each:
 | sending | due | worker | the same `SentFields` sent again; refused `bad_request` with a duration other than the current one, signed and sent again with the current one; rate limits, unavailable reads, an expired session or nonce, internal errors and refusals the core does not know leave it sending (R6) | |
 | draft | Pay in browser | person | browser, `SentFields` stored | D63 |
 | draft | Pay (phase 3) | person | store_purchase, invoice id made | `APICreateBadgeInvoice` (Commands.hs:3723-3731) |
-| browser | `NCFind` lists an order of this account | worker | placed | flow.ts:246-264 `newerOrder` |
+| browser | Pay in browser | person | browser; the stored `SentFields` again, so that the service answers the same invoice; new `SentFields` when the service's order of them is closed | UX review P1 |
+| browser | `NCFind` lists the order of the stored `SentFields`, paid: neither unpaid nor closed | worker | placed | flow.ts:246-264 `newerOrder`; UX review P2 |
 | browser | Remove order | person | deleted (Q43) | |
 | store_purchase | the store's sheet dismissed (1·6) | person | store_purchase; 1·5 again, nothing charged | `BadgePurchaseOutcome.Cancelled` (BadgeStore.kt:122, 419) |
 | store_purchase | the store reports the purchase pending | store | store_purchase; "Waiting for the store" (images/3-03) | `waitingForApproval` (BadgeStore.kt:172, 184, 418) |

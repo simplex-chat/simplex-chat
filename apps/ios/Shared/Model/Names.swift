@@ -83,6 +83,10 @@ enum NameOrderKind: Decodable, Hashable {
         case .moved: 0
         }
     }
+
+    var isMoved: Bool {
+        if case .moved = self { true } else { false }
+    }
 }
 
 func usdText(_ cents: Int64) -> String {
@@ -169,6 +173,10 @@ struct NameOrder: Decodable, Hashable, Identifiable {
 
     var draft: Bool {
         if case .draft = stage { true } else { false }
+    }
+
+    var shownElsewhere: Bool {
+        if case let .registered(_, shownOn) = registration, shownOn != .this { true } else { false }
     }
 
     var bought: Bool {

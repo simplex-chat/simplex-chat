@@ -520,6 +520,7 @@ flowchart TD
 
 - Decided on 2026-12-18 by brenzi: the price, with a line that buying comes in a later version of the app.
 - Open: Google Play and App Store builds outside the US pay only in the store, from phase 3 (D58, D70). Their search shows an available name with its price and Register greyed, without a reason (UX review of 18 December, F14).
+- Built on 2026-12-18: under the price, "Buying a name comes in a later version of the app. A code or a name key works now."
 
 ### Q69. What does Copy of the 24 words do?
 

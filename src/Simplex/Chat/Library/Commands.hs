@@ -6084,7 +6084,7 @@ payNameInBrowser :: NetworkRequestMode -> User -> Int64 -> Hex32 -> CM (NameOrde
 payNameInBrowser nm user@User {viewPwdHash} nameOrderId shownHash = do
   when (isJust viewPwdHash) $ throwNameOrderError NOEHiddenProfile
   serviceNow <- namesNow
-  stored@StoredNameOrder {nameOrder = NameOrder {simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, kind, stage, terms = terms@NameTermsText {termsHash}}, payment} <-
+  stored@StoredNameOrder {nameOrder = NameOrder {simplexDomain = StrJSON SimplexDomain {domain = label}, account = WalletAddress {accountIndex, address}, kind, stage, termEnds = storedTermEnds, terms = terms@NameTermsText {termsHash}}, payment, sentOrder} <-
     withStore $ \db -> getNameOrder db user serviceNow nameOrderId
   USDCents cents <- case payment of
     NPPaid {price} -> pure price
@@ -6100,13 +6100,24 @@ payNameInBrowser nm user@User {viewPwdHash} nameOrderId shownHash = do
   serviceNow' <- namesNow
   let years = orderKindYears kind
       linkExpiresAt = addUTCTime nominalDay serviceNow'
-  (sent, signedReveal) <- signNameOrder nm user deployment account address label (storedLinks stored) (orderDuration years termStart serviceNow') terms
+  reused <- case (stage, sentOrder) of
+    (NOSBrowser {}, Just sent) ->
+      foundBrowserOrder nm user nameOrderId accountIndex sent >>= \case
+        Just (_, FoundOrder {phase = PClosed}) -> pure Nothing
+        _ -> pure $ Just sent
+    _ -> pure Nothing
+  (sent, signedReveal, termEnds) <- case reused of
+    Just sent@SentFields {sfLabelHash, sfDuration} ->
+      (sent,,storedTermEnds) <$> revealSigner nm user deployment account address terms (nameRegistration deployment account label (storedLinks stored) sfDuration) sfLabelHash
+    Nothing -> do
+      (sent, signer) <- signNameOrder nm user deployment account address label (storedLinks stored) (orderDuration years termStart serviceNow') terms
+      pure (sent, signer, orderTermEnds years termStart serviceNow')
   card <- signedReveal cardDays
   crypto <- signedReveal cryptoDays
   g <- asks random
   requestKey <- liftIO (bindRequestKey g account [NCTOrder, NCTRead, NCTCancel] $ systemSeconds linkExpiresAt) >>= either (throwChatError . CEInternalError) pure
   now <- liftIO getCurrentTime
-  inBrowser <- withStore' $ \db -> setNameOrderBrowser db nameOrderId sent (orderTermEnds years termStart serviceNow') linkExpiresAt now
+  inBrowser <- withStore' $ \db -> setNameOrderBrowser db nameOrderId sent termEnds linkExpiresAt now
   unless inBrowser $ throwNameOrderError NOEOrderNotDraft
   lift $ startNameOrderWork user
   order <- storedNameOrder <$> withStore (\db -> getNameOrder db user serviceNow' nameOrderId)
@@ -6134,7 +6145,9 @@ foundBrowserOrder :: NetworkRequestMode -> User -> Int64 -> AccountIndex -> Sent
 foundBrowserOrder nm user nameOrderId accountIndex SentFields {sfSealed} = do
   key <- orderRequestKey nameOrderId (orderAccount accountIndex)
   nameServiceRequest nm user (Just key) (nameRequestCommand key NCFind) >>= \case
-    STPNameOrders {orders} -> pure $ (key,) <$> find (\FoundOrder {sealed} -> sealed == sfSealed) orders
+    STPNameOrders {orders} ->
+      let sentOrders = filter (\FoundOrder {sealed} -> sealed == sfSealed) orders
+       in pure $ (key,) <$> (find (\FoundOrder {phase} -> phase /= PClosed) sentOrders <|> listToMaybe sentOrders)
     r -> nameServiceRefused r
 
 placeBrowserOrder :: User -> StoredNameOrder -> CM ()
@@ -6142,7 +6155,7 @@ placeBrowserOrder user StoredNameOrder {nameOrder = NameOrder {nameOrderId, acco
   forM_ sentOrder $ \sent ->
     foundBrowserOrder NRMBackground user nameOrderId accountIndex sent >>= \case
       Just (_, FoundOrder {registrationId, phase})
-        | phase /= PClosed -> do
+        | phase /= PUnpaid && phase /= PClosed -> do
             now <- liftIO getCurrentTime
             withStore' $ \db -> setNameOrderPlaced db nameOrderId registrationId now
       _ -> pure ()
@@ -6152,9 +6165,13 @@ signNameOrder nm user deployment account address label links duration terms@Name
   g <- asks random
   let r = nameRegistration deployment account label links duration
   sent <- liftIO (orderFields g account r AgreedTerms {communityName = community, termsHash}) >>= either (throwChatError . CEInternalError) pure
-  toSign@(_, asked) <- nameToSign nm user (sfLabelHash sent) address
+  (sent,) <$> revealSigner nm user deployment account address terms r (sfLabelHash sent)
+
+revealSigner :: NetworkRequestMode -> User -> NamesDeployment -> NameAccount -> Address -> NameTermsText -> Registration -> Hex32 -> CM (DisputeDays -> CM RevealRequest)
+revealSigner nm user deployment account address terms r labelHash = do
+  toSign@(_, asked) <- nameToSign nm user labelHash address
   mapM_ throwNameOrderError $ acceptanceError terms deployment asked
-  pure (sent, \days -> signOrderReveal days deployment account r toSign)
+  pure $ \days -> signOrderReveal days deployment account r toSign
 
 sendNameOrder :: NetworkRequestMode -> User -> Int64 -> NameAccount -> NameCommand -> CM (Maybe NameRefusal)
 sendNameOrder nm user nameOrderId account command = do

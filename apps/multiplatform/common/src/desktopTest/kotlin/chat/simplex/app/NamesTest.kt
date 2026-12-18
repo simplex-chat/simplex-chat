@@ -93,10 +93,27 @@ class NamesTest : RecordedApiTest() {
       opens.value = o
       waitForIdle()
       onNodeWithText(text).assertExists()
-      onNodeWithText("Set your address or channel on the name at simplex.domains first.").assertExists()
-      onNodeWithText("Move into this app").assertIsNotEnabled()
+      onNodeWithText("Set your address or channel on the name at simplex.domains first. Saved links reach the app within a few minutes.").assertExists()
+      onNodeWithText("Move into this app").assertDoesNotExist()
+      onNodeWithText("Check again").assertIsEnabled()
       onNodeWithText("Edit links on simplex.domains").assertExists()
     }
+  }
+
+  @Test
+  fun checkAgainReadsTheKeyAgain() = recorded("names/move-check") {
+    val r = runBlocking { ChatController.apiCheckNameCode(null, 1, "NAME_KEY") }
+    val recordedCheck = assertIs<CheckedNameCode.Owner>(assertIs<NameResult.Ok<CheckedNameCode>>(r).value).check
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        BringInNameView(null, User.sampleData, "NAME_KEY", recordedCheck.copy(opens = NameCodeOpens.AnotherAddress), onMoved = {})
+      }
+    }
+    onNodeWithText("Another address").assertExists()
+    press("Check again")
+    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Move into this app").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("alice's address").assertExists()
+    onNodeWithText("Check again").assertDoesNotExist()
   }
 
   @Test
@@ -110,7 +127,7 @@ class NamesTest : RecordedApiTest() {
       }
     }
     onNodeWithText("#$groupId").assertExists()
-    onNodeWithText("Set your address or channel on the name at simplex.domains first.").assertDoesNotExist()
+    onNodeWithText("Set your address or channel on the name at simplex.domains first. Saved links reach the app within a few minutes.").assertDoesNotExist()
     onNodeWithText("Move into this app").assertIsEnabled()
     onNodeWithText("Edit links on simplex.domains").assertDoesNotExist()
   }
@@ -255,6 +272,20 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
+  fun nameAvailableWithoutPayment() = recorded("names/search-available") {
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        NameSearchView(null, User.sampleData, null, null, ordering = false, opens = NameOpens.Address, onRegister = {}, onRemoveCode = null, canPay = false)
+      }
+    }
+    onNode(hasSetTextAction()).performTextInput("alicebakery")
+    press("Search")
+    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Available").fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText("Buying a name comes in a later version of the app. A code or a name key works now.").assertExists()
+    onNodeWithText("Register").assertIsNotEnabled()
+  }
+
+  @Test
   fun namesOnConnectedDesktop() = recordedAlerts("names/search-available") {
     showSimplexNames(User.sampleData.copy(remoteHostId = 1)) {}
     assertTexts("Use your phone for SimpleX names", "For security, the key that controls your names is created and shown only on your phone, not from a connected desktop.", "OK")
@@ -337,6 +368,20 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
+  fun removedNameShownElsewhere() = recorded("names/order-removed") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    assertTrue(NamesModel.orders.value.single().shownElsewhere)
+  }
+
+  @Test
+  fun channelNameShownOnChannel() = recorded("names/channel-order-registered") {
+    runBlocking { loadNameOrders(null, User.sampleData) }
+    waitForIdle()
+    assertFalse(NamesModel.orders.value.single().shownElsewhere)
+  }
+
+  @Test
   fun browserOrderPlaced() = recorded("names/order-browser-placed") {
     runBlocking { loadNameOrders(null, User.sampleData) }
     waitForIdle()
@@ -347,7 +392,7 @@ class NamesTest : RecordedApiTest() {
         NameRegistrationView(null, User.sampleData, order.nameOrderId, close = {})
       }
     }
-    onNodeWithText("Confirming your payment.").assertExists()
+    onNodeWithText("Payment received. Placing your order.").assertExists()
     onNodeWithText("$100.00 · simplex.domains").assertExists()
   }
 

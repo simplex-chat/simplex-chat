@@ -18,7 +18,7 @@ import Simplex.Chat.Names.Abi (addressWord, hex, selector, uint256)
 import Simplex.Chat.Names.Service (InvoiceClose (..), NamesDeployment (..))
 import StoreService.Names.Chain (Hex32 (..), SignedTx (..), TxHash (..), decodeSignedTx, newChainClient, signTransaction)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase, nrReveal),NewTransaction (..), OrderPhase (OClosed, OCommitted, OEnded, OFailed, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), creditBalance, getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
+import StoreService.Names.Store (CmdSource (..), Commit (..), FailReason (..), NamePhase (PEnded), NameRegistrationOrder (nrPhase, nrReveal),NewTransaction (..), OrderPhase (OClosed, OCommitted, OEnded, OFailed, OQueued, ORegistered, OTaken), PrepaidCode (..), RegistrationTx (..), TxFor (..), TxSettlement (..), TxStatus (..), VersionWrite (Written), creditBalance, getPrepaidCode, getRegistration, insertTransaction, namePhase, recordTransactionOutcome, reservePrepaidCode, spendLandedPrepaidCode, updateRegistration)
 import StoreService.Names.Turns (newTurns, withCodeTurn)
 import StoreService.Names.View (addressText)
 import StoreService.Options (StoreServiceOpts (..))
@@ -55,7 +55,7 @@ import qualified Data.ByteString.Char8 as B8
 import qualified Data.ByteString.Lazy as LB
 import Data.Either (isLeft, isRight)
 import Data.Int (Int64)
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map.Strict as M
 import qualified Crypto.Error as CE
@@ -603,13 +603,29 @@ testAppNameBrowser ps = withSmpServerAndNames ps $ \names -> withAppOrderService
     draftPaid 2
     link <- browserLink alice 2 aoTermsHash
     paidByPage ao link
-    alice <## "name order 2 alicebakery.simplex: ordering"
-    placed@NameOrder {stage = NOSPlaced {registrationId = RegistrationId rid}} <- appNameOrder alice
-    let placeholders = (T.unpack rid, "REGISTRATION_ID") : appOrderPlaceholders ao placed
-        setPhase = setPhaseOnService (chatStore cc) (RegistrationId rid)
-    apiFixture "names/order-browser-placed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
+    reopened <- browserLink alice 2 aoTermsHash
+    KM.lookup "order" reopened `shouldBe` KM.lookup "order" link
+    let lastRegistration = withTransaction (chatStore cc) (\db -> DB.query_ db "SELECT registration_id FROM sx_badge_service_name_registrations ORDER BY name_registration_id DESC LIMIT 1") :: IO [Only Text]
+    [Only expired] <- lastRegistration
+    setPhaseOnService (chatStore cc) (RegistrationId expired) $ OClosed ICExpired
+    renewed <- browserLink alice 2 aoTermsHash
+    KM.lookup "order" renewed `shouldNotBe` KM.lookup "order" link
+    paidByPage ao renewed
+    [Only rid] <- lastRegistration
+    rid `shouldNotBe` expired
+    let setPhase = setPhaseOnService (chatStore cc) (RegistrationId rid)
     paidAt <- getCurrentTime
     withTransaction (chatStore cc) $ \db -> creditBalance db (RegistrationId rid) (USDCents 10000) paidAt
+    setPhase OQueued
+    let placedAfterLinks =
+          getTermLine alice >>= \case
+            "name order 2 alicebakery.simplex: ordering" -> pure ()
+            l | "name order 2 alicebakery.simplex: paid in the browser, the link expires at " `isPrefixOf` l -> placedAfterLinks
+            l -> expectationFailure $ "expected the order placed, got: " <> l
+    placedAfterLinks
+    placed@NameOrder {stage = NOSPlaced {}} <- appNameOrder alice
+    let placeholders = (T.unpack rid, "REGISTRATION_ID") : appOrderPlaceholders ao placed
+    apiFixture "names/order-browser-placed" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
     getCurrentTime >>= setPhase . OTaken
     alice <## "name order 2 alicebakery.simplex: taken by another order"
     apiFixture "names/order-taken-paid" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name orders 1"]}
