@@ -686,7 +686,7 @@ struct NameSearchView: View {
             searching: searching,
             kept: kept,
             canPay: canPay,
-            onSearch: searchName,
+            onSearch: runSearch,
             onUseCode: { c in onUseCode?(label, c) },
             onYourNames: yourNames ? onYourNames : nil,
             investorOffer: canPay && onUseCode != nil,
@@ -697,7 +697,7 @@ struct NameSearchView: View {
         .onAppear {
             if label.isEmpty && !initialLabel.isEmpty {
                 label = initialLabel
-                searchName()
+                runSearch()
             }
         }
         .onChange(of: label) { _ in
@@ -707,7 +707,7 @@ struct NameSearchView: View {
         }
     }
 
-    private func searchName() {
+    private func runSearch() {
         let text = label
         let checksCode = onUseCode != nil && nameCodeForm(text)
         searching = true
