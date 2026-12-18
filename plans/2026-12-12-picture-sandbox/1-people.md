@@ -96,7 +96,7 @@ sequenceDiagram
 | R3 (U4, U5, U7, U11) | A sent picture and its preview are the bytes that master's pipeline produces, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. |
 | R4 (U5) | The share extension passes the memory it has left; a picture that does not fit is refused, and the extension offers to send it as a file. |
 | R5 (U6) | Each sandbox call has a memory limit and a deadline in proportion to the picture's pixels; a call over either is refused. |
-| R6 (U6) | A refused picture is not decoded again in the same session at the same size. |
+| R6 (U6) | A refused picture is not decoded again at the same size while its chat or screen stays open; it is decoded again after the chat or screen opens again, or the app returns to the foreground (on desktop, after the system wakes). |
 | R7 (U3) | At most five animations play at once. |
 | R8 (U1–U11) | Pictures are prepared and shown at least as fast as before this change, and the app uses less memory than master to prepare them. |
 | R9 | The change is the smallest that meets these rules: no duplication, master's code and APIs kept wherever they serve, code changed where it is. |
@@ -157,7 +157,7 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | Who | Master | With this change |
 |---|---|---|
 | A user shown a picture from others | decoded by the platform | the same picture, decoded in the sandbox |
-| A user shown a picture from others that the sandbox refuses, that is in another format, or that has more pixels than 4320 × 4320 | the platform's behaviour | the error placeholder; on desktop it is decoded again after the system wakes, on Android and iOS after the app returns to the foreground |
+| A user shown a picture from others that the sandbox refuses, that is in another format, or that has more pixels than 4320 × 4320 | the platform's behaviour | the error placeholder; decoded again after its chat or screen opens again, or the app returns to the foreground; on desktop, after the system wakes |
 | A user shown an animation | played by Coil (Android), Skia (desktop) or SwiftyGif (iOS, GIF only) | played from the sandbox's frames on every platform, by the timing of the desktop app (section 10) |
 | A user shown more than 5 animations at once | each played | at most 5 play; the others show their first frame until a playing one leaves the screen, in the order they wait; a hidden or covered animation stops at once |
 | A user shown a Display P3 photo | colour-managed by the platform | colour-managed by the platform, from the core's profile |
