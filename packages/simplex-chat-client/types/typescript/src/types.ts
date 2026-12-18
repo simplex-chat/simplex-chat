@@ -1065,7 +1065,7 @@ export interface CIMentionMember {
   localAlias?: string
   memberRole: GroupMemberRole
 }
-// `itemPartial`: more parts of the text are expected. Its text grows in `chatItemUpdated` events, and the last one has no `itemPartial`.
+// `itemPartial`: more parts of the text are expected. Its text grows in `chatItemUpdated` events, and the last one has no `itemPartial`. It stays when the rest never arrives.
 
 export interface CIMeta {
   itemId: number // int64
