@@ -16,7 +16,7 @@ The testing approaches of this repository: what is checked, how a test is writte
 | Flow across app screens | a case of an [app workflow](#app-workflows) |
 | Kotlin or Swift code without views | [desktopTest or commonTest](#kotlin-apps)<br>[SimpleX Unit Tests](#simplex-unit-tests) |
 | Package, bot, website or CI script | the tests of its [scope](#packages-and-other-scopes) |
-| Nix files (flake.nix, flake.lock, scripts/nix) or cabal.project | the cores built with Nix: iOS in build-ios on a dispatch of build.yml, which fails on an instruction of C code beyond the A7 ([CI guide, ios-core](../../scripts/ci/README.md#ios-core)), Android in [android-emu](#app-workflows) |
+| Nix files (flake.nix, flake.lock, scripts/nix) or cabal.project | the cores built with Nix: iOS in the macOS job on a dispatch of build.yml, which fails on an instruction of C code beyond the A7 ([CI guide, ios-core](../../scripts/ci/README.md#ios-core)), Android in [android-emu](#app-workflows) |
 | Scope lacking CI tests | its CI coverage, in the same pull request ([Adding CI coverage](../../scripts/ci/README.md#adding-ci-coverage)) |
 
 ## Core
@@ -216,7 +216,7 @@ In apps/multiplatform:
 | android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator | a template test, `ExampleInstrumentedTest` |
 
 - Run: `./gradlew :common:desktopTest`; one class: `./gradlew :common:desktopTest --tests chat.simplex.app.ChatItemUpdateTest`. The CI command: [CI guide, kotlin](../../scripts/ci/README.md#kotlin).
-- CI: build.yml, step "Build and test Kotlin apps" (kotlin scope); desktop-linux, app job.
+- CI: the Linux apps job of build.yml and desktop-linux (linux-apps.yml), step "Build and test Kotlin apps".
 - Pitfalls:
   - The working directory is apps/multiplatform/common: recordings are read from `../../../tests/fixtures/api`, sources from `src/`.
   - The tests use the app's singletons, such as `ChatModel`, `appPrefs` and `simplexWindowState`: they are restored in `@AfterTest`.
@@ -234,7 +234,7 @@ In apps/multiplatform:
   python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots <absolute dir> <diff dir>
   ```
 
-- CI: desktop-linux, step "Compare snapshots"; build.yml, step "Compare desktop snapshots" (kotlin scope), which fails a pull request on a differing render and uploads the renders and diff images as `desktop-snapshots-ubuntu-<os>`.
+- CI: the Linux apps job of build.yml and desktop-linux, step "Compare desktop snapshots", which fails a pull request on a differing render; the renders and diff images are uploaded as `desktop-snapshots`.
 - Details: [desktop-linux README](../../scripts/ci/desktop-linux/README.md), "Snapshots".
 
 ## iOS app
@@ -243,8 +243,8 @@ In apps/ios, SimpleX.xcodeproj:
 
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
-| SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, build-ios, step "Run iOS unit tests" (ios scope) |
-| SimpleX Snapshots | unit tests hosted by the app: preview renders and tests of a running chat | SimpleX (iOS) | build.yml, build-ios, step "Compare iOS snapshots", `testPreviews` and `VoicePlaybackTests` only (ios scope); ios-sim, after the smoke test |
+| SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, macOS job ios, step "Run iOS unit tests" (ios scope) |
+| SimpleX Snapshots | unit tests hosted by the app: preview renders and tests of a running chat | SimpleX (iOS) | build.yml, macOS job ios, step "Compare iOS snapshots", `testPreviews` and `VoicePlaybackTests` only (ios scope); ios-sim, after the smoke test |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
 A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase.
@@ -253,12 +253,12 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
 
 - Checked: app code on [app fixtures](#app-fixtures) and other logic of the app; the notification service flow on the same recordings, as NotificationService.swift and NSEAPITypes.swift of SimpleX NSE are also compiled into this target.
 - Write: an `XCTestCase` in [apps/ios/SimpleX Unit Tests](../../apps/ios/SimpleX%20Unit%20Tests); `fixtureJSON` and `singleFieldJSON` are at file scope of RecordedCore.swift, `waitFor` of NameAlertsTests.swift.
-- Run, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app and tests" and "Run iOS unit tests" of build-ios in build.yml; or Product > Test with the scheme SimpleX Unit Tests.
+- Run, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app and tests" and "Run iOS unit tests" of .github/workflows/ios.yml; or Product > Test with the scheme SimpleX Unit Tests.
 - Pitfalls:
   - The stubs replace the libraries in apps/ios/Libraries/sim, where scripts/ios/prepare.sh puts the core built for the simulator.
   - With the stubs, the app opens its database error screen and calls the core no more.
   - The tests run with `-testLanguage en -testRegion US`; a test of dates sets `NSTimeZone.default` to UTC.
-  - build-ios renders the previews on the simulator of these tests and its clone,
+  - The macOS job renders the previews on the simulator of these tests and its clone,
     so a test empties the pasteboard it writes, as a preview shows whether the pasteboard has text.
 
 ### SimpleX Snapshots
@@ -275,7 +275,7 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
   `SIM_UDID="<udid> ..." scripts/ci/ios-sim/snapshots.sh <derived data> <out dir>`
   ([snapshots.sh](../../scripts/ci/ios-sim/snapshots.sh)).
   The tests other than `testPreviews` and `VoicePlaybackTests` require the core and a running chat.
-- CI: build-ios runs check-previews.py,
+- CI: the macOS job runs check-previews.py,
   then `testPreviews` and `VoicePlaybackTests` on two simulators (step "Compare iOS snapshots"),
   which fails on a difference and uploads the renders and diff images as `ios-snapshots`;
   ios-sim renders and compares at the end of the smoke test, whose step fails on a difference;
@@ -297,9 +297,9 @@ The app built from a branch, its core included, driven on a device by scripts an
 | `android-emu` | debug APK in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent<br>the armeabi-v7a app on API 30: the same without images | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
 
 - Write: a scripted case in the workflow's `smoke-test.sh`, with its `ui` driver; a Claude plan in the files of the table, with `backend: yes` in claude-scope when the cases use the test backend.
-- Run: by hand, on any branch: [CI guide, Starting a run](../../scripts/ci/README.md#starting-a-run); build.yml runs a workflow for a pull request that changes its CI files or cabal.project, and android-emu also for other changes: [CI guide, app workflows](../../scripts/ci/README.md#app-workflows). Each run uploads the app for manual tests.
+- Run: by hand, on any branch: [CI guide, Starting a run](../../scripts/ci/README.md#starting-a-run); build.yml runs the jobs of these workflows for the pull requests of their scopes: [CI guide, app workflows](../../scripts/ci/README.md#app-workflows). Each run uploads the app for manual tests.
 - Pitfalls:
-  - A run with `claude` and `backend: yes` in claude-scope also requires the input `backend`, or its plan job fails (in ios-sim, the app job's step "Claude scope").
+  - A run with `claude` and `backend: yes` in claude-scope also requires the input `backend`, or its step "Claude scope" fails.
   - A Claude run requires the branch rule of the GitHub environment `app-sim-claude` to include the branch.
   - The Android app runs under ARM translation: with the input `release`, the released app runs in the same emulator, to tell an app failure from the emulator's.
 

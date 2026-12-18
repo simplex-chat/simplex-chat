@@ -1,6 +1,15 @@
 # CI on GitHub's runners
 
-Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files or cabal.project, `android-emu` also for one that changes the Nix files or, ready for review, the core ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
+`build.yml` builds the apps from a branch's own code and tests them in three jobs, each one job on one runner
+([app workflows](#app-workflows)):
+Linux apps (`linux-apps.yml`: the Kotlin tests, the desktop app and the Android arm64 app),
+Android armv7a (`android-armv7a.yml`) and the macOS job (`ios.yml`: the iOS app).
+Three workflows run the same jobs by hand, on any branch: `ios-sim` (the iOS app in a simulator on a macOS runner),
+`desktop-linux` (the desktop app on a Linux runner)
+and `android-emu` (the Android app in an emulator on a Linux runner).
+Each runs a scripted smoke test and, on request, a Claude session that follows a test plan,
+and a test backend (relay, directory, names server, peers).
+Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
 
 ## Reduced build
 
@@ -9,8 +18,8 @@ and on a push to master or stable in a fork.
 Once the pull request is marked ready for review, GitHub runs the full matrix on each push.
 In a pull request and in the merge queue, the full matrix runs build-linux-full (ubuntu-24.04 x86_64)
 in place of build-linux, with the steps of build-linux for the core, the library, the packages and the scopes;
-of the macOS jobs, only build-ios and ios-sim, for their scopes;
-and android-emu also for a change of the core (`CORE_SOURCES` of packages_release.py).
+one macOS job, `ios`, with the stub libraries for ios and, for a change of the core, with the core in the simulator;
+and the armv7a job also for a change of the core (`CORE_SOURCES` of packages_release.py).
 build-linux (ubuntu-22.04 x86_64), build-macos (the core tests on macOS arm64, and macOS Intel)
 and the Nix iOS cores of the ios-core scope run on a push to master or stable in simplex-chat/simplex-chat.
 
@@ -49,7 +58,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
 
-When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
+When a newer dispatch on the same branch starts build-linux, test-postgres, ios, linux-apps or android-armv7a, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
 
 Results:
 - Run and jobs: `GET /repos/<owner>/simplex-chat/actions/runs?head_sha=<commit>&event=workflow_dispatch` returns the run id; `GET /repos/<owner>/simplex-chat/actions/runs/<run id>/jobs` returns each step with its start, end and conclusion.
@@ -58,7 +67,7 @@ Results:
 
 ### Scopes
 
-The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios, and on a dispatch also for ios-core. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim.
+The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job ios (macos-26) for ios and ios-sim, and on a dispatch also for ios-core. The reduced build and the full matrix run the Linux apps job for kotlin, android, desktop-linux and a change of `CORE_SOURCES` of packages_release.py, and the armv7a job for android.
 
 #### core
 
@@ -105,13 +114,13 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 #### kotlin
 
 - Globs: `BUILD_CHANGES["kotlin"]` in packages_release.py.
-- CI: Gradle in the Docker container of build-linux (step "Build and test Kotlin apps", matrix field `kotlin`), then step "Compare desktop snapshots": a preview render that differs from its reference ([desktop snapshots](../../docs/contributing/TESTS.md#desktop-snapshots)) fails the job, and the renders and diff images are uploaded as `desktop-snapshots-ubuntu-<os>`, in `snapshots/` and `snapshots-diff/`.
+- CI: Gradle on the runner of the Linux apps job (step "Build and test Kotlin apps"), then step "Compare desktop snapshots": a preview render that differs from its reference ([desktop snapshots](../../docs/contributing/TESTS.md#desktop-snapshots)) fails the job, and the renders and diff images are uploaded as `desktop-snapshots`, in `snapshots/` and `snapshots-diff/`. On a push to master or stable, the Linux apps job runs these steps alone.
 - Local:
   ```sh
   cd apps/multiplatform
   ./gradlew --no-daemon --max-workers=1 -Psimplex.assets.dir=../../assets :common:desktopTest :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy :android:compileGoogleDebugKotlin :android:testFossDebugUnitTest
   ```
-  JDK 17 and an Android SDK in ANDROID_HOME are required, and on Linux fontconfig's `fc-cache` for `FallbackFontTest` and, for the snapshots, the fonts of desktop-linux's app job, as installed by Dockerfile.build.
+  JDK 17 and an Android SDK in ANDROID_HOME are required, and on Linux fontconfig's `fc-cache` for `FallbackFontTest` and, for the snapshots, the fonts that the step "Install tools" of the Linux apps job installs.
 
 #### ios
 
@@ -120,8 +129,8 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - tests/fixtures/api/**
   - scripts/ci/ios-stub-libs.sh
   - scripts/ci/ios-sim/snapshots.sh
-- CI: build-ios: stub libraries, then `xcodebuild build-for-testing` of the app and the targets SimpleX Unit Tests and SimpleX Snapshots for the iOS Simulator (step "Build iOS app and tests"), then SimpleX Unit Tests, hosted by the app, in a new simulator (step "Run iOS unit tests"). The stubs return an empty string, 0 from `chat_json_length`, and `chat_migrate_init_key` also a chat controller, so the app opens its database error screen and calls the core no more, and a call preview gets a controller.
-- CI, previews: step "Compare iOS snapshots" of build-ios:
+- CI: the macOS job ios (`ios.yml`): stub libraries, then `xcodebuild build-for-testing` of the app and the targets SimpleX Unit Tests and SimpleX Snapshots for the iOS Simulator (step "Build iOS app and tests"), then SimpleX Unit Tests, hosted by the app, in a new simulator (step "Run iOS unit tests"). The stubs return an empty string, 0 from `chat_json_length`, and `chat_migrate_init_key` also a chat controller, so the app opens its database error screen and calls the core no more, and a call preview gets a controller.
+- CI, previews: step "Compare iOS snapshots" of the same job:
   `snapshots.sh`, whose `xcodebuild build-for-testing` finds SimpleX Snapshots built,
   runs `testPreviews` and `VoicePlaybackTests` on that iPhone 17 simulator and its clone in parallel,
   at the three content sizes,
@@ -129,14 +138,14 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   ([ios-sim README](ios-sim/README.md), "Snapshots").
   A render that differs from its reference fails the job;
   the renders and diff images are uploaded as the artifact `ios-snapshots`, in `snapshots/` and `snapshots-diff/`.
-- Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps of build-ios.
+- Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of these steps of `ios.yml`.
 
 #### ios-core
 
 - Globs: `BUILD_CHANGES["ios-core"]` in packages_release.py:
   the Nix files (flake.nix, flake.lock, scripts/nix/**), cabal.project and simplex-chat.cabal,
   which set the C code of the iOS core and its compiler flags.
-- CI, in build-ios, on a dispatch,
+- CI, in the macOS job ios, on a dispatch,
   and on a push to master or stable in simplex-chat/simplex-chat
   that changes these files since the branch's previous head (`github.event.before`);
   a pull request does not build them, so a change of these files is tested before the merge
@@ -158,8 +167,24 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 #### app workflows
 
-- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
-- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds and tests the 32-bit core and app (`armv7a`), and runs in the full matrix of a pull request and of the merge queue also for a change of the core (`CORE_SOURCES` of packages_release.py). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
+- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file, the reusable workflow of its job and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which the Android steps run, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
+- CI: build.yml runs each app job as a reusable workflow, one job on one runner, with the inputs off:
+  - `linux-apps` (`linux-apps.yml`, ubuntu-24.04)
+    for kotlin, android, desktop-linux and a change of `CORE_SOURCES` of packages_release.py:
+    the Kotlin tests and desktop snapshots, the Android arm64 core,
+    the desktop app with its OpenGL check and smoke test,
+    and the Android arm64 app with its emulator smoke test; on a push to master or stable, the Kotlin steps alone.
+    The desktop core library is restored from the Actions cache that Linux core saves when it builds the library;
+    for a change of `CORE_SOURCES`, the job waits until Linux core of the same run has saved it.
+  - `android-armv7a` (`android-armv7a.yml`, ubuntu-24.04) for android,
+    and in the full matrix of a pull request and of the merge queue also for a change of `CORE_SOURCES`:
+    the 32-bit core and app, with the emulator of API 30.
+  - `ios` (`ios.yml`, macos-26) for ios, ios-sim, ios-core on a dispatch and a push,
+    and in the full matrix of a pull request and of the merge queue also for a change of `CORE_SOURCES`:
+    the steps of [ios](#ios) for ios; the simulator core, the app and its smoke test with images for ios-sim
+    and a change of the core, with the previews for ios-sim only; the Nix iOS cores for ios-core.
+  Each reuses the cores and backends that earlier runs of the pull request's branch built,
+  also for a pull request from a fork.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
 #### packages
@@ -321,11 +346,11 @@ For a scope lacking CI tests, in the pull request that changes it:
 4. This file, "Scopes": a subsection for the scope, in place of its row in "Scopes lacking CI tests".
 5. Checks: `python3 scripts/ci/test_packages_release.py`, the new case of scope-tests.sh locally, then a dispatch of the reduced build.
 
-The scope commands run in build-linux after the core tests, with Node 22 and Python 3.12 (steps "Setup Node.js" and "Setup Python"). For a scope that needs other versions, a setup step is added before "Test changed scopes", conditioned on the scope name in `needs.maybe-release.outputs.scopes`. A scope that needs macOS is a BUILD_CHANGES entry with a separate maybe-release output, as ios is, and a step in build-ios; the `if` of build-ios includes that output. A scope tested in several environments is a BUILD_CHANGES entry with its own output and a step in the build job of each environment, as vlc is, so that a run takes one runner per environment.
+The scope commands run in build-linux after the core tests, with Node 22 and Python 3.12 (steps "Setup Node.js" and "Setup Python"). For a scope that needs other versions, a setup step is added before "Test changed scopes", conditioned on the scope name in `needs.maybe-release.outputs.scopes`. A scope that needs macOS is a BUILD_CHANGES entry with a separate maybe-release output, as ios is, and a step in `ios.yml`; the `if` and an input of the job ios in build.yml include that output. A scope tested in several environments is a BUILD_CHANGES entry with its own output and a step in the build job of each environment, as vlc is, so that a run takes one runner per environment.
 
 ## Starting a run
 
-Pushes start none of the app workflows. build.yml runs each for a pull request that changes its CI files or cabal.project, android-emu also for one that changes the Nix files or, ready for review, the core ([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
+Pushes start none of the app workflows. build.yml runs their jobs for the pull requests of their scopes ([app workflows](#app-workflows)), and on a push to master or stable the Kotlin steps alone; otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
 
 | Input | iOS | Desktop | Android |
 |---|---|---|---|
@@ -361,6 +386,6 @@ An agent that runs these workflows in a fork follows [app-tests-agent.md](app-te
 | With the test backend | 20–45 min more when it is rebuilt, then about 10 min to start | about 30 min more when it is rebuilt, then a few minutes to start | as desktop, whose backend it shares |
 | With Claude on the smoke plan | 10–15 min more | about 4 min more | about 5 min more |
 
-## The Claude job
+## The Claude steps
 
-It needs the GitHub environment `app-sim-claude` with the secret `CLAUDE_CODE_OAUTH_TOKEN`, a Claude subscription token. The environment's branch rule alone decides which branches may use it: on a branch it doesn't allow, a run that asks for Claude fails at the Claude job's environment check, and the scripted test runs as usual. Each run spends the subscription's usage limits; the job summary gives its tokens and cost estimated at API prices.
+They need the GitHub environment `app-sim-claude` with the secret `CLAUDE_CODE_OAUTH_TOKEN`, a Claude subscription token. The job references the environment only when the run asks for Claude, and runs the Claude steps last, after the scripted test. The environment's branch rule alone decides which branches may use it: on a branch it doesn't allow, a run that asks for Claude fails at the job's environment check, before the scripted test. Each run spends the subscription's usage limits; the job summary gives its tokens and cost estimated at API prices.
