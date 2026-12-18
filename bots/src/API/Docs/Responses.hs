@@ -174,6 +174,7 @@ undocumentedResponses =
     "CRFileTransferStatus",
     "CRFileTransferStatusXFTP",
     "CRForwardPlan",
+    "CRFrame",
     "CRGroupAliasUpdated",
     "CRGroupChatItemsDeleted",
     "CRGroupDescription",
@@ -215,5 +216,6 @@ undocumentedResponses =
     "CRUserProfileImage",
     "CRUserServersValidation",
     "CRVersionInfo",
-    "CRWelcome"
+    "CRWelcome",
+    "CRWindowOpened"
   ]

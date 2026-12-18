@@ -21,6 +21,7 @@ import Control.Concurrent (ThreadId)
 import Control.Concurrent.Async (Async)
 import Control.Exception (Exception)
 import qualified Control.Exception as E
+import Control.Monad (forM_, unless)
 import Control.Monad.Except
 import Control.Monad.IO.Unlift
 import Control.Monad.Reader
@@ -63,12 +64,13 @@ import Simplex.Chat.Protocol
 import Simplex.Chat.Remote.AppVersion
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Stats (PresentedServersSummary)
-import Simplex.Chat.Store (AddressSettings, ChatLockEntity, GroupLinkInfo, StoreError (..), UserContactLink, UserMsgReceiptSettings)
+import Simplex.Chat.Store (AddressSettings, ChatLockEntity, GroupLinkInfo, StoreError (..), UserContactLink, UserMsgReceiptSettings (..))
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme
 import Simplex.Chat.Util (liftIOEither)
+import Simplex.Chat.Window (ChatKey (ChatKey), Dirty, Frame, Touched (TAll), UIVersion (..), WindowId, WindowState, aChatChats, aInfoChats, contactChats, entityChats, groupChats, hostChats, itemChats, itemUpdateChats, markDirty, newItemsChats, pccChats, profileChats, reactionChats, requestChats, touchChats, touchProfile)
 import Simplex.FileTransfer.Description (FileDescriptionURI)
 import Simplex.Messaging.Server.Information (ServerPublicInfo)
 import Simplex.Messaging.Agent (AgentClient, DatabaseDiff, SubscriptionsInfo)
@@ -353,7 +355,25 @@ data ChatController = ChatController
     tempDirectory :: TVar (Maybe FilePath),
     assetsDirectory :: TVar (Maybe FilePath),
     logFilePath :: Maybe FilePath,
-    contactMergeEnabled :: TVar Bool
+    contactMergeEnabled :: TVar Bool,
+    windows :: TVar (Map WindowId Window),
+    windowSeq :: TVar Int64,
+    uiVersion :: TVar UIVersion
+  }
+
+data WindowSpec = WindowSpec
+  { userId :: UserId,
+    pendingConnections :: Bool,
+    query :: ChatListQuery
+  }
+  deriving (Show)
+
+data Window = Window
+  { spec :: WindowSpec,
+    range :: TVar Int,
+    dirty :: TVar Dirty,
+    windowState :: TVar WindowState,
+    building :: TMVar ()
   }
 
 data HelpSection = HSMain | HSFiles | HSGroups | HSContacts | HSMyAddress | HSIncognito | HSMarkdown | HSMessages | HSRemote | HSSettings | HSDatabase
@@ -413,6 +433,10 @@ data ChatCommand
   | APIGetAppSettings (Maybe AppSettings)
   | APIGetChatTags UserId
   | APIGetChats {userId :: UserId, pendingConnections :: Bool, pagination :: Maybe PaginationByTime, query :: ChatListQuery}
+  | APIOpenWindow WindowSpec Int
+  | APISetWindowRange WindowId Int
+  | APIGetFrame (NonEmpty WindowId)
+  | APICloseWindow WindowId
   | APIGetChat {chatRef :: ChatRef, contentTag :: Maybe MsgContentTag, chatPagination :: ChatPagination, search :: Maybe Text}
   | APIGetChatContentTypes ChatRef
   | APIGetChatItems {chatPagination :: ChatPagination, search :: Maybe Text}
@@ -786,6 +810,10 @@ allowRemoteCommand = \case
   ExecChatStoreSQL _ -> False
   ExecAgentStoreSQL _ -> False
   APIRequestBadge {} -> False
+  APIOpenWindow {} -> False
+  APISetWindowRange {} -> False
+  APIGetFrame _ -> False
+  APICloseWindow _ -> False
   _ -> True
 
 data RelayConnectionResult = RelayConnectionResult
@@ -828,6 +856,8 @@ data ChatResponse
   | CRChatStopped
   | CRConnectionsDiff {showIds :: Bool, userIds :: DatabaseDiff AgentUserId, connIds :: DatabaseDiff AgentConnId}
   | CRApiChats {user :: User, chats :: [AChat]}
+  | CRWindowOpened {user :: User, windowId :: WindowId, frame :: Frame}
+  | CRFrame {frame :: Frame}
   | CRChats {chats :: [AChat]}
   | CRApiChat {user :: User, chat :: AChat, navInfo :: Maybe NavigationInfo}
   | CRChatContentTypes {contentTypes :: [MsgContentTag]}
@@ -1142,6 +1172,698 @@ logEventToFile = \case
   -- CRChatCmdError {} -> True -- TODO this should be separately logged to file as command error
   CEvtMessageError {} -> True
   _ -> False
+
+eventChats :: ChatEvent -> Touched
+eventChats = \case
+  CEvtChatSuspended -> mempty
+  CEvtContactSwitch {contact} -> contactChats contact
+  CEvtGroupMemberSwitch {groupInfo} -> groupChats groupInfo
+  CEvtContactRatchetSync {contact} -> contactChats contact
+  CEvtGroupMemberRatchetSync {groupInfo} -> groupChats groupInfo
+  CEvtChatInfoUpdated {chatInfo} -> aInfoChats chatInfo
+  CEvtNewChatItems {chatItems} -> newItemsChats chatItems
+  CEvtChatItemsStatusesUpdated {chatItems} -> foldMap itemChats chatItems
+  CEvtChatItemUpdated {chatItemUpdate} -> itemUpdateChats chatItemUpdate
+  CEvtChatItemNotChanged {chatItem} -> itemChats chatItem
+  CEvtChatItemReaction {reaction} -> reactionChats reaction
+  CEvtGroupChatItemsDeleted {groupInfo} -> groupChats groupInfo
+  CEvtChatItemsDeleted {chatItemDeletions} -> foldMap deletionChats chatItemDeletions
+  CEvtChatItemDeletedNotFound {contact} -> contactChats contact
+  CEvtUserAcceptedGroupSent {groupInfo, hostContact} -> groupChats groupInfo <> foldMap contactChats hostContact
+  CEvtGroupLinkConnecting {groupInfo, hostMember} -> groupChats groupInfo <> hostChats hostMember
+  CEvtBusinessLinkConnecting {groupInfo, hostMember, fromContact} -> groupChats groupInfo <> hostChats hostMember <> contactChats fromContact
+  CEvtContactUpdated {user} -> profileChats user
+  CEvtNameMoved {contactIds, groupIds} -> touchChats $ map (ChatKey CTDirect) contactIds <> map (ChatKey CTGroup) groupIds
+  CEvtGroupMemberUpdated {user} -> profileChats user
+  CEvtContactDeletedByContact {contact} -> contactChats contact
+  CEvtReceivedContactRequest {contactRequest, chat_} -> requestChats contactRequest <> foldMap aChatChats chat_
+  CEvtServiceRequest {} -> mempty
+  CEvtServiceReplySent {} -> mempty
+  CEvtBadgeChanged {user} -> profileChats user
+  CEvtBadgeAlert {} -> mempty
+  CEvtStorePurchaseCredited {} -> mempty
+  CEvtStorePurchaseRefused {} -> mempty
+  CEvtContactRequestRejected {contact} -> contactChats contact
+  CEvtAcceptingContactRequest {contact} -> contactChats contact
+  CEvtAcceptingBusinessRequest {groupInfo} -> groupChats groupInfo
+  CEvtContactRequestAlreadyAccepted {contact} -> contactChats contact
+  CEvtBusinessRequestAlreadyAccepted {groupInfo} -> groupChats groupInfo
+  CEvtRcvFileDescrReady {chatItem} -> itemChats chatItem
+  CEvtRcvFileAccepted {chatItem} -> itemChats chatItem
+  CEvtRcvFileAcceptedSndCancelled {user} -> profileChats user
+  CEvtRcvFileStart {chatItem} -> itemChats chatItem
+  CEvtRcvFileProgressXFTP {chatItem_} -> foldMap itemChats chatItem_
+  CEvtRcvFileComplete {chatItem} -> itemChats chatItem
+  CEvtRcvStandaloneFileComplete {} -> mempty
+  CEvtRcvFileSndCancelled {chatItem} -> itemChats chatItem
+  CEvtRcvFileError {chatItem_} -> foldMap itemChats chatItem_
+  CEvtRcvFileWarning {chatItem_} -> foldMap itemChats chatItem_
+  CEvtSndFileStart {chatItem} -> itemChats chatItem
+  CEvtSndFileComplete {chatItem} -> itemChats chatItem
+  CEvtSndFileRcvCancelled {chatItem_} -> foldMap itemChats chatItem_
+  CEvtSndFileProgressXFTP {chatItem_} -> foldMap itemChats chatItem_
+  CEvtSndFileRedirectStartXFTP {} -> mempty
+  CEvtSndFileCompleteXFTP {chatItem} -> itemChats chatItem
+  CEvtSndStandaloneFileComplete {} -> mempty
+  CEvtSndFileError {chatItem_} -> foldMap itemChats chatItem_
+  CEvtSndFileWarning {chatItem_} -> foldMap itemChats chatItem_
+  CEvtContactConnecting {contact} -> contactChats contact
+  CEvtContactConnected {contact} -> contactChats contact
+  CEvtContactSndReady {contact} -> contactChats contact
+  CEvtContactAnotherClient {contact} -> contactChats contact
+  CEvtConnectionsDiff {} -> mempty
+  CEvtSubscriptionEnd {connectionEntity} -> entityChats connectionEntity
+  CEvtSubscriptionStatus {} -> mempty
+  CEvtServiceSubStatus {} -> mempty
+  CEvtHostConnected {} -> mempty
+  CEvtHostDisconnected {} -> mempty
+  CEvtReceivedGroupInvitation {groupInfo, contact} -> groupChats groupInfo <> contactChats contact
+  CEvtReceivedGroupInvitationViaGroup {groupInfo, viaGroupInfo} -> groupChats groupInfo <> groupChats viaGroupInfo
+  CEvtUserJoinedGroup {groupInfo, hostMember} -> groupChats groupInfo <> hostChats hostMember
+  CEvtGroupLinkDataUpdated {groupInfo} -> groupChats groupInfo
+  CEvtGroupRelayUpdated {groupInfo} -> groupChats groupInfo
+  CEvtJoinedGroupMember {groupInfo} -> groupChats groupInfo
+  CEvtJoinedGroupMemberConnecting {groupInfo, hostMember} -> groupChats groupInfo <> hostChats hostMember
+  CEvtMemberAcceptedByOther {groupInfo} -> groupChats groupInfo
+  CEvtMemberRole {groupInfo} -> groupChats groupInfo
+  CEvtMemberBlockedForAll {groupInfo} -> groupChats groupInfo
+  CEvtConnectedToGroupMember {groupInfo, memberContact} -> groupChats groupInfo <> foldMap contactChats memberContact
+  CEvtDeletedMember {groupInfo} -> groupChats groupInfo
+  CEvtDeletedMemberUser {groupInfo} -> groupChats groupInfo
+  CEvtLeftMember {groupInfo} -> groupChats groupInfo
+  CEvtUnknownMemberCreated {groupInfo} -> groupChats groupInfo
+  CEvtUnknownMemberBlocked {groupInfo} -> groupChats groupInfo
+  CEvtUnknownMemberAnnounced {groupInfo} -> groupChats groupInfo
+  CEvtDuplicateGroupMessage {} -> mempty
+  CEvtGroupDeleted {groupInfo} -> groupChats groupInfo
+  CEvtGroupUpdated {fromGroup, toGroup} -> groupChats fromGroup <> groupChats toGroup
+  CEvtAcceptingGroupJoinRequestMember {groupInfo} -> groupChats groupInfo
+  CEvtNoMemberContactCreating {groupInfo} -> groupChats groupInfo
+  CEvtNewMemberContactReceivedInv {contact, groupInfo} -> contactChats contact <> groupChats groupInfo
+  CEvtContactAndMemberAssociated {user} -> profileChats user
+  CEvtCallInvitation {callInvitation = RcvCallInvitation {contact}} -> contactChats contact
+  CEvtCallOffer {contact} -> contactChats contact
+  CEvtCallAnswer {contact} -> contactChats contact
+  CEvtCallExtraInfo {contact} -> contactChats contact
+  CEvtCallEnded {contact} -> contactChats contact
+  CEvtNtfMessage {connEntity} -> entityChats connEntity
+  CEvtRemoteHostSessionCode {} -> mempty
+  CEvtNewRemoteHost {} -> mempty
+  CEvtRemoteHostConnected {} -> mempty
+  CEvtRemoteHostStopped {} -> mempty
+  CEvtRemoteCtrlFound {} -> mempty
+  CEvtRemoteCtrlSessionCode {} -> mempty
+  CEvtRemoteCtrlStopped {} -> mempty
+  CEvtContactPQEnabled {contact} -> contactChats contact
+  CEvtContactDisabled {contact} -> contactChats contact
+  CEvtConnectionDisabled {connectionEntity} -> entityChats connectionEntity
+  CEvtConnectionInactive {connectionEntity} -> entityChats connectionEntity
+  CEvtAgentRcvQueuesDeleted {} -> mempty
+  CEvtAgentConnsDeleted {} -> mempty
+  CEvtAgentUserDeleted {} -> mempty
+  CEvtMessageError {} -> mempty
+  CEvtChatErrors {} -> mempty
+  CEvtTimedAction {} -> mempty
+  CEvtTerminalEvent te -> case te of
+    TEGroupLinkRejected {groupInfo} -> groupChats groupInfo
+    TERelayRejected {groupInfo} -> groupChats groupInfo
+    TERejectingGroupJoinRequestMember {groupInfo} -> groupChats groupInfo
+    TENewMemberContact {contact, groupInfo} -> contactChats contact <> groupChats groupInfo
+    TEContactVerificationReset {contact} -> contactChats contact
+    TEGroupMemberVerificationReset {groupInfo} -> groupChats groupInfo
+  CEvtCustomChatEvent {} -> mempty
+
+responseChats :: ChatResponse -> Touched
+responseChats = \case
+  CRActiveUser {} -> mempty
+  CRUsersList {} -> mempty
+  CRChatStarted -> mempty
+  CRChatRunning -> mempty
+  CRChatStopped -> mempty
+  CRConnectionsDiff {} -> mempty
+  CRApiChats {} -> mempty
+  CRWindowOpened {} -> mempty
+  CRFrame {} -> mempty
+  CRChats {} -> mempty
+  CRApiChat {} -> mempty
+  CRChatContentTypes {} -> mempty
+  CRChatTags {} -> mempty
+  CRChatItems {} -> mempty
+  CRChatItemInfo {} -> mempty
+  CRChatItemId {} -> mempty
+  CRServerTestResult {} -> mempty
+  CRChatRelayTestResult {} -> mempty
+  CRServerOperatorConditions {} -> mempty
+  CRUserServers {} -> mempty
+  CRUserServersValidation {} -> mempty
+  CRUsageConditions {} -> mempty
+  CRChatItemTTL {} -> mempty
+  CRNetworkConfig {} -> mempty
+  CRContactInfo {contact} -> contactChats contact
+  CRGroupInfo {groupInfo} -> groupChats groupInfo
+  CRGroupMemberInfo {groupInfo} -> groupChats groupInfo
+  CRQueueInfo {} -> mempty
+  CRContactSwitchStarted {contact} -> contactChats contact
+  CRGroupMemberSwitchStarted {groupInfo} -> groupChats groupInfo
+  CRContactSwitchAborted {contact} -> contactChats contact
+  CRGroupMemberSwitchAborted {groupInfo} -> groupChats groupInfo
+  CRContactRatchetSyncStarted {contact} -> contactChats contact
+  CRGroupMemberRatchetSyncStarted {groupInfo} -> groupChats groupInfo
+  CRContactCode {contact} -> contactChats contact
+  CRGroupMemberCode {groupInfo} -> groupChats groupInfo
+  CRConnectionVerified {} -> mempty
+  CRContactDomainVerified {contact} -> contactChats contact
+  CRGroupDomainVerified {groupInfo} -> groupChats groupInfo
+  CRTagsUpdated {} -> mempty
+  CRNewChatItems {chatItems} -> newItemsChats chatItems
+  CRChatItemUpdated {chatItem} -> itemChats chatItem
+  CRChatItemNotChanged {chatItem} -> itemChats chatItem
+  CRChatItemReaction {reaction} -> reactionChats reaction
+  CRReactionMembers {} -> mempty
+  CRChatItemsDeleted {chatItemDeletions} -> foldMap deletionChats chatItemDeletions
+  CRGroupChatItemsDeleted {groupInfo} -> groupChats groupInfo
+  CRBroadcastSent {} -> mempty
+  CRCmdOk {} -> mempty
+  CRChatHelp {} -> mempty
+  CRWelcome {} -> mempty
+  CRGroupCreated {groupInfo} -> groupChats groupInfo
+  CRPublicGroupCreated {groupInfo} -> groupChats groupInfo
+  CRPublicGroupCreationFailed {} -> mempty
+  CRGroupRelays {groupInfo} -> groupChats groupInfo
+  CRRelayGroupAllowed {groupInfo} -> groupChats groupInfo
+  CRGroupRelaysAdded {groupInfo} -> groupChats groupInfo
+  CRGroupRelaysAddFailed {} -> mempty
+  CRGroupMembers {group = Group {groupInfo}} -> groupChats groupInfo
+  CRMemberSupportChats {groupInfo} -> groupChats groupInfo
+  CRContactsList {} -> mempty
+  CRUserContactLink {} -> mempty
+  CRUserContactLinkUpdated {} -> mempty
+  CRContactRequestRejected {contactRequest, contact_} -> requestChats contactRequest <> foldMap contactChats contact_
+  CRServiceResponse {} -> mempty
+  CRServiceReplyAccepted {} -> mempty
+  CRBadgeRedeemed {} -> mempty
+  CRBadgeInvoice {} -> mempty
+  CRStoreReceiptNotRecorded {} -> mempty
+  CRBadgeState {} -> mempty
+  CRBadgeLedger {} -> mempty
+  CRUserAcceptedGroupSent {groupInfo, hostContact} -> groupChats groupInfo <> foldMap contactChats hostContact
+  CRUserDeletedMembers {groupInfo} -> groupChats groupInfo
+  CRGroupsList {} -> mempty
+  CRSentGroupInvitation {groupInfo, contact} -> groupChats groupInfo <> contactChats contact
+  CRSentGroupInvitationViaGroup {groupInfo, viaGroupInfo} -> groupChats groupInfo <> groupChats viaGroupInfo
+  CRFileTransferStatus {} -> mempty
+  CRFileTransferStatusXFTP _ chatItem -> itemChats chatItem
+  CRUserProfile {} -> mempty
+  CRUserProfileNoChange {} -> mempty
+  CRUserPrivacy {} -> mempty
+  CRVersionInfo {} -> mempty
+  CRInvitation {connection} -> pccChats connection
+  CRConnectionIncognitoUpdated {toConnection} -> pccChats toConnection
+  CRConnectionUserChanged {fromConnection, toConnection} -> pccChats fromConnection <> pccChats toConnection
+  CRConnectionPlan {connectionPlan} -> planChats connectionPlan
+  CRNewPreparedChat {chat} -> aChatChats chat
+  CRContactUserChanged {fromContact, toContact} -> contactChats fromContact <> contactChats toContact
+  CRGroupUserChanged {fromGroup, toGroup} -> groupChats fromGroup <> groupChats toGroup
+  CRSentConfirmation {connection} -> pccChats connection
+  CRSentInvitation {connection} -> pccChats connection
+  CRStartedConnectionToContact {contact} -> contactChats contact
+  CRStartedConnectionToGroup {groupInfo} -> groupChats groupInfo
+  CRSentInvitationToContact {contact} -> contactChats contact
+  CRItemsReadForChat {chatInfo} -> aInfoChats chatInfo
+  CRContactDeleted {user} -> profileChats user
+  CRChatCleared {chatInfo} -> aInfoChats chatInfo
+  CRUserContactLinkCreated {} -> mempty
+  CRUserContactLinkDeleted {} -> mempty
+  CRAcceptingContactRequest {contact} -> contactChats contact
+  CRContactAlreadyExists {contact} -> contactChats contact
+  CRLeftMemberUser {groupInfo} -> groupChats groupInfo
+  CRGroupDeletedUser {groupInfo} -> groupChats groupInfo
+  CRForwardPlan {} -> mempty
+  CRChatMsgContent {} -> mempty
+  CRRcvFileAccepted {chatItem} -> itemChats chatItem
+  CRRcvFileAcceptedSndCancelled {user} -> profileChats user
+  CRStandaloneFileInfo {} -> mempty
+  CRRcvStandaloneFileCreated {} -> mempty
+  CRRcvFileCancelled {chatItem_} -> foldMap itemChats chatItem_
+  CRSndFileCancelled {chatItem_} -> foldMap itemChats chatItem_
+  CRSndStandaloneFileCreated {} -> mempty
+  CRUserProfileUpdated {user} -> profileChats user
+  CRUserProfileImage {user} -> profileChats user
+  CRContactAliasUpdated {user} -> profileChats user
+  CRGroupAliasUpdated {toGroup} -> groupChats toGroup
+  CRConnectionAliasUpdated {toConnection} -> pccChats toConnection
+  CRContactPrefsUpdated {fromContact, toContact} -> contactChats fromContact <> contactChats toContact
+  CRJoinedGroupMember {groupInfo} -> groupChats groupInfo
+  CRMemberAccepted {groupInfo} -> groupChats groupInfo
+  CRMemberSupportChatRead {groupInfo} -> groupChats groupInfo
+  CRMemberSupportChatDeleted {groupInfo} -> groupChats groupInfo
+  CRMembersRoleUser {groupInfo} -> groupChats groupInfo
+  CRMembersBlockedForAllUser {groupInfo} -> groupChats groupInfo
+  CRGroupUpdated {fromGroup, toGroup} -> groupChats fromGroup <> groupChats toGroup
+  CRGroupProfile {groupInfo} -> groupChats groupInfo
+  CRGroupDescription {groupInfo} -> groupChats groupInfo
+  CRGroupLinkCreated {groupInfo} -> groupChats groupInfo
+  CRGroupLink {groupInfo} -> groupChats groupInfo
+  CRGroupLinkDeleted {groupInfo} -> groupChats groupInfo
+  CRNewMemberContact {contact, groupInfo} -> contactChats contact <> groupChats groupInfo
+  CRNewMemberContactSentInv {contact, groupInfo} -> contactChats contact <> groupChats groupInfo
+  CRMemberContactAccepted {contact} -> contactChats contact
+  CRCallInvitations {} -> mempty
+  CRNtfTokenStatus {} -> mempty
+  CRNtfToken {} -> mempty
+  CRNtfConns {} -> mempty
+  CRConnNtfMessages {} -> mempty
+  CRContactConnectionDeleted {connection} -> pccChats connection
+  CRRemoteHostList {} -> mempty
+  CRCurrentRemoteHost {} -> mempty
+  CRRemoteHostStarted {} -> mempty
+  CRRemoteFileStored {} -> mempty
+  CRRemoteCtrlList {} -> mempty
+  CRRemoteCtrlConnecting {} -> mempty
+  CRRemoteCtrlConnected {} -> mempty
+  CRSQLResult {} -> mempty
+#if !defined(dbPostgres)
+  CRArchiveExported {} -> mempty
+  CRArchiveImported {} -> TAll
+  CRSlowSQLQueries {} -> mempty
+#endif
+  CRDebugLocks {} -> mempty
+  CRAgentSubsTotal {} -> mempty
+  CRAgentServersSummary {} -> mempty
+  CRAgentWorkersDetails {} -> mempty
+  CRAgentWorkersSummary {} -> mempty
+  CRAgentSubs {} -> mempty
+  CRAgentSubsDetails {} -> mempty
+  CRAgentQueuesInfo {} -> mempty
+  CRAppSettings {} -> mempty
+  CRCustomChatResponse {} -> mempty
+
+deletionChats :: ChatItemDeletion -> Touched
+deletionChats ChatItemDeletion {deletedChatItem, toChatItem} = itemChats deletedChatItem <> foldMap itemChats toChatItem
+
+planChats :: ConnectionPlan -> Touched
+planChats = \case
+  CPInvitationLink {invitationLinkPlan} -> case invitationLinkPlan of
+    ILPOk {} -> mempty
+    ILPOwnLink -> mempty
+    ILPConnecting {contact_} -> foldMap contactChats contact_
+    ILPKnown {contact} -> contactChats contact
+  CPContactAddress {contactAddressPlan} -> case contactAddressPlan of
+    CAPOk {} -> mempty
+    CAPOwnLink -> mempty
+    CAPConnectingConfirmReconnect -> mempty
+    CAPConnectingProhibit {contact} -> contactChats contact
+    CAPKnown {contact} -> contactChats contact
+    CAPContactViaAddress {contact} -> contactChats contact
+    CAPLinkNotice {} -> mempty
+  CPGroupLink {groupLinkPlan} -> case groupLinkPlan of
+    GLPOk {} -> mempty
+    GLPOwnLink {groupInfo} -> groupChats groupInfo
+    GLPConnectingConfirmReconnect -> mempty
+    GLPConnectingProhibit {groupInfo_} -> foldMap groupChats groupInfo_
+    GLPKnown {groupInfo} -> groupChats groupInfo
+    GLPNoRelays {} -> mempty
+    GLPUpdateRequired {} -> mempty
+    GLPLinkNotice {} -> mempty
+  CPError {} -> mempty
+
+commandChats :: Maybe UserId -> ChatCommand -> Touched
+commandChats activeUserId = \case
+  ShowActiveUser -> mempty
+  CreateActiveUser {} -> active
+  ListUsers -> mempty
+  APISetActiveUser {userId} -> touchProfile userId
+  SetActiveUser {} -> active
+  SetAllContactReceipts _ -> TAll
+  APISetUserContactReceipts _ settings -> receiptChats settings
+  SetUserContactReceipts settings -> receiptChats settings
+  APISetUserGroupReceipts _ settings -> receiptChats settings
+  SetUserGroupReceipts settings -> receiptChats settings
+  APISetUserAutoAcceptMemberContacts {userId} -> touchProfile userId
+  SetUserAutoAcceptMemberContacts _ -> active
+  APISetUserAutoAcceptGroupInvitations {userId} -> touchProfile userId
+  SetUserAutoAcceptGroupInvitations _ -> active
+  APIHideUser userId _ -> touchProfile userId
+  APIUnhideUser userId _ -> touchProfile userId
+  APIMuteUser userId -> touchProfile userId
+  APIUnmuteUser userId -> touchProfile userId
+  HideUser _ -> active
+  UnhideUser _ -> active
+  MuteUser -> active
+  UnmuteUser -> active
+  SetClientService userId _ _ -> touchProfile userId
+  APIDeleteUser {userId} -> touchProfile userId
+  DeleteUser {} -> TAll
+  StartChat {} -> active
+  CheckChatRunning -> mempty
+  APIStopChat -> active
+  APIActivateChat {} -> active
+  APISuspendChat {} -> active
+  ShowConnectionsDiff _ -> mempty
+  ResubscribeAllConnections -> active
+  SetTempFolder _ -> mempty
+  SetFilesFolder _ -> mempty
+  SetRemoteHostsFolder _ -> mempty
+  APISetAppFilePaths _ -> mempty
+  APISetEncryptLocalFiles _ -> mempty
+  SetContactMergeEnabled _ -> mempty
+#if !defined(dbPostgres)
+  APIExportArchive _ -> mempty
+  ExportArchive -> mempty
+  APIImportArchive _ -> TAll
+  APIDeleteStorage -> TAll
+  APIStorageEncryption _ -> mempty
+  TestStorageEncryption _ -> mempty
+  SlowSQLQueries -> mempty
+#endif
+  ExecChatStoreSQL _ -> TAll
+  ExecAgentStoreSQL _ -> mempty
+  APISaveAppSettings _ -> mempty
+  APIGetAppSettings _ -> mempty
+  APIGetChatTags _ -> mempty
+  APIGetChats {} -> mempty
+  APIOpenWindow {} -> mempty
+  APISetWindowRange {} -> mempty
+  APIGetFrame _ -> mempty
+  APICloseWindow _ -> mempty
+  APIGetChat {chatRef} -> refChats chatRef
+  APIGetChatContentTypes _ -> mempty
+  APIGetChatItems {} -> mempty
+  APIGetChatItemInfo {} -> mempty
+  APISendMessages {sendRef} -> sendRefChats sendRef
+  APICreateChatTag _ -> mempty
+  APISetChatTags chatRef _ -> refChats chatRef
+  APIDeleteChatTag _ -> active
+  APIUpdateChatTag _ _ -> mempty
+  APIReorderChatTags _ -> mempty
+  APICreateChatItems {noteFolderId} -> touchChats [ChatKey CTLocal noteFolderId]
+  APIReportMessage {groupId} -> group groupId
+  ReportMessage {} -> active
+  APIUpdateChatItem {chatRef} -> refChats chatRef
+  APIDeleteChatItem {chatRef} -> refChats chatRef
+  APIDeleteMemberChatItem {groupId} -> group groupId
+  APIArchiveReceivedReports groupId -> group groupId
+  APIDeleteReceivedReports groupId _ _ -> group groupId
+  APIChatItemReaction {chatRef} -> refChats chatRef
+  APIGetReactionMembers {} -> mempty
+  APIPlanForwardChatItems {} -> mempty
+  APIForwardChatItems {toChatRef, fromChatRef} -> refChats toChatRef <> refChats fromChatRef
+  APIShareChatMsgContent {shareChatRef, toSendRef} -> refChats shareChatRef <> sendRefChats toSendRef
+  APIShareMyAddress {toSendRef} -> sendRefChats toSendRef
+  APIUserRead userId -> touchProfile userId
+  UserRead -> active
+  APIChatRead {chatRef} -> refChats chatRef
+  APIChatItemsRead {chatRef} -> refChats chatRef
+  APIChatUnread {chatRef} -> refChats chatRef
+  APIDeleteChat {chatRef} -> refChats chatRef
+  APIClearChat {chatRef} -> refChats chatRef
+  APIAcceptContact {contactReqId} -> touchChats [ChatKey CTContactRequest contactReqId]
+  APIRejectContact {contactReqId} -> touchChats [ChatKey CTContactRequest contactReqId]
+  APISendServiceRequest {userId} -> touchProfile userId
+  APISendServiceResponse {userId} -> touchProfile userId
+  APISendCallInvitation contactId _ -> contact contactId
+  SendCallInvitation _ _ -> active
+  APIRejectCall contactId -> contact contactId
+  APISendCallOffer contactId _ -> contact contactId
+  APISendCallAnswer contactId _ -> contact contactId
+  APISendCallExtraInfo contactId _ -> contact contactId
+  APIEndCall contactId -> contact contactId
+  APIGetCallInvitations -> mempty
+  APICallStatus contactId _ -> contact contactId
+  APIUpdateProfile {userId} -> touchProfile userId
+  APISetUserDomain {userId} -> touchProfile userId
+  APISetContactPrefs {contactId} -> contact contactId
+  APISetContactAlias {contactId} -> contact contactId
+  APISetGroupAlias {groupId} -> group groupId
+  APISetConnectionAlias {connectionId} -> connection connectionId
+  APISetUserUIThemes userId _ -> touchProfile userId
+  APISetChatUIThemes chatRef _ -> refChats chatRef
+  APISetGroupCustomData {groupId} -> group groupId
+  APISetContactCustomData {contactId} -> contact contactId
+  APIGetNtfToken -> mempty
+  APIRegisterToken _ _ -> mempty
+  APIVerifyToken {} -> mempty
+  APICheckToken _ -> mempty
+  APIDeleteToken _ -> mempty
+  APIGetNtfConns {} -> mempty
+  APIGetConnNtfMessages _ -> mempty
+  APIAddMember {groupId, contactId} -> group groupId <> contact contactId
+  APIAddMemberViaGroup {groupId, viaGroupId} -> group groupId <> group viaGroupId
+  APIJoinGroup {groupId} -> group groupId
+  APIAcceptMember {groupId} -> group groupId
+  APIDeleteMemberSupportChat groupId _ -> group groupId
+  APIMembersRole {groupId} -> group groupId
+  APIBlockMembersForAll {groupId} -> group groupId
+  APIRemoveMembers {groupId} -> group groupId
+  APILeaveGroup {groupId} -> group groupId
+  APIListMembers {} -> mempty
+  APIUpdateGroupProfile {groupId} -> group groupId
+  APISetPublicGroupAccess groupId _ -> group groupId
+  APICreateGroupLink {groupId} -> group groupId
+  APIGroupLinkMemberRole {groupId} -> group groupId
+  APIDeleteGroupLink {groupId} -> group groupId
+  APIGetGroupLink {} -> mempty
+  APIAddGroupShortLink groupId -> group groupId
+  APICreateMemberContact {groupId} -> group groupId
+  APISendMemberContactInvitation {contactId} -> contact contactId
+  APIAcceptMemberContact contactId -> contact contactId
+  GetUserProtoServers _ -> mempty
+  SetUserProtoServers _ _ -> mempty
+  APITestProtoServer _ _ -> mempty
+  TestProtoServer _ -> mempty
+  GetUserChatRelays -> mempty
+  SetUserChatRelays _ -> mempty
+  APITestChatRelay userId _ -> touchProfile userId
+  TestChatRelay _ -> active
+  APIAllowRelayGroup {groupId} -> group groupId
+  APIGetServerOperators -> mempty
+  APISetServerOperators _ -> mempty
+  SetServerOperators _ -> mempty
+  APIGetUserServers {} -> mempty
+  APISetUserServers _ _ -> mempty
+  APIValidateServers _ _ -> mempty
+  APIGetUsageConditions -> mempty
+  APISetConditionsNotified _ -> mempty
+  APIAcceptConditions _ _ -> mempty
+  APISetChatItemTTL userId _ -> touchProfile userId
+  SetChatItemTTL _ -> active
+  APIGetChatItemTTL _ -> mempty
+  GetChatItemTTL -> mempty
+  APISetChatTTL {chatRef} -> refChats chatRef
+  SetChatTTL _ _ -> active
+  GetChatTTL _ -> mempty
+  APISetNetworkConfig {} -> mempty
+  APIGetNetworkConfig -> mempty
+  SetNetworkConfig _ -> mempty
+  APISetNetworkInfo _ -> mempty
+  ReconnectAllServers -> mempty
+  ReconnectServer _ _ -> mempty
+  APISetChatSettings {chatRef} -> refChats chatRef
+  APISetMemberSettings groupId _ _ -> group groupId
+  APIContactInfo {} -> mempty
+  APIGroupInfo _ -> mempty
+  APIGetUpdatedGroupLinkData {groupId} -> group groupId
+  APIGroupMemberInfo _ _ -> mempty
+  APIContactQueueInfo _ -> mempty
+  APIGroupMemberQueueInfo _ _ -> mempty
+  APISwitchContact contactId -> contact contactId
+  APISwitchGroupMember groupId _ -> group groupId
+  APIAbortSwitchContact contactId -> contact contactId
+  APIAbortSwitchGroupMember groupId _ -> group groupId
+  APISyncContactRatchet {contactId} -> contact contactId
+  APISyncGroupMemberRatchet {groupId} -> group groupId
+  APIGetContactCode contactId -> contact contactId
+  APIGetGroupMemberCode groupId _ -> group groupId
+  APIVerifyContact contactId _ -> contact contactId
+  APIVerifyGroupMember groupId _ _ -> group groupId
+  APIEnableContact contactId -> contact contactId
+  APIEnableGroupMember groupId _ -> group groupId
+  SetShowMessages _ _ -> active
+  SetSendReceipts _ _ -> active
+  SetShowMemberMessages {} -> active
+  ContactInfo _ -> mempty
+  ShowGroupInfo _ -> mempty
+  GroupMemberInfo _ _ -> mempty
+  ContactQueueInfo _ -> mempty
+  GroupMemberQueueInfo _ _ -> mempty
+  SwitchContact _ -> active
+  SwitchGroupMember _ _ -> active
+  AbortSwitchContact _ -> active
+  AbortSwitchGroupMember _ _ -> active
+  SyncContactRatchet _ _ -> active
+  SyncGroupMemberRatchet {} -> active
+  GetContactCode _ -> active
+  GetGroupMemberCode _ _ -> active
+  VerifyContact _ _ -> active
+  VerifyGroupMember {} -> active
+  EnableContact _ -> active
+  EnableGroupMember _ _ -> active
+  ChatHelp _ -> mempty
+  Welcome -> mempty
+  APIAddContact {userId} -> touchProfile userId
+  AddContact _ -> active
+  APISetConnectionIncognito connectionId _ -> connection connectionId
+  APIChangeConnectionUser connectionId _ -> connection connectionId
+  APIConnectPlan {userId} -> touchProfile userId
+  APIPrepareContact {userId} -> touchProfile userId
+  APIPrepareGroup {userId} -> touchProfile userId
+  APIChangePreparedContactUser contactId _ -> contact contactId
+  APIChangePreparedGroupUser groupId _ -> group groupId
+  APIConnectPreparedContact {contactId} -> contact contactId
+  APIConnectPreparedGroup {groupId} -> group groupId
+  APIConnect {userId} -> touchProfile userId
+  Connect {} -> active
+  APIVerifyContactDomain {contactId} -> contact contactId
+  APIVerifyGroupDomain {groupId} -> group groupId
+  APIConnectContactViaAddress {contactId} -> contact contactId
+  ConnectSimplex _ -> active
+  DeleteContact _ _ -> active
+  ClearContact _ -> active
+  APIListContacts {} -> mempty
+  ListContacts -> mempty
+  APICreateMyAddress {userId} -> touchProfile userId
+  CreateMyAddress {} -> active
+  APIDeleteMyAddress {userId} -> touchProfile userId
+  DeleteMyAddress -> active
+  APIShowMyAddress {} -> mempty
+  ShowMyAddress -> mempty
+  APIAddMyAddressShortLink {userId} -> touchProfile userId
+  APIRotateAddressRatchetKeys userId -> touchProfile userId
+  APISetProfileAddress {userId} -> touchProfile userId
+  SetProfileAddress _ -> active
+  APISetAddressSettings {userId} -> touchProfile userId
+  SetAddressSettings {} -> active
+  AcceptContact _ _ -> active
+  RejectContact _ _ -> active
+  ForwardMessage {} -> active
+  ForwardGroupMessage {} -> active
+  ForwardLocalMessage {} -> active
+  SharePublicGroup {} -> active
+  ShareMyAddress {} -> active
+  SendMessage _ _ -> active
+  SendMemberContactMessage {} -> active
+  AcceptMemberContact _ -> active
+  SendLiveMessage _ _ -> active
+  SendMessageQuote {} -> active
+  SendMessageBroadcast _ -> active
+  DeleteMessage _ _ -> active
+  DeleteMemberMessage {} -> active
+  EditMessage {} -> active
+  UpdateLiveMessage {} -> active
+  ReactToMessage {} -> active
+  APINewGroup {userId} -> touchProfile userId
+  NewGroup _ _ -> active
+  APINewPublicGroup {userId} -> touchProfile userId
+  APIGetGroupRelays {} -> mempty
+  APIAddGroupRelays {groupId} -> group groupId
+  NewPublicGroup {} -> active
+  AddMember {} -> active
+  JoinGroup {} -> active
+  AcceptMember {} -> active
+  MemberRole {} -> active
+  BlockForAll {} -> active
+  RemoveMembers {} -> active
+  LeaveGroup _ -> active
+  AllowRelayGroup _ -> active
+  DeleteGroup _ -> active
+  ClearGroup _ -> active
+  ListMembers _ -> mempty
+  ListMemberSupportChats _ -> mempty
+  APIListGroups {} -> mempty
+  ListGroups _ _ -> mempty
+  UpdateGroupNames _ _ -> active
+  ShowGroupProfile _ -> mempty
+  UpdateGroupDescription _ _ -> active
+  ShowGroupDescription _ -> mempty
+  SetPublicGroupAccess _ _ -> active
+  CreateGroupLink _ _ -> active
+  GroupLinkMemberRole _ _ -> active
+  DeleteGroupLink _ -> active
+  ShowGroupLink _ -> mempty
+  SendGroupMessageQuote {} -> active
+  ClearNoteFolder -> active
+  LastChats _ -> mempty
+  LastMessages {} -> mempty
+  LastChatItemId _ _ -> mempty
+  ShowChatItem _ -> mempty
+  ShowChatItemInfo _ _ -> mempty
+  ShowLiveItems _ -> mempty
+  SendFile _ _ -> active
+  SendImage _ _ -> active
+  ForwardFile _ _ -> active
+  ForwardImage _ _ -> active
+  SendFileDescription _ _ -> active
+  ReceiveFile {} -> active
+  SetFileToReceive {} -> active
+  CancelFile {} -> active
+  FileStatus _ -> mempty
+  ShowProfile -> mempty
+  SetBotCommands _ -> active
+  UpdateProfile _ _ -> active
+  UpdateProfileImage _ -> active
+  UpdateProfileImageFromFile _ -> active
+  AddBadge _ -> active
+  APIRedeemBadgeCode {userId} -> touchProfile userId
+  APIPurchaseBadge {userId} -> touchProfile userId
+  APISetBadgeSubscriptionStatus {} -> active
+  APICreateBadgeInvoice {userId} -> touchProfile userId
+  APIGetBadgeState {} -> mempty
+  APIGetBadgeLedger {} -> mempty
+  APIAckBadgeAlert {userId} -> touchProfile userId
+  APIRequestBadge {userId} -> touchProfile userId
+  ShowProfileImage -> mempty
+  SetUserFeature _ _ -> active
+  SetContactFeature {} -> active
+  SetGroupFeature {} -> active
+  SetGroupFeatureRole {} -> active
+  SetGroupMemberAdmissionReview _ _ -> active
+  SetGroupChatLayout _ _ -> active
+  SetUserTimedMessages _ -> active
+  SetContactTimedMessages _ _ -> active
+  SetGroupTimedMessages _ _ -> active
+  SetLocalDeviceName _ -> mempty
+  ListRemoteHosts -> mempty
+  StartRemoteHost {} -> mempty
+  SwitchRemoteHost _ -> mempty
+  StopRemoteHost _ -> mempty
+  DeleteRemoteHost _ -> mempty
+  StoreRemoteFile {} -> mempty
+  GetRemoteFile {} -> mempty
+  ConnectRemoteCtrl {} -> mempty
+  FindKnownRemoteCtrl -> mempty
+  ConfirmRemoteCtrl _ -> mempty
+  VerifyRemoteCtrlSession {} -> mempty
+  ListRemoteCtrls -> mempty
+  StopRemoteCtrl -> mempty
+  DeleteRemoteCtrl _ -> mempty
+  APIUploadStandaloneFile _ _ -> mempty
+  APIDownloadStandaloneFile {} -> mempty
+  APIStandaloneFileInfo _ -> mempty
+  QuitChat -> mempty
+  ShowVersion -> mempty
+  DebugLocks -> mempty
+  DebugEvent _ -> mempty
+  GetAgentSubsTotal _ -> mempty
+  GetAgentServersSummary _ -> mempty
+  ResetAgentServersStats -> mempty
+  GetAgentSubs -> mempty
+  GetAgentSubsDetails -> mempty
+  GetAgentWorkers -> mempty
+  GetAgentWorkersDetails -> mempty
+  GetAgentQueuesInfo -> mempty
+  CustomChatCommand _ -> active
+  where
+    active = foldMap touchProfile activeUserId
+    contact contactId = touchChats [ChatKey CTDirect contactId]
+    group groupId = touchChats [ChatKey CTGroup groupId]
+    connection connId = touchChats [ChatKey CTContactConnection connId]
+    refChats ChatRef {chatType, chatId} = touchChats [ChatKey chatType chatId]
+    sendRefChats = \case
+      SRDirect contactId -> contact contactId
+      SRGroup groupId _ _ -> group groupId
+    receiptChats UserMsgReceiptSettings {clearOverrides}
+      | clearOverrides = TAll
+      | otherwise = mempty
 
 data SendRef
   = SRDirect ContactId
@@ -1629,6 +2351,7 @@ data ChatErrorType
   | CEConnectionUserChangeProhibited
   | CEPeerChatVRangeIncompatible
   | CERelayTestError {message :: String}
+  | CEWindowNotFound {windowId :: WindowId}
   | CEInternalError {message :: String}
   | CEException {message :: String}
   deriving (Show, Exception)
@@ -1829,12 +2552,23 @@ toView_ ev = do
   event <- case eventHook chatHooks of
     Just hook -> liftIO $ hook cc ev
     Nothing -> pure ev
-  atomically $
+  atomically $ do
+    markWindows cc $ either (const mempty) eventChats event
     readTVar session >>= \case
       Just (_, RCSessionConnected {remoteOutputQ})
         | either (const True) allowRemoteEvent event -> writeTBQueue remoteOutputQ event
       -- TODO potentially, it should hold some events while connecting
       _ -> writeTBQueue localQ (Nothing, event)
+
+touchWindows :: Touched -> CM' ()
+touchWindows touched = ask >>= \cc -> atomically $ markWindows cc touched
+
+markWindows :: ChatController -> Touched -> STM ()
+markWindows ChatController {windows, uiVersion} touched = do
+  ws <- readTVar windows
+  unless (M.null ws || touched == mempty) $ do
+    modifyTVar' uiVersion $ \(UIVersion v) -> UIVersion (v + 1)
+    forM_ ws $ \Window {spec = WindowSpec {userId}, dirty} -> modifyTVar' dirty $ markDirty userId touched
 
 withStore' :: (DB.Connection -> IO a) -> CM a
 withStore' action = withStore $ liftIO . action

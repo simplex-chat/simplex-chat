@@ -42,6 +42,7 @@ import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Shared (GroupMemberRole (..))
 import Simplex.Chat.Util (shuffle)
+import Simplex.Chat.Window (UIVersion (..))
 import Simplex.FileTransfer.Client.Presets (defaultXFTPServers)
 import Simplex.Messaging.Agent
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), InitialAgentServers (..), ServerCfg (..), allRoles, createAgentStore, defaultAgentConfig, presetServerCfg)
@@ -217,6 +218,9 @@ newChatController
         tempDirectory <- newTVarIO optTempDirectory
         assetsDirectory <- newTVarIO Nothing
         contactMergeEnabled <- newTVarIO True
+        windows <- newTVarIO M.empty
+        windowSeq <- newTVarIO 0
+        uiVersion <- newTVarIO $ UIVersion 0
         pure
           ChatController
             { firstTime = dbNew chatStore,
@@ -266,7 +270,10 @@ newChatController
               tempDirectory,
               assetsDirectory,
               logFilePath = logFile,
-              contactMergeEnabled
+              contactMergeEnabled,
+              windows,
+              windowSeq,
+              uiVersion
             }
       presetServers' :: PresetServers
       presetServers' = presetServers {operators = operators', netCfg = netCfg'}

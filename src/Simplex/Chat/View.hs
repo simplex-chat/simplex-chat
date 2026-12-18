@@ -125,6 +125,8 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
     | showIds -> viewConnDiffIds userDiff connDiff
     | otherwise -> viewConnDiffSummary userDiff connDiff
   CRApiChats u chats -> ttyUser u $ if testView then testViewChats chats else [viewJSON chats]
+  CRWindowOpened u wId frame -> ttyUser u ["window " <> viewJSON wId <> ": " <> viewJSON frame]
+  CRFrame frame -> [viewJSON frame]
   CRChats chats -> viewChats ts tz chats
   CRApiChat u chat _ -> ttyUser u $ if testView then testViewChat chat else [viewJSON chat]
   CRChatContentTypes cts -> [plain $ "Chat content types: " <> T.intercalate ", " (map (safeDecodeUtf8 . strEncode) cts)]
@@ -2948,6 +2950,7 @@ viewChatError isCmd logLevel testView = \case
     CEConnectionUserChangeProhibited -> ["incognito mode change prohibited for user"]
     CEPeerChatVRangeIncompatible -> ["peer chat protocol version range incompatible"]
     CERelayTestError e -> ["relay test error: " <> plain e]
+    CEWindowNotFound wId -> ["window not found: " <> viewJSON wId]
     CEInternalError e -> ["internal chat error: " <> plain e]
     CEException e -> ["exception: " <> plain e]
   -- e -> ["chat error: " <> sShow e]

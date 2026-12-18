@@ -107,6 +107,7 @@ import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Chat.Util (liftIOEither, zipWith3')
 import qualified Simplex.Chat.Util as U
 import Simplex.Chat.Web (webPreviewWorker)
+import Simplex.Chat.Window (ChatKey (ChatKey), Dirty (..), Frame (Frame), Marked (..), RowState (RowState), WindowChange (WindowChange), WindowId (WindowId), WindowState (..), WindowUpdate (..), emptyWindowState, firstRows, groupChats, heldAfterRead, noDirty, profileChats, touchChats, updateWindow)
 import Simplex.FileTransfer.Description (FileDescriptionURI (..), maxFileSizeHard)
 import Simplex.Messaging.Agent
 import Simplex.Messaging.Agent.Client (getAgentWorker, waitForUserNetwork, waitForWork, waitWhileSuspended, withWork_)
@@ -452,9 +453,13 @@ execChatCommand src s retryNum =
         Nothing -> execChatCommand' cmd retryNum
 
 execChatCommand' :: ChatCommand -> Int -> CM' (Either ChatError ChatResponse)
-execChatCommand' cmd retryNum = handleCommandError $ do
-  cxt <- chatStoreCxt
-  processChatCommand cxt (NRMInteractive' retryNum) cmd
+execChatCommand' cmd retryNum = do
+  r <- handleCommandError $ do
+    cxt <- chatStoreCxt
+    processChatCommand cxt (NRMInteractive' retryNum) cmd
+  activeUserId <- fmap (\User {userId} -> userId) <$> chatReadVar' currentUser
+  touchWindows $ commandChats activeUserId cmd <> either (const mempty) responseChats r
+  pure r
 
 execRemoteCommand :: RemoteHostId -> ChatCommand -> ByteString -> Int -> CM' (Either ChatError ChatResponse)
 execRemoteCommand rhId cmd s retryNum = handleCommandError $ getRemoteHostClient rhId >>= \rh -> processRemoteCommand rhId rh cmd s retryNum
@@ -466,6 +471,46 @@ handleCommandError a = runExceptT a `E.catches` ioErrors
       [ E.Handler $ \(e :: ExitCode) -> E.throwIO e,
         E.Handler $ pure . Left . fromSomeException
       ]
+
+getWindow :: WindowId -> CM Window
+getWindow wId = chatReadVar windows >>= maybe (throwChatError $ CEWindowNotFound wId) pure . M.lookup wId
+
+windowFrame :: StoreCxt -> [(WindowId, Window)] -> CM Frame
+windowFrame cxt ws = do
+  v <- chatReadVar uiVersion
+  Frame v . catMaybes <$> mapM (uncurry $ buildWindow cxt) ws
+
+buildWindow :: StoreCxt -> WindowId -> Window -> CM (Maybe WindowChange)
+buildWindow cxt wId w@Window {dirty, building} = do
+  r <- lift . E.bracket_ (atomically $ takeTMVar building) (atomically $ putTMVar building ()) . runExceptT $ do
+    d <- atomically $ swapTVar dirty noDirty
+    windowChange cxt wId w d `onChatError` atomically (modifyTVar' dirty $ \d' -> d' {marked = MRange})
+  liftEither r
+
+windowChange :: StoreCxt -> WindowId -> Window -> Dirty -> CM (Maybe WindowChange)
+windowChange cxt wId Window {spec = WindowSpec {userId, pendingConnections, query}, range, windowState} Dirty {marked, sentTo} = do
+  n <- readTVarIO range
+  st@WindowState {rows} <- readTVarIO windowState
+  (held, rowsRead, errs) <- case marked of
+    MChats ks | S.null ks -> pure (rows, M.empty, [])
+    _ -> withStore $ \db -> do
+      user <- getUser db userId
+      let readRows = fmap previewRows . liftIO . getWindowChatPreviews db cxt user pendingConnections query
+          readFirst = (\(rs, es) -> (firstRows n (fst <$> rs), rs, es)) <$> readRows (Left n)
+      case marked of
+        MRange -> readFirst
+        MChats ks -> do
+          (rs, es) <- readRows (Right $ S.toList ks)
+          maybe readFirst (\h -> pure (h, rs, es)) $ heldAfterRead n ks rows (fst <$> rs)
+  unless (null errs) $ toView $ CEvtChatErrors $ map ChatErrorStore errs
+  now <- liftIO getCurrentTime
+  let WindowUpdate {changedRows, newOrder, windowState = st'} = updateWindow now sentTo held st
+  atomically $ writeTVar windowState st'
+  pure $ case (mapMaybe (fmap snd . (`M.lookup` rowsRead)) changedRows, newOrder) of
+    ([], Nothing) -> Nothing
+    (cs, order_) -> Just $ WindowChange wId cs order_
+  where
+    previewRows ps = (M.fromList [(k, (RowState ts (LB.toStrict $ J.encode chat), chat)) | (k, ts, Right chat) <- ps], [e | (_, _, Left e) <- ps])
 
 parseChatCommand :: ByteString -> Either String ChatCommand
 parseChatCommand = A.parseOnly chatCommandP . B.dropWhileEnd isSpace
@@ -713,6 +758,28 @@ processChatCommand cxt nm = \case
     (errs, previews) <- partitionEithers <$> withFastStore' (\db -> getChatPreviews db cxt user pendingConnections pagination' query)
     unless (null errs) $ toView $ CEvtChatErrors (map ChatErrorStore errs)
     pure $ CRApiChats user previews
+  APIOpenWindow spec@WindowSpec {userId} count -> withUserId' userId $ \user -> do
+    ChatController {windows, windowSeq} <- ask
+    w <- Window spec <$> newTVarIO count <*> newTVarIO (Dirty MRange mempty) <*> newTVarIO emptyWindowState <*> newTMVarIO ()
+    wId <- atomically $ do
+      modifyTVar' windowSeq (+ 1)
+      wId <- WindowId <$> readTVar windowSeq
+      modifyTVar' windows $ M.insert wId w
+      pure wId
+    CRWindowOpened user wId <$> windowFrame cxt [(wId, w)]
+  APISetWindowRange wId count -> do
+    Window {range, dirty} <- getWindow wId
+    atomically $ do
+      writeTVar range count
+      modifyTVar' dirty $ \d -> d {marked = MRange}
+    ok_
+  APIGetFrame wIds -> do
+    ws <- mapM (\wId -> (wId,) <$> getWindow wId) wIds
+    CRFrame <$> windowFrame cxt (L.toList ws)
+  APICloseWindow wId -> do
+    _ <- getWindow wId
+    chatModifyVar windows $ M.delete wId
+    ok_
   APIGetChat (ChatRef cType cId scope_) contentFilter pagination search -> withUser $ \user -> case cType of
     -- TODO optimize queries calculating ChatStats, currently they're disabled
     CTDirect -> do
@@ -6481,6 +6548,7 @@ presentIssuedBadge user p@UserBadgePurchase {badgePurchaseId, shown} now
       forM_ cred_ $ \cred@(BadgeCredential _ _ _ info) ->
         when (presentDue cred) $ withUserProfileLock "presentIssuedBadge" $ do
           user' <- withStore $ \db -> setUserBadge db user (Just $ OwnBadge cred (mkBadgeStatus now (Just True) info))
+          lift $ touchWindows $ profileChats user'
           presentUserBadgeToContacts user'
   where
     shownCred = shownBadgeCredential user p
@@ -6500,6 +6568,7 @@ retireBadge user UserBadgePurchase {badgePurchaseId, shown}
       user' <- withStore $ \db -> do
         liftIO $ clearShownBadge db user badgePurchaseId
         setUserBadge db user Nothing
+      lift $ touchWindows $ profileChats user'
       True <$ presentUserBadgeToContacts user'
 
 -- | Waiting on the var rather than skipping an empty one is what catches a worker whose creator
@@ -6795,6 +6864,7 @@ runRelayGroupLinkChecks user = do
                     void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
                   else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo RSActive RSInactive
               _ -> pure ()
+            lift $ touchWindows $ groupChats gInfo
           _ -> pure ()
         sendRelayCapIfNeeded user g
     checkRelayInactiveGroups = do
@@ -6843,6 +6913,7 @@ expireContactChatItems user cxt globalTTL ctId =
         filesInfo <- withStore' $ \db -> getContactExpiredFileInfo db user ct expirationDate
         deleteCIFiles user filesInfo
         withStore' $ \db -> deleteContactExpiredCIs db user ct expirationDate
+        lift $ touchWindows $ touchChats [ChatKey CTDirect ctId]
 
 expireGroupChatItems :: User -> StoreCxt -> Int64 -> UTCTime -> GroupId -> CM ()
 expireGroupChatItems user cxt globalTTL createdAtCutoff groupId =
@@ -6856,6 +6927,7 @@ expireGroupChatItems user cxt globalTTL createdAtCutoff groupId =
         withStore' $ \db -> deleteGroupExpiredCIs db user gInfo expirationDate createdAtCutoff
         membersToDelete <- withStore' $ \db -> getGroupMembersForExpiration db cxt user gInfo
         forM_ membersToDelete $ \m -> withStore' $ \db -> deleteGroupMember db user m
+        lift $ touchWindows $ groupChats gInfo
 
 withExpirationDate :: Int64 -> Maybe Int64 -> (UTCTime -> CM ()) -> CM ()
 withExpirationDate globalTTL chatItemTTL action = do
@@ -6946,6 +7018,16 @@ chatCommandP =
               <*> optional (A.space *> paginationByTimeP)
               <*> (A.space *> jsonP <|> pure clqNoFilters)
            ),
+      "/_window open chats "
+        *> ( (\uId pcc n q -> APIOpenWindow (WindowSpec uId pcc q) n)
+              <$> A.decimal
+              <*> (" pcc=on" $> True <|> " pcc=off" $> False <|> pure False)
+              <*> (" count=" *> A.decimal)
+              <*> (A.space *> jsonP <|> pure clqNoFilters)
+           ),
+      "/_window range " *> (APISetWindowRange <$> strP <* " count=" <*> A.decimal),
+      "/_window close " *> (APICloseWindow <$> strP),
+      "/_frame " *> (APIGetFrame <$> strP),
       "/_get chat " *> (APIGetChat <$> chatRefP <*> optional (" content=" *> strP) <* A.space <*> chatPaginationP <*> optional (" search=" *> textP)),
       "/_get content types " *> (APIGetChatContentTypes <$> chatRefP),
       "/_get items " *> (APIGetChatItems <$> chatPaginationP <*> optional (" search=" *> textP)),

@@ -45,6 +45,7 @@ module Simplex.Chat.Store.Messages
     createNewChatItemNoMsg,
     createNewChatItem_,
     getChatPreviews,
+    getWindowChatPreviews,
     checkContactHasItems,
     getChatContentTypes,
     getDirectChat,
@@ -159,7 +160,7 @@ import Data.ByteString.Char8 (ByteString)
 import Data.Char (toLower)
 import Data.Either (fromRight, rights)
 import Data.Int (Int64)
-import Data.List (sortBy)
+import Data.List (sortBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
@@ -183,6 +184,7 @@ import Simplex.Chat.Store.NoteFolders
 import Simplex.Chat.Store.Shared
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Shared
+import Simplex.Chat.Window (ChatKey (ChatKey))
 import Simplex.Messaging.Agent.Protocol (AgentMsgId, ConnId, MsgMeta (..), UserId)
 import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', maybeFirstRow)
 import Simplex.Messaging.Agent.Store.Common (withSavepoint)
@@ -756,43 +758,77 @@ getChatItemQuote_ db User {userId, userContactId} chatDirection QuotedMsg {msgRe
 
 getChatPreviews :: DB.Connection -> StoreCxt -> User -> Bool -> PaginationByTime -> ChatListQuery -> IO [Either StoreError AChat]
 getChatPreviews db cxt user withPCC pagination query = do
-  directChats <- findDirectChatPreviews_ db user pagination query
-  groupChats <- findGroupChatPreviews_ db user pagination query
-  localChats <- findLocalChatPreviews_ db user pagination query
-  cReqChats <- getContactRequestChatPreviews_ db user pagination query
-  connChats <- if withPCC then getContactConnectionChatPreviews_ db user pagination query else pure []
+  directChats <- findDirectChatPreviews_ db user (PRPage pagination) query
+  groupChats <- findGroupChatPreviews_ db user (PRPage pagination) query
+  localChats <- findLocalChatPreviews_ db user (PRPage pagination) query
+  cReqChats <- getContactRequestChatPreviews_ db user (PRPage pagination) query
+  connChats <- if withPCC then getContactConnectionChatPreviews_ db user (PRPage pagination) query else pure []
   let refs = sortTake $ concat [directChats, groupChats, localChats, cReqChats, connChats]
+  getPreviewsOf db cxt user refs
+  where
+    sortTake = case pagination of
+      PTLast count -> take count . sortBy (comparing $ Down . previewTs)
+      PTAfter _ count -> reverse . take count . sortBy (comparing previewTs)
+      PTBefore _ count -> take count . sortBy (comparing $ Down . previewTs)
+
+getWindowChatPreviews :: DB.Connection -> StoreCxt -> User -> Bool -> ChatListQuery -> Either Int [ChatKey] -> IO [(ChatKey, UTCTime, Either StoreError AChat)]
+getWindowChatPreviews db cxt user withPCC query rows = do
+  directChats <- previews CTDirect findDirectChatPreviews_
+  groupChats <- previews CTGroup findGroupChatPreviews_
+  localChats <- previews CTLocal findLocalChatPreviews_
+  cReqChats <- previews CTContactRequest getContactRequestChatPreviews_
+  connChats <- if withPCC then previews CTContactConnection getContactConnectionChatPreviews_ else pure []
+  let refs = either take (const id) rows $ sortOn windowOrder $ concat [directChats, groupChats, localChats, cReqChats, connChats]
+  zipWith (\ref -> (previewKey ref,previewTs ref,)) refs <$> getPreviewsOf db cxt user refs
+  where
+    previews :: ChatType -> (DB.Connection -> User -> PreviewRange -> ChatListQuery -> IO [AChatPreviewData]) -> IO [AChatPreviewData]
+    previews cType findPreviews = case rows of
+      Left count -> findPreviews db user (PRFirst count) query
+      Right keys -> case [cId | ChatKey cType' cId <- keys, cType' == cType] of
+        [] -> pure []
+        ids -> findPreviews db user (PRIds ids) query
+    windowOrder ref = let ChatKey cType cId = previewKey ref in (Down $ previewTs ref, cType, Down cId)
+
+getPreviewsOf :: DB.Connection -> StoreCxt -> User -> [AChatPreviewData] -> IO [Either StoreError AChat]
+getPreviewsOf db cxt user refs = do
   directPreview <- getDirectChatPreviews_ db cxt user refs
   groupPreview <- getGroupChatPreviews_ db cxt user refs
   mapM (runExceptT <$> getChatPreview directPreview groupPreview) refs
   where
-    ts :: AChatPreviewData -> UTCTime
-    ts (ACPD _ cpd) = case cpd of
-      (DirectChatPD t _ _ _) -> t
-      (GroupChatPD t _ _ _) -> t
-      (LocalChatPD t _ _ _) -> t
-      (ContactRequestPD t _) -> t
-      (ContactConnectionPD t _) -> t
-    sortTake = case pagination of
-      PTLast count -> take count . sortBy (comparing $ Down . ts)
-      PTAfter _ count -> reverse . take count . sortBy (comparing ts)
-      PTBefore _ count -> take count . sortBy (comparing $ Down . ts)
     getChatPreview :: (ChatPreviewData 'CTDirect -> Either StoreError AChat) -> (ChatPreviewData 'CTGroup -> Either StoreError AChat) -> AChatPreviewData -> ExceptT StoreError IO AChat
     getChatPreview directPreview groupPreview (ACPD cType cpd) = case cType of
       SCTDirect -> liftEither $ directPreview cpd
       SCTGroup -> liftEither $ groupPreview cpd
       SCTLocal -> getLocalChatPreview_ db user cpd
-      SCTContactRequest -> let (ContactRequestPD _ chat) = cpd in pure chat
-      SCTContactConnection -> let (ContactConnectionPD _ chat) = cpd in pure chat
+      SCTContactRequest -> let (ContactRequestPD _ _ chat) = cpd in pure chat
+      SCTContactConnection -> let (ContactConnectionPD _ _ chat) = cpd in pure chat
+
+data PreviewRange = PRPage PaginationByTime | PRFirst Int | PRIds [Int64]
 
 data ChatPreviewData (c :: ChatType) where
   DirectChatPD :: UTCTime -> ContactId -> Maybe ChatItemId -> ChatStats -> ChatPreviewData 'CTDirect
   GroupChatPD :: UTCTime -> GroupId -> Maybe ChatItemId -> ChatStats -> ChatPreviewData 'CTGroup
   LocalChatPD :: UTCTime -> NoteFolderId -> Maybe ChatItemId -> ChatStats -> ChatPreviewData 'CTLocal
-  ContactRequestPD :: UTCTime -> AChat -> ChatPreviewData 'CTContactRequest
-  ContactConnectionPD :: UTCTime -> AChat -> ChatPreviewData 'CTContactConnection
+  ContactRequestPD :: UTCTime -> Int64 -> AChat -> ChatPreviewData 'CTContactRequest
+  ContactConnectionPD :: UTCTime -> Int64 -> AChat -> ChatPreviewData 'CTContactConnection
 
 data AChatPreviewData = forall c. ChatTypeI c => ACPD (SChatType c) (ChatPreviewData c)
+
+previewTs :: AChatPreviewData -> UTCTime
+previewTs (ACPD _ cpd) = case cpd of
+  (DirectChatPD t _ _ _) -> t
+  (GroupChatPD t _ _ _) -> t
+  (LocalChatPD t _ _ _) -> t
+  (ContactRequestPD t _ _) -> t
+  (ContactConnectionPD t _ _) -> t
+
+previewKey :: AChatPreviewData -> ChatKey
+previewKey (ACPD _ cpd) = case cpd of
+  DirectChatPD _ contactId _ _ -> ChatKey CTDirect contactId
+  GroupChatPD _ groupId _ _ -> ChatKey CTGroup groupId
+  LocalChatPD _ noteFolderId _ _ -> ChatKey CTLocal noteFolderId
+  ContactRequestPD _ contactRequestId _ -> ChatKey CTContactRequest contactRequestId
+  ContactConnectionPD _ connId _ -> ChatKey CTContactConnection connId
 
 type ChatStatsRow = (Int, ChatItemId, BoolInt)
 
@@ -806,7 +842,7 @@ toGroupStats :: GroupStatsRow -> ChatStats
 toGroupStats (unreadCount, unreadMentions, unreadSilent, unreadHighPriority, reportsCount, minUnreadItemId, BI unreadChat) =
   ChatStats {unreadCount, unreadMentions, unreadSilent = IntDef unreadSilent, unreadHighPriority = IntDef unreadHighPriority, reportsCount, minUnreadItemId, unreadChat}
 
-findDirectChatPreviews_ :: DB.Connection -> User -> PaginationByTime -> ChatListQuery -> IO [AChatPreviewData]
+findDirectChatPreviews_ :: DB.Connection -> User -> PreviewRange -> ChatListQuery -> IO [AChatPreviewData]
 findDirectChatPreviews_ db User {userId} pagination clq =
   map toPreview <$> getPreviews
   where
@@ -900,9 +936,11 @@ findDirectChatPreviews_ db User {userId} pagination clq =
         queryWithPagination q p
     queryWithPagination :: ToRow p => Query -> p -> IO [(ContactId, UTCTime, Maybe ChatItemId) :. ChatStatsRow :. Only Int]
     queryWithPagination query params = case pagination of
-      PTLast count -> DB.query db (query <> " ORDER BY ct.chat_ts DESC LIMIT ?") (params :. Only count)
-      PTAfter ts count -> DB.query db (query <> " AND ct.chat_ts > ? ORDER BY ct.chat_ts ASC LIMIT ?") (params :. (ts, count))
-      PTBefore ts count -> DB.query db (query <> " AND ct.chat_ts < ? ORDER BY ct.chat_ts DESC LIMIT ?") (params :. (ts, count))
+      PRPage (PTLast count) -> DB.query db (query <> " ORDER BY ct.chat_ts DESC LIMIT ?") (params :. Only count)
+      PRPage (PTAfter ts count) -> DB.query db (query <> " AND ct.chat_ts > ? ORDER BY ct.chat_ts ASC LIMIT ?") (params :. (ts, count))
+      PRPage (PTBefore ts count) -> DB.query db (query <> " AND ct.chat_ts < ? ORDER BY ct.chat_ts DESC LIMIT ?") (params :. (ts, count))
+      PRFirst count -> DB.query db (query <> " ORDER BY ct.chat_ts DESC, ct.contact_id DESC LIMIT ?") (params :. Only count)
+      PRIds ids -> DB.query db (query <> " AND ct.contact_id" <> inIdList) (params :. Only (IdList ids))
 
 getDirectChatPreviews_ :: DB.Connection -> StoreCxt -> User -> [AChatPreviewData] -> IO (ChatPreviewData 'CTDirect -> Either StoreError AChat)
 getDirectChatPreviews_ db cxt user refs = do
@@ -923,7 +961,7 @@ getDirectChatPreviews_ db cxt user refs = do
     itemIds :: [ChatItemId]
     itemIds = [itemId | ACPD _ (DirectChatPD _ _ (Just itemId) _) <- refs]
 
-findGroupChatPreviews_ :: DB.Connection -> User -> PaginationByTime -> ChatListQuery -> IO [AChatPreviewData]
+findGroupChatPreviews_ :: DB.Connection -> User -> PreviewRange -> ChatListQuery -> IO [AChatPreviewData]
 findGroupChatPreviews_ db User {userId} pagination clq =
   map toPreview <$> getPreviews
   where
@@ -1029,9 +1067,11 @@ findGroupChatPreviews_ db User {userId} pagination clq =
         queryWithPagination q p
     queryWithPagination :: ToRow p => Query -> p -> IO [(GroupId, UTCTime, Maybe ChatItemId) :. GroupStatsRow]
     queryWithPagination query params = case pagination of
-      PTLast count -> DB.query db (query <> " ORDER BY g.chat_ts DESC LIMIT ?") (params :. Only count)
-      PTAfter ts count -> DB.query db (query <> " AND g.chat_ts > ? ORDER BY g.chat_ts ASC LIMIT ?") (params :. (ts, count))
-      PTBefore ts count -> DB.query db (query <> " AND g.chat_ts < ? ORDER BY g.chat_ts DESC LIMIT ?") (params :. (ts, count))
+      PRPage (PTLast count) -> DB.query db (query <> " ORDER BY g.chat_ts DESC LIMIT ?") (params :. Only count)
+      PRPage (PTAfter ts count) -> DB.query db (query <> " AND g.chat_ts > ? ORDER BY g.chat_ts ASC LIMIT ?") (params :. (ts, count))
+      PRPage (PTBefore ts count) -> DB.query db (query <> " AND g.chat_ts < ? ORDER BY g.chat_ts DESC LIMIT ?") (params :. (ts, count))
+      PRFirst count -> DB.query db (query <> " ORDER BY g.chat_ts DESC, g.group_id DESC LIMIT ?") (params :. Only count)
+      PRIds ids -> DB.query db (query <> " AND g.group_id" <> inIdList) (params :. Only (IdList ids))
 
 getGroupChatPreviews_ :: DB.Connection -> StoreCxt -> User -> [AChatPreviewData] -> IO (ChatPreviewData 'CTGroup -> Either StoreError AChat)
 getGroupChatPreviews_ db cxt user@User {userContactId} refs = do
@@ -1059,7 +1099,7 @@ getGroupChatPreviews_ db cxt user@User {userContactId} refs = do
 itemRowsById :: [ChatItemRow :. r] -> Map ChatItemId (ChatItemRow :. r)
 itemRowsById = M.fromListWith (\_ row -> row) . map (\row@(((itemId, _, _, _, _, _, _, _) :. _) :. _) -> (itemId, row))
 
-findLocalChatPreviews_ :: DB.Connection -> User -> PaginationByTime -> ChatListQuery -> IO [AChatPreviewData]
+findLocalChatPreviews_ :: DB.Connection -> User -> PreviewRange -> ChatListQuery -> IO [AChatPreviewData]
 findLocalChatPreviews_ db User {userId} pagination clq =
   map toPreview <$> getPreviews
   where
@@ -1129,9 +1169,11 @@ findLocalChatPreviews_ db User {userId} pagination clq =
       CLQSearch {} -> pure []
     queryWithPagination :: ToRow p => Query -> p -> IO [(NoteFolderId, UTCTime, Maybe ChatItemId) :. ChatStatsRow]
     queryWithPagination query params = case pagination of
-      PTLast count -> DB.query db (query <> " ORDER BY nf.chat_ts DESC LIMIT ?") (params :. Only count)
-      PTAfter ts count -> DB.query db (query <> " AND nf.chat_ts > ? ORDER BY nf.chat_ts ASC LIMIT ?") (params :. (ts, count))
-      PTBefore ts count -> DB.query db (query <> " AND nf.chat_ts < ? ORDER BY nf.chat_ts DESC LIMIT ?") (params :. (ts, count))
+      PRPage (PTLast count) -> DB.query db (query <> " ORDER BY nf.chat_ts DESC LIMIT ?") (params :. Only count)
+      PRPage (PTAfter ts count) -> DB.query db (query <> " AND nf.chat_ts > ? ORDER BY nf.chat_ts ASC LIMIT ?") (params :. (ts, count))
+      PRPage (PTBefore ts count) -> DB.query db (query <> " AND nf.chat_ts < ? ORDER BY nf.chat_ts DESC LIMIT ?") (params :. (ts, count))
+      PRFirst count -> DB.query db (query <> " ORDER BY nf.chat_ts DESC, nf.note_folder_id DESC LIMIT ?") (params :. Only count)
+      PRIds ids -> DB.query db (query <> " AND nf.note_folder_id" <> inIdList) (params :. Only (IdList ids))
 
 getLocalChatPreview_ :: DB.Connection -> User -> ChatPreviewData 'CTLocal -> ExceptT StoreError IO AChat
 getLocalChatPreview_ db user (LocalChatPD _ noteFolderId lastItemId_ stats) = do
@@ -1186,7 +1228,7 @@ toLocalChatItem currentTs ((itemId, itemTs, AMsgDirection msgDir, itemContentTex
     ciTimed :: Maybe CITimed
     ciTimed = timedTTL >>= \ttl -> Just CITimed {ttl, deleteAt = timedDeleteAt}
 
-getContactRequestChatPreviews_ :: DB.Connection -> User -> PaginationByTime -> ChatListQuery -> IO [AChatPreviewData]
+getContactRequestChatPreviews_ :: DB.Connection -> User -> PreviewRange -> ChatListQuery -> IO [AChatPreviewData]
 getContactRequestChatPreviews_ db User {userId} pagination clq = do
   currentTs <- getCurrentTime
   case clq of
@@ -1224,16 +1266,18 @@ getContactRequestChatPreviews_ db User {userId} pagination clq = do
       |]
     params search = let s = map toLower search in (userId, userId, s, s, s, s)
     getPreviews search = case pagination of
-      PTLast count -> DB.query db (query <> " ORDER BY cr.updated_at DESC LIMIT ?") (params search :. Only count)
-      PTAfter ts count -> DB.query db (query <> " AND cr.updated_at > ? ORDER BY cr.updated_at ASC LIMIT ?") (params search :. (ts, count))
-      PTBefore ts count -> DB.query db (query <> " AND cr.updated_at < ? ORDER BY cr.updated_at DESC LIMIT ?") (params search :. (ts, count))
+      PRPage (PTLast count) -> DB.query db (query <> " ORDER BY cr.updated_at DESC LIMIT ?") (params search :. Only count)
+      PRPage (PTAfter ts count) -> DB.query db (query <> " AND cr.updated_at > ? ORDER BY cr.updated_at ASC LIMIT ?") (params search :. (ts, count))
+      PRPage (PTBefore ts count) -> DB.query db (query <> " AND cr.updated_at < ? ORDER BY cr.updated_at DESC LIMIT ?") (params search :. (ts, count))
+      PRFirst count -> DB.query db (query <> " ORDER BY cr.updated_at DESC, cr.contact_request_id DESC LIMIT ?") (params search :. Only count)
+      PRIds ids -> DB.query db (query <> " AND cr.contact_request_id" <> inIdList) (params search :. Only (IdList ids))
     toPreview :: UTCTime -> ContactRequestRow -> AChatPreviewData
     toPreview now cReqRow =
-      let cReq@UserContactRequest {updatedAt} = toContactRequest now cReqRow
+      let cReq@UserContactRequest {contactRequestId, updatedAt} = toContactRequest now cReqRow
           aChat = AChat SCTContactRequest $ Chat (ContactRequest cReq) [] emptyChatStats
-       in ACPD SCTContactRequest $ ContactRequestPD updatedAt aChat
+       in ACPD SCTContactRequest $ ContactRequestPD updatedAt contactRequestId aChat
 
-getContactConnectionChatPreviews_ :: DB.Connection -> User -> PaginationByTime -> ChatListQuery -> IO [AChatPreviewData]
+getContactConnectionChatPreviews_ :: DB.Connection -> User -> PreviewRange -> ChatListQuery -> IO [AChatPreviewData]
 getContactConnectionChatPreviews_ db User {userId} pagination clq = case clq of
   CLQFilters {favorite = False, unread = False} -> map toPreview <$> getPreviews ""
   CLQFilters {favorite = True, unread = False} -> pure []
@@ -1258,14 +1302,16 @@ getContactConnectionChatPreviews_ db User {userId} pagination clq = case clq of
       |]
     params search = (userId, ConnContact, ConnPrepared, search)
     getPreviews search = case pagination of
-      PTLast count -> DB.query db (query <> " ORDER BY updated_at DESC LIMIT ?") (params search :. Only count)
-      PTAfter ts count -> DB.query db (query <> " AND updated_at > ? ORDER BY updated_at ASC LIMIT ?") (params search :. (ts, count))
-      PTBefore ts count -> DB.query db (query <> " AND updated_at < ? ORDER BY updated_at DESC LIMIT ?") (params search :. (ts, count))
+      PRPage (PTLast count) -> DB.query db (query <> " ORDER BY updated_at DESC LIMIT ?") (params search :. Only count)
+      PRPage (PTAfter ts count) -> DB.query db (query <> " AND updated_at > ? ORDER BY updated_at ASC LIMIT ?") (params search :. (ts, count))
+      PRPage (PTBefore ts count) -> DB.query db (query <> " AND updated_at < ? ORDER BY updated_at DESC LIMIT ?") (params search :. (ts, count))
+      PRFirst count -> DB.query db (query <> " ORDER BY updated_at DESC, connection_id DESC LIMIT ?") (params search :. Only count)
+      PRIds ids -> DB.query db (query <> " AND connection_id" <> inIdList) (params search :. Only (IdList ids))
     toPreview :: (Int64, ConnId, ConnStatus, Maybe ByteString, Maybe Int64, Maybe GroupLinkId, Maybe Int64, Maybe ConnReqInvitation, Maybe ShortLinkInvitation, LocalAlias, UTCTime, UTCTime) -> AChatPreviewData
     toPreview connRow =
-      let conn@PendingContactConnection {updatedAt} = toPendingContactConnection connRow
+      let conn@PendingContactConnection {pccConnId, updatedAt} = toPendingContactConnection connRow
           aChat = AChat SCTContactConnection $ Chat (ContactConnection conn) [] emptyChatStats
-       in ACPD SCTContactConnection $ ContactConnectionPD updatedAt aChat
+       in ACPD SCTContactConnection $ ContactConnectionPD updatedAt pccConnId aChat
 
 checkContactHasItems :: DB.Connection -> User -> Contact -> IO Bool
 checkContactHasItems db User {userId} Contact {contactId} = do

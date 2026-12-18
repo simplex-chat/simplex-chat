@@ -106,6 +106,7 @@ library
       Simplex.Chat.Types.UITheme
       Simplex.Chat.Util
       Simplex.Chat.Web
+      Simplex.Chat.Window
   if !flag(client_library)
       exposed-modules:
           Simplex.Chat.Bot
