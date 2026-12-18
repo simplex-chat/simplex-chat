@@ -1,0 +1,205 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 12:00:00 +0000
+Subject: [PATCH] stb_image_resize: read input rows and write output rows
+ through callbacks
+
+stbir_resize_rows takes each input row from input_row and encodes each output row into the memory that output_row returns, so that a picture is resized while it is decoded, without its whole input and output frames.  With STBIR_EDGE_CLAMP, both loops request the input rows in nondecreasing order and the output rows in increasing order; an output row is complete when the next one is requested or the call returns.  The arithmetic is unchanged, so the output equals that of stbir_resize_region.
+---
+ stb_image_resize.h | 59 +++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 46 insertions(+), 13 deletions(-)
+
+diff --git a/stb_image_resize.h b/stb_image_resize.h
+index e2e8d15..48e72e6 100644
+--- a/stb_image_resize.h
++++ b/stb_image_resize.h
+@@ -375,6 +375,14 @@ STBIRDEF int stbir_resize_region(  const void *input_pixels , int input_w , int
+                                    float s0, float t0, float s1, float t1);
+ // (s0, t0) & (s1, t1) are the top-left and bottom right corner (uv addressing style: [0, 1]x[0, 1]) of a region of the input image to use.
+ 
++STBIRDEF int stbir_resize_rows(    const void* (*input_row)(void* context, int y), int input_w , int input_h ,
++                                         void* (*output_row)(void* context, int y), int output_w, int output_h, void* row_context,
++                                   stbir_datatype datatype,
++                                   int num_channels, int alpha_channel, int flags,
++                                   stbir_edge edge_mode_horizontal, stbir_edge edge_mode_vertical,
++                                   stbir_filter filter_horizontal,  stbir_filter filter_vertical,
++                                   stbir_colorspace space, void *alloc_context);
++
+ //
+ //
+ ////   end header file   /////////////////////////////////////////////////////
+@@ -505,6 +513,10 @@ typedef struct
+     int output_h;
+     int output_stride_bytes;
+ 
++    const void* (*input_row)(void* context, int y);
++    void* (*output_row)(void* context, int y);
++    void* row_context;
++
+     float s0, t0, s1, t1;
+ 
+     float horizontal_shift; // Units: output pixels
+@@ -1331,7 +1343,7 @@ static void stbir__decode_scanline(stbir__info* stbir_info, int n)
+     stbir_edge edge_horizontal = stbir_info->edge_horizontal;
+     stbir_edge edge_vertical = stbir_info->edge_vertical;
+     size_t in_buffer_row_offset = stbir__edge_wrap(edge_vertical, n, stbir_info->input_h) * input_stride_bytes;
+-    const void* input_data = (char *) stbir_info->input_data + in_buffer_row_offset;
++    const void* input_data;
+     int max_x = input_w + stbir_info->horizontal_filter_pixel_margin;
+     int decode = STBIR__DECODE(type, colorspace);
+ 
+@@ -1347,6 +1359,9 @@ static void stbir__decode_scanline(stbir__info* stbir_info, int n)
+         return;
+     }
+ 
++    input_data = stbir_info->input_row ? stbir_info->input_row(stbir_info->row_context, stbir__edge_wrap(edge_vertical, n, stbir_info->input_h))
++                                       : (char *) stbir_info->input_data + in_buffer_row_offset;
++
+     switch (decode)
+     {
+     case STBIR__DECODE(STBIR_TYPE_UINT8, STBIR_COLORSPACE_LINEAR):
+@@ -2078,7 +2093,7 @@ static void stbir__resample_vertical_upsample(stbir__info* stbir_info, int n)
+             }
+             break;
+     }
+-    stbir__encode_scanline(stbir_info, output_w, (char *) output_data + output_row_start, encode_buffer, channels, alpha_channel, decode);
++    stbir__encode_scanline(stbir_info, output_w, stbir_info->output_row ? stbir_info->output_row(stbir_info->row_context, n) : (char *) output_data + output_row_start, encode_buffer, channels, alpha_channel, decode);
+ }
+ 
+ static void stbir__resample_vertical_downsample(stbir__info* stbir_info, int n)
+@@ -2241,7 +2256,7 @@ static void stbir__empty_ring_buffer(stbir__info* stbir_info, int first_necessar
+             {
+                 int output_row_start = stbir_info->ring_buffer_first_scanline * output_stride_bytes;
+                 float* ring_buffer_entry = stbir__get_ring_buffer_entry(ring_buffer, stbir_info->ring_buffer_begin_index, ring_buffer_length);
+-                stbir__encode_scanline(stbir_info, output_w, (char *) output_data + output_row_start, ring_buffer_entry, channels, alpha_channel, decode);
++                stbir__encode_scanline(stbir_info, output_w, stbir_info->output_row ? stbir_info->output_row(stbir_info->row_context, stbir_info->ring_buffer_first_scanline) : (char *) output_data + output_row_start, ring_buffer_entry, channels, alpha_channel, decode);
+                 STBIR_PROGRESS_REPORT((float)stbir_info->ring_buffer_first_scanline / stbir_info->output_h);
+             }
+ 
+@@ -2530,6 +2545,7 @@ static int stbir__resize_arbitrary(
+     void *alloc_context,
+     const void* input_data, int input_w, int input_h, int input_stride_in_bytes,
+     void* output_data, int output_w, int output_h, int output_stride_in_bytes,
++    const void* (*input_row)(void* context, int y), void* (*output_row)(void* context, int y), void* row_context,
+     float s0, float t0, float s1, float t1, float *transform,
+     int channels, int alpha_channel, stbir_uint32 flags, stbir_datatype type,
+     stbir_filter h_filter, stbir_filter v_filter,
+@@ -2541,6 +2557,9 @@ static int stbir__resize_arbitrary(
+     void* extra_memory;
+ 
+     stbir__setup(&info, input_w, input_h, output_w, output_h, channels);
++    info.input_row = input_row;
++    info.output_row = output_row;
++    info.row_context = row_context;
+     stbir__calculate_transform(&info, s0,t0,s1,t1,transform);
+     stbir__choose_filter(&info, h_filter, v_filter);
+     memory_required = stbir__calculate_memory(&info);
+@@ -2565,7 +2584,7 @@ STBIRDEF int stbir_resize_uint8(     const unsigned char *input_pixels , int inp
+                                      int num_channels)
+ {
+     return stbir__resize_arbitrary(NULL, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         0,0,1,1,NULL,num_channels,-1,0, STBIR_TYPE_UINT8, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT,
+         STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP, STBIR_COLORSPACE_LINEAR);
+ }
+@@ -2575,7 +2594,7 @@ STBIRDEF int stbir_resize_float(     const float *input_pixels , int input_w , i
+                                      int num_channels)
+ {
+     return stbir__resize_arbitrary(NULL, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         0,0,1,1,NULL,num_channels,-1,0, STBIR_TYPE_FLOAT, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT,
+         STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP, STBIR_COLORSPACE_LINEAR);
+ }
+@@ -2585,7 +2604,7 @@ STBIRDEF int stbir_resize_uint8_srgb(const unsigned char *input_pixels , int inp
+                                      int num_channels, int alpha_channel, int flags)
+ {
+     return stbir__resize_arbitrary(NULL, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         0,0,1,1,NULL,num_channels,alpha_channel,flags, STBIR_TYPE_UINT8, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT,
+         STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP, STBIR_COLORSPACE_SRGB);
+ }
+@@ -2596,7 +2615,7 @@ STBIRDEF int stbir_resize_uint8_srgb_edgemode(const unsigned char *input_pixels
+                                               stbir_edge edge_wrap_mode)
+ {
+     return stbir__resize_arbitrary(NULL, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         0,0,1,1,NULL,num_channels,alpha_channel,flags, STBIR_TYPE_UINT8, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT,
+         edge_wrap_mode, edge_wrap_mode, STBIR_COLORSPACE_SRGB);
+ }
+@@ -2608,7 +2627,7 @@ STBIRDEF int stbir_resize_uint8_generic( const unsigned char *input_pixels , int
+                                          void *alloc_context)
+ {
+     return stbir__resize_arbitrary(alloc_context, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         0,0,1,1,NULL,num_channels,alpha_channel,flags, STBIR_TYPE_UINT8, filter, filter,
+         edge_wrap_mode, edge_wrap_mode, space);
+ }
+@@ -2620,7 +2639,7 @@ STBIRDEF int stbir_resize_uint16_generic(const stbir_uint16 *input_pixels  , int
+                                          void *alloc_context)
+ {
+     return stbir__resize_arbitrary(alloc_context, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         0,0,1,1,NULL,num_channels,alpha_channel,flags, STBIR_TYPE_UINT16, filter, filter,
+         edge_wrap_mode, edge_wrap_mode, space);
+ }
+@@ -2633,7 +2652,7 @@ STBIRDEF int stbir_resize_float_generic( const float *input_pixels         , int
+                                          void *alloc_context)
+ {
+     return stbir__resize_arbitrary(alloc_context, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         0,0,1,1,NULL,num_channels,alpha_channel,flags, STBIR_TYPE_FLOAT, filter, filter,
+         edge_wrap_mode, edge_wrap_mode, space);
+ }
+@@ -2648,7 +2667,7 @@ STBIRDEF int stbir_resize(         const void *input_pixels , int input_w , int
+                                    stbir_colorspace space, void *alloc_context)
+ {
+     return stbir__resize_arbitrary(alloc_context, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         0,0,1,1,NULL,num_channels,alpha_channel,flags, datatype, filter_horizontal, filter_vertical,
+         edge_mode_horizontal, edge_mode_vertical, space);
+ }
+@@ -2670,7 +2689,7 @@ STBIRDEF int stbir_resize_subpixel(const void *input_pixels , int input_w , int
+     transform[2] = x_offset;
+     transform[3] = y_offset;
+     return stbir__resize_arbitrary(alloc_context, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         0,0,1,1,transform,num_channels,alpha_channel,flags, datatype, filter_horizontal, filter_vertical,
+         edge_mode_horizontal, edge_mode_vertical, space);
+ }
+@@ -2685,11 +2704,25 @@ STBIRDEF int stbir_resize_region(  const void *input_pixels , int input_w , int
+                                    float s0, float t0, float s1, float t1)
+ {
+     return stbir__resize_arbitrary(alloc_context, input_pixels, input_w, input_h, input_stride_in_bytes,
+-        output_pixels, output_w, output_h, output_stride_in_bytes,
++        output_pixels, output_w, output_h, output_stride_in_bytes, NULL, NULL, NULL,
+         s0,t0,s1,t1,NULL,num_channels,alpha_channel,flags, datatype, filter_horizontal, filter_vertical,
+         edge_mode_horizontal, edge_mode_vertical, space);
+ }
+ 
++STBIRDEF int stbir_resize_rows(    const void* (*input_row)(void* context, int y), int input_w , int input_h ,
++                                         void* (*output_row)(void* context, int y), int output_w, int output_h, void* row_context,
++                                   stbir_datatype datatype,
++                                   int num_channels, int alpha_channel, int flags,
++                                   stbir_edge edge_mode_horizontal, stbir_edge edge_mode_vertical,
++                                   stbir_filter filter_horizontal,  stbir_filter filter_vertical,
++                                   stbir_colorspace space, void *alloc_context)
++{
++    return stbir__resize_arbitrary(alloc_context, NULL, input_w, input_h, 0,
++        NULL, output_w, output_h, 0, input_row, output_row, row_context,
++        0,0,1,1,NULL,num_channels,alpha_channel,flags, datatype, filter_horizontal, filter_vertical,
++        edge_mode_horizontal, edge_mode_vertical, space);
++}
++
+ #endif // STB_IMAGE_RESIZE_IMPLEMENTATION
+ 
+ /*

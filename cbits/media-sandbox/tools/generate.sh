@@ -12,7 +12,7 @@ work=$gen/work
 src=$work/src
 cc="$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -msimd128 -ffile-prefix-map=$root=."
 link="-mexec-model=reactor -Wl,--import-memory -Wl,--stack-first -Wl,-z,stack-size=1048576"
-read -ra selected <<< "${SANDBOX_PATCHES-*}"
+read -ra selected <<< "${SANDBOX_PATCHES-*} stb/0005-*"
 
 patch_library() {
   local name=$1 dir=$2 patch pattern

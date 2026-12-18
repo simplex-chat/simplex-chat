@@ -97,8 +97,9 @@ as the runners of one label differ in speed.
 
 The module's patches are cbits/media-sandbox/patches/<library>/*.patch for mozjpeg, stb and hs-jpeg-turbo.
 generate.sh copies a patched library into its work directory and applies the patches there with `patch -p1 -F0`.
-`SANDBOX_PATCHES` selects them: shell patterns of `<library>/<file>`, separated by spaces,
-`*` when unset, so that `none` applies none, and `mozjpeg/0001-*` the first patch of mozjpeg alone.
+`SANDBOX_PATCHES` selects them: shell patterns of `<library>/<file>`, separated by spaces, `*` when unset.
+stb's 0005, whose function the module calls, is applied with any value,
+so that `none` applies it alone, and `mozjpeg/0001-*` the first patch of mozjpeg with it.
 
 Local, after `cbits/media-sandbox/tools/prepare.sh`: `cabal bench picture-bench`, which writes picture-bench.md;
 for a variant, `SANDBOX_PATCHES='<patterns>' cbits/media-sandbox/tools/prepare.sh` before it.
@@ -423,7 +424,7 @@ with inputs that are off by default and combine.
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), with the scripted test on API 30, without images, then the picture sandbox tests in the same emulator |
 | `bench` | — | also the time and memory of pictures shown through the core against master's decoders, in the job summary | also the time and memory of pictures shown through the core against master's decoders, in the job summary |
 | `profile` | — | also the core's open, frame and close of a preview and of test.jpg at its full size timed, and of the preview profiled with perf and bpftrace, in the job summary | also the same calls timed in the emulator, also pinned to its fastest and slowest CPUs, with simpleperf; the harness and the core as the artifact `android-picture-profile`, and the app with its test APK as `android-bench-apps`, for a device |
-| `bench_patches` | — | — | with `bench`: also a core for each line, a `SANDBOX_PATCHES` value (`\n` in JSON), such as `hs-jpeg-turbo/* mozjpeg/*` for all patches but stb's; the times of sending and showing pictures with each, after the default's, in the same emulator; the APKs as the artifact `android-bench-apps` |
+| `bench_patches` | — | — | with `bench`: also a core for each line, a `SANDBOX_PATCHES` value (`\n` in JSON), such as `hs-jpeg-turbo/* mozjpeg/*` for all patches but stb's 0001 to 0004; the times of sending and showing pictures with each, after the default's, in the same emulator; the APKs as the artifact `android-bench-apps` |
 | `bench_cc` | — | — | with `bench`: also a core with these C options for simplex-chat, such as `-O3`, and all patches, measured as a `bench_patches` value |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
