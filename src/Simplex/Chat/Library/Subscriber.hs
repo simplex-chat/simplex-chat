@@ -2884,8 +2884,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           messageError "x.grp.link.acpt with insufficient member permissions"
       | role == GRRelay =
           messageError "x.grp.link.acpt: relay role can't be assigned"
-      | sameMemberId memberId membership =
-          if memberPending membership then processUserAccepted else messageError "x.grp.link.acpt: member is not pending"
+      | sameMemberId memberId membership, memberPending membership = processUserAccepted
+      | sameMemberId memberId membership = messageError "x.grp.link.acpt: member is not pending"
       | otherwise =
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memberId) >>= \case
             Left _ -> messageError "x.grp.link.acpt error: referenced member does not exist"
