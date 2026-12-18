@@ -81,6 +81,7 @@ import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme (ChatLayout)
 import Simplex.Chat.Util (encryptFile, shuffle)
+import Simplex.Chat.Window (groupChats)
 import Simplex.FileTransfer.Description (FileDescriptionURI (..), ValidFileDescription)
 import qualified Simplex.FileTransfer.Description as FD
 import qualified Simplex.Messaging.Crypto.Lazy as LC
@@ -1205,8 +1206,9 @@ rejectRelayInvitationAsync
   -> RelayRejectionReason
   -> CM ()
 rejectRelayInvitationAsync user uclId cxt groupRelayInv presHeader_ invId reqChatVRange initialDelay reason = do
-  (_gInfo, ownerMember) <- withStore $ \db ->
+  (gInfo, ownerMember) <- withStore $ \db ->
     createRelayRequestGroup db cxt user groupRelayInv presHeader_ invId reqChatVRange initialDelay GSMemInvited RSRejected
+  lift $ touchWindows $ groupChats gInfo
   let GroupMember {groupMemberId} = ownerMember
       msg = XGrpRelayReject reason
   subMode <- chatReadVar subscriptionMode
