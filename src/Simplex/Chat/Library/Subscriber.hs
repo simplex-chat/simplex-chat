@@ -2889,20 +2889,21 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       | otherwise =
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memberId) >>= \case
             Left _ -> messageError "x.grp.link.acpt error: referenced member does not exist"
-            Right referencedMember | not (memberPending referencedMember) -> messageError "x.grp.link.acpt: member is not pending"
-            Right referencedMember -> do
-              (referencedMember', gInfo') <- withStore' $ \db -> do
-                referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
-                gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
-                pure (referencedMember', gInfo')
-              when (memberCategory referencedMember == GCInviteeMember) $ introduceToRemainingMembers referencedMember'
-              -- create item in both scopes
-              memberConnectedChatItem gInfo' Nothing referencedMember'
-              let scopeInfo = Just $ GCSIMemberSupport {groupMember_ = Just referencedMember'}
-                  gEvent = RGEMemberAccepted (groupMemberId' referencedMember') (fromLocalProfile $ memberProfile referencedMember')
-              (ci, cInfo) <- saveRcvChatItemNoParse user (CDGroupRcv gInfo' scopeInfo m) msg brokerTs (CIRcvGroupEvent gEvent)
-              groupMsgToView cInfo ci
-              toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
+            Right referencedMember
+              | not (memberPending referencedMember) -> messageError "x.grp.link.acpt: member is not pending"
+              | otherwise -> do
+                  (referencedMember', gInfo') <- withStore' $ \db -> do
+                    referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
+                    gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
+                    pure (referencedMember', gInfo')
+                  when (memberCategory referencedMember == GCInviteeMember) $ introduceToRemainingMembers referencedMember'
+                  -- create item in both scopes
+                  memberConnectedChatItem gInfo' Nothing referencedMember'
+                  let scopeInfo = Just $ GCSIMemberSupport {groupMember_ = Just referencedMember'}
+                      gEvent = RGEMemberAccepted (groupMemberId' referencedMember') (fromLocalProfile $ memberProfile referencedMember')
+                  (ci, cInfo) <- saveRcvChatItemNoParse user (CDGroupRcv gInfo' scopeInfo m) msg brokerTs (CIRcvGroupEvent gEvent)
+                  groupMsgToView cInfo ci
+                  toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
               where
                 newMemberStatus refMem = case memberConn refMem of
                   Just c | connReady c -> GSMemConnected
