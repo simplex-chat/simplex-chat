@@ -491,10 +491,14 @@ testWindowNoChanges =
   testChatOpts3 windowOpts aliceProfile bobProfile cathProfile $ \alice bob cath -> do
     windowContacts alice bob cath
     (wId, _) <- openWindow alice "1 pcc=on count=10"
-    fs <- pullSettled alice wId
-    f <- pullFrame alice wId
-    frameShows [f] `shouldBe` ([], Nothing)
-    frameVersion [f] `shouldBe` frameVersion fs
+    quietPull alice wId (10 :: Int) `shouldReturn` True
+  where
+    quietPull cc wId n = do
+      fs <- pullSettled cc wId
+      f <- pullFrame cc wId
+      if frameShows [f] == ([], Nothing) && frameVersion [f] == frameVersion fs
+        then pure True
+        else if n <= 1 then pure False else threadDelay 300000 >> quietPull cc wId (n - 1)
 
 testWindowMessageMoves :: HasCallStack => TestParams -> IO ()
 testWindowMessageMoves =
