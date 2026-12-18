@@ -302,13 +302,13 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 | `webapp/vite.config.ts` | `__MAINNET__`; the CSP without Stripe's hosts, `frame-src` `SITE.cardOrigin` |
 | `webapp/index.html` | the preload's comment without the Stripe key |
 | `webapp/package.json`, `tsconfig.json`, `.gitignore`, `compose.yaml`, `playwright.config.ts` | `dev:card`, `build:card` into `dist-card/`; the card page's dev server for the tests and compose |
-| `.github/workflows/webapp.yml` | the built page's tests on `vite build --mode devchain`, with the card tests; the job `card`, on a push to master, with read-only contents: `npm run build:card`, then simplex-chat/pay.simplex.domains checked out with the deploy key in the secret `PAY_DEPLOY_KEY`, and `dist-card/` pushed to its master branch, its `CNAME` and `README.md` kept; `pages` waits for `card` (D13), so a missing, revoked or wrong key fails `card` and skips `pages`, and no change of the names page deploys until the key is fixed |
+| `.github/workflows/webapp.yml` | the built page's tests on `vite build --mode devchain`, with the card tests; the job `card`, on a push to master, with read-only contents, in the environment `pay-simplex-domains` (D20): `npm run build:card`, then simplex-chat/pay.simplex.domains checked out with the deploy key in that environment's secret `PAY_DEPLOY_KEY`, and `dist-card/` pushed to its master branch, its `CNAME` and `README.md` kept; then the step "Wait for pay.simplex.domains to serve this card page", which reads https://pay.simplex.domains/ every 10 seconds until it serves the pushed `index.html` and fails after 10 minutes (D19); `pages` waits for `card` (D13), so a missing, revoked or wrong key, or a card page not served in time, fails `card` and skips `pages`, and no change of the names page deploys until it is fixed |
 | `webapp/README.md` | the card page, its messages and checks; the `card` job; Hosting |
 
 pay.simplex.domains keeps no code: its master holds `CNAME`, `README.md` and the built card page, which GitHub Pages serves from that branch (legacy Pages) with HTTPS enforced. Made by the owner before PR 1 is merged:
 - an SSH key pair;
 - its public key as a deploy key with write access in simplex-chat/pay.simplex.domains;
-- its private key as the Actions secret `PAY_DEPLOY_KEY` in simplex-chat/simplex.domains.
+- in simplex-chat/simplex.domains, the environment `pay-simplex-domains`, its deployment branches limited to `master`, and the private key as its secret `PAY_DEPLOY_KEY`.
 
 ### Pull request 1, simplex-chat
 
@@ -363,7 +363,7 @@ The card page of `LOCAL`, `http://127.0.0.1:5180`, is the card page's dev server
 | R2 | `test/stripe.test.ts`: a PaymentIntent no held key can read, as another account's, leaves the form unmounted; one that the second key reads is mounted with that key; a Stripe outage, unloaded. `e2e/card.spec.ts`: a PaymentIntent the key cannot read leads to the card-not-confirmed page. |
 | R3 | `test/build.test.ts`: the names page's production build includes no Stripe host, and its CSP frames `MAINNET.cardOrigin` alone; the card page's build loads Stripe.js. `e2e/card.spec.ts`: a mount from another origin draws nothing; `paid` or `height` from another origin or from the names page is ignored; the built page's CSP admits no Stripe host. |
 | D10 | `e2e/card.spec.ts`: while a payment is confirmed, the frame covers the window with the form over its box and the page does not scroll, and at the outcome it is the form's size again; a load of the frame during a confirmation leads to the card-not-confirmed page with no cover left. |
-| R11, PR 1 | `test/build.test.ts`: the card page builds with the held keys, at least one; the `card` job pushes it on master before `pages` deploys. |
+| R11, PR 1 | `test/build.test.ts`: the card page builds with the held keys, at least one; the `card` job pushes it on master, waits until pay.simplex.domains serves it, and `pages` deploys after it. |
 | R1, R3 | `test/config.test.ts`: a sponsor, resolver or card origin in `/api/config` that `SITE` lists is used, the second of a list included; one it does not list, or another chain id or TLD, makes the answer unreadable and changes nothing signed; `test/flow.test.ts`: the digests over the listed values; an acceptance under an unlisted policy is unreadable; `test/build.test.ts`: a production build includes `MAINNET`'s addresses alone, and its CSP frames `MAINNET.cardOrigins` alone. |
 | R4 | Service: BIP-32 vector 1, BIP-84 and BIP-173 vectors, monero-python's stagenet subaddresses; addresses made by the wallets themselves, Bitcoin Core's `deriveaddresses` at the receiving indices 0 to 4 and 2147483647, the last unhardened one, and `monero-wallet-cli` stagenet subaddresses 0 to 4 of accounts 0 and 1, fixtures recorded with their commands; the view proof verified by an implementation in the tests; another address with `cancel_unproven` on cancelled and answered 503, with it off answered without a proof, told once at checkout and in the queue in both; every comparison logged and counted; another wallet type refused at start; a badge crypto invoice unchanged; fixtures `invoice-btc-open.json`, `invoice-xmr-open.json`, `vectors-address-proofs.json`, `deployment.json`. |
 | R5, R6 | Page: `test/payees.test.ts` on the service's vectors and the wallets' fixtures, a second key in the list included; `test/contract/store.test.ts`: the recorded invoices proven with `deployment.json`; `test/screens-order.test.ts`: an unproven address drawn while withholding is off; e2e: an address of another wallet withheld, with the warning, as `LOCAL` withholds; each check reported once, `ok` or `failed`; the screen recorded. Service: `addressChecked` counted per coin and result, a failure logged, another owner's invoice answered `404 not_found`, the signer's card invoice `400 bad_request`. |
@@ -376,10 +376,10 @@ Every screen a change alters is recorded in `webapp/e2e/screens/`.
 
 ```mermaid
 flowchart LR
-  K["the owner: deploy key and PAY_DEPLOY_KEY"] --> C["1a and 1d merged"]
+  K["the owner: deploy key, environment pay-simplex-domains, PAY_DEPLOY_KEY"] --> C["1a and 1d merged"]
   A["1a simplex.domains: card page with its keys, card job"] --> C
   A2["1d simplex-chat: docs of the card page"] --> C
-  C --> D["card job: card page pushed to pay.simplex.domains, then the names page deployed"]
+  C --> D["card job: card page pushed to pay.simplex.domains and served, then the names page deployed"]
   D --> E["2a simplex-chat: proofs, reports, metrics, card origin, page pinned to 2b's head"]
   E --> F["2a merged, service released: cancel_unproven off, card_origin set"]
   F --> P["the owner: payee keys script on the wallets' keys, compared with the start line"]
@@ -415,7 +415,7 @@ Not taken: the cleared reveal and the page's reload for a refused signature, #83
 
 ### Release
 
-1. The owner makes the deploy key and the secret `PAY_DEPLOY_KEY`; 1a and 1d, PR 1's simplex-chat docs, are merged; on that push to master the `card` job publishes the card page at pay.simplex.domains, and then `pages` deploys the names page that frames it.
+1. The owner makes the deploy key, the environment `pay-simplex-domains` and its secret `PAY_DEPLOY_KEY`; 1a and 1d, PR 1's simplex-chat docs, are merged; on that push to master the `card` job publishes the card page at pay.simplex.domains and waits until it is served, and then `pages` deploys the names page that frames it.
 2. 2a merged and the service released with `[names_btcpay]`'s keys, `cancel_unproven` off, and `[names_stripe] card_origin`.
 3. The owner runs the payee keys script offline on each wallet's own public keys, never the server's, and compares its output with the wallet's first receiving address, with BTCPay's, and with the service's start line (R13). The entries go into `MAINNET`'s lists in 2b, which is merged with `withholdUnproven` false and never with an empty list; it draws every address, so an invoice made before the service's release keeps its payment details. 2c pins the merge.
 4. Watching: `simplex_store_names_address_derivations_total{result="mismatched"}` and `simplex_store_names_address_reports_total{result="failed"}` stay unchanged for the period the owner sets (D17).
