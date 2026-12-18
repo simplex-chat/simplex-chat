@@ -225,6 +225,7 @@ shortLinkTests = do
   it "business welcome message is updated after 78 hours" testBusinessWelcomeUpdatedLate
   it "prepare group using group short link data and connect" testShortLinkPrepareGroup
   it "prepare group using group short link data and connect, host rejects" testShortLinkPrepareGroupReject
+  it "prepared group with a long name has 16-byte member IDs" testShortLinkPrepareGroupMemberIds
   it "connect to group with welcome message via short link" testGroupShortLinkWelcome
   it "retry connecting to group via short link" testShortLinkGroupRetry
   it "connect to prepared contact incognito (via invitation)" testShortLinkInvitationConnectPreparedContactIncognito
@@ -5226,6 +5227,23 @@ testShortLinkPrepareGroup = testChat3 aliceProfile bobProfile cathProfile test
       bob ##> ("/_connect plan 1 " <> shortLink)
       bob <## "group link: ok to connect directly"
       void $ getTermLine bob
+
+testShortLinkPrepareGroupMemberIds :: HasCallStack => TestParams -> IO ()
+testShortLinkPrepareGroupMemberIds =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    alice ##> ("/g " <> gName)
+    alice <## ("group #" <> gName <> " is created")
+    alice <## ("to add members use /a " <> gName <> " <name> or /create link #" <> gName)
+    alice ##> ("/create link #" <> gName)
+    (shortLink, fullLink) <- getGroupLinks alice gName GRMember True
+    bob ##> ("/_connect plan 1 " <> shortLink)
+    bob <## "group link: ok to connect directly"
+    groupSLinkData <- getTermLine bob
+    bob ##> ("/_prepare group 1 " <> fullLink <> " " <> shortLink <> " " <> groupSLinkData)
+    bob <## ("#" <> gName <> ": group is prepared")
+    withCCTransaction bob (\db -> DB.query_ db "SELECT length(member_id) FROM group_members") `shouldReturn` [Only (16 :: Int), Only 16]
+  where
+    gName = replicate 240 'g'
 
 testShortLinkPrepareGroupReject :: HasCallStack => TestParams -> IO ()
 testShortLinkPrepareGroupReject = testChatCfg3 cfg aliceProfile bobProfile cathProfile test
