@@ -4,12 +4,9 @@
 
 ## Running it
 
-build.yml runs these steps in its job `ios` for a pull request that changes them or their scripts,
-and, ready for review, for a change of the core, then without the previews
-([app workflows](../README.md#app-workflows)); the previews of a pull request in the ios scope render in the same job,
-with stub libraries ([ios](../README.md#ios)).
-Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`:
-[CI on GitHub's runners](../README.md) says how and lists the inputs.
+build.yml runs these steps in the macOS job for the pull requests of the ios-sim scope, for a core change
+in the full matrix and on pushes to master or stable ([app workflows](../README.md#app-workflows));
+by hand, on any branch, as [Starting a run](../README.md#starting-a-run) says.
 
 Results: the job log, its summary (Claude's usage) and the artifacts `ios-sim-smoke-test` (a screenshot, a 1000-px view and an accessibility tree per step, the app log, the snapshots in `snapshots/`), `ios-sim-backend-logs` and `ios-sim-claude-test` (the Claude steps' smoke test in `smoke-test/`, and per session: `prompt.md`, `report.md`, `shots/`, `transcript.jsonl`, `usage.json`). Read them with `gh run view <id> --log` and `gh run download <id> -n <artifact>`.
 

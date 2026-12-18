@@ -4,7 +4,9 @@
 
 ## Running it
 
-build.yml runs the Linux apps job, with these steps and the Android ones, for a pull request that changes the core, the Kotlin apps, these scripts, android-emu's or cabal.project ([app workflows](../README.md#app-workflows)). Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`: [CI on GitHub's runners](../README.md) says how and lists the inputs.
+build.yml runs these steps in the Linux apps job for the pull requests of its scopes
+([app workflows](../README.md#app-workflows));
+by hand, on any branch, as [Starting a run](../README.md#starting-a-run) says.
 
 Every run takes the core library built from the branch's own Haskell code, and builds the backend when it's asked for. The core library, `desktop-core-linux-x86_64-<hash>`, is kept in the Actions cache under a hash of `src/**`, `cabal.project`, `simplex-chat.cabal`, `PRIVACY.md` and `scripts/desktop/build-lib-linux.sh`: Linux core of `build.yml` saves it whenever it builds the library, also on every push to master and stable, and the job restores it. In a `build.yml` run that changes the core, the job waits until Linux core of the same run has saved it; otherwise, when the cache lacks it, the job builds it with `build-core.sh` and saves it. The backend is reused only as an artifact of the same branch named after a hash of its sources (30 days): `src/**`, the CLI's and the directory's sources, `cabal.project`, `simplex-chat.cabal` and its build script. So a branch that changes core and app code together tests both.
 
