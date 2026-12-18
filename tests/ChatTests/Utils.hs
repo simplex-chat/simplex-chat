@@ -1153,7 +1153,7 @@ frameShows fs = (map chatKeyStr $ M.keys $ frameRows fs, lastOrder)
   where
     lastOrder = case [o | Frame _ changes <- fs, WindowChange _ _ (Just o) <- changes] of
       [] -> Nothing
-      os -> Just $ map chatKeyStr $ last os
+      orders -> Just $ map chatKeyStr $ last orders
 
 frameRows :: [Frame] -> M.Map ChatKey J.Value
 frameRows fs = M.fromList [r | Frame _ changes <- fs, WindowChange _ rs _ <- changes, Just r <- map chatRow rs]
