@@ -5243,7 +5243,7 @@ testShortLinkPrepareGroupMemberIds =
     bob <## ("#" <> gName <> ": group is prepared")
     withCCTransaction bob (\db -> DB.query_ db "SELECT length(member_id) FROM group_members") `shouldReturn` [Only (16 :: Int), Only 16]
   where
-    gName = replicate 50 'ж'
+    gName = replicate 50 'g'
 
 testShortLinkPrepareGroupReject :: HasCallStack => TestParams -> IO ()
 testShortLinkPrepareGroupReject = testChatCfg3 cfg aliceProfile bobProfile cathProfile test
