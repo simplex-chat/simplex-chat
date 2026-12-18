@@ -11,10 +11,6 @@ on:
         description: The simulator core, the app with it and the smoke test with images
         type: boolean
         default: false
-      previews:
-        description: The smoke test also renders the previews
-        type: boolean
-        default: false
       nix:
         description: The Nix iOS cores
         type: boolean
@@ -161,7 +157,7 @@ jobs:
           scripts/ci/ios-sim/snapshots.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/ios-snapshots/snapshots"
 
       - name: Upload iOS snapshots
-        if: ${{ !cancelled() && steps.ios-snapshots.outcome == 'failure' }}
+        if: ${{ !cancelled() && (steps.ios-snapshots.outcome == 'failure' || (steps.ios-snapshots.outcome == 'success' && github.event_name == 'workflow_dispatch')) }}
         uses: actions/upload-artifact@v7
         with:
           name: ios-snapshots
@@ -364,11 +360,14 @@ jobs:
       - name: Run smoke test
         id: smoke
         if: ${{ !cancelled() && inputs.core && steps.app.outcome == 'success' }}
-        env:
-          APP: ${{ inputs.previews && format('{0}/DerivedData/Build/Products/Debug-iphonesimulator/SimpleX.app', runner.temp) || format('{0}/app/SimpleX.app', runner.temp) }}
         run: |
           xcrun simctl shutdown all
-          scripts/ci/ios-sim/smoke-test.sh "$APP" "$RUNNER_TEMP/smoke-test" images
+          scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/app/SimpleX.app" "$RUNNER_TEMP/smoke-test" images
+
+      - name: Run snapshot tests with the core
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        timeout-minutes: 20
+        run: scripts/ci/ios-sim/core-tests.sh "$RUNNER_TEMP/DerivedData"
 
       - name: Upload smoke test results
         if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
