@@ -1,1 +1,97 @@
-{}
+{
+  "commands": {
+    "/_name code 1 NAME_KEY": {
+      "result": {
+        "nameMoveCheck": {
+          "codeShown": "SN-NAME…KEY",
+          "opens": {
+            "groupId": 1,
+            "type": "channel"
+          },
+          "registrationId": "site-registration",
+          "simplexDomain": "alicebakery.simplex",
+          "termEnds": "2030-01-01T00:00:00Z",
+          "terms": {
+            "community": false,
+            "link": "TERMS_LINK",
+            "termsHash": "TERMS_HASH",
+            "text": "SimpleX general terms v1"
+          }
+        },
+        "type": "nameMoveCheck",
+        "user": {
+          "activeOrder": 1,
+          "activeUser": true,
+          "agentUserId": "1",
+          "autoAcceptGroupInvitations": false,
+          "autoAcceptMemberContacts": false,
+          "clientService": false,
+          "fullPreferences": {
+            "calls": {
+              "allow": "yes"
+            },
+            "commands": [],
+            "files": {
+              "allow": "always"
+            },
+            "fullDelete": {
+              "allow": "no"
+            },
+            "reactions": {
+              "allow": "yes"
+            },
+            "sessions": {
+              "allow": "no"
+            },
+            "timedMessages": {
+              "allow": "yes"
+            },
+            "voice": {
+              "allow": "yes"
+            }
+          },
+          "localDisplayName": "alice",
+          "profile": {
+            "displayName": "alice",
+            "fullName": "",
+            "localAlias": "",
+            "preferences": {
+              "calls": {
+                "allow": "yes"
+              },
+              "commands": [],
+              "files": {
+                "allow": "always"
+              },
+              "fullDelete": {
+                "allow": "no"
+              },
+              "reactions": {
+                "allow": "yes"
+              },
+              "sessions": {
+                "allow": "no"
+              },
+              "timedMessages": {
+                "allow": "yes"
+              },
+              "voice": {
+                "allow": "yes"
+              }
+            },
+            "profileId": 1,
+            "shortDescr": "Alice"
+          },
+          "sendRcptsContacts": true,
+          "sendRcptsSmallGroups": true,
+          "showNtfs": true,
+          "userChatRelay": false,
+          "userContactId": 1,
+          "userId": 1
+        }
+      }
+    }
+  },
+  "markdown": {},
+  "uris": {}
+}

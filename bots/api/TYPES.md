@@ -3635,8 +3635,8 @@ SignatureNotAsked:
 NameCodeHoldsNoName:
 - type: "nameCodeHoldsNoName"
 
-NameOpensAnotherAddress:
-- type: "nameOpensAnotherAddress"
+NameOpensNoOwnChat:
+- type: "nameOpensNoOwnChat"
 
 NotPublicChannel:
 - type: "notPublicChannel"

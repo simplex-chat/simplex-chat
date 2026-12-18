@@ -3918,7 +3918,7 @@ export type NameOrderError =
   | NameOrderError.OrderPaid
   | NameOrderError.SignatureNotAsked
   | NameOrderError.NameCodeHoldsNoName
-  | NameOrderError.NameOpensAnotherAddress
+  | NameOrderError.NameOpensNoOwnChat
   | NameOrderError.NotPublicChannel
   | NameOrderError.ServiceRefused
   | NameOrderError.InvalidResponse
@@ -3941,7 +3941,7 @@ export namespace NameOrderError {
     | "orderPaid"
     | "signatureNotAsked"
     | "nameCodeHoldsNoName"
-    | "nameOpensAnotherAddress"
+    | "nameOpensNoOwnChat"
     | "notPublicChannel"
     | "serviceRefused"
     | "invalidResponse"
@@ -4016,8 +4016,8 @@ export namespace NameOrderError {
     type: "nameCodeHoldsNoName"
   }
 
-  export interface NameOpensAnotherAddress extends Interface {
-    type: "nameOpensAnotherAddress"
+  export interface NameOpensNoOwnChat extends Interface {
+    type: "nameOpensNoOwnChat"
   }
 
   export interface NotPublicChannel extends Interface {
