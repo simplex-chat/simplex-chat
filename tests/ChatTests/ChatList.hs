@@ -618,6 +618,7 @@ testWindowBusinessRequest =
     fs1 <- pullSettled biz wId
     frameShows fs1 `shouldBe` (["#1"], Just ["#1"])
     bob <## "#biz: joining the group..."
+    bob <## "#biz: you joined the group"
     biz <## "#bob: bob_1 joined the group"
     fs2 <- pullSettled biz wId
     frameShows (fs1 <> fs2) `shouldBe` (["#1"], Just ["#1"])
