@@ -323,6 +323,7 @@ public final class PictureFrames {
     public let loopCount: Int
     public let animated: Bool
     public let hasAlpha: Bool
+    public private(set) var failedTransiently = false
     private let handle: UnsafeMutableRawPointer
     private let colourSpace: CGColorSpace
 
@@ -346,6 +347,7 @@ public final class PictureFrames {
         let size = rowBytes * height
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
         let duration = chatImageNextFrame(handle, pixels, Int32(rowBytes), Int32(height), 1)
+        failedTransiently = duration == -2
         guard duration >= 0,
               let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
         else {
@@ -493,6 +495,7 @@ private func openedPicture<T>(_ source: PictureSource, key: String, box: CGSize?
         if let value = use(frames) {
             return value
         }
+        if frames.failedTransiently { return nil }
     case .unsupported, .refused: ()
     case .failed: return nil
     }

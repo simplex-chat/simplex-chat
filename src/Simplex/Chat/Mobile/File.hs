@@ -314,7 +314,11 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
 cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> CInt -> IO CInt
 cChatImageNextFrame image pixels rowBytes height bgra = do
   frames <- deRefStablePtr $ castPtrToStablePtr image
-  either (const (-1)) fromIntegral <$> nextFrame frames (if bgra /= 0 then PremultipliedBGRA else PremultipliedRGBA) pixels (fromIntegral rowBytes) (fromIntegral height)
+  either failureCode fromIntegral <$> nextFrame frames (if bgra /= 0 then PremultipliedBGRA else PremultipliedRGBA) pixels (fromIntegral rowBytes) (fromIntegral height)
+  where
+    failureCode = \case
+      FTransient _ -> -2
+      _ -> -1
 
 cChatImageClose :: Ptr () -> IO ()
 cChatImageClose image = do

@@ -126,7 +126,11 @@ fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, 
   openPicture(source, cryptoArgs, picked, box).flatMap { frames ->
     frames.use {
       val frame = it.newFrame()
-      if (it.nextFrame(frame) < 0) PictureResult.Refused else PictureResult.Opened(frame to it.animated)
+      when (it.nextFrame(frame)) {
+        -2 -> PictureResult.Failed
+        in Int.MIN_VALUE..-1 -> PictureResult.Refused
+        else -> PictureResult.Opened(frame to it.animated)
+      }
     }
   }
 

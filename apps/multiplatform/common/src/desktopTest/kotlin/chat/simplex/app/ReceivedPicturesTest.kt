@@ -28,6 +28,7 @@ class ReceivedPicturesTest {
   private val boxes = mutableListOf<IntSize>()
   private var closed = 0
   private var status: (String) -> Int = { 0 }
+  private var frameResult = 0
   private val scope = PictureScope()
 
   @BeforeTest
@@ -41,7 +42,7 @@ class ReceivedPicturesTest {
     }
     chatImageNextFrame = { _, frame ->
       Canvas(frame).drawRect(Rect(0f, 0f, 2f, 1f), Paint().apply { color = Color.Magenta })
-      0
+      frameResult
     }
     chatImageClose = { closed++ }
   }
@@ -103,6 +104,24 @@ class ReceivedPicturesTest {
   @Test
   fun aFailureOtherThanThePicturesIsNotKept() {
     status = { 5 }
+    val uri = dataUri()
+    assertEquals(64, base64ToBitmap(uri, scope).width)
+    base64ToBitmap(uri, scope)
+    assertEquals(listOf(uri, uri), opened)
+  }
+
+  @Test
+  fun aPictureWhoseFrameTheCoreRefusesIsKeptAsRefused() {
+    frameResult = -1
+    val uri = dataUri()
+    assertEquals(64, base64ToBitmap(uri, scope).width)
+    base64ToBitmap(uri, scope)
+    assertEquals(listOf(uri), opened)
+  }
+
+  @Test
+  fun aFrameThatFailedOtherThanByThePictureIsNotKept() {
+    frameResult = -2
     val uri = dataUri()
     assertEquals(64, base64ToBitmap(uri, scope).width)
     base64ToBitmap(uri, scope)

@@ -49,12 +49,12 @@ import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
 import ImageTests (blankPng, pngShortImageData, pngSideAbove16384, pngWithSides)
 import JSONFixtures
-import MediaSandboxTests (jpegOfSize, jpegWithExif, jpegWithIcc, tiffWith, webpWithCanvas)
+import MediaSandboxTests (bytesReader, jpegOfSize, jpegWithExif, jpegWithIcc, readerInput, tiffWith, webpWithCanvas)
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRServerOperatorConditions, CRUserServers), PresetServers (..))
 import Simplex.Chat.Library.Commands (execChatCommand')
-import Simplex.Chat.Picture (Input (..), PrepareOutput (..), maxDecodeMemoryMB, pickedLimits, prepareOne)
+import Simplex.Chat.Picture (Input (..), PrepareOutput (..), framesSize, maxDecodeMemoryMB, open, othersLimits, pickedLimits, prepareOne)
 import Simplex.Chat.Mobile hiding (error)
 import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
@@ -136,6 +136,7 @@ mobileTests = do
       it "should refuse pictures from others above their pixel limit in every format via C API" testOthersPixelLimitCApi
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
+      it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
       it "should read only the header of a picture opened in a box of 0 x 0 via C API" testImageHeaderCApi
       it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
@@ -772,6 +773,17 @@ testImageOpenAnimationsCApi ps = do
   wide <- writeTmp ps "wide.webp" . webpWithCanvas (4320, 4320) =<< B.readFile "./tests/fixtures/webp/animated.webp"
   ([3, 100, 100, 2, 0, 1, 0], beyondOthersMemory) <- imageOpen wide Nothing 1 (100, 100)
   cChatImageClose beyondOthersMemory
+
+testImageTransientFrameCApi :: TestParams -> IO ()
+testImageTransientFrameCApi _ = do
+  jpeg <- B.readFile "./tests/fixtures/test.jpg"
+  let cut = B.length jpeg `div` 2
+      failing = readerInput jpeg $ \offset p n -> if toInteger offset + toInteger n > toInteger cut then pure False else bytesReader jpeg offset p n
+  Right (_, frames) <- open othersLimits failing (4320, 4320)
+  image <- castStablePtrToPtr <$> newStablePtr frames
+  (duration, _) <- nextImageFrame image (framesSize frames) 0
+  cChatImageClose image
+  duration `shouldBe` (-2)
 
 testPrepareDibCApi :: TestParams -> IO ()
 testPrepareDibCApi ps =

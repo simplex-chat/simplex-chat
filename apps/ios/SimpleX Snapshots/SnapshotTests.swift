@@ -3181,6 +3181,32 @@ final class PictureSandboxTests: XCTestCase {
         return (try XCTUnwrap(previewRequest(broken)), count, { chatImageOpen = open })
     }
 
+    func testPictureWhoseFrameFailedOtherThanByThePictureIsOpenedAgain() throws {
+        let failed = try previewUri(picture(CGSize(width: 3, height: 2), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        let refused = try previewUri(picture(CGSize(width: 2, height: 3), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        var opens = 0
+        var result: Int32 = -2
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            opens += 1
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        let next = chatImageNextFrame
+        chatImageNextFrame = { _, _, _, _, _ in result }
+        defer {
+            chatImageOpen = open
+            chatImageNextFrame = next
+            clearRefusedPictures()
+        }
+        XCTAssertNil(imageFromBase64(failed))
+        XCTAssertNil(imageFromBase64(failed))
+        XCTAssertEqual(opens, 2)
+        result = -1
+        XCTAssertNil(imageFromBase64(refused))
+        XCTAssertNil(imageFromBase64(refused))
+        XCTAssertEqual(opens, 3)
+    }
+
     func testComposedPictures() throws {
         let jpeg = try file("compose.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
         guard case let .prepared(sent?, preview) = preparePicture(jpeg, previewMaxSize: 14000) else { return XCTFail("not prepared") }
