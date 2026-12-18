@@ -6109,6 +6109,7 @@ public enum Format: Decodable, Equatable, Hashable {
 
     // client-only format that opens a modal when tapped, see openMarkdownModal
     public static let modalDescription = "description"
+    public static let modalMessage = "message"
 
     public var isSimplexLink: Bool {
         get {

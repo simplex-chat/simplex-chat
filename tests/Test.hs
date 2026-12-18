@@ -18,6 +18,7 @@ import Bots.StoreService.NamesChainTests
 import Bots.StoreService.NamesCodesTests
 import Bots.StoreService.NamesCommunityTests
 import Bots.StoreService.NamesContractsTests
+import Bots.StoreService.NamesEthPaymentsTests
 import Bots.StoreService.NamesLabelTests
 import Bots.StoreService.NamesLinksTests
 import Bots.StoreService.NamesOrdersTests
@@ -55,9 +56,6 @@ import OperatorTests
 import RandomServers
 import RemoteTests
 import Test.Hspec hiding (it)
-#if !MIN_VERSION_hspec(2,10,10)
-import Test.Hspec.Core.Spec (sequential)
-#endif
 import UnliftIO.Temporary (withTempDirectory)
 import ValidNames
 import ViewTests
@@ -126,9 +124,7 @@ main = do
             ]
             serviceSchemaDumpDBOpts
             "apps/simplex-store-service/src/StoreService/Store/SQLite/store_service_schema.sql"
-#if MIN_VERSION_base(4,18,0)
       sequential $ describe "Bot API docs" apiDocsTest
-#endif
       around tmpBracket $ describe "WebRTC encryption" webRTCTests
 #endif
       describe "Supporter badges" badgeTests
@@ -150,6 +146,7 @@ main = do
       namesCodesTests
       namesCommunityTests
       namesContractsTests
+      namesEthPaymentsTests
       namesLabelTests
       namesLinksTests
       namesOrdersTests

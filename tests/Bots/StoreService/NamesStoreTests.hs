@@ -11,7 +11,7 @@ import Control.Arrow ((&&&))
 import Control.Monad (forM, forM_, void)
 import qualified Data.ByteString as B
 import Data.List (sort)
-import Data.Maybe (fromJust, mapMaybe)
+import Data.Maybe (fromJust, listToMaybe, mapMaybe)
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -20,7 +20,7 @@ import Data.Time.Clock (UTCTime (..), addUTCTime)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Word (Word64, Word8)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
-import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), InvoiceId (..), InvoiceStatus (..), ServicePaymentMethod (..))
+import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..), CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationsToRun (..), toDownMigration)
@@ -36,7 +36,7 @@ import StoreService.Names.Registration (LinkKind (..), TermsAcceptance (TermsAcc
 import StoreService.Names.Revert (RevertName (..))
 import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), communityTermsPrefix, parseSignature)
 import StoreService.Names.Store
-import StoreService.Providers (Uncreditable (..))
+import StoreService.Providers (Reversal (..), Uncreditable (..))
 import StoreService.Store (RevokeResult (..))
 import StoreService.Store.Invoices (InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), StoreDecodeError (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef)
 import Test.Hspec
@@ -83,7 +83,7 @@ namesStoreTests = describe "StoreService names: store" $ do
     it "finds registrations made in the same second, and an exact resend's newest order, newest first, and orders the rest by their id" testSameSecondOrder
     it "names the order holding a label from queued to registering and failed, one at a time, and none for an unpaid, taken or registered one" testLabelRegistering
     it "lists the registrations a worker moves on" testActive
-    it "lists unpaid orders whose invoice expired before the cutoff without a payment, and deletes one with its invoice, once" testUnpaidCleanup
+    it "lists unpaid orders whose invoice expired before the cutoff without a payment, and deletes one with its invoice and its refunds, once" testUnpaidCleanup
     it "lists the live queued and failed code orders reserved by the cutoff, and no committing, month-ended, taken or later one" testMonthCandidates
   describe "prepaid codes" $ do
     it "issues one code per hash" testIssueCode
@@ -188,7 +188,7 @@ write :: DBStore -> NameRegistrationOrder -> IO VersionWrite
 write st r = withTransaction st $ \db -> updateRegistration db r (at 1)
 
 namesTables :: [Text]
-namesTables = map ("sx_badge_service_name_" <>) ["prepaid_codes", "registrations", "invoices", "record_edits", "record_changes", "transactions", "balances", "late_credits", "terms", "sale"]
+namesTables = map ("sx_badge_service_name_" <>) ["prepaid_codes", "registrations", "invoices", "record_edits", "record_changes", "transactions", "balances", "late_credits", "terms", "sale", "refunds"]
 
 -- | Added to the badge tables' payments by the names migrations.
 balancePaymentColumns :: [Text]
@@ -207,7 +207,7 @@ testNamesDownUp :: IO ()
 testNamesDownUp = withServiceStore $ \st -> do
   let names = dropWhile ((/= "20261013_names") . name) storeServiceSchemaMigrations
       badgeColumns = mapM (fmap sort . columnsOf st) badgeTables
-  map name names `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening"]
+  map name names `shouldBe` ["20261013_names", "20261202_names_sale", "20261206_sanctions", "20261207_payer_screening", "20261215_refunds"]
   seedBadgePrice st "price1"
   createInvoiceRows st sampleInvoice `shouldReturn` Right ()
   let NewInvoice {niInvoiceId = InvoiceId badgeInvoice, niProviderRef = badgeRef} = sampleInvoice
@@ -282,7 +282,7 @@ testStoredTags = do
     roundTrip :: (Eq a, Show a, TextEncoding a) => [a] -> Expectation
     roundTrip vs = do
       map (textDecode . textEncode) vs `shouldBe` map Just vs
-      (textDecode "unknown" `asTypeOf` Just (head vs)) `shouldBe` Nothing
+      (textDecode "unknown" `asTypeOf` listToMaybe vs) `shouldBe` Nothing
 
 testStoredPhase :: IO ()
 testStoredPhase = forM_ unfit $ \columns -> withServiceStore $ \st -> do
@@ -703,9 +703,11 @@ testUnpaidCleanup = withServiceStore $ \st -> do
   void $ write st r {nrPhase = OQueued}
   candidates <- withTransaction st $ \db -> unpaidCleanupCandidates db (at 61)
   map (\(RegistrationId rid, InvoiceId invId, ref) -> (rid, invId, ref)) candidates `shouldBe` [("old", "inv-old", "ref-inv-old")]
+  withTransaction st (\db -> recordReversal db "evt_1" (InvoiceId "inv-old") (RVDispute "dp_1" $ CurrencyAmount 500) (at 61)) `shouldReturn` Just 500
   withTransaction st (\db -> mapM (deleteUnpaidRegistration db . RegistrationId) ["old", "funded", "queued", "old"]) `shouldReturn` [Right (), Left CKPaid, Left CKPaid, Left CKGone]
   withTransaction st (\db -> getRegistration db (RegistrationId "old")) `shouldReturn` Nothing
   invoiceCount st "inv-old" `shouldReturn` 0
+  withTransaction st (\db -> DB.query db "SELECT COUNT(*) FROM sx_badge_service_name_refunds WHERE registration_id = ?" (Only ("old" :: Text))) `shouldReturn` [Only (0 :: Int)]
   invoiceCount st "inv-funded" `shouldReturn` 1
   nrPhase <$> reg st "funded" `shouldReturn` OUnpaid (InvoiceId "inv-funded")
 
