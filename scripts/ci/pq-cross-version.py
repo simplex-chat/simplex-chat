@@ -286,11 +286,31 @@ def contact_address(s: Scenario, creator: str) -> None:
 
 
 def group_link(s: Scenario, creator: str) -> None:
-    s.begin(f"group link, created by {creator}, joined by {other(creator)}")
+    join_group_link(s, creator, False)
+
+
+def group_link_prepared(s: Scenario, creator: str) -> None:
+    join_group_link(s, creator, True)
+
+
+def join_group_link(s: Scenario, creator: str, prepared: bool) -> None:
+    join = "the prepared group" if prepared else "/c"
+    s.begin(f"group link, created by {creator}, joined by {other(creator)} with {join}")
     a, b = s.chat("host", creator), s.chat("member", other(creator))
     ga = a.cmd("/g team", "groupCreated")["groupInfo"]
     link = a.cmd(f"/_create link #{ga['groupId']}", "groupLinkCreated")["groupLink"]["connLinkContact"]["connShortLink"]
-    b.cmd(f"/c {link}", "sentInvitation")
+    if prepared:
+        plan = b.cmd(f"/_connect plan {b.user_id} {link}", "connectionPlan")
+        lp = plan["connectionPlan"]["groupLinkPlan"]
+        if lp["type"] != "ok":
+            raise Failure(f"group link plan: {json.dumps(lp)[:600]}")
+        direct = "on" if (lp.get("groupSLinkInfo_") or {}).get("direct", True) else "off"
+        cl = plan["connLink"]
+        prepare = f"/_prepare group {b.user_id} {cl['connFullLink']} {cl['connShortLink']} direct={direct} {json.dumps(lp['groupSLinkData_'])}"
+        gid = b.cmd(prepare, "newPreparedChat")["chat"]["chatInfo"]["groupInfo"]["groupId"]
+        b.cmd(f"/_connect group #{gid} incognito=off", "startedConnectionToGroup")
+    else:
+        b.cmd(f"/c {link}", "sentInvitation")
     ma = a.event("joinedGroupMember", member_named(b.role))["member"]
     joined = b.event("userJoinedGroup")
     gb, hb = joined["groupInfo"], joined["hostMember"]
@@ -361,7 +381,7 @@ for line in binaries:
 srv, smp = start_server()
 results = []
 try:
-    kinds = [one_time_link, contact_address, group_link, channel_link]
+    kinds = [one_time_link, contact_address, group_link, channel_link, group_link_prepared]
     for number, (kind, creator) in enumerate(itertools.product(kinds, ("old", "new")), start=1):
         results.append(run(number, smp, kind, creator))
 finally:
