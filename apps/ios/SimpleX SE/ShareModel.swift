@@ -424,6 +424,10 @@ enum SharedContent {
 }
 
 func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, shareMemoryMB: Int?, tooLarge: (CryptoFile) async -> Void) async -> Result<SharedContent, ErrorAlert> {
+    var copyDirectories: [URL] = []
+    defer {
+        for directory in copyDirectories { try? FileManager.default.removeItem(at: directory) }
+    }
     if let type = firstMatching(of: [.image, .movie, .fileURL, .url, .text]) {
         switch type {
             // Prepare Image message
@@ -515,10 +519,14 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
 
 
     func inPlaceUrl(type: UTType) async throws -> URL {
-        try await withCheckedThrowingContinuation { cont in
+        let (url, kept) = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(URL, Bool), Error>) in
             let _ = ip.loadInPlaceFileRepresentation(forTypeIdentifier: type.identifier) { url, bool, error in
                 if let url = url {
-                    cont.resume(returning: url)
+                    if !bool, let copy = keptCopy(url) {
+                        cont.resume(returning: (copy, true))
+                    } else {
+                        cont.resume(returning: (url, false))
+                    }
                 } else if let error = error {
                     cont.resume(throwing: error)
                 } else {
@@ -526,6 +534,21 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
                 }
             }
         }
+        if kept { copyDirectories.append(url.deletingLastPathComponent()) }
+        return url
+    }
+
+    func keptCopy(_ url: URL) -> URL? {
+        let directory = getTempFilesDirectory().appendingPathComponent(UUID().uuidString, isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else { return nil }
+        let copy = directory.appendingPathComponent(url.lastPathComponent)
+        var kept = false
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: nil) { url in
+            kept = (try? FileManager.default.linkItem(at: url, to: copy)) != nil
+                || (try? FileManager.default.copyItem(at: url, to: copy)) != nil
+        }
+        if !kept { try? FileManager.default.removeItem(at: directory) }
+        return kept ? copy : nil
     }
 
     func largeFileAlert(_ url: URL) -> ErrorAlert? {
