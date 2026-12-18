@@ -6,6 +6,8 @@ One question is open: how a restored key finds its names, for the recovery relea
 
 ### Q31. How does a restored key find its names?
 
+- Deferred on 2026-12-18 by brenzi to the restore release.
+
 - Problem: a restore asks which names each account of the key holds. The chain answers it: the registrar lists an owner's names (`ERC721Enumerable`: `balanceOf`, `tokenOfOwnerByIndex`; `contracts/ethregistrar/BaseRegistrarImplementation.sol` on the contracts' `simplex` branch). The store service reads the chain for it and assumes no orders; its orders serve only free changes of links. The SMP name lookup answers by name or label hash only (`NameQuery`: `NQDomain`, `NQHash`).
 - Options:
   - a. One request for each account's address: the service links the accounts only by the time the requests arrive.
@@ -24,12 +26,16 @@ One question is open: how a restored key finds its names, for the recovery relea
 
 ### Q16. Which changes to a name can people make in this version?
 
+- Closed on 2026-12-18 by brenzi: answered by EP's decision of 2026-12-16, no record edits in this chunk; attach and detach from the chat come after store payments (Q48).
+
 - Problem: a name opens an address or channel and lasts 2 years. A name bought in the app can be changed only from the app: what it opens, which profile shows it, its renewal and its transfer.
 - Default: people can change what a name opens and which profile shows it in this version; renewal and transfer to another person are added before the first names expire, at the end of 2028.
 - Other option: all changes in a later version; what a name opens stays as set at purchase until then.
 - Sources: D42; #7951 `names-life.svg` and its stage 3; the lookup sketch, 4c.
 
 ### Q18. Where do texts for new purchase and recovery screens come from?
+
+- Closed on 2026-12-18 by brenzi: carried by R23 on EP's brief, with the screens.
 
 - Problem: some screens, such as waiting for a parent's approval or the recovery words, have no text on the website to copy.
 - Default: #7951's texts, with the names page's approved text for the same situation; a text where an address or a key acts is reworded so that only people act.
@@ -43,6 +49,8 @@ One question is open: how a restored key finds its names, for the recovery relea
 - Sources: D34; #8248, #8223.
 
 ### Q21. In what order are the apps built?
+
+- Closed on 2026-12-18 by brenzi: all three apps are built in #8439.
 
 - Problem: names are added to the command-line client, to Android and desktop, and to iPhone. Earlier plans recorded an order without the owner's confirmation.
 - Default: the command-line client first, then Android and desktop, then iPhone; names reach people in all of them in one release.
@@ -160,6 +168,8 @@ flowchart TD
 
 ### Q33. May each phase reach app-names as several pull requests?
 
+- Closed on 2026-12-18 by brenzi: one pull request, as EP asked on 2026-12-16; #8558 was closed into #8439.
+
 - Open: D70 sets one pull request per phase. Part 3, section 8, lists 32 pull requests in its four phases, and 4 more for Q16's record edits, each tested on its own.
 - Decisions around it: D70 (four phases into a feature branch, one pull request per phase, each tested on its own); D42 and P7 (one release for buying and registering); D71 (recovery in its own release); RS D29 (a move of deployed code in a pull request of its own, before the feature).
 - Options:
@@ -168,6 +178,8 @@ flowchart TD
 - Recommendation: a.
 
 ### Q36. What limits names requests that reach the store service over SMP?
+
+- Decided on 2026-12-18 by brenzi: a.
 
 - Open: the HTTP limits count the requests of one IPv4 /24 or IPv6 /48 network (RS D43; `requestToken`, Web/Http.hs:266-267). A request over SMP reaches the service with the agent's verified key and no network address. Badge commands are limited per store subscription and in the service's reads of Google Play (`PurchaseChecks`, Service.hs:1313; `playReadWait`, :1350-1351), not per client. Requests are answered on serial lanes (Service.hs:563-566).
 - Decisions around it: RS D39 and D43 (per-client limits at the route, per network); D3 (names are sold as badges are sold).
@@ -179,6 +191,8 @@ flowchart TD
 
 ### Q55. May the reads that name no order go unsigned over SMP?
 
+- Decided on 2026-12-18 by brenzi: a.
+
 - Open: RS R1: every request the page makes about a name order is signed. The code check, the names configuration, the signing read, the terms and the move's read name no order; over HTTP they are unsigned (Web/Names.hs:55-60; Web/Names/Codes.hs:27, "It names no registration"). The code is entered before a name (D68), and the key is made at the first Register (D51), so the code check comes before any account. The badge RPC's `purchaseKey` is "optional for STCGetBadgeCatalog" (StoreService.hs:73), and the service answers that command `unsupported_version` (Service.hs:686-687). A service request may have no signature (simplexmq da990822, Agent.hs: `sendServiceRequest'` takes `Maybe` a key; `verifyServiceReq _ _ Nothing = Right Nothing`).
 - Decisions around it: RS R1, RS P2; D51; D68.
 - Options:
@@ -187,6 +201,8 @@ flowchart TD
 - Recommendation: a.
 
 ### Q48. What do Remove name and Replaced by mean, and does Q16's default add record edits?
+
+- Closed on 2026-12-18 by brenzi: Remove name stays and detaches a name; attach and detach come after store payments.
 
 - Open: flow 5 (images/1-09-flow-names.png) draws Remove name on 1·11, and in 5·2 "Replaced by dynamism.simplex" and "Opens nothing". Q16's default applies unless the owner objects (questions.md:24-30): "people can change what a name opens and which profile shows it in this version". Part 1 draws no screen that changes what a name opens. The worker sets a registered name's claim on its address or channel (part 3, 2.2).
 - Decisions around it: Q16; D48 (a name may open nothing); D60 (the two-way check); D72 (a site name's links are edited on the site).
@@ -219,6 +235,8 @@ flowchart TD
 - Recommendation: a.
 
 ### Q38. The link's request key: its scope, its lifetime, and the page after it ends
+
+- Decided on 2026-12-18 by brenzi: the recommendation, `[order, read, cancel]` for 24 hours.
 
 - Open: RS R7 binds the link's key "for reading and paying the order, for 2 hours or more" (RS D16), at most 24 hours ahead (RS D19). The page holds no account key (D65), so it cannot bind a new one.
 - Facts: a second `NCOrder` of the same owner and name, by another method, is refused `order_exists` while the first invoice is open and not overdue (`overdueOrdersMet`, `placeOrder`, Names/Orders.hs:224-247), so a change of method on 4·3 needs `NCCancel` first. Before the term start, an order's duration is checked against the time it is placed, within `term_slack_seconds`, 3600 by default (`checkDuration`, Names/Orders.hs:273-277; Config.hs:652), so a link used later than that before the term start is refused.
@@ -261,6 +279,8 @@ flowchart TD
 - Recommendation: a.
 
 ### Q41. Are names screens offered on a desktop connected to a mobile?
+
+- Decided on 2026-12-18 by brenzi: a, and "tell the user to use their mobile for this for security reasons". Built: SimpleX names, a channel's name row, the address's name row and a name alert's Register show the alert Use your phone for SimpleX names on a connected desktop.
 
 - Open: from a paired device, creating the 24 words and showing them are refused (`allowRemoteCommand`, Controller.hs:767-768); the badge store work is skipped for a remote host (BadgeStore.kt:358, 427).
 - Options: a. not offered while connected; b. offered, without the recovery key screens.
@@ -337,6 +357,8 @@ flowchart TD
 
 ### Q57. What does an order show when its address or channel is deleted?
 
+- Decided on 2026-12-18 by brenzi: a.
+
 - Open: an order opens the profile's address or one of its channels (part 3, 5.1). Either can be deleted while the order is under way or after; the name's record on chain still names the link, so the two-way check (D60) cannot pass. Part 1 draws no screen for it.
 - Options, with what people see:
   - a. The order goes on: a channel's row reads `NOChannelDeleted` (its `group_id` is set to NULL by the deletion), an address's deletion is read at the claim step; the order reads Registered once the name resolves, shown on nothing (`NSONone`), and 1·11 shows what it opens as deleted, with the texts drawn in part 1.
@@ -369,6 +391,8 @@ flowchart TD
 
 ### Q60. Does Welcome keep a way to set a name by hand?
 
+- Closed on 2026-12-18 by brenzi: replaced by the one search, where Use this name sets a name that already points to the chat (Q67).
+
 - Open: on app-names, Your SimpleX address → Get SimpleX name (BETA) opens Set SimpleX name, where a person types a name bought on simplex.domains. Part 1's Welcome has Register a name and I have a code (flows 1 and 2); flow 4 brings a site name in by moving it (D44, D72); Q42 asks what the row of a name set by hand opens. The built Welcome adds I already have a name, which opens Set SimpleX name.
 - Decisions around it: D56, D68, D72; Q42.
 - Options, with what people see:
@@ -378,6 +402,8 @@ flowchart TD
 - Recommendation: a.
 
 ### Q61. What does an order show when the lookup names another owner for its name?
+
+- Decided on 2026-12-18 by brenzi: a, as built.
 
 - Open: R13 and D60: a name shows as registered once it resolves to the address or channel and that address or channel names it. The worker sets the claim only when the lookup names the order's account as the owner and the resolver of a pinned deployment (part 3, 2.2). An order the service reports registered, whose name the lookup gives another owner, reads Registering and is read again; part 1 draws no screen for it.
 - Decisions around it: R13, D60, D22; R19.
@@ -406,6 +432,8 @@ flowchart TD
 - Recommendation: a.
 
 ### Q64. What does a move do with a site name whose record opens a channel?
+
+- Closed on 2026-12-18 by brenzi: carried by Bring in A and B on EP's brief, with every case drawn.
 
 - Open: flow 4 draws a name that opens the address; Q63 decides a name that opens another address. A name bought on simplex.domains may open a channel. The move reads only the record's contact links (`codeNameOpens`), so such a name is moved as one that opens nothing, and the app sets it on no channel; the channel's info then offers Get SimpleX name, with I already have a name to set it by hand.
 - Decisions around it: D44, D60, D72; Q63; R13.
@@ -447,4 +475,4 @@ flowchart TD
 - brenzi's comments of 2026-12-17: os1, "I have a name" and "I have a code" can mean the same thing to users; os2 and os4, A has to list the names that already point at this chat, as one set up in the dApp, and Use approves them; os5, a code can be an investor code, a name key or a paid code, and a code in the search field is unambiguous but may not be found by people.
 - Asked of EP on 2026-12-17, on the page: os6, whether names already pointing at this chat are found when typed (Search answers that the record opens this chat, a core change) or listed without typing (a lookup by link, a new name query in simplexmq and the resolver, as the name query is a name or its hash, simplexmq Protocol.hs `NameQuery`); os7, the Wefunder promo's text.
 - Decided on 2026-12-17 by EP: "unified search idea is fine, with these amendments: 1) welcome intermission screen is still needed, to be shown until name is purchased - it would show what are names, similar to how we do it with badges. Some preference would control that it won't be appearing once name is purchased. 2) users' owned name should be in submenu, and found when tapping search on exact match 3) search footer would say Enter name, code or key". Drawn as W, A, C, D, D2, F to H, Y and E; os6 follows as a (names are found when typed). Asked on the page: os7, the promo's text; os8, Welcome's text; os9, whether Welcome stops once a name is bought on the device (one app preference) or per profile; os10, whether Your names opens from a row on A as well as from Settings.
-- Answered on 2026-12-17 by EP, on the page: os7 b, an investor offer as badges have, "Invest $… and get a free name." with Learn more on Wefunder (amount asked); os8 a, with "I will supply picture to simplex-chat-art repo"; os9 a, one app preference set once a name is bought on the device; os10 a. On the amount, brenzi on 2026-12-17: "the terms MAY NOT be mentioned in the app. they have to be read on wefunder for legal reasons"; the promo shows the app's banner title, "Invest in SimpleX Chat!", and Learn more on Wefunder, with no amount, length or term. On the API, EP on 2026-12-18: no duplicated work, no additional network calls, no unnecessary DB reads; "most likely it's plan API with a flag to not require a back reference", then "maybe amending search API is better, hard to say". Compared from the code: the connect plan returns availability, reservation and expiry as errors (`nameRecordOrWarning`), runs its local lookups by name on those errors (`connectPlanNoName`), reports a too short name as not registered, and prices for `minNameYears`; the amended search adds no network call and one indexed read for a registered name. Recommended: the amended search, as built. Asked: the core API for D and D2: `/_name search <userId> <name> <address | channel <groupId>>` and a new answer `NAOpensChat {expiresAt}` when the record opens that chat's link.
+- Answered on 2026-12-17 by EP, on the page: os7 b, an investor offer as badges have, "Invest $… and get a free name." with Learn more on Wefunder (amount asked); os8 a, with "I will supply picture to simplex-chat-art repo"; os9 a, one app preference set once a name is bought on the device; os10 a. On the amount, brenzi on 2026-12-17: "the terms MAY NOT be mentioned in the app. they have to be read on wefunder for legal reasons"; the promo shows the app's banner title, "Invest in SimpleX Chat!", and Learn more on Wefunder, with no amount, length or term. On the API, EP on 2026-12-18: no duplicated work, no additional network calls, no unnecessary DB reads; "most likely it's plan API with a flag to not require a back reference", then "maybe amending search API is better, hard to say". Compared from the code: the connect plan returns availability, reservation and expiry as errors (`nameRecordOrWarning`), runs its local lookups by name on those errors (`connectPlanNoName`), reports a too short name as not registered, and prices for `minNameYears`; the amended search adds no network call and one indexed read for a registered name. Recommended: the amended search, as built. EP on the brief: the connect plan, "hard to say which API better, I don't see why additional API is needed for own chats, I think plan API is more likely, but needs to be tried. Or maybe search will be simpler." Asked: the core API for D and D2: `/_name search <userId> <name> <address | channel <groupId>>` and a new answer `NAOpensChat {expiresAt}` when the record opens that chat's link.
