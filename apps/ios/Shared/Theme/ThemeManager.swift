@@ -264,8 +264,7 @@ class ThemeManager {
     }
 
     // Spec: spec/services/theme.md#saveAndApplyThemeOverrides
-    static func saveAndApplyThemeOverrides(_ theme: ThemeOverrides, _ pref: CodableDefault<[ThemeOverrides]>? = nil) {
-        let wallpaper = theme.wallpaper?.importFromString()
+    static func saveAndApplyThemeOverrides(_ theme: ThemeOverrides, _ wallpaper: ThemeWallpaper?, _ pref: CodableDefault<[ThemeOverrides]>? = nil) {
         let nonSystemThemeName = theme.base.themeName
         let pref: CodableDefault<[ThemeOverrides]> = pref ?? themeOverridesDefault
         let overrides = pref.get()

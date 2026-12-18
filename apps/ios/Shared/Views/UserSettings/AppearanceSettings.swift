@@ -615,8 +615,11 @@ struct CustomizeThemeView: View {
         }
         .modifier(
             ThemeImporter(isPresented: $showFileImporter) { theme in
-                ThemeManager.saveAndApplyThemeOverrides(theme)
-                saveThemeToDatabase(nil)
+                Task { @MainActor in
+                    let wallpaper = await Task.detached { theme.wallpaper?.importFromString() }.value
+                    ThemeManager.saveAndApplyThemeOverrides(theme, wallpaper)
+                    saveThemeToDatabase(nil)
+                }
             }
         )
         /// When changing app theme, user overrides are hidden. User overrides will be returned back after closing Appearance screen, see ThemeDestinationPicker()
