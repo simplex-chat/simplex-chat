@@ -101,8 +101,16 @@ fun showNameRegistration(rhId: Long?, user: User, nameOrderId: Long) {
   }
 }
 
+fun showUseMobileForNames() {
+  AlertManager.shared.showAlertMsg(generalGetString(MR.strings.names_use_mobile_title), generalGetString(MR.strings.names_use_mobile_text))
+}
+
 fun showSimplexNames(user: User, setNameByHand: () -> Unit) {
-  if (user.hidden || user.remoteHostId != null) {
+  if (user.remoteHostId != null) {
+    showUseMobileForNames()
+    return
+  }
+  if (user.hidden) {
     setNameByHand()
     return
   }
@@ -119,7 +127,11 @@ fun showSimplexNames(user: User, setNameByHand: () -> Unit) {
 }
 
 fun showChannelNames(user: User, groupId: Long, claimed: Boolean, setNameByHand: () -> Unit) {
-  if (user.hidden || user.remoteHostId != null) {
+  if (user.remoteHostId != null) {
+    showUseMobileForNames()
+    return
+  }
+  if (user.hidden) {
     setNameByHand()
     return
   }

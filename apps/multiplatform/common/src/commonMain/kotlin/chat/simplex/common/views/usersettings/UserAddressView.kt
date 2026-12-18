@@ -417,7 +417,8 @@ private fun UserAddressLayout(
                 click = {
                   when {
                     user == null -> {}
-                    user.hidden || user.remoteHostId != null -> setNameByHand()
+                    user.remoteHostId != null -> showUseMobileForNames()
+                    user.hidden -> setNameByHand()
                     else -> showGetSimplexName(user.remoteHostId, user)
                   }
                 },

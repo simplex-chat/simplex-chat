@@ -23,6 +23,7 @@ import chat.simplex.common.views.names.NameRegistrationLayout
 import chat.simplex.common.views.names.NameRegistrationView
 import chat.simplex.common.views.names.SimplexNameView
 import chat.simplex.common.views.names.SimplexNamesView
+import chat.simplex.common.views.names.showSimplexNames
 import chat.simplex.common.views.names.loadNameOrders
 import chat.simplex.common.views.names.namesPageUrl
 import chat.simplex.common.views.names.removeOrderName
@@ -229,6 +230,12 @@ class NamesTest : RecordedApiTest() {
     waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Available").fetchSemanticsNodes().isNotEmpty() }
     assertEquals(listOf("/_name search 1 alicebakery.simplex address"), synchronized(sent) { sent.toList() })
     onNodeWithText("Register").assertIsEnabled()
+  }
+
+  @Test
+  fun namesOnConnectedDesktop() = recordedAlerts("names/search-available") {
+    showSimplexNames(User.sampleData.copy(remoteHostId = 1)) {}
+    assertTexts("Use your phone for SimpleX names", "For security, the key that controls your names is created and shown only on your phone, not from a connected desktop.", "OK")
   }
 
   @Test
