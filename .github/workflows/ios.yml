@@ -1,0 +1,449 @@
+name: ios
+
+on:
+  workflow_call:
+    inputs:
+      stubs:
+        description: The app with stub libraries, its unit tests and the previews
+        type: boolean
+        default: false
+      core:
+        description: The simulator core, the app with it and the smoke test with images
+        type: boolean
+        default: false
+      previews:
+        description: The smoke test also renders the previews
+        type: boolean
+        default: false
+      nix:
+        description: The Nix iOS cores
+        type: boolean
+        default: false
+      claude:
+        type: boolean
+        default: false
+      backend:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  BACKEND_PKG: ios-sim-backend.zip
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  # newer images add Command Line Tools whose macOS SDK the default Xcode's linker cannot read
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  ios:
+    name: macOS (iOS)
+    runs-on: macos-26
+    timeout-minutes: 360
+    environment:
+      name: ${{ inputs.claude && 'app-sim-claude' || '' }}
+      deployment: false
+    env:
+      # the same in both app workflows
+      CLAUDE_CODE_VERSION: 2.1.300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+          xcrun --show-sdk-path
+          ls /Library/Developer/CommandLineTools/SDKs || true
+          xcrun simctl list runtimes
+
+      - name: Claude scope
+        if: inputs.claude
+        env:
+          BACKEND: ${{ inputs.backend }}
+        run: |
+          backend=$(sed -n 's/^backend: *//p' scripts/ci/ios-sim/claude-scope)
+          case "$backend" in
+            yes | no) echo "backend: $backend" ;;
+            *)
+              echo "::error::claude-scope must say backend: yes or backend: no"
+              exit 1
+              ;;
+          esac
+          if [ "$backend" = yes ] && [ "$BACKEND" != true ]; then
+            echo "::error::claude-scope says the Claude sessions use the test backend: ask for it too"
+            exit 1
+          fi
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        if: inputs.stubs
+        shell: bash
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Check the previews listed in the snapshot tests
+        if: inputs.stubs
+        shell: bash
+        run: python3 "apps/ios/SimpleX Snapshots/check-previews.py"
+
+      - name: Build iOS app and tests
+        id: ios-build
+        if: inputs.stubs
+        timeout-minutes: 60
+        shell: bash
+        run: |
+          scripts/ci/ios-stub-libs.sh
+          for scheme in "SimpleX Unit Tests" "SimpleX (iOS)"; do
+            xcodebuild build-for-testing -quiet \
+              -project apps/ios/SimpleX.xcodeproj \
+              -scheme "$scheme" \
+              -configuration Debug \
+              -destination "generic/platform=iOS Simulator" \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -onlyUsePackageVersionsFromResolvedFile \
+              -skipPackagePluginValidation \
+              -skipMacroValidation \
+              ARCHS=arm64 \
+              CODE_SIGN_STYLE=Manual \
+              CODE_SIGN_IDENTITY=- \
+              DEVELOPMENT_TEAM= \
+              PROVISIONING_PROFILE_SPECIFIER=
+          done
+
+      - name: Run iOS unit tests
+        if: inputs.stubs
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
+          udid=$(xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcodebuild test-without-building \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX Unit Tests" \
+            -configuration Debug \
+            -destination "id=$udid" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -testLanguage en \
+            -testRegion US \
+            -collect-test-diagnostics never \
+            ARCHS=arm64 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER=
+
+      - name: Compare iOS snapshots
+        id: ios-snapshots
+        if: ${{ !cancelled() && steps.ios-build.outcome == 'success' }}
+        timeout-minutes: 40
+        shell: bash
+        env:
+          SNAPSHOT_TESTS: SimpleX Snapshots/SnapshotTests/testPreviews,SimpleX Snapshots/VoicePlaybackTests
+        run: |
+          xcrun simctl shutdown all
+          SIM_UDID="$SIM_UDID $(xcrun simctl clone "$SIM_UDID" ci-iphone)"
+          export SIM_UDID
+          for sim in $SIM_UDID; do xcrun simctl boot "$sim"; done
+          for sim in $SIM_UDID; do xcrun simctl bootstatus "$sim" -b > /dev/null; done
+          scripts/ci/ios-sim/snapshots.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/ios-snapshots/snapshots"
+
+      - name: Upload iOS snapshots
+        if: ${{ !cancelled() && steps.ios-snapshots.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-snapshots
+          path: ${{ runner.temp }}/ios-snapshots
+
+      # artifacts are named after the sources they are built from, so a run uses one that an earlier run uploaded
+      - name: Artifact names
+        id: names
+        if: ${{ !cancelled() && (inputs.core || inputs.claude) }}
+        run: |
+          echo "core=ios-sim-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "backend=ios-sim-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: core
+        if: ${{ !cancelled() && (inputs.core || inputs.claude) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.names.outputs.core }}"
+
+      - name: Find backend
+        id: backend-run
+        if: ${{ !cancelled() && inputs.backend }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.names.outputs.backend }}"
+
+      - name: Choose builds
+        if: ${{ !cancelled() && (inputs.core || inputs.claude) }}
+        run: |
+          echo "BUILD_CORE=${{ steps.core.outputs.run-id == '' }}" >> "$GITHUB_ENV"
+          echo "BUILD_BACKEND=${{ inputs.backend && steps.backend-run.outputs.run-id == '' }}" >> "$GITHUB_ENV"
+
+      - name: Use the macOS 26 SDK
+        if: ${{ !cancelled() && (inputs.core || inputs.claude) }}
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Setup Haskell
+        id: setup-haskell
+        if: ${{ !cancelled() && (env.BUILD_CORE == 'true' || env.BUILD_BACKEND == 'true') }}
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
+        run: brew install openssl@3 libffi gmp
+
+      - name: Restore core build from cache
+        id: core-cache
+        if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.setup-haskell.outputs.cabal-store }}
+            dist-newstyle
+          key: ios-sim-core-ghc${{ env.GHC_VER }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}-${{ github.sha }}
+          restore-keys: |
+            ios-sim-core-ghc${{ env.GHC_VER }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}-
+            ios-sim-core-ghc${{ env.GHC_VER }}-
+
+      - name: Build core library
+        id: build-core
+        if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
+        run: scripts/ci/ios-sim/build-core.sh ~/Downloads/${{ env.CORE_PKG }}
+
+      - name: Save core build to cache
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.build-core.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.setup-haskell.outputs.cabal-store }}
+            dist-newstyle
+          key: ${{ steps.core-cache.outputs.cache-primary-key }}
+
+      - name: Upload core library
+        if: ${{ !cancelled() && steps.build-core.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.names.outputs.core }}
+          path: ~/Downloads/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Download core library
+        if: ${{ !cancelled() && (inputs.core || inputs.claude) && env.BUILD_CORE != 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.names.outputs.core }}
+          path: ~/Downloads
+          run-id: ${{ steps.core.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Prepare libraries
+        id: libs
+        if: ${{ !cancelled() && (inputs.core || inputs.claude) && steps.build-core.outcome != 'failure' }}
+        run: |
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+
+      - name: Build backend
+        id: build-backend
+        if: ${{ !cancelled() && env.BUILD_BACKEND == 'true' }}
+        run: scripts/ci/ios-sim/build-backend.sh ~/Downloads/${{ env.BACKEND_PKG }}
+
+      - name: Upload backend
+        if: ${{ !cancelled() && steps.build-backend.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.names.outputs.backend }}
+          path: ~/Downloads/${{ env.BACKEND_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Download backend
+        if: ${{ !cancelled() && inputs.backend && env.BUILD_BACKEND != 'true' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.names.outputs.backend }}
+          path: ~/Downloads
+          run-id: ${{ steps.backend-run.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Start test backend
+        id: backend
+        if: ${{ !cancelled() && inputs.backend && steps.build-backend.outcome != 'failure' }}
+        timeout-minutes: 30
+        run: scripts/ci/ios-sim/backend.sh start ~/Downloads/${{ env.BACKEND_PKG }} "$RUNNER_TEMP/backend"
+
+      - name: Build app
+        id: app
+        if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
+        run: |
+          xcodebuild build -quiet \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX (iOS)" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            ARCHS=arm64 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER=
+
+      # a tarball keeps the app's file modes, which an artifact drops
+      - name: Pack app
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: |
+          tar -czf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator" SimpleX.app
+          mkdir -p "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP/app"
+
+      - name: Upload app
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-sim-app
+          path: ${{ runner.temp }}/SimpleX.app.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Install AXe
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        run: scripts/ci/ios-sim/install-axe.sh
+
+      - name: Run smoke test
+        id: smoke
+        if: ${{ !cancelled() && inputs.core && steps.app.outcome == 'success' }}
+        env:
+          APP: ${{ inputs.previews && format('{0}/DerivedData/Build/Products/Debug-iphonesimulator/SimpleX.app', runner.temp) || format('{0}/app/SimpleX.app', runner.temp) }}
+        run: |
+          xcrun simctl shutdown all
+          scripts/ci/ios-sim/smoke-test.sh "$APP" "$RUNNER_TEMP/smoke-test" images
+
+      - name: Upload smoke test results
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-sim-smoke-test
+          path: ${{ runner.temp }}/smoke-test
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Build iOS core with Nix
+        id: ios-core
+        if: ${{ !cancelled() && inputs.nix }}
+        timeout-minutes: 300
+        shell: bash
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/install" https://releases.nixos.org/nix/nix-2.35.6/install
+          echo "6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e  $RUNNER_TEMP/install" | shasum -a 256 -c
+          cat > "$RUNNER_TEMP/nix.conf" << EOF
+          experimental-features = nix-command flakes
+          max-jobs = auto
+          cores = 0
+          substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+          trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+          EOF
+          sh "$RUNNER_TEMP/install" --daemon --yes --no-channel-add --nix-extra-conf-file "$RUNNER_TEMP/nix.conf"
+          /nix/var/nix/profiles/default/bin/nix build -L --out-link "$RUNNER_TEMP/result" '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
+          mkdir "$RUNNER_TEMP/core"
+          cp "$RUNNER_TEMP"/result/pkg-ios-aarch64-swift-json.zip "$RUNNER_TEMP/core"
+
+      - name: Upload iOS core
+        if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-core-nix
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Build iOS core with tagged JSON with Nix
+        if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
+        timeout-minutes: 120
+        shell: bash
+        run: /nix/var/nix/profiles/default/bin/nix build -L --no-link '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
+
+      - name: Run smoke test for Claude
+        id: claude-smoke
+        if: ${{ !cancelled() && inputs.claude && steps.app.outcome == 'success' }}
+        run: |
+          xcrun simctl shutdown all
+          scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/app/SimpleX.app" "$RUNNER_TEMP/claude-test/smoke-test"
+
+      - name: Add test images
+        if: ${{ !cancelled() && steps.claude-smoke.outcome == 'success' }}
+        run: |
+          images=(tests/fixtures/test.jpg tests/fixtures/logo-large-rgba.png)
+          if sips -r 90 -s format heic tests/fixtures/test.jpg --out "$RUNNER_TEMP/test-card-portrait.heic"; then
+            images+=("$RUNNER_TEMP/test-card-portrait.heic")
+          fi
+          xcrun simctl addmedia "$SIM_UDID" "${images[@]}"
+
+      - name: Install Claude Code
+        if: ${{ !cancelled() && steps.claude-smoke.outcome == 'success' }}
+        run: |
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          claude --version
+
+      - name: Run the device test plan with Claude
+        id: claude
+        if: ${{ !cancelled() && steps.claude-smoke.outcome == 'success' }}
+        timeout-minutes: 240
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          BACKEND_DIR: ${{ steps.backend.outcome == 'success' && format('{0}/backend', runner.temp) || '' }}
+        run: scripts/ci/ios-sim/claude-test.sh "$RUNNER_TEMP/claude-test"
+
+      - name: Report Claude usage
+        if: ${{ !cancelled() && steps.claude.outcome != 'skipped' }}
+        run: scripts/ci/ios-sim/claude-usage.sh "$RUNNER_TEMP/claude-test"
+
+      - name: Stop test backend
+        if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
+        run: scripts/ci/ios-sim/backend.sh stop "$RUNNER_TEMP/backend"
+
+      - name: Upload Claude test results
+        if: ${{ !cancelled() && steps.claude-smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-sim-claude-test
+          path: ${{ runner.temp }}/claude-test
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload backend logs
+        if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-sim-backend-logs
+          path: |
+            ${{ runner.temp }}/backend/*.log
+            ${{ runner.temp }}/backend/seed.md
+          retention-days: 3
+          if-no-files-found: warn

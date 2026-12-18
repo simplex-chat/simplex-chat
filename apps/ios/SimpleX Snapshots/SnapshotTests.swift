@@ -22,19 +22,27 @@ final class SnapshotTests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         let dir = URL(fileURLWithPath: env["SNAPSHOT_DIR"] ?? NSTemporaryDirectory() + "snapshots", isDirectory: true)
         let size = env["SNAPSHOT_SIZE"] ?? "large"
+        let shard = Int(env["SNAPSHOT_SHARD"] ?? "") ?? 0
+        let shards = Int(env["SNAPSHOT_SHARDS"] ?? "") ?? 1
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         ChatModel.shared.currentUser = User.sampleData
+        let core = RecordedCore()
+        defer { core.restore() }
+        try core.replay("previews", recordedKey: previewRequestKey)
+        let restoreOnboarded = setOnboarded()
+        defer { restoreOnboarded() }
+        try loadStartedChat()
         BadgeModel.shared.set(userId: User.sampleData.userId, badgeState: nil)
         let commands = CoreCommands()
         let sendCmd = sendSimpleXCmdStr
         sendSimpleXCmdStr = { cmd, ctrl, retryNum in commands.track(cmd) { sendCmd(cmd, ctrl, retryNum) } }
-        defer { sendSimpleXCmdStr = sendCmd }
         var index: [[String: Any]] = []
         for dark in [false, true] {
             let theme = snapshotTheme(dark)
             CurrentColors = theme
-            for scene in previewScenes() where scene.allSizes || size == "large" {
+            let scenes = previewScenes().filter { $0.allSizes || size == "large" }
+            for (i, scene) in scenes.enumerated() where i % shards == shard {
                 try autoreleasepool {
                     let themeName = dark ? "dark" : "light"
                     let file = "\(scene.name)-\(themeName)-\(size).png"
@@ -55,7 +63,8 @@ final class SnapshotTests: XCTestCase {
             print("snapshot pass \(dark ? "dark" : "light"): windows \(windowScene.windows.count)")
         }
         let data = try JSONSerialization.data(withJSONObject: index, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: dir.appendingPathComponent("index-\(size).json"))
+        try data.write(to: dir.appendingPathComponent("index-\(size)-\(shard).json"))
+        XCTAssertEqual(core.requests(), [], "requests without recorded responses")
     }
 
     @MainActor
@@ -1318,6 +1327,56 @@ private func awaitCoreCommands(_ commands: CoreCommands, scene: String) {
             return
         }
         RunLoop.main.run(until: now.addingTimeInterval(0.1))
+    }
+}
+
+private func previewRequestKey(_ cmd: String) -> String {
+    if cmd.hasPrefix("/set device name ") {
+        "/set device name DEVICE_NAME"
+    } else if cmd.hasPrefix("/_validate_servers 1 ") {
+        "/_validate_servers 1 USER_SERVERS"
+    } else {
+        cmd
+    }
+}
+
+@MainActor
+private func loadStartedChat() throws {
+    let m = ChatModel.shared
+    m.conditions = try getServerOperatorsSync()
+    m.users = try listUsers()
+    try getUserChatData()
+    (m.savedToken, m.tokenStatus, m.notificationMode, m.notificationServer) = apiGetNtfToken()
+    m.chatRunning = true
+    m.networkInfo = UserNetworkInfo(networkType: .ethernet, online: true)
+    Task { await BadgeStore.shared.presentUnfinished() }
+    let deadline = Date.now.addingTimeInterval(10)
+    while BadgeStore.shared.checkingPurchases && Date.now < deadline {
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.1))
+    }
+}
+
+private func setOnboarded() -> () -> Void {
+    let defaults = UserDefaults.standard
+    let saved = defaults.persistentDomain(forName: Bundle.main.bundleIdentifier!) ?? [:]
+    let keys = [DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION, DEFAULT_PRIVACY_CONTACT_DELETION]
+    defaults.set(false, forKey: DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION)
+    privacyContactDeletionDefault.set(.notify)
+    let storedKey = kcDatabasePassword.get() != nil
+    if !storedKey, let key = randomDatabasePassword() {
+        _ = kcDatabasePassword.set(key)
+    }
+    return {
+        for key in keys {
+            if let value = saved[key] {
+                defaults.set(value, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        if !storedKey {
+            _ = kcDatabasePassword.remove()
+        }
     }
 }
 
