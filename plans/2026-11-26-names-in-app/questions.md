@@ -1,6 +1,6 @@
 # SimpleX names in the apps: open questions
 
-One question is open: how a restored key finds its names, for the recovery release. One detail waits for a check, and five details have defaults that apply unless the owner objects. Each entry ends with its sources, for the agents.
+Every question is answered or deferred, as of 2026-12-18: Q31 to the recovery release; Q19, Q44 and Q56 to store payments (phase 3). brenzi accepted the recommendations of the details on 2026-12-18, and his answers to EP's last five questions stand as approved. Each entry records its answer under its heading and ends with its sources, for the agents.
 
 ## Open
 
@@ -19,6 +19,8 @@ One question is open: how a restored key finds its names, for the recovery relea
 ## Details
 
 ### Q30. Does the deployed resolver fill the terms in its answer?
+
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
 
 - Problem: the name lookup's answer for an available name has an optional `nameTerms` field (simplexmq #2003, routers from v24). The SMP router passes on what its resolver returns (`resolveName`, `Server/Names.hs`); the resolver's code is not in the repositories this plan was checked against, and the simplexmq tests send the field empty.
 - Default: the app uses `nameTerms` from the answer; where an answer lacks it, the app uses the store service's terms for the name, as #7951 planned before routers filled it.
@@ -42,6 +44,8 @@ One question is open: how a restored key finds its names, for the recovery relea
 - Sources: D19, D21, D56.
 
 ### Q19. May the badge purchase code change so name purchases work?
+
+- Deferred on 2026-12-18 to store payments (phase 3).
 
 - Problem: on an iPhone, the app finishes every App Store purchase it does not recognise, so a name bought on another device of the same account must be left open. With two prepared changes to the badge code, the app leaves it open, and test versions can use a test server.
 - Default: keep both, check each for badge buyers, and release them before names go on sale.
@@ -141,6 +145,8 @@ flowchart TD
 
 ### Q47. What does the app pin, and what do deployed apps do across a change of a pinned value?
 
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
+
 - Open: D62 pins "the contracts and the chain" in the app build; P4: "the app signs only terms it shows, for contracts its build fixes"; images/3-04-signing.svg: "The core signs only for the chain and contracts fixed in its build". The service builds each commitment with its configured resolver (`registrationOf`, Names/Reveal.hs:119-121), checks each intent under its configured sponsor (:87-91) and reads the name policy from the chain (`currentAcceptance`, Community.hs:83-89), so an order is accepted only when it is signed for the values the service uses. D40: "the resolver address of a deployment can change". The page hardening changes such a value in a downtime, with a page release in the same window (plan 2026-11-25-names-hardening on `names-2`, 3.6, steps 1 to 8; 3.7). D62's words: "we cannot do coordinated releases as we can do with the page" (item 17765).
 - Decisions around it: D62 (the build pins the contracts and the chain), D40 (the resolver can change), D28 (the page holds the deployment's values and changes them with a page release), P4, R10, R22 (an order stays findable after the resolver changes).
 - Options, with what people see:
@@ -228,6 +234,8 @@ flowchart TD
 
 ### Q37. Does the page pay the app's order with the new form?
 
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
+
 - Open: D63's words: "the page requests the invoice with the existing `POST /api/invoice`". Under request signing, the page's requests are one command type at `POST /api/names` (RS D32, D35), the old forms stay only for pages loaded before the change and are removed later (RS D25, D33), and the name key signs no request (RS P2, D6). An order of the old form is signed by the name key over an EIP-191 message (`orderMessage`, Names/Signatures.hs:99-100).
 - Options:
   - a. `NCOrder` at `POST /api/names`, signed by a request key the account binds, handed to the page in the link (RS R7). The service changes nothing for it.
@@ -248,6 +256,8 @@ flowchart TD
 
 ### Q52. Do the move and the record edits take RS D14's form?
 
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
+
 - Open: RS D14: "every request about a name is a NameRequest of the binding and the command". RS P2: the name key signs no request. A move contains chain intents of two keys: the release by the name code's key, the acceptance and the claim by the new account's key (part 3, 1.2); a binding names one owner (RS 1-people.md, section 5). The record edits relay chain intents in an unsigned envelope (`POST /api/name/records`, Web/Names/Records.hs:37-60), as before request signing; Q48's option a adds them to the app.
 - Decisions around it: RS D14, RS P2, RS R1 (requests about a name order), D44 (a site name moved in), D72.
 - Options:
@@ -260,6 +270,8 @@ flowchart TD
 
 ### Q39. What does an app order put in `sealed`, and from which key is its commitment secret derived?
 
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
+
 - Open: the service keeps `sealed` as text of at most 11095 characters (Names/Orders.hs:153-154, 196-197) and returns it in find and in views (Web/Names/Owner.hs:55-62; Names/View.hs:92). The page seals the name and links under a key from the name code's seed and derives the commitment secret from that seed (crypto/registration.ts:30-32; crypto/seal.ts; flow.ts:91), the seed the name key is derived from (`walletOf`, flow.ts:22-25), so the code alone reopens its orders. A commitment's secret becomes public with its registration. RS D12 requires the plan to state key hygiene, and RS D6 sets its rule: the name key signs no requests. In the wallet, nothing signs with the master, and every key is an account under it (docs/rfcs/2026-09-10-wallet-keys.md:24; objectives 1 to 4, :13-16).
 - Decisions around it: D9 (one key, one name); the wallet RFC's objectives; D71 and Q31 (recovery later); RS D6, D12.
 - Options:
@@ -270,6 +282,8 @@ flowchart TD
 - Recommendation: b.
 
 ### Q40. When the service clears an order's signature, or the order fails unread, does the app sign again by itself?
+
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
 
 - Open: an order whose signature was cleared waits, committed, for a new one (names.md section 4, T12; hardening plan 9.6). An order committed without a signature and unread for 3 days fails unread (T21; D14), and the owner's signature queues it again (T22; the `OFailed _ FRUnread` arm of `revealHandler`, Web/Names/Registration.hs:92). images/3-03 draws "Conditions changed: the person accepts them again; the account signs the registration again". No flow of part 1 draws the screen.
 - Decisions around it: D12 (a further signature only in rare cases); D14; P4 (people see what they sign); D56 (#7951's screens).
@@ -288,11 +302,15 @@ flowchart TD
 
 ### Q42. What does the row of a name set by hand before this release open?
 
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
+
 - Open: today the address and channel rows open a screen where a name is typed by hand ("Get SimpleX name (BETA)", UserAddressView.swift:199-219, 820). Part 1: 1·1 opens Welcome; 1·9 with a name opens 1·11; D72 removes Show on your profile. A name set by hand is controlled by its name code, not by the device's key.
 - Options: a. 1·11 without the key row, with Move into this app (flow 4); b. the typed-name screen stays for such names.
 - Recommendation: a.
 
 ### Q43. Remove order on 4·2, after the page has placed the order
+
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
 
 - Open: Remove order leads to 1·1 (images/1-12). The page may already have placed the order with an open invoice; a paid order completes without the app (R6). `NCCancel` is served by `cancelInvoiceHandler`, which serves badge invoices too (Web/Server.hs:322-348); badge invoices stay as they are (RS R6, D3), and names work leaves badge-only code unchanged (D34).
 - Options:
@@ -302,17 +320,23 @@ flowchart TD
 
 ### Q44. The dispute days of a store payment (phase 3)
 
+- Deferred on 2026-12-18 to store payments (phase 3).
+
 - Open: the contract bounds the days to 14 to 120 (`minDisputeDays`, `maxDisputeDays`, Names/Registration.hs:159-161); a card has 120, Bitcoin, Monero and a code 14 (:168-171). D62: the dispute days come from the store service. D54: a store refund is followed by people.
 - Options: 120, as a card; 14, as crypto.
 - Recommendation: 120: a store refund, as a card dispute, comes after the payment.
 
 ### Q45. Are app-names builds given to testers before app-names merges into master?
 
+- Accepted on 2026-12-18 by brenzi: the recommendation.
+
 - Open: a database opens only when its applied migrations are a prefix of the app's, in order (`migrationsToRun`, simplexmq da990822 Agent/Store/Migrations.hs, `MTREDifferent`); #8422 dated the wallet's migration again after a master merge.
 - Options: a. only the builds the CI app workflows upload, until app-names merges; b. builds against a dev store service (PR10), with app-names migrations dated for good from the first one.
 - Recommendation: a until PR11 and PR12 merge, then b.
 
 ### Q50. Does PR1 keep the service's imports with re-exports, or change them?
+
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
 
 - Open: PR1 moves the names types from the store service into the library (part 3, 1.1). The test suite compiles the service's sources (simplex-chat.cabal:911-916), and its tests import the service modules. RS D29, for #8379: "a mechanical change that would not change any tests at all". #8222 moved two modules and changed the imports of 17 test files and 17 service modules (commit ab226a0e4).
 - Options:
@@ -321,6 +345,8 @@ flowchart TD
 - Recommendation: a.
 
 ### Q51. How does the core read the service's clock over SMP?
+
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
 
 - Open: by the service's clock, a binding expired or more than 86400 s ahead (Signatures.hs:194-195), a duration more than `term_slack_seconds`, 3600 by default, from the paid years and the free days until the term start (Names/Orders.hs:273-277; Config.hs:652), and a reveal's deadline more than 7 days and 600 s ahead (Reveal.hs:89) are refused. The page reads the service's clock from each answer's `Date` header (webapp/src/api.ts:335-341, 402-406), and RS 3-spec section 2 binds "by the service's clock". Over SMP, no answer has the time. The core reads the device's clock (`getSystemSeconds` in `resolveConnectableName`, Commands.hs:5387; `badgeNow`, :5809-5811); no core code keeps a service's clock.
 - Options:
@@ -331,6 +357,8 @@ flowchart TD
 
 ### Q53. How are the core and the service tested together?
 
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
+
 - Open: R6, R7 and R13 are checked against a registration on a chain. `withStoreService` runs the service with names off (`serviceConfigFile = Nothing`, tests/Bots/StoreService/BotTests.hs:353, 390-392). The names harness (`startGroupService` with `namesSection`, GroupIntegrationTests.hs:388-396) runs the service against FakeEthNode with no chat client over SMP. The core's name lookup is answered by tests/NameResolver.hs, a registry apart from FakeEthNode. A harness of another kind is added only with the owner's agreement.
 - Options:
   - a. Two halves that meet at recorded answers: the service's tests run each names command over SMP in process (`serviceCmd`, BotTests.hs:621-623) against FakeEthNode with `namesSection`; the core's tests answer the core's service requests from a test client with the service's answers, as `testServiceRequestResponse` answers a service request (tests/ChatTests/Direct.hs:2224-2246), and register the name in tests/NameResolver.hs. No new harness.
@@ -339,6 +367,8 @@ flowchart TD
 
 ### Q54. Which answer is a names command's refusal over SMP?
 
+- Accepted on 2026-12-18 by brenzi: the recommendation, as built.
+
 - Open: a refusal of the badge RPC is `STPError {code, message, retryAfter}` (StoreService.hs:131-135); a request that does not decode, an unsupported version and a `purchaseKey` other than the verified key are answered `STPError`, names requests included (Service.hs:657-660). A refusal of the names HTTP API is a `NameRefusal` body (`refusalResponse`, Web/Names/Orders.hs:109).
 - Options:
   - a. `STPNameRefused {refusal :: NameRefusal}` for a names command's refusal, `STPError` for the envelope's: the core decodes both, as the service answers both kinds over HTTP today.
@@ -346,6 +376,8 @@ flowchart TD
 - Recommendation: a.
 
 ### Q56. How does SimpleX follow a store refund of a name?
+
+- Deferred on 2026-12-18 to store payments (phase 3).
 
 - Open: D54: "SimpleX tracks a disputed store payment and ends the name's registration; nothing ends it automatically" (item 17582). R18: a disputed or refunded payment is ended by people. A card dispute reaches the service by Stripe's webhook, which alerts the operators (names.md 3.12). A store purchase is checked before it is credited: a Google Play one-time purchase once (StoreReceipts/Google.hs:102), an App Store transaction at its verification ("refunded or revoked", StoreReceipts/Apple.hs:169); no store reports a refund to the service after the credit. Badges follow no store refund after the credit.
 - Decisions around it: D54, R18, D3, D44.
@@ -366,6 +398,8 @@ flowchart TD
 - Recommendation: a.
 
 ### Q58. When does the worker set the claim of a profile that is not active?
+
+- Built as the recommendation, a (`claimWaitsActivation`).
 
 - Open: the badge worker runs for every profile (`presentUserBadgeToContacts`, Commands.hs:5515-5521). Setting the address's claim, as `APISetUserDomain` does, runs `updateProfile_`, which makes the updated profile the active one (Commands.hs:4204); `APISetPublicGroupAccess` acts on the active profile (`withUser`, :3446). Both run definitions local to `processChatCommand` (`updateProfile_`, :4186; `runUpdateGroupProfile`, :4289). docs/contributing/CODE.md: "Never move existing code or sections around".
 - Options, with what people see:
@@ -466,6 +500,7 @@ flowchart TD
 
 ### Q67. Does Get SimpleX name become one search screen?
 
+- Built on 2026-12-18, brenzi's answers standing as approved: the API, the connection plan of a name answers the person's own address or channel by the name's link, and the search screen asks it for a registered name, in place of the search's `opens` parameter, now removed; R23, "name key" in the apps for the site's key; Bring in A, a name that opens a channel of the person moves to that channel; Bring in B, Move into this app off for a name that opens another address or channel, or nothing; #75, Open in SimpleX as the registered page's main button, under the key's QR (simplex.domains#75).
 - brenzi's recommendations to EP, 2026-12-18: the API, try the connect plan as EP suggested; R23, the drafts and "name key" in the app; Bring in A, move and show the name where it points; Bring in B, Move off with the note and the button Edit links on simplex.domains; #75, Open in SimpleX as the main button.
 
 - Asked by EP on 2026-12-16: "maybe one search UX is enough - as you type, all owned names will show at once, and if you tap search it would both find the new names and if external name points to this address it would allow attaching". Drawn: https://app.simplex.chat/artifacts/p/alain/names-one-search
