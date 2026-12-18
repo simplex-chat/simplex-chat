@@ -191,7 +191,8 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation(project(":test-jni"))
-    //androidTestImplementation("androidx.compose.ui:ui-test-junit4:$compose_version")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:${rootProject.extra["compose.version"] as String}")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:${rootProject.extra["compose.version"] as String}")
     debugImplementation("androidx.compose.ui:ui-tooling:1.6.4")
 }
 

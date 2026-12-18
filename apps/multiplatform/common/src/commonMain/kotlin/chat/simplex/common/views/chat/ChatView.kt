@@ -3694,7 +3694,7 @@ fun providerForGallery(
       val item = item(internalIndex, initialChatId)?.second ?: return null
       return when (item.content.msgContent) {
         is MsgContent.MCImage -> {
-          val res = runBlocking { getLoadedImage(item.file, base64ToBitmap((item.content.msgContent as MsgContent.MCImage).image)) }
+          val res = runBlocking { getLoadedImage(item.file, previewSize((item.content.msgContent as MsgContent.MCImage).image)) }
           val filePath = getLoadedFilePath(item.file)
           if (res != null && filePath != null) {
             val (imageBitmap: ImageBitmap, animated: Boolean) = res

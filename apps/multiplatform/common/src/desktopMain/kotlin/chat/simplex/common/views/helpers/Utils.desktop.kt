@@ -6,12 +6,12 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.platform.*
 import chat.simplex.common.simplexWindowState
 import java.io.File
 import java.net.URI
-import java.util.*
 import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -113,15 +113,13 @@ actual fun getAppFileUri(fileName: String): URI {
   }
 }
 
-private val loadedImageCache = Collections.synchronizedMap(object : LinkedHashMap<String, Pair<ImageBitmap, Boolean>>(30, 0.75f, true) {
-  override fun removeEldestEntry(eldest: Map.Entry<String, Pair<ImageBitmap, Boolean>>): Boolean = size > 30
-})
+private val loadedImageCache = BitmapCache<Pair<ImageBitmap, Boolean>>(128L shl 20) { it.first }
 
 actual fun clearImageCaches() {
   loadedImageCache.clear()
 }
 
-actual suspend fun getLoadedImage(file: CIFile?, preview: ImageBitmap): Pair<ImageBitmap, Boolean>? {
+actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize): Pair<ImageBitmap, Boolean>? {
   var filePath = getLoadedFilePath(file)
   if (chatModel.connectedToRemote() && filePath == null) {
     file?.loadRemoteFile(false)
@@ -133,6 +131,8 @@ actual suspend fun getLoadedImage(file: CIFile?, preview: ImageBitmap): Pair<Ima
     null
   }
 }
+
+actual fun cachedLoadedImage(file: CIFile?): Pair<ImageBitmap, Boolean>? = getLoadedFilePath(file)?.let { loadedImageCache[it] }
 
 actual fun getFileName(uri: URI): String? = uri.toFile().name
 

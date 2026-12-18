@@ -174,7 +174,7 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
         )
       }
     } else {
-      val imageBitmap = remember(linkPreview.image) { base64ToBitmap(linkPreview.image) }
+      val imageBitmap = rememberPreview(linkPreview.image) ?: emptyPicture
       Image(
         imageBitmap,
         stringResource(MR.strings.image_descr_link_preview),
@@ -208,8 +208,9 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
 
 @Composable
 fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongClick: () -> Unit) {
-  val image = remember(linkPreview.image) { base64ToBitmap(linkPreview.image) }
-  val tall = isTallMedia(image.width, image.height)
+  val image = rememberPreview(linkPreview.image) ?: emptyPicture
+  val shownSize = remember(linkPreview.image) { previewSize(linkPreview.image) }
+  val tall = isTallMedia(shownSize.width, shownSize.height)
   Column(
     Modifier
     .layoutId(CHAT_IMAGE_LAYOUT_ID)
@@ -221,6 +222,7 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
       stringResource(MR.strings.image_descr_link_preview),
       modifier = Modifier
         .fillMaxWidth()
+        .aspectRatio(shownSize.width.toFloat() / shownSize.height)
         .desktopModifyBlurredState(blurred, showMenu)
         .privacyBlur(true, image, blurred, chatViewScrollState.collectAsState(), onLongClick = onLongClick),
       contentScale = ContentScale.FillWidth,

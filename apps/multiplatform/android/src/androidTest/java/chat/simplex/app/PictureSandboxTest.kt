@@ -3,18 +3,36 @@ package chat.simplex.app
 import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.system.OsConstants
 import android.util.Base64
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.IntSize
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import chat.simplex.common.model.CIFile
+import chat.simplex.common.model.CIFileStatus
+import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.CryptoFile
+import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
+import chat.simplex.common.platform.chatImageSize
 import chat.simplex.common.platform.chatPrepareImage
+import chat.simplex.common.platform.getAppFilePath
+import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
 import org.json.JSONObject
@@ -22,18 +40,27 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Collections
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 private const val MAX_UTILIZATION = 1024
 
+private const val DECODE_WAIT_MILLIS = 60_000L
+
 @RunWith(AndroidJUnit4::class)
 class PictureSandboxTest {
+  @get:Rule
+  val compose = createEmptyComposeRule()
+
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
   private val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
 
@@ -192,6 +219,69 @@ class PictureSandboxTest {
     } finally {
       clampAll(0)
     }
+  }
+
+  @Test
+  fun aRowShowsItsPreviewThenItsPictureDecodedOffTheMainThread() {
+    val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED), Base64.NO_WRAP)
+    val name = "row-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.BLUE)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val decodes = Collections.synchronizedList(mutableListOf<Thread>())
+    val pictureDecode = CountDownLatch(1)
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    val size = chatImageSize
+    val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    try {
+      appPrefs.privacyMediaBlurRadius.set(0)
+      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+        decodes += Thread.currentThread()
+        if (source == path) pictureDecode.await(DECODE_WAIT_MILLIS, TimeUnit.MILLISECONDS)
+        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      }
+      chatImageNextFrame = { image, frame ->
+        decodes += Thread.currentThread()
+        nextFrame(image, frame)
+      }
+      chatImageSize = { IntSize(40, 30) }
+      ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+        scenario.onActivity {
+          it.setContent { CIImageView(preview, file, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {}) }
+        }
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown() == "preview" }
+        pictureDecode.countDown()
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown() == "picture" }
+      }
+      assertTrue(decodes.isNotEmpty())
+      assertTrue("decoded on the main thread", decodes.none { it == Looper.getMainLooper().thread })
+    } finally {
+      pictureDecode.countDown()
+      chatImageOpen = open
+      chatImageNextFrame = nextFrame
+      chatImageSize = size
+      appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      picture.delete()
+    }
+  }
+
+  private fun shown(): String {
+    val pixel = try {
+      compose.onRoot().captureToImage().toPixelMap()[20, 20]
+    } catch (e: AssertionError) {
+      return "no window"
+    }
+    return when {
+      pixel.red > 0.8f && pixel.green < 0.2f && pixel.blue < 0.2f -> "preview"
+      pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "picture"
+      else -> "neither"
+    }
+  }
+
+  private fun solid(color: Int): ByteArray {
+    val bitmap = Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+    return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }.toByteArray()
   }
 
   private fun clampAll(minimum: Int): List<Int> =

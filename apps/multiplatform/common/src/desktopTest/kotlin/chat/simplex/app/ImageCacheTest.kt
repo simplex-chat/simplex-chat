@@ -1,7 +1,7 @@
 package chat.simplex.app
 
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.CryptoFile
@@ -81,7 +81,7 @@ object ImageCacheCheck {
     val first = png(Color.RED)
     val second = png(Color.BLUE)
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
-    fun loaded() = runBlocking { getLoadedImage(file, ImageBitmap(2, 2)) }?.first?.toAwtImage()?.getRGB(0, 0)
+    fun loaded() = runBlocking { getLoadedImage(file, IntSize(2, 2)) }?.first?.toAwtImage()?.getRGB(0, 0)
     image.writeBytes(first)
     check(loaded() == Color.RED.rgb) { "the first image is loaded" }
     image.writeBytes(second)

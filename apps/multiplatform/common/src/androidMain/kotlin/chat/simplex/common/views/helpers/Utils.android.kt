@@ -192,7 +192,7 @@ actual fun clearImageCaches() {
   loadedImageCache.evictAll()
 }
 
-actual suspend fun getLoadedImage(file: CIFile?, preview: ImageBitmap): Pair<ImageBitmap, Boolean>? {
+actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize): Pair<ImageBitmap, Boolean>? {
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
     val key = loadedImageKey(file)
@@ -201,6 +201,9 @@ actual suspend fun getLoadedImage(file: CIFile?, preview: ImageBitmap): Pair<Ima
     null
   }
 }
+
+actual fun cachedLoadedImage(file: CIFile?): Pair<ImageBitmap, Boolean>? =
+  if (file != null && getLoadedFilePath(file) != null) loadedImageCache[loadedImageKey(file)] else null
 
 actual fun getFileName(uri: URI): String? {
   return try {

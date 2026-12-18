@@ -47,7 +47,8 @@ fun CIImageView(
   receiveFile: (Long) -> Unit
 ) {
   val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
-  val previewBitmap = remember(image) { base64ToBitmap(image) }
+  val previewBitmap = rememberPreview(image) ?: emptyPicture
+  val shownSize = remember(image) { previewSize(image) }
   @Composable
   fun progressIndicator() {
     CircularProgressIndicator(
@@ -114,7 +115,7 @@ fun CIImageView(
       // .width(DEFAULT_MAX_IMAGE_WIDTH) is a hack for image to increase IntrinsicSize of FramedItemView
       // if text is short and take all available width if text is long
       modifier = Modifier
-        .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(imageBitmap.width, imageBitmap.height)))
+        .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(shownSize.width, shownSize.height)))
         .combinedClickable(
           onLongClick = { showMenu.value = true },
           onClick = onClick
@@ -169,14 +170,18 @@ fun CIImageView(
     }
   }
 
-  suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
-    val res = getLoadedImage(file, previewBitmap)
+  fun withFilePath(file: CIFile?, res: Pair<ImageBitmap, Boolean>?): Triple<ImageBitmap, Boolean, String>? {
     if (res != null) {
       val (imageBitmap: ImageBitmap, animated: Boolean) = res
       val filePath = getLoadedFilePath(file)!!
       return Triple(imageBitmap, animated, filePath)
     }
     return null
+  }
+
+  suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
+    val filePath = getLoadedFilePath(file) ?: return null
+    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath") { getLoadedImage(file, shownSize) })
   }
 
   val view = LocalMultiplatformView()
@@ -192,13 +197,13 @@ fun CIImageView(
     Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID)
       .then(
         if (!smallView) {
-          val tall = isTallMedia(previewBitmap.width, previewBitmap.height)
+          val tall = isTallMedia(shownSize.width, shownSize.height)
           val fixed = fixedMediaWidth(tall)
           val w = fixed ?: DEFAULT_MAX_IMAGE_WIDTH
           // Height follows the measured (clamped) width, not nominal w, else wide images get an empty strip below.
           Modifier.mediaWidth(fixed, tall).layout { measurable, constraints ->
             val width = constraints.maxWidth.coerceAtMost(w.roundToPx().coerceAtLeast(0))
-            val height = (width * (previewBitmap.height.toFloat() / previewBitmap.width.toFloat()).coerceAtMost(2.33f)).roundToInt().coerceAtMost(constraints.maxHeight)
+            val height = (width * (shownSize.height.toFloat() / shownSize.width.toFloat()).coerceAtMost(2.33f)).roundToInt().coerceAtMost(constraints.maxHeight)
             val placeable = measurable.measure(Constraints.fixed(width, height))
             layout(width, height) { placeable.place(0, 0) }
           }
@@ -207,13 +212,14 @@ fun CIImageView(
       .desktopModifyBlurredState(blurred, showMenu),
     contentAlignment = Alignment.TopEnd
   ) {
-    val res: MutableState<Triple<ImageBitmap, Boolean, String>?> = remember { mutableStateOf(null) }
+    val res: MutableState<Triple<ImageBitmap, Boolean, String>?> = remember { mutableStateOf(withFilePath(file, cachedLoadedImage(file))) }
     // Hidden media is not worth reading, decoding at full size and caching.
     val revealed = !blurHidesMedia(!smallView, blurred)
     if (revealed) {
       if (chatModel.connectedToRemote()) {
         LaunchedEffect(file, CIFile.cachedRemoteFileRequests.toList()) {
           withBGApi {
+            file?.loadRemoteFile(false)
             if (res.value == null || res.value!!.third != getLoadedFilePath(file)) {
               res.value = imageAndFilePath(file)
             }
@@ -222,7 +228,7 @@ fun CIImageView(
       } else {
         LaunchedEffect(file) {
           if (res.value == null || res.value!!.third != getLoadedFilePath(file)) {
-            res.value = withContext(Dispatchers.IO) { imageAndFilePath(file) }
+            res.value = imageAndFilePath(file)
           }
         }
       }

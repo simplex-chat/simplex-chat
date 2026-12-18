@@ -1,28 +1,32 @@
 package chat.simplex.common.platform
 
-import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntSize
 import boofcv.struct.image.GrayU8
 import chat.simplex.common.model.CryptoFileArgs
 import chat.simplex.common.model.json
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.Base64
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 expect fun base64ToBitmap(base64ImageString: String): ImageBitmap
+expect fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap?
 expect fun cropToSquare(image: ImageBitmap): ImageBitmap
 expect fun compressImageData(bitmap: ImageBitmap, usePng: Boolean): ByteArrayOutputStream
 
@@ -51,12 +55,14 @@ val pictureBox = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
 
 val sourceBox = IntSize(MAX_SOURCE_SIDE, MAX_SOURCE_SIDE)
 
-fun coverBox(side: Int, shown: ImageBitmap): IntSize =
+fun coverBox(side: Int, shown: IntSize): IntSize =
   if (shown.width >= shown.height) IntSize(MAX_SOURCE_SIDE, side) else IntSize(side, MAX_SOURCE_SIDE)
 
 internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
 
 var chatImageNextFrame: (Long, ImageBitmap) -> Int = ::writeFrame
+
+var chatImageSize: (String) -> IntSize? = { source -> (openPicture(source, null, picked = false, pictureBox) as? PictureResult.Opened)?.value?.use { it.size } }
 
 sealed class PictureResult<out T> {
   class Opened<out T>(val value: T) : PictureResult<T>()
@@ -80,6 +86,7 @@ class PictureFrames(private val image: Long, info: IntArray) : AutoCloseable {
   private val height = info[2]
   private val hasAlpha = info[5] != 0
   private val colorSpace = if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb
+  val size = IntSize(width, height)
 
   fun newFrame(): ImageBitmap = ImageBitmap(width, height, hasAlpha = hasAlpha, colorSpace = colorSpace)
 
@@ -134,6 +141,88 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
 fun decodeBase64Image(dataUri: String, width: Int): ImageBitmap? =
   (decodePicture(dataUri, null, picked = false, IntSize(width, MAX_PICTURE_SIDE)) as? PictureResult.Opened)?.value?.first
 
+class PictureLane<T> {
+  internal val waiting = ArrayDeque<PictureRequest<T>>()
+  internal val requests = HashMap<String, PictureRequest<T>>()
+}
+
+class PictureRequest<T> internal constructor(internal val key: String, private val decode: suspend () -> T) {
+  internal val result = CompletableDeferred<T>()
+  internal var requesters = 1
+  internal var started = false
+
+  internal suspend fun run() {
+    try {
+      result.complete(decode())
+    } catch (e: Throwable) {
+      result.completeExceptionally(e)
+    }
+  }
+}
+
+object PictureDecoder {
+  private const val SLOTS = 2
+  val previews = PictureLane<ImageBitmap>()
+  val pictures = PictureLane<Pair<ImageBitmap, Boolean>?>()
+  private val queued = Channel<Unit>(Channel.UNLIMITED)
+
+  init {
+    repeat(SLOTS) {
+      CoroutineScope(Dispatchers.IO).launch {
+        while (true) {
+          queued.receive()
+          val (lane, request) = synchronized(this@PictureDecoder) {
+            listOf(previews, pictures).firstNotNullOfOrNull { lane -> lane.waiting.removeFirstOrNull()?.let { lane to it } }?.also { it.second.started = true }
+          } ?: continue
+          request.run()
+          synchronized(this@PictureDecoder) { lane.requests.remove(request.key) }
+        }
+      }
+    }
+  }
+
+  suspend fun <T> decoded(lane: PictureLane<T>, key: String, decode: suspend () -> T): T {
+    val request = synchronized(this) {
+      lane.requests[key]?.also { it.requesters++ } ?: PictureRequest(key, decode).also {
+        lane.requests[key] = it
+        lane.waiting.addLast(it)
+        queued.trySend(Unit)
+      }
+    }
+    try {
+      return request.result.await()
+    } catch (e: CancellationException) {
+      synchronized(this) {
+        if (--request.requesters == 0 && !request.started) {
+          lane.waiting.remove(request)
+          lane.requests.remove(key)
+        }
+      }
+      throw e
+    }
+  }
+}
+
+val emptyPicture: ImageBitmap by lazy { ImageBitmap(1, 1) }
+
+@Composable
+fun rememberPreview(dataUri: String): ImageBitmap? {
+  val preview = remember(dataUri) { mutableStateOf(cachedBase64Bitmap(dataUri)) }
+  if (preview.value == null) {
+    LaunchedEffect(dataUri) {
+      preview.value = PictureDecoder.decoded(PictureDecoder.previews, dataUri) { base64ToBitmap(dataUri) }
+    }
+  }
+  return preview.value
+}
+
+private val previewSizes: MutableMap<String, IntSize> = Collections.synchronizedMap(object : LinkedHashMap<String, IntSize>(1000, 0.75f, true) {
+  override fun removeEldestEntry(eldest: Map.Entry<String, IntSize>): Boolean = size > 1000
+})
+
+fun previewSize(dataUri: String): IntSize =
+  cachedBase64Bitmap(dataUri)?.let { IntSize(it.width, it.height) } ?: previewSizes.getOrPut(dataUri) { chatImageSize(dataUri) ?: IntSize(1, 1) }
+
 const val DIB_EXTENSION = "dib"
 
 @Serializable
@@ -184,24 +273,4 @@ fun resizeImageToDataSize(image: ImageBitmap, usePng: Boolean, maxDataSize: Long
   val stream = ByteArrayOutputStream()
   stream.write(Base64.getDecoder().decode(str))
   return stream
-}
-
-@Composable
-fun Base64AsyncImage(
-  base64ImageString: String,
-  contentDescription: String?,
-  contentScale: ContentScale,
-  modifier: Modifier = Modifier
-) {
-  val imageBitmap by produceState<ImageBitmap?>(initialValue = null, base64ImageString) {
-    value = withContext(Dispatchers.IO) { base64ToBitmap(base64ImageString) }
-  }
-  imageBitmap?.let {
-    Image(
-      bitmap = it,
-      contentDescription = contentDescription,
-      contentScale = contentScale,
-      modifier = modifier
-    )
-  }
 }

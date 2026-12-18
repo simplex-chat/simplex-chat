@@ -1,6 +1,7 @@
 package chat.simplex.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -13,6 +14,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.use
+import chat.simplex.common.platform.PictureDecoder
+import chat.simplex.common.platform.PictureLane
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Image
 import kotlin.math.roundToInt
@@ -35,7 +38,29 @@ private object InstantMotion : MotionDurationScale {
 
 fun renderScene(direction: LayoutDirection = LayoutDirection.Ltr, width: Int = 400, height: Int = 400, frames: Int = 1, content: @Composable () -> Unit): Image =
   ImageComposeScene(width = width, height = height, density = Density(1f), layoutDirection = direction, coroutineContext = Dispatchers.Unconfined + InstantMotion, content = content).use { scene ->
-    (0 until frames).map { scene.render(it * 1_000_000_000L) }.last()
+    (0 until frames).map { scene.renderDecoded(it * 1_000_000_000L) }.last()
   }
+
+fun ImageComposeScene.renderDecoded(nanoTime: Long): Image {
+  var image = render(nanoTime)
+  while (awaitDecodes()) {
+    Snapshot.sendApplyNotifications()
+    image = render(nanoTime)
+  }
+  return image
+}
+
+fun awaitDecodes(lanes: List<PictureLane<*>> = listOf(PictureDecoder.previews, PictureDecoder.pictures)): Boolean {
+  val deadline = System.nanoTime() + DECODES_WAIT_NANOS
+  var waited = false
+  while (synchronized(PictureDecoder) { lanes.any { it.requests.isNotEmpty() } }) {
+    check(System.nanoTime() < deadline) { "pictures are decoded within ${DECODES_WAIT_NANOS / 1_000_000_000L} s" }
+    waited = true
+    Thread.sleep(1)
+  }
+  return waited
+}
+
+private const val DECODES_WAIT_NANOS = 10_000_000_000L
 
 fun Placed.relativeTo(origin: Placed) = Placed(x - origin.x, y - origin.y, width, height)

@@ -152,10 +152,10 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
           val (file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap) = media
           FullScreenImageView(modifier, file, animated, imageBitmap)
         } else if (media is ProviderMedia.Video) {
-          val preview = remember(media.uri.path) { base64ToBitmap(media.preview) }
+          val preview = rememberPreview(media.preview)
           val uriDecrypted = remember(media.uri.path) { mutableStateOf(if (media.fileSource?.cryptoArgs == null) media.uri else media.fileSource.decryptedGet()) }
           val decrypted = uriDecrypted.value
-          if (decrypted != null) {
+          if (preview != null && decrypted != null) {
             // settledCurrentPage finishes **only** when fully swiped
             // So we use pagerState.currentPage that changes right away as the screen is being dragged
             val isCurrentPage = index == pagerState.currentPage && kotlin.math.abs(pagerState.currentPageOffsetFraction) < 0.3f
@@ -163,7 +163,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
             DisposableEffect(Unit) {
               onDispose { playersToRelease.add(decrypted) }
             }
-          } else if (media.fileSource != null) {
+          } else if (preview != null && media.fileSource != null) {
             VideoViewEncrypted(uriDecrypted, media.fileSource, preview, close)
           }
         }

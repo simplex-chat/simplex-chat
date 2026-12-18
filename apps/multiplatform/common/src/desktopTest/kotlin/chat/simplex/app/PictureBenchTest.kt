@@ -3,6 +3,7 @@ package chat.simplex.app
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CryptoFile
@@ -57,7 +58,7 @@ class PictureBenchTest {
       lines += "|---|---|---|---|"
       lines += "| none | ${previewWaits(preview, 0, null)} |"
       lines += "| 4 threads opening the 4032 x 3024 photo at full size | ${previewWaits(preview, 4) { coreDecode(pictures[0].file.path, sourceBox) }} |"
-      lines += "| 4 threads opening test.jpg in the chat | ${previewWaits(preview, 4) { coreDecode(pictures[1].file.path, coverBox(1000, ImageBitmap(2, 1))) }} |"
+      lines += "| 4 threads opening test.jpg in the chat | ${previewWaits(preview, 4) { coreDecode(pictures[1].file.path, coverBox(1000, IntSize(2, 1))) }} |"
       lines += "| 5 threads playing animations without delay | ${previewWaits(preview, 5) { playedFrames(gif) }} |"
       lines += ""
       lines += "### Memory of animations shown at once: $BENCH_ANIMATION_WIDTH x $BENCH_ANIMATION_HEIGHT, $BENCH_ANIMATION_FRAMES frames, ${File(gif).length() / 1024} KB, played for $BENCH_SECONDS s"
@@ -161,7 +162,7 @@ private fun timed(action: () -> ImageBitmap): Pair<Double, ImageBitmap> {
 private fun displayRows(pictures: List<BenchPicture>): List<String> = pictures.flatMap { picture ->
   val bytes = picture.file.readBytes()
   val preview = previewUri(picture)
-  val shown = if (picture.landscape) ImageBitmap(2, 1) else ImageBitmap(1, 2)
+  val shown = if (picture.landscape) IntSize(2, 1) else IntSize(1, 2)
   listOf(
     Triple("chat", { masterDecode(bytes, 1000).toComposeImageBitmap() }, { coreDecode(picture.file.path, coverBox(1000, shown)) }),
     Triple("full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).toComposeImageBitmap() }, { coreDecode(picture.file.path, sourceBox) }),
@@ -199,7 +200,7 @@ object PictureBenchCheck {
         kept += masterDecode(bytes, MAX_PICTURE_SIDE).toComposeImageBitmap()
         kept += masterPreview(preview)
       } else {
-        val shown = if (picture.landscape) ImageBitmap(2, 1) else ImageBitmap(1, 2)
+        val shown = if (picture.landscape) IntSize(2, 1) else IntSize(1, 2)
         kept += coreDecode(picture.file.path, coverBox(1000, shown))
         kept += coreDecode(picture.file.path, sourceBox)
         kept += coreDecode(preview, pictureBox)
@@ -212,7 +213,7 @@ object PictureBenchCheck {
   private fun animations(dir: Path, count: Int, variant: String) {
     val gif = benchGif()
     val files = List(count) { CryptoFile(File(dir.toFile(), "animation-$it.gif").apply { writeBytes(gif) }.path, null) }
-    val box = coverBox(1000, ImageBitmap(4, 3))
+    val box = coverBox(1000, IntSize(4, 3))
     val before = residentMB("VmRSS")
     if (variant == "master") {
       val stills = files.map { masterDecode(File(it.filePath).readBytes(), 1000).toComposeImageBitmap() }

@@ -120,7 +120,7 @@ class ReceivedPicturesTest {
   fun aChatPictureCoversTheThumbnailSizeInTheOrientationOfItsPreviewAsMasterDecodesIt() = withChatFile { file, _ ->
     runBlocking { getLoadedImage(file, landscape) }
     clearImageCaches()
-    runBlocking { getLoadedImage(file, ImageBitmap(1, 2)) }
+    runBlocking { getLoadedImage(file, IntSize(1, 2)) }
     assertEquals(listOf(IntSize(16384, 1000), IntSize(1000, 16384)), boxes)
   }
 
@@ -133,7 +133,7 @@ class ReceivedPicturesTest {
     assertEquals(listOf(IntSize(16384, 1000), sourceBox), boxes)
   }
 
-  private val landscape = ImageBitmap(2, 1)
+  private val landscape = IntSize(2, 1)
 
   private fun dataUri(): String = "data:image/png;base64,${UUID.randomUUID()}"
 

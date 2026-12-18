@@ -28,9 +28,36 @@ import javax.imageio.stream.MemoryCacheImageOutputStream
 private fun errorBitmap(): ImageBitmap =
   ImageIO.read(ByteArrayInputStream(Base64.getMimeDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAKVJREFUeF7t1kENACEUQ0FQhnVQ9lfGO+xggITQdvbMzArPey+8fa3tAfwAEdABZQspQStgBssEcgAIkSAJkiAJljtEgiRIgmUCSZAESZAESZAEyx0iQRIkwTKBJEiCv5fgvTd1wDmn7QAP4AeIgA4oW0gJWgEzWCZwbQ7gAA7ggLKFOIADOKBMIAeAEAmSIAmSYLlDJEiCJFgmkARJkARJ8N8S/ADTZUewBvnTOQAAAABJRU5ErkJggg=="))).toComposeImageBitmap()
 
-private val base64BitmapCache = Collections.synchronizedMap(object : LinkedHashMap<String, ImageBitmap>(200, 0.75f, true) {
-  override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>): Boolean = size > 200
-})
+internal class BitmapCache<V>(private val maxBytes: Long, private val bitmap: (V) -> ImageBitmap) {
+  private val entries = LinkedHashMap<String, V>(16, 0.75f, true)
+  private var bytes = 0L
+
+  @Synchronized
+  operator fun get(key: String): V? = entries[key]
+
+  @Synchronized
+  operator fun set(key: String, value: V) {
+    entries.put(key, value)?.let { bytes -= bytesOf(it) }
+    bytes += bytesOf(value)
+    val eldest = entries.values.iterator()
+    while (bytes > maxBytes && eldest.hasNext()) {
+      bytes -= bytesOf(eldest.next())
+      eldest.remove()
+    }
+  }
+
+  @Synchronized
+  fun clear() {
+    entries.clear()
+    bytes = 0
+  }
+
+  private fun bytesOf(value: V): Long = bitmap(value).let { it.width.toLong() * it.height * 4 }
+}
+
+private val base64BitmapCache = BitmapCache<ImageBitmap>(64L shl 20) { it }
+
+actual fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap? = base64BitmapCache[base64ImageString]
 
 actual fun base64ToBitmap(base64ImageString: String): ImageBitmap {
   base64BitmapCache[base64ImageString]?.let { return it }
