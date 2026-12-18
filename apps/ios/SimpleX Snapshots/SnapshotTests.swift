@@ -37,21 +37,24 @@ final class SnapshotTests: XCTestCase {
             let theme = snapshotTheme(dark)
             CurrentColors = theme
             for scene in previewScenes() where scene.allSizes || size == "large" {
-                let themeName = dark ? "dark" : "light"
-                let file = "\(scene.name)-\(themeName)-\(size).png"
-                let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
-                try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
-                index.append([
-                    "scene": scene.name,
-                    "theme": themeName,
-                    "size": size,
-                    "file": file,
-                    "width": Int((image.size.width * image.scale).rounded()),
-                    "height": Int((image.size.height * image.scale).rounded()),
-                    "scale": image.scale,
-                    "contentSizeCategory": UIApplication.shared.preferredContentSizeCategory.rawValue
-                ])
+                try autoreleasepool {
+                    let themeName = dark ? "dark" : "light"
+                    let file = "\(scene.name)-\(themeName)-\(size).png"
+                    let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
+                    try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
+                    index.append([
+                        "scene": scene.name,
+                        "theme": themeName,
+                        "size": size,
+                        "file": file,
+                        "width": Int((image.size.width * image.scale).rounded()),
+                        "height": Int((image.size.height * image.scale).rounded()),
+                        "scale": image.scale,
+                        "contentSizeCategory": UIApplication.shared.preferredContentSizeCategory.rawValue
+                    ])
+                }
             }
+            print("snapshot pass \(dark ? "dark" : "light"): windows \(windowScene.windows.count)")
         }
         let data = try JSONSerialization.data(withJSONObject: index, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: dir.appendingPathComponent("index-\(size).json"))
@@ -1046,6 +1049,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ChatItemForwardingView_Previews.self),
         SnapshotScene(ChatItemInfoView_HighPriority_Previews.self),
         SnapshotScene(ChatItemInfoView_Previews.self),
+        SnapshotScene(ChatItemInfoView_ReadMore_Previews.self, device: true),
         SnapshotScene(ChatItemView_NonMsgContentDeleted_Previews.self, allSizes: true),
         SnapshotScene(ChatItemView_Previews.self, allSizes: true),
         SnapshotScene(ChatListMoreDialog_BusinessChat_Previews.self, alert: true),
@@ -1074,6 +1078,8 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(ClassicOverviewGroup_Previews.self),
         SnapshotScene(ClassicParagraphs_Previews.self, allSizes: true),
         SnapshotScene(ClassicPriority_Previews.self, allSizes: true),
+        SnapshotScene(ClassicReadMore_Previews.self),
+        SnapshotScene(ClassicReadMoreExtended_Previews.self),
         SnapshotScene(ComposeVoiceView_Previews.self),
         SnapshotScene(ConnectDesktopView_Previews.self, device: true),
         SnapshotScene(ContactArchivedAlert_Previews.self, alert: true),
@@ -1113,6 +1119,8 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(FramedItemView_Edited_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Previews.self, allSizes: true),
         SnapshotScene(FramedVoiceSpeed_Previews.self),
+        SnapshotScene(FullMessageView_Previews.self, device: true),
+        SnapshotScene(FullMessageView_Report_Previews.self, device: true),
         SnapshotScene(GetStakeBanner_Previews.self),
         SnapshotScene(GroupChatInfoView_DeleteAndBan_Previews.self),
         SnapshotScene(GroupChatInfoView_Members_Previews.self),
@@ -1194,6 +1202,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(TerminalOverviewGroup_Previews.self),
         SnapshotScene(TerminalPriority_Previews.self, allSizes: true),
         SnapshotScene(TerminalQuoteThumbnail_Previews.self, allSizes: true),
+        SnapshotScene(TerminalReadMore_Previews.self),
         SnapshotScene(TerminalRightToLeft_Previews.self),
         SnapshotScene(TerminalRuleOnly_Previews.self, allSizes: true),
         SnapshotScene(TerminalSession_Previews.self),
@@ -1261,11 +1270,15 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     format.scale = 1
     format.preferredRange = .standard
     format.opaque = true
+    var drawn = false
     let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-        _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        drawn = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         if scene.device {
             drawStatusBar(dark: dark)
         }
+    }
+    if !drawn {
+        print("snapshot render \(scene.name)-\(dark ? "dark" : "light"): drawHierarchy failed, windows \(windowScene.windows.count)")
     }
     window.isHidden = true
     window.rootViewController = nil
@@ -1481,6 +1494,68 @@ struct ClassicPriority_Previews: PreviewProvider {
 struct TerminalPriority_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().priority(terminal: true)
+    }
+}
+
+struct ClassicReadMore_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().readMore(terminal: false)
+    }
+}
+
+struct TerminalReadMore_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().readMore(terminal: true)
+    }
+}
+
+struct ClassicReadMoreExtended_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().readMoreExtended()
+    }
+}
+
+struct ChatItemInfoView_ReadMore_Previews: PreviewProvider {
+    static var previews: some View {
+        let text = { (word: String) in (1...9).map { "\(word) \($0)" }.joined(separator: "\n") }
+        let versions = [("second", Int64(4)), ("first", Int64(3))].map { word, id in
+            ChatItemVersion(chatItemVersionId: id, msgContent: .text(text(word)), formattedText: nil, markdownBlocks: nil, itemVersionTs: previewDate, createdAt: previewDate)
+        }
+        let ci = ChatItem.getSample(1, .directRcv, previewDate, text("second"), .rcvRead, itemEdited: true, priority: -1)
+        let info = ChatItemInfo(itemVersions: versions, memberDeliveryStatuses: nil, forwardedFromChatItem: nil, fileXftpServers: nil)
+        return ChatItemInfoView(ci: ci, userMemberId: nil, chatItemInfo: .constant(info), extendedVersions: [3])
+    }
+}
+
+struct FullMessageView_Previews: PreviewProvider {
+    static var previews: some View {
+        let text = (1...20).map { "line \($0)" }.joined(separator: "\n") + "\nsecret: #hidden#"
+        let ci = ChatItem(
+            chatDir: .directRcv,
+            meta: CIMeta.getSample(1, previewDate, text, .rcvRead),
+            content: .rcvMsgContent(msgContent: .text(text)),
+            formattedText: [
+                FormattedText(text: (1...20).map { "line \($0)" }.joined(separator: "\n") + "\nsecret: "),
+                FormattedText(text: "hidden", format: .secret)
+            ]
+        )
+        let im = ItemsModel(secondaryIMFilter: nil)
+        im.reversedChatItems = [ci]
+        return FullMessageView(chat: Chat.sampleData, im: im, chatItem: ci, close: {})
+    }
+}
+
+struct FullMessageView_Report_Previews: PreviewProvider {
+    static var previews: some View {
+        let text = (1...20).map { "report \($0)" }.joined(separator: "\n")
+        let ci = ChatItem(
+            chatDir: .groupRcv(groupMember: GroupMember.sampleData),
+            meta: CIMeta.getSample(1, previewDate, text, .rcvRead),
+            content: .rcvMsgContent(msgContent: .report(text: text, reason: .spam))
+        )
+        let im = ItemsModel(secondaryIMFilter: nil)
+        im.reversedChatItems = [ci]
+        return FullMessageView(chat: Chat.sampleData, im: im, chatItem: ci, close: {})
     }
 }
 
@@ -1748,6 +1823,7 @@ private struct ChatRows: View {
     let mergedItems: MergedItems
     let terminal: Bool
     var selected: Set<Int64>? = nil
+    var extended: Set<Int64>? = nil
 
     private var width: CGFloat {
         UIScreen.main.bounds.width
@@ -1798,6 +1874,8 @@ private struct ChatRows: View {
             selectedMember: .constant(nil),
             showChatInfoSheet: .constant(false),
             revealedItems: .constant([]),
+            isFoldCandidate: foldCandidate(itemText(ci), foldLimits(ci.meta)),
+            readMore: extended == nil || extended?.contains(ci.id) == true ? nil : {},
             selectedChatItems: .constant(selected),
             forwardedChatItems: .constant([]),
             searchText: .constant(""),
@@ -2162,11 +2240,11 @@ private final class SnapshotFixtures {
         CIFile.getSample(fileId: id(), fileName: name, fileSize: 184_320, filePath: nil, fileStatus: .rcvInvitation)
     }
 
-    private func chatRows(_ chatInfo: ChatInfo, _ items: [ChatItem], terminal: Bool, selected: Set<Int64>? = nil) -> ChatRows {
+    private func chatRows(_ chatInfo: ChatInfo, _ items: [ChatItem], terminal: Bool, selected: Set<Int64>? = nil, extended: Set<Int64>? = nil) -> ChatRows {
         let im = ItemsModel(secondaryIMFilter: nil)
         im.reversedChatItems = items.reversed()
         let merged = MergedItems.create(im, [])
-        return ChatRows(chat: Chat(chatInfo: chatInfo), im: im, mergedItems: merged, terminal: terminal, selected: selected)
+        return ChatRows(chat: Chat(chatInfo: chatInfo), im: im, mergedItems: merged, terminal: terminal, selected: selected, extended: extended)
     }
 
     private var direct: ChatInfo { .direct(contact: contact) }
@@ -2242,6 +2320,19 @@ private final class SnapshotFixtures {
             msg(.groupRcv(groupMember: bob), "Tests started", -8 + 20.0 / 60),
             msg(.groupRcv(groupMember: alice), "The build is green", -6)
         ], terminal: true)
+    }
+
+    func readMore(terminal: Bool) -> some View {
+        chatRows(teamChat, [
+            msg(.groupRcv(groupMember: alice), (1...30).map { "line \($0)" }.joined(separator: "\n"), -10),
+            msg(.groupSnd, (1...130).map { "word\($0)" }.joined(separator: " "), -9),
+            msg(.groupRcv(groupMember: bob), (1...12).map { "agent \($0)" }.joined(separator: "\n"), -8, priority: -1)
+        ], terminal: terminal, extended: [])
+    }
+
+    func readMoreExtended() -> some View {
+        let item = msg(.groupRcv(groupMember: alice), (1...30).map { "line \($0)" }.joined(separator: "\n"), -10)
+        return chatRows(teamChat, [item], terminal: false, extended: [item.id])
     }
 
     func rightToLeft() -> some View {
