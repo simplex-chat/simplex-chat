@@ -1016,7 +1016,7 @@ data GroupLinkRejection = GroupLinkRejection
 data GroupRelayInvitation = GroupRelayInvitation
   { fromMember :: MemberIdRole,
     fromMemberProfile :: Profile,
-    relayMemberId :: MemberId,
+    relayMemberId :: SentMemberId,
     groupLink :: ShortLinkContact,
     publicGroupId :: Maybe B64UrlByteString,
     fromMemberKey :: Maybe MemberKey
@@ -1091,7 +1091,7 @@ instance ToJSON RelayRejectionReason where
   toEncoding = strToJEncoding
 
 data MemberIdRole = MemberIdRole
-  { memberId :: MemberId,
+  { memberId :: SentMemberId,
     memberRole :: GroupMemberRole
   }
   deriving (Eq, Show)
@@ -1118,7 +1118,7 @@ instance ToJSON MemberKey where
   toEncoding = strToJEncoding
 
 data MemberInfo = MemberInfo
-  { memberId :: MemberId,
+  { memberId :: SentMemberId,
     memberRole :: GroupMemberRole,
     v :: Maybe ChatVersionRange,
     profile :: Profile,
@@ -1128,8 +1128,8 @@ data MemberInfo = MemberInfo
 
 data BusinessChatInfo = BusinessChatInfo
   { chatType :: BusinessChatType,
-    businessId :: MemberId,
-    customerId :: MemberId,
+    businessId :: SentMemberId,
+    customerId :: SentMemberId,
     -- TODO [names] sent in protocol in GroupInvitation
     businessDomain :: Maybe SimplexDomainClaim
   }
@@ -1323,11 +1323,7 @@ data NewGroupMember = NewGroupMember
 
 newtype MemberId = MemberId {unMemberId :: ByteString}
   deriving (Eq, Ord, Show)
-  deriving newtype (FromField)
-
-instance Encoding MemberId where
-  smpEncode (MemberId m) = smpEncode m
-  smpP = smpP >>= either fail pure . memberIdFromBytes
+  deriving newtype (Encoding, FromField)
 
 instance ToField MemberId where toField (MemberId m) = toField $ Binary m
 
@@ -1336,25 +1332,32 @@ instance StrEncoding MemberId where
   strDecode s = MemberId <$> strDecode s
   strP = MemberId <$> strP
 
-maxMemberIdLength :: Int
-maxMemberIdLength = 64
-
-validMemberId :: MemberId -> Bool
-validMemberId (MemberId m) = B.length m <= maxMemberIdLength
-
-memberIdFromBytes :: ByteString -> Either String MemberId
-memberIdFromBytes m
-  | validMemberId memberId = Right memberId
-  | otherwise = Left "member ID is too long"
-  where
-    memberId = MemberId m
-
 instance FromJSON MemberId where
   parseJSON = strParseJSON "MemberId"
 
 instance ToJSON MemberId where
   toJSON = strToJSON
   toEncoding = strToJEncoding
+
+newtype SentMemberId = SentMemberId ByteString
+  deriving (Eq, Ord, Show)
+  deriving (ToJSON, FromJSON) via (StrJSON "SentMemberId" SentMemberId)
+
+instance StrEncoding SentMemberId where
+  strEncode (SentMemberId m) = strEncode m
+  strP = strP >>= \mId -> if validMemberId mId then pure (toSentMemberId mId) else fail "member ID is too long"
+
+toMemberId :: SentMemberId -> MemberId
+toMemberId (SentMemberId mId) = MemberId mId
+
+toSentMemberId :: MemberId -> SentMemberId
+toSentMemberId (MemberId mId) = SentMemberId mId
+
+maxMemberIdLength :: Int
+maxMemberIdLength = 255
+
+validMemberId :: MemberId -> Bool
+validMemberId (MemberId m) = B.length m <= maxMemberIdLength
 
 nameFromMemberId :: MemberId -> ContactName
 nameFromMemberId = nameFromBS . unMemberId

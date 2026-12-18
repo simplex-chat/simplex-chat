@@ -221,7 +221,7 @@ prepareGroupMsg db user g@GroupInfo {membership} msgScope showGroupAsSender mc m
       CChatItem _ qci@ChatItem {meta = CIMeta {itemTs, itemSharedMsgId}, mentions = quoteMentions, file} <-
         getGroupCIWithReactions db user g quotedItemId
       (origQmc, qd, sent, member_) <- quoteData qci membership
-      let msgRef = MsgRef {msgId = itemSharedMsgId, sentAt = itemTs, sent, memberId = memberId' <$> member_}
+      let msgRef = MsgRef {msgId = itemSharedMsgId, sentAt = itemTs, sent, memberId = toSentMemberId . memberId' <$> member_}
           qmc = quoteContent mc origQmc file
           ParsedMarkdown formattedText markdownBlocks = parsedMsgContent qmc
           (qmc', ft', _) = updatedMentionNames qmc formattedText quoteMentions
@@ -246,10 +246,10 @@ ciffForwardLink db = \case
   CIFFGroup {groupId = Just gId, memberId, sharedMsgId_ = Just msgId} ->
     getGroupProfileById db gId >>= \case
       Just GroupProfile {displayName, publicGroup = Just PublicGroupProfile {groupLink, publicGroupId}} ->
-        pure $ Just ForwardLink {displayName, groupLink, publicGroupId, memberId, msgId}
+        pure $ Just ForwardLink {displayName, groupLink, publicGroupId, memberId = toSentMemberId <$> memberId, msgId}
       _ -> pure Nothing
   CIFFGroupLink {chatName, groupLink, publicGroupId, memberId, sharedMsgId} ->
-    pure $ Just ForwardLink {displayName = chatName, groupLink, publicGroupId, memberId, msgId = sharedMsgId}
+    pure $ Just ForwardLink {displayName = chatName, groupLink, publicGroupId, memberId = toSentMemberId <$> memberId, msgId = sharedMsgId}
   _ -> pure Nothing
 
 rcvForwardedFrom :: DB.Connection -> User -> ChatDirection c 'MDRcv -> RcvMessage -> IO (Maybe CIForwardedFrom)
@@ -274,8 +274,8 @@ forwardLinkCIFF db user ForwardLink {displayName, groupLink, publicGroupId, memb
     Just (gId, Just storedLink)
       | sameShortLinkContact groupLink storedLink -> do
           ciId_ <- itemId_ gId
-          pure $ CIFFGroup displayName MDRcv (Just gId) ciId_ memberId (Just msgId) linkGroupType
-    _ -> pure $ CIFFGroupLink displayName MDRcv groupLink publicGroupId memberId msgId linkGroupType
+          pure $ CIFFGroup displayName MDRcv (Just gId) ciId_ (toMemberId <$> memberId) (Just msgId) linkGroupType
+    _ -> pure $ CIFFGroupLink displayName MDRcv groupLink publicGroupId (toMemberId <$> memberId) msgId linkGroupType
   where
     linkGroupType = case groupLink of
       CSLContact _ CCTChannel _ _ -> Just GTChannel
@@ -284,7 +284,7 @@ forwardLinkCIFF db user ForwardLink {displayName, groupLink, publicGroupId, memb
     itemId_ gId = case memberId of
       Nothing -> getGroupChatItemBySharedMsgId_ db user gId Nothing msgId
       Just mId ->
-        getGroupMemberViaMemberId_ db user gId mId >>= \case
+        getGroupMemberViaMemberId_ db user gId (toMemberId mId) >>= \case
           Just (gmId, category) ->
             let scope = if category == GCUserMember then Nothing else Just gmId
              in getGroupChatItemBySharedMsgId_ db user gId scope msgId
@@ -1077,10 +1077,10 @@ acceptGroupJoinRequestAsync
         msg =
           XGrpLinkInv $
             GroupLinkInvitation
-              { fromMember = MemberIdRole userMemberId userRole,
+              { fromMember = MemberIdRole (toSentMemberId userMemberId) userRole,
                 fromMemberName = displayName,
                 fromMemberKey = Just $ groupMemberKey gks,
-                invitedMember = MemberIdRole memberId gLinkMemRole,
+                invitedMember = MemberIdRole (toSentMemberId memberId) gLinkMemRole,
                 groupProfile,
                 accepted = Just gAccepted,
                 business = businessChat,
@@ -1113,8 +1113,8 @@ acceptGroupJoinSendRejectAsync
         msg =
           XGrpLinkReject $
             GroupLinkRejection
-              { fromMember = MemberIdRole userMemberId userRole,
-                invitedMember = MemberIdRole memberId GRObserver,
+              { fromMember = MemberIdRole (toSentMemberId userMemberId) userRole,
+                invitedMember = MemberIdRole (toSentMemberId memberId) GRObserver,
                 groupProfile,
                 rejectionReason
               }
@@ -1142,16 +1142,16 @@ acceptBusinessJoinRequestAsync
         msg =
           XGrpLinkInv $
             GroupLinkInvitation
-              { fromMember = MemberIdRole userMemberId userRole,
+              { fromMember = MemberIdRole (toSentMemberId userMemberId) userRole,
                 fromMemberName = displayName,
                 fromMemberKey = Just $ groupMemberKey gks,
-                invitedMember = MemberIdRole memberId GRMember,
+                invitedMember = MemberIdRole (toSentMemberId memberId) GRMember,
                 groupProfile = businessGroupProfile userProfile groupPreferences chatLayout,
                 accepted = Just GAAccepted,
                 -- This refers to the "title member" that defines the group name and profile.
                 -- This coincides with fromMember to be current user when accepting the connecting user,
                 -- but it will be different when inviting somebody else.
-                business = Just $ BusinessChatInfo {chatType = BCBusiness, businessId = userMemberId, customerId = memberId, businessDomain = Nothing},
+                business = Just $ BusinessChatInfo {chatType = BCBusiness, businessId = toSentMemberId userMemberId, customerId = toSentMemberId memberId, businessDomain = Nothing},
                 groupSize = Just 1
               }
     subMode <- chatReadVar subscriptionMode
@@ -1230,7 +1230,7 @@ introduceToModerators cxt user gInfo@(GIK g@GroupInfo {groupId} _) m@GroupMember
     void $ sendDirectMemberMessage mConn msg groupId
   modMs <- withStore' $ \db -> getGroupModerators db cxt user g
   let rcpModMs = filter shouldIntroduceToMod modMs
-  introduceMember user gInfo m rcpModMs (Just $ MSMember $ memberId' m)
+  introduceMember user gInfo m rcpModMs (Just $ MSMember $ toSentMemberId $ memberId' m)
   where
     shouldIntroduceToMod :: GroupMember -> Bool
     shouldIntroduceToMod mem =
@@ -1355,7 +1355,7 @@ userProfileInGroup' User {profile = p} mg incognitoProfile =
 memberInfo :: GroupInfo -> GroupMember -> MemberInfo
 memberInfo g m@GroupMember {memberId, memberRole, memberProfile, memberPubKey, activeConn, memberBadgeProof} =
   MemberInfo
-    { memberId,
+    { memberId = toSentMemberId memberId,
       memberRole,
       v = ChatVersionRange . peerChatVRange <$> activeConn,
       profile = (p :: Profile) {badge = mfilter (acceptedProof $ memberPresHeader g memberId memberPubKey) (unNoJSON memberBadgeProof <|> badge)},
@@ -1540,7 +1540,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                   quotedItemId_ = quoteItemId =<< quotedItem
                   fInv_ = (\(fInv, _, _, _) -> fInv) <$> fInvDescr_
                   (mc', _, mentions') = updatedMentionNames mc formattedText mentions
-                  mentions'' = M.map (\CIMention {memberId} -> MsgMention {memberId}) mentions'
+                  mentions'' = M.map (\CIMention {memberId} -> MsgMention {memberId = toSentMemberId memberId}) mentions'
                   -- for channel messages default chat version range to membership range
                   senderVRange = maybe (memberChatVRange' membership) memberChatVRange' member_
                   -- member_ is Nothing only for as-group unsigned items -> FwdChannel; otherwise attribute to the member
@@ -2000,11 +2000,11 @@ mkGetMessageChatScope cxt user gInfo@GroupInfo {membership} m mc msgScope_ =
       | otherwise -> case msgScope_ of
           Nothing -> pure (gInfo, m, Nothing)
           Just (MSMember mId)
-            | sameMemberId mId membership -> do
+            | sameMemberId (toMemberId mId) membership -> do
                 (gInfo', scopeInfo) <- mkGroupSupportChatInfo gInfo
                 pure (gInfo', m, Just scopeInfo)
             | otherwise -> do
-                referredMember <- withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo mId
+                referredMember <- withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo (toMemberId mId)
                 -- TODO [knocking] return patched _referredMember'?
                 (_referredMember', scopeInfo) <- mkMemberSupportChatInfo referredMember
                 pure (gInfo, m, Just scopeInfo)
@@ -2404,7 +2404,7 @@ memberKeyPresHeader publicGroupId_ memberId k =
   PHChat $ encodeChatBinding CBGroup $ maybe (smpEncode (memberId, k)) (\publicGroupId -> smpEncode (publicGroupId, memberId, k)) publicGroupId_
 
 memberInfoPresHeader :: GroupInfo -> MemberInfo -> Maybe ProofPresHeader
-memberInfoPresHeader gInfo MemberInfo {memberId, memberKey} = memberPresHeader gInfo memberId ((\(MemberKey k) -> k) <$> memberKey)
+memberInfoPresHeader gInfo MemberInfo {memberId, memberKey} = memberPresHeader gInfo (toMemberId memberId) ((\(MemberKey k) -> k) <$> memberKey)
 
 proofMemberKey :: MemberId -> Maybe BadgeProof -> Maybe C.PublicKeyEd25519
 proofMemberKey memberId badge_ = do
@@ -3078,7 +3078,7 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
             CDGroupRcv _g _scope m -> memberBlocked m
             _ -> False
           userReply = not senderBlocked && case cmToQuotedMsg chatMsgEvent of
-            Just QuotedMsg {msgRef = MsgRef {memberId = Just mId}} -> sameMemberId mId membership
+            Just QuotedMsg {msgRef = MsgRef {memberId = Just mId}} -> sameMemberId (toMemberId mId) membership
             _ -> False
           userMention' = userReply || any (\CIMention {memberId} -> sameMemberId memberId membership) mentions'
        in pure (mentions', userMention')

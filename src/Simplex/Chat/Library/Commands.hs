@@ -866,7 +866,7 @@ processChatCommand cxt nm = \case
                     then do
                       ciMentions <- withFastStore $ \db -> getCIMentions db user gInfo ft_ mentions
                       let msgScope = toMsgScope gInfo <$> chatScopeInfo
-                          mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
+                          mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId = toSentMemberId memberId}) ciMentions
                           event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender)
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
                       SndMessage {msgId} <- sendGroupMessage user g scope recipients reuseSign event
@@ -2351,7 +2351,7 @@ processChatCommand cxt nm = \case
         g'@(GIK gInfo' _) <- withFastStore $ \db -> do
           g'@(GIK gInfo' _) <- updatePreparedRelayedGroup db cxt user gInfo mainCReq cReqHash incognitoProfile rootKey publicMemberCount_
           -- Pre-emptively create owner members with trusted keys from link data
-          forM_ (filter (\OwnerAuth {ownerId} -> validMemberId (MemberId ownerId)) owners) $ \OwnerAuth {ownerId, ownerKey} -> do
+          forM_ owners $ \OwnerAuth {ownerId, ownerKey} -> do
             let ctId_ = case ownerContact of
                   Just GroupOwnerContact {contactId, memberId}
                     | memberId == MemberId ownerId -> Just contactId
@@ -4023,7 +4023,7 @@ processChatCommand cxt nm = \case
         (FixedLinkData {rootKey = relayKey, linkEntityId}, cData, cReq) <- getShortLinkConnReq nm user relayLink
         relayLinkData_ <- liftIO $ decodeLinkUserData cData
         relayMemberId <- case (relayLinkData_, linkEntityId) of
-          (Just RelayShortLinkData {relayProfile = p}, Just entityId) | validMemberId (MemberId entityId) -> do
+          (Just RelayShortLinkData {relayProfile = p}, Just entityId) -> do
             withFastStore $ \db -> updateRelayMemberData db cxt user relayMember (MemberId entityId) (MemberKey relayKey) p
             pure $ MemberId entityId
           _ -> throwChatError $ CEException "relay link: no relay link data or entity id"
@@ -4221,7 +4221,7 @@ processChatCommand cxt nm = \case
           -- this is a fallback to send the members with the old version correct profile of the business when preferences change
           unless (null oldMs) $ do
             GroupMember {memberProfile = LocalProfile {displayName, fullName, shortDescr, image}} <-
-              withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo' businessId
+              withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo' (toMemberId businessId)
             let p'' = p' {displayName, fullName, shortDescr, image} :: GroupProfile
                 recipients = filter memberCurrentOrPending oldMs
             void $ sendGroupMessage user (GIK gInfo' gks) Nothing recipients False (XGrpInfo p'')
@@ -4382,9 +4382,9 @@ processChatCommand cxt nm = \case
           GroupMember {memberRole = userRole, memberId = userMemberId} = membership
           groupInv =
             GroupInvitation
-              { fromMember = MemberIdRole userMemberId userRole,
+              { fromMember = MemberIdRole (toSentMemberId userMemberId) userRole,
                 fromMemberKey = Just $ groupMemberKey gks,
-                invitedMember = MemberIdRole memberId memRole,
+                invitedMember = MemberIdRole (toSentMemberId memberId) memRole,
                 connRequest = cReq,
                 groupProfile,
                 business = businessChat,
@@ -4404,9 +4404,9 @@ processChatCommand cxt nm = \case
           GroupMember {memberRole = userRole, memberId = userMemberId} = membership
           groupInv =
             GroupInvitation
-              { fromMember = MemberIdRole userMemberId userRole,
+              { fromMember = MemberIdRole (toSentMemberId userMemberId) userRole,
                 fromMemberKey = Just $ groupMemberKey gks,
-                invitedMember = MemberIdRole memberId memRole,
+                invitedMember = MemberIdRole (toSentMemberId memberId) memRole,
                 connRequest = cReq,
                 groupProfile,
                 business = businessChat,
@@ -4440,9 +4440,9 @@ processChatCommand cxt nm = \case
                   GroupMember {memberId = relayMemberId} = relayMember
               membershipProfile <- membershipHandshakeProfile user gInfo
               let relayInv = GroupRelayInvitation {
-                    fromMember = MemberIdRole userMemberId userRole,
+                    fromMember = MemberIdRole (toSentMemberId userMemberId) userRole,
                     fromMemberProfile = membershipProfile,
-                    relayMemberId,
+                    relayMemberId = toSentMemberId relayMemberId,
                     groupLink = groupSLink,
                     publicGroupId = (\PublicGroupProfile {publicGroupId = gId} -> gId) <$> publicGroup' gInfo,
                     fromMemberKey = Just $ groupMemberKey gks
@@ -5033,7 +5033,7 @@ processChatCommand cxt nm = \case
             prepareMsgs cmsFileInvs timed_ = withFastStore $ \db ->
               forM cmsFileInvs $ \((ComposedMessage {quotedItemId, msgContent = mc}, itemForwarded, _, ciMentions), fInv_) ->
                 let msgScope = toMsgScope gInfo <$> chatScopeInfo
-                    mentions = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
+                    mentions = M.map (\CIMention {memberId} -> MsgMention {memberId = toSentMemberId memberId}) ciMentions
                  in prepareGroupMsg db user gInfo msgScope showGroupAsSender mc mentions quotedItemId itemForwarded fInv_ timed_ live
             createMemberSndStatuses ::
               [Either ChatError (ChatItem 'CTGroup 'MDSnd)] ->

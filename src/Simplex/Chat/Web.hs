@@ -74,6 +74,7 @@ import Simplex.Chat.Types
     PublicGroupAccess (..),
     PublicGroupProfile (..),
     User (..),
+    toSentMemberId,
   )
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import Simplex.Messaging.Encoding.String (strEncode)
@@ -353,7 +354,7 @@ ciQuoteToQuotedMsg CIQuote {chatDir = qDir, sharedMsgId, sentAt, content = qCont
             CIQGroupSnd -> True
             _ -> False,
           memberId = case qDir of
-            CIQGroupRcv (Just GroupMember {memberId}) -> Just memberId
+            CIQGroupRcv (Just GroupMember {memberId}) -> Just $ toSentMemberId memberId
             _ -> Nothing
         },
       content = qContent

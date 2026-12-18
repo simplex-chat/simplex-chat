@@ -94,7 +94,7 @@ createOrUpdateContactRequest
           Nothing ->
             liftIO (getAcceptedBusinessChat xContactId) >>= \case
               Just (gInfo@GroupInfo {businessChat = Just BusinessChatInfo {customerId}}, keysData) -> do
-                clientMember <- getGroupMemberByMemberId db cxt user gInfo customerId
+                clientMember <- getGroupMemberByMemberId db cxt user gInfo (toMemberId customerId)
                 cr <- liftIO $ getContactRequestByXContactId xContactId
                 gks <- mkGroupInfoKeys db cxt gInfo keysData
                 pure $ RSAcceptedRequest cr (REBusinessChat gks clientMember)
@@ -309,7 +309,7 @@ createOrUpdateContactRequest
             (gInfo, keysData) <- getGroupInfoRow db cxt user businessGroupId
             case gInfo of
               GroupInfo {businessChat = Just BusinessChatInfo {customerId}} -> do
-                clientMember <- getGroupMemberByMemberId db cxt user gInfo customerId
+                clientMember <- getGroupMemberByMemberId db cxt user gInfo (toMemberId customerId)
                 gks <- mkGroupInfoKeys db cxt gInfo keysData
                 pure $ Just (REBusinessChat gks clientMember)
               _ -> throwError SEInvalidBusinessChatContactRequest

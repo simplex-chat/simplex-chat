@@ -1839,7 +1839,7 @@ testGroupMemFwdInvalidMember =
         runExceptT (createConnection smpAgent NRMInteractive (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff False SMSubscribe)
           >>= either (fail . show) (\(_, CCLink groupConnReq _) -> pure IntroInvitation {groupConnReq})
       connId <- relayConnIdToMember cc toName
-      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo memId GRMember Nothing p Nothing) introInv)
+      agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XGrpMemFwd (MemberInfo (toSentMemberId memId) GRMember Nothing p Nothing) introInv)
     memberConnCount :: TestCC -> T.Text -> IO Int
     memberConnCount cc name = do
       [Only n] <- withCCTransaction cc $ \db ->
@@ -8690,7 +8690,7 @@ testUniqueMsgMentions = do
     uniqueMsgMentions 2 (mm [("alice", "abcd"), ("alice2", "abcd"), ("bob", "efgh"), ("bob2", "efgh")]) ["alice", "alice2", "bob", "bob2"]
       `shouldBe` (mm [("alice", "abcd"), ("bob", "efgh")])
   where
-    mm = M.fromList . map (second $ MsgMention . MemberId)
+    mm = M.fromList . map (second $ MsgMention . SentMemberId)
 
 testUpdatedMentionNames :: SpecWith TestParams
 testUpdatedMentionNames = do
@@ -11577,7 +11577,7 @@ testChannelRelayCannotForgePrivilegedMember ps =
         ts <- getCurrentTime
         let ChatController {smpAgent = bobAgent} = chatController bob
             attackerPub = fst kp :: C.PublicKeyEd25519
-            forgedMemId = MemberId "forgedadmin1"
+            forgedMemId = SentMemberId "forgedadmin1"
             forgedProfile = (aliceProfile :: Profile) {displayName = "forgery", fullName = "Forgery"}
             memInfo =
               MemberInfo
@@ -11620,7 +11620,7 @@ testChannelOwnMemberIntroKeepsProfile ps =
         cathMemId <- memberIdByName bob "cath"
         connId <- relayConnIdToMember bob "cath"
         let otherProfile = (cathProfile :: Profile) {displayName = "other", fullName = "Other"}
-            memInfo = MemberInfo {memberId = cathMemId, memberRole = GRObserver, v = Nothing, profile = otherProfile, memberKey = Nothing}
+            memInfo = MemberInfo {memberId = toSentMemberId cathMemId, memberRole = GRObserver, v = Nothing, profile = otherProfile, memberKey = Nothing}
         agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange Nothing (XGrpMemIntro memInfo Nothing)
         cath <## "error: x.grp.mem.intro ignored: member already exists"
         ownMember cath `shouldReturn` [("cath", "connected")]
@@ -11651,7 +11651,7 @@ testChannelPromotionDifferentKeyKeepsRole ps =
           g <- C.newRandom
           kp <- atomically $ C.generateKeyPair g
           let relayKey = fst kp :: C.PublicKeyEd25519
-              memInfo = MemberInfo {memberId = danId, memberRole = GRObserver, v = Nothing, profile = danProfile, memberKey = Just (MemberKey relayKey)}
+              memInfo = MemberInfo {memberId = toSentMemberId danId, memberRole = GRObserver, v = Nothing, profile = danProfile, memberKey = Just (MemberKey relayKey)}
           agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange Nothing (XGrpMemNew memInfo Nothing)
           cath <## "#team: bob introduced dan (Daniel) in the channel"
           threadDelay 1000000
@@ -12349,9 +12349,9 @@ sendUnsignedRelayInv cc relayAddress =
     (memberKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
     let inv =
           GroupRelayInvitation
-            { fromMember = MemberIdRole (MemberId "owner") GROwner,
+            { fromMember = MemberIdRole (SentMemberId "owner") GROwner,
               fromMemberProfile = aliceProfile,
-              relayMemberId = MemberId "relay",
+              relayMemberId = SentMemberId "relay",
               groupLink = relayLink,
               publicGroupId = Just $ B64UrlByteString "group id",
               fromMemberKey = Just $ MemberKey memberKey
