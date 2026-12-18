@@ -21,12 +21,15 @@ import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.model.User
 import chat.simplex.common.platform.*
+import chat.simplex.common.rememberUserPictureScope
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
+import chat.simplex.common.views.helpers.ProfileImage
 import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.WallpaperType
@@ -231,6 +234,51 @@ class BackgroundDecodeTest {
         assertEquals(3, decoded.size, "not opened when its chat opens again")
       }
     } finally {
+      pictures.close()
+    }
+  }
+
+  @Test
+  fun aRefusalInTheChatListIsTriedAgainAfterASwitchToAnotherProfileAndBack() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val decoded = Collections.synchronizedList(mutableListOf<String>())
+    val user = chatModel.currentUser.value
+    val shown = mutableStateOf(true)
+    val pictures = FakePictures { source -> if (source == preview) 2 else null }
+    try {
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+        if (maxWidth != 0 || maxHeight != 0) decoded += source
+        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      }
+      chatModel.currentUser.value = User.sampleData.copy(userId = 1)
+      ImageComposeScene(width = 100, height = 100, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        CompositionLocalProvider(LocalPictureScope provides rememberUserPictureScope()) {
+          if (shown.value) ProfileImage(40.dp, preview)
+        }
+      }.use { scene ->
+        fun showAgain() {
+          shown.value = false
+          Snapshot.sendApplyNotifications()
+          scene.renderDecoded(0)
+          shown.value = true
+          Snapshot.sendApplyNotifications()
+          scene.renderDecoded(0)
+        }
+        scene.renderDecoded(0)
+        assertEquals(1, decoded.size)
+        showAgain()
+        assertEquals(1, decoded.size, "opened again under the same profile")
+        chatModel.currentUser.value = User.sampleData.copy(userId = 2)
+        showAgain()
+        assertEquals(2, decoded.size, "not opened under another profile")
+        chatModel.currentUser.value = User.sampleData.copy(userId = 1)
+        showAgain()
+        assertEquals(3, decoded.size, "not opened after the switch back")
+      }
+    } finally {
+      chatModel.currentUser.value = user
       pictures.close()
     }
   }
