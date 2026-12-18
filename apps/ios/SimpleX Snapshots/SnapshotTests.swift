@@ -2645,6 +2645,17 @@ final class PictureSandboxTests: XCTestCase {
         let colors: [(UInt8, UInt8, UInt8)] = [(255, 0, 255), (0, 255, 255), (255, 255, 0), (0, 0, 255)]
         XCTAssertEqual(colors.map { pixels(rendered.first, of: $0) > 0 }, [false, false, false, false])
         XCTAssertEqual(colors.map { pixels(rendered.settled, of: $0) > 500 }, [true, true, true, true])
+        let video = ChatItem(
+            chatDir: .directRcv,
+            meta: CIMeta.getSample(3, .now, "", .rcvRead),
+            content: .rcvMsgContent(msgContent: .video(text: "", image: try uri(.green), duration: 5)),
+            file: CIFile.getSample(fileId: 9502, fileName: "video.mp4", filePath: nil, fileStatus: .rcvInvitation)
+        )
+        let videoRow = try renderedOffTheMainThread(ChatItemView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: ItemsModel(secondaryIMFilter: nil), chatItem: video, scrollToItem: { _ in }, maxWidth: 300))
+        XCTAssertEqual(videoRow.decodesOnMainThread, [])
+        XCTAssertEqual(videoRow.firstHeight, videoRow.settledHeight)
+        XCTAssertEqual(pixels(videoRow.first, of: (0, 255, 0)), 0)
+        XCTAssertGreaterThan(pixels(videoRow.settled, of: (0, 255, 0)), 10_000)
     }
 
     @MainActor
@@ -2676,7 +2687,7 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
-    private func renderedOffTheMainThread(_ view: some View) throws -> (first: UIImage, settled: UIImage, decodesOnMainThread: [String]) {
+    private func renderedOffTheMainThread(_ view: some View) throws -> (first: UIImage, settled: UIImage, firstHeight: CGFloat, settledHeight: CGFloat, decodesOnMainThread: [String]) {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let lock = NSLock()
         var decodesOnMainThread: [String] = []
@@ -2700,8 +2711,12 @@ final class PictureSandboxTests: XCTestCase {
             chatImageNextFrame = next
         }
         let window = UIWindow(windowScene: windowScene)
+        let host = UIHostingController(rootView: view.environmentObject(ChatModel.shared).environmentObject(snapshotTheme(false).toAppTheme()))
+        func height() -> CGFloat {
+            host.sizeThatFits(in: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude)).height
+        }
         window.overrideUserInterfaceStyle = .light
-        window.rootViewController = UIHostingController(rootView: view.environmentObject(ChatModel.shared).environmentObject(snapshotTheme(false).toAppTheme()))
+        window.rootViewController = host
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         window.isHidden = false
         defer {
@@ -2710,6 +2725,7 @@ final class PictureSandboxTests: XCTestCase {
         }
         window.layoutIfNeeded()
         let first = windowImage(window)
+        let firstHeight = height()
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
         let deadline = Date.now.addingTimeInterval(5)
         while pictureDecodesPending && Date.now < deadline {
@@ -2719,7 +2735,7 @@ final class PictureSandboxTests: XCTestCase {
         let settled = windowImage(window)
         lock.lock()
         defer { lock.unlock() }
-        return (first, settled, decodesOnMainThread)
+        return (first, settled, firstHeight, height(), decodesOnMainThread)
     }
 
     private func pixels(_ image: UIImage, of color: (UInt8, UInt8, UInt8)) -> Int {
