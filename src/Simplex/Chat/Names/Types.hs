@@ -130,7 +130,7 @@ data NameMoveCheck = NameMoveCheck
   }
   deriving (Show)
 
-data NameCodeOpens = NCOAddress | NCOAnotherAddress | NCONothing
+data NameCodeOpens = NCOAddress | NCOChannel {groupId :: Int64} | NCOAnotherAddress | NCOAnotherChannel | NCONothing
   deriving (Eq, Show)
 
 data NameMoveProgress = NMPReleased | NMPMoving | NMPMoved
@@ -168,7 +168,7 @@ data NameOrderError
   | NOEOrderPaid
   | NOESignatureNotAsked
   | NOENameCodeHoldsNoName
-  | NOENameOpensAnotherAddress
+  | NOENameOpensNoOwnChat
   | NOENotPublicChannel
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int}
   | NOEInvalidResponse {message :: Text}

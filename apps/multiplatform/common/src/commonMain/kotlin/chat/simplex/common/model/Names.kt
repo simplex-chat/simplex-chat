@@ -72,7 +72,9 @@ data class NameTermsText(val community: Boolean, val link: String, val termsHash
 @Serializable
 sealed class NameCodeOpens {
   @Serializable @SerialName("address") object Address: NameCodeOpens()
+  @Serializable @SerialName("channel") data class Channel(val groupId: Long): NameCodeOpens()
   @Serializable @SerialName("anotherAddress") object AnotherAddress: NameCodeOpens()
+  @Serializable @SerialName("anotherChannel") object AnotherChannel: NameCodeOpens()
   @Serializable @SerialName("nothing") object Empty: NameCodeOpens()
 }
 
@@ -207,7 +209,7 @@ sealed class NameOrderError {
     is OrderPaid -> "orderPaid"
     is SignatureNotAsked -> "signatureNotAsked"
     is NameCodeHoldsNoName -> "nameCodeHoldsNoName"
-    is NameOpensAnotherAddress -> "nameOpensAnotherAddress"
+    is NameOpensNoOwnChat -> "nameOpensNoOwnChat"
     is NotPublicChannel -> "notPublicChannel"
     is ServiceRefused -> "serviceRefused $refusal"
     is InvalidResponse -> "invalidResponse"
@@ -229,7 +231,7 @@ sealed class NameOrderError {
   @Serializable @SerialName("orderPaid") object OrderPaid: NameOrderError()
   @Serializable @SerialName("signatureNotAsked") object SignatureNotAsked: NameOrderError()
   @Serializable @SerialName("nameCodeHoldsNoName") object NameCodeHoldsNoName: NameOrderError()
-  @Serializable @SerialName("nameOpensAnotherAddress") object NameOpensAnotherAddress: NameOrderError()
+  @Serializable @SerialName("nameOpensNoOwnChat") object NameOpensNoOwnChat: NameOrderError()
   @Serializable @SerialName("notPublicChannel") object NotPublicChannel: NameOrderError()
   @Serializable @SerialName("serviceRefused") class ServiceRefused(val refusal: String, val retryAfter: Int? = null): NameOrderError()
   @Serializable @SerialName("invalidResponse") class InvalidResponse(val message: String): NameOrderError()

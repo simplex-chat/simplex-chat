@@ -37,7 +37,7 @@ import Bots.StoreService.NamesOwnerTests (labelBytes, ownerOfSelector)
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import NameResolver (channelNameRecord, contactNameRecord, registerAvailableName, registerName, registerNameUntil)
+import NameResolver (channelNameRecord, contactNameRecord, emptyRecord, registerAvailableName, registerName, registerNameUntil)
 import ChatTests.Groups (prepareChannel1Relay)
 import Bots.StoreService.WebUIMock (EphemeralWallet (..), newEphemeralWallet)
 import Control.Applicative ((<|>))
@@ -722,8 +722,10 @@ testAppNameChannelOrder ps = withSmpServerAndNames ps $ \names -> withAppOrderSe
 
 testAppNameMove :: HasCallStack => TestParams -> IO ()
 testAppNameMove ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps $ \ao@AppOrder {aoService = cc, aoClientCfg, aoTermsLink, aoTermsHash, aoNode = node} ->
-  withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> do
+  withNewTestChatCfg ps aoClientCfg "alice" aliceProfile $ \alice -> withNewTestChatOpts ps relayTestOpts "cath" cathProfile $ \cath -> do
     enableNamesRole alice
+    (channelLink, _) <- prepareChannel1Relay "team" alice cath
+    [Only (groupId :: Int64)] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT group_id FROM groups WHERE local_display_name = 'team'"
     alice ##> "/ad"
     (shortLink, _) <- getContactLinks alice True
     g <- C.newRandom
@@ -738,7 +740,9 @@ testAppNameMove ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps
         codeText = T.unpack $ formatNameOwnerCode ewCode
         codeShown = T.unpack $ shownNameCode $ formatNameOwnerCode ewCode
         nameRecord owner = (contactNameRecord "alicebakery.simplex" $ T.pack shortLink) {nrOwner = owner, nrResolver = resolverAddr}
-        registered owner = registerNameUntil names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) expiry $ nameRecord owner
+        registered owner = registeredWith $ nameRecord owner
+        registeredWith = registerNameUntil names (SimplexNameInfo NTContact $ SimplexDomain TLDSimplex "alicebakery" []) expiry
+        codeOwned r = r {nrOwner = decodeLatin1 $ strEncode codeAddress, nrResolver = resolverAddr}
     prepaid <- issue st 9 usable
     placeCode st siteOrder codeAddress (order "alicebakery" 9) {ofSealed = sealed} prepaid `shouldReturn` Right ()
     getCurrentTime >>= setPhaseOnService st (RegistrationId siteOrder) . ORegistered expiry Nothing
@@ -761,6 +765,20 @@ testAppNameMove ps = withSmpServerAndNames ps $ \names -> withAppOrderService ps
     EphemeralWallet {ewCode = emptyCode} <- newEphemeralWallet g
     alice ##> ("/_name code 1 " <> T.unpack (formatNameOwnerCode emptyCode))
     alice <## "cannot order name: the name code holds no registered name"
+    let codeChecked opensText = do
+          alice ##> ("/_name code 1 " <> codeText)
+          alice <## ("name code of alicebakery.simplex, registered until 2028-12-31 00:00:00 UTC, " <> opensText)
+          alice <## "to move it into this account: /_name move <user ID> <code> <terms hash>"
+          alice <## ("terms: " <> T.unpack aoTermsLink)
+          alice <## ("terms hash: " <> aoTermsHash)
+    registeredWith $ codeOwned $ channelNameRecord "alicebakery.simplex" $ T.pack channelLink
+    codeChecked $ "opens your channel " <> show groupId
+    apiFixture "names/move-check-channel" alice placeholders FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name code 1 " <> codeText]}
+    registeredWith $ codeOwned $ emptyRecord "alicebakery.simplex"
+    codeChecked "opens nothing, set your address or channel on it at simplex.domains first"
+    alice ##> ("/_name move 1 " <> codeText <> " " <> aoTermsHash)
+    alice <## "cannot order name: the name opens none of your chats, set your address or channel on it at simplex.domains first"
+    registered $ decodeLatin1 $ strEncode codeAddress
     alice ##> ("/_name code 1 " <> codeText)
     alice <## "name code of alicebakery.simplex, registered until 2028-12-31 00:00:00 UTC, opens your address"
     alice <## "to move it into this account: /_name move <user ID> <code> <terms hash>"

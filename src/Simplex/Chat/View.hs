@@ -1940,8 +1940,11 @@ viewNameMoveCheck NameMoveCheck {simplexDomain = StrJSON d, termEnds, opens, ter
   where
     opensText = case opens of
       NCOAddress -> "opens your address"
-      NCOAnotherAddress -> "opens another address, set your address on it at simplex.domains first"
-      NCONothing -> "opens nothing"
+      NCOChannel {groupId} -> "opens your channel " <> tshow groupId
+      NCOAnotherAddress -> "opens another address" <> setOnSite
+      NCOAnotherChannel -> "opens another channel" <> setOnSite
+      NCONothing -> "opens nothing" <> setOnSite
+    setOnSite = ", set your address or channel on it at simplex.domains first"
 
 viewNameSearch :: NameSearch -> [StyledString]
 viewNameSearch NameSearch {simplexDomain = StrJSON d, availability} = case availability of
@@ -3077,7 +3080,7 @@ viewChatError isCmd logLevel testView = \case
             NOEOrderPaid -> "the order is paid, it completes without the app"
             NOESignatureNotAsked -> "the order waits for no new terms, or for other ones"
             NOENameCodeHoldsNoName -> "the name code holds no registered name"
-            NOENameOpensAnotherAddress -> "the name opens another address, set your address on it at simplex.domains first"
+            NOENameOpensNoOwnChat -> "the name opens none of your chats, set your address or channel on it at simplex.domains first"
             NOENotPublicChannel -> "names open only the public channels you own"
             NOEServiceRefused {refusal, retryAfter} -> "the service refused: " <> refusal <> maybe "" (\s -> ", retry in " <> tshow s <> " seconds") retryAfter
             NOEInvalidResponse {message} -> "invalid service response: " <> message

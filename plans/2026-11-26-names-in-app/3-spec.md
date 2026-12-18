@@ -205,7 +205,7 @@ data NameCodeCheck = NameCodeCheck {codeShown :: Text, minLength :: Int, years :
 -- a response of its own, so a prepaid code's answer and its recordings stay as they are
 data NameMoveCheck = NameMoveCheck {codeShown :: Text, simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, termEnds :: UTCTime, opens :: NameCodeOpens, registrationId :: RegistrationId, terms :: NameTermsText}
 
-data NameCodeOpens = NCOAddress | NCOAnotherAddress | NCONothing -- 3·1's Opens: the profile's address, another one (Q63 a: Move into this app off, Edit links opens https://simplex.domains/#/edit/<registrationId>), or no contact link
+data NameCodeOpens = NCOAddress | NCOChannel {groupId :: Int64} | NCOAnotherAddress | NCOAnotherChannel | NCONothing -- 3·1's Opens: a contact link of the record as the profile's address, its first channel link as a channel the user owns (Bring in A: the move sets the name there), or another chat or no link (Q63 a, Bring in B: Move into this app off, Edit links opens https://simplex.domains/#/edit/<registrationId>)
 
 -- APICreateNameOrder {userId, simplexName, opens, nameCode :: Maybe Text}: the fields the order is drafted from; a channel's group ID comes with NOChannel (PR11)
 
@@ -224,7 +224,7 @@ data NameOrderError -- as BadgeRedeemError (Controller.hs:1549-1559)
   | NOEOrderPaid -- Remove order on an order the page paid (Q43 a)
   | NOESignatureNotAsked -- APISignNameOrder on an order that waits for no signature, or under other asked terms
   | NOENameCodeHoldsNoName -- PR21: the name code finds no registered order whose name the lookup gives the code's address
-  | NOENameOpensAnotherAddress -- PR21: Move into this app for a name whose record opens another address (Q63 a)
+  | NOENameOpensNoOwnChat -- PR21: Move into this app for a name whose record opens neither the address nor a channel of the user (Q63 a, Bring in B)
   | NOENotPublicChannel -- NOChannel for a group that is not a public channel the user owns, or NOChannelDeleted
   | NOETermsNotCurrent -- the accepted terms are not the ones the service reads now (P4)
   | NOEDeploymentNotPinned -- the service's deployment is not one this build pins: the app shows an update request (Q47)

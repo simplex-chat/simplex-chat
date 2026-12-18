@@ -30,6 +30,13 @@ final class NamesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testMoveCheckChannel() async throws {
+        try recorded("names/move-check-channel")
+        guard case let .owner(check) = try await apiCheckNameCode(1, "NAME_KEY") else { return XCTFail("not a name key") }
+        guard case .channel = check.opens else { return XCTFail("opens \(check.opens)") }
+    }
+
+    @MainActor
     func testSearchAvailable() async throws {
         try recorded("names/search-available")
         let search = try await searchName(1, "alicebakery.simplex", .address)

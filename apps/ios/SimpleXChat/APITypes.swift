@@ -844,7 +844,7 @@ public enum NameOrderError: Decodable, Hashable {
     case orderPaid
     case signatureNotAsked
     case nameCodeHoldsNoName
-    case nameOpensAnotherAddress
+    case nameOpensNoOwnChat
     case notPublicChannel
     case serviceRefused(refusal: String, retryAfter: Int?)
     case invalidResponse(message: String)

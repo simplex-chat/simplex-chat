@@ -807,7 +807,7 @@ internal fun NameSearchLayout(
       }
     }
     when {
-      codeCheck is CheckedNameCode.Owner -> NamesText(String.format(stringResource(MR.strings.names_name_code_of), codeCheck.check.simplexDomain), color = SimplexGreen)
+      codeCheck is CheckedNameCode.Owner -> NamesText(String.format(stringResource(MR.strings.names_name_key_of), codeCheck.check.simplexDomain), color = SimplexGreen)
       codeCheck is CheckedNameCode.Prepaid && usableCode != null -> NamesText(String.format(stringResource(MR.strings.names_code_covers), codeCheck.check.minLength, codeCheck.check.years), color = SimplexGreen)
       codeCheck is CheckedNameCode.Prepaid -> NamesText(chatModel.controller.nameCodeStateText(codeCheck.check.state), color = MaterialTheme.colors.error)
       found != null -> NameSearchResult(found, check?.years, kept, ownName)
@@ -1106,7 +1106,7 @@ internal fun NameOrderLayout(
       when (kind) {
         is NameOrderKind.Code -> NameRow(stringResource(MR.strings.names_order_code), kind.codeShown)
         is NameOrderKind.Paid -> NameRow(stringResource(MR.strings.names_order_total), if (keptPayment) stringResource(MR.strings.names_covered_by_payment) else usdText(kind.price))
-        is NameOrderKind.Moved -> NameRow(stringResource(MR.strings.names_order_name_code), kind.codeShown)
+        is NameOrderKind.Moved -> NameRow(stringResource(MR.strings.names_order_name_key), kind.codeShown)
       }
     }
     if (kind is NameOrderKind.Code) {
@@ -1184,7 +1184,7 @@ fun BringInNameView(rhId: Long?, user: User, code: String, check: NameMoveCheck,
 
 @Composable
 internal fun BringInNameLayout(profileName: String, check: NameMoveCheck, accepted: MutableState<Boolean>, moving: Boolean, showConditions: () -> Unit, move: () -> Unit, editLinks: () -> Unit) {
-  val opensAnother = check.opens is NameCodeOpens.AnotherAddress
+  val moveOff = check.opens !is NameCodeOpens.Address && check.opens !is NameCodeOpens.Channel
   ColumnWithScrollBar(
     Modifier.padding(bottom = 20.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1192,23 +1192,25 @@ internal fun BringInNameLayout(profileName: String, check: NameMoveCheck, accept
   ) {
     NamesTitle(stringResource(MR.strings.names_bring_in_a_name))
     SectionView {
-      NameRow(stringResource(MR.strings.names_order_name_code), check.codeShown, checked = true)
+      NameRow(stringResource(MR.strings.names_order_name_key), check.codeShown, checked = true)
       NameRow(stringResource(MR.strings.names_order_name), check.simplexDomain)
       NameRow(stringResource(MR.strings.names_order_until), localDate(check.termEnds))
       when (check.opens) {
-        is NameCodeOpens.Address -> NameRow(stringResource(MR.strings.names_order_opens), String.format(stringResource(MR.strings.names_opens_address), profileName))
+        is NameCodeOpens.Address -> NameRow(stringResource(MR.strings.names_order_opens), opensText(profileName, NameOpens.Address))
+        is NameCodeOpens.Channel -> NameRow(stringResource(MR.strings.names_order_opens), opensText(profileName, NameOpens.Channel(check.opens.groupId)))
         is NameCodeOpens.AnotherAddress -> NameRow(stringResource(MR.strings.names_order_opens), stringResource(MR.strings.names_another_address), valueColor = MaterialTheme.colors.error)
-        is NameCodeOpens.Empty -> NameRow(stringResource(MR.strings.names_order_opens), stringResource(MR.strings.names_opens_nothing))
+        is NameCodeOpens.AnotherChannel -> NameRow(stringResource(MR.strings.names_order_opens), stringResource(MR.strings.names_another_channel), valueColor = MaterialTheme.colors.error)
+        is NameCodeOpens.Empty -> NameRow(stringResource(MR.strings.names_order_opens), stringResource(MR.strings.names_opens_nothing), valueColor = MaterialTheme.colors.error)
       }
     }
     Text(stringResource(MR.strings.names_move_body), Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF), color = MaterialTheme.colors.secondary)
-    if (opensAnother) {
+    if (moveOff) {
       NameNote(stringResource(MR.strings.names_set_address_on_site), MaterialTheme.colors.error)
     }
     Spacer(Modifier.weight(1f))
     ConditionsCheckbox(check.terms, accepted, locked = false, showConditions)
-    NamesPrimaryButton(MR.strings.names_move_into_app, enabled = accepted.value && !opensAnother && !moving, onClick = move)
-    TextButtonBelowOnboardingButton(if (opensAnother) stringResource(MR.strings.names_edit_links_on_site) else "", if (opensAnother) editLinks else null)
+    NamesPrimaryButton(MR.strings.names_move_into_app, enabled = accepted.value && !moveOff && !moving, onClick = move)
+    TextButtonBelowOnboardingButton(if (moveOff) stringResource(MR.strings.names_edit_links_on_site) else "", if (moveOff) editLinks else null)
   }
 }
 

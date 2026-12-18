@@ -6564,18 +6564,24 @@ codeName nm user code = do
   let sDomain = SimplexDomain {nameTLD = tld, domain = label, subDomain = []}
   NameResponse {registration} <- withAgent $ \a -> resolveSimplexName a nm (aUserId user) sDomain
   case registration of
-    NRRegistered {expires = Just expires, nameRecord = NameRecord {nrOwner, nrSimplexContact}}
+    NRRegistered {expires = Just expires, nameRecord = NameRecord {nrOwner, nrSimplexContact, nrSimplexChannel}}
       | sameAddress nrOwner codeAddress -> do
-          opens <- codeNameOpens nrSimplexContact
+          opens <- codeNameOpens nrSimplexContact nrSimplexChannel
           pure CodeName {cnWallet = wallet, cnOrder = order, cnDomain = sDomain, cnExpires = roundedToUTCTime expires, cnOpens = opens}
     _ -> throwNameOrderError NOENameCodeHoldsNoName
   where
-    codeNameOpens links
-      | null links = pure NCONothing
-      | otherwise =
-          withStore' (\db -> runExceptT $ getUserAddress db user) <&> \case
-            Right UserContactLink {shortLinkDataSet = True, connLinkContact = CCLink _ (Just sl)} | nameResolvesTo sl links -> NCOAddress
-            _ -> NCOAnotherAddress
+    codeNameOpens contactLinks channelLinks = do
+      cxt <- chatStoreCxt
+      withStore' $ \db -> do
+        address_ <- runExceptT $ getUserAddress db user
+        channel_ <- maybe (pure Nothing) (getGroupInfoViaUserTarget db cxt user . CTLink . serverShortLink) $ firstNameLink CCTChannel channelLinks
+        pure $ case (address_, channel_) of
+          (Right UserContactLink {shortLinkDataSet = True, connLinkContact = CCLink _ (Just sl)}, _) | nameResolvesTo sl contactLinks -> NCOAddress
+          (_, Just (_, GroupInfo {groupId})) -> NCOChannel {groupId}
+          _
+            | not (null contactLinks) -> NCOAnotherAddress
+            | not (null channelLinks) -> NCOAnotherChannel
+            | otherwise -> NCONothing
 
 sameAddress :: Text -> Address -> Bool
 sameAddress t a = T.toLower t == T.toLower (safeDecodeUtf8 $ strEncode a)
@@ -6594,13 +6600,14 @@ moveName :: NetworkRequestMode -> User -> NameOwnerCode -> Hex32 -> CM NameOrder
 moveName nm user@User {viewPwdHash} code shownHash = do
   when (isJust viewPwdHash) $ throwNameOrderError NOEHiddenProfile
   CodeName {cnWallet = NameCodeWallet {codeKey, codeAddress}, cnOrder = FoundOrder {registrationId, labelHash = Hex32 lh}, cnDomain, cnExpires, cnOpens} <- codeName nm user code
-  when (cnOpens == NCOAnotherAddress) $ throwNameOrderError NOENameOpensAnotherAddress
+  opens <- case cnOpens of
+    NCOAddress -> pure NOAddress
+    NCOChannel {groupId} -> pure NOChannel {groupId}
+    _ -> throwNameOrderError NOENameOpensNoOwnChat
   ServiceNamesConfig {deployment = deployment@NamesDeployment {chainId}} <- namesConfig nm user
   terms@NameTermsText {termsHash} <- readNameTerms nm user chainId cnDomain
   unless (shownHash == termsHash) $ throwNameOrderError NOETermsNotCurrent
-  (opens, contactLink) <- case cnOpens of
-    NCOAddress -> (NOAddress,) . Just <$> addressLinkText user
-    _ -> pure (NONothing, Nothing)
+  RevealLinks {contact = contactLink, channel = channelLink} <- openedLinks user opens
   g <- asks random
   accountIndex <- withStore $ \db -> do
     ensureWallet g db
@@ -6615,7 +6622,7 @@ moveName nm user@User {viewPwdHash} code shownHash = do
   serviceNow <- namesNow
   move <- liftIO (signMove g deployment codeKey codeAddress account (LabelHash lh) toSign $ systemSeconds $ addUTCTime moveSeconds serviceNow) >>= either (throwChatError . CEInternalError) pure
   now <- liftIO getCurrentTime
-  let moved = MovedName {simplexDomain = cnDomain, opens, contactLink, termEnds = cnExpires, terms, registrationId, move, codeShown = shownNameCode $ formatNameOwnerCode code}
+  let moved = MovedName {simplexDomain = cnDomain, opens, contactLink, channelLink, termEnds = cnExpires, terms, registrationId, move, codeShown = shownNameCode $ formatNameOwnerCode code}
   nameOrderId <- withStore $ \db -> do
     walletAccountId <- createAccountAt db user accountIndex
     createMovedName db user walletAccountId address moved now

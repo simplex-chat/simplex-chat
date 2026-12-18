@@ -80,18 +80,39 @@ class NamesTest : RecordedApiTest() {
   }
 
   @Test
-  fun moveRefusedForAnotherAddress() = recorded("names/move-check") {
+  fun moveOffForNoOwnChat() = recorded("names/move-check") {
     val r = runBlocking { ChatController.apiCheckNameCode(null, 1, "NAME_KEY") }
-    val check = assertIs<CheckedNameCode.Owner>(assertIs<NameResult.Ok<CheckedNameCode>>(r).value).check.copy(opens = NameCodeOpens.AnotherAddress)
+    val recordedCheck = assertIs<CheckedNameCode.Owner>(assertIs<NameResult.Ok<CheckedNameCode>>(r).value).check
+    val opens = mutableStateOf<NameCodeOpens>(NameCodeOpens.AnotherAddress)
+    setContent {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        BringInNameLayout("alice", recordedCheck.copy(opens = opens.value), remember { mutableStateOf(true) }, moving = false, showConditions = {}, move = {}, editLinks = {})
+      }
+    }
+    for ((o, text) in listOf(NameCodeOpens.AnotherAddress to "Another address", NameCodeOpens.AnotherChannel to "Another channel", NameCodeOpens.Empty to "Nothing")) {
+      opens.value = o
+      waitForIdle()
+      onNodeWithText(text).assertExists()
+      onNodeWithText("Set your address or channel on the name at simplex.domains first.").assertExists()
+      onNodeWithText("Move into this app").assertIsNotEnabled()
+      onNodeWithText("Edit links on simplex.domains").assertExists()
+    }
+  }
+
+  @Test
+  fun moveIntoOwnChannel() = recorded("names/move-check-channel") {
+    val r = runBlocking { ChatController.apiCheckNameCode(null, 1, "NAME_KEY") }
+    val check = assertIs<CheckedNameCode.Owner>(assertIs<NameResult.Ok<CheckedNameCode>>(r).value).check
+    val groupId = assertIs<NameCodeOpens.Channel>(check.opens).groupId
     setContent {
       CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
         BringInNameLayout("alice", check, remember { mutableStateOf(true) }, moving = false, showConditions = {}, move = {}, editLinks = {})
       }
     }
-    onNodeWithText("Another address").assertExists()
-    onNodeWithText("Set your address on the name at simplex.domains first.").assertExists()
-    onNodeWithText("Move into this app").assertIsNotEnabled()
-    onNodeWithText("Edit links on simplex.domains").assertExists()
+    onNodeWithText("#$groupId").assertExists()
+    onNodeWithText("Set your address or channel on the name at simplex.domains first.").assertDoesNotExist()
+    onNodeWithText("Move into this app").assertIsEnabled()
+    onNodeWithText("Edit links on simplex.domains").assertDoesNotExist()
   }
 
   @Test
@@ -174,7 +195,7 @@ class NamesTest : RecordedApiTest() {
       }
     }
     onNodeWithText("Moving alicebakery.simplex").assertExists()
-    onNodeWithText("The name is moved from its name code to this app on this device, at no charge.").assertExists()
+    onNodeWithText("The name is moved from its name key to this app on this device, at no charge.").assertExists()
     onNodeWithText("Released").assertExists()
     onNodeWithText("Shown").assertExists()
   }
@@ -201,7 +222,7 @@ class NamesTest : RecordedApiTest() {
       }
     }
     onNodeWithText("The name is in your app").assertExists()
-    onNodeWithText("alicebakery.simplex is yours, controlled by your recovery key. Its name code can no longer be used for it.").assertExists()
+    onNodeWithText("alicebakery.simplex is yours, controlled by your recovery key. Its name key can no longer be used for it.").assertExists()
     onNodeWithText("Moved").assertExists()
     onNodeWithText("Save your key").assertExists()
   }

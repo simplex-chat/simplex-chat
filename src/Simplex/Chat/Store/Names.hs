@@ -87,6 +87,7 @@ data MovedName = MovedName
   { simplexDomain :: SimplexDomain,
     opens :: NameOpens,
     contactLink :: Maybe Text,
+    channelLink :: Maybe Text,
     termEnds :: UTCTime,
     terms :: NameTermsText,
     registrationId :: RegistrationId,
@@ -336,17 +337,19 @@ setNameOrderTermsAccepted db nameOrderId terms now =
   not . null <$> (DB.query db "UPDATE name_orders SET terms = ?, asked_terms = NULL, updated_at = ? WHERE name_order_id = ? AND stage = 'placed' AND asked_terms = ? RETURNING name_order_id" (encodeJSON terms, now, nameOrderId, encodeJSON terms) :: IO [Only Int64])
 
 createMovedName :: DB.Connection -> User -> Int64 -> Address -> MovedName -> UTCTime -> ExceptT StoreError IO Int64
-createMovedName db User {userId} walletAccountId address MovedName {simplexDomain, opens, contactLink, termEnds, terms, registrationId = RegistrationId rid, move, codeShown} now =
+createMovedName db User {userId} walletAccountId address MovedName {simplexDomain, opens, contactLink, channelLink, termEnds, terms, registrationId = RegistrationId rid, move, codeShown} now =
   ExceptT . firstRow fromOnly (SEInternalError "moved name not created") $
     DB.query
       db
       [sql|
         INSERT INTO name_orders
-          (user_id, wallet_account_id, address, simplex_domain, opens, contact_link, years, term_ends, terms, stage, registration_id, move, move_progress, code_shown, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,0,?,?,'moving',?,?,?,?,?,?)
+          (user_id, wallet_account_id, address, simplex_domain, opens, group_id, contact_link, channel_link, years, term_ends, terms, stage, registration_id, move, move_progress, code_shown, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,0,?,?,'moving',?,?,?,?,?,?)
         RETURNING name_order_id
       |]
-      ((userId, walletAccountId, address, simplexDomain, fst $ opensColumns opens, contactLink, termEnds, encodeJSON terms) :. (rid, encodeJSON move, NMPReleased, codeShown, now, now))
+      ((userId, walletAccountId, address, simplexDomain, opensKind, groupId, contactLink, channelLink) :. (termEnds, encodeJSON terms, rid, encodeJSON move, NMPReleased, codeShown, now, now))
+  where
+    (opensKind, groupId) = opensColumns opens
 
 setNameMoveProgress :: DB.Connection -> Int64 -> NameMoveProgress -> UTCTime -> IO ()
 setNameMoveProgress db nameOrderId progress now =

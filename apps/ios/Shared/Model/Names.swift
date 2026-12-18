@@ -32,7 +32,9 @@ struct NameTermsText: Decodable, Hashable {
 
 enum NameCodeOpens: Decodable, Hashable {
     case address
+    case channel(groupId: Int64)
     case anotherAddress
+    case anotherChannel
     case nothing
 }
 

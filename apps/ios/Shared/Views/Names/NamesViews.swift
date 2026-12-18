@@ -822,7 +822,7 @@ struct NameSearchLayout: View {
             }
             switch codeCheck {
             case let .owner(c):
-                NamesText(text: String.localizedStringWithFormat(NSLocalizedString("Name code of %@.", comment: "names text"), c.simplexDomain), color: .green)
+                NamesText(text: String.localizedStringWithFormat(NSLocalizedString("Name key of %@.", comment: "names text"), c.simplexDomain), color: .green)
             case let .prepaid(c) where c.state == .unused:
                 NamesText(text: String.localizedStringWithFormat(NSLocalizedString("This code allows you to register a free name of %d or more characters, for %d years.", comment: "names text"), c.minLength, c.years), color: .green)
             case let .prepaid(c):
@@ -1180,7 +1180,7 @@ struct NameOrderLayout: View {
                         switch order.kind {
                         case let .code(codeShown, _, _): NameRow(title: NSLocalizedString("Code", comment: "name row"), value: codeShown)
                         case let .paid(price, _): NameRow(title: NSLocalizedString("Total", comment: "name row"), value: keptPayment ? NSLocalizedString("Covered by your payment", comment: "name row") : usdText(price))
-                        case let .moved(codeShown): NameRow(title: NSLocalizedString("Name code", comment: "name row"), value: codeShown)
+                        case let .moved(codeShown): NameRow(title: NSLocalizedString("Name key", comment: "name row"), value: codeShown)
                         }
                     }
                     if case .code = order.kind {
@@ -1261,40 +1261,45 @@ struct BringInNameLayout: View {
     var editLinks: () -> Void
 
     var body: some View {
-        let opensAnother = check.opens == .anotherAddress
+        let moveOff = switch check.opens {
+        case .address, .channel: false
+        case .anotherAddress, .anotherChannel, .nothing: true
+        }
         GeometryReader { g in
             ScrollView {
                 VStack(spacing: 0) {
                     NamesTitle(text: NSLocalizedString("Bring in a name", comment: "names title"))
                     NameRows {
-                        NameRow(title: NSLocalizedString("Name code", comment: "name row"), value: check.codeShown, checked: true)
+                        NameRow(title: NSLocalizedString("Name key", comment: "name row"), value: check.codeShown, checked: true)
                         Divider()
                         NameRow(title: NSLocalizedString("Name", comment: "name row"), value: check.simplexDomain)
                         Divider()
                         NameRow(title: NSLocalizedString("Until", comment: "name row"), value: localDate(check.termEnds))
                         Divider()
                         switch check.opens {
-                        case .address: NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: String.localizedStringWithFormat(NSLocalizedString("%@'s address", comment: "name opens"), profileName))
+                        case .address: NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: opensText(profileName, .address))
+                        case let .channel(groupId): NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: opensText(profileName, .channel(groupId: groupId)))
                         case .anotherAddress: NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: NSLocalizedString("Another address", comment: "name opens"), valueColor: .red)
-                        case .nothing: NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: NSLocalizedString("Nothing", comment: "name opens"))
+                        case .anotherChannel: NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: NSLocalizedString("Another channel", comment: "name opens"), valueColor: .red)
+                        case .nothing: NameRow(title: NSLocalizedString("Opens", comment: "name row"), value: NSLocalizedString("Nothing", comment: "name opens"), valueColor: .red)
                         }
                     }
-                    Text("Moved into this app, it is controlled by your recovery key, and its name code can no longer be used for it.")
+                    Text("Moved into this app, it is controlled by your recovery key, and its name key can no longer be used for it.")
                         .foregroundColor(theme.colors.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
-                    if opensAnother {
-                        NameNote(text: NSLocalizedString("Set your address on the name at simplex.domains first.", comment: "names note"), color: .red)
+                    if moveOff {
+                        NameNote(text: NSLocalizedString("Set your address or channel on the name at simplex.domains first.", comment: "names note"), color: .red)
                     }
                     Spacer(minLength: 0)
                     ConditionsCheckbox(terms: check.terms, accepted: $accepted, locked: false, showConditions: showConditions)
-                    let enabled = accepted && !opensAnother && !moving
+                    let enabled = accepted && !moveOff && !moving
                     Button(action: move) { Text("Move into this app") }
                         .buttonStyle(OnboardingButtonStyle(isDisabled: !enabled))
                         .disabled(!enabled)
                         .padding(.horizontal, 25)
                         .padding(.top, 10)
-                    if opensAnother {
+                    if moveOff {
                         Button(action: editLinks) { Text("Edit links on simplex.domains").fontWeight(.medium).foregroundColor(theme.colors.primary) }
                             .frame(height: 22)
                             .padding(.top, 10)
@@ -1514,12 +1519,12 @@ struct NameRegistrationLayout: View {
             NamesTitle(text: String.localizedStringWithFormat(NSLocalizedString("Moving %@", comment: "names title"), name))
             NamesText(text: NSLocalizedString("You can close this screen. If you leave the app, open it again to finish.", comment: "names text")).padding(.horizontal)
             StepsRow(steps: moveSteps(progress))
-            NameNote(text: NSLocalizedString("The name is moved from its name code to this app on this device, at no charge.", comment: "names note"), color: theme.colors.primary)
+            NameNote(text: NSLocalizedString("The name is moved from its name key to this app on this device, at no charge.", comment: "names note"), color: theme.colors.primary)
         default:
             switch registration {
             case .registered where isMoved:
                 NamesTitle(text: NSLocalizedString("The name is in your app", comment: "names title"))
-                NamesText(text: String.localizedStringWithFormat(NSLocalizedString("%@ is yours, controlled by your recovery key. Its name code can no longer be used for it.", comment: "names text"), name)).padding(.horizontal)
+                NamesText(text: String.localizedStringWithFormat(NSLocalizedString("%@ is yours, controlled by your recovery key. Its name key can no longer be used for it.", comment: "names text"), name)).padding(.horizontal)
                 StepsRow(steps: moveSteps(nil))
                 NameNote(text: registeredNote(profileName, order.opens, wordsShown), color: .green)
             case let .registered(expiresAt, _):

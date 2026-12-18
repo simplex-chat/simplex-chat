@@ -195,27 +195,28 @@ the app and cannot be removed.
 
 ## Bringing in a name bought on simplex.domains
 
-A name bought on simplex.domains comes with a name code, `SN-…`. In the app,
-the code moves the name into the app, at no charge: the name
-is then controlled by your recovery key, and the code can no longer be used for
+A name bought on simplex.domains comes with a name key, `SN-…`. In the app,
+the key moves the name into the app, at no charge: the name
+is then controlled by your recovery key, and the key can no longer be used for
 it.
 
 1. On simplex.domains, tap **Open in SimpleX**. Or open your SimpleX address,
-   tap **Get SimpleX name (BETA)**, paste the name code into the field, tap
+   tap **Get SimpleX name (BETA)**, paste the name key into the field, tap
    **Search**, then **Continue**.
 2. **Bring in a name** shows the name, until when it is registered and what it
    opens. Accept the conditions and tap **Move into this app**.
 3. The first time, the app creates the key that holds your names on this
    device, as with a code.
-4. The name is released by its code, moved to the app, then shown on your
+4. The name is released by its key, moved to the app, then shown on your
    address. You can close the screen; the app finishes when it is open.
 
-When the name opens another address, **Opens** says **Another address** and
-**Move into this app** is off: tap **Edit links on simplex.domains** and set
-your address on the name first.
+When the name opens one of your channels, it is moved and shown on that
+channel. When it opens another address or channel, or nothing, **Opens** says
+so in red and **Move into this app** is off: tap **Edit links on
+simplex.domains** and set your address or channel on the name first.
 
-In the terminal app, `/name code <code>` shows the name of a name code with the
-conditions' hash, and `/_name move <user ID> <code> <hash>` moves it.
+In the terminal app, `/name code <key>` shows the name of a name key with the
+conditions' hash, and `/_name move <user ID> <key> <hash>` moves it.
 
 ## Your names and the recovery key
 
