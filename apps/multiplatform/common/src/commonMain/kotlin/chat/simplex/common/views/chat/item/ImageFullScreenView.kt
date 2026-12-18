@@ -95,7 +95,8 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
         if (settledCurrentPage != provider.initialIndex)
           provider.currentPageChanged(index)
       }
-      val media = provider.getMedia(index)
+      val failedFile = remember { mutableStateOf<CryptoFile?>(null) }
+      val media = provider.getMedia(index)?.takeUnless { it is ProviderMedia.Image && it.file == failedFile.value }
       if (media == null) {
         // No such image. Let's shrink total pages size or scroll to start of the list of pages to remove blank page automatically
         SideEffect {
@@ -151,8 +152,8 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
           .fillMaxSize()
         if (media is ProviderMedia.Image) {
           val (file: CryptoFile, ciFile: CIFile?, preview: String) = media
-          val picture = rememberFullPicture(file, ciFile)
           val shown = remember(file) { cachedLoadedImage(ciFile)?.first }
+          val picture = rememberFullPicture(file, ciFile) { if (shown == null) failedFile.value = file }
           val placeholder = if (picture == null && shown == null) rememberPreview(preview) else null
           FullScreenImageView(modifier, file, picture?.second == true, picture?.first ?: shown ?: placeholder ?: emptyPicture)
         } else if (media is ProviderMedia.Video) {
@@ -185,13 +186,14 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
 expect fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap)
 
 @Composable
-private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?): Pair<ImageBitmap, Boolean>? {
+private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, onFailed: () -> Unit): Pair<ImageBitmap, Boolean>? {
   val picture = remember(file) { mutableStateOf<Pair<ImageBitmap, Boolean>?>(null) }
   LaunchedEffect(file) {
     ciFile?.loadRemoteFile(false)
-    picture.value = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath}") {
+    val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath}") {
       decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, sourceBox)
     }
+    if (decoded != null) picture.value = decoded else onFailed()
   }
   return picture.value
 }

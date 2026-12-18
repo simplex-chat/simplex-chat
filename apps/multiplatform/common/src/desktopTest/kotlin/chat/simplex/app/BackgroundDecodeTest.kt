@@ -112,18 +112,10 @@ class BackgroundDecodeTest {
       picture.writeBytes(png(java.awt.Color.BLUE))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
-      val gallery = object : ImageGalleryProvider {
-        override val initialIndex = 0
-        override val totalMediaSize = mutableStateOf(1)
-        override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file, preview) else null
-        override fun currentPageChanged(index: Int) {}
-        override fun scrollToStart() {}
-        override fun onDismiss(index: Int) {}
-      }
       runBlocking(Dispatchers.Swing) {
         val composition = Thread.currentThread()
         ImageComposeScene(400, 300, Density(1f), coroutineContext = Dispatchers.Unconfined) {
-          ImageFullScreenView({ gallery }) {}
+          ImageFullScreenView({ gallery(path, file, preview) }) {}
         }.use { scene ->
           assertEquals("red", scene.shown(200, 150))
           until { decodes.isNotEmpty() }
@@ -138,6 +130,33 @@ class BackgroundDecodeTest {
       simplexWindowState.windowState = windowState
       pictures.close()
       clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun aPictureThatDoesNotDecodeClosesTheFullScreenUnlessTheChatShowsIt() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN))
+    val name = "picture-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.RED)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val windowState = simplexWindowState.windowState
+    var refused = false
+    val pictures = FakePictures { source -> if (refused && source == path) 2 else null }
+    try {
+      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      refused = true
+      simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
+      assertEquals("red" to false, fullScreen(path, file, preview))
+      clearImageCaches()
+      assertEquals("neither" to true, fullScreen(path, file, preview))
+    } finally {
+      simplexWindowState.windowState = windowState
+      pictures.close()
+      clearImageCaches()
+      clearRefusedPictures()
       picture.delete()
     }
   }
@@ -193,6 +212,28 @@ class BackgroundDecodeTest {
       nextFrame(image, frame)
     }
     return decodes
+  }
+
+  private fun gallery(path: String, file: CIFile, preview: String) = object : ImageGalleryProvider {
+    override val initialIndex = 0
+    override val totalMediaSize = mutableStateOf(1)
+    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file, preview) else null
+    override fun currentPageChanged(index: Int) {}
+    override fun scrollToStart() {}
+    override fun onDismiss(index: Int) {}
+  }
+
+  private fun fullScreen(path: String, file: CIFile, preview: String): Pair<String, Boolean> {
+    var closed = false
+    return runBlocking(Dispatchers.Swing) {
+      ImageComposeScene(400, 300, Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        ImageFullScreenView({ gallery(path, file, preview) }) { closed = true }
+      }.use { scene ->
+        scene.shown(200, 150)
+        awaitDecodes()
+        scene.shown(200, 150) to closed
+      }
+    }
   }
 
   private fun row(preview: String, file: CIFile): ImageComposeScene =
