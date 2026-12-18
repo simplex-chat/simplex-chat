@@ -509,6 +509,15 @@ class ChangesTest(GitRepoTest):
     def test_app_workflow_changes_run_their_workflows(self):
         self.assertEqual(self.builds(".github/workflows/desktop-linux.yml", ".github/workflows/ios-sim.yml"), {"desktop-linux", "ios-sim"})
 
+    def test_linux_apps_job_change_runs_the_desktop_android_and_kotlin_steps(self):
+        self.assertEqual(self.builds(".github/workflows/linux-apps.yml"), {"kotlin", "android", "desktop-linux"})
+
+    def test_android_armv7a_job_change_runs_the_android_jobs(self):
+        self.assertEqual(self.builds(".github/workflows/android-armv7a.yml"), {"android"})
+
+    def test_ios_job_change_runs_both_ios_paths(self):
+        self.assertEqual(self.builds(".github/workflows/ios.yml"), {"ios", "ios-sim"})
+
     def test_shared_earlier_run_script_runs_desktop_and_android_workflows(self):
         self.assertEqual(self.builds("scripts/ci/desktop-linux/earlier-run.sh"), {"desktop-linux", "android"})
 
@@ -542,8 +551,8 @@ class ChangesTest(GitRepoTest):
     def test_other_desktop_script_does_not_test_the_vlc_bundles(self):
         self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell"})
 
-    def test_build_image_change_builds_the_core_and_kotlin(self):
-        self.assertEqual(self.builds("Dockerfile.build"), {"haskell", "kotlin"})
+    def test_build_image_change_builds_only_the_core(self):
+        self.assertEqual(self.builds("Dockerfile.build"), {"haskell"})
 
     def test_workflow_change_builds_the_core_and_kotlin(self):
         self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin", "store-service"})
