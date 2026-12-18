@@ -87,6 +87,8 @@ class ModalData(val keyboardCoversBar: Boolean = true) {
     state.getOrPut(key) { mutableStateOf(default() as Any?) } as MutableState<T?>
 
   val appBarHandler = AppBarHandler(null, null, keyboardCoversBar = keyboardCoversBar)
+
+  val pictureScope = PictureScope()
 }
 
 enum class ModalViewId {
@@ -207,7 +209,7 @@ class ModalManager(private val placement: ModalPlacement? = null) {
     // Without animation
     if (modalCount.value > 0 && modalViews.lastOrNull()?.animated == false) {
       modalViews.lastOrNull()?.let {
-        CompositionLocalProvider(LocalAppBarHandler provides adjustAppBarHandler(it.data.appBarHandler)) {
+        CompositionLocalProvider(LocalAppBarHandler provides adjustAppBarHandler(it.data.appBarHandler), LocalPictureScope provides it.data.pictureScope) {
           it.modal(it.data, ::closeModal)
         }
       }
@@ -223,7 +225,7 @@ class ModalManager(private val placement: ModalPlacement? = null) {
       }
     ) {
       modalViews.getOrNull(it - 1)?.let {
-        CompositionLocalProvider(LocalAppBarHandler provides adjustAppBarHandler(it.data.appBarHandler)) {
+        CompositionLocalProvider(LocalAppBarHandler provides adjustAppBarHandler(it.data.appBarHandler), LocalPictureScope provides it.data.pictureScope) {
           it.modal(it.data, ::closeModal)
         }
       }

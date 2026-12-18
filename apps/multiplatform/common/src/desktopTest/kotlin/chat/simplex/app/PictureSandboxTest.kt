@@ -109,18 +109,18 @@ class PictureSandboxTest {
     val (bitmap, animated) = (decodePicture(dataUri(TEST_JPG), null, picked = false, pictureBox) as PictureResult.Opened).value
     assertEquals(1280 to 720, bitmap.width to bitmap.height)
     assertEquals(false, animated)
-    assertEquals(1280, base64ToBitmap(dataUri(TEST_JPG)).width)
+    assertEquals(1280, base64ToBitmap(dataUri(TEST_JPG), PictureScope()).width)
     assertEquals(true, (decodePicture("$GIFS/animated.gif", null, picked = false, pictureBox) as PictureResult.Opened).value.second)
     assertEquals(1f, bitmap.toPixelMap()[640, 360].alpha)
     val red = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 8, 8); dispose() } }
     val png = ByteArrayOutputStream().also { ImageIO.write(red, "png", it) }.toByteArray()
-    assertEquals(Color.Red, base64ToBitmap("data:image/png;base64," + Base64.getEncoder().encodeToString(png)).toPixelMap()[4, 4])
+    assertEquals(Color.Red, base64ToBitmap("data:image/png;base64," + Base64.getEncoder().encodeToString(png), PictureScope()).toPixelMap()[4, 4])
   }
 
   @Test
   fun chatPicturesAreFittedToMastersSmallerSideOf1000AndFullScreenAtFullSize() = withTempDir { dir ->
     fun jpeg(width: Int, height: Int) = File(dir.toFile(), "${width}x$height.jpg").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpg", this) }.path
-    fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, box)).first.let { it.width to it.height }
+    fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, box, PictureScope())).first.let { it.width to it.height }
     val landscape = IntSize(4, 3)
     val portrait = IntSize(3, 4)
     assertEquals(1333 to 1000, size(jpeg(4000, 3000), coverBox(1000, landscape)))
@@ -132,8 +132,8 @@ class PictureSandboxTest {
 
   @Test
   fun refusedPicturesShowThePlaceholder() {
-    assertEquals(64, base64ToBitmap(dataUri("$GIFS/animated-4320x4321.gif")).width)
-    assertEquals(64, base64ToBitmap("data:image/png;base64,AAAA").width)
+    assertEquals(64, base64ToBitmap(dataUri("$GIFS/animated-4320x4321.gif"), PictureScope()).width)
+    assertEquals(64, base64ToBitmap("data:image/png;base64,AAAA", PictureScope()).width)
   }
 
   @Test

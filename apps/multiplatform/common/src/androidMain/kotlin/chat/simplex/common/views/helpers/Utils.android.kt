@@ -194,11 +194,11 @@ actual fun clearImageCaches() {
   loadedImageCache.evictAll()
 }
 
-actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize): Pair<ImageBitmap, Boolean>? {
+actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
     val key = loadedImageKey(file)
-    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, chatPictureBox(filePath, file.fileSource?.cryptoArgs))?.also { loadedImageCache.put(key, it) }
+    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, chatPictureBox(filePath, file.fileSource?.cryptoArgs), scope)?.also { loadedImageCache.put(key, it) }
   } else {
     null
   }

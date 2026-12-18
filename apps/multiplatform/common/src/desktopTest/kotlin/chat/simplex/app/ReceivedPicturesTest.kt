@@ -28,6 +28,7 @@ class ReceivedPicturesTest {
   private val boxes = mutableListOf<IntSize>()
   private var closed = 0
   private var status: (String) -> Int = { 0 }
+  private val scope = PictureScope()
 
   @BeforeTest
   fun fakeCore() {
@@ -56,7 +57,7 @@ class ReceivedPicturesTest {
 
   @Test
   fun receivedPicturesAreDrawnFromThePixelsOfTheCore() {
-    val bitmap = base64ToBitmap(dataUri())
+    val bitmap = base64ToBitmap(dataUri(), scope)
     assertEquals(2 to 1, bitmap.width to bitmap.height)
     assertEquals(Color.Magenta, bitmap.toPixelMap()[1, 0])
     assertEquals(1, closed)
@@ -66,20 +67,36 @@ class ReceivedPicturesTest {
   fun aRefusedPictureShowsThePlaceholderAndIsNotOpenedAgainUntilTheSystemWakes() {
     status = { 2 }
     val uri = dataUri()
-    assertEquals(64, base64ToBitmap(uri).width)
-    assertEquals(64, base64ToBitmap(uri).width)
+    assertEquals(64, base64ToBitmap(uri, scope).width)
+    assertEquals(64, base64ToBitmap(uri, scope).width)
     assertEquals(listOf(uri), opened)
     clearRefusedPictures()
-    base64ToBitmap(uri)
+    base64ToBitmap(uri, scope)
     assertEquals(listOf(uri, uri), opened)
+  }
+
+  @Test
+  fun aRefusalIsKeptOnlyInTheScopeOfItsChatUntilTheChatOpensAgainOrTheAppReturns() {
+    status = { 2 }
+    val uri = dataUri()
+    base64ToBitmap(uri, scope)
+    base64ToBitmap(uri, scope)
+    assertEquals(listOf(uri), opened)
+    base64ToBitmap(uri, PictureScope())
+    assertEquals(listOf(uri, uri), opened)
+    base64ToBitmap(uri, scope)
+    assertEquals(listOf(uri, uri), opened)
+    clearRefusedPictures()
+    base64ToBitmap(uri, scope)
+    assertEquals(listOf(uri, uri, uri), opened)
   }
 
   @Test
   fun aPictureInAFormatTheCoreDoesNotDecodeIsKeptAsRefused() {
     status = { 1 }
     val uri = dataUri()
-    assertEquals(64, base64ToBitmap(uri).width)
-    base64ToBitmap(uri)
+    assertEquals(64, base64ToBitmap(uri, scope).width)
+    base64ToBitmap(uri, scope)
     assertEquals(listOf(uri), opened)
   }
 
@@ -87,8 +104,8 @@ class ReceivedPicturesTest {
   fun aFailureOtherThanThePicturesIsNotKept() {
     status = { 5 }
     val uri = dataUri()
-    assertEquals(64, base64ToBitmap(uri).width)
-    base64ToBitmap(uri)
+    assertEquals(64, base64ToBitmap(uri, scope).width)
+    base64ToBitmap(uri, scope)
     assertEquals(listOf(uri, uri), opened)
   }
 
@@ -96,40 +113,40 @@ class ReceivedPicturesTest {
   fun aRefusalDuringADecodeAcrossAWakeIsNotKept() {
     status = { clearRefusedPictures(); 2 }
     val uri = dataUri()
-    base64ToBitmap(uri)
-    base64ToBitmap(uri)
+    base64ToBitmap(uri, scope)
+    base64ToBitmap(uri, scope)
     assertEquals(listOf(uri, uri), opened)
   }
 
   @Test
   fun aChatFileIsDrawnFromTheCoreAndARefusedOneIsNotOpenedAgain() = withChatFile { file, path ->
-    val (bitmap, animated) = assertNotNull(runBlocking { getLoadedImage(file, landscape) })
+    val (bitmap, animated) = assertNotNull(runBlocking { getLoadedImage(file, landscape, scope) })
     assertEquals(Color.Magenta, bitmap.toPixelMap()[0, 0])
     assertEquals(false, animated)
     clearImageCaches()
     status = { 4 }
-    assertEquals(true, runBlocking { getLoadedImage(file, landscape) }?.second)
+    assertEquals(true, runBlocking { getLoadedImage(file, landscape, scope) }?.second)
     clearImageCaches()
     status = { 2 }
-    assertNull(runBlocking { getLoadedImage(file, landscape) })
-    assertNull(runBlocking { getLoadedImage(file, landscape) })
+    assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
+    assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
     assertEquals(listOf(path, path, path), opened)
   }
 
   @Test
   fun aChatPictureCoversTheThumbnailSizeInTheOrientationOfItsPreviewAsMasterDecodesIt() = withChatFile { file, _ ->
-    runBlocking { getLoadedImage(file, landscape) }
+    runBlocking { getLoadedImage(file, landscape, scope) }
     clearImageCaches()
-    runBlocking { getLoadedImage(file, IntSize(1, 2)) }
+    runBlocking { getLoadedImage(file, IntSize(1, 2), scope) }
     assertEquals(listOf(IntSize(16384, 1000), IntSize(1000, 16384)), boxes)
   }
 
   @Test
   fun aChatPictureRefusedInTheChatIsOpenedAgainAtTheFullScreenSize() = withChatFile { file, path ->
     status = { 2 }
-    assertNull(runBlocking { getLoadedImage(file, landscape) })
-    assertNull(decodeReceivedPicture(path, path, null, sourceBox))
-    assertNull(decodeReceivedPicture(path, path, null, sourceBox))
+    assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
+    assertNull(decodeReceivedPicture(path, path, null, sourceBox, scope))
+    assertNull(decodeReceivedPicture(path, path, null, sourceBox, scope))
     assertEquals(listOf(IntSize(16384, 1000), sourceBox), boxes)
   }
 

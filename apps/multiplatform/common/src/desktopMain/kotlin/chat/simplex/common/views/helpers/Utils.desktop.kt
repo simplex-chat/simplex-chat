@@ -119,14 +119,14 @@ actual fun clearImageCaches() {
   loadedImageCache.clear()
 }
 
-actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize): Pair<ImageBitmap, Boolean>? {
+actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
   var filePath = getLoadedFilePath(file)
   if (chatModel.connectedToRemote() && filePath == null) {
     file?.loadRemoteFile(false)
     filePath = getLoadedFilePath(file)
   }
   return if (filePath != null) {
-    loadedImageCache[filePath] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, coverBox(MAX_THUMBNAIL_DIMENSION, preview))?.also { loadedImageCache[filePath] = it }
+    loadedImageCache[filePath] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, coverBox(MAX_THUMBNAIL_DIMENSION, preview), scope)?.also { loadedImageCache[filePath] = it }
   } else {
     null
   }

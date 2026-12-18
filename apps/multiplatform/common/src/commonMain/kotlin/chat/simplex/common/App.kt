@@ -379,12 +379,12 @@ fun StartPartOfScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
   } else {
     val stopped = chatModel.chatRunning.value == false
     if (chatModel.sharedContent.value == null) {
-      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler(), LocalPictureScope provides remember { PictureScope() }) {
         ChatListView(chatModel, userPickerState, AppLock::setPerformLA, stopped)
       }
     } else {
       // LALAL initial load of view doesn't show blur. Focusing text field shows it
-      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler(keyboardCoversBar = false)) {
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler(keyboardCoversBar = false), LocalPictureScope provides remember { PictureScope() }) {
         ShareListView(chatModel, stopped)
       }
     }

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.unit.IntSize
@@ -23,10 +24,9 @@ import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.Base64
 import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-expect fun base64ToBitmap(base64ImageString: String): ImageBitmap
+expect fun base64ToBitmap(base64ImageString: String, scope: PictureScope): ImageBitmap
 expect fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap?
 expect fun cropToSquare(image: ImageBitmap): ImageBitmap
 expect fun compressImageData(bitmap: ImageBitmap, usePng: Boolean): ByteArrayOutputStream
@@ -130,23 +130,47 @@ fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, 
     }
   }
 
-private val refusedPictures: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
 private val pictureWakes = AtomicInteger()
+
+class PictureScope {
+  private val refused = HashSet<String>()
+  private var wakes = pictureWakes.get()
+
+  @Synchronized
+  fun isRefused(refusal: String): Boolean = refusal in current()
+
+  @Synchronized
+  fun refuse(refusal: String, wakesBefore: Int) {
+    val current = current()
+    if (wakes == wakesBefore) current.add(refusal)
+  }
+
+  private fun current(): MutableSet<String> {
+    val now = pictureWakes.get()
+    if (now != wakes) {
+      refused.clear()
+      wakes = now
+    }
+    return refused
+  }
+}
+
+val appPictureScope = PictureScope()
+
+val LocalPictureScope = staticCompositionLocalOf { appPictureScope }
 
 fun clearRefusedPictures() {
   pictureWakes.incrementAndGet()
-  refusedPictures.clear()
 }
 
-fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArgs?, box: IntSize): Pair<ImageBitmap, Boolean>? {
+fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArgs?, box: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
   val refusal = "$key $box"
-  if (refusal in refusedPictures) return null
+  if (scope.isRefused(refusal)) return null
   val wakes = pictureWakes.get()
   return when (val picture = decodePicture(source, cryptoArgs, picked = false, box)) {
     is PictureResult.Opened -> picture.value
     PictureResult.Failed -> null
-    else -> null.also { if (pictureWakes.get() == wakes) refusedPictures.add(refusal) }
+    else -> null.also { scope.refuse(refusal, wakes) }
   }
 }
 
@@ -221,17 +245,18 @@ val emptyPicture: ImageBitmap by lazy { ImageBitmap(1, 1) }
 fun rememberPreview(dataUri: String): ImageBitmap? {
   val preview = remember(dataUri) { mutableStateOf(cachedBase64Bitmap(dataUri)) }
   if (preview.value == null) {
+    val scope = LocalPictureScope.current
     LaunchedEffect(dataUri) {
-      preview.value = PictureDecoder.decoded(PictureDecoder.previews, dataUri) { base64ToBitmap(dataUri) }
+      preview.value = PictureDecoder.decoded(PictureDecoder.previews, dataUri) { base64ToBitmap(dataUri, scope) }
     }
   }
   return preview.value
 }
 
-fun cachedPreviewOrDecode(dataUri: String, onDecoded: () -> Unit): ImageBitmap? =
+fun cachedPreviewOrDecode(dataUri: String, scope: PictureScope, onDecoded: () -> Unit): ImageBitmap? =
   cachedBase64Bitmap(dataUri) ?: null.also {
     withApi {
-      PictureDecoder.decoded(PictureDecoder.previews, dataUri) { base64ToBitmap(dataUri) }
+      PictureDecoder.decoded(PictureDecoder.previews, dataUri) { base64ToBitmap(dataUri, scope) }
       if (cachedBase64Bitmap(dataUri) != null) onDecoded()
     }
   }

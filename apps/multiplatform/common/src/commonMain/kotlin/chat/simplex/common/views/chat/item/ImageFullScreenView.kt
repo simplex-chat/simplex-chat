@@ -189,11 +189,12 @@ expect fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: B
 @Composable
 private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, shown: Pair<ImageBitmap, Boolean>?, onFailed: () -> Unit): Pair<ImageBitmap, Boolean>? {
   val picture = remember(file) { mutableStateOf<Pair<ImageBitmap, Boolean>?>(null) }
+  val scope = LocalPictureScope.current
   LaunchedEffect(file) {
     ciFile?.loadRemoteFile(false)
     val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath}") {
       shown?.takeIf { pictureSize(file.filePath, file.cryptoArgs) == IntSize(it.first.width, it.first.height) }
-        ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, sourceBox)
+        ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, sourceBox, scope)
     }
     if (decoded != null) picture.value = decoded else onFailed()
   }

@@ -271,6 +271,7 @@ fun ChatView(
       LocalSelectionManager provides selectionManager,
       LocalChatLayout provides layout,
       LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal),
+      LocalPictureScope provides remember(chatInfo.id) { PictureScope() },
     ) {
     when (chatInfo) {
       is ChatInfo.Direct, is ChatInfo.Group, is ChatInfo.Local -> {

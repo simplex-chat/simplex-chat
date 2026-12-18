@@ -49,6 +49,7 @@ fun CIImageView(
   val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
   val previewBitmap = rememberPreview(image) ?: emptyPicture
   val shownSize = remember(image) { previewSize(image) }
+  val pictureScope = LocalPictureScope.current
   @Composable
   fun progressIndicator() {
     CircularProgressIndicator(
@@ -181,7 +182,7 @@ fun CIImageView(
 
   suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
     val filePath = getLoadedFilePath(file) ?: return null
-    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath") { getLoadedImage(file, shownSize) })
+    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath") { getLoadedImage(file, shownSize, pictureScope) })
   }
 
   val view = LocalMultiplatformView()

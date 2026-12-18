@@ -30,6 +30,7 @@ import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatPrepareImage
+import chat.simplex.common.platform.PictureScope
 import chat.simplex.common.platform.decodeReceivedPicture
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.pictureSize
@@ -102,7 +103,7 @@ class PictureSandboxTest {
     fun decoded(name: String, width: Int, height: Int): Pair<Int, Int>? {
       val jpeg = ByteArrayOutputStream().also { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
       val path = file(name, jpeg).path
-      return decodeReceivedPicture(path, path, null, chatPictureBox(path, null))?.first?.let { it.width to it.height }
+      return decodeReceivedPicture(path, path, null, chatPictureBox(path, null), PictureScope())?.first?.let { it.width to it.height }
     }
     assertEquals(1600 to 1200, decoded("chat-1600x1200.jpg", 1600, 1200))
     assertEquals(1999 to 2400, decoded("chat-1999x2400.jpg", 1999, 2400))
@@ -295,7 +296,7 @@ class PictureSandboxTest {
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
     try {
-      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      runBlocking { getLoadedImage(file, IntSize(40, 30), PictureScope()) }
       picture.writeBytes(solid(android.graphics.Color.BLUE, 80, 60))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       val gallery = object : ImageGalleryProvider {

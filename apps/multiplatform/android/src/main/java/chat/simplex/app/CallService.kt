@@ -23,6 +23,7 @@ class CallService: Service() {
   private var wakeLock: PowerManager.WakeLock? = null
   private var notificationManager: NotificationManager? = null
   private var serviceNotification: Notification? = null
+  private val pictureScope = PictureScope()
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     Log.d(TAG, "onStartCommand startId: $startId")
@@ -89,7 +90,7 @@ class CallService: Service() {
     val avatar = if (image == null || previewMode == NotificationPreviewMode.HIDDEN.name)
       null
     else
-      cachedPreviewOrDecode(image) { if (chatModel.activeCall.value?.contact?.image == image) updateNotification() }
+      cachedPreviewOrDecode(image, pictureScope) { if (chatModel.activeCall.value?.contact?.image == image) updateNotification() }
     val largeIcon = avatar?.asAndroidBitmap() ?: BitmapFactory.decodeResource(resources, R.drawable.icon)
 
     val ntf = createNotification(title, text, largeIcon, call?.connectedAt)

@@ -41,7 +41,7 @@ object NtfManager {
     val largeIcon = if (image == null || previewMode == NotificationPreviewMode.HIDDEN.name)
       MR.images.icon_foreground_common.image.toComposeImageBitmap()
     else
-      base64ToBitmap(image)
+      base64ToBitmap(image, PictureScope())
 
     val actions = listOf(
       generalGetString(MR.strings.accept) to { ntfManager.acceptCallAction(invitation.contact.id) },
@@ -105,7 +105,7 @@ object NtfManager {
     val largeIcon = when {
       actions.isEmpty() -> null
       image == null || previewMode == NotificationPreviewMode.HIDDEN.name -> MR.images.icon_foreground_common.image.toComposeImageBitmap()
-      else -> base64ToBitmap(image)
+      else -> base64ToBitmap(image, appPictureScope)
     }
 
     displayNotificationViaLib(user.userId, chatId, title, content, prepareIconPath(largeIcon), actions.map { it.first.name to it.second }) {

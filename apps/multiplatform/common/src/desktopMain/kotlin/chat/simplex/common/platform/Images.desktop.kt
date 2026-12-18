@@ -59,10 +59,10 @@ private val base64BitmapCache = BitmapCache<ImageBitmap>(64L shl 20) { it }
 
 actual fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap? = base64BitmapCache[base64ImageString]
 
-actual fun base64ToBitmap(base64ImageString: String): ImageBitmap {
+actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope): ImageBitmap {
   base64BitmapCache[base64ImageString]?.let { return it }
   return try {
-    decodeReceivedPicture(base64ImageString, base64ImageString, null, pictureBox)?.first?.also {
+    decodeReceivedPicture(base64ImageString, base64ImageString, null, pictureBox, scope)?.first?.also {
       base64BitmapCache[base64ImageString] = it
     } ?: errorBitmap()
   } catch (e: Throwable) {

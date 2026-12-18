@@ -3,7 +3,9 @@ package chat.simplex.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -113,7 +115,7 @@ class BackgroundDecodeTest {
     val windowState = simplexWindowState.windowState
     val pictures = FakePictures()
     try {
-      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      runBlocking { getLoadedImage(file, IntSize(40, 30), PictureScope()) }
       picture.writeBytes(png(java.awt.Color.BLUE, 80, 60))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
@@ -150,7 +152,7 @@ class BackgroundDecodeTest {
     val windowState = simplexWindowState.windowState
     val pictures = FakePictures()
     try {
-      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      runBlocking { getLoadedImage(file, IntSize(40, 30), PictureScope()) }
       val decodes = recordDecodes(emptyMap())
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
       assertEquals("red" to false, fullScreen(path, file, preview))
@@ -175,7 +177,7 @@ class BackgroundDecodeTest {
     var refused = false
     val pictures = FakePictures { source -> if (refused && source == path) 2 else null }
     try {
-      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      runBlocking { getLoadedImage(file, IntSize(40, 30), PictureScope()) }
       refused = true
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
       assertEquals("red" to false, fullScreen(path, file, preview))
@@ -191,6 +193,49 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aRefusedPreviewIsOpenedAgainOnlyWhenItsChatOpensAgain() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val decoded = Collections.synchronizedList(mutableListOf<String>())
+    val chat = mutableStateOf("A")
+    val shown = mutableStateOf(true)
+    val pictures = FakePictures { source -> if (source == preview) 2 else null }
+    try {
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+        if (maxWidth != 0 || maxHeight != 0) decoded += source
+        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      }
+      ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        CompositionLocalProvider(LocalPictureScope provides remember(chat.value) { PictureScope() }) {
+          if (shown.value) CIImageView(preview, null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+        }
+      }.use { scene ->
+        fun showAgain() {
+          shown.value = false
+          Snapshot.sendApplyNotifications()
+          scene.renderDecoded(0)
+          shown.value = true
+          Snapshot.sendApplyNotifications()
+          scene.renderDecoded(0)
+        }
+        scene.renderDecoded(0)
+        assertEquals(1, decoded.size)
+        showAgain()
+        assertEquals(1, decoded.size, "opened again while its chat stays open")
+        chat.value = "B"
+        showAgain()
+        assertEquals(2, decoded.size, "not opened in another chat")
+        chat.value = "A"
+        showAgain()
+        assertEquals(3, decoded.size, "not opened when its chat opens again")
+      }
+    } finally {
+      pictures.close()
+    }
+  }
+
+  @Test
   fun aPreviewTheUiThreadMissesIsDecodedOffItAndReportedOnIt() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
@@ -199,11 +244,11 @@ class BackgroundDecodeTest {
       val decodes = recordDecodes(emptyMap())
       val reported = CompletableDeferred<Thread>()
       val (shown, ui) = runBlocking(Dispatchers.Main) {
-        cachedPreviewOrDecode(preview) { reported.complete(Thread.currentThread()) } to Thread.currentThread()
+        cachedPreviewOrDecode(preview, PictureScope()) { reported.complete(Thread.currentThread()) } to Thread.currentThread()
       }
       assertNull(shown)
       assertEquals(ui, runBlocking { withTimeout(TimeUnit.SECONDS.toMillis(DECODE_WAIT_SECONDS)) { reported.await() } })
-      assertNotNull(cachedPreviewOrDecode(preview) { error("decoded again") })
+      assertNotNull(cachedPreviewOrDecode(preview, PictureScope()) { error("decoded again") })
       assertTrue(decodes.isNotEmpty())
       assertTrue(decodes.none { it == ui }, "decoded on the UI thread")
     } finally {
