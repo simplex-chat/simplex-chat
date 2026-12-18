@@ -205,6 +205,7 @@ flowchart TD
   - a. As the page: while codes only, 1·2's Register and 1·5's Pay and Pay in browser give way to the page's approved text for that state, and I have a code stays; in a downtime, Register and Register with your code are off, with "New orders open again soon.". `STPNamesConfig` has `codesOnly`, and gains the downtime with the hardening's rework.
   - b. Neither state shown: people see the refusal after they tap Pay or Register.
 - Recommendation: a, its screens drawn in part 1 from the page's approved texts.
+- Reframed on 2026-12-18 after EP: "you can't have the same design as in the page, as the app should not poll as page does. The app is supposed to use RPC api and use long polling only when waiting for registration." The config answer that the search fetches over SMP for an available name carries `codesOnly` (`namesConfigResponse`, StoreService/Service.hs), and the core drops it (`namesConfig`, Commands.hs). Options now: a. while codes only, an available name shows no price and no Register, and a code in the field still registers; b. nothing shown, and the page refuses after the person accepted the conditions and opened the browser. Recommendation: a. The downtime goes with the hardening (Q35).
 
 ## Contradictions with request signing
 
