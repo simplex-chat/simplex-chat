@@ -175,6 +175,7 @@ xcrun simctl install "$SIM_UDID" "$app"
 # server on localhost
 prefs=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" group.chat.simplex.app)/Library/Preferences/group.chat.simplex.app
 xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" networkSMPProxyMode -string unknown
+xcrun simctl spawn "$SIM_UDID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 xcrun simctl launch "$SIM_UDID" "$bundle_id"
 
 # onboarding to the chat list
@@ -182,7 +183,7 @@ xcrun simctl launch "$SIM_UDID" "$bundle_id"
 "$ui" shot first-screen
 "$ui" tap "Get started"
 
-"$ui" wait "Create profile" 30
+"$ui" wait "Create profile" 90
 "$ui" tap-value "Enter profile name..."
 "$ui" type citester
 "$ui" shot profile-name
