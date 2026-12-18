@@ -65,6 +65,15 @@ struct FullScreenMediaView: View {
         .onDisappear {
             player?.pause()
         }
+        .task(id: chatItem.id) {
+            if case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file), let full = await loadPicture(request) {
+                if showNext {
+                    nextImage = full
+                } else {
+                    image = full
+                }
+            }
+        }
         .gesture(
             DragGesture(minimumDistance: 80)
             .onChanged { gesture in
@@ -96,7 +105,7 @@ struct FullScreenMediaView: View {
                             offset = toOffset
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                            image = img
+                            image = nextImage
                             player?.pause()
                             self.url = url
                             if let url = url {
@@ -135,9 +144,9 @@ struct FullScreenMediaView: View {
     }
 
     private func chatItemImage(_ ci: ChatItem) -> (ChatItem, LoadedPicture?, URL?)? {
-        if case .image = ci.content.msgContent,
-           let img = getLoadedPicture(ci.file) {
-            return (ci, img, nil)
+        if case let .image(_, preview) = ci.content.msgContent,
+           let request = pictureRequest(ci.file) {
+            return (ci, cachedPicture(request) ?? previewRequest(preview).flatMap(cachedPicture) ?? .placeholder, nil)
         }
         // Currently, video support in gallery is not enabled
          /*else if case .video = ci.content.msgContent,

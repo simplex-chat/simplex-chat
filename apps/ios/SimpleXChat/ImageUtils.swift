@@ -19,23 +19,188 @@ public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
     return nil
 }
 
-public func getLoadedImage(_ file: CIFile?) -> UIImage? {
-    getLoadedPicture(file)?.image
+public func getLoadedPicture(_ file: CIFile?, box: CGSize? = nil) -> LoadedPicture? {
+    pictureRequest(file, box: box).flatMap(decodePicture)
 }
 
-public func getLoadedPicture(_ file: CIFile?, box: CGSize? = nil) -> LoadedPicture? {
+public struct PictureRequest: Hashable {
+    fileprivate let key: String
+    fileprivate let source: PictureSource
+    fileprivate let box: CGSize?
+
+    fileprivate var preview: Bool {
+        if case .dataUri = source { true } else { false }
+    }
+
+    public static func == (a: PictureRequest, b: PictureRequest) -> Bool {
+        a.key == b.key
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(key)
+    }
+}
+
+public func pictureRequest(_ file: CIFile?, box: CGSize? = nil) -> PictureRequest? {
     guard let file, let fileSource = getLoadedFileSource(file) else { return nil }
     let path = getAppFilePath(fileSource.filePath).path
     let (width, height) = pictureBox(box)
-    let key = "\(file.fileId) \(path) \(width)x\(height)" as NSString
-    if let picture = loadedPictureCache.object(forKey: key) {
-        return picture.picture
+    return PictureRequest(key: "\(file.fileId) \(path) \(width)x\(height)", source: .file(path, fileSource.cryptoArgs), box: box)
+}
+
+public func previewRequest(_ base64Encoded: String?) -> PictureRequest? {
+    base64Encoded.map { PictureRequest(key: $0, source: previewSource($0), box: nil) }
+}
+
+public func cachedPicture(_ request: PictureRequest) -> LoadedPicture? {
+    pictureCache(request).object(forKey: request.key as NSString)?.picture
+}
+
+public func loadPicture(_ request: PictureRequest) async -> LoadedPicture? {
+    if let picture = cachedPicture(request) { return picture }
+    return await PictureDecoder.shared.decode(request)
+}
+
+public struct PictureView<Content: View, Placeholder: View>: View {
+    private let request: PictureRequest?
+    private let content: (LoadedPicture) -> Content
+    private let placeholder: () -> Placeholder
+    @State private var loaded: (request: PictureRequest, picture: LoadedPicture)?
+
+    public init(_ request: PictureRequest?, @ViewBuilder content: @escaping (LoadedPicture) -> Content, @ViewBuilder placeholder: @escaping () -> Placeholder) {
+        self.request = request
+        self.content = content
+        self.placeholder = placeholder
     }
-    let picture = loadPicture(.file(path, fileSource.cryptoArgs), key: key as String, box: box)
-    if let picture {
-        loadedPictureCache.setObject(CachedPicture(picture), forKey: key, cost: Int(picture.image.size.width * picture.image.size.height) * 4)
+
+    public var body: some View {
+        if let request, let picture = loaded.flatMap({ $0.request == request ? $0.picture : nil }) ?? cachedPicture(request) {
+            content(picture)
+        } else {
+            placeholder()
+                .task(id: request) {
+                    if let request, let picture = await loadPicture(request) {
+                        loaded = (request, picture)
+                    }
+                }
+        }
+    }
+}
+
+public var pictureDecodesPending: Bool {
+    pendingDecodesLock.lock()
+    defer { pendingDecodesLock.unlock() }
+    return pendingDecodes > 0
+}
+
+private func decodePicture(_ request: PictureRequest) -> LoadedPicture? {
+    if let picture = cachedPicture(request) { return picture }
+    let picture = loadPicture(request.source, key: request.key, box: request.box)
+    if let picture, let frame = picture.image.cgImage {
+        pictureCache(request).setObject(CachedPicture(picture), forKey: request.key as NSString, cost: frame.bytesPerRow * frame.height)
     }
     return picture
+}
+
+private func pictureCache(_ request: PictureRequest) -> NSCache<NSString, CachedPicture> {
+    request.preview ? imageCache : loadedPictureCache
+}
+
+private let MAX_PICTURE_DECODES = 2
+
+private let pendingDecodesLock = NSLock()
+
+private var pendingDecodes = 0
+
+private actor PictureDecoder {
+    static let shared = PictureDecoder()
+    private var decodes: [PictureRequest: Decode] = [:]
+    private var lastId = 0
+    private var decoding = 0
+    private var waitingPreviews: [CheckedContinuation<Void, Never>] = []
+    private var waitingPictures: [CheckedContinuation<Void, Never>] = []
+
+    private struct Decode {
+        let id: Int
+        let task: Task<LoadedPicture?, Never>
+        var waiters: Int
+    }
+
+    func decode(_ request: PictureRequest) async -> LoadedPicture? {
+        let task = join(request)
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            Task { await self.leave(request, task) }
+        }
+    }
+
+    private func join(_ request: PictureRequest) -> Task<LoadedPicture?, Never> {
+        if var decode = decodes[request] {
+            decode.waiters += 1
+            decodes[request] = decode
+            return decode.task
+        }
+        lastId += 1
+        let id = lastId
+        pendingDecodesLock.lock()
+        pendingDecodes += 1
+        pendingDecodesLock.unlock()
+        let task = Task { await run(request, id) }
+        decodes[request] = Decode(id: id, task: task, waiters: 1)
+        return task
+    }
+
+    private func leave(_ request: PictureRequest, _ task: Task<LoadedPicture?, Never>) {
+        guard var decode = decodes[request], decode.task == task else { return }
+        decode.waiters -= 1
+        if decode.waiters > 0 {
+            decodes[request] = decode
+        } else {
+            decodes[request] = nil
+            task.cancel()
+        }
+    }
+
+    private func run(_ request: PictureRequest, _ id: Int) async -> LoadedPicture? {
+        await slot(preview: request.preview)
+        var picture: LoadedPicture?
+        if !Task.isCancelled {
+            picture = await Task.detached(priority: .userInitiated) { decodePicture(request) }.value
+        }
+        release()
+        if decodes[request]?.id == id {
+            decodes[request] = nil
+        }
+        pendingDecodesLock.lock()
+        pendingDecodes -= 1
+        pendingDecodesLock.unlock()
+        return picture
+    }
+
+    private func slot(preview: Bool) async {
+        if decoding < MAX_PICTURE_DECODES {
+            decoding += 1
+        } else {
+            await withCheckedContinuation { cont in
+                if preview {
+                    waitingPreviews.append(cont)
+                } else {
+                    waitingPictures.append(cont)
+                }
+            }
+        }
+    }
+
+    private func release() {
+        if !waitingPreviews.isEmpty {
+            waitingPreviews.removeFirst().resume()
+        } else if !waitingPictures.isEmpty {
+            waitingPictures.removeFirst().resume()
+        } else {
+            decoding -= 1
+        }
+    }
 }
 
 public enum PictureSource: Hashable {
@@ -48,6 +213,8 @@ public struct LoadedPicture {
     public let source: PictureSource
     public let frameCount: Int
     public let animated: Bool
+
+    public static let placeholder = LoadedPicture(image: UIImage(), source: .dataUri(""), frameCount: 1, animated: false)
 }
 
 public enum OpenedPicture {
@@ -641,33 +808,23 @@ public func heightRatio(_ size: CGSize) -> CGFloat {
 }
 
 public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
-    if let base64Encoded {
-        if let img = imageCache.object(forKey: base64Encoded as NSString) {
-            return img
-        } else if let img = loadPicture(previewSource(base64Encoded), key: base64Encoded)?.image {
-            imageCacheQueue.async {
-                imageCache.setObject(img, forKey: base64Encoded as NSString, cost: Int(img.size.width * img.size.height) * 4)
-            }
-            return img
-        } else {
-            return nil
-        }
-    } else {
-        return nil
-    }
+    previewRequest(base64Encoded).flatMap(decodePicture)?.image
 }
 
 public func previewSize(_ base64Encoded: String?) -> CGSize? {
     guard let base64Encoded else { return nil }
     if let img = imageCache.object(forKey: base64Encoded as NSString) {
-        return img.size
+        return img.picture.image.size
     }
     if let size = previewSizes.object(forKey: base64Encoded as NSString) {
-        return size.cgSizeValue
+        return size.cgSizeValue == .zero ? nil : size.cgSizeValue
     }
-    let size = openedPicture(previewSource(base64Encoded), key: base64Encoded) { CGSize(width: $0.width, height: $0.height) }
-    if let size {
-        previewSizes.setObject(NSValue(cgSize: size), forKey: base64Encoded as NSString)
+    guard case let .dataUri(uri) = previewSource(base64Encoded), var cUri = uri.cString(using: .utf8) else { return nil }
+    var info = chat_image_info()
+    _ = chatImageOpen(&cUri, nil, nil, 0, 0, 0, &info)
+    let size: CGSize? = [0, 3, 4].contains(info.status) ? CGSize(width: Int(info.width), height: Int(info.height)) : nil
+    if size != nil || info.status == 1 || info.status == 2 {
+        previewSizes.setObject(NSValue(cgSize: size ?? .zero), forKey: base64Encoded as NSString)
     }
     return size
 }
@@ -676,10 +833,8 @@ private func previewSource(_ base64Encoded: String) -> PictureSource {
     .dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)")
 }
 
-private let imageCacheQueue = DispatchQueue.global(qos: .background)
-
-private var imageCache: NSCache<NSString, UIImage> = {
-    var cache = NSCache<NSString, UIImage>()
+private var imageCache: NSCache<NSString, CachedPicture> = {
+    var cache = NSCache<NSString, CachedPicture>()
     cache.countLimit = 1000
     cache.totalCostLimit = 64 << 20
     return cache

@@ -17,20 +17,21 @@ struct ComposeImageView: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            let imgs: [UIImage] = images.compactMap { image in
-                imageFromBase64(image)
-            }
-            if imgs.count == 0 {
+            if images.count == 0 {
                 ProgressView()
                     .padding(.leading, 12)
                     .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60, alignment: .leading)
             } else {
                 ScrollView(.horizontal) {
                     HStack {
-                        ForEach(imgs, id: \.hash) { img in
-                            Image(uiImage: img)
-                                .resizable()
-                                .scaledToFit()
+                        ForEach(Array(images.enumerated()), id: \.offset) { _, image in
+                            PictureView(previewRequest(image)) { picture in
+                                Image(uiImage: picture.image)
+                                    .resizable()
+                                    .scaledToFit()
+                            } placeholder: {
+                                ProgressView()
+                            }
                                 .frame(maxWidth: 80, minHeight: 40, maxHeight: 60)
                         }
                     }

@@ -26,11 +26,11 @@ struct CIImageView: View {
     var body: some View {
         let file = chatItem.file
         VStack(alignment: .center, spacing: 6) {
-            if let picture = getLoadedPicture(file, box: pictureBox(displayScale)) {
+            PictureView(pictureRequest(file, box: pictureBox(displayScale))) { picture in
                 let animation = picture.animated ? picture : nil
                 Group { if smallView { smallViewImageView(picture.image, animation: animation) } else { imageView(picture.image, animation: animation) } }
                 .fullScreenCover(isPresented: $showFullScreenImage) {
-                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: getLoadedPicture(file) ?? picture, showView: $showFullScreenImage)
+                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: picture, showView: $showFullScreenImage)
                 }
                 .if(!smallView) { view in
                     view.modifier(PrivacyBlur(blurred: $blurred))
@@ -41,57 +41,65 @@ struct CIImageView: View {
                 .onChange(of: m.activeCallViewIsCollapsed) { _ in
                     showFullScreenImage = false
                 }
-            } else if let preview = imageFromBase64(preview) {
-                Group {
-                    if smallView {
-                        smallViewImageView(preview, animation: nil)
-                    } else {
-                        imageView(preview, animation: nil).modifier(PrivacyBlur(blurred: $blurred))
+            } placeholder: {
+                PictureView(previewRequest(preview)) { previewPicture in
+                    let preview = previewPicture.image
+                    Group {
+                        if smallView {
+                            smallViewImageView(preview, animation: nil)
+                        } else {
+                            imageView(preview, animation: nil).modifier(PrivacyBlur(blurred: $blurred))
+                        }
                     }
-                }
-                    .simultaneousGesture(TapGesture().onEnded {
-                        if let file = file {
-                            switch file.fileStatus {
-                            case .rcvInvitation, .rcvAborted:
-                                if let prohibited = file.fileProhibited {
-                                    showProhibitedFileAlert(file, prohibited)
-                                } else {
-                                    m.openWhenReceived(file) { _ in showFullScreenImage = true }
-                                    Task {
-                                        if let user = m.currentUser {
-                                            await receiveFile(user: user, fileId: file.fileId)
+                        .simultaneousGesture(TapGesture().onEnded {
+                            if let file = file {
+                                switch file.fileStatus {
+                                case .rcvInvitation, .rcvAborted:
+                                    if let prohibited = file.fileProhibited {
+                                        showProhibitedFileAlert(file, prohibited)
+                                    } else {
+                                        m.openWhenReceived(file) { _ in showFullScreenImage = true }
+                                        Task {
+                                            if let user = m.currentUser {
+                                                await receiveFile(user: user, fileId: file.fileId)
+                                            }
                                         }
                                     }
+                                case .rcvAccepted:
+                                    switch file.fileProtocol {
+                                    case .xftp:
+                                        AlertManager.shared.showAlertMsg(
+                                            title: "Waiting for image",
+                                            message: "Image will be received when your contact completes uploading it."
+                                        )
+                                    case .smp:
+                                        AlertManager.shared.showAlertMsg(
+                                            title: "Waiting for image",
+                                            message: "Image will be received when your contact is online, please wait or check later!"
+                                        )
+                                    case .local: ()
+                                    }
+                                case .rcvTransfer: () // ?
+                                case .rcvComplete: () // ?
+                                case .rcvCancelled: () // TODO
+                                case let .rcvError(rcvFileError):
+                                    showFileErrorAlert(rcvFileError, file)
+                                case let .rcvWarning(rcvFileError):
+                                    showFileErrorAlert(rcvFileError, temporary: true)
+                                case let .sndError(sndFileError):
+                                    showFileErrorAlert(sndFileError)
+                                case let .sndWarning(sndFileError):
+                                    showFileErrorAlert(sndFileError, temporary: true)
+                                default: ()
                                 }
-                            case .rcvAccepted:
-                                switch file.fileProtocol {
-                                case .xftp:
-                                    AlertManager.shared.showAlertMsg(
-                                        title: "Waiting for image",
-                                        message: "Image will be received when your contact completes uploading it."
-                                    )
-                                case .smp:
-                                    AlertManager.shared.showAlertMsg(
-                                        title: "Waiting for image",
-                                        message: "Image will be received when your contact is online, please wait or check later!"
-                                    )
-                                case .local: ()
-                                }
-                            case .rcvTransfer: () // ?
-                            case .rcvComplete: () // ?
-                            case .rcvCancelled: () // TODO
-                            case let .rcvError(rcvFileError):
-                                showFileErrorAlert(rcvFileError, file)
-                            case let .rcvWarning(rcvFileError):
-                                showFileErrorAlert(rcvFileError, temporary: true)
-                            case let .sndError(sndFileError):
-                                showFileErrorAlert(sndFileError)
-                            case let .sndWarning(sndFileError):
-                                showFileErrorAlert(sndFileError, temporary: true)
-                            default: ()
                             }
-                        }
-                    })
+                        })
+                } placeholder: {
+                    if let size = previewSize(preview) {
+                        let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
+                        Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
+                    }
+                }
             }
         }
         .onDisappear {

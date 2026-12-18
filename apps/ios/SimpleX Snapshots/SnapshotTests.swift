@@ -876,6 +876,7 @@ private func renderView(_ view: some View, _ theme: AppTheme, height: CGFloat = 
     window.frame = CGRect(x: 0, y: 0, width: width, height: height)
     window.isHidden = false
     settle()
+    settlePictures()
     removeAnimations(window.layer)
     let image = windowImage(window)
     window.isHidden = true
@@ -1250,6 +1251,7 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
             settle()
         }
     }
+    settlePictures()
     window.endEditing(true)
     if scene.alert {
         host.presentedViewController?.view.superview?.subviews.forEach { $0.isHidden = false }
@@ -1293,6 +1295,14 @@ private func removeAnimations(_ layer: CALayer) {
 
 private func settle() {
     RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+}
+
+private func settlePictures() {
+    let deadline = Date().addingTimeInterval(5)
+    while pictureDecodesPending && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
 }
 
 @MainActor
@@ -2602,6 +2612,128 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(opens, 2)
     }
 
+    @MainActor
+    func testBubbleShowsItsCachedPreviewThenItsPicture() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "bubble-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 400, height: 300), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let preview = try previewUri(picture(CGSize(width: 40 + Int.random(in: 0...400), height: 30), .green))
+        XCTAssertNotNil(imageFromBase64(preview))
+        let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileId: 9500, fileName: name, filePath: name))
+        let rendered = try renderedOffTheMainThread(CIImageView(chatItem: item, preview: preview, maxWidth: 300, showFullScreenImage: .constant(false)))
+        XCTAssertEqual(rendered.decodesOnMainThread, [])
+        XCTAssertGreaterThan(pixels(rendered.first, of: (0, 255, 0)), 10_000)
+        XCTAssertEqual(pixels(rendered.first, of: (255, 0, 0)), 0)
+        XCTAssertGreaterThan(pixels(rendered.settled, of: (255, 0, 0)), 10_000)
+    }
+
+    @MainActor
+    func testDisplayFunnelsDecodeOffTheMainThread() throws {
+        func uri(_ color: UIColor) throws -> String {
+            try previewUri(picture(CGSize(width: 60 + Int.random(in: 0...40), height: 60), color))
+        }
+        let (avatar, link, compose, quote) = try (uri(.magenta), uri(.cyan), uri(.yellow), uri(.blue))
+        let quoted = ChatItem.getSample(2, .directRcv, .now, "reply", quotedItem: CIQuote.getSample(1, .now, "", chatDir: .directSnd, image: quote))
+        let rendered = try renderedOffTheMainThread(VStack(spacing: 0) {
+            ProfileImage(imageStr: avatar, size: 100)
+            CILinkView(linkPreview: LinkPreview(uri: "https://simplex.chat", title: "SimpleX", image: link), maxWidth: 300)
+            ComposeImageView(images: [compose], cancelImage: {}, cancelEnabled: false)
+            FramedItemView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: ItemsModel(secondaryIMFilter: nil), chatItem: quoted, scrollToItem: { _ in }, scrollToItemId: .constant(nil), maxWidth: 300, allowMenu: .constant(false))
+        })
+        XCTAssertEqual(rendered.decodesOnMainThread, [])
+        let colors: [(UInt8, UInt8, UInt8)] = [(255, 0, 255), (0, 255, 255), (255, 255, 0), (0, 0, 255)]
+        XCTAssertEqual(colors.map { pixels(rendered.first, of: $0) > 0 }, [false, false, false, false])
+        XCTAssertEqual(colors.map { pixels(rendered.settled, of: $0) > 500 }, [true, true, true, true])
+    }
+
+    @MainActor
+    func testFullScreenDecodesOffTheMainThread() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "full-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1600, height: 1200), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9501, fileName: name, filePath: name)
+        let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .red)))), file: file)
+        let bubble = try XCTUnwrap(getLoadedPicture(file, box: CGSize(width: 300, height: 300)))
+        var boxes: [Int32] = []
+        let lock = NSLock()
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            if let source, !String(cString: source).hasPrefix("data:") {
+                lock.lock()
+                boxes.append(width)
+                lock.unlock()
+            }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let rendered = try renderedOffTheMainThread(FullScreenMediaView(chatItem: item, image: bubble, showView: .constant(true)))
+        XCTAssertEqual(rendered.decodesOnMainThread, [])
+        lock.lock()
+        defer { lock.unlock() }
+        XCTAssertEqual(boxes, [4320])
+    }
+
+    @MainActor
+    private func renderedOffTheMainThread(_ view: some View) throws -> (first: UIImage, settled: UIImage, decodesOnMainThread: [String]) {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let lock = NSLock()
+        var decodesOnMainThread: [String] = []
+        func record(_ call: String) {
+            lock.lock()
+            decodesOnMainThread.append(call)
+            lock.unlock()
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            if Thread.isMainThread && (width != 0 || height != 0) { record("open \(width)x\(height)") }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        let next = chatImageNextFrame
+        chatImageNextFrame = { image, pixels, rowBytes, height, bgra in
+            if Thread.isMainThread { record("next frame") }
+            return next(image, pixels, rowBytes, height, bgra)
+        }
+        defer {
+            chatImageOpen = open
+            chatImageNextFrame = next
+        }
+        let window = UIWindow(windowScene: windowScene)
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = UIHostingController(rootView: view.environmentObject(ChatModel.shared).environmentObject(snapshotTheme(false).toAppTheme()))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        let first = windowImage(window)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        let deadline = Date.now.addingTimeInterval(5)
+        while pictureDecodesPending && Date.now < deadline {
+            RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
+        }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.2))
+        let settled = windowImage(window)
+        lock.lock()
+        defer { lock.unlock() }
+        return (first, settled, decodesOnMainThread)
+    }
+
+    private func pixels(_ image: UIImage, of color: (UInt8, UInt8, UInt8)) -> Int {
+        guard let cgImage = image.cgImage else { return 0 }
+        var rgba = [UInt8](repeating: 0, count: cgImage.width * cgImage.height * 4)
+        rgba.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: cgImage.width, height: cgImage.height, bitsPerComponent: 8, bytesPerRow: cgImage.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+        }
+        return stride(from: 0, to: rgba.count, by: 4).filter { i in
+            abs(Int(rgba[i]) - Int(color.0)) < 24 && abs(Int(rgba[i + 1]) - Int(color.1)) < 24 && abs(Int(rgba[i + 2]) - Int(color.2)) < 24
+        }.count
+    }
+
     private func previewUri(_ image: UIImage) throws -> String {
         "data:image/png;base64," + (try XCTUnwrap(image.pngData())).base64EncodedString()
     }
@@ -2949,6 +3081,7 @@ final class PictureSandboxTests: XCTestCase {
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
         format.opaque = true
+        format.preferredRange = .standard
         return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             color.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))

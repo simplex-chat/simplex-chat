@@ -154,11 +154,15 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        if let img = imageFromBase64(imgStr) {
+        if previewSize(imgStr) != nil {
             previewArea {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFit()
+                PictureView(previewRequest(imgStr)) { picture in
+                    Image(uiImage: picture.image)
+                        .resizable()
+                        .scaledToFit()
+                } placeholder: {
+                    ProgressView()
+                }
                     .frame(minHeight: 40, maxHeight: 60)
             }
         } else {
@@ -169,10 +173,14 @@ struct ShareView: View {
     private func linkPreview(_ linkPreview: LinkPreview) -> some View {
         previewArea {
             HStack(alignment: .center, spacing: 8) {
-                if let uiImage = imageFromBase64(linkPreview.image) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
+                if previewSize(linkPreview.image) != nil {
+                    PictureView(previewRequest(linkPreview.image)) { picture in
+                        Image(uiImage: picture.image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    } placeholder: {
+                        Color.clear
+                    }
                         .frame(maxWidth: 80, maxHeight: 60)
                 }
                 VStack(alignment: .center, spacing: 4) {
@@ -216,9 +224,9 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func profileImage(image: String?, icon: Image, size: Double) -> some View {
-        if let uiImage = imageFromBase64(image) {
-            clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius)
-        } else {
+        PictureView(previewRequest(image)) { picture in
+            clipProfileImage(Image(uiImage: picture.image), size: size, radius: radius)
+        } placeholder: {
             icon
                 .resizable()
                 .foregroundColor(Color(uiColor: .tertiaryLabel))

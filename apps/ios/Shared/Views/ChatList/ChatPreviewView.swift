@@ -410,9 +410,15 @@ struct ChatPreviewView: View {
         case let .link(_, preview):
             smallContentPreview(size: dynamicMediaSize) {
                 ZStack(alignment: .topTrailing) {
-                    Image(uiImage: imageFromBase64(preview.image) ?? UIImage(systemName: "arrow.up.right")!)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                    PictureView(previewRequest(preview.image)) { picture in
+                        Image(uiImage: picture.image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } placeholder: {
+                        Image(uiImage: UIImage(systemName: "arrow.up.right")!)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    }
                         .frame(width: dynamicMediaSize, height: dynamicMediaSize)
                     ZStack {
                         Image(systemName: "arrow.up.right")
@@ -435,7 +441,11 @@ struct ChatPreviewView: View {
             }
         case let .video(_,image, duration):
             smallContentPreview(size: dynamicMediaSize) {
-                CIVideoView(chatItem: ci, preview: imageFromBase64(image), duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
+                PictureView(previewRequest(image)) { picture in
+                    CIVideoView(chatItem: ci, preview: picture.image, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
+                } placeholder: {
+                    CIVideoView(chatItem: ci, preview: nil, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
+                }
             }
         case let .voice(_, duration):
             smallContentPreviewVoice(size: dynamicMediaSize) {

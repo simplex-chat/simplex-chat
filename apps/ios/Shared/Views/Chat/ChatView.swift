@@ -2645,11 +2645,13 @@ struct ChatView: View {
 
         private func shareButton(_ ci: ChatItem) -> Button<some View> {
             Button {
-                var shareItems: [Any] = [ci.content.text]
-                if case .image = ci.content.msgContent, let image = getLoadedImage(ci.file) {
-                    shareItems.append(image)
+                Task {
+                    var shareItems: [Any] = [ci.content.text]
+                    if case .image = ci.content.msgContent, let request = pictureRequest(ci.file), let picture = await loadPicture(request) {
+                        shareItems.append(picture.image)
+                    }
+                    showShareSheet(items: shareItems)
                 }
-                showShareSheet(items: shareItems)
             } label: {
                 Label(
                     NSLocalizedString("Share", comment: "chat item action"),
@@ -2660,12 +2662,15 @@ struct ChatView: View {
 
         private func copyButton(_ ci: ChatItem) -> Button<some View> {
             Button {
-                if case let .image(text, _) = ci.content.msgContent,
-                   text == "",
-                   let image = getLoadedImage(ci.file) {
-                    UIPasteboard.general.image = image
-                } else {
-                    UIPasteboard.general.string = ci.content.text
+                Task {
+                    if case let .image(text, _) = ci.content.msgContent,
+                       text == "",
+                       let request = pictureRequest(ci.file),
+                       let picture = await loadPicture(request) {
+                        UIPasteboard.general.image = picture.image
+                    } else {
+                        UIPasteboard.general.string = ci.content.text
+                    }
                 }
             } label: {
                 Label("Copy", systemImage: "doc.on.doc")
@@ -2674,10 +2679,12 @@ struct ChatView: View {
 
         func saveButton(picture: CIFile?, file: CryptoFile) -> Button<some View> {
             Button {
-                if let still = getLoadedPicture(picture), still.frameCount <= 1 {
-                    savePictureToPhotos(file)
-                } else {
-                    saveCryptoFile(file)
+                Task {
+                    if let request = pictureRequest(picture), let still = await loadPicture(request), still.frameCount <= 1 {
+                        savePictureToPhotos(file)
+                    } else {
+                        saveCryptoFile(file)
+                    }
                 }
             } label: {
                 Label(
@@ -3342,9 +3349,9 @@ struct ReactionContextMenu: View {
 func profileMenuItem(_ nameText: Text, _ image: String?, peerType: ChatPeerType? = nil, radius: CGFloat) -> some View {
     HStack {
         nameText
-        if let image, let img = imageFromBase64(image) {
-            Image(uiImage: maskToCustomShape(img, size: 30, radius: radius))
-        } else {
+        PictureView(previewRequest(image)) { picture in
+            Image(uiImage: maskToCustomShape(picture.image, size: 30, radius: radius))
+        } placeholder: {
             peerTypeIcon(peerType, person: Image(systemName: "person.crop.circle"))
         }
     }
