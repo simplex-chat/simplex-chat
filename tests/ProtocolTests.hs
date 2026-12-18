@@ -59,13 +59,13 @@ memberIdTests = describe "member IDs" $ do
   it "long local member IDs survive a JSON round trip" $ do
     let hostPlaceholder = MemberId "Privacy Guides Community Discussion_unknown_host_AbCdEfGhIjKlMnOp"
         userPlaceholder = MemberId "Privacy Guides Community Discussion_user_unknown_id"
-        business = BusinessChatInfo {chatType = BCCustomer, businessId = hostPlaceholder, customerId = userPlaceholder, businessDomain = Nothing}
+        bizInfo = BusinessChatInfo {chatType = BCCustomer, businessId = hostPlaceholder, customerId = userPlaceholder, businessDomain = Nothing}
     J.eitherDecode (J.encode hostPlaceholder) `shouldBe` Right hostPlaceholder
-    J.eitherDecode (J.encode business) `shouldBe` Right business
+    J.eitherDecode (J.encode bizInfo) `shouldBe` Right bizInfo
   where
     memberIdOf n = MemberId $ B.replicate n 'a'
-    checkEvent event = do
-      let cm n = ChatMessage chatInitialVRange Nothing $ event $ memberIdOf n
+    checkEvent msgEvent = do
+      let cm n = ChatMessage chatInitialVRange Nothing $ msgEvent $ memberIdOf n
       J.eitherDecode (J.encode $ cm 64) `shouldBe` Right (cm 64)
       (J.eitherDecode (J.encode $ cm 65) :: Either String (ChatMessage 'Json)) `shouldSatisfy` either (const True) (const False)
 
