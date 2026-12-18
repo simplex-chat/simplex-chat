@@ -46,17 +46,21 @@ public func chatMigrateInit(_ useKey: String? = nil, confirmMigrations: Migratio
     let confirm = confirmMigrations ?? defaultMigrationConfirmation()
     logger.debug("chatMigrateInit DB path: \(dbPath), confirm: \(confirm.rawValue)")
 //    logger.debug("chatMigrateInit DB key: \(dbKey)")
-    var cPath = dbPath.cString(using: .utf8)!
-    var cKey = dbKey.cString(using: .utf8)!
-    var cConfirm = confirm.rawValue.cString(using: .utf8)!
-    // the last parameter of chat_migrate_init is used to return the pointer to chat controller
-    let cjson = chat_migrate_init_key(&cPath, &cKey, 1, &cConfirm, backgroundMode ? 1 : 0, &chatController)!
-    let dbRes = dbMigrationResult(dataFromCString(cjson))
+    let dbRes = dbMigrationResult(chatMigrateInitKey(dbPath, dbKey, confirm, backgroundMode))
     let encrypted = dbKey != ""
     let keychainErr = dbRes == .ok && useKeychain && encrypted && !kcDatabasePassword.set(dbKey)
     let result = (encrypted, keychainErr ? .errorKeychain : dbRes)
     migrationResult = result
     return result
+}
+
+var chatMigrateInitKey: (String, String, MigrationConfirmation, Bool) -> Data? = { dbPath, dbKey, confirm, backgroundMode in
+    var cPath = dbPath.cString(using: .utf8)!
+    var cKey = dbKey.cString(using: .utf8)!
+    var cConfirm = confirm.rawValue.cString(using: .utf8)!
+    // the last parameter of chat_migrate_init is used to return the pointer to chat controller
+    let cjson = chat_migrate_init_key(&cPath, &cKey, 1, &cConfirm, backgroundMode ? 1 : 0, &chatController)!
+    return dataFromCString(cjson)
 }
 
 public func chatInitTemporaryDatabase(url: URL, key: String? = nil, confirmation: MigrationConfirmation = .error) -> (DBMigrationResult, chat_ctrl?) {
@@ -139,9 +143,16 @@ public let MESSAGE_TIMEOUT: Int32 = 15_000_000
 
 @inline(__always)
 public func recvSimpleXMsg<R: ChatAPIResult>(_ ctrl: chat_ctrl? = nil, messageTimeout: Int32 = MESSAGE_TIMEOUT) -> APIResult<R>? {
-    if let cjson = chat_recv_msg_wait(ctrl ?? getChatCtrl(), messageTimeout),
-       let d = dataFromCString(cjson) {
+    if let d = recvSimpleXMsgData(ctrl, messageTimeout) {
         decodeAPIResult(d)
+    } else {
+        nil
+    }
+}
+
+public var recvSimpleXMsgData: (chat_ctrl?, Int32) -> Data? = { ctrl, messageTimeout in
+    return if let cjson = chat_recv_msg_wait(ctrl ?? getChatCtrl(), messageTimeout) {
+        dataFromCString(cjson)
     } else {
         nil
     }

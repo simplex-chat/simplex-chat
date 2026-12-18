@@ -49,8 +49,9 @@ import StoreService.Group.Command (MoneyCmd (..), NameListCmd (..), SaleCmd (..)
 import StoreService.Metrics (MetricsEnv (..), runMetrics)
 import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), dollars, recordRefund)
 import StoreService.Names.Chain (ChainClient, newChainClient, nodeChainId)
-import StoreService.Names.Contracts (Contracts, Terms (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks)
+import StoreService.Names.Contracts (Contracts (ctChain), Terms (..), communityName, namePolicy, newContracts, runTermsFetch, termsLinks)
 import StoreService.Names.Env (NamesEnv (..), newNamesEnv)
+import StoreService.Names.EthPayments (runPaymentScreening)
 import StoreService.Names.Orders (closeUnavailableWaiting, ordersEnv)
 import StoreService.Names.Phases (Phases, RegistrationId (..), newPhases)
 import StoreService.Names.Records (runRecordEdits)
@@ -337,12 +338,13 @@ storeService opts serviceCfg baseCfg env = do
           metricsLane = [runMetrics (listener sc) port metricsEnv | Just port <- [lMetricsPort $ listener sc]]
           queueLane = [runInvoiceQueue (ordersEnv ne) (weHttp webEnv) sc nameProviders sale | Just ne@NamesEnv {neConfig = NamesConfig {nCodesOnly = False, nSale}} <- [namesEnv], Just sale <- [maybe (openSale <$ guard (waitingAtStart > 0)) Just nSale]]
           sanctionsLane = [runSanctionsReads s report | Just s <- [sanctions]]
+          paymentsLane = [runPaymentScreening (ctChain neContracts) nTLD s report payments | Just NamesEnv {neContracts, neConfig = NamesConfig {nTLD}} <- [namesEnv], Just s <- [sanctions], Just payments <- [controllerPayments sc]]
           unscreened = [section | isJust sanctions, (section, Just BTCPayConfig {bNode = Nothing}) <- [("[btcpay]", btcpay sc), ("[names_btcpay]", nBTCPay =<< names sc)]]
       forM_ unscreened $ \section -> do
         let msg = "sanctions: " <> section <> " sets no node_rpc_url, so the payers of its Bitcoin invoices are not screened"
         logWarn msg
         report msg
-      pure $ [runWebListeners webEnv, runPoller pollerEnv, runScreening pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane
+      pure $ [runWebListeners webEnv, runPoller pollerEnv, runScreening pollerEnv] <> nameLanes <> metricsLane <> queueLane <> sanctionsLane <> paymentsLane
 
 startNames :: ChatController -> Turns -> Phases -> Waiters -> [Provider] -> (T.Text -> IO ()) -> Unavailable -> Maybe Sanctions -> NamesConfig -> IO NamesEnv
 startNames cc@ChatController {chatStore} turns phases waiters providers report unavailable sanctions nc@NamesConfig {nTLD, nCodesOnly, nMinPriceCentsPerYear, nChain = ChainConfig {cChainId}} =
@@ -999,11 +1001,11 @@ grantableCharge provider now SubscriptionCheck {subscriptionState, latestCharge}
   | otherwise = case latestCharge of
       Nothing -> Left NGNoCharge
       -- the plan first: Play derives a period from the plan's length, so a plan it does not know has none
-      Just charge@StoreCharge {planId, periodStart, periodEnd, revoked, offer} -> case storePlan provider planId of
+      Just charge@StoreCharge {planId, periodStart, periodEnd, revokedAt, offer} -> case storePlan provider planId of
         Nothing -> Left NGUnknownPlan
         Just plan
           | periodEnd <= periodStart -> Left NGMalformedPeriod
-          | revoked -> Left NGRevoked
+          | isJust revokedAt -> Left NGRevoked
           | offer -> Left NGOffer
           | now < periodStart -> Left NGNotStarted
           | now >= periodEnd -> Left NGPeriodOver
@@ -1022,7 +1024,7 @@ fundsMonthNow purchaseKey now tip_ grant@(StoreCharge {periodStart}, (badgeType,
 coverageEnded :: DB.Connection -> T.Text -> SubscriptionCheck -> IO Bool
 coverageEnded db paymentId SubscriptionCheck {subscriptionState, latestCharge}
   | subscriptionState == SSEnded = pure True
-  | Just StoreCharge {chargeRef, revoked = True} <- latestCharge = maybe False snd <$> getSubscriptionCharge db paymentId chargeRef
+  | Just StoreCharge {chargeRef, revokedAt = Just _} <- latestCharge = maybe False snd <$> getSubscriptionCharge db paymentId chargeRef
   | otherwise = pure False
 
 -- | No payment row exists yet to stamp, so a first purchase's checks are bounded by the purchase checks.
@@ -1262,7 +1264,7 @@ issueBadgeCmd key cc verifier purchaseKey upgrade_ BadgeBalance {lastEntry} = do
                         Left _ -> Nothing <$ forM_ latestCharge (\charge -> insertSubscriptionCharge db paymentId newChargeId charge now)
                       setSubscriptionState db paymentId subscriptionState now
                       pure bankedMonths
-                    else pure Nothing
+                    else Nothing <$ when ended (forM_ latestCharge $ \charge -> insertSubscriptionCharge db paymentId newChargeId charge now)
                 (ended, banked,) <$> getLedgerTip db badgePurchaseId
               case r of
                 Left _ -> pure $ errorResponse STEInternal
@@ -1286,7 +1288,7 @@ issueBadgeCmd key cc verifier purchaseKey upgrade_ BadgeBalance {lastEntry} = do
                   r <- withDB' "recordSubscriptionCheck" cc $ \db -> do
                     ended <- coverageEnded db paymentId checked
                     -- a new charge is only recorded: it is granted once coverage ends, as a renewal
-                    unless ended $ forM_ latestCharge $ \charge -> insertSubscriptionCharge db paymentId chargeId charge now
+                    forM_ latestCharge $ \charge -> insertSubscriptionCharge db paymentId chargeId charge now
                     setSubscriptionState db paymentId (if ended then SSEnded else subscriptionState) now
                     pure ended
                   case r of

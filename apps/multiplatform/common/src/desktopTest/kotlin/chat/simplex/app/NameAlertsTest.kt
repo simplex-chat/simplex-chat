@@ -106,13 +106,13 @@ abstract class RecordedApiTest {
     test()
   }
 
-  protected fun recorded(fixture: String, test: ComposeUiTest.() -> Unit) = runComposeUiTest {
+  protected fun recorded(fixture: String, recordedKey: (String) -> String = { it }, unanswered: Set<String> = emptySet(), test: ComposeUiTest.() -> Unit) = runComposeUiTest {
     val responses = Json.parseToJsonElement(fixtureText(fixture)).jsonObject
     val commands = responses["commands"]?.jsonObject
     val markdown = responses["markdown"]?.jsonObject
     val uris = responses["uris"]?.jsonObject
     this@RecordedApiTest.commands = commands
-    chatSendCmdRetry = { _, cmd, _ -> commands?.get(cmd)?.toString() ?: unrecordedRequest(cmd) }
+    chatSendCmdRetry = { _, cmd, _ -> commands?.get(recordedKey(cmd))?.takeUnless { cmd in unanswered }?.toString() ?: unrecordedRequest(cmd) }
     chatParseMarkdown = { str -> markdown?.get(str)?.toString() ?: unrecordedRequest("markdown $str") }
     chatParseUri = { str, safe -> uris?.get(str)?.takeIf { safe == 0 }?.toString() ?: unrecordedRequest("uri $str") }
     test()
@@ -290,7 +290,7 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("team", "Channel has no active relays. Please try to join later.", "Connect to @team.simplex", "OK")
     assertLocalChats()
     press("Connect to @team.simplex")
-    assertTexts("Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.", "OK")
+    assertTexts("Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. If you registered it, please add it to your address or channel profile.", "OK")
   }
 
   @Test

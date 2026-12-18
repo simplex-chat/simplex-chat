@@ -1,6 +1,7 @@
 {
   "metadata": {
-    "description": "JTD schema for SimpleX Chat Protocol messages for chat functions"
+    "description": "JTD schema for SimpleX Chat Protocol messages for chat functions",
+    "comment": "`v` is the chat version range of the sender; `msgId` is absent in messages sent as connection information"
   },
   "definitions": {
     "profile": {
@@ -14,31 +15,61 @@
         "fullName": {"type": "string"}
       },
       "optionalProperties": {
-        "image": {
-          "type": "string",
-          "metadata": {
-            "format": "data URI format for base64 encoded image"
-          }
-        },
         "shortDescr": {
           "type": "string",
           "metadata": {"comment": "profile bio (160 characters)"}
         },
-        "contactLink": {"ref": "connReqUri"},
-        "peerType": {"enum": ["human", "bot", "agent"]},
-        "preferences": {
-          "optionalProperties": {
-            "commands": {
-              "elements": {"ref": "command"}
-            }
-          },
-          "additionalProperties": true,
-          "metadata": {
-            "format": "an object with user or contact preferences"
-          }
-        }
+        "description": {
+          "type": "string",
+          "metadata": {"comment": "long description of the user, business or bot"}
+        },
+        "image": {"ref": "imageData"},
+        "contactLink": {"ref": "connLink"},
+        "preferences": {"ref": "preferences"},
+        "peerType": {
+          "enum": ["human", "bot", "business", "agent"],
+          "metadata": {"comment": "clients keep other values"}
+        },
+        "badge": {"ref": "badgeProof"},
+        "contactDomain": {"ref": "domainClaim"}
       },
       "additionalProperties": true
+    },
+    "preferences": {
+      "optionalProperties": {
+        "timedMessages": {
+          "properties": {
+            "allow": {"ref": "featureAllowed"}
+          },
+          "optionalProperties": {
+            "ttl": {
+              "type": "int32",
+              "metadata": {"comment": "time to disappear, seconds"}
+            }
+          }
+        },
+        "fullDelete": {"ref": "chatPreference"},
+        "reactions": {"ref": "chatPreference"},
+        "voice": {"ref": "chatPreference"},
+        "files": {"ref": "chatPreference"},
+        "calls": {"ref": "chatPreference"},
+        "sessions": {"ref": "chatPreference"},
+        "commands": {
+          "elements": {"ref": "command"}
+        }
+      },
+      "additionalProperties": true,
+      "metadata": {
+        "format": "an object with user or contact preferences"
+      }
+    },
+    "chatPreference": {
+      "properties": {
+        "allow": {"ref": "featureAllowed"}
+      }
+    },
+    "featureAllowed": {
+      "enum": ["always", "yes", "no"]
     },
     "groupProfile": {
       "properties": {
@@ -51,30 +82,136 @@
         "fullName": {"type": "string"}
       },
       "optionalProperties": {
-        "image": {
-          "type": "string",
-          "metadata": {
-            "format": "data URI format for base64 encoded image"
-          }
-        },
         "shortDescr": {
           "type": "string",
           "metadata": {"comment": "group purpose / short description (160 characters)"}
         },
-        "chatLayout": {"enum": ["classic", "terminal"]},
-        "groupPreferences": {
+        "description": {
+          "type": "string",
+          "metadata": {"comment": "welcome message of the group"}
+        },
+        "image": {"ref": "imageData"},
+        "publicGroup": {"ref": "publicGroupProfile"},
+        "groupPreferences": {"ref": "groupPreferences"},
+        "memberAdmission": {
           "optionalProperties": {
-            "commands": {
-              "elements": {"ref": "command"}
+            "review": {
+              "enum": ["all"],
+              "metadata": {"comment": "moderators review new members before they join"}
             }
-          },
-          "additionalProperties": "true",
-          "metadata": {
-            "format": "an object with group preferences"
           }
-        }
+        },
+        "chatLayout": {"enum": ["classic", "terminal"]}
       },
       "additionalProperties": true
+    },
+    "publicGroupProfile": {
+      "properties": {
+        "groupType": {
+          "enum": ["channel", "group"],
+          "metadata": {"comment": "clients keep other values"}
+        },
+        "groupLink": {"ref": "shortLink"},
+        "publicGroupId": {
+          "ref": "base64url",
+          "metadata": {"comment": "the identity of the channel, sha256 of its genesis root key"}
+        }
+      },
+      "optionalProperties": {
+        "publicGroupAccess": {"ref": "publicGroupAccess"}
+      }
+    },
+    "publicGroupAccess": {
+      "properties": {
+        "domainWebPage": {"type": "boolean"},
+        "allowEmbedding": {
+          "type": "boolean",
+          "metadata": {"comment": "the web preview of the channel can be embedded in other web pages"}
+        }
+      },
+      "optionalProperties": {
+        "groupWebPage": {
+          "type": "string",
+          "metadata": {"format": "URL of the web page of the channel"}
+        },
+        "groupDomainClaim": {"ref": "domainClaim"}
+      }
+    },
+    "groupPreferences": {
+      "optionalProperties": {
+        "timedMessages": {
+          "properties": {
+            "enable": {"ref": "groupFeatureEnabled"}
+          },
+          "optionalProperties": {
+            "ttl": {
+              "type": "int32",
+              "metadata": {"comment": "time to disappear, seconds"}
+            }
+          }
+        },
+        "directMessages": {"ref": "groupRolePreference"},
+        "fullDelete": {"ref": "groupRolePreference"},
+        "reactions": {"ref": "groupPreference"},
+        "voice": {"ref": "groupRolePreference"},
+        "files": {"ref": "groupRolePreference"},
+        "simplexLinks": {"ref": "groupRolePreference"},
+        "reports": {"ref": "groupPreference"},
+        "history": {"ref": "groupPreference"},
+        "support": {"ref": "groupPreference"},
+        "sessions": {"ref": "groupRolePreference"},
+        "comments": {
+          "properties": {
+            "enable": {"ref": "groupFeatureEnabled"}
+          },
+          "optionalProperties": {
+            "duration": {
+              "type": "int32",
+              "metadata": {"comment": "seconds after the post when comments are closed"}
+            }
+          }
+        },
+        "signMessages": {"ref": "groupPreference"},
+        "msgPriority": {"ref": "groupRolePreference"},
+        "editing": {
+          "properties": {
+            "enable": {"ref": "groupFeatureEnabled"}
+          },
+          "optionalProperties": {
+            "role": {"ref": "groupMemberRole"},
+            "duration": {
+              "type": "int32",
+              "metadata": {"comment": "seconds after the message when members can edit and delete it"}
+            }
+          }
+        },
+        "commands": {
+          "elements": {"ref": "command"}
+        }
+      },
+      "additionalProperties": true,
+      "metadata": {
+        "format": "an object with group preferences"
+      }
+    },
+    "groupPreference": {
+      "properties": {
+        "enable": {"ref": "groupFeatureEnabled"}
+      }
+    },
+    "groupRolePreference": {
+      "properties": {
+        "enable": {"ref": "groupFeatureEnabled"}
+      },
+      "optionalProperties": {
+        "role": {
+          "ref": "groupMemberRole",
+          "metadata": {"comment": "the lowest role for which the preference is on"}
+        }
+      }
+    },
+    "groupFeatureEnabled": {
+      "enum": ["on", "off"]
     },
     "command": {
       "discriminator": "type",
@@ -83,7 +220,7 @@
           "properties": {
             "keyword": {
               "type": "string",
-              "metadata": {"format": "Must start from / and consist from letters, digits and underscores only, no punctuation or spaces"}
+              "metadata": {"format": "command keyword without the leading /, clients send the command as /<keyword>"}
             },
             "label": {
               "type": "string",
@@ -93,11 +230,7 @@
           "optionalProperties": {
             "params": {
               "type": "string",
-              "metadata": {"comment": "Params that can follow after keyword using command-line syntax. If params property is not present, command will be sent on selection"}}
-            },
-            "hidden": {
-              "type": "bool",
-              "metadata": {"comment": "Won't be shown in menu when true"}
+              "metadata": {"comment": "Params that can follow after keyword using command-line syntax. If params property is not present, command will be sent on selection"}
             }
           }
         },
@@ -116,11 +249,23 @@
         "content": {"ref": "msgContent"}
       },
       "optionalProperties": {
+        "mentions": {
+          "values": {"ref": "msgMention"},
+          "metadata": {"comment": "keys are the names of the mentioned members, as in the text"}
+        },
         "file": {"ref": "fileInvitation"},
-        "ttl": {"type": "integer"},
+        "ttl": {
+          "type": "int32",
+          "metadata": {"comment": "time to disappear, seconds"}
+        },
         "live": {"type": "boolean"},
+        "scope": {"ref": "msgScope"},
+        "asGroup": {
+          "type": "boolean",
+          "metadata": {"comment": "the message is sent as the channel"}
+        },
         "priority": {
-          "type": "integer",
+          "type": "int8",
           "metadata": {"comment": "-1 silent, 0 normal, 1 high"}
         },
         "quote": {
@@ -129,10 +274,45 @@
             "content": {"ref": "msgContent"}
           }
         },
-        "forward": {"type": "boolean"}
+        "parent": {
+          "ref": "msgRef",
+          "metadata": {"comment": "reserved for the post that a comment replies to; clients do not send it"}
+        },
+        "forward": {"type": "boolean"},
+        "forwardLink": {"ref": "forwardLink"}
       },
       "metadata": {
-        "comment": "optional properties `quote` and `forward` are mutually exclusive"
+        "comment": "clients do not send `quote` and `forward` in the same message"
+      }
+    },
+    "msgMention": {
+      "properties": {
+        "memberId": {"ref": "base64url"}
+      }
+    },
+    "msgScope": {
+      "discriminator": "type",
+      "mapping": {
+        "member": {
+          "properties": {
+            "memberId": {"ref": "base64url"}
+          },
+          "metadata": {"comment": "the chat of the member with group admins"}
+        }
+      }
+    },
+    "forwardLink": {
+      "properties": {
+        "displayName": {"type": "string"},
+        "groupLink": {"ref": "shortLink"},
+        "publicGroupId": {"ref": "base64url"},
+        "msgId": {"ref": "base64url"}
+      },
+      "optionalProperties": {
+        "memberId": {"ref": "base64url"}
+      },
+      "metadata": {
+        "comment": "the channel that the message is forwarded from"
       }
     },
     "msgContent": {
@@ -152,20 +332,20 @@
         "image": {
           "properties": {
             "text": {"type": "string", "metadata": {"comment": "can be empty"}},
-            "image": {"ref": "base64url"}
+            "image": {"ref": "imageData"}
           }
         },
         "video": {
           "properties": {
             "text": {"type": "string", "metadata": {"comment": "can be empty"}},
-            "image": {"ref": "base64url"},
-            "duration": {"type": "integer"}
+            "image": {"ref": "imageData"},
+            "duration": {"type": "int32"}
           }
         },
         "voice": {
           "properties": {
             "text": {"type": "string", "metadata": {"comment": "can be empty"}},
-            "duration": {"type": "integer"}
+            "duration": {"type": "int32"}
           }
         },
         "file": {
@@ -175,13 +355,67 @@
         },
         "report": {
           "properties": {
-            "text": {"type": "string", "metadata": {"comment": "can be empty, includes report reason for old clients"}},
-            "reason": {"enum": ["spam", "illegal", "community", "other"]}
+            "text": {"type": "string", "metadata": {"comment": "can be empty"}},
+            "reason": {
+              "enum": ["spam", "content", "community", "profile", "other"],
+              "metadata": {"comment": "clients keep other values"}
+            }
+          }
+        },
+        "chat": {
+          "properties": {
+            "text": {"type": "string", "metadata": {"comment": "the link"}},
+            "chatLink": {"ref": "msgChatLink"}
+          },
+          "optionalProperties": {
+            "ownerSig": {"ref": "linkOwnerSig"}
           }
         }
       },
       "metadata": {
         "comment": "it is RECOMMENDED that the clients support other values in `type` properties showing them as text messages in case `text` property is present"
+      }
+    },
+    "msgChatLink": {
+      "discriminator": "type",
+      "mapping": {
+        "contact": {
+          "properties": {
+            "connLink": {"ref": "shortLink"},
+            "profile": {"ref": "profile"},
+            "business": {"type": "boolean"}
+          }
+        },
+        "invitation": {
+          "properties": {
+            "invLink": {"ref": "shortLink"},
+            "profile": {"ref": "profile"}
+          }
+        },
+        "group": {
+          "properties": {
+            "connLink": {"ref": "shortLink"},
+            "groupProfile": {"ref": "groupProfile"}
+          }
+        }
+      }
+    },
+    "linkOwnerSig": {
+      "properties": {
+        "chatBinding": {
+          "ref": "base64url",
+          "metadata": {"comment": "the chat binding of the conversation where the link is sent"}
+        },
+        "ownerSig": {
+          "ref": "base64url",
+          "metadata": {"comment": "Ed25519 signature of chatBinding and the link by the owner key of the link"}
+        }
+      },
+      "optionalProperties": {
+        "ownerId": {
+          "ref": "base64url",
+          "metadata": {"comment": "the owner ID in the link data; absent for the root key of the link"}
+        }
       }
     },
     "msgReaction" : {
@@ -191,7 +425,7 @@
           "properties": {
             "emoji": {
               "type": "string",
-              "metadata": {"comment": "emoji character"}
+              "metadata": {"comment": "one character: 👍, 👎, 😀, 😂, 😢, ❤ (U+2764), 🚀 or ✅"}
             }
           }
         }
@@ -199,7 +433,6 @@
     },
     "msgRef": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "sentAt": {
           "type": "string",
           "metadata": {
@@ -209,21 +442,33 @@
         "sent": {"type": "boolean"}
       },
       "optionalProperties": {
-        "memberId": {"ref": "base64url"},
-        "metadata": {
-          "comment": "memberId must be present in all group message references, both for sent and received"
-        }
+        "msgId": {"ref": "base64url"},
+        "memberId": {"ref": "base64url"}
+      },
+      "metadata": {
+        "comment": "memberId is present in group message references, and absent for messages sent as the channel"
       }
     },
     "fileInvitation": {
       "properties": {
         "fileName": {"type": "string"},
-        "fileSize": {"type": "uint32"}
+        "fileSize": {
+          "type": "float64",
+          "metadata": {"format": "integer, bytes"}
+        }
       },
       "optionalProperties": {
-        "fileDigest": {"ref": "base64url"},
-        "fileConnReq": {"ref": "connReqUri"},
-        "fileDescr": {"ref": "fileDescription"}
+        "fileDigest": {
+          "ref": "base64url",
+          "metadata": {"comment": "SHA-512 digest of the file"}
+        },
+        "fileConnReq": {
+          "ref": "connReqUri",
+          "metadata": {"comment": "clients do not send it"}
+        },
+        "fileInline": {"enum": ["offer", "sent"]},
+        "fileDescr": {"ref": "fileDescription"},
+        "fileBadge": {"ref": "badgeProof"}
       }
     },
     "fileDescription": {
@@ -235,7 +480,7 @@
           }
         },
         "fileDescrPartNo": {
-          "type": "integer",
+          "type": "int32",
           "metadata": {
             "format": "XFTP file description part number"
           }
@@ -253,7 +498,7 @@
         "uri": {"type": "string"},
         "title": {"type": "string"},
         "description": {"type": "string"},
-        "image": {"ref": "base64url"}
+        "image": {"ref": "imageData"}
       },
       "optionalProperties": {
         "content": {"ref": "linkContent"}
@@ -262,11 +507,11 @@
     "linkContent": {
       "discriminator": "type",
       "mapping": {
-        "page": {},
-        "image": {},
+        "page": {"properties": {}},
+        "image": {"properties": {}},
         "video": {
           "optionalProperties": {
-            "duration": {"type": "integer"}
+            "duration": {"type": "int32"}
           }
         }
       }
@@ -279,11 +524,13 @@
         "groupProfile": {"ref": "groupProfile"}
       },
       "optionalProperties": {
+        "fromMemberKey": {"ref": "memberKey"},
+        "business": {"ref": "businessChatInfo"},
         "groupLinkId": {"ref": "base64url"},
-        "groupSize": {"type": "integer"},
-        "metadata": {
-          "comment": "groupLinkId is used to identify invitation via group link"
-        }
+        "groupSize": {"type": "int32"}
+      },
+      "metadata": {
+        "comment": "groupLinkId is used to identify invitation via group link"
       }
     },
     "groupLinkInvitation": {
@@ -294,7 +541,74 @@
         "groupProfile": {"ref": "groupProfile"}
       },
       "optionalProperties": {
-        "groupSize": {"type": "integer"}
+        "fromMemberKey": {"ref": "memberKey"},
+        "accepted": {"ref": "groupAcceptance"},
+        "business": {"ref": "businessChatInfo"},
+        "groupSize": {"type": "int32"}
+      }
+    },
+    "groupLinkRejection": {
+      "properties": {
+        "fromMember": {"ref": "memberIdRole"},
+        "invitedMember": {"ref": "memberIdRole"},
+        "groupProfile": {"ref": "groupProfile"},
+        "rejectionReason": {
+          "type": "string",
+          "metadata": {"format": "long_name, blocked_name or another text"}
+        }
+      }
+    },
+    "groupAcceptance": {
+      "enum": ["accepted", "pending", "pending_review"]
+    },
+    "businessChatInfo": {
+      "properties": {
+        "chatType": {"enum": ["business", "customer"]},
+        "businessId": {"ref": "base64url"},
+        "customerId": {"ref": "base64url"}
+      },
+      "optionalProperties": {
+        "businessDomain": {"ref": "domainClaim"}
+      }
+    },
+    "groupRelayInvitation": {
+      "properties": {
+        "fromMember": {"ref": "memberIdRole"},
+        "fromMemberProfile": {"ref": "profile"},
+        "relayMemberId": {"ref": "base64url"},
+        "groupLink": {"ref": "shortLink"}
+      },
+      "optionalProperties": {
+        "publicGroupId": {"ref": "base64url"},
+        "fromMemberKey": {"ref": "memberKey"}
+      }
+    },
+    "relayCapabilities": {
+      "optionalProperties": {
+        "webDomain": {
+          "type": "string",
+          "metadata": {"comment": "the domain of the web previews of the relay"}
+        }
+      }
+    },
+    "groupRoster": {
+      "properties": {
+        "version": {
+          "type": "float64",
+          "metadata": {"format": "integer, roster version"}
+        },
+        "fileInv": {
+          "properties": {
+            "fileSize": {
+              "type": "float64",
+              "metadata": {"format": "integer, bytes"}
+            },
+            "fileDigest": {
+              "ref": "base64url",
+              "metadata": {"comment": "SHA-512 digest of the roster blob"}
+            }
+          }
+        }
       }
     },
     "memberIdRole": {
@@ -310,7 +624,14 @@
         "profile": {"ref": "profile"}
       },
       "optionalProperties": {
-        "v": {"ref": "chatVersionRange"}
+        "v": {"ref": "chatVersionRange"},
+        "memberKey": {"ref": "memberKey"}
+      }
+    },
+    "memberKey": {
+      "type": "string",
+      "metadata": {
+        "format": "base64url-encoded X.509 Ed25519 public key of the member"
       }
     },
     "memberRestrictions": {
@@ -321,15 +642,16 @@
     "linkNotice": {
       "optionalProperties": {
         "ttl": {
-          "type": "integer",
+          "type": "float64",
           "metadata": {
-            "format": "positive seconds from the server timestamp of the message, rounded up to a whole hour"
+            "format": "integer, positive seconds from the server timestamp of the message, rounded up to a whole hour"
           }
         }
       }
     },
     "memberRestrictionStatus": {
-      "enum": ["blocked", "unrestricted"]
+      "enum": ["blocked", "unrestricted"],
+      "metadata": {"comment": "clients keep other values"}
     },
     "chatVersionRange": {
       "type": "string",
@@ -343,7 +665,53 @@
       }
     },
     "groupMemberRole": {
-      "enum": ["observer", "author", "member", "admin", "owner"]
+      "enum": ["relay", "observer", "author", "member", "moderator", "admin", "owner"],
+      "metadata": {"comment": "in increasing order; author is reserved; clients keep other values"}
+    },
+    "badgeProof": {
+      "properties": {
+        "badgeKeyIdx": {
+          "type": "int32",
+          "metadata": {"comment": "the index of the issuer key"}
+        },
+        "presHeader": {
+          "ref": "base64url",
+          "metadata": {"comment": "the presentation header that binds the proof to its context"}
+        },
+        "proof": {
+          "ref": "base64url",
+          "metadata": {"comment": "BBS proof"}
+        },
+        "badgeInfo": {
+          "properties": {
+            "badgeType": {
+              "type": "string",
+              "metadata": {"format": "supporter, legend, investor or another value"}
+            },
+            "badgeExpiry": {
+              "type": "string",
+              "metadata": {"format": "ISO8601 UTC time"}
+            },
+            "badgeExtra": {"type": "string"}
+          }
+        }
+      },
+      "metadata": {
+        "comment": "see badges-overview.md"
+      }
+    },
+    "domainClaim": {
+      "properties": {
+        "domain": {
+          "type": "string",
+          "metadata": {"format": "SimpleX name"}
+        }
+      },
+      "optionalProperties": {
+        "proof": {
+          "metadata": {"comment": "the proof of the claim, see names-overview.md"}
+        }
+      }
     },
     "callInvitation": {
       "properties": {
@@ -402,6 +770,13 @@
         "rtcIceCandidates": {"type": "string"}
       }
     },
+    "imageData": {
+      "type": "string",
+      "metadata": {
+        "format": "data:image/jpg;base64, or data:image/png;base64, followed by base64 of a JPEG or PNG image, or an empty string",
+        "comment": "senders send other values as an empty string; receivers accept any string"
+      }
+    },
     "base64url": {
       "type": "string",
       "metadata": {
@@ -413,91 +788,171 @@
       "metadata": {
         "format": "URI for connection request"
       }
+    },
+    "shortLink": {
+      "type": "string",
+      "metadata": {
+        "format": "short link URI"
+      }
+    },
+    "connLink": {
+      "type": "string",
+      "metadata": {
+        "format": "URI for connection request or short link URI"
+      }
     }
   },
   "discriminator": "event",
   "mapping": {
     "x.contact": {
       "properties": {
-        "msgId": {"ref": "base64url"},
+        "params": {
+          "properties": {
+            "profile": {"ref": "profile"}
+          },
+          "optionalProperties": {
+            "contactReqId": {"ref": "base64url"},
+            "welcomeMsgId": {"ref": "base64url"},
+            "msgId": {
+              "ref": "base64url",
+              "metadata": {"comment": "the ID of the message sent with the request"}
+            },
+            "content": {
+              "ref": "msgContent",
+              "metadata": {"comment": "the content of the message sent with the request"}
+            },
+            "memberKey": {"ref": "memberKey"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.member": {
+      "properties": {
         "params": {
           "properties": {
             "profile": {"ref": "profile"},
-            "contactReqId": {"ref": "base64url"}
+            "newMemberId": {"ref": "base64url"},
+            "newMemberKey": {"ref": "memberKey"}
+          },
+          "optionalProperties": {
+            "viaRelay": {
+              "ref": "base64url",
+              "metadata": {"comment": "the member ID of the relay"}
+            }
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.info": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "profile": {"ref": "profile"}
+          },
+          "optionalProperties": {
+            "memberKey": {"ref": "memberKey"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.info.probe": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "probe": {"ref": "base64url"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.info.probe.check": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "probeHash": {"ref": "base64url"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.info.probe.ok": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "probe": {"ref": "base64url"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.msg.new": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {"ref": "msgContainer"}
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.msg.file.descr": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "msgId": {"ref": "base64url"},
             "fileDescr": {"ref": "fileDescription"}
+          },
+          "optionalProperties": {
+            "fileExpires": {
+              "type": "string",
+              "metadata": {"format": "ISO8601 UTC time when the file expires on XFTP servers"}
+            },
+            "fileBadge": {"ref": "badgeProof"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.msg.update": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "msgId": {"ref": "base64url"},
             "content": {"ref": "msgContent"}
           },
           "optionalProperties": {
-            "ttl": {"type": "integer"},
+            "mentions": {
+              "values": {"ref": "msgMention"}
+            },
+            "ttl": {"type": "int32"},
             "live": {"type": "boolean"},
+            "scope": {"ref": "msgScope"},
+            "asGroup": {"type": "boolean"},
             "priority": {
-              "type": "integer",
+              "type": "int8",
               "metadata": {"comment": "as in msgContainer"}
             },
             "asNew": {
@@ -506,24 +961,44 @@
             }
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.msg.del": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "msgId": {"ref": "base64url"}
           },
           "optionalProperties": {
-            "memberId": {"ref": "base64url"}
+            "memberId": {"ref": "base64url"},
+            "scope": {"ref": "msgScope"},
+            "onlyHistory": {"type": "boolean"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
+    },
+    "x.msg.deleted": {
+      "properties": {
+        "params": {
+          "properties": {}
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      },
+      "metadata": {"comment": "reserved, clients do not send it"}
     },
     "x.msg.react": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "msgId": {"ref": "base64url"},
@@ -531,24 +1006,46 @@
             "add": {"type": "boolean"}
           },
           "optionalProperties": {
-            "memberId": {"ref": "base64url"}
+            "memberId": {"ref": "base64url"},
+            "scope": {"ref": "msgScope"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
+    },
+    "x.file": {
+      "properties": {
+        "params": {
+          "properties": {
+            "file": {"ref": "fileInvitation"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      },
+      "metadata": {"comment": "clients do not send it"}
     },
     "x.file.acpt": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "fileName": {"type": "string"}
           }
         }
-      }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      },
+      "metadata": {"comment": "clients do not send it"}
     },
     "x.file.acpt.inv": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "msgId": {"ref": "base64url"},
@@ -558,21 +1055,27 @@
             "fileConnReq": {"ref": "connReqUri"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.file.cancel": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "msgId": {"ref": "base64url"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.direct.del": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {},
           "optionalProperties": {
@@ -580,67 +1083,211 @@
             "notice": {"ref": "linkNotice"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.inv": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "groupInvitation": {"ref": "groupInvitation"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.acpt": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberId": {"ref": "base64url"}
           },
           "optionalProperties": {
+            "memberKey": {"ref": "memberKey"},
             "profile": {"ref": "profile"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.link.inv": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "groupLinkInvitation": {"ref": "groupLinkInvitation"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.link.reject": {
+      "properties": {
+        "params": {
+          "properties": {
+            "groupLinkRejection": {"ref": "groupLinkRejection"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.link.mem": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "profile": {"ref": "profile"}
+          },
+          "optionalProperties": {
+            "memberKey": {"ref": "memberKey"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.link.acpt": {
+      "properties": {
+        "params": {
+          "properties": {
+            "acceptance": {"ref": "groupAcceptance"},
+            "role": {"ref": "groupMemberRole"},
+            "memberId": {"ref": "base64url"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.relay.inv": {
+      "properties": {
+        "params": {
+          "properties": {
+            "groupRelayInvitation": {"ref": "groupRelayInvitation"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.relay.acpt": {
+      "properties": {
+        "params": {
+          "properties": {
+            "relayLink": {"ref": "shortLink"}
+          },
+          "optionalProperties": {
+            "relayCap": {"ref": "relayCapabilities"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.relay.test": {
+      "properties": {
+        "params": {
+          "properties": {
+            "challenge": {
+              "ref": "base64url",
+              "metadata": {"comment": "32 random bytes"}
+            }
+          },
+          "optionalProperties": {
+            "signature": {
+              "ref": "base64url",
+              "metadata": {"comment": "Ed25519 signature of the challenge by the key of the relay address link"}
+            }
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.relay.new": {
+      "properties": {
+        "params": {
+          "properties": {
+            "relayLink": {"ref": "shortLink"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.relay.reject": {
+      "properties": {
+        "params": {
+          "properties": {
+            "reason": {
+              "type": "string",
+              "metadata": {"format": "rejoin_rejected or another text"}
+            }
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.relay.cap": {
+      "properties": {
+        "params": {
+          "properties": {
+            "relayCap": {"ref": "relayCapabilities"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.mem.new": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberInfo": {"ref": "memberInfo"}
           },
           "optionalProperties": {
+            "scope": {"ref": "msgScope"},
             "memberRestrictions": {"ref": "memberRestrictions"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.mem.intro": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberInfo": {"ref": "memberInfo"}
@@ -649,148 +1296,254 @@
             "memberRestrictions": {"ref": "memberRestrictions"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.mem.inv": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberId": {"ref": "base64url"},
             "memberIntro": {"ref": "introInvitation"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.mem.fwd": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberInfo": {"ref": "memberInfo"},
             "memberIntro": {"ref": "introInvitation"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.mem.info": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberId": {"ref": "base64url"},
             "profile": {"ref": "profile"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.mem.role": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberId": {"ref": "base64url"},
             "role": {"ref": "groupMemberRole"}
+          },
+          "optionalProperties": {
+            "memberKey": {"ref": "memberKey"},
+            "rosterVersion": {
+              "type": "float64",
+              "metadata": {"format": "integer, roster version"}
+            }
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.mem.restrict": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberId": {"ref": "base64url"},
             "memberRestrictions": {"ref": "memberRestrictions"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.mem.con": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberId": {"ref": "base64url"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
+    },
+    "x.grp.mem.con.all": {
+      "properties": {
+        "params": {
+          "properties": {
+            "memberId": {"ref": "base64url"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      },
+      "metadata": {"comment": "reserved, clients do not send it"}
     },
     "x.grp.mem.del": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "memberId": {"ref": "base64url"}
           },
           "optionalProperties": {
             "messages": {"type": "boolean"},
-            "rosterVersion": {"type": "integer"},
+            "rosterVersion": {
+              "type": "float64",
+              "metadata": {"format": "integer, roster version"}
+            },
             "silent": {"type": "boolean"},
             "notice": {"ref": "linkNotice"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.leave": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {}
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.del": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {}
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.info": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "groupProfile": {"ref": "groupProfile"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.prefs": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "groupPreferences": {"ref": "groupPreferences"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.direct.inv": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "connReq": {"ref": "connReqUri"}
           },
           "optionalProperties": {
-            "content": {"ref": "msgContent"}
+            "content": {"ref": "msgContent"},
+            "scope": {"ref": "msgScope"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.roster": {
+      "properties": {
+        "params": {"ref": "groupRoster"}
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.roster.ack": {
+      "properties": {
+        "params": {
+          "properties": {
+            "version": {
+              "type": "float64",
+              "metadata": {"format": "integer, roster version"}
+            }
+          },
+          "optionalProperties": {
+            "error": {"type": "string"}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.roster.request": {
+      "properties": {
+        "params": {
+          "optionalProperties": {
+            "version": {
+              "type": "float64",
+              "metadata": {"format": "integer, the last roster version that the sender holds completely"}
+            }
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.grp.msg.forward": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
-            "memberId": {"ref": "base64url"},
             "msg": {
-              "type": "string",
               "metadata": {
-                "format": "JSON encoded chat message"
+                "format": "forwarded chat message, a JSON object"
               }
             },
             "msgTs": {
@@ -799,70 +1552,99 @@
                 "format": "ISO8601 UTC time of the message"
               }
             }
+          },
+          "optionalProperties": {
+            "memberId": {"ref": "base64url"},
+            "memberName": {"type": "string"}
+          },
+          "metadata": {
+            "comment": "without memberId the message was sent as the channel"
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.call.inv": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "callId": {"ref": "base64url"},
             "invitation": {"ref": "callInvitation"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.call.offer": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "callId": {"ref": "base64url"},
             "offer": {"ref": "callOffer"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.call.answer": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "callId": {"ref": "base64url"},
             "answer": {"ref": "callAnswer"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.call.extra": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "callId": {"ref": "base64url"},
             "extra": {"ref": "callExtraInfo"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.call.end": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {
             "callId": {"ref": "base64url"}
           }
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     },
     "x.ok": {
       "properties": {
-        "msgId": {"ref": "base64url"},
         "params": {
           "properties": {}
         }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
       }
     }
   }

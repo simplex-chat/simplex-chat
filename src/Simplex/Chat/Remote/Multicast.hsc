@@ -22,7 +22,7 @@ setMembership sock group membership = allocaBytes #{size struct ip_mreq} $ \mReq
 
 #ifdef mingw32_HOST_OS
 
-foreign import stdcall unsafe "setsockopt"
+foreign import ccall unsafe "setsockopt"
     c_setsockopt :: CInt -> CInt -> CInt -> Ptr CInt -> CInt -> IO CInt
 
 c_IP_ADD_MEMBERSHIP, c_IP_DROP_MEMBERSHIP :: CInt

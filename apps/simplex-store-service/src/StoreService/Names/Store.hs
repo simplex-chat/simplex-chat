@@ -187,7 +187,7 @@ import StoreService.Names.Registration (Commitment, DisputeDays, LinkKind, Terms
 import StoreService.Names.Revert (RevertName)
 import StoreService.Names.Signatures (AgreedTerms, OrderFields (..))
 import StoreService.Providers (Rate, Reversal (..), Uncreditable (..), Units)
-import StoreService.Store (RevokeResult (..))
+import StoreService.Store (NameRefundSource (..), RevokeResult (..))
 import StoreService.Store.Invoices (NewNameInvoice (..), StoreDecodeError (..), executeChanging, insertNameInvoice, lockInvoice, mkQuery, newInvoiceId, note, prefixQuery, unfundedQuery)
 
 #if defined(dbPostgres)
@@ -1443,31 +1443,39 @@ spendBalance db (RegistrationId rid) price now =
 
 -- | All of the balance, where it is the cents given and above 0; refunded counts every refund.
 refundBalance :: DB.Connection -> RegistrationId -> USDCents -> UTCTime -> IO Bool
-refundBalance db (RegistrationId rid) cents now =
-  (> 0)
-    <$> executeChanging
-      db
-      ( prefixQuery
-          [sql|
-        UPDATE @name_balances SET amount = 0, refunded = refunded + ?, refunded_at = ?, updated_at = ?
-        WHERE registration_id = ? AND amount = ? AND amount > 0
-      |]
-      )
-      (cents, now, now, rid, cents)
+refundBalance db regId@(RegistrationId rid) cents now = do
+  refunded <-
+    (> 0)
+      <$> executeChanging
+        db
+        ( prefixQuery
+            [sql|
+          UPDATE @name_balances SET amount = 0, refunded = refunded + ?, refunded_at = ?, updated_at = ?
+          WHERE registration_id = ? AND amount = ? AND amount > 0
+        |]
+        )
+        (cents, now, now, rid, cents)
+  when refunded $ insertNameRefund db regId NRBalance cents now
+  pure refunded
 
-recordReversal :: DB.Connection -> Text -> InvoiceId -> Reversal -> IO (Maybe USDCents)
-recordReversal db event (InvoiceId invId) reversal =
-  DB.query db (mkQuery "SELECT last_reversal_event, reversed_cents FROM @name_invoices WHERE invoice_id = ?") (Only invId) >>= \case
-    [(lastEvent, reversedBefore)] | lastEvent /= Just event -> do
-      let cents = case reversal of
-            RVDispute _ (CurrencyAmount amount) -> fromIntegral amount
-            RVRefund _ (CurrencyAmount total) -> max 0 $ fromIntegral total - reversedBefore
+recordReversal :: DB.Connection -> Text -> InvoiceId -> Reversal -> UTCTime -> IO (Maybe USDCents)
+recordReversal db event (InvoiceId invId) reversal now =
+  DB.query db (mkQuery "SELECT last_reversal_event, reversed_cents, registration_id FROM @name_invoices WHERE invoice_id = ?") (Only invId) >>= \case
+    [(lastEvent, reversedBefore, rid)] | lastEvent /= Just event -> do
+      let (source, cents) = case reversal of
+            RVDispute _ (CurrencyAmount amount) -> (NRCardDispute, fromIntegral amount)
+            RVRefund _ (CurrencyAmount total) -> (NRCardRefund, max 0 $ fromIntegral total - reversedBefore)
       DB.execute
         db
         (mkQuery "UPDATE @name_invoices SET reversal_count = reversal_count + 1, last_reversal_event = ?, last_reversal_cents = ?, reversed_cents = reversed_cents + ? WHERE invoice_id = ?")
         (event, cents, cents, invId)
+      when (cents > 0) $ insertNameRefund db (RegistrationId rid) source cents now
       pure $ Just cents
     _ -> pure Nothing
+
+insertNameRefund :: DB.Connection -> RegistrationId -> NameRefundSource -> USDCents -> UTCTime -> IO ()
+insertNameRefund db (RegistrationId rid) source cents now =
+  DB.execute db (mkQuery "INSERT INTO @name_refunds (registration_id, source, cents, created_at) VALUES (?,?,?,?)") (rid, source, cents, now)
 
 takeBackBalance :: DB.Connection -> InvoiceId -> RegistrationId -> USDCents -> UTCTime -> IO USDCents
 takeBackBalance db invId@(InvoiceId inv) (RegistrationId rid) cents now = do

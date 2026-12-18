@@ -12,7 +12,7 @@ inputs:
      description: "Git reference"
    cabal_ver:
      required: false
-     default: 3.10.2.0
+     default: 3.16.1.0
      description: "GHC version to install"
 outputs:
   cabal-store:
