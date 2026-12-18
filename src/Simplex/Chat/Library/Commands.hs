@@ -4806,9 +4806,9 @@ processChatCommand cxt nm = \case
             CTLink l' -> pure l'
             CTName n -> serverShortLink <$> resolveNameLink n
           con l' cReq = ACCL SCMContact $ CCLink cReq (Just l')
-          ownNamePlan ownLinkPlan l' = case nl of
-            CTName _ -> withFastStore' $ \db -> ownLinkPlan db (CTLink l')
-            CTLink _ -> pure Nothing
+          ownNamePlan ownLinkPlan l' = case (nl, nameRec) of
+            (CTName _, Nothing) -> withFastStore' $ \db -> ownLinkPlan db (CTLink l')
+            _ -> pure Nothing
           gPlan (ccl, g) = if memberRemoved (membership g) then Nothing else Just (ACCL SCMContact ccl, CPGroupLink (GLPKnown g False Nothing (ListDef [])) Nothing)
           groupShortLinkPlan :: CM (ACreatedConnLink, ConnectionPlan)
           groupShortLinkPlan =
