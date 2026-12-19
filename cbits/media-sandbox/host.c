@@ -60,6 +60,7 @@ struct worker {
   void *argument;
   int status;
   int running;
+  int started;
   worker *next_idle;
 #ifdef _WIN32
   HANDLE thread;
@@ -660,6 +661,8 @@ static void wake_worker(worker *w)
 
 static void serve(worker *w);
 
+static int worker_started(worker *w);
+
 static DWORD WINAPI work(LPVOID argument)
 {
   serve(argument);
@@ -670,7 +673,12 @@ static int start_worker(worker *w)
 {
   InitializeSRWLock(&w->lock);
   InitializeConditionVariable(&w->changed);
-  return (w->thread = CreateThread(NULL, WORKER_STACK, work, w, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL)) != NULL;
+  if (!(w->thread = CreateThread(NULL, WORKER_STACK, work, w, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL)))
+    return 0;
+  if (worker_started(w))
+    return 1;
+  CloseHandle(w->thread);
+  return 0;
 }
 
 static void unblock_signals(void)
@@ -986,6 +994,8 @@ static void wake_worker(worker *w)
 
 static void serve(worker *w);
 
+static int worker_started(worker *w);
+
 static void *work(void *argument)
 {
   serve(argument);
@@ -1012,7 +1022,7 @@ static int start_worker(worker *w)
 {
   if (pthread_mutex_init(&w->lock, NULL) == 0) {
     if (pthread_cond_init(&w->changed, NULL) == 0) {
-      if (create_thread(w))
+      if (create_thread(w) && worker_started(w))
         return 1;
       pthread_cond_destroy(&w->changed);
     }
@@ -1227,13 +1237,27 @@ static void clamp_utilization(uint32_t minimum)
 }
 #endif
 
+static atomic_int fail_next_set;
+
+void host_fail_next_worker_set(void)
+{
+  atomic_store(&fail_next_set, 1);
+}
+
 static void serve(worker *w)
 {
-  set_worker(w);
+  const int set = !atomic_exchange(&fail_next_set, 0) && set_worker(w);
+
 #if defined(__linux__)
   w->tid = (pid_t)syscall(SYS_gettid);
 #endif
   lock_worker(w);
+  w->started = set ? 1 : -1;
+  wake_worker(w);
+  if (!set) {
+    unlock_worker(w);
+    return;
+  }
   for (;;) {
     while (!w->running)
       wait_worker(w);
@@ -1252,6 +1276,18 @@ static void serve(worker *w)
     w->running = 0;
     wake_worker(w);
   }
+}
+
+static int worker_started(worker *w)
+{
+  int started;
+
+  lock_worker(w);
+  while (!w->started)
+    wait_worker(w);
+  started = w->started > 0;
+  unlock_worker(w);
+  return started;
 }
 
 static worker *idle_workers;
