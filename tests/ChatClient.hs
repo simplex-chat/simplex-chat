@@ -79,6 +79,7 @@ import Data.String (fromString)
 import Database.PostgreSQL.Simple (ConnectInfo (..), defaultConnectInfo)
 import qualified Database.PostgreSQL.Simple as PSQL
 import Simplex.Messaging.Agent.Store.Interface (DBOpts (..))
+import Simplex.Messaging.Agent.Store.Postgres.Util (createDBAndUserIfNotExists)
 import System.FilePath (takeFileName)
 #else
 import Data.ByteArray (ScrubbedBytes)
@@ -106,6 +107,27 @@ testDBConnectInfo =
     connectUser = "test_chat_user",
     connectDatabase = "test_chat_db"
   }
+
+testTemplateDB :: String
+testTemplateDB = "test_chat_template"
+
+clientDBConnstr :: String -> String
+clientDBConnstr dbName = "postgresql://test_chat_user@/" <> dbName
+
+withPostgresAdmin :: (PSQL.Connection -> IO a) -> IO a
+withPostgresAdmin = bracket (PSQL.connect defaultConnectInfo {connectUser = "postgres", connectDatabase = "postgres"}) PSQL.close
+
+createTestTemplate :: IO ()
+createTestTemplate = do
+  createDBAndUserIfNotExists testDBConnectInfo {connectDatabase = testTemplateDB}
+  let CoreChatOpts {dbOptions} = testCoreOpts
+  Right ChatDatabase {chatStore, agentStore} <- createChatDatabase dbOptions {dbConnstr = clientDBConnstr testTemplateDB} (MigrationConfig MCError Nothing)
+  closeDBStore chatStore
+  closeDBStore agentStore
+  withPostgresAdmin $ \db -> void $ PSQL.execute_ db $ fromString $ "ALTER DATABASE " <> testTemplateDB <> " WITH ALLOW_CONNECTIONS false"
+
+dropTestTemplate :: IO ()
+dropTestTemplate = withPostgresAdmin $ \db -> void $ PSQL.execute_ db $ fromString $ "DROP DATABASE IF EXISTS " <> testTemplateDB <> " WITH (FORCE)"
 #endif
 
 class HasTestParams a where
@@ -377,16 +399,32 @@ startTestChat ps cfg opts@ChatOpts {coreOptions} dbPrefix = do
 createDatabase :: TestParams -> CoreChatOpts -> String -> IO (Either MigrationError ChatDatabase)
 #if defined(dbPostgres)
 createDatabase ps CoreChatOpts {dbOptions} dbPrefix = do
-  createChatDatabase dbOptions {dbSchemaPrefix = testSchemaPrefix ps dbPrefix} (MigrationConfig MCError Nothing)
+  let dbName = testSchemaPrefix ps dbPrefix
+  createClientDB dbName
+  createChatDatabase dbOptions {dbConnstr = clientDBConnstr dbName} (MigrationConfig MCError Nothing)
+
+createClientDB :: String -> IO ()
+createClientDB dbName =
+  withPostgresAdmin $ \db -> do
+    [PSQL.Only exists] <- PSQL.query db "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = ?)" (PSQL.Only dbName)
+    unless exists $ void $ PSQL.execute_ db $ fromString $ "CREATE DATABASE \"" <> dbName <> "\" TEMPLATE " <> testTemplateDB <> " OWNER test_chat_user"
+
+testClientDBOpts :: HasTestParams a => a -> String -> ChatDbOpts
+testClientDBOpts p dbPrefix =
+  let CoreChatOpts {dbOptions} = testCoreOpts
+   in dbOptions {dbConnstr = clientDBConnstr $ testSchemaPrefix p dbPrefix}
 
 testSchemaPrefix :: HasTestParams a => a -> String -> String
 testSchemaPrefix p dbPrefix = "client_" <> takeFileName (tmpDir p) <> "_" <> dbPrefix
 
 dropTestSchemas :: HasTestParams a => a -> IO ()
-dropTestSchemas p =
+dropTestSchemas p = do
   bracket (PSQL.connect testDBConnectInfo) PSQL.close $ \db -> do
     schemas <- PSQL.query db "SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE ?" (PSQL.Only $ testSchemaPrefix p "%")
     forM_ schemas $ \(PSQL.Only schema) -> PSQL.execute_ db $ fromString $ "DROP SCHEMA " <> (schema :: String) <> " CASCADE"
+  withPostgresAdmin $ \db -> do
+    dbs <- PSQL.query db "SELECT datname FROM pg_database WHERE datname LIKE ?" (PSQL.Only $ testSchemaPrefix p "%")
+    forM_ dbs $ \(PSQL.Only dbName) -> PSQL.execute_ db $ fromString $ "DROP DATABASE \"" <> (dbName :: String) <> "\" WITH (FORCE)"
 
 insertUser :: DBStore -> IO ()
 insertUser st = withTransaction st (`DB.execute_` "INSERT INTO users DEFAULT VALUES")
