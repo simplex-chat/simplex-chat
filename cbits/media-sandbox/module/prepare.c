@@ -309,7 +309,7 @@ const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width,
   STBIR_RESIZE request;
   int done;
 
-  stbir_resize_init(&request, NULL, (int)width, (int)height, 0, NULL, (int)resized_width, (int)resized_height, STBIR_RGBA_PM, STBIR_TYPE_UINT8);
+  stbir_resize_init(&request, NULL, (int)width, (int)height, 0, NULL, (int)resized_width, (int)resized_height, 0, STBIR_RGBA_PM, STBIR_TYPE_UINT8);
   stbir_set_edgemodes(&request, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP);
   stbir_set_filters(&request, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT);
   stbir_set_pixel_callbacks(&request, resized_input, resized_output);
