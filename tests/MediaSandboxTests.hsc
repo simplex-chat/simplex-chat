@@ -18,7 +18,7 @@ import Control.Concurrent (forkIO, forkOS, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (isEmptyMVar, newEmptyMVar, putMVar, readMVar, takeMVar)
 import Control.Exception (bracket)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, void, when)
-import Control.Monad.Except (ExceptT (..))
+import Control.Monad.Except (ExceptT (..), runExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bits (complement, shiftR)
 import Data.ByteString (ByteString)
@@ -39,6 +39,8 @@ import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
 import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
+import qualified Simplex.Messaging.Crypto.File as CF
 import System.Directory (canonicalizePath, doesDirectoryExist, getSymbolicLinkTarget, listDirectory)
 import System.Environment (getEnvironment, getExecutablePath, setEnv)
 import System.Exit (ExitCode (..), die, exitSuccess)
@@ -113,6 +115,7 @@ mediaSandboxTests = do
     it "should read a pipe through a temporary file, and refuse a pipe over maxFileBytes" $ alone "testPipeInputs"
     it "should fail a stalled pipe at its deadline, while other picked calls run" $
       if os == "mingw32" then pendingWith "a read of a pipe on Windows ends only when it returns" else alone "testStalledPipe"
+    it "should read an encrypted file as its bytes, and refuse its frame, animation or prepared outputs when its tag differs" testEncryptedInputs
   describe "bitmap file header" $
     it "should read a DIB with a core, info or V5 header, with and without a colour table, as its BMP file" testDib
 
@@ -973,7 +976,7 @@ testStillPeaks = do
       when streamed $ (name, grown < frameBytes `div` 4) `shouldBe` (name, True)
 
 stillPeak :: ByteString -> (Int, Int) -> IO (Either Failure ((Int, Int), Word64))
-stillPeak input (boxWidth, boxHeight) = withSession CallDisplay defaultLimits (InputBytes input) \session _ _ stepMs _ -> do
+stillPeak input (boxWidth, boxHeight) = withSession CallDisplay defaultLimits (InputBytes input) \session _ _ stepMs _ _ -> do
   r <- liftIO $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> do
     deadline <- (+ fromIntegral stepMs * 1000000) <$> sandboxNowNs
     started <- startStill (castPtr s) (fromIntegral boxWidth) (fromIntegral boxHeight) #{const PLAYBACK_STILL} deadline frames
@@ -1031,6 +1034,13 @@ testInputFileClosed = do
     (_, played) <- either (fail . show) pure =<< open defaultLimits (InputFile animation) wholeBox
     isOpen animation `shouldReturn` False
     closeFrames played
+    args <- encryptedArgs
+    writeEncrypted (dir </> "still.enc") args jpeg
+    sealed <- canonicalizePath $ dir </> "still.enc"
+    (_, decrypted) <- either (fail . show) pure =<< open defaultLimits (InputEncrypted sealed args) wholeBox
+    isOpen sealed `shouldReturn` True
+    closeFrames decrypted
+    isOpen sealed `shouldReturn` False
   where
     isOpen path = do
       fds <- listDirectory "/proc/self/fd"
@@ -1107,6 +1117,44 @@ testStalledPipe = withCopiesChecked do
   hClose w
   hClose r
 
+testEncryptedInputs :: IO ()
+testEncryptedInputs = withSystemTempDirectory "encrypted-input" \dir -> do
+  args <- encryptedArgs
+  jpeg <- encodeRGB 90 Nothing $ photo (801, 599)
+  gif <- B.readFile "tests/fixtures/gif/animated.gif"
+  let withTail = jpeg <> B.replicate 200000 7
+      outputs = const [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+      authTag = Left $ FRefused "FTCEInvalidAuthTag"
+      encrypted name bytes = InputEncrypted (dir </> name) args <$ writeEncrypted (dir </> name) args bytes
+      flipped name i = B.readFile (dir </> name) >>= B.writeFile (dir </> name) . flipByte i
+  forM_ (zip [0 :: Int ..] [withTail, BL.toStrict $ encodePng $ gradient (500, 300), BL.toStrict $ encodeTiff $ photo (37, 23), gif]) \(i, bytes) -> do
+    input <- encrypted (show i) bytes
+    header <- headerOf defaultLimits (InputBytes bytes)
+    headerOf defaultLimits input `shouldReturn` header
+    frames <- framesOf defaultLimits wholeBox (InputBytes bytes)
+    framesOf defaultLimits wholeBox input `shouldReturn` frames
+    prepared <- prepare defaultLimits (InputBytes bytes) displayBox False outputs
+    prepare defaultLimits input displayBox False outputs `shouldReturn` prepared
+  tampered <- encrypted "tampered" withTail
+  flipped "tampered" $ B.length withTail - 100
+  header <- headerOf defaultLimits (InputBytes withTail)
+  headerOf defaultLimits tampered `shouldReturn` header
+  void <$> framesOf defaultLimits wholeBox tampered `shouldReturn` authTag
+  void <$> prepare defaultLimits tampered displayBox False outputs `shouldReturn` authTag
+  animation <- encrypted "animation" gif
+  flipped "animation" $ B.length gif
+  void <$> open defaultLimits animation wholeBox `shouldReturn` authTag
+  B.writeFile (dir </> "short") "short"
+  void <$> framesOf defaultLimits wholeBox (InputEncrypted (dir </> "short") args) `shouldReturn` Left (FRefused "FTCEInvalidFileSize")
+  large <- encrypted "large" jpeg
+  void <$> framesOf defaultLimits {maxFileBytes = 1000} wholeBox large `shouldReturn` Left FTooLarge
+
+encryptedArgs :: IO CryptoFileArgs
+encryptedArgs = either fail pure $ CFArgs <$> C.sbKey (B.replicate 32 1) <*> C.cbNonce (B.replicate 24 2)
+
+writeEncrypted :: FilePath -> CryptoFileArgs -> ByteString -> IO ()
+writeEncrypted path args bytes = either (fail . show) pure =<< runExceptT (CF.writeFile (CryptoFile path $ Just args) $ BL.fromStrict bytes)
+
 withCopiesChecked :: IO () -> IO ()
 withCopiesChecked run = withSystemTempDirectory "picture-copies" \dir -> do
   setEnv "TMPDIR" dir
@@ -1180,7 +1228,7 @@ openFrames :: ByteString -> IO Frames
 openFrames input = either (fail . show) (pure . snd) =<< open defaultLimits (InputBytes input) wholeBox
 
 headerOf :: Limits -> Input -> IO (Either Failure ImageHeader)
-headerOf l input = withSession CallHeader l input \session header _ _ _ -> header <$ liftIO (finalizeForeignPtr session)
+headerOf l input = withSession CallHeader l input \session header _ _ _ _ -> header <$ liftIO (finalizeForeignPtr session)
 
 sandboxFailure :: Failure -> Bool
 sandboxFailure = \case

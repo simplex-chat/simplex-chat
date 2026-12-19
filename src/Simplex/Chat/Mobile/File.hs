@@ -54,13 +54,11 @@ import Simplex.Chat.Controller (ChatController (..))
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Picture
 import Simplex.Chat.Util (chunkSize, encryptFile)
-import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Util (catchAll)
-import System.Directory (getFileSize)
 import System.Posix.Internals (c_close)
 import UnliftIO (Handle, IOMode (..), atomically, bracket, hClose, onException, withBinaryFile, withFile)
 
@@ -294,13 +292,9 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
       | cKey == nullPtr || cNonce == nullPtr = pure $ Left $ FRefused "invalid file key"
       | otherwise = openEncrypted opener =<< peekCString cSource
     openEncrypted opener path = do
-      size <- getFileSize path
-      if size > toInteger (maxFileBytes limits) + toInteger C.authTagSize
-        then pure $ Left FTooLarge
-        else do
-          key <- B.packCString cKey
-          nonce <- B.packCString cNonce
-          chatReadFile path key nonce >>= either (pure . Left . FRefused) (opener limits . InputBytes . LB.toStrict)
+      key <- B.packCString cKey
+      nonce <- B.packCString cNonce
+      either (pure . Left . FRefused) (opener limits . InputEncrypted path) $ CFArgs <$> strDecode key <*> strDecode nonce
     openedStatus = \case
       OpenedStill -> 0
       OpenedAnimation -> 4

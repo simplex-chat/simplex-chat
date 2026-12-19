@@ -55,30 +55,37 @@ import Control.Monad (forM, forM_, unless, void, when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import qualified Data.Aeson.TH as JQ
+import Data.Bifunctor (first)
 import Data.Bits ((.|.))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Internal as BI
+import qualified Data.ByteString.Unsafe as BU
 import Data.Char (toLower)
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
 import Data.Word (Word32, Word64, Word8)
-import Foreign (ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, touchForeignPtr, with, withForeignPtr)
+import Foreign (ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, copyBytes, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, touchForeignPtr, with, withForeignPtr)
 import qualified Foreign.Concurrent as FC
 import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt (..), CSize (..))
 import Foreign.ForeignPtr.Unsafe (unsafeForeignPtrToPtr)
+import Simplex.Chat.Util (chunkSize)
+import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Crypto.File (CryptoFileArgs (..), CryptoFileHandle (..), FTCryptoError (..))
+import qualified Simplex.Messaging.Crypto.File as CF
+import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Parsers (dropPrefix, enumJSON)
 import System.Directory (getTemporaryDirectory, removeFile)
 import System.IO (Handle, IOMode (..), SeekMode (..), hClose, hGetBuf, hSeek, openBinaryFile, openBinaryTempFile)
 import System.IO.Unsafe (unsafePerformIO)
 import System.Timeout (timeout)
-import UnliftIO (hFileSize, tryIO)
+import UnliftIO (hFileSize, newTVarIO, readTVarIO, tryIO)
 
 #include "sandbox.h"
 
-data Input = InputBytes ByteString | InputHandle Handle | InputFile FilePath | InputReader Word64 ReadAt | InputDIB Input
+data Input = InputBytes ByteString | InputHandle Handle | InputFile FilePath | InputEncrypted FilePath CryptoFileArgs | InputReader Word64 ReadAt | InputDIB Input
 
 type ReadAt = Word64 -> Ptr Word8 -> Int -> IO Bool
 
@@ -132,7 +139,8 @@ data Frames = Frames
     framesStill :: Bool,
     framesSession :: MVar (Maybe Session),
     framesTimeoutMs :: Int,
-    framesLimits :: Limits
+    framesLimits :: Limits,
+    framesCheck :: IO (Either Failure ())
   }
 
 data PrepareFormat = PrepareAuto | PrepareJPEG | PreparePNG
@@ -159,11 +167,11 @@ shareBox = FittedWithin 2000
 open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Frames))
 open limits input (boxWidth, boxHeight)
   | any (\side -> side < 1 || toInteger side > toInteger (maxBound :: Word32)) [boxWidth, boxHeight] = pure $ Left $ FRefused "invalid picture box"
-  | otherwise = withSession CallDisplay limits input \session header fileBytes stepMs releaseInput -> do
+  | otherwise = withSession CallDisplay limits input \session header fileBytes stepMs releaseInput framesCheck -> do
       let opened = openedAs fileBytes header
-      (opened,) <$> startFrames session header stepMs (opened /= OpenedAnimation) releaseInput
+      (opened,) <$> startFrames session header stepMs (opened /= OpenedAnimation) releaseInput framesCheck
   where
-    startFrames session framesHeader stepMs framesStill releaseInput = do
+    startFrames session framesHeader stepMs framesStill releaseInput framesCheck = do
       (alpha, profile, w, h) <- ExceptT $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> runExceptT do
         deadline <- liftIO $ deadlineAfter stepMs
         status <- liftIO $ sandboxStart s (fromIntegral boxWidth) (fromIntegral boxHeight) (if framesStill then #{const PLAYBACK_STILL} else #{const PLAYBACK_ANIMATION}) deadline frames
@@ -174,7 +182,7 @@ open limits input (boxWidth, boxHeight)
             <*> (#{peek sandbox_frames, profile} frames :: IO Word32)
             <*> (#{peek sandbox_frames, width} frames :: IO Word32)
             <*> (#{peek sandbox_frames, height} frames :: IO Word32)
-      liftIO $ unless framesStill releaseInput
+      unless framesStill $ ExceptT framesCheck >> liftIO releaseInput
       framesSession <- liftIO $ newMVar $ Just session
       pure
         Frames
@@ -185,11 +193,12 @@ open limits input (boxWidth, boxHeight)
             framesStill,
             framesSession,
             framesTimeoutMs = stepMs,
-            framesLimits = limits
+            framesLimits = limits,
+            framesCheck
           }
 
 openHeader :: Limits -> Input -> IO (Either Failure (Opened, ImageHeader))
-openHeader limits input = withSession CallHeader limits input \session header fileBytes _ _ ->
+openHeader limits input = withSession CallHeader limits input \session header fileBytes _ _ _ ->
   (openedAs fileBytes header, header) <$ liftIO (finalizeForeignPtr session)
 
 openedAs :: Int64 -> ImageHeader -> Opened
@@ -204,14 +213,18 @@ openedAs fileBytes ImageHeader {format, frameCount, width, height}
     canvasBuffers = if format == GIF then 1 else 2
 
 nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> Int -> IO (Either Failure Int)
-nextFrame Frames {framesStill, framesSession, framesTimeoutMs, framesLimits} pixelFormat pixels rowBytes height = (if framesStill then oneLargeAtATime framesLimits else id) $ modifyMVar framesSession \case
+nextFrame Frames {framesStill, framesSession, framesTimeoutMs, framesLimits, framesCheck} pixelFormat pixels rowBytes height = (if framesStill then oneLargeAtATime framesLimits else id) $ modifyMVar framesSession \case
   Nothing -> pure (Nothing, Left $ FRefused "image is closed")
   Just session -> do
     r <- withForeignPtr session \s -> with 0 \duration -> do
       deadline <- deadlineAfter framesTimeoutMs
       status <- sandboxNext s deadline (pixelCode pixelFormat) pixels (fromIntegral rowBytes) (fromIntegral $ max 0 height) duration
       if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left . statusFailure status <$> statusMessage s status
-    if framesStill then (Nothing, r) <$ finalizeForeignPtr session else pure (Just session, r)
+    if framesStill
+      then do
+        checked <- either (pure . Left) (\duration -> (duration <$) <$> framesCheck) r
+        (Nothing, checked) <$ finalizeForeignPtr session
+      else pure (Just session, r)
   where
     pixelCode = \case
       PremultipliedRGBA -> #{const PIXELS_RGBA}
@@ -221,7 +234,7 @@ closeFrames :: Frames -> IO ()
 closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ finalizeForeignPtr session
 
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString]))
-prepare limits input box square outputs = withSession CallPrepare limits input \session header fileBytes stepMs _ -> do
+prepare limits input box square outputs = withSession CallPrepare limits input \session header fileBytes stepMs _ check -> do
   let opened = openedAs fileBytes header
       requested = outputs opened
       count = length requested
@@ -235,6 +248,7 @@ prepare limits input box square outputs = withSession CallPrepare limits input \
         status <- liftIO $ sandboxPrepare s (fromIntegral maxSide) boxOptions (fromIntegral count) requests deadline prepared
         checkStatus s status
         liftIO $ forM (zip [0 ..] requested) \(i, output) -> readPrepared output (prepared `plusPtr` (i * #{size sandbox_prepared}))
+  ExceptT check
   liftIO $ finalizeForeignPtr session
   pure (opened, results)
   where
@@ -282,16 +296,16 @@ failureText = \case
   FRefused e -> e
   FTransient e -> e
 
-withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Int -> IO () -> ExceptT Failure IO a) -> IO (Either Failure a)
+withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Int -> IO () -> IO (Either Failure ()) -> ExceptT Failure IO a) -> IO (Either Failure a)
 withSession call limits@Limits {maxPixels, timeoutMs} input action =
-  withInput limits input \fileBytes openSandbox releaseInput -> oneLargeAtATime limits $ withCallLimits call limits \l ->
+  withInput limits input \fileBytes openSandbox releaseInput check -> oneLargeAtATime limits $ withCallLimits call limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracketOnError (openSandbox l sessionPtr header >>= \status -> (status,) <$> (peek sessionPtr >>= \s -> FC.newForeignPtr s (sandboxClose s >> releaseInput))) (finalizeForeignPtr . snd) \(status, session) -> do
         r <- runExceptT do
           imageHeader@ImageHeader {width, height} <- ExceptT $ withForeignPtr session \s -> runExceptT $ checkStatus s status >> ExceptT (peekHeader header)
           let pixels = toInteger width * toInteger height
           when (pixels > toInteger maxPixels) $ throwError FTooLarge
-          action session imageHeader fileBytes (timeoutMs + fromInteger (nsPerPixel * pixels `div` 1000000)) releaseInput
+          action session imageHeader fileBytes (timeoutMs + fromInteger (nsPerPixel * pixels `div` 1000000)) releaseInput check
         r <$ either (const $ finalizeForeignPtr session) (const $ pure ()) r
   where
     nsPerPixel = case call of
@@ -301,23 +315,26 @@ withSession call limits@Limits {maxPixels, timeoutMs} input action =
 
 type Opener = Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
-withInput :: Limits -> Input -> (Int64 -> Opener -> IO () -> IO (Either Failure a)) -> IO (Either Failure a)
+withInput :: Limits -> Input -> (Int64 -> Opener -> IO () -> IO (Either Failure ()) -> IO (Either Failure a)) -> IO (Either Failure a)
 withInput limits@Limits {maxFileBytes} input action = case input of
   InputBytes bytes -> fromBytes bytes
-  InputReader size readAt -> fromReader size readAt $ pure ()
+  InputReader size readAt -> fromReader size readAt (pure ()) unchecked
   InputDIB dib -> withInput limits dib \fileBytes openSandbox ->
     action fileBytes \l session header -> #{poke sandbox_limits, input} l (#{const INPUT_DIB} :: Word32) >> openSandbox l session header
   InputHandle h -> fromHandle h $ pure ()
   InputFile path -> bracketOnError (openBinaryFile path ReadMode) hClose \h -> fromHandle h $ hClose h
+  InputEncrypted path args -> bracketOnError (openBinaryFile path ReadMode) hClose \h ->
+    decrypting h args >>= either (\e -> Left e <$ hClose h) (\(size, readAt, check) -> fromReader size readAt (hClose h) check)
   where
+    unchecked = pure $ Right ()
     fromHandle h close =
       tryIO (hFileSize h) >>= \case
-        Right size -> fromReader (fromInteger size) (\offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n) close
+        Right size -> fromReader (fromInteger size) (\offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n) close unchecked
         Left _ -> withCopy limits h close fromHandle
     fromBytes bytes = within (fromIntegral $ B.length bytes) (pure ()) \fileBytes -> do
       let (buf, len) = BI.toForeignPtr0 bytes
-      runOnce (touchForeignPtr buf) >>= action fileBytes (sandboxOpen (unsafeForeignPtrToPtr buf) (fromIntegral len))
-    fromReader size readAt close = within (fromIntegral size) close \fileBytes -> withReader size readAt close $ action fileBytes
+      runOnce (touchForeignPtr buf) >>= \releaseInput -> action fileBytes (sandboxOpen (unsafeForeignPtrToPtr buf) (fromIntegral len)) releaseInput unchecked
+    fromReader size readAt close check = within (fromIntegral size) close \fileBytes -> withReader size readAt close \openSandbox releaseInput -> action fileBytes openSandbox releaseInput check
     within fileBytes close run
       | fileBytes > maxFileBytes = Left FTooLarge <$ close
       | otherwise = run fileBytes
@@ -332,12 +349,52 @@ withCopy Limits {maxFileBytes, timeoutMs} h close action = do
   where
     remove (path, copy) = hClose copy >> void (tryIO $ removeFile path)
     copyTo copy copied = do
-      chunk <- B.hGetSome h 65536
+      chunk <- B.hGetSome h chunkSize
       let total = copied + fromIntegral (B.length chunk)
       if
         | B.null chunk -> pure $ Right ()
         | total > maxFileBytes -> pure $ Left FTooLarge
         | otherwise -> B.hPut copy chunk >> copyTo copy total
+
+decrypting :: Handle -> CryptoFileArgs -> IO (Either Failure (Word64, ReadAt, IO (Either Failure ())))
+decrypting h (CFArgs key nonce) = do
+  fileSize <- hFileSize h
+  case LC.sbInit key nonce of
+    Left e -> pure $ Left $ FRefused $ show $ FTCECryptoError e
+    Right initial
+      | fileSize < toInteger C.authTagSize -> pure $ Left $ FRefused $ show FTCEInvalidFileSize
+      | otherwise -> do
+          let size = fromInteger fileSize - fromIntegral C.authTagSize
+          stream <- newMVar (0, initial)
+          let readAt offset destination n = modifyMVar stream \(position, st) -> do
+                let (start, from) = if offset < position then (0, initial) else (position, st)
+                hSeek h AbsoluteSeek $ toInteger start
+                decrypt from (offset - start) skip >>= \case
+                  Nothing -> pure ((position, st), False)
+                  Just skipped ->
+                    decrypt skipped (fromIntegral n) (copyTo destination) >>= \case
+                      Nothing -> pure ((position, st), False)
+                      Just advanced -> pure ((offset + fromIntegral n, advanced), True)
+              check = modifyMVar stream \(position, st) -> do
+                hSeek h AbsoluteSeek $ toInteger position
+                decrypt st (size - position) skip >>= \case
+                  Nothing -> pure ((position, st), Left $ FRefused $ show FTCEInvalidFileSize)
+                  Just final -> do
+                    tag <- newTVarIO final >>= runExceptT . CF.hGetTag . CFHandle h . Just
+                    pure ((size, final), first (FRefused . show) tag)
+          pure $ Right (size, readAt, check)
+  where
+    skip _ _ = pure ()
+    copyTo destination at plain = BU.unsafeUseAsCStringLen plain \(p, len) -> copyBytes (destination `plusPtr` at) (castPtr p) len
+    decrypt st count write = do
+      decrypted <- newTVarIO st
+      let go done
+            | done >= count = Just <$> readTVarIO decrypted
+            | otherwise = do
+                let n = fromIntegral $ min chunkSize (count - done)
+                plain <- CF.hGet (CFHandle h $ Just decrypted) n
+                if B.length plain /= n then pure Nothing else write (fromIntegral done) plain >> go (done + fromIntegral n)
+      go 0
 
 withReader :: Word64 -> ReadAt -> IO () -> (Opener -> IO () -> IO a) -> IO a
 withReader size readAt close action
