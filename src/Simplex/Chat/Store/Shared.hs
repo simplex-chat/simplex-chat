@@ -110,6 +110,7 @@ data StoreError
   | SEGroupMemberNotFoundByMemberId {memberId :: MemberId}
   | SEMemberContactGroupMemberNotFound {contactId :: ContactId}
   | SEInvalidMemberRelationUpdate
+  | SEInvalidMemberStatusUpdate {groupMemberId :: GroupMemberId, currentStatus :: GroupMemberStatus}
   | SEGroupWithoutUser
   | SEDuplicateGroupMember
   | SEDuplicateMemberId

@@ -1474,8 +1474,8 @@ processChatCommand cxt nm = \case
                 cancelFilesInProgress user filesInfo
                 msgSigned <- sendDelDeleteConns
                 withFastStore' $ \db -> cleanupHostGroupLinkConn db user gInfo
-                withFastStore' $ \db -> updateGroupMemberStatus db userId membership GSMemGroupDeleted
-                pure $ CRGroupDeletedUser user gInfo {membership = membership {memberStatus = GSMemGroupDeleted}} msgSigned False
+                membership' <- withFastStore $ \db -> transitionMember db user membership MTGroupDeleted
+                pure $ CRGroupDeletedUser user gInfo {membership = membership'} msgSigned False
           | otherwise -> throwCmdError "keeping the conversation requires an active owner"
         _ -> throwCmdError "only full deletion or keeping the conversation is supported for groups"
       where
@@ -2996,23 +2996,23 @@ processChatCommand cxt nm = \case
               void $ withFastStore' $ \db -> createMemberConnection db userId fromMember agentConnId chatV peerChatVRange subMode
               pure agentConnId
             Just conn -> pure $ aConnId conn
-          withFastStore' $ \db -> do
-            updateGroupMemberStatus db userId fromMember GSMemAccepted
-            updateGroupMemberStatus db userId membership GSMemAccepted
+          withFastStore $ \db -> do
+            void $ transitionMember db user fromMember MTInvitationAccepted
+            void $ transitionMember db user membership MTInvitationAccepted
             -- MFAll is default for new groups
-            unless (enableNtfs == MFAll) $ updateGroupSettings db user groupId chatSettings {enableNtfs}
+            unless (enableNtfs == MFAll) $ liftIO $ updateGroupSettings db user groupId chatSettings {enableNtfs}
           void (withAgent $ \a -> joinConnection a nm (aUserId user) agentConnId (enableNtfs /= MFNone) connRequest dm PQSupportOff subMode)
             `catchAllErrors` \e -> do
-              withFastStore' $ \db -> do
-                updateGroupMemberStatus db userId fromMember GSMemInvited
-                updateGroupMemberStatus db userId membership GSMemInvited
+              withFastStore $ \db -> do
+                void $ transitionMember db user fromMember MTJoinFailed
+                void $ transitionMember db user membership MTJoinFailed
               throwError e
           updateCIGroupInvitationStatus user g CIGISAccepted `catchAllErrors` \case
             ChatErrorStore SEChatItemNotFoundByGroupId {} -> pure ()
             e -> eToView e
           pure $ CRUserAcceptedGroupSent user g {membership = membership {memberStatus = GSMemAccepted}} Nothing
         Left ct -> throwChatError $ CEContactNotActive ct
-  APIAcceptMember groupId gmId role -> withUser $ \user@User {userId} -> do
+  APIAcceptMember groupId gmId role -> withUser $ \user -> withGroupLock "acceptMember" groupId $ do
     (g@(GIK gInfo _), m) <- withFastStore $ \db -> (,) <$> getGroupInfoKeys db cxt user groupId <*> getGroupMemberById db cxt user gmId
     -- same rule as role change (moderators grant up to member); pending member's role is a stand-in, so treat it as member
     assertUserGroupRole gInfo $ roleRequiredToChange GRMember role
@@ -3025,18 +3025,17 @@ processChatCommand cxt nm = \case
             case memberAdmission >>= review of
               Just MCAll -> do
                 introduceToModerators cxt user g m
-                withFastStore' $ \db -> updateGroupMemberStatus db userId m GSMemPendingReview
-                let m' = m {memberStatus = GSMemPendingReview}
+                m' <- withFastStore $ \db -> transitionMember db user m MTReviewRequested
                 pure $ CRMemberAccepted user gInfo m'
               Nothing -> do
                 let msg = XGrpLinkAcpt GAAccepted role (memberId' m)
                 void $ sendDirectMemberMessage mConn msg groupId
                 introduceToRemaining cxt user g m {memberRole = role}
-                when (groupFeatureAllowed SGFHistory gInfo) $ sendHistory user gInfo m
-                (m', gInfo') <- withFastStore' $ \db -> do
-                  m' <- updateGroupMemberAccepted db user m GSMemConnected role
-                  gInfo' <- updateGroupMembersRequireAttention db user gInfo m m'
+                (m', gInfo') <- withFastStore $ \db -> do
+                  m' <- updateGroupMemberAccepted db user m MTApproved role
+                  gInfo' <- liftIO $ updateGroupMembersRequireAttention db user gInfo m m'
                   pure (m', gInfo')
+                when (groupFeatureAllowed SGFHistory gInfo) $ forM_ (admittedMember m') $ sendHistory user gInfo
                 -- create item in both scopes
                 createInternalChatItem user (CDGroupRcv gInfo' Nothing m') (CIRcvGroupEvent RGEMemberConnected) Nothing
                 let scopeInfo = Just GCSIMemberSupport {groupMember_ = Just m'}
@@ -3054,13 +3053,13 @@ processChatCommand cxt nm = \case
           forM_ (memberConn m) $ \mConn -> do
             let msg2 = XMsgNew $ mcSimple (MCText acceptedToGroupMessage)
             void $ sendDirectMemberMessage mConn msg2 groupId
-        when (memberCategory m == GCInviteeMember) $ do
+        when (memberCategory m == GCInviteeMember) $
           introduceToRemaining cxt user g m {memberRole = role}
-          when (groupFeatureAllowed SGFHistory gInfo) $ sendHistory user gInfo m
-        (m', gInfo') <- withFastStore' $ \db -> do
-          m' <- updateGroupMemberAccepted db user m newMemberStatus role
-          gInfo' <- updateGroupMembersRequireAttention db user gInfo m m'
+        (m', gInfo') <- withFastStore $ \db -> do
+          m' <- updateGroupMemberAccepted db user m reviewed role
+          gInfo' <- liftIO $ updateGroupMembersRequireAttention db user gInfo m m'
           pure (m', gInfo')
+        when (memberCategory m == GCInviteeMember && groupFeatureAllowed SGFHistory gInfo) $ forM_ (admittedMember m') $ sendHistory user gInfo
         -- create item in both scopes
         createInternalChatItem user (CDGroupRcv gInfo' Nothing m') (CIRcvGroupEvent RGEMemberConnected) Nothing
         let scopeInfo = Just GCSIMemberSupport {groupMember_ = Just m'}
@@ -3068,9 +3067,9 @@ processChatCommand cxt nm = \case
         createInternalChatItem user (CDGroupSnd gInfo' scopeInfo) (CISndGroupEvent gEvent) Nothing
         pure $ CRMemberAccepted user gInfo' m'
         where
-          newMemberStatus = case memberConn m of
-            Just c | connReady c -> GSMemConnected
-            _ -> GSMemAnnounced
+          reviewed = case memberConn m of
+            Just c | connReady c -> MTReviewed
+            _ -> MTReviewedAnnounced
       _ -> throwCmdError "member should be pending approval and invitee, or pending review and not invitee"
   APIDeleteMemberSupportChat groupId gmId -> withUser $ \user -> do
     (gInfo, m) <- withFastStore $ \db -> (,) <$> getGroupInfo db cxt user groupId <*> getGroupMemberById db cxt user gmId
@@ -3319,7 +3318,7 @@ processChatCommand cxt nm = \case
           -- MUST run before delMember so getGroupMemberFileInfo can still resolve file info under fullDelete.
           when withMessages $ deleteMessages user gInfo memsToDelete
           deleteMembersConnections' user memsToDelete True
-          (errs, deleted) <- lift $ partitionEithers <$> withStoreBatch' (\db -> map (delMember db) memsToDelete)
+          (errs, deleted) <- lift $ partitionEithers <$> withStoreBatch (\db -> map (delMember db) memsToDelete)
           let acis = map (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo)) $ rights cis_
           pure (errs, deleted, acis, signed)
           where
@@ -3331,7 +3330,7 @@ processChatCommand cxt nm = \case
                   let content = CISndGroupEvent $ SGEMemberDeleted groupMemberId (fromLocalProfile memberProfile)
                       ts = ciContentTexts content
                    in Just $ NewSndChatItemData msg content ts M.empty Nothing Nothing Nothing MPNormal
-            delMember db m = do
+            delMember db m = runExceptT . withExceptT ChatErrorStore $ do
               -- We're in a function used in batch member deletion, and since we're passing same gInfo for each member,
               -- voided result (updated group info) may have incorrect state of membersRequireAttention.
               -- To avoid complicating code by chaining group info updates,
@@ -3343,8 +3342,10 @@ processChatCommand cxt nm = \case
       deleteMessages user gInfo@GroupInfo {membership} ms
         | groupFeatureUserAllowed SGFFullDelete gInfo = deleteGroupMembersCIs user gInfo ms
         | otherwise = markGroupMembersCIsDeleted user gInfo ms membership
-  APILeaveGroup groupId -> withUser $ \user@User {userId} -> do
+  APILeaveGroup groupId -> withUser $ \user -> do
     g@(GIK gInfo@GroupInfo {membership} _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user groupId
+    unless (memberTransitionAllowed MTLeft $ memberStatus membership) $
+      throwError $ ChatErrorStore $ SEInvalidMemberStatusUpdate (groupMemberId' membership) (memberStatus membership)
     filesInfo <- withFastStore' $ \db -> getGroupFileInfo db user gInfo
     withGroupLock "leaveGroup" groupId $ do
       cancelFilesInProgress user filesInfo
@@ -3359,9 +3360,9 @@ processChatCommand cxt nm = \case
       deleteGroupLinkIfExists user gInfo'
       let relayRejected = useRelays' gInfo && isRelay membership
       -- member records are not deleted to keep history
-      withFastStore' $ \db -> do
-        updateGroupMemberStatus db userId membership GSMemLeft
-        when relayRejected $ updateRelayOwnStatus_ db gInfo RSRejected
+      withFastStore $ \db -> do
+        void $ transitionMember db user membership MTLeft
+        when relayRejected $ liftIO $ updateRelayOwnStatus_ db gInfo RSRejected
       let relayOwnStatus' = if relayRejected then Just RSRejected else relayOwnStatus gInfo
       pure $ CRLeftMemberUser user gInfo' {membership = membership {memberStatus = GSMemLeft}, relayOwnStatus = relayOwnStatus'}
     where

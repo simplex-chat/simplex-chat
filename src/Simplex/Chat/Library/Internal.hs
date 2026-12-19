@@ -1043,7 +1043,7 @@ acceptContactRequestAsync
 
 acceptGroupJoinRequestAsync :: User -> Int64 -> GroupInfoKeys -> InvitationId -> VersionRangeChat -> Profile -> Maybe ProofPresHeader -> Maybe XContactId -> Maybe MemberId -> Maybe SharedMsgId -> GroupAcceptance -> GroupMemberRole -> Maybe IncognitoProfile -> Maybe MemberKey -> Maybe GroupMember -> CM GroupMember
 acceptGroupJoinRequestAsync
-  user@User {userId}
+  user
   uclId
   (GIK gInfo@GroupInfo {groupProfile, membership, businessChat} gks)
   cReqInvId
@@ -1067,7 +1067,7 @@ acceptGroupJoinRequestAsync
       Just m -> do
         -- refresh the hash placeholder name from the authenticated join profile; role + key stay roster-authoritative
         withStore $ \db -> do
-          liftIO $ updateGroupMemberStatus db userId m initialStatus
+          void $ transitionMember db user m $ MTRejoined $ admissionAcceptance (memberAdmission groupProfile) gAccepted
           void $ updateMemberProfile db cxt user m presHeader_ cReqProfile
         pure (groupMemberId' m, memberId' m)
       Nothing -> withStore $ \db ->
@@ -1418,9 +1418,9 @@ buildGroupRoster mods = take maxGroupRosterSize $ mapMaybe rosterMember mods
       | isRosterRole memberRole = (\k -> RosterMember {memberId, key = MemberKey k, role = memberRole, privileges = 0}) <$> memberPubKey
       | otherwise = Nothing
 
-sendHistory :: User -> GroupInfo -> GroupMember -> CM ()
-sendHistory _ _ GroupMember {activeConn = Nothing} = throwChatError $ CEInternalError "member connection not active"
-sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just conn} = do
+sendHistory :: User -> GroupInfo -> AdmittedMember -> CM ()
+sendHistory user gInfo@GroupInfo {membership} admitted = do
+  conn <- maybe (throwChatError $ CEInternalError "member connection not active") pure activeConn
   (errs, items) <- partitionEithers <$> withStore' (\db -> getGroupHistoryItems db user gInfo m 100)
   (errs', fwdMsgsByItem) <- partitionEithers <$> mapM (tryAllErrors . itemForwardMsgs) items
   let errors = map ChatErrorStore errs <> errs'
@@ -1434,6 +1434,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
   forM_ batches $ \body ->
     void $ withAgent $ \a -> sendMessages a [(aConnId conn, PQEncOff, MsgFlags False, VRValue Nothing body)]
   where
+    m@GroupMember {activeConn} = fromAdmittedMember admitted
     welcomeElement :: CM (Maybe ByteString)
     welcomeElement = case descrEvent_ of
       Just descr ->
@@ -2249,40 +2250,40 @@ deleteMemberConnection' GroupMember {activeConn} waitDelivery = do
 
 deleteOrUpdateMemberRecord :: User -> GroupInfo -> GroupMember -> CM GroupInfo
 deleteOrUpdateMemberRecord user gInfo m =
-  withStore' $ \db -> deleteOrUpdateMemberRecordIO db user gInfo m
+  withStore $ \db -> deleteOrUpdateMemberRecordIO db user gInfo m
 
-deleteOrUpdateMemberRecordIO :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO GroupInfo
-deleteOrUpdateMemberRecordIO db user@User {userId} gInfo m = do
-  (gInfo', m') <- deleteSupportChatIfExists db user gInfo m
+deleteOrUpdateMemberRecordIO :: DB.Connection -> User -> GroupInfo -> GroupMember -> ExceptT StoreError IO GroupInfo
+deleteOrUpdateMemberRecordIO db user gInfo m = do
+  (gInfo', m') <- liftIO $ deleteSupportChatIfExists db user gInfo m
   if isRelay m'
-    then deleteGroupMember db user m'
+    then liftIO $ deleteGroupMember db user m'
     else
-      checkGroupMemberHasItems db user m' >>= \case
-        Just _ -> updateGroupMemberStatus db userId m' GSMemRemoved
+      liftIO (checkGroupMemberHasItems db user m') >>= \case
+        Just _ -> void $ transitionMember db user m' MTRemoved
         Nothing
           | useRelays' gInfo -> updateGroupMemberRemovedAt db user m'
-          | otherwise -> deleteGroupMember db user m'
+          | otherwise -> liftIO $ deleteGroupMember db user m'
   pure gInfo'
 
 -- Unlike deleteOrUpdateMemberRecord, skips checkGroupMemberHasItems.
 fullyDeleteMemberRecord :: User -> GroupInfo -> GroupMember -> CM GroupInfo
 fullyDeleteMemberRecord user gInfo m =
-  withStore' $ \db -> fullyDeleteMemberRecordIO db user gInfo m
+  withStore $ \db -> fullyDeleteMemberRecordIO db user gInfo m
 
-fullyDeleteMemberRecordIO :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO GroupInfo
+fullyDeleteMemberRecordIO :: DB.Connection -> User -> GroupInfo -> GroupMember -> ExceptT StoreError IO GroupInfo
 fullyDeleteMemberRecordIO db user gInfo m = do
-  (gInfo', m') <- deleteSupportChatIfExists db user gInfo m
+  (gInfo', m') <- liftIO $ deleteSupportChatIfExists db user gInfo m
   if useRelays' gInfo && not (isRelay m')
     then updateGroupMemberRemovedAt db user m'
-    else deleteGroupMember db user m'
+    else liftIO $ deleteGroupMember db user m'
   pure gInfo'
 
-updateMemberRecordDeleted :: User -> GroupInfo -> GroupMember -> GroupMemberStatus -> CM GroupInfo
-updateMemberRecordDeleted user@User {userId} gInfo m newStatus =
-  withStore' $ \db -> do
-    (gInfo', m') <- deleteSupportChatIfExists db user gInfo m
-    updateGroupMemberStatus db userId m' newStatus
-    deactivateRelay_ db m
+updateMemberRecordDeleted :: User -> GroupInfo -> GroupMember -> MemberTransition -> CM GroupInfo
+updateMemberRecordDeleted user gInfo m transition =
+  withStore $ \db -> do
+    void $ transitionMember db user m transition
+    (gInfo', _) <- liftIO $ deleteSupportChatIfExists db user gInfo m
+    liftIO $ deactivateRelay_ db m
     pure gInfo'
 
 deactivateRelay_ :: DB.Connection -> GroupMember -> IO ()
@@ -2420,8 +2421,11 @@ groupMsgSigning sign (GIK gInfo@GroupInfo {membership = GroupMember {memberId}} 
   | otherwise = Nothing
   where
     memberPrivKey' = memberPrivKey gks
-    tag = toCMEventTag evt
-    shouldSign = requiresSignature tag || (sign && signableContent tag) || badgePresented
+    shouldSign = badgePresented || case eventSignature $ eventPolicy (groupKind gInfo) (toCMEventTag evt) of
+      SigRequired -> True
+      SigRequiredKnownKey -> True
+      SigSignable -> sign
+      SigNone -> False
     badgePresented = case evt of
       XGrpMemInfo _ Profile {badge} -> isJust badge
       XGrpAcpt _ _ (Just Profile {badge}) -> isJust badge
@@ -2926,7 +2930,7 @@ memberSendAction gInfo@GroupInfo {membership} events members m@GroupMember {memb
       GCPostMember -> forwardSupportedOrPending (invitedByGroupMemberId m)
       where
         forwardSupportedOrPending invitingMemberId_
-          | hasInvitingMember && all isForwardedGroupMsg events = Just MSAForwarded
+          | hasInvitingMember && all forwardable events = Just MSAForwarded
           | any isXGrpMsgForward events = Nothing
           | otherwise = Just MSAPending
           where
@@ -2938,6 +2942,9 @@ memberSendAction gInfo@GroupInfo {membership} events members m@GroupMember {memb
             isXGrpMsgForward event = case event of
               XGrpMsgForward {} -> True
               _ -> False
+            forwardable event = case event of
+              XMsgNew MsgContainer {file = Just FileInvitation {fileInline = Just _}} -> False
+              _ -> eventRoute (eventPolicy GKPeer $ toCMEventTag event) == RouteDirectOrForwarded
 
 -- Should match memberSendAction logic
 readyMemberConn :: GroupMember -> Maybe (GroupMemberId, Connection)

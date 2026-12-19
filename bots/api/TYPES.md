@@ -4845,6 +4845,11 @@ MemberContactGroupMemberNotFound:
 InvalidMemberRelationUpdate:
 - type: "invalidMemberRelationUpdate"
 
+InvalidMemberStatusUpdate:
+- type: "invalidMemberStatusUpdate"
+- groupMemberId: int64
+- currentStatus: [GroupMemberStatus](#groupmemberstatus)
+
 GroupWithoutUser:
 - type: "groupWithoutUser"
 

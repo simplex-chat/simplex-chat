@@ -45,6 +45,7 @@ import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Short as SB
 import Data.Functor (($>))
 import Data.Int (Int64)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.String (fromString)
@@ -545,6 +546,12 @@ data GroupInfo = GroupInfo
 
 useRelays' :: GroupInfo -> Bool
 useRelays' GroupInfo {useRelays} = isTrue useRelays
+
+data GroupKind = GKPeer | GKRelays
+  deriving (Eq, Show)
+
+groupKind :: GroupInfo -> GroupKind
+groupKind gInfo = if useRelays' gInfo then GKRelays else GKPeer
 
 publicGroup' :: GroupInfo -> Maybe PublicGroupProfile
 publicGroup' g@GroupInfo {groupProfile = GroupProfile {publicGroup}} = if useRelays' g then publicGroup else Nothing
@@ -1452,7 +1459,7 @@ data GroupMemberStatus
   | GSMemConnected -- member created the group connection with the inviting member
   | GSMemComplete -- host confirmed (x.grp.mem.all) that a member (User, Invitee and PostMember) created group connections with all previous members
   | GSMemCreator -- user member that created the group (only GCUserMember)
-  deriving (Eq, Show, Ord)
+  deriving (Eq, Show, Ord, Enum, Bounded)
 
 instance FromField GroupMemberStatus where fromField = fromTextField_ textDecode
 
@@ -1466,11 +1473,79 @@ instance ToJSON GroupMemberStatus where
   toEncoding = JE.text . textEncode
 
 acceptanceToStatus :: Maybe GroupMemberAdmission -> GroupAcceptance -> GroupMemberStatus
-acceptanceToStatus memberAdmission groupAcceptance
-  | groupAcceptance == GAPendingApproval = GSMemPendingApproval
-  | groupAcceptance == GAPendingReview = GSMemPendingReview
-  | (memberAdmission >>= review) == Just MCAll = GSMemPendingReview
-  | otherwise = GSMemAccepted
+acceptanceToStatus memberAdmission = acceptanceStatus . admissionAcceptance memberAdmission
+
+admissionAcceptance :: Maybe GroupMemberAdmission -> GroupAcceptance -> GroupAcceptance
+admissionAcceptance memberAdmission = \case
+  GAAccepted | (memberAdmission >>= review) == Just MCAll -> GAPendingReview
+  groupAcceptance -> groupAcceptance
+
+acceptanceStatus :: GroupAcceptance -> GroupMemberStatus
+acceptanceStatus = \case
+  GAAccepted -> GSMemAccepted
+  GAPendingApproval -> GSMemPendingApproval
+  GAPendingReview -> GSMemPendingReview
+
+data MemberTransition
+  = MTInvitationAccepted
+  | MTJoinFailed
+  | MTLinkInvited GroupAcceptance
+  | MTLinkRejected
+  | MTRejoined GroupAcceptance
+  | MTConnected
+  | MTApproved
+  | MTReviewed
+  | MTReviewedAnnounced
+  | MTReviewRequested
+  | MTAccepted
+  | MTAcceptedAnnounced
+  | MTAdmitted
+  | MTAdmittedForReview
+  | MTAnnounced
+  | MTAnnouncedForReview
+  | MTIntroducedByRelay
+  | MTIntroInvited
+  | MTRelayRejected
+  | MTLeft
+  | MTRemoved
+  | MTGroupDeleted
+  deriving (Eq, Show)
+
+data MemberTransitionRule = MemberTransitionRule
+  { transitionFrom :: NonEmpty GroupMemberStatus,
+    transitionTo :: GroupMemberStatus
+  }
+  deriving (Eq, Show)
+
+memberTransitionRule :: MemberTransition -> MemberTransitionRule
+memberTransitionRule = \case
+  MTInvitationAccepted -> MemberTransitionRule (GSMemInvited :| [GSMemAccepted]) GSMemAccepted
+  MTJoinFailed -> MemberTransitionRule (GSMemAccepted :| []) GSMemInvited
+  MTLinkInvited a -> MemberTransitionRule (GSMemUnknown :| [GSMemAccepted, GSMemPendingApproval, GSMemPendingReview, GSMemRejected]) (acceptanceStatus a)
+  MTLinkRejected -> MemberTransitionRule (GSMemUnknown :| [GSMemRejected]) GSMemRejected
+  MTRejoined a -> MemberTransitionRule (GSMemUnknown :| [GSMemAccepted, GSMemConnected]) (acceptanceStatus a)
+  MTConnected -> MemberTransitionRule (GSMemAccepted :| [GSMemIntroInvited, GSMemAnnounced, GSMemConnected]) GSMemConnected
+  MTApproved -> MemberTransitionRule (GSMemPendingApproval :| []) GSMemConnected
+  MTReviewed -> MemberTransitionRule (GSMemPendingReview :| []) GSMemConnected
+  MTReviewedAnnounced -> MemberTransitionRule (GSMemPendingReview :| []) GSMemAnnounced
+  MTReviewRequested -> MemberTransitionRule (GSMemPendingApproval :| []) GSMemPendingReview
+  MTAccepted -> MemberTransitionRule every GSMemConnected
+  MTAcceptedAnnounced -> MemberTransitionRule every GSMemAnnounced
+  MTAdmitted -> MemberTransitionRule every GSMemConnected
+  MTAdmittedForReview -> MemberTransitionRule every GSMemPendingReview
+  MTAnnounced -> MemberTransitionRule (GSMemUnknown :| []) GSMemAnnounced
+  MTAnnouncedForReview -> MemberTransitionRule (GSMemUnknown :| []) GSMemPendingReview
+  MTIntroducedByRelay -> MemberTransitionRule (GSMemUnknown :| [GSMemIntroduced, GSMemAnnounced]) GSMemIntroduced
+  MTIntroInvited -> MemberTransitionRule (GSMemIntroduced :| [GSMemAnnounced, GSMemUnknown]) GSMemIntroInvited
+  MTRelayRejected -> MemberTransitionRule (GSMemInvited :| []) GSMemLeft
+  MTLeft -> MemberTransitionRule (GSMemUnknown :| [GSMemPendingApproval, GSMemPendingReview, GSMemIntroduced, GSMemIntroInvited, GSMemAccepted, GSMemAnnounced, GSMemConnected, GSMemComplete, GSMemCreator]) GSMemLeft
+  MTRemoved -> MemberTransitionRule (GSMemRejected :| [GSMemRemoved, GSMemLeft, GSMemUnknown, GSMemInvited, GSMemPendingApproval, GSMemPendingReview, GSMemIntroduced, GSMemIntroInvited, GSMemAccepted, GSMemAnnounced, GSMemConnected, GSMemComplete, GSMemCreator]) GSMemRemoved
+  MTGroupDeleted -> MemberTransitionRule (GSMemPendingApproval :| [GSMemPendingReview, GSMemConnected, GSMemComplete, GSMemCreator]) GSMemGroupDeleted
+  where
+    every = minBound :| [succ minBound ..]
+
+memberTransitionAllowed :: MemberTransition -> GroupMemberStatus -> Bool
+memberTransitionAllowed t s = s `elem` transitionFrom (memberTransitionRule t)
 
 memberActive :: GroupMember -> Bool
 memberActive m = case memberStatus m of

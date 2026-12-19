@@ -1309,6 +1309,16 @@ SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
             UPDATE group_members
+            SET member_id = ?,
+                member_role = ?,
+                updated_at = ?
+            WHERE group_member_id = ?
+          
+Plan:
+SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+            UPDATE group_members
             SET member_role = 'owner'
             WHERE member_category = 'user'
               AND group_id IN (
@@ -1987,6 +1997,15 @@ INDEX 1
 SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
 INDEX 2
 SEARCH group_members USING INDEX idx_group_members_contact_id (contact_id=?)
+
+Query: 
+          UPDATE group_members
+          SET member_status = ?, updated_at = ?
+          WHERE user_id = ? AND group_member_id = ? AND member_status = ?
+          RETURNING updated_at
+        
+Plan:
+SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
           UPDATE group_members
@@ -4810,6 +4829,18 @@ SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
 Query: 
         UPDATE group_members
         SET member_category = ?,
+            invited_by_group_member_id = ?,
+            peer_chat_min_version = ?,
+            peer_chat_max_version = ?,
+            updated_at = ?
+        WHERE user_id = ? AND group_member_id = ?
+      
+Plan:
+SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+        UPDATE group_members
+        SET member_category = ?,
             member_status = ?,
             invited_by_group_member_id = ?,
             peer_chat_min_version = ?,
@@ -4840,6 +4871,16 @@ Query:
         UPDATE group_members
         SET member_status = ?,
             peer_chat_min_version = ?,
+            peer_chat_max_version = ?,
+            updated_at = ?
+        WHERE user_id = ? AND group_member_id = ?
+      
+Plan:
+SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+        UPDATE group_members
+        SET peer_chat_min_version = ?,
             peer_chat_max_version = ?,
             updated_at = ?
         WHERE user_id = ? AND group_member_id = ?
@@ -8889,6 +8930,10 @@ Query: SELECT member_status FROM group_members WHERE member_role = 'relay'
 Plan:
 SCAN group_members
 
+Query: SELECT member_status FROM group_members WHERE user_id = ? AND group_member_id = ?
+Plan:
+SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: SELECT member_status, removed_at FROM group_members WHERE local_display_name = ?
 Plan:
 SCAN group_members
@@ -9483,6 +9528,10 @@ Plan:
 SCAN group_members
 
 Query: UPDATE group_members SET member_security_code = ?, member_security_code_verified_at = ?, updated_at = ? WHERE user_id = ? AND group_member_id = ?
+Plan:
+SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE group_members SET removed_at = ? WHERE group_member_id = ?
 Plan:
 SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
 

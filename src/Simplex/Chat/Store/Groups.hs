@@ -152,8 +152,10 @@ module Simplex.Chat.Store.Groups
     setPublicMemberCount,
     setGroupRootKey,
     updateRelayGroupKeys,
-    updateGroupMemberStatus,
-    updateGroupMemberStatusById,
+    transitionMember,
+    AdmittedMember,
+    admittedMember,
+    fromAdmittedMember,
     updateGroupMemberRemovedAt,
     updateGroupMemberAccepted,
     deleteGroupMemberSupportChat,
@@ -811,17 +813,17 @@ updatePreparedGroupUser db cxt user gInfo@GroupInfo {groupId, membership} hostMe
 updatePreparedUserAndHostMembersInvited :: DB.Connection -> StoreCxt -> User -> GroupInfo -> GroupMember -> GroupLinkInvitation -> ExceptT StoreError IO (GroupInfo, GroupMember)
 updatePreparedUserAndHostMembersInvited db cxt user gInfo hostMember GroupLinkInvitation {fromMember, fromMemberKey, fromMemberName, invitedMember, groupProfile, accepted, business} = do
   let fromMemberProfile = profileFromName fromMemberName
-      initialStatus = maybe GSMemAccepted (acceptanceToStatus $ memberAdmission groupProfile) accepted
-  r@(_, hostMember') <- updatePreparedUserAndHostMembers' db cxt user gInfo hostMember fromMember fromMemberProfile invitedMember groupProfile business initialStatus
+      acceptance = maybe GAAccepted (admissionAcceptance $ memberAdmission groupProfile) accepted
+  r@(_, hostMember') <- updatePreparedUserAndHostMembers' db cxt user gInfo hostMember fromMember fromMemberProfile invitedMember groupProfile business (MTLinkInvited acceptance)
   forM_ fromMemberKey $ \(MemberKey k) -> liftIO $ setMemberPubKey db (groupMemberId' hostMember') k
   pure r
 
 updatePreparedUserAndHostMembersRejected :: DB.Connection -> StoreCxt -> User -> GroupInfo -> GroupMember -> GroupLinkRejection -> ExceptT StoreError IO (GroupInfo, GroupMember)
 updatePreparedUserAndHostMembersRejected db cxt user gInfo hostMember GroupLinkRejection {fromMember = fromMember@MemberIdRole {memberId}, invitedMember, groupProfile} = do
   let fromMemberProfile = profileFromName $ nameFromMemberId memberId
-  updatePreparedUserAndHostMembers' db cxt user gInfo hostMember fromMember fromMemberProfile invitedMember groupProfile Nothing GSMemRejected
+  updatePreparedUserAndHostMembers' db cxt user gInfo hostMember fromMember fromMemberProfile invitedMember groupProfile Nothing MTLinkRejected
 
-updatePreparedUserAndHostMembers' :: DB.Connection -> StoreCxt -> User -> GroupInfo -> GroupMember -> MemberIdRole -> Profile -> MemberIdRole -> GroupProfile -> Maybe BusinessChatInfo -> GroupMemberStatus -> ExceptT StoreError IO (GroupInfo, GroupMember)
+updatePreparedUserAndHostMembers' :: DB.Connection -> StoreCxt -> User -> GroupInfo -> GroupMember -> MemberIdRole -> Profile -> MemberIdRole -> GroupProfile -> Maybe BusinessChatInfo -> MemberTransition -> ExceptT StoreError IO (GroupInfo, GroupMember)
 updatePreparedUserAndHostMembers'
   db
   cxt
@@ -833,10 +835,11 @@ updatePreparedUserAndHostMembers'
   invitedMember
   groupProfile
   business
-  membershipStatus = do
+  membershipTransition = do
     currentTs <- liftIO getCurrentTime
     -- For channels, don't regress membership status if already connected via another relay
-    unless (memberStatus membership == GSMemConnected) $
+    unless (memberStatus membership == GSMemConnected) $ do
+      void $ transitionMember db user membership membershipTransition
       liftIO $ updateUserMember currentTs
     hostMember' <- updateHostMember currentTs
     when (not (useRelays' gInfo) && gp /= groupProfile) $
@@ -854,11 +857,10 @@ updatePreparedUserAndHostMembers'
             UPDATE group_members
             SET member_id = ?,
                 member_role = ?,
-                member_status = ?,
                 updated_at = ?
             WHERE group_member_id = ?
           |]
-          (memberId, memberRole, membershipStatus, currentTs, groupMemberId' membership)
+          (memberId, memberRole, currentTs, groupMemberId' membership)
       updateHostMember currentTs = do
         _ <- updateMemberProfile db cxt user hostMember Nothing fromMemberProfile
         let MemberIdRole memberId memberRole = fromMember
@@ -2387,45 +2389,47 @@ updateRelayGroupKeys db user@User {userId} gInfo PublicGroupProfile {groupType, 
         "UPDATE group_members SET member_pub_key = ?, updated_at = ? WHERE group_member_id = ?"
         (ownerKey, currentTs, ownerGMId)
 
-updateGroupMemberStatus :: DB.Connection -> UserId -> GroupMember -> GroupMemberStatus -> IO ()
-updateGroupMemberStatus db userId GroupMember {groupMemberId} = updateGroupMemberStatusById db userId groupMemberId
+transitionMember :: DB.Connection -> User -> GroupMember -> MemberTransition -> ExceptT StoreError IO GroupMember
+transitionMember db User {userId} m@GroupMember {groupMemberId} t = do
+  status <-
+    ExceptT . firstRow fromOnly (SEGroupMemberNotFound groupMemberId) $
+      DB.query db "SELECT member_status FROM group_members WHERE user_id = ? AND group_member_id = ?" (userId, groupMemberId)
+  unless (memberTransitionAllowed t status) $ throwError $ SEInvalidMemberStatusUpdate groupMemberId status
+  currentTs <- liftIO getCurrentTime
+  let status' = transitionTo $ memberTransitionRule t
+  updatedAt <-
+    ExceptT . firstRow fromOnly (SEInvalidMemberStatusUpdate groupMemberId status) $
+      DB.query
+        db
+        [sql|
+          UPDATE group_members
+          SET member_status = ?, updated_at = ?
+          WHERE user_id = ? AND group_member_id = ? AND member_status = ?
+          RETURNING updated_at
+        |]
+        (status', currentTs, userId, groupMemberId, status)
+  pure m {memberStatus = status', updatedAt}
 
-updateGroupMemberStatusById :: DB.Connection -> UserId -> GroupMemberId -> GroupMemberStatus -> IO ()
-updateGroupMemberStatusById db userId groupMemberId memStatus = do
-  currentTs <- getCurrentTime
-  DB.execute
-    db
-    [sql|
-      UPDATE group_members
-      SET member_status = ?, updated_at = ?
-      WHERE user_id = ? AND group_member_id = ?
-    |]
-    (memStatus, currentTs, userId, groupMemberId)
+newtype AdmittedMember = AdmittedMember GroupMember
 
-updateGroupMemberRemovedAt :: DB.Connection -> User -> GroupMember -> IO ()
-updateGroupMemberRemovedAt db User {userId} GroupMember {groupMemberId} = do
-  currentTs <- getCurrentTime
-  DB.execute
-    db
-    [sql|
-      UPDATE group_members
-      SET member_status = ?, removed_at = ?, updated_at = ?
-      WHERE user_id = ? AND group_member_id = ?
-    |]
-    (GSMemRemoved, currentTs, currentTs, userId, groupMemberId)
+admittedMember :: GroupMember -> Maybe AdmittedMember
+admittedMember m
+  | memberCurrent m = Just $ AdmittedMember m
+  | otherwise = Nothing
 
-updateGroupMemberAccepted :: DB.Connection -> User -> GroupMember -> GroupMemberStatus -> GroupMemberRole -> IO GroupMember
-updateGroupMemberAccepted db User {userId} m@GroupMember {groupMemberId} status role = do
-  currentTs <- getCurrentTime
-  DB.execute
-    db
-    [sql|
-      UPDATE group_members
-      SET member_status = ?, member_role = ?, updated_at = ?
-      WHERE user_id = ? AND group_member_id = ?
-    |]
-    (status, role, currentTs, userId, groupMemberId)
-  pure m {memberStatus = status, memberRole = role, updatedAt = currentTs}
+fromAdmittedMember :: AdmittedMember -> GroupMember
+fromAdmittedMember (AdmittedMember m) = m
+
+updateGroupMemberRemovedAt :: DB.Connection -> User -> GroupMember -> ExceptT StoreError IO ()
+updateGroupMemberRemovedAt db user m = do
+  GroupMember {groupMemberId, updatedAt} <- transitionMember db user m MTRemoved
+  liftIO $ DB.execute db "UPDATE group_members SET removed_at = ? WHERE group_member_id = ?" (updatedAt, groupMemberId)
+
+updateGroupMemberAccepted :: DB.Connection -> User -> GroupMember -> MemberTransition -> GroupMemberRole -> ExceptT StoreError IO GroupMember
+updateGroupMemberAccepted db user m t role = do
+  m' <- transitionMember db user m t
+  liftIO $ updateGroupMemberRole db user m' role
+  pure (m' :: GroupMember) {memberRole = role}
 
 deleteGroupMemberSupportChat :: DB.Connection -> GroupMember -> IO GroupMember
 deleteGroupMemberSupportChat db m@GroupMember {groupMemberId} = do
@@ -3640,6 +3644,7 @@ createLinkOwnerMember db cxt user@User {userId, userContactId} GroupInfo {groupI
 -- an in-band relayed intro would let a compromised relay substitute them.
 updatePreparedChannelMember :: DB.Connection -> StoreCxt -> User -> GroupMember -> MemberInfo -> Maybe ProofPresHeader -> ExceptT StoreError IO GroupMember
 updatePreparedChannelMember db cxt user@User {userId} member@GroupMember {groupMemberId, memberChatVRange} MemberInfo {v, profile} presHeader_ = do
+  _ <- transitionMember db user member MTIntroducedByRelay
   _ <- updateMemberProfile db cxt user member presHeader_ profile
   currentTs <- liftIO getCurrentTime
   liftIO $
@@ -3647,19 +3652,19 @@ updatePreparedChannelMember db cxt user@User {userId} member@GroupMember {groupM
       db
       [sql|
         UPDATE group_members
-        SET member_status = ?,
-            peer_chat_min_version = ?,
+        SET peer_chat_min_version = ?,
             peer_chat_max_version = ?,
             updated_at = ?
         WHERE user_id = ? AND group_member_id = ?
       |]
-      (GSMemIntroduced, minV, maxV, currentTs, userId, groupMemberId)
+      (minV, maxV, currentTs, userId, groupMemberId)
   getGroupMemberById db cxt user groupMemberId
   where
     VersionRange minV maxV = maybe memberChatVRange fromChatVRange v
 
-updateUnknownMemberAnnounced :: DB.Connection -> StoreCxt -> User -> GroupMember -> GroupMember -> MemberInfo -> Maybe ProofPresHeader -> GroupMemberStatus -> ExceptT StoreError IO GroupMember
-updateUnknownMemberAnnounced db cxt user@User {userId} invitingMember unknownMember@GroupMember {groupMemberId, memberChatVRange} MemberInfo {memberRole, v, profile, memberKey} presHeader_ status = do
+updateUnknownMemberAnnounced :: DB.Connection -> StoreCxt -> User -> GroupMember -> GroupMember -> MemberInfo -> Maybe ProofPresHeader -> MemberTransition -> ExceptT StoreError IO GroupMember
+updateUnknownMemberAnnounced db cxt user@User {userId} invitingMember unknownMember@GroupMember {groupMemberId, memberChatVRange} MemberInfo {memberRole, v, profile, memberKey} presHeader_ transition = do
+  _ <- transitionMember db user unknownMember transition
   _ <- updateMemberProfile db cxt user unknownMember presHeader_ profile
   currentTs <- liftIO getCurrentTime
   liftIO $
@@ -3669,7 +3674,6 @@ updateUnknownMemberAnnounced db cxt user@User {userId} invitingMember unknownMem
         UPDATE group_members
         SET member_role = ?,
             member_category = ?,
-            member_status = ?,
             invited_by_group_member_id = ?,
             peer_chat_min_version = ?,
             peer_chat_max_version = ?,
@@ -3677,7 +3681,7 @@ updateUnknownMemberAnnounced db cxt user@User {userId} invitingMember unknownMem
             updated_at = ?
         WHERE user_id = ? AND group_member_id = ?
       |]
-      ( (memberRole, GCPostMember, status, groupMemberId' invitingMember)
+      ( (memberRole, GCPostMember, groupMemberId' invitingMember)
           :. (minV, maxV, memberPubKey_, currentTs, userId, groupMemberId)
       )
   getGroupMemberById db cxt user groupMemberId
@@ -3687,8 +3691,9 @@ updateUnknownMemberAnnounced db cxt user@User {userId} invitingMember unknownMem
 
 -- Like updateUnknownMemberAnnounced but preserves member_role and member_pub_key
 -- (roster-established for moderators/admins; the dissemination carries only the profile).
-updateRosterMemberAnnounced :: DB.Connection -> StoreCxt -> User -> GroupMember -> GroupMember -> MemberInfo -> Maybe ProofPresHeader -> GroupMemberStatus -> ExceptT StoreError IO GroupMember
-updateRosterMemberAnnounced db cxt user@User {userId} invitingMember unknownMember@GroupMember {groupMemberId, memberChatVRange} MemberInfo {v, profile} presHeader_ status = do
+updateRosterMemberAnnounced :: DB.Connection -> StoreCxt -> User -> GroupMember -> GroupMember -> MemberInfo -> Maybe ProofPresHeader -> MemberTransition -> ExceptT StoreError IO GroupMember
+updateRosterMemberAnnounced db cxt user@User {userId} invitingMember unknownMember@GroupMember {groupMemberId, memberChatVRange} MemberInfo {v, profile} presHeader_ transition = do
+  _ <- transitionMember db user unknownMember transition
   _ <- updateMemberProfile db cxt user unknownMember presHeader_ profile
   currentTs <- liftIO getCurrentTime
   liftIO $
@@ -3697,14 +3702,13 @@ updateRosterMemberAnnounced db cxt user@User {userId} invitingMember unknownMemb
       [sql|
         UPDATE group_members
         SET member_category = ?,
-            member_status = ?,
             invited_by_group_member_id = ?,
             peer_chat_min_version = ?,
             peer_chat_max_version = ?,
             updated_at = ?
         WHERE user_id = ? AND group_member_id = ?
       |]
-      ((GCPostMember, status, groupMemberId' invitingMember) :. (minV, maxV, currentTs, userId, groupMemberId))
+      ((GCPostMember, groupMemberId' invitingMember) :. (minV, maxV, currentTs, userId, groupMemberId))
   getGroupMemberById db cxt user groupMemberId
   where
     VersionRange minV maxV = maybe memberChatVRange fromChatVRange v

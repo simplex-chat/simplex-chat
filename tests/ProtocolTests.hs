@@ -8,16 +8,18 @@
 
 module ProtocolTests where
 
+import Control.Monad (forM_)
 import qualified Data.Aeson as J
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import Data.List (isInfixOf)
 import qualified Data.List.NonEmpty as L
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
 import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData)
 import Simplex.Chat.Protocol
+import Simplex.Chat.Store.Groups (admittedMember)
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
@@ -41,6 +43,199 @@ protocolTests = do
   forwardDepthTests
   preferencesJSONTests
   connectTargetTests
+  groupEventPolicyTests
+  groupEventAuthorTests
+  memberTransitionTests
+
+memberTransitionTests :: Spec
+memberTransitionTests = describe "member status transitions" $ do
+  forM_ rules $ \(t, from, to) ->
+    it (show t) $ do
+      memberTransitionRule t `shouldBe` MemberTransitionRule from to
+      forM_ (L.toList every) $ \s -> memberTransitionAllowed t s `shouldBe` (s `elem` from)
+  it "transitions that start also from their own status" $
+    [t | (t, from, to) <- rules, to `elem` from] `shouldBe` repeatable
+  it "admitted members have a current status" $
+    forM_ (L.toList every) $ \s ->
+      isJust (admittedMember (testMember GRMember GCInviteeMember) {memberStatus = s}) `shouldBe` memberCurrent' s
+  where
+    rules :: [(MemberTransition, L.NonEmpty GroupMemberStatus, GroupMemberStatus)]
+    rules =
+      [ (MTInvitationAccepted, [GSMemInvited, GSMemAccepted], GSMemAccepted),
+        (MTJoinFailed, [GSMemAccepted], GSMemInvited),
+        (MTLinkInvited GAAccepted, linkInvited, GSMemAccepted),
+        (MTLinkInvited GAPendingApproval, linkInvited, GSMemPendingApproval),
+        (MTLinkInvited GAPendingReview, linkInvited, GSMemPendingReview),
+        (MTLinkRejected, [GSMemUnknown, GSMemRejected], GSMemRejected),
+        (MTRejoined GAAccepted, rejoined, GSMemAccepted),
+        (MTRejoined GAPendingApproval, rejoined, GSMemPendingApproval),
+        (MTRejoined GAPendingReview, rejoined, GSMemPendingReview),
+        (MTConnected, [GSMemAccepted, GSMemIntroInvited, GSMemAnnounced, GSMemConnected], GSMemConnected),
+        (MTApproved, [GSMemPendingApproval], GSMemConnected),
+        (MTReviewed, [GSMemPendingReview], GSMemConnected),
+        (MTReviewedAnnounced, [GSMemPendingReview], GSMemAnnounced),
+        (MTReviewRequested, [GSMemPendingApproval], GSMemPendingReview),
+        (MTAccepted, every, GSMemConnected),
+        (MTAcceptedAnnounced, every, GSMemAnnounced),
+        (MTAdmitted, every, GSMemConnected),
+        (MTAdmittedForReview, every, GSMemPendingReview),
+        (MTAnnounced, [GSMemUnknown], GSMemAnnounced),
+        (MTAnnouncedForReview, [GSMemUnknown], GSMemPendingReview),
+        (MTIntroducedByRelay, [GSMemUnknown, GSMemIntroduced, GSMemAnnounced], GSMemIntroduced),
+        (MTIntroInvited, [GSMemIntroduced, GSMemAnnounced, GSMemUnknown], GSMemIntroInvited),
+        (MTRelayRejected, [GSMemInvited], GSMemLeft),
+        (MTLeft, [GSMemUnknown, GSMemPendingApproval, GSMemPendingReview, GSMemIntroduced, GSMemIntroInvited, GSMemAccepted, GSMemAnnounced, GSMemConnected, GSMemComplete, GSMemCreator], GSMemLeft),
+        (MTRemoved, [GSMemRejected, GSMemRemoved, GSMemLeft, GSMemUnknown, GSMemInvited, GSMemPendingApproval, GSMemPendingReview, GSMemIntroduced, GSMemIntroInvited, GSMemAccepted, GSMemAnnounced, GSMemConnected, GSMemComplete, GSMemCreator], GSMemRemoved),
+        (MTGroupDeleted, [GSMemPendingApproval, GSMemPendingReview, GSMemConnected, GSMemComplete, GSMemCreator], GSMemGroupDeleted)
+      ]
+    linkInvited = [GSMemUnknown, GSMemAccepted, GSMemPendingApproval, GSMemPendingReview, GSMemRejected]
+    rejoined = [GSMemUnknown, GSMemAccepted, GSMemConnected]
+    every = [minBound .. maxBound]
+    repeatable =
+      [ MTInvitationAccepted,
+        MTLinkInvited GAAccepted,
+        MTLinkInvited GAPendingApproval,
+        MTLinkInvited GAPendingReview,
+        MTLinkRejected,
+        MTRejoined GAAccepted,
+        MTConnected,
+        MTAccepted,
+        MTAcceptedAnnounced,
+        MTAdmitted,
+        MTAdmittedForReview,
+        MTIntroducedByRelay,
+        MTRemoved
+      ]
+
+groupEventAuthorTests :: Spec
+groupEventAuthorTests = describe "group event author" $
+  forM_ allowedSenders $ \(author, allowed) ->
+    it (show author) $
+      map fst (filter (eventAuthorAllowed author . snd) senders) `shouldBe` allowed
+  where
+    allowedSenders :: [(EventAuthor, [String])]
+    allowedSenders =
+      [ (AuthorMember, ["owner", "admin", "member", "host", "invitee", "relay"]),
+        (AuthorMemberOrChannel, ["owner", "admin", "member", "host", "invitee", "relay", "channel"]),
+        (AuthorOwner, ["owner"]),
+        (AuthorHost, ["host"]),
+        (AuthorInvitee, ["invitee"]),
+        (AuthorRelay, ["relay"]),
+        (AuthorRole GRAdmin, ["owner", "admin"]),
+        (AuthorRefused, [])
+      ]
+    senders :: [(String, Maybe GroupMember)]
+    senders =
+      [ ("owner", Just $ testMember GROwner GCPostMember),
+        ("admin", Just $ testMember GRAdmin GCPostMember),
+        ("member", Just $ testMember GRMember GCPostMember),
+        ("host", Just $ testMember GRMember GCHostMember),
+        ("invitee", Just $ testMember GRMember GCInviteeMember),
+        ("relay", Just $ testMember GRRelay GCPostMember),
+        ("channel", Nothing)
+      ]
+
+testMember :: GroupMemberRole -> GroupMemberCategory -> GroupMember
+testMember r c =
+  GroupMember
+    { groupMemberId = 2,
+      groupId = 1,
+      indexInGroup = 1,
+      memberId = MemberId "bob",
+      memberRole = r,
+      memberCategory = c,
+      memberStatus = GSMemConnected,
+      memberSettings = defaultMemberSettings,
+      blockedByAdmin = False,
+      invitedBy = IBUnknown,
+      invitedByGroupMemberId = Nothing,
+      localDisplayName = "bob",
+      memberProfile = toLocalProfile 1 (profileFromName "bob") "" epoch Nothing Nothing,
+      memberContactId = Nothing,
+      memberContactProfileId = 1,
+      activeConn = Nothing,
+      memberChatVRange = supportedChatVRange,
+      createdAt = epoch,
+      updatedAt = epoch,
+      supportChat = Nothing,
+      memberPubKey = Nothing,
+      relayLink = Nothing,
+      memberVerifiedCode = Nothing,
+      memberBadgeProof = NoJSON Nothing
+    }
+  where
+    epoch = systemToUTCTime $ MkSystemTime 0 0
+
+groupEventPolicyTests :: Spec
+groupEventPolicyTests = describe "group event policy" $
+  forM_ policies $ \(ACMEventTag _ t, peerPolicy, relaysPolicy) ->
+    it (show t) $ do
+      eventPolicy GKPeer t `shouldBe` peerPolicy
+      eventPolicy GKRelays t `shouldBe` relaysPolicy
+  where
+    policies :: [(ACMEventTag, EventPolicy, EventPolicy)]
+    policies =
+      [ both XMsgNew_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigSignable,
+        both XMsgFileDescr_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigNone,
+        both XMsgUpdate_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigSignable,
+        both XMsgDel_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigSignable,
+        both XMsgDeleted_ refused,
+        both XMsgReact_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigNone,
+        both XFile_ refused,
+        both XFileAcpt_ refused,
+        both XFileAcptInv_ $ directOnly AuthorMember,
+        both XFileCancel_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigNone,
+        both XInfo_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey,
+        both XContact_ refused,
+        both XMember_ refused,
+        both XDirectDel_ refused,
+        (jsonTag XGrpInv_, directOnly AuthorMember, refused),
+        both XGrpAcpt_ refused,
+        both XGrpLinkInv_ refused,
+        both XGrpLinkReject_ refused,
+        both XGrpLinkMem_ $ EventPolicy AuthorMember RouteDirect SigRequired,
+        both XGrpLinkAcpt_ $ directOnly AuthorMember,
+        both XGrpRelayInv_ $ EventPolicy AuthorRefused RouteDirect SigRequired,
+        both XGrpRelayAcpt_ refused,
+        both XGrpRelayTest_ refused,
+        both XGrpRelayNew_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpRelayReject_ refused,
+        both XGrpRelayCap_ $ directOnly AuthorRelay,
+        both XGrpMemNew_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigNone,
+        both XGrpMemIntro_ $ directOnly AuthorHost,
+        both XGrpMemInv_ $ directOnly AuthorInvitee,
+        both XGrpMemFwd_ $ directOnly AuthorMember,
+        both XGrpMemInfo_ refused,
+        both XGrpMemRole_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequired,
+        both XGrpMemRestrict_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequired,
+        both XGrpMemCon_ $ directOnly AuthorMember,
+        both XGrpMemConAll_ refused,
+        both XGrpMemDel_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequired,
+        both XGrpLeave_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey,
+        both XGrpDel_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpInfo_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpPrefs_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpDirectInv_ $ directOnly AuthorMember,
+        both XGrpRoster_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        both XGrpRosterAck_ $ directOnly AuthorMember,
+        both XGrpRosterRequest_ $ directOnly AuthorMember,
+        (jsonTag XGrpMsgForward_, directOnly $ AuthorRole GRAdmin, directOnly AuthorRelay),
+        both XInfoProbe_ $ directOnly AuthorMember,
+        both XInfoProbeCheck_ $ directOnly AuthorMember,
+        both XInfoProbeOk_ $ directOnly AuthorMember,
+        both XCallInv_ refused,
+        both XCallOffer_ refused,
+        both XCallAnswer_ refused,
+        both XCallExtra_ refused,
+        both XCallEnd_ refused,
+        both XOk_ refused,
+        both (XUnknown_ "x.test") refused,
+        (ACMEventTag SBinary BFileChunk_, directOnly AuthorMember, directOnly AuthorMember)
+      ]
+    jsonTag = ACMEventTag SJson
+    both t p = (jsonTag t, p, p)
+    directOnly author = EventPolicy author RouteDirect SigNone
+    refused = directOnly AuthorRefused
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $
