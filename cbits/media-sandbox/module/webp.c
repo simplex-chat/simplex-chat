@@ -220,8 +220,12 @@ static const char *stream_frame(const WebPIterator *iter, uint32_t canvas_width,
   scaled_span(canvas_width, width, iter->x_offset, config.input.width, &x, &w);
   scaled_span(canvas_height, height, iter->y_offset, config.input.height, &y, &h);
   canvas = (Canvas){malloc((size_t)width * FRAME_ROWS * 4), width, (uint32_t)x, (uint32_t)w, image->layout, colour_prepare(image, image->layout)};
-  if (!canvas.rows || !(rows = malloc((size_t)w * FRAME_ROWS * 4)))
+  rows = malloc((size_t)w * FRAME_ROWS * 4);
+  if (!canvas.rows || !rows) {
+    free(rows);
+    free(canvas.rows);
     return "image is too large";
+  }
   config.output.colorspace = MODE_RGBA;
   config.output.is_external_memory = 1;
   config.output.u.RGBA.rgba = rows;
@@ -233,12 +237,12 @@ static const char *stream_frame(const WebPIterator *iter, uint32_t canvas_width,
     config.options.scaled_height = h;
   }
   blank_rows(&canvas, 0, (uint32_t)y);
-  if ((status = WebPDecodeRows(iter->fragment.bytes, iter->fragment.size, &config, rows, frame_rows, &canvas)) != VP8_STATUS_OK)
-    return status_error(status);
-  blank_rows(&canvas, (uint32_t)(y + h), height);
+  status = WebPDecodeRows(iter->fragment.bytes, iter->fragment.size, &config, rows, frame_rows, &canvas);
+  if (status == VP8_STATUS_OK)
+    blank_rows(&canvas, (uint32_t)(y + h), height);
   free(rows);
   free(canvas.rows);
-  return NULL;
+  return status == VP8_STATUS_OK ? NULL : status_error(status);
 }
 
 const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed)
