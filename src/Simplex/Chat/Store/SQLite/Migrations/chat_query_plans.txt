@@ -607,6 +607,16 @@ Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
+              UPDATE name_orders
+              SET stage = 'sending', simplex_domain = ?, opens = ?, group_id = ?, contact_link = ?, channel_link = ?, years = ?, term_ends = ?, terms = ?, asked_terms = NULL, sent_order = ?,
+                last_view = CASE WHEN price IS NULL THEN NULL ELSE last_view END, shown = 0, updated_at = ?
+              WHERE name_order_id = ? AND stage = 'placed' AND registration_id = ?
+              RETURNING name_order_id
+            
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
               UPDATE xftp_file_descriptions
               SET file_descr_text = ?, file_descr_part_no = ?, file_descr_complete = ?
               WHERE file_descr_id = ?
@@ -1998,6 +2008,14 @@ Plan:
 SCAN wallet_seeds
 
 Query: 
+          UPDATE wallet_seeds SET next_account_index = next_account_index + 1
+          WHERE next_account_index = ?
+          RETURNING wallet_seed_id
+        
+Plan:
+SCAN wallet_seeds
+
+Query: 
         INSERT INTO connections (
           user_id, agent_conn_id, conn_level, conn_status, conn_type,
           conn_chat_version, to_subscribe, pq_support, pq_encryption,
@@ -2134,6 +2152,22 @@ Query:
         INSERT INTO name_orders
           (user_id, wallet_account_id, address, simplex_domain, opens, contact_link, code, price, years, term_ends, terms, stage, created_at, updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)
+        RETURNING name_order_id
+      
+Plan:
+
+Query: 
+        INSERT INTO name_orders
+          (user_id, wallet_account_id, address, simplex_domain, opens, group_id, contact_link, channel_link, code, price, years, term_ends, terms, stage, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)
+        RETURNING name_order_id
+      
+Plan:
+
+Query: 
+        INSERT INTO name_orders
+          (user_id, wallet_account_id, address, simplex_domain, opens, group_id, contact_link, channel_link, years, term_ends, terms, stage, registration_id, move, move_progress, code_shown, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,0,?,?,'moving',?,?,?,?,?,?)
         RETURNING name_order_id
       
 Plan:
@@ -5920,6 +5954,14 @@ Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
+      UPDATE name_orders
+      SET simplex_domain = ?, opens = ?, group_id = ?, contact_link = ?, channel_link = ?, code = ?, price = ?, years = ?, term_ends = ?, terms = ?, updated_at = ?
+      WHERE name_order_id = ? AND stage = 'draft' AND sent_order IS NULL
+    
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
       UPDATE protocol_servers
       SET protocol = ?, host = ?, port = ?, key_hash = ?, basic_auth = ?,
           preset = ?, tested = ?, enabled = ?,
@@ -6636,6 +6678,22 @@ Query:
 Plan:
 SEARCH o USING INDEX idx_name_orders_user_id (user_id=?)
 SEARCH a USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: 
+    SELECT
+      o.name_order_id, o.simplex_domain, o.opens, a.account_index, o.address, o.code, o.price, o.years, o.term_ends, o.terms,
+      o.created_at, o.contact_link, o.sent_order, o.stage, o.link_expires_at, o.registration_id, o.refusal, o.last_view, o.shown, o.asked_terms,
+      o.move, o.move_progress, o.code_shown, o.group_id, o.channel_link, gp.group_domain
+    FROM name_orders o
+    JOIN wallet_accounts a ON a.wallet_account_id = o.wallet_account_id
+    LEFT JOIN groups g ON g.group_id = o.group_id
+    LEFT JOIN group_profiles gp ON gp.group_profile_id = g.group_profile_id
+   WHERE o.user_id = ? AND o.name_order_id = ?
+Plan:
+SEARCH o USING INTEGER PRIMARY KEY (rowid=?)
+SEARCH a USING INTEGER PRIMARY KEY (rowid=?)
+SEARCH g USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
+SEARCH gp USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
 
 Query: 
     SELECT
@@ -7567,6 +7625,10 @@ Query: DELETE FROM name_orders WHERE name_order_id = ? AND stage IN ('draft', 'b
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: DELETE FROM name_orders WHERE registration_id = ? AND stage = 'refused' AND move IS NOT NULL
+Plan:
+SEARCH name_orders USING INDEX idx_name_orders_registration_id (registration_id=?)
+
 Query: DELETE FROM pending_group_messages WHERE group_member_id = ? AND message_id = ?
 Plan:
 SEARCH pending_group_messages USING INDEX idx_pending_group_messages_group_member_id (group_member_id=?)
@@ -8225,6 +8287,10 @@ Query: SELECT g.inv_queue_info FROM groups g WHERE g.group_id = ? AND g.user_id 
 Plan:
 SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: SELECT group_domain FROM group_profiles WHERE group_domain IS NOT NULL
+Plan:
+SCAN group_profiles
+
 Query: SELECT group_id FROM group_members WHERE group_member_id = ?
 Plan:
 SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
@@ -8232,6 +8298,10 @@ SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
 Query: SELECT group_id FROM groups WHERE inv_queue_info = ? AND user_id = ? LIMIT 1
 Plan:
 SEARCH groups USING INDEX sqlite_autoindex_groups_2 (user_id=?)
+
+Query: SELECT group_id FROM groups WHERE local_display_name = 'team'
+Plan:
+SCAN groups USING COVERING INDEX sqlite_autoindex_groups_1
 
 Query: SELECT group_id FROM groups WHERE user_id = ? AND (chat_item_ttl > 0 OR chat_item_ttl IS NULL)
 Plan:
@@ -8406,6 +8476,10 @@ SCAN messages
 Query: SELECT name_order_id, simplex_domain FROM name_orders WHERE user_id = ? AND stage = 'draft' AND sent_order IS NULL
 Plan:
 SEARCH name_orders USING INDEX idx_name_orders_user_id (user_id=?)
+
+Query: SELECT next_account_index FROM wallet_seeds
+Plan:
+SCAN wallet_seeds
 
 Query: SELECT next_wake_at FROM badge_purchases
 Plan:
@@ -9150,11 +9224,31 @@ Query: UPDATE groups SET via_group_link_uri = ?, via_group_link_uri_hash = ?, co
 Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: UPDATE name_orders SET asked_terms = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'placed'
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: UPDATE name_orders SET last_view = ?, shown = ?, updated_at = ? WHERE name_order_id = ?
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: UPDATE name_orders SET move_progress = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'moving'
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE name_orders SET stage = 'browser', registration_id = NULL, last_view = NULL, shown = 0, link_expires_at = ?, updated_at = ? WHERE name_order_id = ? AND stage = 'placed' AND price IS NOT NULL
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE name_orders SET stage = 'placed', move_progress = ?, shown = 1, updated_at = ? WHERE name_order_id = ? AND stage = 'moving'
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: UPDATE name_orders SET stage = 'placed', registration_id = ?, link_expires_at = NULL, updated_at = ? WHERE name_order_id = ? AND stage IN ('sending', 'browser')
+Plan:
+SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE name_orders SET stage = 'refused', refusal = ?, updated_at = ? WHERE name_order_id = ? AND stage = ?
 Plan:
 SEARCH name_orders USING INTEGER PRIMARY KEY (rowid=?)
 
