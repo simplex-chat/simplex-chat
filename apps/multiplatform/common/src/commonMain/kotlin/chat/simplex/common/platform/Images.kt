@@ -142,8 +142,11 @@ fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, 
 
 private val pictureWakes = AtomicInteger()
 
-class PictureScope {
+internal expect val transientFailuresRecur: Boolean
+
+class PictureScope(private val failuresRecur: Boolean = transientFailuresRecur) {
   private val refused = HashSet<String>()
+  private val failed = HashSet<String>()
   private var wakes = pictureWakes.get()
 
   @Synchronized
@@ -155,10 +158,17 @@ class PictureScope {
     if (wakes == wakesBefore) current.add(refusal)
   }
 
+  @Synchronized
+  fun fail(refusal: String, wakesBefore: Int) {
+    val current = current()
+    if (failuresRecur && wakes == wakesBefore && !failed.add(refusal)) current.add(refusal)
+  }
+
   private fun current(): MutableSet<String> {
     val now = pictureWakes.get()
     if (now != wakes) {
       refused.clear()
+      failed.clear()
       wakes = now
     }
     return refused
@@ -173,13 +183,15 @@ fun clearRefusedPictures() {
   pictureWakes.incrementAndGet()
 }
 
+fun currentPictureWakes(): Int = pictureWakes.get()
+
 fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArgs?, box: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
   val refusal = "$key $box"
   if (scope.isRefused(refusal)) return null
   val wakes = pictureWakes.get()
   return when (val picture = decodePicture(source, cryptoArgs, picked = false, box)) {
     is PictureResult.Opened -> picture.value
-    PictureResult.Failed -> null
+    PictureResult.Failed -> null.also { scope.fail(refusal, wakes) }
     else -> null.also { scope.refuse(refusal, wakes) }
   }
 }

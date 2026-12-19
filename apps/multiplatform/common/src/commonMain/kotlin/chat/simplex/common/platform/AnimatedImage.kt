@@ -32,14 +32,21 @@ fun rememberAnimatedImage(file: CryptoFile, still: ImageBitmap, hidden: () -> Bo
   // pauses instead of restarting. Every frame is a new wrapper, and only its identity says the image changed.
   val frame = remember(file, still) { mutableStateOf(still, neverEqualPolicy()) }
   val composed = remember(file, still) { mutableStateOf<ImageBitmap?>(null, referentialEqualityPolicy()) }
+  val scope = LocalPictureScope.current
   LaunchedEffect(file, still) {
+    val refusal = "animation ${file.filePath}"
     do {
       awaitFramesAreSeen(hidden)
-      val ended = playingAnimations.withPermit {
+      val wakes = currentPictureWakes()
+      val ended = scope.isRefused(refusal) || playingAnimations.withPermit {
         withContext(animationDecoder) {
-          when (val picture = openPicture(file.filePath, file.cryptoArgs, picked = false, pictureBox)) {
-            is PictureResult.Opened -> picture.value.use { frames -> playFrames(frames, hidden, { composed.value }) { frame.value = it } }
-            else -> true
+          val played = openPicture(file.filePath, file.cryptoArgs, picked = false, pictureBox).flatMap { picture ->
+            picture.use { frames -> if (frames.animated) playFrames(frames, hidden, { composed.value }) { frame.value = it } else PictureResult.Refused }
+          }
+          when (played) {
+            is PictureResult.Opened -> played.value
+            PictureResult.Failed -> true.also { scope.fail(refusal, wakes) }
+            else -> true.also { scope.refuse(refusal, wakes) }
           }
         }
       }
@@ -54,7 +61,7 @@ fun rememberAnimatedImage(file: CryptoFile, still: ImageBitmap, hidden: () -> Bo
 @OptIn(ExperimentalCoroutinesApi::class)
 private val animationDecoder = Dispatchers.Default.limitedParallelism(2)
 
-private suspend fun playFrames(frames: PictureFrames, hidden: () -> Boolean, composed: () -> ImageBitmap?, showFrame: (ImageBitmap) -> Unit): Boolean {
+private suspend fun playFrames(frames: PictureFrames, hidden: () -> Boolean, composed: () -> ImageBitmap?, showFrame: (ImageBitmap) -> Unit): PictureResult<Boolean> {
   try {
     val bitmaps = arrayOf(frames.newFrame(), frames.newFrame())
     var shown = 0
@@ -63,29 +70,29 @@ private suspend fun playFrames(frames: PictureFrames, hidden: () -> Boolean, com
     while (true) {
       repeat(frames.frameCount) {
         if (shown > 0) awaitComposedOrUnseen(bitmaps[(shown - 1) % 2], composed, hidden)
-        if (!framesAreSeen(hidden)) return false
+        if (!framesAreSeen(hidden)) return PictureResult.Opened(false)
         val bitmap = bitmaps[shown++ % 2]
         val startedDecoding = System.nanoTime()
         val duration = frames.nextFrame(bitmap)
         // Wall time, so a frame can overrun by being descheduled rather than by being expensive
         val decodedIn = (System.nanoTime() - startedDecoding) / 1_000_000
-        if (duration < 0) return true
+        if (duration < 0) return if (duration == -2) PictureResult.Failed else PictureResult.Refused
         showFrame(bitmap)
         debt = slowFrameDebt(debt, decodedIn > MAX_FRAME_DECODE_MS)
         if (debt >= MAX_SLOW_FRAME_DEBT || decodedIn > MAX_WAITED_FRAME_COST_MS) {
           Log.d(TAG, "Animation too expensive to decode, stopping on this frame")
-          return true
+          return PictureResult.Opened(true)
         }
         delay(frameWait(frameDuration(duration), decodedIn))
       }
       loops++
-      if (frames.loopCount in 1..loops) return true
+      if (frames.loopCount in 1..loops) return PictureResult.Opened(true)
     }
   } catch (e: CancellationException) {
     throw e // the view is gone, not a decoding failure
   } catch (e: Throwable) {
     Log.e(TAG, "Unable to play animated image: $e")
-    return true
+    return PictureResult.Opened(true)
   }
 }
 

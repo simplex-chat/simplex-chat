@@ -1,15 +1,20 @@
 package chat.simplex.app
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CryptoFile
+import chat.simplex.common.platform.LocalPictureScope
 import chat.simplex.common.platform.MAX_PLAYING_ANIMATIONS
+import chat.simplex.common.platform.PictureScope
+import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.rememberAnimatedImage
 import chat.simplex.common.simplexWindowState
 import java.io.File
@@ -95,12 +100,67 @@ class AnimationPlayerTest {
     FakePictures { 2 }.use { pictures ->
       val still = ImageBitmap(1, 1)
       var shown: ImageBitmap? = null
-      setContent { shown = rememberAnimatedImage(gif, still) }
+      setContent { CompositionLocalProvider(LocalPictureScope provides PictureScope()) { shown = rememberAnimatedImage(gif, still) } }
       waitUntil(timeoutMillis = 10_000) { pictures.opened.size == 1 }
       Thread.sleep(500)
       waitForIdle()
       assertSame(still, shown)
       assertEquals(1, pictures.opened.size)
+    }
+  }
+
+  @Test
+  fun aRefusedAnimationIsOpenedAgainOnlyInAnotherScope() = runComposeUiTest {
+    FakePictures { 2 }.use { pictures ->
+      val shown = showAgain(PictureScope())
+      waitUntil(timeoutMillis = 10_000) { pictures.opened.size == 1 }
+      shown(null)
+      assertEquals(1, pictures.opened.size, "opened again in its scope")
+      shown(PictureScope())
+      waitUntil(timeoutMillis = 10_000) { pictures.opened.size == 2 }
+    }
+  }
+
+  @Test
+  fun anAnimationWhoseFrameIsRefusedIsNotOpenedAgainInItsScope() = runComposeUiTest {
+    FakePictures().use { pictures ->
+      chatImageNextFrame = { _, _ -> -1 }
+      val shown = showAgain(PictureScope())
+      waitUntil(timeoutMillis = 10_000) { pictures.opened.size == 1 && pictures.openPictures == 0 }
+      shown(null)
+      assertEquals(1, pictures.opened.size, "opened again in its scope")
+    }
+  }
+
+  @Test
+  fun anAnimationThatFailsTwiceIsNotOpenedAgainWhereFailuresRecur() = runComposeUiTest {
+    FakePictures { 5 }.use { pictures ->
+      val shown = showAgain(PictureScope(failuresRecur = true))
+      waitUntil(timeoutMillis = 10_000) { pictures.opened.size == 1 }
+      shown(null)
+      waitUntil(timeoutMillis = 10_000) { pictures.opened.size == 2 }
+      shown(null)
+      assertEquals(2, pictures.opened.size, "opened after its second failure")
+      shown(PictureScope(failuresRecur = false))
+      waitUntil(timeoutMillis = 10_000) { pictures.opened.size == 3 }
+      shown(null)
+      waitUntil(timeoutMillis = 10_000) { pictures.opened.size == 4 }
+    }
+  }
+
+  private fun ComposeUiTest.showAgain(first: PictureScope): (PictureScope?) -> Unit {
+    val still = ImageBitmap(1, 1)
+    val scope = mutableStateOf(first)
+    val visible = mutableStateOf(true)
+    setContent { CompositionLocalProvider(LocalPictureScope provides scope.value) { if (visible.value) rememberAnimatedImage(gif, still) } }
+    return { next ->
+      visible.value = false
+      waitForIdle()
+      if (next != null) scope.value = next
+      visible.value = true
+      waitForIdle()
+      Thread.sleep(500)
+      waitForIdle()
     }
   }
 }

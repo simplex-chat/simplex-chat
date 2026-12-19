@@ -329,6 +329,22 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aPictureThatFailsTwiceIsRefusedOnlyWhereFailuresRecur() {
+    val picture = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    FakePictures { 5 }.use { pictures ->
+      val recurring = PictureScope(failuresRecur = true)
+      repeat(3) { assertNull(decodeReceivedPicture(picture, picture, null, pictureBox, recurring)) }
+      assertEquals(2, pictures.opened.size, "not refused after its second failure")
+      val desktop = PictureScope()
+      repeat(3) { assertNull(decodeReceivedPicture(picture, picture, null, pictureBox, desktop)) }
+      assertEquals(5, pictures.opened.size, "refused on desktop")
+      clearRefusedPictures()
+      assertNull(decodeReceivedPicture(picture, picture, null, pictureBox, recurring))
+      assertEquals(6, pictures.opened.size, "kept after a wake")
+    }
+  }
+
+  @Test
   fun aNotificationIconIsDecodedOnceOffItsCallersThreadAtTheSizeOfAnIconAndItsRefusalKept() {
     awaitDecodes()
     val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 600, 400))

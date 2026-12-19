@@ -19,6 +19,8 @@ import java.io.ByteArrayOutputStream
 import java.net.URI
 import kotlin.math.min
 
+internal actual val transientFailuresRecur: Boolean = !android.os.Process.is64Bit()
+
 private val base64BitmapCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
   object : LruCache<String, ImageBitmap>(memoryClassMB * 1024 * 1024 / 8) {

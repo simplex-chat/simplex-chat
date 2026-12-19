@@ -55,6 +55,8 @@ internal class BitmapCache<V>(private val maxBytes: Long, private val bitmap: (V
   private fun bytesOf(value: V): Long = bitmap(value).let { it.width.toLong() * it.height * 4 }
 }
 
+internal actual val transientFailuresRecur: Boolean = false
+
 private val base64BitmapCache = BitmapCache<ImageBitmap>(64L shl 20) { it }
 
 actual fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap? = base64BitmapCache[base64ImageString]
