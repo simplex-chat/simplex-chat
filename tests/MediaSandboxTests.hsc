@@ -15,13 +15,14 @@ import Codec.Picture.Jpg (decodeJpeg, encodeDirectJpegAtQualityWithMetadata)
 import Codec.Picture.Png (decodePng, encodeDynamicPng, encodePng)
 import Codec.Picture.Tiff (encodeTiff)
 import Control.Concurrent (forkIO, getNumCapabilities, threadDelay)
-import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar, takeMVar)
+import Control.Concurrent.MVar (isEmptyMVar, newEmptyMVar, putMVar, readMVar, takeMVar)
 import Control.Exception (bracket)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, void, when)
 import Control.Monad.IO.Class (liftIO)
 import Data.Bits (complement, shiftR)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
@@ -74,6 +75,7 @@ mediaSandboxTests = do
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
     it "should run three calls of inputs over 64 KiB at once, and a small open beside them" $ alone "testSmallBesideLarge"
+    it "should read a small header on the host thread kept for header reads, beside four decodes" $ alone "testHeaderBesideDecodes"
     it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
@@ -102,6 +104,7 @@ aloneTests =
     ("testWaitingCalls", testWaitingCalls),
     ("testDisplayBesidePrepares", testDisplayBesidePrepares),
     ("testSmallBesideLarge", testSmallBesideLarge),
+    ("testHeaderBesideDecodes", testHeaderBesideDecodes),
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
     ("testReplacedHandlers", testReplacedHandlers)
   ]
@@ -112,6 +115,7 @@ alone name = do
   environment <- getEnvironment
   (code, out, err) <- readCreateProcessWithExitCode (proc exe []) {env = Just $ (aloneVariable, name) : environment} ""
   unless (code == ExitSuccess) $ expectationFailure $ name <> " in a child process, " <> show code <> ":\n" <> out <> err
+  putStr out
 
 runAlone :: String -> IO ()
 runAlone name = maybe (die $ "no test " <> name) (>> exitSuccess) $ lookup name aloneTests
@@ -476,6 +480,46 @@ testSmallBesideLarge = do
   running `shouldBe` 3
   mapM takeMVar results >>= (`shouldSatisfy` all isRight)
 
+testHeaderBesideDecodes :: IO ()
+testHeaderBesideDecodes = do
+  small <- B.readFile $ jpegDir </> "testorig.jpg"
+  sent <- B.readFile "tests/fixtures/test.jpg"
+  uri <- either fail pure =<< prepareOne defaultLimits (InputBytes sent) False (PrepareDataUri 14000)
+  preview <- either fail pure $ B64.decode $ B.drop 8 $ snd $ B.breakSubstring ";base64," uri
+  idle <- sort <$> replicateM 21 (snd <$> timed (openHeader defaultLimits (InputBytes preview)))
+  entered <- newEmptyMVar
+  release <- newEmptyMVar
+  results <- replicateM 4 do
+    first <- newIORef True
+    let blocked = readerInput small \offset p n -> do
+          isFirst <- atomicModifyIORef' first (False,)
+          when isFirst do
+            putMVar entered ()
+            readMVar release
+          bytesReader small offset p n
+    done <- newEmptyMVar
+    _ <- forkIO $ putMVar done =<< framesOf defaultLimits wholeBox blocked
+    pure done
+  replicateM_ 4 $ takeMVar entered
+  fifth <- newEmptyMVar
+  _ <- forkIO $ putMVar fifth =<< pixelsOf small
+  threadDelay 100000
+  headerRead <- newEmptyMVar
+  _ <- forkIO $ putMVar headerRead =<< timed (openHeader defaultLimits (InputBytes preview))
+  beside <- T.timeout 10000000 $ takeMVar headerRead
+  fifthWaited <- isEmptyMVar fifth
+  putMVar release ()
+  putStrLn $
+    "Header read of a preview of " <> show (B.length preview) <> " bytes, a data URI of " <> show (B.length uri) <> " characters: "
+      <> ms (idle !! 10) <> " ms alone, the median of 21; " <> maybe "no result" (ms . snd) beside <> " ms beside four decodes"
+  fmap (isRight . fst) beside `shouldBe` Just True
+  fmap ((< 0.05) . snd) beside `shouldBe` Just True
+  fifthWaited `shouldBe` True
+  mapM takeMVar results >>= (`shouldSatisfy` all isRight)
+  takeMVar fifth >>= (`shouldSatisfy` isRight)
+  where
+    ms s = show (fromIntegral (round (s * 10000) :: Int) / 10 :: Double)
+
 testDeadlineInReadCallback :: IO ()
 testDeadlineInReadCallback = do
   png <- B.readFile $ pngDir </> "basn2c08.png"
@@ -744,7 +788,7 @@ openFrames :: ByteString -> IO Frames
 openFrames input = either (fail . show) (pure . snd) =<< open defaultLimits (InputBytes input) wholeBox
 
 headerOf :: Limits -> Input -> IO (Either Failure ImageHeader)
-headerOf l input = withSession CallDisplay l input \session header _ _ -> header <$ liftIO (finalizeForeignPtr session)
+headerOf l input = withSession CallHeader l input \session header _ _ -> header <$ liftIO (finalizeForeignPtr session)
 
 sandboxFailure :: Failure -> Bool
 sandboxFailure = \case

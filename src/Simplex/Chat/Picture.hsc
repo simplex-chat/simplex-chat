@@ -138,7 +138,7 @@ data PrepareOutput = PrepareFile PrepareFormat Int | PrepareDataUri Int
 data PrepareBox = HalvedWithin Int | FittedWithin Int
   deriving (Eq, Show)
 
-data CallKind = CallDisplay | CallPrepare
+data CallKind = CallDisplay | CallPrepare | CallHeader
 
 data Sandbox
 
@@ -181,7 +181,7 @@ open limits input (boxWidth, boxHeight)
           }
 
 openHeader :: Limits -> Input -> IO (Either Failure (Opened, ImageHeader))
-openHeader limits input = oneLargeAtATime limits $ withSession CallDisplay limits input \session header fileBytes _ ->
+openHeader limits input = oneLargeAtATime limits $ withSession CallHeader limits input \session header fileBytes _ ->
   (openedAs fileBytes header, header) <$ liftIO (finalizeForeignPtr session)
 
 openedAs :: Int64 -> ImageHeader -> Opened
@@ -289,6 +289,7 @@ withSession call limits@Limits {maxPixels, timeoutMs} input action =
     nsPerPixel = case call of
       CallDisplay -> 2000
       CallPrepare -> 50000
+      CallHeader -> 0
 
 type Opener = Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
@@ -328,6 +329,7 @@ withCallLimits call Limits {memoryMB, timeoutMs} action =
     #{poke sandbox_limits, call} limits $ case call of
       CallDisplay -> #{const CALL_DISPLAY} :: Word32
       CallPrepare -> #{const CALL_PREPARE}
+      CallHeader -> #{const CALL_HEADER}
     #{poke sandbox_limits, input} limits (#{const INPUT_FILE} :: Word32)
     action limits
 

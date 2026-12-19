@@ -42,10 +42,12 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define INTERRUPT_INTERVAL_NS 50000000u
 #define WORKER_STACK ((size_t)8 << 20)
-#define MAX_WORKERS 4
+#define MAX_WORKERS 5
+#define MAX_DECODING 4
 #define MAX_PREPARING 2
 #define MAX_LARGE_INPUTS 3
 #define LARGE_INPUT ((uint32_t)64 << 10)
+#define HEADER_GROWTH_PAGES 256
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -1188,7 +1190,7 @@ static void serve(worker *w)
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
 #endif
 #ifdef __ANDROID__
-    clamp_utilization(w->session->call == CALL_DISPLAY && !w->session->frame_read ? MAX_UTILIZATION : 0);
+    clamp_utilization(w->session->call != CALL_PREPARE && !w->session->frame_read ? MAX_UTILIZATION : 0);
 #endif
     w->status = execute(w);
     w->session = NULL;
@@ -1200,17 +1202,25 @@ static void serve(worker *w)
 
 static worker *idle_workers;
 
-static uint32_t workers, preparing, large_inputs;
+static uint32_t workers, decoding, preparing, large_inputs;
+
+static int header_read(const sandbox *session)
+{
+  return session->call == CALL_HEADER && session->size <= LARGE_INPUT;
+}
 
 static worker *take_worker(const sandbox *session)
 {
+  const int header = header_read(session);
   const int prepare = session->call == CALL_PREPARE;
   const int large = session->size > LARGE_INPUT;
   worker *w;
 
   lock_pool();
-  while ((!idle_workers && workers == MAX_WORKERS) || (prepare && preparing == MAX_PREPARING) || (large && large_inputs == MAX_LARGE_INPUTS))
+  while ((!idle_workers && workers == MAX_WORKERS) || (!header && decoding == MAX_DECODING) || (prepare && preparing == MAX_PREPARING) ||
+         (large && large_inputs == MAX_LARGE_INPUTS))
     wait_pool();
+  decoding += !header;
   preparing += prepare;
   large_inputs += large;
   if ((w = idle_workers))
@@ -1223,6 +1233,7 @@ static worker *take_worker(const sandbox *session)
   free(w);
   lock_pool();
   workers--;
+  decoding -= !header;
   preparing -= prepare;
   large_inputs -= large;
   wake_pool();
@@ -1235,6 +1246,7 @@ static void give_back(worker *w, const sandbox *session)
   lock_pool();
   w->next_idle = idle_workers;
   idle_workers = w;
+  decoding -= !header_read(session);
   preparing -= session->call == CALL_PREPARE;
   large_inputs -= session->size > LARGE_INPUT;
   wake_pool();
@@ -1286,12 +1298,12 @@ static void instantiate(sandbox *session, void *argument)
 
 int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument, sandbox **result)
 {
-  const uint64_t max_pages = limits->memory_limit / WASM_DEFAULT_PAGE_SIZE;
+  const uint64_t max_pages = limits->memory_limit / WASM_DEFAULT_PAGE_SIZE, header_pages = (uint64_t)wasm2c_image_min_env_memory + HEADER_GROWTH_PAGES;
   First first = {call, argument};
   sandbox *session;
 
   *result = NULL;
-  if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns || limits->call > CALL_PREPARE ||
+  if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns || limits->call > CALL_HEADER ||
       limits->input > INPUT_DIB)
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
@@ -1306,7 +1318,7 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   session->size = (uint32_t)size;
   session->reader = reader;
   session->context = context;
-  if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, max_pages))
+  if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, header_read(session) && max_pages > header_pages ? header_pages : max_pages))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->memory_allocated = 1;
   return host_guarded(session, instantiate, &first);

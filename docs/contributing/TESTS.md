@@ -41,7 +41,7 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 - The whole suite runs under `parallel` (Test.hs). A test that changes process-wide state, such as signal handlers,
   or that times calls of the picture sandbox's pool runs alone in a child process of the test binary:
-  `alone` of MediaSandboxTests.hsc runs it with `SANDBOX_TEST_ALONE` naming it in `aloneTests`.
+  `alone` of MediaSandboxTests.hsc runs it with `SANDBOX_TEST_ALONE` naming it in `aloneTests`, and prints its output.
 - Speed and memory of sending and showing pictures against master's code: the benchmark `picture-bench`
   ([CI guide, Picture benchmark](../../scripts/ci/README.md#picture-benchmark)).
 
