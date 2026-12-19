@@ -1,6 +1,7 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -10,6 +11,7 @@ module Broadcast.Bot where
 import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
 import Control.Monad
+import Data.Maybe (maybeToList)
 import qualified Data.Text as T
 import Broadcast.Options
 import Simplex.Chat.Bot
@@ -47,17 +49,14 @@ broadcastBot BroadcastBotOpts {publishers, welcomeMessage, prohibitedMessage} _u
         | sender `notElem` publishers -> do
             sendReply prohibitedMessage
             deleteMessage cc ct $ chatItemId' ci
-        | allowContent mc -> do
-            held_ <-
-              atomically $
-                if itemPartial == Just True
-                  then TM.lookupInsert (contactId' ct) (chatItemId' ci, mc) partialItems
-                  else TM.lookupDelete (contactId' ct) partialItems
-            void $ forkIO $ do
-              forM_ held_ $ uncurry (broadcast ct)
-              unless (itemPartial == Just True) $ broadcast ct (chatItemId' ci) mc
-        | otherwise ->
-            sendReply "!1 Message is not supported!"
+        | otherwise -> do
+            held <- maybeToList <$> atomically (TM.lookupDelete (contactId' ct) partialItems)
+            items <-
+              if
+                | not (allowContent mc) -> held <$ sendReply "!1 Message is not supported!"
+                | itemPartial == Just True -> held <$ atomically (TM.insert (contactId' ct) (chatItemId' ci, mc) partialItems)
+                | otherwise -> pure $ held <> [(chatItemId' ci, mc)]
+            void $ forkIO $ mapM_ (uncurry $ broadcast ct) items
         where
           sendReply = sendComposedMessage cc ct (Just $ chatItemId' ci) . MCText
           sender = KnownContact {contactId = contactId' ct, localDisplayName = localDisplayName' ct}
