@@ -160,7 +160,7 @@ jobs:
         if: ${{ !cancelled() && inputs.r8 }}
         timeout-minutes: 60
         working-directory: apps/multiplatform
-        run: ./gradlew --no-daemon --console=plain --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets :android:minifyFossReleaseWithR8 :android:minifyGoogleReleaseWithR8
+        run: ./gradlew --no-daemon --console=plain --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets ${{ !inputs.android && ':android:minifyFossReleaseWithR8' || '' }} :android:minifyGoogleReleaseWithR8
 
       - name: Find Android core
         id: core
