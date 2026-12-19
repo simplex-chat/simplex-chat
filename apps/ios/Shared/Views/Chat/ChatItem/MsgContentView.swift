@@ -351,7 +351,11 @@ private func handleTextTaps(
 }
 
 func characterIndex(in line: CTLine, at point: CGPoint) -> CFIndex {
-    CTLineGetStringIndexForPosition(line, point)
+    let caret = CTLineGetStringIndexForPosition(line, point)
+    guard caret > CTLineGetStringRange(line).location else { return caret }
+    let start = CTLineGetOffsetForStringIndex(line, caret - 1, nil)
+    let end = CTLineGetOffsetForStringIndex(line, caret, nil)
+    return (min(start, end) ..< max(start, end)).contains(point.x) ? caret - 1 : caret
 }
 
 func hiddenSecretsView<V: View>(_ v: V) -> some View {
