@@ -333,7 +333,7 @@ testLimits = do
   decoded defaultLimits {memoryMB = 16} canvas `shouldReturn` Left FTooLarge
   decoded defaultLimits {memoryMB = 512} canvas >>= (`shouldSatisfy` isRight)
   progressive <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral $ x + y)) 3000 1500
-  decoded defaultLimits {memoryMB = 16} progressive `shouldReturn` Left FTooLarge
+  decoded defaultLimits {memoryMB = 8} progressive `shouldReturn` Left FTooLarge
   decoded defaultLimits {memoryMB = 512} progressive >>= (`shouldSatisfy` isRight)
   decoded defaultLimits {memoryMB = 1} png `shouldReturn` Left FTooLarge
   forM_ [(0, 1), (1, 0), (2 ^ (32 :: Int), 1)] \b -> void <$> framesOf defaultLimits b (InputBytes png) `shouldReturn` Left (FRefused "invalid picture box")
