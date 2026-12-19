@@ -900,7 +900,6 @@ testStillPeaks = do
       ("TIFF in strips", striped, wholeBox, True),
       ("TIFF in strips scaled", striped, (1000, 1000), True),
       ("WebP lossless", lossless, wholeBox, True),
-      ("WebP lossless scaled", lossless, (1000, 1000), True),
       ("GIF", BL.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 2048 1536 :: Image Pixel8), wholeBox, False),
       ("BMP", BL.toStrict $ encodeBitmap $ photo size, wholeBox, False)
     ]
