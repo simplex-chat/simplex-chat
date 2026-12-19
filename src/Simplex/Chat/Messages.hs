@@ -28,6 +28,7 @@ import qualified Data.Aeson.Types as JT
 import qualified Data.Attoparsec.ByteString.Char8 as A
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.ByteString.Short as SB
 import Data.Char (isSpace)
 import Data.Int (Int64)
 import Data.Kind (Constraint)
@@ -1288,7 +1289,7 @@ msgMetaToJson MsgMeta {integrity, recipient = (rcvId, rcvTs), broker = (serverId
     { integrity = (decodeLatin1 . strEncode) integrity,
       rcvId,
       rcvTs,
-      serverId = (decodeLatin1 . B64.encode . unMsgId) serverId,
+      serverId = (decodeLatin1 . B64.encode . SB.fromShort . unMsgId) serverId,
       serverTs,
       sndId
     }

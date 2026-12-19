@@ -74,8 +74,8 @@ BUILD_CHANGES = {
         ".github/actions/**",
         ".github/changelog_conf.json",
     ],
-    "kotlin": ["apps/multiplatform/**", "tests/fixtures/api/**", "Dockerfile*", ".github/workflows/build.yml", ".github/actions/**"],
-    "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh"],
+    "kotlin": ["apps/multiplatform/**", "tests/fixtures/api/**", ".github/workflows/build.yml", ".github/workflows/linux-apps.yml", ".github/actions/**"],
+    "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh", "scripts/ci/ios-sim/snapshots.sh", ".github/workflows/ios.yml"],
     "ios-core": ["flake.nix", "flake.lock", "scripts/nix/**", "cabal.project", "simplex-chat.cabal"],
     "packages": [
         "packages/simplex-chat-nodejs/**",
@@ -85,6 +85,8 @@ BUILD_CHANGES = {
     ],
     "android": [
         ".github/workflows/android-emu.yml",
+        ".github/workflows/linux-apps.yml",
+        ".github/workflows/android-armv7a.yml",
         "scripts/ci/android/**",
         ":!scripts/ci/android/README.md",
         "scripts/ci/desktop-linux/earlier-run.sh",
@@ -93,8 +95,8 @@ BUILD_CHANGES = {
         "scripts/nix/**",
         "cabal.project",
     ],
-    "desktop-linux": [".github/workflows/desktop-linux.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
-    "ios-sim": [".github/workflows/ios-sim.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
+    "desktop-linux": [".github/workflows/desktop-linux.yml", ".github/workflows/linux-apps.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
+    "ios-sim": [".github/workflows/ios-sim.yml", ".github/workflows/ios.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
     "vlc": [
         "scripts/desktop/*vlc*",
         "scripts/ci/vlc-test.py",

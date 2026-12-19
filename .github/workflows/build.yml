@@ -24,6 +24,10 @@ on:
         type: string
         default: master
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   opt: ${{ github.event_name == 'push' && 'O2' || 'O0' }}
   ghc_options: ${{ github.event_name != 'push' && '--ghc-options=-O0' || '' }}
@@ -48,26 +52,6 @@ env:
 jobs:
 
 # =============================
-#       Global variables
-# =============================
-
-# That is the only and less hacky way to setup global variables
-# to use in strategy matrix (env:/YAML anchors doesn't work).
-# See: https://github.com/orgs/community/discussions/56787#discussioncomment-6041789
-#      https://github.com/actions/runner/issues/1182
-#      https://stackoverflow.com/a/77549656
-
-  variables:
-    runs-on: ubuntu-latest
-    outputs:
-      GHC_VER: 9.14.2
-      JAVA_VER: 17
-    steps:
-      - name: Dummy job when we have just simple variables
-        if: false
-        run: echo
-
-# =============================
 #       Create release
 # =============================
 
@@ -85,13 +69,23 @@ jobs:
 
   maybe-release:
     runs-on: ubuntu-latest
+    env:
+      GHC_VER: 9.14.2
+      reduced: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == true || (github.event_name == 'push' && github.ref_type == 'branch' && github.repository != 'simplex-chat/simplex-chat') }}
     outputs:
+      # That is the only and less hacky way to setup global variables
+      # to use in strategy matrix (env:/YAML anchors doesn't work).
+      # See: https://github.com/orgs/community/discussions/56787#discussioncomment-6041789
+      #      https://github.com/actions/runner/issues/1182
+      #      https://stackoverflow.com/a/77549656
+      GHC_VER: ${{ env.GHC_VER }}
+      JAVA_VER: 17
       libs_tag: ${{ steps.libs.outputs.tag }}
       core_changed: ${{ steps.changes.outputs.core }}
       haskell: ${{ steps.changes.outputs.haskell }}
       kotlin: ${{ steps.changes.outputs.kotlin }}
       ios: ${{ steps.changes.outputs.ios }}
-      ios-core: ${{ steps.changes.outputs.ios-core }}
+      ios-core: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.changes.outputs.ios-core || '' }}
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
@@ -107,7 +101,8 @@ jobs:
       publish: ${{ steps.publish.outputs.nodejs_version || steps.publish.outputs.python_version }}
       packages: ${{ steps.changes.outputs.packages }}
       scopes: ${{ steps.changes.outputs.scopes }}
-      reduced: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == true || (github.event_name == 'push' && github.ref_type == 'branch' && github.repository != 'simplex-chat/simplex-chat') }}
+      reduced: ${{ env.reduced }}
+      linux: ${{ steps.linux.outputs.matrix }}
     steps:
       - name: Reject a manual run on a tag
         if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
@@ -125,6 +120,7 @@ jobs:
         shell: bash
         env:
           BASE_BRANCH: ${{ inputs.base }}
+          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           case "$GITHUB_EVENT_NAME" in
@@ -143,9 +139,57 @@ jobs:
                 echo "ios=true"
                 echo "vlc=true"
                 python3 scripts/ci/packages_release.py scopes
+                git fetch -q --depth=1 origin "$BEFORE"
+                python3 scripts/ci/packages_release.py changes "$BEFORE" | grep '^ios-core='
               fi
               ;;
           esac >> "$GITHUB_OUTPUT"
+
+      - name: Linux matrix
+        id: linux
+        env:
+          PUSH: ${{ github.event_name == 'push' }}
+          HASKELL: ${{ steps.changes.outputs.haskell == 'true' }}
+          VLC: ${{ steps.changes.outputs.vlc == 'true' }}
+          PACKAGES: ${{ steps.changes.outputs.packages == 'true' }}
+          SCOPES: ${{ steps.changes.outputs.scopes != '' }}
+        run: |
+          matrix=$(jq -nc \
+            --arg ghc "$GHC_VER" \
+            --argjson reduced "$reduced" \
+            --argjson push "$PUSH" \
+            --argjson haskell "$HASKELL" \
+            --argjson vlc "$VLC" \
+            --argjson packages "$PACKAGES" \
+            --argjson scopes "$SCOPES" '[
+              if ($reduced or $push) and ($haskell or $scopes or $vlc or ($reduced and $packages)) then {
+                os: "22.04", os_underscore: "22_04", arch: "x86_64", runner: "ubuntu-22.04",
+                should_run: $haskell, ghc: $ghc,
+                hash: "sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5",
+                libs: true, packages: ($reduced and $packages), scope_tests: $scopes,
+                vlc_checks: (if $vlc then "audio" else "" end)
+              } else empty end,
+              if ($reduced | not) and ($haskell or $vlc or $scopes) then {
+                os: "24.04", os_underscore: "24_04", arch: "x86_64", runner: "ubuntu-24.04",
+                should_run: $haskell, ghc: $ghc,
+                hash: "sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237",
+                libs: ($push | not), cache_libs: true, scope_tests: (($push | not) and $scopes),
+                vlc_checks: (if $vlc then "check audio" else "" end)
+              } else empty end,
+              if ($reduced | not) and $push then {
+                os: "22.04", os_underscore: "22_04", arch: "aarch64", runner: "ubuntu-22.04-arm",
+                should_run: true, ghc: $ghc,
+                hash: "sha256:6a62a4157b8775eaf4959cb629e757d32d39d1f4c8ac1b0ddc2510b555cf72f3",
+                libs: true
+              }, {
+                os: "24.04", os_underscore: "24_04", arch: "aarch64", runner: "ubuntu-24.04-arm",
+                should_run: true, ghc: $ghc,
+                hash: "sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab",
+                vlc_checks: (if $vlc then "check audio" else "" end)
+              } else empty end
+            ]')
+          echo "$matrix" | jq .
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
       - name: Build changelog
         id: build_changelog
@@ -240,8 +284,8 @@ jobs:
 
   build-linux:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
-    needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.scopes != '' || needs.maybe-release.outputs.vlc == 'true' || (needs.maybe-release.outputs.reduced == 'true' && (needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.packages == 'true'))
+    needs: maybe-release
+    if: needs.maybe-release.outputs.linux != '[]'
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -254,22 +298,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: 22.04
-            os_underscore: 22_04
-            arch: x86_64
-            runner: "ubuntu-22.04"
-            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' }}
-            ghc: ${{ needs.variables.outputs.GHC_VER }}
-            hash: 'sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5'
-            libs: true
-            kotlin: ${{ needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.kotlin == 'true' }}
-            packages: ${{ needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.packages == 'true' }}
-            scope_tests: ${{ needs.maybe-release.outputs.scopes != '' }}
-            vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'audio' || '' }}
+        include: ${{ fromJSON(needs.maybe-release.outputs.linux) }}
     steps: &linux-steps
       - name: Checkout Code
-        if: matrix.should_run == true || matrix.kotlin == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks
+        if: matrix.should_run == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks
         uses: actions/checkout@v3
         with:
           submodules: recursive
@@ -282,16 +314,16 @@ jobs:
 
       # Otherwise we run out of disk space with Docker build
       - name: Free disk space
-        if: (matrix.should_run == true || matrix.kotlin == true) && needs.maybe-release.outputs.reduced != 'true'
+        if: matrix.should_run == true && needs.maybe-release.outputs.reduced != 'true'
         shell: bash
         run: ./scripts/ci/linux_util_free_space.sh
 
       - name: Set up Docker Buildx
-        if: matrix.should_run == true || matrix.kotlin == true
+        if: matrix.should_run == true
         uses: simplex-chat/docker-setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
-        if: (matrix.should_run == true || matrix.kotlin == true) && env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         shell: bash
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -299,13 +331,13 @@ jobs:
 
       - name: Compute image cache week
         id: week
-        if: (matrix.should_run == true || matrix.kotlin == true) && env.release != 'true'
+        if: matrix.should_run == true && env.release != 'true'
         run: |
           echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
           echo "previous=$(date -u -d '7 days ago' +%G-W%V)" >> "$GITHUB_OUTPUT"
 
       - name: Build and cache Docker image
-        if: matrix.should_run == true || matrix.kotlin == true
+        if: matrix.should_run == true
         uses: simplex-chat/docker-build-push-action@v6
         with:
           context: .
@@ -328,7 +360,7 @@ jobs:
       # --cap-add SYS_ADMIN
       # --security-opt apparmor:unconfined
       - name: Start container
-        if: matrix.should_run == true || matrix.kotlin == true
+        if: matrix.should_run == true
         shell: bash
         run: |
           mkdir -p ~/.cabal
@@ -412,7 +444,7 @@ jobs:
 
       - name: Restore library build directory from cache
         id: restore-build-lib
-        if: env.release != 'true' && matrix.libs && needs.maybe-release.outputs.core_changed && matrix.arch == 'x86_64' && (needs.maybe-release.outputs.reduced != 'true' || matrix.packages == true)
+        if: env.release != 'true' && ((matrix.libs && needs.maybe-release.outputs.core_changed && matrix.arch == 'x86_64') || (env.cache_o0 == 'true' && matrix.cache_libs))
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -454,7 +486,7 @@ jobs:
       # Also for pull requests that change the chat core, for the package tests.
       - name: Build library
         id: build-lib
-        if: matrix.libs && (needs.maybe-release.outputs.libs_tag || (needs.maybe-release.outputs.core_changed && matrix.arch == 'x86_64' && (needs.maybe-release.outputs.reduced != 'true' || matrix.packages == true)))
+        if: (matrix.libs && (needs.maybe-release.outputs.libs_tag || (needs.maybe-release.outputs.core_changed && matrix.arch == 'x86_64'))) || (env.cache_o0 == 'true' && matrix.cache_libs)
         shell: docker exec -t builder sh -eu {0}
         run: |
           scripts/ci/prune-old-builds.sh dist-lib
@@ -504,6 +536,19 @@ jobs:
             dist-lib/*
             !dist-lib/src
           key: ${{ steps.keys.outputs.dist_lib }}-${{ env.branch }}-${{ github.sha }}
+
+      - name: Pack desktop core
+        id: pack-desktop-core
+        if: steps.build-lib.outcome == 'success' && env.release != 'true' && matrix.arch == 'x86_64'
+        shell: bash
+        run: tar -C apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64 -czf "$RUNNER_TEMP/desktop-core-linux-x86_64.tar.gz" .
+
+      - name: Save desktop core to cache
+        if: steps.pack-desktop-core.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/desktop-core-linux-x86_64.tar.gz
+          key: desktop-core-linux-x86_64-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh') }}
 
       - name: Upload library
         if: needs.maybe-release.outputs.libs_tag && matrix.libs
@@ -669,7 +714,7 @@ jobs:
           TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || '' }}
           PR_BODY: ${{ github.event.pull_request.draft == true && github.event.pull_request.body || '' }}
           ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
-        run: scripts/ci/run-tests.sh timeout ${{ env.test_timeout || '35m' }} ./simplex-chat-test
+        run: scripts/ci/run-tests.sh timeout ${{ env.test_timeout || '35m' }} ./simplex-chat-test ${{ !matrix.postgres && '--jobs=8' || '' }}
 
       - name: Run store tests
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && matrix.postgres == true && needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.store-service == 'true' }}
@@ -693,38 +738,9 @@ jobs:
           name: generated-files-ubuntu-${{ matrix.os }}-ghc${{ matrix.ghc }}${{ matrix.postgres && '-postgres' || '' }}
           path: ${{ runner.temp }}/generated-files.patch
 
-      # Compiling the desktop and Android targets of :common in parallel exceeds the 2 GB Kotlin daemon heap.
-      # cmakeBuildAndCopy links the JNI library against libsimplex, which this job does not build.
-      - name: Build and test Kotlin apps
-        if: ${{ !cancelled() && matrix.kotlin == true }}
-        timeout-minutes: 90
-        shell: docker exec -t builder sh -eu {0}
-        run: |
-          cd apps/multiplatform
-          ./gradlew --no-daemon --max-workers=1 -Psimplex.assets.dir=../../assets \
-            :common:desktopTest \
-            :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy \
-            :android:compileGoogleDebugKotlin \
-            :android:testFossDebugUnitTest
-
-      - name: Compare desktop snapshots
-        id: snapshots
-        if: ${{ !cancelled() && hashFiles('apps/multiplatform/common/build/snapshots/index-desktop.json') != '' }}
-        shell: bash
-        run: python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots apps/multiplatform/common/build/snapshots apps/multiplatform/common/build/snapshots-diff
-
-      - name: Upload desktop snapshots
-        if: ${{ !cancelled() && steps.snapshots.outcome == 'failure' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-snapshots-ubuntu-${{ matrix.os }}
-          path: |
-            apps/multiplatform/common/build/snapshots
-            apps/multiplatform/common/build/snapshots-diff
-
       - name: Shrink and obfuscate the Android app
         id: r8
-        if: ${{ !cancelled() && (matrix.kotlin == true || (startsWith(github.ref, 'refs/tags/v') && matrix.should_run == true && matrix.os == '22.04' && matrix.arch == 'x86_64')) }}
+        if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && matrix.should_run == true && matrix.os == '22.04' && matrix.arch == 'x86_64' }}
         timeout-minutes: 60
         shell: docker exec -t builder sh -eu {0}
         run: |
@@ -737,7 +753,7 @@ jobs:
           sha256sum android/build/outputs/mapping/*Release/mapping.txt ../../release-mappings/*
 
       - name: Upload Android mappings
-        if: ${{ !cancelled() && steps.r8.outcome == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ !cancelled() && steps.r8.outcome == 'success' }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -822,7 +838,7 @@ jobs:
 
       - name: Remove -O2 build directory
         id: remove-o2
-        if: env.cache_o0 == 'true' && !cancelled() && steps.build-cli.outcome == 'success'
+        if: env.cache_o0 == 'true' && matrix.arch == 'x86_64' && !cancelled() && steps.build-cli.outcome == 'success'
         shell: docker exec -t builder sh -eu {0}
         run: find dist-newstyle -mindepth 1 -maxdepth 1 ! -name src -exec rm -rf {} +
 
@@ -856,75 +872,13 @@ jobs:
             !dist-newstyle/src
           key: ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-${{ github.sha }}
 
-  build-linux-full:
-    name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
-    needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && (needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.vlc == 'true')
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: write
-      packages: write
-    env:
-      image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
-    concurrency: *linux-concurrency
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: 24.04
-            os_underscore: 24_04
-            arch: x86_64
-            runner: "ubuntu-24.04"
-            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' }}
-            ghc: ${{ needs.variables.outputs.GHC_VER }}
-            hash: 'sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237'
-            kotlin: ${{ needs.maybe-release.outputs.kotlin == 'true' }}
-            vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check audio' || '' }}
-    steps: *linux-steps
-
-  build-linux-push:
-    name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
-    needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && github.event_name == 'push'
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: write
-      packages: write
-    env:
-      image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
-      cache_o0: false
-    concurrency: *linux-concurrency
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: 22.04
-            os_underscore: 22_04
-            arch: aarch64
-            runner: "ubuntu-22.04-arm"
-            should_run: true
-            ghc: ${{ needs.variables.outputs.GHC_VER }}
-            hash: 'sha256:6a62a4157b8775eaf4959cb629e757d32d39d1f4c8ac1b0ddc2510b555cf72f3'
-            libs: true
-            kotlin: false
-          - os: 24.04
-            os_underscore: 24_04
-            arch: aarch64
-            runner: "ubuntu-24.04-arm"
-            should_run: true
-            ghc: ${{ needs.variables.outputs.GHC_VER }}
-            hash: 'sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab'
-            kotlin: false
-            vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check audio' || '' }}
-    steps: *linux-steps
-
 # =================================
 #   Linux PostgreSQL Library Build
 # =================================
 
   build-linux-postgres:
-    name: "ubuntu-22.04-x86_64 (Postgres lib), GHC: ${{ needs.variables.outputs.GHC_VER }}"
-    needs: [maybe-release, variables]
+    name: "ubuntu-22.04-x86_64 (Postgres lib), GHC: ${{ needs.maybe-release.outputs.GHC_VER }}"
+    needs: maybe-release
     runs-on: ubuntu-22.04
     if: needs.maybe-release.outputs.libs_tag
     steps:
@@ -954,7 +908,7 @@ jobs:
           build-args: |
             TAG=22.04
             HASH=sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5
-            GHC=${{ needs.variables.outputs.GHC_VER }}
+            GHC=${{ needs.maybe-release.outputs.GHC_VER }}
             USER_UID=${{ steps.ids.outputs.uid }}
             USER_GID=${{ steps.ids.outputs.gid }}
 
@@ -974,7 +928,7 @@ jobs:
         id: keys
         run: |
           toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
-          echo "deps=deps-ubuntu-22.04-x86_64-postgres-ghc${{ needs.variables.outputs.GHC_VER }}-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "deps=deps-ubuntu-22.04-x86_64-postgres-ghc${{ needs.maybe-release.outputs.GHC_VER }}-$toolchain" >> "$GITHUB_OUTPUT"
 
       - name: Restore dependencies from cache
         id: restore-deps
@@ -1019,7 +973,7 @@ jobs:
         shell: bash
         run: |
           ARCH=x86_64
-          GHC_VER=${{ needs.variables.outputs.GHC_VER }}
+          GHC_VER=${{ needs.maybe-release.outputs.GHC_VER }}
           BUILD_DIR=$(echo dist-newstyle/build/${ARCH}-linux/ghc-${GHC_VER}/simplex-chat-*)
           mkdir -p postgres-libs/libs
           cp ${BUILD_DIR}/build/libsimplex.so postgres-libs/libs/
@@ -1039,7 +993,7 @@ jobs:
 
   test-postgres:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (PostgreSQL tests), GHC: ${{ matrix.ghc }}"
-    needs: [maybe-release, variables]
+    needs: maybe-release
     if: needs.maybe-release.outputs.haskell == 'true' && !(github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -1066,9 +1020,8 @@ jobs:
             arch: x86_64
             runner: "ubuntu-22.04"
             should_run: true
-            ghc: ${{ needs.variables.outputs.GHC_VER }}
+            ghc: ${{ needs.maybe-release.outputs.GHC_VER }}
             hash: 'sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5'
-            kotlin: false
             postgres: true
     steps: *linux-steps
 
@@ -1078,19 +1031,18 @@ jobs:
 
   build-macos:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
-    needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
+    needs: maybe-release
+    if: needs.maybe-release.outputs.reduced != 'true' && github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
             arch: aarch64
-            ghc: ${{ needs.variables.outputs.GHC_VER }}
+            ghc: ${{ needs.maybe-release.outputs.GHC_VER }}
             cli_asset_name: simplex-chat-macos-aarch64
             desktop_asset_name: simplex-desktop-macos-aarch64.dmg
             openssl_dir: "/opt/homebrew/opt"
@@ -1098,7 +1050,7 @@ jobs:
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
           - os: macos-15-intel
             arch: x86_64
-            ghc: ${{ needs.variables.outputs.GHC_VER }}
+            ghc: ${{ needs.maybe-release.outputs.GHC_VER }}
             cli_asset_name: simplex-chat-macos-x86-64
             desktop_asset_name: simplex-desktop-macos-x86_64.dmg
             openssl_dir: "/usr/local/opt"
@@ -1142,7 +1094,7 @@ jobs:
         if: matrix.should_run == true
         uses: ./.github/actions/prepare-build
         with:
-          java_ver: ${{ needs.variables.outputs.JAVA_VER }}
+          java_ver: ${{ needs.maybe-release.outputs.JAVA_VER }}
           ghc_ver: ${{ matrix.ghc }}
           github_ref: ${{ github.ref }}
 
@@ -1397,7 +1349,7 @@ jobs:
 
       - name: Setup Node.js
         id: setup-node
-        if: ${{ !cancelled() && matrix.should_run == true && (github.event_name == 'pull_request' || github.event_name == 'merge_group' || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
+        if: ${{ !cancelled() && matrix.should_run == true && (needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish) }}
         uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -1408,14 +1360,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-
-      - name: Package tests (pull request)
-        if: ${{ !cancelled() && matrix.should_run == true && steps.setup-python.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
-        timeout-minutes: 30
-        shell: bash
-        run: |
-          scripts/ci/package-tests.sh build macos-${{ matrix.arch }}
-          scripts/ci/package-tests.sh test
 
       - name: Add-on
         if: ${{ !cancelled() && matrix.should_run == true && steps.setup-python.outcome == 'success' && needs.maybe-release.outputs.addon_draft }}
@@ -1451,172 +1395,49 @@ jobs:
           libs: mac-${{ matrix.arch }}
           checks: ${{ matrix.vlc_checks }}
 
-      - name: Remove -O2 build directory
-        id: remove-o2
-        if: matrix.should_run == true && env.cache_o0 == 'true' && !cancelled() && steps.mac_cli_build.outcome == 'success'
-        shell: bash
-        run: find dist-newstyle -mindepth 1 -maxdepth 1 ! -name src -exec rm -rf {} +
-
-      - name: Restore -O0 build directory from cache
-        id: restore-build-o0
-        if: ${{ !cancelled() && matrix.should_run == true && steps.remove-o2.outcome == 'success' }}
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            dist-newstyle/*
-            !dist-newstyle/src
-          key: ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-${{ github.sha }}
-          restore-keys: |
-            ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-
-            ${{ steps.keys.outputs.dist }}-O0-
-
-      - name: Build at -O0 for pull request caches
-        id: build-o0
-        if: ${{ !cancelled() && matrix.should_run == true && steps.remove-o2.outcome == 'success' }}
-        shell: bash
-        run: |
-          scripts/ci/prune-old-builds.sh dist-newstyle
-          cabal build -j --enable-tests --ghc-options=-O0
-
-      - name: Save -O0 build directory to cache
-        if: ${{ !cancelled() && matrix.should_run == true && steps.build-o0.outcome == 'success' && steps.restore-build-o0.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            dist-newstyle/*
-            !dist-newstyle/src
-          key: ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-${{ github.sha }}
-
-  build-ios:
-    name: "macos-latest (iOS)"
+  ios:
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.ios-core == 'true'
-    runs-on: macos-latest
+    if: needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.ios-core == 'true' || needs.maybe-release.outputs.ios-sim == 'true' || (needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.core_changed == 'true')
+    permissions:
+      contents: read
+      actions: read
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-ios
       cancel-in-progress: ${{ github.event_name != 'push' }}
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v3
-
-      - name: Point Command Line Tools SDK to Xcode SDK
-        if: needs.maybe-release.outputs.ios == 'true'
-        shell: bash
-        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
-
-      - name: Check the previews listed in the snapshot tests
-        if: needs.maybe-release.outputs.ios == 'true'
-        shell: bash
-        run: python3 "apps/ios/SimpleX Snapshots/check-previews.py"
-
-      - name: Build iOS app
-        if: needs.maybe-release.outputs.ios == 'true'
-        timeout-minutes: 60
-        shell: bash
-        run: |
-          scripts/ci/ios-stub-libs.sh
-          xcodebuild build -quiet \
-            -project apps/ios/SimpleX.xcodeproj \
-            -scheme "SimpleX (iOS)" \
-            -configuration Debug \
-            -destination "generic/platform=iOS Simulator" \
-            -onlyUsePackageVersionsFromResolvedFile \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
-            ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Run iOS unit tests
-        if: needs.maybe-release.outputs.ios == 'true'
-        timeout-minutes: 30
-        shell: bash
-        run: |
-          runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
-          device=$(xcrun simctl list runtimes --json | python3 -c 'import json, sys; r = next(r for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == sys.argv[1]); print(next(t["identifier"] for t in r["supportedDeviceTypes"] if t["productFamily"] == "iPhone"))' "$runtime")
-          udid=$(xcrun simctl create unit-tests "$device" "$runtime")
-          xcodebuild test \
-            -project apps/ios/SimpleX.xcodeproj \
-            -scheme "SimpleX Unit Tests" \
-            -configuration Debug \
-            -destination "id=$udid" \
-            -onlyUsePackageVersionsFromResolvedFile \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
-            -testLanguage en \
-            -testRegion US \
-            ARCHS=arm64 \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            DEVELOPMENT_TEAM= \
-            PROVISIONING_PROFILE_SPECIFIER=
-
-      - name: Build iOS core with Nix
-        id: ios-core
-        if: ${{ !cancelled() && needs.maybe-release.outputs.ios-core == 'true' }}
-        timeout-minutes: 300
-        shell: bash
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/install" https://releases.nixos.org/nix/nix-2.35.6/install
-          echo "6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e  $RUNNER_TEMP/install" | shasum -a 256 -c
-          cat > "$RUNNER_TEMP/nix.conf" << EOF
-          experimental-features = nix-command flakes
-          max-jobs = auto
-          cores = 0
-          substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
-          trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
-          EOF
-          sh "$RUNNER_TEMP/install" --daemon --yes --no-channel-add --nix-extra-conf-file "$RUNNER_TEMP/nix.conf"
-          /nix/var/nix/profiles/default/bin/nix build -L --out-link "$RUNNER_TEMP/result" '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
-          mkdir "$RUNNER_TEMP/core"
-          cp "$RUNNER_TEMP"/result/pkg-ios-aarch64-swift-json.zip "$RUNNER_TEMP/core"
-
-      - name: Upload iOS core
-        if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ios-core-nix
-          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
-          compression-level: 0
-          retention-days: 14
-          if-no-files-found: error
-
-      - name: Build iOS core with tagged JSON with Nix
-        if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
-        timeout-minutes: 120
-        shell: bash
-        run: /nix/var/nix/profiles/default/bin/nix build -L --no-link '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
-
-# =========================
-#      App workflows
-# =========================
-
-  android-emu:
-    needs: maybe-release
-    if: needs.maybe-release.outputs.android == 'true'
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/android-emu.yml
+    uses: ./.github/workflows/ios.yml
     with:
-      armv7a: true
+      stubs: ${{ needs.maybe-release.outputs.ios == 'true' }}
+      core: ${{ needs.maybe-release.outputs.ios-sim == 'true' || (needs.maybe-release.outputs.reduced != 'true' && (needs.maybe-release.outputs.core_changed == 'true' || github.event_name == 'push')) }}
+      previews: ${{ needs.maybe-release.outputs.ios-sim == 'true' }}
+      nix: ${{ needs.maybe-release.outputs.ios-core == 'true' }}
 
-  desktop-linux:
+  linux-apps:
     needs: maybe-release
-    if: needs.maybe-release.outputs.desktop-linux == 'true'
+    if: needs.maybe-release.outputs.core_changed == 'true' || needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.android == 'true' || needs.maybe-release.outputs.desktop-linux == 'true'
     permissions:
       contents: read
       actions: read
-    uses: ./.github/workflows/desktop-linux.yml
-
-  ios-sim:
-    needs: maybe-release
-    if: needs.maybe-release.outputs.ios-sim == 'true' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/ios-sim.yml
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-linux-apps
+      cancel-in-progress: ${{ github.event_name != 'push' }}
+    uses: ./.github/workflows/linux-apps.yml
     with:
-      previews: ${{ needs.maybe-release.outputs.ios-sim != 'true' }}
+      kotlin: true
+      r8: ${{ needs.maybe-release.outputs.kotlin == 'true' }}
+      desktop: ${{ github.event_name != 'push' }}
+      android: ${{ github.event_name != 'push' }}
+      wait-for-core: ${{ needs.maybe-release.outputs.core_changed == 'true' }}
+
+  android-armv7a:
+    needs: maybe-release
+    if: needs.maybe-release.outputs.android == 'true' || (needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.core_changed == 'true')
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-android-armv7a
+      cancel-in-progress: ${{ github.event_name != 'push' }}
+    uses: ./.github/workflows/android-armv7a.yml
 
 # =========================
 #      Windows Build
@@ -1624,7 +1445,7 @@ jobs:
 
   build-windows:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
-    needs: [maybe-release, variables]
+    needs: maybe-release
     if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.os }}
     concurrency:
@@ -1635,7 +1456,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            ghc: ${{ needs.variables.outputs.GHC_VER }}
+            ghc: ${{ needs.maybe-release.outputs.GHC_VER }}
             cli_asset_name: simplex-chat-windows-x86-64
             desktop_asset_name: simplex-desktop-windows-x86_64.msi
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
@@ -1649,7 +1470,7 @@ jobs:
         id: prepare
         uses: ./.github/actions/prepare-build
         with:
-          java_ver: ${{ needs.variables.outputs.JAVA_VER }}
+          java_ver: ${{ needs.maybe-release.outputs.JAVA_VER }}
           ghc_ver: ${{ matrix.ghc }}
           github_ref: ${{ github.ref }}
 
@@ -1951,7 +1772,7 @@ jobs:
 # =========================
 
   releases:
-    needs: [maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, build-macos, build-ios, build-windows]
+    needs: [maybe-release, build-linux, build-linux-postgres, build-macos, ios, build-windows]
     if: ${{ !cancelled() && (needs.maybe-release.outputs.libs_tag || needs.maybe-release.outputs.addon_draft) }}
     runs-on: ubuntu-latest
     env:
@@ -1975,7 +1796,7 @@ jobs:
 # publish under other names.
 
   publish:
-    needs: [maybe-release, build-linux, build-linux-full, build-linux-push, build-macos, build-ios, build-windows, releases]
+    needs: [maybe-release, build-linux, build-macos, ios, build-windows, releases]
     if: ${{ !cancelled() && (needs.maybe-release.outputs.publish || needs.maybe-release.outputs.publish_types || needs.maybe-release.outputs.publish_mcp) }}
     runs-on: ubuntu-latest
     permissions:
@@ -2137,10 +1958,16 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
+    needs: [maybe-release, build-linux, build-linux-postgres, test-postgres, build-macos, ios, linux-apps, android-armv7a, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Fail when a job failed or was cancelled
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Fail unless every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          others=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<< "$NEEDS")
+          if [ -n "$others" ]; then
+            echo "$others"
+            exit 1
+          fi
