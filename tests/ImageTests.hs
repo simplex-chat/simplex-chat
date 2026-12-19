@@ -20,7 +20,7 @@ import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
 import Data.Foldable (toList)
-import Data.List (nub)
+import Data.List (isSuffixOf, nub, sort)
 import qualified Data.Sequence as Seq
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
@@ -33,6 +33,7 @@ import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
+import System.Directory (listDirectory)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, openFile)
 import System.Info (os)
@@ -85,6 +86,7 @@ imageTests = do
     it "should inflate PNG pixels in the sandbox as zlib does: literals, runs, and matches at distances 1 to 40 of lengths 3 to 258" testSandboxInflate
     it "should defilter PNG rows of each filter type in the sandbox, at bit depths 8 and 16 with 1 to 4 channels" testSandboxDefilter
     it "should decode libspng's filter and 8-bit test images in the sandbox as JuicyPixels does" testLibraryFilterImages
+    it "should show and prepare libspng's test images and PNGs with ICC profiles, with their digests" testPngDigests
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -388,6 +390,27 @@ testLibraryFilterImages =
     (name, V.length pixels, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (name, V.length expected, 0)
   where
     names = [f <> n <> ".png" | f <- ["f00", "f01", "f02", "f03", "f04"], n <- ["n0g08", "n2c08"]] <> ["basn0g08.png", "basn2c08.png", "basn4a08.png", "basn6a08.png", "basi2c08.png", "basi4a08.png", "basi6a08.png", "z00n2c08.png", "z03n2c08.png", "z06n2c08.png", "z09n2c08.png"]
+
+testPngDigests :: IO ()
+testPngDigests = do
+  names <- sort . filter (".png" `isSuffixOf`) <$> listDirectory pngDir
+  files <- forM names $ \name -> (,) name <$> B.readFile (pngDir </> name)
+  [rec709, sGrey] <- forM ["Rec709-v4", "sGrey-v4"] $ \name -> B.readFile $ "cbits/media-sandbox/compact-icc-profiles/profiles" </> name <> ".icc"
+  p3 <- B.readFile displayP3File
+  let rgb = LB.toStrict $ encodePng gradient
+      grey = LB.toStrict $ encodePng $ extractLumaPlane gradient
+      profiled =
+        [ ("Rec709 RGB PNG", pngWithIccProfile rec709 rgb),
+          ("Display P3 RGBA PNG", pngWithIccProfile p3 $ LB.toStrict $ encodePng transparentGradient),
+          ("sGrey grey PNG", pngWithIccProfile sGrey grey),
+          ("Rec709 grey PNG", pngWithIccProfile rec709 grey),
+          ("sGrey RGB PNG", pngWithIccProfile sGrey rgb)
+        ]
+  digests <- forM (files <> profiled) $ \(name, input) -> do
+    shown <- pixelsOf input
+    prepared <- prepareOne pickedLimits (InputBytes input) False (PrepareFile PrepareAuto 261120)
+    pure (name, either show (digestOf . B.pack . V.toList) shown <> " " <> either ("refused: " <>) preparedPixels prepared)
+  digests `shouldBe` expectedDigests digests
 
 unfilteredGrey :: Int -> B.ByteString -> [Word8]
 unfilteredGrey width inflated = concat $ drop 1 $ scanl unfilterRow (replicate width 0) scanlines
@@ -782,9 +805,17 @@ preparedDigests name input square outputs = forM outputs $ \output -> do
   pure (name <> (if square then ", square" else "") <> ", " <> show output, either ("refused: " <>) outputDigest prepared)
 
 outputDigest :: B.ByteString -> String
-outputDigest bytes = maybe "not decoded" description (picture bytes) <> " " <> show (B.length bytes) <> ":" <> BC.unpack (B.take 16 $ B64.encode $ C.sha256Hash bytes)
+outputDigest bytes = maybe "not decoded" description (picture bytes) <> " " <> show (B.length bytes) <> ":" <> digestOf bytes
   where
     description (format, img) = let (w, h) = imageSize img in format <> " " <> show w <> "x" <> show h
+
+preparedPixels :: B.ByteString -> String
+preparedPixels bytes = case picture bytes of
+  Just ("PNG", img) -> let (w, h) = imageSize img in "PNG " <> show w <> "x" <> show h <> " pixels:" <> digestOf (B.pack $ V.toList $ imageData $ convertRGBA8 img)
+  _ -> outputDigest bytes
+
+digestOf :: B.ByteString -> String
+digestOf = BC.unpack . B.take 16 . B64.encode . C.sha256Hash
 
 expectedDigests :: [(String, String)] -> [(String, String)]
 expectedDigests digests = [(key, digest) | (key, _) <- digests, Just digest <- [lookup key preparedDigestTable]]
@@ -889,7 +920,187 @@ preparedDigestTable =
     ("Display P3 JPEG, PrepareDataUri 6399", "JPEG 64x48 842:y7WHS53ylQGiyKTu"),
     ("Display P3 JPEG, PrepareDataUri 6400", "JPEG 64x48 1506:ulDjDS8/cQkaZqPk"),
     ("Display P3 PNG, PrepareFile PrepareAuto 261120", "PNG 64x48 488:hWTi75BiBHv7Lxvh"),
-    ("Display P3 PNG, PrepareDataUri 14000", "PNG 64x48 674:I2TiM1pvAACrBFea")
+    ("Display P3 PNG, PrepareDataUri 14000", "PNG 64x48 674:I2TiM1pvAACrBFea"),
+    ("basi0g01.png", "ZhmF6D+UpWlRDe1D JPEG 32x32 881:mnJv5/eD/VM/lI5q"),
+    ("basi0g02.png", "FmvWg3exGbXpPnPv JPEG 32x32 632:3f5Th78fm5Jkbdik"),
+    ("basi0g04.png", "sFpLyOcHnIqg5JEI JPEG 32x32 459:7Igm1E1BgsrSV8Yz"),
+    ("basi0g08.png", "mC+qJ36D9zyhW0ke JPEG 32x32 431:S5n5Ql5Mxjpf77BR"),
+    ("basi0g16.png", "X0LfT9UNvqMZvZpM JPEG 32x32 504:ARahVZWytKgkjxJv"),
+    ("basi2c08.png", "I6U8Z07FDVpeucP2 JPEG 32x32 558:5QGa5IIPRlDZLQBB"),
+    ("basi2c16.png", "fEtz6CnwJ5NUm0SA JPEG 32x32 543:EVd8vbnJUCCVPNuJ"),
+    ("basi3p01.png", "YUmW/rWX9iuRNhSl JPEG 32x32 671:GggRE2guANGKbnzA"),
+    ("basi3p02.png", "o4NJd5GUjYt66PkV JPEG 32x32 938:EbOuXBHZmlCGQanM"),
+    ("basi3p04.png", "p6vCEs8aRMhd83d3 JPEG 32x32 747:qBMPeUdNiRt70zWV"),
+    ("basi3p08.png", "scMwLs6uZzjDbtr6 JPEG 32x32 724:AJMaRMFjXe25Y3Y4"),
+    ("basi4a08.png", "5+FopAxThZVWhoE3 PNG 32x32 pixels:drlKcdPBg6Niws9q"),
+    ("basi4a16.png", "8nfre+ppPyzorVVv PNG 32x32 pixels:6W8GMfOExFQoKBGT"),
+    ("basi6a08.png", "bIi6lDIFHqY6DnXm PNG 32x32 pixels:LraiyzFm6cGIrdNx"),
+    ("basi6a16.png", "Su5c1QNm6nq1W3or PNG 32x32 pixels:9pEtA0gE3GsAmv6g"),
+    ("basn0g01.png", "ZhmF6D+UpWlRDe1D JPEG 32x32 881:mnJv5/eD/VM/lI5q"),
+    ("basn0g02.png", "FmvWg3exGbXpPnPv JPEG 32x32 632:3f5Th78fm5Jkbdik"),
+    ("basn0g04.png", "sFpLyOcHnIqg5JEI JPEG 32x32 459:7Igm1E1BgsrSV8Yz"),
+    ("basn0g08.png", "mC+qJ36D9zyhW0ke JPEG 32x32 431:S5n5Ql5Mxjpf77BR"),
+    ("basn0g16.png", "X0LfT9UNvqMZvZpM JPEG 32x32 504:ARahVZWytKgkjxJv"),
+    ("basn2c08.png", "I6U8Z07FDVpeucP2 JPEG 32x32 558:5QGa5IIPRlDZLQBB"),
+    ("basn2c16.png", "fEtz6CnwJ5NUm0SA JPEG 32x32 543:EVd8vbnJUCCVPNuJ"),
+    ("basn3p01.png", "YUmW/rWX9iuRNhSl JPEG 32x32 671:GggRE2guANGKbnzA"),
+    ("basn3p02.png", "o4NJd5GUjYt66PkV JPEG 32x32 938:EbOuXBHZmlCGQanM"),
+    ("basn3p04.png", "p6vCEs8aRMhd83d3 JPEG 32x32 747:qBMPeUdNiRt70zWV"),
+    ("basn3p08.png", "scMwLs6uZzjDbtr6 JPEG 32x32 724:AJMaRMFjXe25Y3Y4"),
+    ("basn4a08.png", "5+FopAxThZVWhoE3 PNG 32x32 pixels:drlKcdPBg6Niws9q"),
+    ("basn4a16.png", "8nfre+ppPyzorVVv PNG 32x32 pixels:6W8GMfOExFQoKBGT"),
+    ("basn6a08.png", "bIi6lDIFHqY6DnXm PNG 32x32 pixels:LraiyzFm6cGIrdNx"),
+    ("basn6a16.png", "Su5c1QNm6nq1W3or PNG 32x32 pixels:9pEtA0gE3GsAmv6g"),
+    ("bgai4a08.png", "5+FopAxThZVWhoE3 PNG 32x32 pixels:drlKcdPBg6Niws9q"),
+    ("bgai4a16.png", "8nfre+ppPyzorVVv PNG 32x32 pixels:6W8GMfOExFQoKBGT"),
+    ("bgan6a08.png", "bIi6lDIFHqY6DnXm PNG 32x32 pixels:LraiyzFm6cGIrdNx"),
+    ("bgan6a16.png", "Su5c1QNm6nq1W3or PNG 32x32 pixels:9pEtA0gE3GsAmv6g"),
+    ("bgbn4a08.png", "5+FopAxThZVWhoE3 PNG 32x32 pixels:drlKcdPBg6Niws9q"),
+    ("bggn4a16.png", "8nfre+ppPyzorVVv PNG 32x32 pixels:6W8GMfOExFQoKBGT"),
+    ("bgwn6a08.png", "bIi6lDIFHqY6DnXm PNG 32x32 pixels:LraiyzFm6cGIrdNx"),
+    ("bgyn6a16.png", "Su5c1QNm6nq1W3or PNG 32x32 pixels:9pEtA0gE3GsAmv6g"),
+    ("ccwn2c08.png", "vEIvqfEcAxWuBZNU JPEG 32x32 1019:q9u5/TBYPepzgBny"),
+    ("ccwn3p08.png", "9c4wyRTFcRxcqaL1 JPEG 32x32 1048:kYjdHmGuqQY2fMMb"),
+    ("cdfn2c08.png", "gV+1nKqrXvXHiLxx JPEG 8x32 612:RnZdy/ipludD/26A"),
+    ("cdhn2c08.png", "OI+KRyPeqUYU8+68 JPEG 32x8 616:RaXksxirbYkIafpg"),
+    ("cdsn2c08.png", "i1/FMU0iCrdfbvkC JPEG 8x8 464:01NLngD4qJ+ZhctV"),
+    ("cdun2c08.png", "naZ4VZ+D6QCainvL JPEG 32x32 1125:FWVYeBlg4fNr9UDa"),
+    ("ch1n3p04.png", "p6vCEs8aRMhd83d3 JPEG 32x32 747:qBMPeUdNiRt70zWV"),
+    ("ch2n3p08.png", "scMwLs6uZzjDbtr6 JPEG 32x32 724:AJMaRMFjXe25Y3Y4"),
+    ("cm0n0g04.png", "jJb3MIHt0So6mzKV JPEG 32x32 935:NFwbEZfn/y2nmVT5"),
+    ("cm7n0g04.png", "jJb3MIHt0So6mzKV JPEG 32x32 935:NFwbEZfn/y2nmVT5"),
+    ("cm9n0g04.png", "jJb3MIHt0So6mzKV JPEG 32x32 935:NFwbEZfn/y2nmVT5"),
+    ("cs3n2c16.png", "z/GlvCb88JzG/2VP JPEG 32x32 458:kR3aoj9UiDjVQNac"),
+    ("cs3n3p08.png", "B6B/x986kQZoKNYt JPEG 32x32 512:nllpZzvzjxGlzAv6"),
+    ("cs5n2c08.png", "gAIQ+8jUBaOYRCEL JPEG 32x32 485:5W3/uxWSogoFf6HB"),
+    ("cs5n3p08.png", "gAIQ+8jUBaOYRCEL JPEG 32x32 485:5W3/uxWSogoFf6HB"),
+    ("cs8n2c08.png", "z/GlvCb88JzG/2VP JPEG 32x32 458:kR3aoj9UiDjVQNac"),
+    ("cs8n3p08.png", "z/GlvCb88JzG/2VP JPEG 32x32 458:kR3aoj9UiDjVQNac"),
+    ("ct0n0g04.png", "jJb3MIHt0So6mzKV JPEG 32x32 935:NFwbEZfn/y2nmVT5"),
+    ("ct1n0g04.png", "jJb3MIHt0So6mzKV JPEG 32x32 935:NFwbEZfn/y2nmVT5"),
+    ("cten0g04.png", "Mq/uxnPkKjzLvLTU JPEG 32x32 649:mFMtQlsFp/e2Qk/1"),
+    ("ctfn0g04.png", "H1KqK7w/h0gP6Wc0 JPEG 32x32 632:/uUcDvfKf7dCfWDb"),
+    ("ctgn0g04.png", "gYNqO+kJRotydMHK JPEG 32x32 674:+5n/HGwWfP7eJeLP"),
+    ("cthn0g04.png", "lIcu7xVhY+yw8OeT JPEG 32x32 630:dNGXoigUkwW9boim"),
+    ("ctjn0g04.png", "pr+V98+rHPdt8iP1 JPEG 32x32 623:qBfE6BOKaptHUXS7"),
+    ("ctzn0g04.png", "jJb3MIHt0So6mzKV JPEG 32x32 935:NFwbEZfn/y2nmVT5"),
+    ("exif2c08.png", "Kdk4xecYZnoYUfeY JPEG 32x32 1038:jTQqhGVo4S42H4AM"),
+    ("f00n0g08.png", "LrFwLJGAtnc15cEP JPEG 32x32 630:COaeEPbW7U2VK/3m"),
+    ("f00n2c08.png", "MBj8vvkwJ5ywF97f JPEG 32x32 922:RIvmVCvZ+p5JbPEh"),
+    ("f01n0g08.png", "hoyfvYcxvmX9EBTo JPEG 32x32 588:HyTMIeZ8BYbMSZyV"),
+    ("f01n2c08.png", "cxs314nbgBJLh4Ye JPEG 32x32 865:nKGmG+Irfbs3ueF3"),
+    ("f02n0g08.png", "0tsd3bg1R09Rf5Z4 JPEG 32x32 631:6g/PCxDGGBImgcwl"),
+    ("f02n2c08.png", "w9MvgOD5X6sRU16p JPEG 32x32 916:cXWLGdOpzXtnT+cb"),
+    ("f03n0g08.png", "F1ZAgzcdgxaQNl9N JPEG 32x32 627:2AsYB4pE8uMrlzXw"),
+    ("f03n2c08.png", "fg0CTr/ESBx+Nc+2 JPEG 32x32 914:8aFrnDoBQvrgLPOU"),
+    ("f04n0g08.png", "bjuPQt0YdBNYAFUs JPEG 32x32 612:1sorxTMlj3dWccKS"),
+    ("f04n2c08.png", "wT7rVRqyWw7YQewd JPEG 32x32 878:4LoPsOk5wwDhsORF"),
+    ("f99n0g04.png", "+R7XIBi58XIsz6vt JPEG 32x32 792:+NWP6XtipmhehdMr"),
+    ("g03n0g16.png", "dPm4LBZASZCarHzd JPEG 32x32 630:8kpEU860mmOK0FsK"),
+    ("g03n2c08.png", "oAq1KaQF1z7hvqoQ JPEG 32x32 794:x5cIadQNoJk/I37E"),
+    ("g03n3p04.png", "i+mZsXBXlmuPQMCv JPEG 32x32 751:eV0TuA6UDJBhNdtf"),
+    ("g04n0g16.png", "+qf5tBlOfAvp/ApT JPEG 32x32 638:GzhoMjNZ0M4gPXha"),
+    ("g04n2c08.png", "RNwfPaHAkU1Yy2SS JPEG 32x32 789:xV4sgV6bNlKjNyrF"),
+    ("g04n3p04.png", "2nKhO+i2EBJLyfm1 JPEG 32x32 761:cVCoDrtI91JwB9tX"),
+    ("g05n0g16.png", "lZMl1VeHg70SUvmx JPEG 32x32 623:ILS/iSOfxtp0E48z"),
+    ("g05n2c08.png", "u3kGIpJ709fNxsmX JPEG 32x32 775:huJ/jXnr7G++0S8l"),
+    ("g05n3p04.png", "C3pDbCIZmGsIgTf8 JPEG 32x32 746:t3H8jRRNAKFqezmU"),
+    ("g07n0g16.png", "86t+F+jhY5nqvryJ JPEG 32x32 617:g0CxTlpo+axY33dr"),
+    ("g07n2c08.png", "X02tjYifKJMkExOV JPEG 32x32 776:3CK/C8yVvHkjgYkF"),
+    ("g07n3p04.png", "5son04j4+WCKOXUS JPEG 32x32 754:0piO0P/iWuhN5L+G"),
+    ("g10n0g16.png", "4I6UaogvMFXS3yjA JPEG 32x32 614:pFf4LhLZw6ajfFuw"),
+    ("g10n2c08.png", "pPPbPwphn+NpR7I1 JPEG 32x32 739:zLI16kzmjtqUzxXZ"),
+    ("g10n3p04.png", "WQegZcWVjNi+YW7r JPEG 32x32 728:Nj93IRfVizPhtRat"),
+    ("g25n0g16.png", "/Tg9vs6Yx/5740p/ JPEG 32x32 577:NlWAfZ9CzpAEn1wY"),
+    ("g25n2c08.png", "JGaSzYh8bQ2bF6Xw JPEG 32x32 712:y/vMRtYoenAQOVXt"),
+    ("g25n3p04.png", "yUcEGDiKuuX7zQ9G JPEG 32x32 718:HzWELUSxZHn1p/xm"),
+    ("oi1n0g16.png", "X0LfT9UNvqMZvZpM JPEG 32x32 504:ARahVZWytKgkjxJv"),
+    ("oi1n2c16.png", "fEtz6CnwJ5NUm0SA JPEG 32x32 543:EVd8vbnJUCCVPNuJ"),
+    ("oi2n0g16.png", "X0LfT9UNvqMZvZpM JPEG 32x32 504:ARahVZWytKgkjxJv"),
+    ("oi2n2c16.png", "fEtz6CnwJ5NUm0SA JPEG 32x32 543:EVd8vbnJUCCVPNuJ"),
+    ("oi4n0g16.png", "X0LfT9UNvqMZvZpM JPEG 32x32 504:ARahVZWytKgkjxJv"),
+    ("oi4n2c16.png", "fEtz6CnwJ5NUm0SA JPEG 32x32 543:EVd8vbnJUCCVPNuJ"),
+    ("oi9n0g16.png", "X0LfT9UNvqMZvZpM JPEG 32x32 504:ARahVZWytKgkjxJv"),
+    ("oi9n2c16.png", "fEtz6CnwJ5NUm0SA JPEG 32x32 543:EVd8vbnJUCCVPNuJ"),
+    ("pp0n2c16.png", "fEtz6CnwJ5NUm0SA JPEG 32x32 543:EVd8vbnJUCCVPNuJ"),
+    ("pp0n6a08.png", "rQ51jE3A8rTkxqww PNG 32x32 pixels:Gs8+Lvo40RfpsdkX"),
+    ("ps1n0g08.png", "mC+qJ36D9zyhW0ke JPEG 32x32 431:S5n5Ql5Mxjpf77BR"),
+    ("ps1n2c16.png", "fEtz6CnwJ5NUm0SA JPEG 32x32 543:EVd8vbnJUCCVPNuJ"),
+    ("ps2n0g08.png", "mC+qJ36D9zyhW0ke JPEG 32x32 431:S5n5Ql5Mxjpf77BR"),
+    ("ps2n2c16.png", "fEtz6CnwJ5NUm0SA JPEG 32x32 543:EVd8vbnJUCCVPNuJ"),
+    ("s01i3p01.png", "t9GzoRBMyGsc6jEH JPEG 1x1 336:GF8Igos7OCaiOCFh"),
+    ("s01n3p01.png", "t9GzoRBMyGsc6jEH JPEG 1x1 336:GF8Igos7OCaiOCFh"),
+    ("s02i3p01.png", "CCdPy/FkNO97qNvS JPEG 2x2 336:fmaH6TRs2rcFEyie"),
+    ("s02n3p01.png", "CCdPy/FkNO97qNvS JPEG 2x2 336:fmaH6TRs2rcFEyie"),
+    ("s03i3p01.png", "luEPDgSjKXEi0gHJ JPEG 3x3 356:JLmyl1nLJCnSgKvN"),
+    ("s03n3p01.png", "luEPDgSjKXEi0gHJ JPEG 3x3 356:JLmyl1nLJCnSgKvN"),
+    ("s04i3p01.png", "gaoM9xuZ8heFEwmY JPEG 4x4 400:ekxV6Oolbh805q06"),
+    ("s04n3p01.png", "gaoM9xuZ8heFEwmY JPEG 4x4 400:ekxV6Oolbh805q06"),
+    ("s05i3p02.png", "Rcin0g7jlXgDeLTF JPEG 5x5 447:WTaf4ykbMQchJR2e"),
+    ("s05n3p02.png", "Rcin0g7jlXgDeLTF JPEG 5x5 447:WTaf4ykbMQchJR2e"),
+    ("s06i3p02.png", "sv3HYyVfcbcfAl64 JPEG 6x6 448:Ew5nwaGK1RgCie8B"),
+    ("s06n3p02.png", "sv3HYyVfcbcfAl64 JPEG 6x6 448:Ew5nwaGK1RgCie8B"),
+    ("s07i3p02.png", "cYzPgBmupldljtrh JPEG 7x7 469:Qz3J0861Hg8HMk3T"),
+    ("s07n3p02.png", "cYzPgBmupldljtrh JPEG 7x7 469:Qz3J0861Hg8HMk3T"),
+    ("s08i3p02.png", "CedWv0j6UOsv+J/f JPEG 8x8 434:RuH3HLdx2r8hLLLa"),
+    ("s08n3p02.png", "CedWv0j6UOsv+J/f JPEG 8x8 434:RuH3HLdx2r8hLLLa"),
+    ("s09i3p02.png", "bsIHTjbeeRWr+XmQ JPEG 9x9 467:f1/y+ImCMGKBP1PD"),
+    ("s09n3p02.png", "bsIHTjbeeRWr+XmQ JPEG 9x9 467:f1/y+ImCMGKBP1PD"),
+    ("s32i3p04.png", "q90TKBI3kvS6isxm JPEG 32x32 1015:Lbt6BPiwdWKktrvP"),
+    ("s32n3p04.png", "q90TKBI3kvS6isxm JPEG 32x32 1015:Lbt6BPiwdWKktrvP"),
+    ("s33i3p04.png", "igwd4Hw363dERnh/ JPEG 33x33 1177:hU4H9M5KPYg2MElx"),
+    ("s33n3p04.png", "igwd4Hw363dERnh/ JPEG 33x33 1177:hU4H9M5KPYg2MElx"),
+    ("s34i3p04.png", "acRZaZgrOmWJ/cqY JPEG 34x34 1190:CRSWROUeQZet26KM"),
+    ("s34n3p04.png", "acRZaZgrOmWJ/cqY JPEG 34x34 1190:CRSWROUeQZet26KM"),
+    ("s35i3p04.png", "BS2+WAEG7TOo0v2k JPEG 35x35 1386:R+3p69ACaYtflzNo"),
+    ("s35n3p04.png", "BS2+WAEG7TOo0v2k JPEG 35x35 1386:R+3p69ACaYtflzNo"),
+    ("s36i3p04.png", "6HIFoX4VMcwu2cQw JPEG 36x36 1429:jlZH8s9kHBXlVWIP"),
+    ("s36n3p04.png", "6HIFoX4VMcwu2cQw JPEG 36x36 1429:jlZH8s9kHBXlVWIP"),
+    ("s37i3p04.png", "/I6YPHKPUdY+Zw9W JPEG 37x37 1361:2b9+aBNqcPLCBIZ0"),
+    ("s37n3p04.png", "/I6YPHKPUdY+Zw9W JPEG 37x37 1361:2b9+aBNqcPLCBIZ0"),
+    ("s38i3p04.png", "WsdLOz/VWs9g3HOf JPEG 38x38 1407:qqSnQr1NMJ+6Z1bT"),
+    ("s38n3p04.png", "WsdLOz/VWs9g3HOf JPEG 38x38 1407:qqSnQr1NMJ+6Z1bT"),
+    ("s39i3p04.png", "WU3v3iG29GI3adaL JPEG 39x39 1400:Et6wPrDqoJKCU9wX"),
+    ("s39n3p04.png", "WU3v3iG29GI3adaL JPEG 39x39 1400:Et6wPrDqoJKCU9wX"),
+    ("s40i3p04.png", "Sy2QQUpwsKfwf6F+ JPEG 40x40 1296:SRghDSItY0XWwtkb"),
+    ("s40n3p04.png", "Sy2QQUpwsKfwf6F+ JPEG 40x40 1296:SRghDSItY0XWwtkb"),
+    ("tbbn0g04.png", "hbkWkkcwFloqlmXQ PNG 32x32 pixels:HDbp1G/kRYL5S+Tb"),
+    ("tbbn2c16.png", "mI7s8mhnpJVpLbXm PNG 32x32 pixels:BT650ot6yFw2ObUW"),
+    ("tbbn3p08.png", "JYEDg6F3k24ILr2g PNG 32x32 pixels:REQD5EGST80DbIW6"),
+    ("tbgn2c16.png", "mI7s8mhnpJVpLbXm PNG 32x32 pixels:BT650ot6yFw2ObUW"),
+    ("tbgn3p08.png", "JYEDg6F3k24ILr2g PNG 32x32 pixels:REQD5EGST80DbIW6"),
+    ("tbrn2c08.png", "mI7s8mhnpJVpLbXm PNG 32x32 pixels:BT650ot6yFw2ObUW"),
+    ("tbwn0g16.png", "ulnOlWcqNPE8ei3k PNG 32x32 pixels:mxO88wGD3sbTDw2a"),
+    ("tbwn3p08.png", "JYEDg6F3k24ILr2g PNG 32x32 pixels:REQD5EGST80DbIW6"),
+    ("tbyn3p08.png", "JYEDg6F3k24ILr2g PNG 32x32 pixels:REQD5EGST80DbIW6"),
+    ("tm3n3p02.png", "Oz9ovQ2PmLbm9NVZ PNG 32x32 pixels:nQiSjG2f792tyX8q"),
+    ("tp0n0g08.png", "aTC/MjtfBFtpd/mc JPEG 32x32 906:asmiRBxIQHqlsPZP"),
+    ("tp0n2c08.png", "E0IeHBaa+useEXDt JPEG 32x32 1162:ZdOnhzpIrDGTH9Kv"),
+    ("tp0n3p08.png", "/P08avf8/D87zKL+ JPEG 32x32 1164:vG++31AwyeC86UfP"),
+    ("tp1n3p08.png", "JYEDg6F3k24ILr2g PNG 32x32 pixels:REQD5EGST80DbIW6"),
+    ("xc1n0g08.png", "FRefused \"invalid color type\" refused: invalid color type"),
+    ("xc9n2c08.png", "FRefused \"invalid color type\" refused: invalid color type"),
+    ("xcrn0g04.png", "FUnsupported refused: unsupported image format"),
+    ("xcsn0g01.png", "FRefused \"invalid chunk checksum\" refused: invalid chunk checksum"),
+    ("xd0n2c08.png", "FRefused \"invalid bit depth\" refused: invalid bit depth"),
+    ("xd3n2c08.png", "FRefused \"invalid bit depth\" refused: invalid bit depth"),
+    ("xd9n2c08.png", "FRefused \"invalid bit depth\" refused: invalid bit depth"),
+    ("xdtn0g01.png", "FRefused \"invalid chunk position\" refused: invalid chunk position"),
+    ("xhdn0g08.png", "FRefused \"invalid chunk checksum\" refused: invalid chunk checksum"),
+    ("xlfn0g04.png", "FUnsupported refused: unsupported image format"),
+    ("xs1n0g01.png", "FUnsupported refused: unsupported image format"),
+    ("xs2n0g01.png", "FUnsupported refused: unsupported image format"),
+    ("xs4n0g01.png", "FUnsupported refused: unsupported image format"),
+    ("xs7n0g01.png", "FUnsupported refused: unsupported image format"),
+    ("z00n2c08.png", "qd/2CF/oHuo3EAaB JPEG 32x32 543:nMRkHQmmLYRbXXPJ"),
+    ("z03n2c08.png", "qd/2CF/oHuo3EAaB JPEG 32x32 543:nMRkHQmmLYRbXXPJ"),
+    ("z06n2c08.png", "qd/2CF/oHuo3EAaB JPEG 32x32 543:nMRkHQmmLYRbXXPJ"),
+    ("z09n2c08.png", "qd/2CF/oHuo3EAaB JPEG 32x32 543:nMRkHQmmLYRbXXPJ"),
+    ("Rec709 RGB PNG", "aJuf2AQU0txEiu0c JPEG 64x48 758:mLbCBsiLByOPvUGV"),
+    ("Display P3 RGBA PNG", "0vJw2ERM7Cp73uuz PNG 64x48 pixels:lWGvdY2lHD5vENYk"),
+    ("sGrey grey PNG", "iW0iWIM48GIF2LZY JPEG 64x48 536:YBQD+HCeHgV+exLC"),
+    ("Rec709 grey PNG", "NDe4atyXSKypRRPg JPEG 64x48 539:/uv8hMScmHM8Y5da"),
+    ("sGrey RGB PNG", "0VBs0y+ZEXj9Cu0s JPEG 64x48 651:puIe6ndUwl7Tgus1")
   ]
 
 picture :: B.ByteString -> Maybe (String, DynamicImage)
