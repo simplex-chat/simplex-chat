@@ -38,10 +38,11 @@ It runs on `pull_request_target` with `actions: write` and checks out no code;
 `test_pull_request_target_workflows_run_no_code_or_text_of_the_pull_request` checks such workflows.
 
 The jobs that build the core check out the submodules recursively with scripts/ci/submodules.sh,
-without wabt's testsuite, gtest, ply, wasm-c-api and uvwasi and simde's munit, which the module's build does not use,
-and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them,
-all from GitHub:
-libwebp, libtiff and skcms from their copies in simplex-chat,
+without wabt's testsuite, gtest, ply, wasm-c-api, uvwasi and simde, and simde's munit,
+which the module's build does not use,
+and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them:
+libtiff from gitlab.com and skcms from skia.googlesource.com, the others from GitHub,
+libwebp, wabt and mozjpeg from their forks in simplex-chat, which hold our changes as commits,
 and mozjpeg as the submodule of hs-jpeg-turbo;
 the jobs also check out its libspng, whose test images the test suite reads, and its miniz.
 

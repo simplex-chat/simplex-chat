@@ -19,7 +19,7 @@
 	url = https://github.com/google/wuffs-mirror-release-c
 [submodule "cbits/media-sandbox/libtiff"]
 	path = cbits/media-sandbox/libtiff
-	url = https://github.com/simplex-chat/libtiff
+	url = https://gitlab.com/libtiff/libtiff
 [submodule "cbits/media-sandbox/zlib"]
 	path = cbits/media-sandbox/zlib
 	url = https://github.com/madler/zlib

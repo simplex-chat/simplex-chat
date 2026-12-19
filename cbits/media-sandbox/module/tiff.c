@@ -98,6 +98,12 @@ int TIFFFlush(TIFF *tif)
   __builtin_trap();
 }
 
+int TIFFFlushData(TIFF *tif)
+{
+  (void)tif;
+  __builtin_trap();
+}
+
 int TIFFFlushData1(TIFF *tif)
 {
   (void)tif;
