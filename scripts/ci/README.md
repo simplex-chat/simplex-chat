@@ -195,7 +195,8 @@ and armv7a for android.
   the app and its test targets built (step "Build iOS app and tests"),
   SimpleX Unit Tests in a new simulator (step "Run iOS unit tests"),
   then `testPreviews` and `VoicePlaybackTests` on that simulator and its clone (step "Compare iOS snapshots"),
-  with the core's responses from tests/fixtures/api/previews.json ([ios-sim README](ios-sim/README.md), "Snapshots").
+  with the core's responses from tests/fixtures/api/previews.json ([ios-sim README](ios-sim/README.md), "Snapshots")
+  and the previews' pictures decoded by ImageIO in place of the core's picture sandbox.
   A render that differs from its reference fails the job; the renders and diffs are uploaded as `ios-snapshots`.
 - Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of these steps.
 

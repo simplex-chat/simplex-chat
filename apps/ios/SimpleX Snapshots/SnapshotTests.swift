@@ -32,6 +32,8 @@ final class SnapshotTests: XCTestCase {
         let core = RecordedCore()
         defer { core.restore() }
         try core.replay("previews", recordedKey: previewRequestKey)
+        let pictures = ImageIOPictures()
+        defer { pictures.restore() }
         let restoreOnboarded = setOnboarded()
         defer { restoreOnboarded() }
         try loadStartedChat()
@@ -1424,6 +1426,89 @@ private final class CoreCommands: @unchecked Sendable {
         defer { lock.unlock() }
         pending[id] = nil
         changed = Date()
+    }
+}
+
+private final class ImageIOPictures {
+    private let open = chatImageOpen
+    private let nextFrame = chatImageNextFrame
+    private let close = chatImageClose
+
+    init() {
+        chatImageOpen = { source, key, _, _, maxWidth, maxHeight, info in
+            guard let info else { return nil }
+            guard let source, key == nil, let picture = ImageIOPicture(String(cString: source), maxWidth: Int(maxWidth), maxHeight: Int(maxHeight)) else {
+                info.pointee.status = 2
+                return nil
+            }
+            info.pointee = picture.info
+            return maxWidth > 0 && maxHeight > 0 ? Unmanaged.passRetained(picture).toOpaque() : nil
+        }
+        chatImageNextFrame = { handle, pixels, rowBytes, height, bgra in
+            Unmanaged<ImageIOPicture>.fromOpaque(handle).takeUnretainedValue().write(pixels, rowBytes: Int(rowBytes), height: Int(height), bgra: bgra != 0)
+        }
+        chatImageClose = { Unmanaged<ImageIOPicture>.fromOpaque($0).release() }
+    }
+
+    func restore() {
+        chatImageOpen = open
+        chatImageNextFrame = nextFrame
+        chatImageClose = close
+    }
+}
+
+private final class ImageIOPicture {
+    let info: chat_image_info
+    private let image: CGImage?
+    private var written = false
+
+    init?(_ source: String, maxWidth: Int, maxHeight: Int) {
+        let data = source.hasPrefix("data:") ? source.split(separator: ",", maxSplits: 1).last.flatMap { Data(base64Encoded: String($0)) } : FileManager.default.contents(atPath: source)
+        guard let data,
+              let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        let (w, h) = orientation >= 5 ? (height, width) : (width, height)
+        let scale = min(1, Double(maxWidth) / Double(w), Double(maxHeight) / Double(h))
+        if maxWidth > 0 && maxHeight > 0 {
+            let thumbnail: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(1, Int((Double(max(w, h)) * scale).rounded()))
+            ]
+            guard let decoded = scale >= 1 && orientation == 1
+                ? CGImageSourceCreateImageAtIndex(imageSource, 0, nil)
+                : CGImageSourceCreateThumbnailAtIndex(imageSource, 0, thumbnail as CFDictionary)
+            else { return nil }
+            image = decoded
+        } else {
+            image = nil
+        }
+        let alpha = image.map { ![CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? (properties[kCGImagePropertyHasAlpha] as? Bool ?? false)
+        info = chat_image_info(
+            status: 0,
+            width: Int32(image?.width ?? w),
+            height: Int32(image?.height ?? h),
+            frame_count: Int32(CGImageSourceGetCount(imageSource)),
+            loop_count: 1,
+            has_alpha: alpha ? 1 : 0,
+            colour_profile: 0
+        )
+    }
+
+    func write(_ pixels: UnsafeMutablePointer<UInt8>, rowBytes: Int, height: Int, bgra: Bool) -> Int32 {
+        let bitmapInfo = bgra ? CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue : CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let image, !written, height >= image.height,
+              let context = CGContext(data: pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: rowBytes, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: bitmapInfo)
+        else { return -1 }
+        written = true
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.clear(rect)
+        context.draw(image, in: rect)
+        return 0
     }
 }
 

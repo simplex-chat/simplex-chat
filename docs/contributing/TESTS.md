@@ -287,6 +287,9 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
   and fails on a request without a recording, naming it;
   a new request is added to the recording test `/previews recorded for the apps/`
   (`testPreviewsFixture` in [MobileTests.hs](../../tests/MobileTests.hs)).
+  It decodes the previews' pictures, its own fixtures, with ImageIO in place of the core's picture sandbox
+  (`ImageIOPictures`, which replaces `chatImageOpen`, `chatImageNextFrame` and `chatImageClose`),
+  so that they render alike with stub libraries and with the core; `PictureSandboxTests` decode through the core.
 - Record and check: `scripts/ci/snapshots-remote.py ios record|check`, as for [desktop](#desktop-snapshots).
 - Run, from the repository root, with the stub libraries or the core in apps/ios/Libraries/sim,
   and one or more iPhone 17 simulators named ci-iphone, as their name is drawn in a preview:
