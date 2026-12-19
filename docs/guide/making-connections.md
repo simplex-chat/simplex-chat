@@ -113,8 +113,8 @@ For some links, the app shows no profile and asks you to choose "Use current
 profile" or "Use new incognito profile".
 
 To connect via a SimpleX name, type it into the search field of the chat list,
-for example `@name.testing`, and tap the "Connect to …" row, see [Registering a
-SimpleX name](./register-simplex-name.md).
+for example `@mystore.simplex`, and tap the "Connect to …" row, see
+[Registering a SimpleX name](./register-simplex-name.md).
 
 ## Conversation preferences
 

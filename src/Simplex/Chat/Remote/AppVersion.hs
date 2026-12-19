@@ -1,12 +1,13 @@
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE TemplateHaskell #-}
 
 module Simplex.Chat.Remote.AppVersion
   ( AppVersionRange (minVersion, maxVersion),
-    pattern AppVersionRange,
+    data AppVersionRange,
     AppVersion (..),
-    pattern AppCompatible,
+    data AppCompatible,
     mkAppVersionRange,
     compatibleAppVersion,
     isAppCompatible,

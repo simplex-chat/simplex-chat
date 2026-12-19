@@ -27,6 +27,7 @@ module StoreService.Config
     defaultLogLevel,
     defaultInvoicesAtOnce,
     localChainId,
+    mainnetChainId,
     maxNameYears,
     isLoopbackHost,
     boundedDecimal,
@@ -48,11 +49,11 @@ import Data.ByteArray.Encoding (Base (..), convertFromBase)
 import qualified Data.ByteString.Char8 as B
 import Data.Char (GeneralCategory (..), generalCategory, isAsciiLower, isAsciiUpper, isControl, isDigit, isHexDigit)
 import Data.List (intercalate, nub, partition)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, decodeUtf8', encodeUtf8)
@@ -204,6 +205,7 @@ data NamesConfig = NamesConfig
     -- | What each community name is for, keyed by the label hash, as search receives a name.
     nCommunity :: Map LabelHash Text,
     nUnavailableFile :: Maybe FilePath,
+    nDappOrigins :: NonEmpty B.ByteString,
     nSale :: Maybe SaleConfig,
     nBTCPay :: Maybe BTCPayConfig,
     nStripe :: Maybe StripeConfig,
@@ -233,6 +235,7 @@ data ServiceConfig = ServiceConfig
     serviceLogLevel :: LogLevel,
     names :: Maybe NamesConfig,
     sanctionsFile :: Maybe FilePath,
+    controllerPayments :: Maybe (Word64, FilePath),
     -- Local testing only; anyone who can reach the service can mint badges with any well-formed receipt.
     devAcceptUnverifiedStoreReceipts :: Bool,
     -- Local testing only; every issue request for a subscription asks its store and banks the months it charges.
@@ -325,12 +328,18 @@ localChainId = 31337
 sepoliaChainId :: Word64
 sepoliaChainId = 11155111
 
+mainnetChainId :: Word64
+mainnetChainId = 1
+
 -- | 5 gwei.
 defaultMaxFeePerGas :: Word64
 defaultMaxFeePerGas = 5_000_000_000
 
 defaultTermStart :: String
 defaultTermStart = "2027-01-01T00:00:00Z"
+
+defaultDappOrigin :: Text
+defaultDappOrigin = "https://app.simplex.domains"
 
 maxNameYears :: Int
 maxNameYears = 10
@@ -447,10 +456,10 @@ knownSettings =
     ("dev", ["accept_unverified_store_receipts", "check_store_during_coverage", "credit_test_purchases"]),
     ("issuer", ["index", "private_key", "dev_keys"]),
     ("log", ["level"]),
-    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file"] <> saleKeys),
+    ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file", "dapp_origins"] <> saleKeys),
     ("names_btcpay", btcpayKeys),
     ("names_stripe", stripeKeys),
-    ("sanctions", ["addresses_file"]),
+    ("sanctions", ["addresses_file", "payments_from_block", "payments_block_file"]),
     ("chain", ["rpc_url", "chain_id", "controller", "sponsor", "base_registrar", "resolver", "service_key", "confirmations", "gas_limit_cap", "max_fee_per_gas"])
   ]
 
@@ -522,6 +531,7 @@ parseConfig now ini = do
   mapM_ (checkAppleHost devCreditTestPurchases) apple
   when (devCheckStoreDuringCoverage && not (devUnverifiedReceipts || devCreditTestPurchases)) $
     Left "[dev] check_store_during_coverage needs accept_unverified_store_receipts or credit_test_purchases = on, as only a dev deployment may ask a store while coverage runs"
+  controllerPayments <- paymentsSettings
   pure
     ServiceConfig
       { listener = ListenerConfig {lHost, lBadgesPort, lBadgesSite, lTrustForwardedFor, lNamesSite, lMetricsPort},
@@ -536,6 +546,7 @@ parseConfig now ini = do
         serviceLogLevel,
         names = nms,
         sanctionsFile = T.unpack <$> present "sanctions" "addresses_file",
+        controllerPayments,
         devAcceptUnverifiedStoreReceipts = devUnverifiedReceipts,
         devCheckStoreDuringCoverage,
         devCreditTestPurchases
@@ -618,6 +629,14 @@ parseConfig now ini = do
         Just req | HTTP.secure req || onLoopback req -> Right (Just NodeConfig {ncUrl = url, ncUser, ncPassword})
         _ -> Left (T.unpack s <> ".node_rpc_url must be an https URL, or http to a node on loopback: 127.0.0.1, ::1 or localhost")
       _ -> Left (T.unpack s <> ".node_rpc_url, node_rpc_user and node_rpc_password are set together or not at all")
+    paymentsSettings = case (present "sanctions" "payments_from_block", present "sanctions" "payments_block_file") of
+      (Nothing, Nothing) -> Right Nothing
+      (Just from, Just file)
+        | not (hasSection "names") -> unusedPaymentsKeys "[names] is absent"
+        | isNothing (present "sanctions" "addresses_file") -> unusedPaymentsKeys "sanctions.addresses_file is not set"
+        | otherwise -> (\block -> Just (block, T.unpack file)) <$> boundedSetting "sanctions.payments_from_block" 0 maxBound from
+      _ -> Left "sanctions.payments_from_block and payments_block_file are set together or not at all"
+    unusedPaymentsKeys why = Left ("sanctions.payments_from_block and payments_block_file are set but " <> why <> ", so nothing would use them")
     speedPolicy s = case look s "speed_policy" of
       Nothing -> Right MediumSpeed
       Just v -> case textDecode (T.strip v) of
@@ -712,13 +731,18 @@ parseConfig now ini = do
           nMinPriceCentsPerYear <- num "names" "min_price_cents_per_year" 1 maxBound defaultMinPriceCentsPerYear
           nCommunity <- communityList nTLD
           let nUnavailableFile = T.unpack <$> present "names" "unavailable_file"
+          nDappOrigins <- dappOrigins
           nSale <- saleSection
           nBTCPay <- btcpaySection "names_btcpay"
           when (fmap bSpeedPolicy nBTCPay == Just HighSpeed) $
             Left "names_btcpay.speed_policy = HighSpeed settles an invoice with no confirmation, which a double spend would turn into a free name, so it is refused"
           nStripe <- stripeSection "names_stripe"
           nChain <- chainSection
-          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nSale, nBTCPay, nStripe, nChain})
+          pure (Just NamesConfig {nTLD, nYears, nTermStart, nTermSlackSeconds, nRevealMarginSeconds, nMaxDryRunFailures, nMaxSentFailures, nCodesOnly, nRecordEditsPerYear, nMinPriceCentsPerYear, nCommunity, nUnavailableFile, nDappOrigins, nSale, nBTCPay, nStripe, nChain})
+    dappOrigins = case maybe [defaultDappOrigin] T.words (present "names" "dapp_origins") of
+      o : os | all isOrigin (o : os) -> Right (encodeUtf8 <$> o :| os)
+      _ -> Left ("names.dapp_origins must be https origins without a path, separated by spaces, such as " <> T.unpack defaultDappOrigin)
+    isOrigin = maybe False (\host -> not (T.null host) && T.all (/= '/') host) . T.stripPrefix "https://"
     saleSection = case present "names" "sale_start" of
       Nothing -> case filter (isJust . look "names") saleKeys of
         k : _ -> Left ("names." <> T.unpack k <> " is set but names.sale_start is absent, so nothing would use it")

@@ -100,6 +100,7 @@ data StepFailure
   | SFWrite OrderRefusal
   | SFUnread
   | SFAllowanceUsedUp
+  | SFCreditsUsedUp
   | SFTakenAboveDepth
   | SFGoneButAvailable
   | SFRevealMarginNotBelowWindow Integer
@@ -124,6 +125,7 @@ stepClass = \case
   SFWrite _ -> FCTemporary
   SFUnread -> FCTemporary
   SFAllowanceUsedUp -> FCTemporary
+  SFCreditsUsedUp -> FCTemporary
   SFTakenAboveDepth -> FCTemporary
   SFGoneButAvailable -> FCTemporary
   SFRevealMarginNotBelowWindow _ -> FCTemporary
@@ -218,6 +220,7 @@ follow w@Worker {wkOrders = OrdersEnv {oeStore, oePhases, oeNow, oeReport}} rid@
       SFWrite refusal -> "its write was refused: " <> tshow refusal
       SFUnread -> "its register could not be checked at the confirmed block"
       SFAllowanceUsedUp -> "the registrar's allowance on the sponsor is used up; the guardian raises it with setRegistrarAllowance"
+      SFCreditsUsedUp -> "the registrar's credits on the sponsor are used up; the guardian raises them with setRegistrarCredits"
       SFTakenAboveDepth -> "the name reads taken only above the confirmation depth, where a reorg can undo it"
       SFGoneButAvailable -> "the dry run reverted the name as gone, but it reads available"
       SFRevealMarginNotBelowWindow window -> "[names] reveal_margin_seconds is not below the controller's commitment window of " <> tshow window <> " seconds, so no commitment would be used before it lapses, and no commit is sent until it is lowered"
@@ -465,6 +468,7 @@ judge w@Worker {wkOrders = oe@OrdersEnv {oeConfig = NamesConfig {nTLD}, oeContra
           | otherwise -> commitAgain True "its commitment lapsed"
         Just (RRNamed RNCommitmentNotFound) -> commitAgain False "its commitment is not on chain"
         Just (RRNamed RNInsufficientAllowance) -> failedAttempt w now r tx ASDryRun reason $ pure (Nothing, Stalled (nrVersion r) SFAllowanceUsedUp)
+        Just (RRNamed RNInsufficientCredits) -> failedAttempt w now r tx ASDryRun reason $ pure (Nothing, Stalled (nrVersion r) SFCreditsUsedUp)
         Just (RRNamed RNNameNotAvailable) -> notRegistered True
         Just (RRNamed RNNameReserved) -> notRegistered True
         _ -> notRegistered False

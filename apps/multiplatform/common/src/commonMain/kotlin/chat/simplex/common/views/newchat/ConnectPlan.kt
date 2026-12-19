@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -134,7 +136,7 @@ suspend fun planAndConnect(
   return planAndConnectTask(rhId, shortOrFullLink, linkOwnerSig, close, cleanup, filterKnownContact, filterKnownGroup, showLocalChats, inProgress)
 }
 
-private fun openNameHowTo(uriHandler: UriHandler) = openBrowserAlert("https://simplex.domains", uriHandler)
+private fun openNameHowTo(uriHandler: UriHandler, clipboard: ClipboardManager) = openBrowserAlert("https://simplex.domains", uriHandler, clipboard)
 
 fun showNameWarningAlert(
   rhId: Long?,
@@ -149,15 +151,16 @@ fun showNameWarningAlert(
     AlertManager.privacySensitive.hideAlert()
     cleanup?.invoke()
   }
-  fun alert(title: String, text: String, action: Pair<String, (UriHandler) -> Unit>? = null) {
+  fun alert(title: String, text: String, action: Pair<String, (UriHandler, ClipboardManager) -> Unit>? = null) {
     AlertManager.privacySensitive.showAlertDialogButtonsColumn(
       title = title,
       text = text,
       buttons = {
         val uriHandler = LocalUriHandler.current
+        val clipboard = LocalClipboardManager.current
         Column {
           if (action != null) {
-            SectionItemView({ dismiss(); action.second(uriHandler) }) {
+            SectionItemView({ dismiss(); action.second(uriHandler, clipboard) }) {
               Text(action.first, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
             }
           }
@@ -198,7 +201,7 @@ fun showNameWarningAlert(
     NameWarning.ReservedForCommunity -> alert(
       generalGetString(MR.strings.simplex_name_not_registered),
       String.format(generalGetString(MR.strings.simplex_name_reserved_community_desc), nameStr),
-      generalGetString(MR.strings.simplex_name_connect_simplex_team) to { uh: UriHandler -> uh.openVerifiedSimplexUri(simplexTeamUri) }
+      generalGetString(MR.strings.simplex_name_connect_simplex_team) to { uh: UriHandler, _: ClipboardManager -> uh.openVerifiedSimplexUri(simplexTeamUri) }
     )
     NameWarning.NotRegistered -> alert(generalGetString(MR.strings.simplex_name_not_registered), generalGetString(MR.strings.simplex_name_not_found_desc))
   }

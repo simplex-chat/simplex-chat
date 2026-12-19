@@ -237,6 +237,10 @@ In step 1, a packed build is laid out in the same way.
 - `test/unit/session.test.ts`: the session server and its channel.
   The session server sends the absolute path of Claude Code's record, from `CLAUDE_CONFIG_DIR`, also a relative one, or `~/.claude`.
   The session server answers the PreToolUse hook with `allow` for a tool approved on its current attachment, and with an empty text for other tools, after its attachment ends, and in a run that is not interactive.
+  It passes the weekly window of `session_measure` to `/turn` with the session, the process and the time of the call.
+  The time is that of the call also when the call waits for `/attach`.
+  It sends the window again with that time when `/attach` starts again.
+  It sends nothing in a run that is not interactive or after the service refused its process.
   The session server must answer `server/discover` with `Method not found` and negotiate the revision 2025-11-25.
   Claude Code 2.1.319 registers no channel for a server in the modern MCP era, 2026-07-28, so this test fails after an SDK upgrade that turns that era on.
   The tool `goal` of the session server is checked too.
@@ -268,12 +272,20 @@ In step 1, a packed build is laid out in the same way.
   - A member's edit of a passed prompt reaches the session with the same item, `edited` and the quote line of a reply, once for each new text; an edit into a command, an edit of a message not passed or of `User`'s message, and an update with the same text reach no session.
     A message typed in live mode reaches the session once, at its first version after live, and a later edit reaches it as an edit.
     A pending live message reaches the session at its current text before the same member's next message, and not before another member's message; its later final version reaches the session as an edit.
-  - The hub posts the start of a step as a silent live line, updates it at the step's end with live off, also while the start's send is in flight, and posts an end that arrives before its start as a silent line, and nothing for that start.
-    Steps without an end are completed with their own text at an answer, at a prompt that starts a turn, at the last detach and at the hub's stop, not at a prompt added to the running turn, and the hub posts nothing for their later ends.
+  - The hub posts a step's line once at its end, silent.
+    A step still running 10 s after its start gets a silent live line then,
+    updated at the step's end with live off, also while that send is in flight.
+    The hub posts an end that arrives before its start as a silent line, and nothing for that start.
+    A text whose first batch arrives before the end of an earlier step follows that step's live line.
     A line still live 23 hours after its start is completed with its text, and the later end is posted as a new silent line.
     When the wall clock moves 23 hours on while the timers stand still, as in a sleep, the line is completed at the next check of the minute or at its step's end.
     The hub's stop waits for the updates that the last detach started.
     A refused step gets one refusal post, `Claude's note was not posted: ...`, as a refused note does; a failed send or update is logged, and nothing more is posted.
+    Steps without an end are completed or posted with their own text, and their later ends post nothing:
+    - at an answer;
+    - at a prompt that starts a turn, and not at a prompt added to the running turn;
+    - at the last detach;
+    - at the hub's stop.
   - A prompt that starts a turn gets an empty silent live message after `User`'s post, as a reply to an owner's prompt or a reacted message once another item follows it in the group, or when the group's last item can't be read, and none for a prompt added to the running turn, a command or Claude Code's own prompt.
     The turn's first text, step or answer fills it, only from a hook that started no earlier than the prompt's, and an opening message that nothing fills gets `⏹️ Stopped`.
     A text that arrives while `User` posts the prompt waits for the opening message and fills it after `User`'s post.
@@ -288,7 +300,9 @@ In step 1, a packed build is laid out in the same way.
     A blank answer fills the opening message with the end line.
     The hub drops the later batches of an ended text and the first batch of a text whose hook started before the last answer.
     Live texts are finalized with their text at a prompt that starts a turn, at the last detach and at the hub's stop.
-  - The end line shows the usage in place of the duration, and the plan's usage of the newest status line report, `· 5 h: 34% · week: 61%`, without a window whose reset time has passed and without an older report that arrives later.
+  - The end line shows the usage in place of the duration.
+    It also shows the weekly usage and the days passed of the newest report, `· week: 61% 6.9d`.
+    It leaves out the 5-hour window, a week whose reset time has passed, and an older report that arrives later.
     It ends with the free memory and disk that the hub reads at each answer, `· RAM 12 GB free · disk 3.4 GB free❗️`, each with ❗️ after it when low, inside the one small-print span, and without the disk part when it is unknown; the hub reads them from its own data folder.
     The hub posts `Model changed to MODEL` for a switch and `Effort changed to LEVEL` for a change of a known level, also from the status line, as silent small lines before the other posts of the request, and none for a first value, a model of an answer or an older value.
     Once the status line reports, the hub takes the effort level only from it, so a hook's level of one turn, as after `ultrathink`, posts no line and changes no description.
@@ -314,16 +328,30 @@ In step 1, a packed build is laid out in the same way.
     A record being written keeps the last state; a missing record or another status shows `running`.
     Every pending card counts, a tool-use card also while the record says `busy`, as for a subagent's card without a dialog, and a card cancelled by a stop never; the stop's edit comes before the wait for the cancelled cards.
     A FIFO as the record shows `running`, and a read that stalls keeps the last state, ends the render within a second and is not repeated while it stalls.
+    A usage limit in the last assistant entry of the lead's transcript shows ⏱️ with its name and its reset in UTC,
+    over waiting for you in Claude Code and under waiting for you.
+    Without it, the earliest limit of the live agents, a workflow's started agent included, shows with their count,
+    under waiting for you in Claude Code; an ended agent and a workflow's finished agent are not counted.
+    Claude's answer ends an agent's session, weekly or usage credit limit reached before the lead's last step or prompt,
+    and not one reached after it or an Opus limit; an agent's and a workflow agent's own answer end theirs.
+    Claude Code's state returns once the resets passed.
+    Each limit type has Claude Code's name, the Sonnet limit `weekly limit` on the Pro and Enterprise plans,
+    and another type or none `usage limit`.
     A session's message is edited only when its text changes:
     normal at a change of its state other than one between working and agents working, and silent otherwise.
     It is edited in place while only the board follows it,
-    and as new once another message follows it, when that can't be read, at a change into ⛔️, 🟠, 🔴 or ⚪,
+    and as new once another message follows it, when that can't be read, at a change into ⛔️, 🟠, ⏱️, 🔴 or ⚪,
     not into 🟢, ⚙️, ▶️ or 🤖,
     and 23 hours after its post or last move, also with the same text, whose time is kept.
     After such a move, the summary is edited as new and silent, also with the same text, a set time later,
     so that its move is in a later second.
     Without such a move, the summary is edited as new when another message follows it,
     and 23 hours after its post or last move, also with the same text.
+    A session's message has its state, its title in bold and its recap.
+    Then come in small print its agents line and its details, with the weekly usage after the account.
+    The weekly usage is that of the newest report of the account's sessions,
+    also when an earlier session has it, and none without a report.
+    A report with the same text edits nothing.
     A message or the summary whose edit the core refuses is deleted for everyone and posted again, a session's message with priority 0 at a change of its state.
     The message of a stopped session is deleted 23 hours after its post or last move,
     and so is the message of a session the hub does not have.
@@ -359,7 +387,11 @@ In step 1, a packed build is laid out in the same way.
   - The goal's text follows the first reminder after a summary and a new context only, and a new hub keeps the goal without a reminder and posts nothing.
     `/goal` alone replies with the goal's state quoting the goal, or `No goal set`; the clear words clear it with ✅, also without Claude Code; the refusals of a long goal, of Claude Code's own goal and of a stopped session keep the goal; a new goal replaces it in every state, an edit of its message into another goal changes it with `✅ Goal set`, Claude refuses an edit by an author who is no longer an admin or owner and the goal is unchanged, and the goal is cleared at an edit into other text or into `/goal clear` and at its deletion.
     The board and the short description show the goal by the rows of the plan.
-  - An agent's live message is edited at most once in 30 s while it works, and at once when it goes idle.
+  - An agent's live message is edited only when it:
+    - goes idle;
+    - works again;
+    - stalls.
+
     It is edited in place while only the messages of the session's agents follow it, ended ones included,
     and as new once another message follows it.
     The hub's stop waits for the edit of a message that ended before the stop,
@@ -387,11 +419,23 @@ In step 1, a packed build is laid out in the same way.
     Texts:
     - messages and results are posted as `*@NAME:* TEXT`, each part of a long one marked;
     - a result that repeats the last text is not posted, while a repeated message is;
+    - a turn posts its result, or its last message to Claude without a result;
     - a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message;
     - a named agent's peer prompt gets no note.
+  - The sign-in tests run a fake `claude`, a Node.js script, and never the real `claude auth login`:
+    - an owner's `/login` starts it in the session's project folder with `BROWSER=true` and the session's `CLAUDE_CONFIG_DIR`, or without one, and its link names the other running sessions of the folder, without the detached ones;
+    - only the starter's message that is exactly the link's `CODE#STATE` is taken: it is moderated and passed to the process, and the link's message turns into the result, as new;
+    - `User`'s `/login` is ignored, and an admin's, one in a session that is not running and one with a missing project folder are refused; none starts a process;
+    - a newer `/login` replaces a sign-in that waits for its code, and one while a code is checked is refused;
+    - with fake timers, a sign-in ends 10 minutes after `/login` without a code and 1 minute after its code without a result; each deadline kills the process;
+    - the service's stop ends a sign-in and kills its process, and ends within its wait for the last edits while `claude` shows no link and ignores SIGTERM;
+    - the watcher, in `test/unit/claude-code.test.ts`, kills a process that ignores SIGTERM with SIGKILL at the end of its stdin;
+    - a missing `claude`, an exit without a link and without stderr, and Claude Code's refusal of a code are reported;
+    - the stop line at a usage limit links to the organization's usage page for an account of type `claude_team` and of type `claude_enterprise`.
 - `test/unit/agents.test.ts`:
   - the cards of agents and workflows;
   - the runs of named agents and teammates;
+  - the messages to Claude held until the end of their turns;
   - `named`;
   - `agentsLine` with the names of working agents.
 - `test/unit/hook.test.ts`: the hooks.
@@ -442,6 +486,11 @@ In step 1, a packed build is laid out in the same way.
 - `test/unit/status-line.test.ts`: the status line command prints the model, the effort level, the context, the plan's usage and the free memory and disk, `RAM 12 GB free · disk 7.3 GB free`, in TB, GB with one decimal below 10, or MB, rounded down, with ❗️ after a part below 5% of the memory or 5 GB of disk, and after a usage of 95% or more, also in the end line.
   It reads the disk of the data folder, or of its nearest existing parent when the folder is missing, and sends neither to the service.
   It sends the effort level and the limits with the session, the process and the mark of the status line, prints its line without a service, sends nothing without either, and loads only Node modules, `paths.ts` and `service-request.ts`.
+  The weekly part of the end line and the board, `week: 35% 2.3d`, has no-break spaces.
+  Its days passed are rounded down to a tenth, with 0.0 before the week's start.
+  It is left out without a window, and from the window's reset.
+- `test/unit/usage.test.ts`: the hooks module sends the weekly window to `session_measure` when the usage changed.
+  It sends none without the window, and passes every measurement on, also when the call fails.
 - `test/unit/commands.test.ts`: `parseGoal` and the command menu of a session group.
 - The hooks, the session server and the service are tested with the environments of two `claude -p` runs, recorded with Claude Code 2.1.319 in `test/unit/claude-p-runs.jsonl`.
   One run has the entrypoint `claude-vscode` of a VS Code session, and the other is a plain `claude -p` run.
@@ -465,6 +514,7 @@ In step 1, a packed build is laid out in the same way.
   - The Main group shows a message of the attached session and the summary after the owner joins.
     The message follows the record file that its `/session` names: working, waiting for you with the card of a permission request, idle, and stopped after it detaches.
     Each change edits the same message and the summary, and `/sessions` replies with the list of sessions.
+    The core parses the message's agents line as small print.
   - While files and media are off in a session's group, the card of a `send` of an image is text.
     After the owner's approval, the image message reaches the bot with its caption and its file, and the card is edited as text.
   - While SimpleX links are off in a session's group:
@@ -502,7 +552,9 @@ In step 1, a packed build is laid out in the same way.
       For the owner's `Summarize`, the opening message is live; two runs of `dist/display.js` stream `Summary:` and `All green.` into it, and it stays live.
       At the Stop hook of `Fix the build`, the answer ends with the end line `!- Done in 2.0 s · 861 output tokens · 36K tokens in context · RAM N GB free · disk N GB free!`, with the usage from the transcript.
       Each other answer ends with an end line too.
-      After a status line report, the Stop hook of `Summarize` completes its message with an end line with ` · 5 h: 34% · week: 61%` before the memory and the disk, no longer live and not edited, and the answer is not posted again.
+      After a status line report, the Stop hook of `Summarize` completes its message with the end line.
+      The end line has ` · week: 61% 6.9d` before the memory and the disk.
+      The message is no longer live and not edited, and the answer is not posted again.
   - Claude reacts with ✅ to an owner's `/goal Fix the build`, and the service passes it to the session's stream.
     After the hooks of its turn, Claude posts `↻ goal reminder` in small print as a reply to the `/goal` message, and the service passes the reminder from Claude to the stream, in reply to that message.
     After the owner turns off the group's reactions, the core refuses Claude's reaction with `feature not allowed Message reactions`, and Claude replies to `/goal clear` with `✅ Goal cleared` in small print.
@@ -580,7 +632,9 @@ In a session started as in step 2 above:
      Each appears as one line in small print from Claude.
    - While Claude runs a foreground command, type a prompt in the terminal: it appears from `User`.
    - Ask Claude to read a file and run `sleep 12` with Bash.
-     A line from Claude appears for each step when it starts, `📖 Read PATH` and `💻 ...`, shown as live while the step runs, all in small print, and each is completed with its duration, `12 s` for the sleep, without ✅ and without an edited mark.
+     A line from Claude appears for each step when it ends, `📖 Read PATH` and `💻 ...`, in small print.
+     Each line has its duration and no ✅.
+     The sleep's line appears 10 s after its start, shown as live, and is completed with `12 s` without an edited mark.
    - With an app that supports silent messages, the lines, the notes and Claude's texts do not alert, and an answer posted as a new message, with its end line, does.
 5. Send `Count from 1 to 300, one number per line.` in the group, and at once send `Reply with the word two.`
    The second prompt waits in Claude Code's queue.
@@ -624,7 +678,16 @@ In a session started as in step 2 above:
    - After `/model` in the terminal, the description shows the new model, and Claude posts `Model changed to MODEL` in small print.
    - A change of the effort level shows at the next tool step or answer, with `Effort changed to LEVEL` before it.
    - The end line of each answer shows the turn's time, output tokens and tokens in context.
-   - Then start the session with the status line setting of [REFERENCE](REFERENCE.md#status-line) in a settings file passed by `--settings`: the terminal shows the status line with the plan's usage, each end line ends with `5 h: N% · week: N%`, `/effort` posts its line at once, and a prompt with `ultrathink` posts no effort line.
+   - With a Claude subscription, in Claude Code 2.1.286 or later, without the status line setting:
+     - use a session where Claude Code lists the plugin's tools as deferred;
+     - from the second answer, the end line has `week: N% D.Dd`, and so does the session's message on the board;
+     - with a second session logged in to another account, its message shows that account's week after its email.
+   - Then start the session with the status line setting of [REFERENCE](REFERENCE.md#status-line)
+     in a settings file passed by `--settings`:
+     - the terminal shows the status line with the plan's usage;
+     - each end line has `week: N% D.Dd`;
+     - `/effort` posts its line at once;
+     - a prompt with `ultrathink` posts no effort line.
    - This was checked with Claude Code 2.1.322 on 2026-11-11, in `claude -p` runs with a Stop hook from `--settings`.
      The answer's entry in the transcript, of type `assistant` with `message.model`, was written 26 to 71 ms after the hook started.
      The SessionStart hook got no `model`.
@@ -705,11 +768,17 @@ In a session started as in step 2 above:
     - Ask Claude to ask you a question with AskUserQuestion: the line shows ⛔️ waiting for you in Claude Code.
     - Exit the second Claude Code: its message shows ⚪ stopped.
       `/sessions` replies with the list of sessions, the stopped one in its last line, `⚪ Not running: `.
-    - Ask Claude for a background Explore agent and a foreground agent: each gets a live message in small print in the session group, `🤖 TYPE · DESCRIPTION` with its steps, tokens, time and current step, matching the terminal; the board message shows `🤖 2 agents working`.
+    - Ask Claude for a background Explore agent and a foreground agent.
+      Each gets a live message in small print in the session group, `🤖 TYPE · DESCRIPTION`,
+      with `since HH:MM UTC`, its start time; after an edit, also its steps, tokens and last step as of that edit.
+      The board message shows `🤖 2 agents working`.
       After Claude's turn ends while the background agent works, the board message's first line shows 🤖 agents working, and the summary 🤖.
-      Pause one agent on a long `sleep` without a timeout: after 10 minutes it shows `⚠️ no step for`.
+      Pause one agent on a long `sleep` without a timeout.
+      After 10 minutes its message shows `⚠️ no step since HH:MM UTC`, the time of that step's start.
+      The board message shows `1 stalled since HH:MM UTC`, the same time.
       Each message ends with ✅, its time, steps, tokens and result, and the agent's notification posts no line.
-    - Run a two-phase workflow: one message shows its phases with done/total, and ends with ✅.
+    - Run a two-phase workflow: one message shows its start time, and the board message its phase with done/total.
+      The message ends with ✅ and each phase with done/total.
 21. Send `Read README.md, say what you are doing before each step, and then summarize it in 30 lines.` in the group.
     An empty message from Claude appears at once, below your message and without a quote, since your message is the group's last, with typing dots.
     Claude's first remark or step fills it, and each later remark and the answer appear from their first line, growing by whole lines, at most every 3 seconds.
@@ -746,7 +815,7 @@ In a session started as in step 2 above:
     Ask Claude to start a teammate `reviewer` that reads a file and reports to Claude.
     The group shows:
     - `🤖 @reviewer · …`, edited with its steps;
-    - its message in full as `@reviewer: …` with the name in bold;
+    - its result, or its message without a result, in full as `@reviewer: …` with the name in bold;
     - then `idle since HH:MM UTC`.
 27. Reply to that message.
     Claude sends it to reviewer, with the step `→ @reviewer: …`.
@@ -778,7 +847,7 @@ In a session started as in step 2 above:
 32. Stop the service: `kill $(cat /tmp/simplex-mcp-test/service.lock)`.
 33. Ask Claude, in one message, for two foreground Explore agents that each run `sleep 5` with Bash ten times.
     - While they run, Claude posts nothing else.
-      Each agent's message is edited at most every 30 seconds.
+      Each agent's message is not edited while the agent works.
       The two messages keep their order at the end of the group and stay read.
     - Send `hi` in the group: at its next edit, each agent's message moves below the last other message.
     - With nothing after the board in "Claude Control", ask Claude to run `sleep 20` with Bash:
@@ -787,3 +856,24 @@ In a session started as in step 2 above:
       Send `Run ls with Bash.` in the group: the message moves to the end with 🟠 and notifies.
     - Run `/model` twice within a minute, start an agent, and stop the service as in check 32 while it works:
       its message ends with ⏹️ and its latest steps, and the group's short description shows the second model.
+34. Reach a usage limit of a Claude subscription in a session.
+    - The session's message shows `⏱️ N · NAME: LIMIT until YYYY-MM-DD HH:MM UTC`, as `weekly limit`,
+      moved to the end of "Claude Control", with a notification.
+    - Start a teammate on a long task, and let Claude's turn end before the limit is reached:
+      when the teammate stops at the limit, the message shows `LIMIT of 1 agent until …`;
+      at Claude's next request, refused too, it shows Claude's limit.
+    - After the reset, or after Claude's next answer, it shows Claude Code's state again.
+    - Record `quotaLimits` of the last assistant entry of the transcript.
+35. Sign-in from the session group: this check switches the Claude account of every Claude Code session of the session's config folder on this computer.
+    To keep your account, start both sessions below with `CLAUDE_CONFIG_DIR=/tmp/claude-login-test`, after `CLAUDE_CONFIG_DIR=/tmp/claude-login-test claude auth login` in a terminal.
+    - Start a second session as in step 2 in another folder, with the same `CLAUDE_CONFIG_DIR`.
+    - Send `/login` in "1 · `<folder>`": Claude replies with the link and ``All sessions of `<config folder>` switch, 2 too.``; no browser opens on the computer.
+    - Open the link on the phone, sign in with another account, and paste the code that claude.ai shows: the code's message shows as moderated, and the link's message turns into `✅ Signed in as EMAIL.` at the end of the group.
+    - Within seconds, the short description of both groups shows the new email; send a prompt in each group, and record whether each answer came from the new account, as `/status` in its terminal shows.
+    - Send `/login` twice: the first link's message turns into `⏹️ Replaced by a newer /login.`
+      Wait 10 minutes without a code: the second turns into `⏹️ Sign-in timed out.`
+    - Send `/login` from a member who joined by `/join` as an admin: Claude replies `Only owners can use /login.`
+    - At a usage limit with Claude Code's usage menu open, the stop line asks for Esc in the terminal: `/login` with another account, Esc in the terminal, and a message continue the session.
+    - On macOS, start both sessions again with `CLAUDE_CONFIG_DIR=/tmp/claude-login-test/`, with the trailing slash, and sign in by `/login`: both answer from the new account.
+    - Send `/login`; before the code, run `pgrep -fl 'auth login'`: it lists the process. Run `kill -9 $(cat /tmp/simplex-mcp-test/service.lock)`: within a second, `pgrep -fl 'auth login'` lists nothing.
+    - Record the Claude Code version, the date and the system; on macOS, which keychain items `Claude Code-credentials` with a suffix changed at each sign-in.

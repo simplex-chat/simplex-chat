@@ -1,0 +1,50 @@
+name: pr-cleanup
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    name: cancel the pull request's runs, delete its caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - name: Cancel the pull request's runs
+        run: |
+          for status in requested queued pending waiting in_progress; do
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?status=$status&per_page=100" --jq '
+              .workflow_runs[]
+              | select(
+                  (.event == "pull_request" and .head_repository.full_name == env.HEAD_REPO and .head_branch == env.HEAD_REF)
+                  or (.event == "merge_group" and (.head_branch | test("^gh-readonly-queue/.+/pr-\(env.PR)-[0-9a-f]+$")))
+                )
+              | .id' >> "$RUNNER_TEMP/runs"
+          done
+          runs=$(sort -u "$RUNNER_TEMP/runs")
+          for run in $runs; do
+            gh api --silent -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/cancel" || echo "::warning::run $run was not cancelled"
+          done
+          for run in $runs; do
+            until [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .status)" = completed ]; do
+              sleep 10
+            done
+          done
+
+      - name: Delete the pull request's caches
+        run: |
+          caches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '
+            .actions_caches[]
+            | select(.ref == "refs/pull/\(env.PR)/merge" or (.ref | test("^refs/heads/gh-readonly-queue/.+/pr-\(env.PR)-[0-9a-f]+$")))
+            | .id')
+          for cache in $caches; do
+            gh api --silent -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$cache"
+          done

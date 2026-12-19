@@ -1581,9 +1581,6 @@ server test step */
 "Credential" = "Credential";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "Crowdfunding-investeerders kunnen namen reserveren voordat de verkoop begint: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "De tekst van de huidige voorwaarden kon niet worden geladen. U kunt de voorwaarden bekijken via deze link:";
 
 /* No comment provided by engineer. */
@@ -2766,7 +2763,7 @@ servers warning */
 "Get notified when mentioned." = "Ontvang een melding als u vermeld wordt.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "SimpleX naam verkrijgen (BETA)";
+"Get SimpleX name" = "SimpleX naam verkrijgen";
 
 /* No comment provided by engineer. */
 "GIFs and stickers" = "GIF's en stickers";
@@ -2902,9 +2899,6 @@ servers warning */
 
 /* No comment provided by engineer. */
 "How to" = "Hoe";
-
-/* No comment provided by engineer. */
-"How to register a test name" = "Een testnaam registreren";
 
 /* No comment provided by engineer. */
 "How to use it" = "Hoe te gebruiken";
@@ -3262,6 +3256,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "Kom meer te weten op Wefunder";
+
+/* No comment provided by engineer. */
+"Learn more." = "Kom meer te weten.";
 
 /* swipe action */
 "Leave" = "Verlaten";
@@ -3637,6 +3634,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Name not found" = "Naam niet gevonden";
+
+/* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "Namen kunnen worden geregistreerd op [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
 "Network & servers" = "Netwerk & servers";
@@ -4481,6 +4481,12 @@ alert button */
 /* token info */
 "Register notification token?" = "Meldingstoken registreren?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "Registratie is geopend.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "Registratie opent op 12 december.";
+
 /* token status text */
 "Registered" = "Geregistreerd";
 
@@ -4749,9 +4755,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Veiligere groepen";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Verkoop begint op 12 december.";
 
 /* alert action
 alert button
@@ -5266,9 +5269,6 @@ chat item action */
 /* alert title */
 "SimpleX name not verified" = "SimpleX naam niet geverifieerd";
 
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "Verkoop van SimpleX namen begint over";
-
 /* simplex link type */
 "SimpleX one-time invitation" = "Eenmalige SimpleX uitnodiging";
 
@@ -5663,7 +5663,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "De SimpleX naam %@ is geregistreerd, maar heeft geen geldige link.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "De SimpleX naam %@ is geregistreerd, maar niet aan het profiel toegevoegd. Voeg deze toe aan uw adres- of kanaalprofiel als u de eigenaar bent.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "De SimpleX naam %@ is geregistreerd, maar niet aan het profiel toegevoegd. Als u deze naam heeft geregistreerd, voeg deze dan toe aan uw adres- of kanaalprofiel.";
 
 /* alert message */
 "The store could not be reached." = "De store kon niet worden bereikt.";
@@ -5968,9 +5968,6 @@ server test failure */
 /* conn error description */
 "Unsupported connection link" = "Niet-ondersteunde verbindingslink";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "tot u een SimpleX domein kunt registreren";
-
 /* badge alert title */
 "Unverified badge" = "Niet-geverifieerde badge";
 
@@ -5988,9 +5985,6 @@ server test failure */
 
 /* No comment provided by engineer. */
 "Update settings?" = "Instellingen actualiseren?";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Werk de app bij om een SimpleX domein te registreren";
 
 /* alert message */
 "Update the app to use badges." = "Werk de app bij om badges te gebruiken.";
