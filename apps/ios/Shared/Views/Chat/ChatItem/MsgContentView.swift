@@ -296,7 +296,7 @@ private func handleTextTaps(
                         let offsetX = centered ? (maxWidth - bounds.width) / 2 : 0
                         if bounds.offsetBy(dx: origins[i].x + offsetX, dy: origins[i].y).contains(point) {
                             let relativePoint = centered ? CGPoint(x: point.x - origins[i].x - offsetX, y: point.y - origins[i].y) : point
-                            index = CTLineGetStringIndexForPosition(lines[i], relativePoint)
+                            index = characterIndex(in: lines[i], at: relativePoint)
                             break
                         }
                     }
@@ -348,6 +348,10 @@ private func handleTextTaps(
         }
         return if let linkURL { (linkURL, browser, simplex) } else { nil }
     }
+}
+
+func characterIndex(in line: CTLine, at point: CGPoint) -> CFIndex {
+    CTLineGetStringIndexForPosition(line, point)
 }
 
 func hiddenSecretsView<V: View>(_ v: V) -> some View {

@@ -98,6 +98,20 @@ class ReadMoreTest {
   }
 
   @Test
+  fun lastLetterOfReadMoreTakesClicks() {
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest {
+      var readMore = 0
+      setContent { ItemViews(listOf(recordedItems().first()), layout) { readMore++ } }
+      val node = onNode(hasText("Read more", substring = true) and placed, useUnmergedTree = true)
+      val e = textLayout(node.fetchSemanticsNode()).getBoundingBox("Read more".length - 1)
+      val at = Offset(e.left + e.width * 0.8f, e.center.y)
+      node.performMouseInput { click(at) }
+      waitForIdle()
+      assertEquals(1, readMore, "$layout: a click at $at, the last letter at $e")
+    }
+  }
+
+  @Test
   fun timeIsOnTheReadMoreLine() {
     val code = "```\n" + codeLines(100..129) + "\n```"
     val parsed = recordedMarkdown().getValue(code)
