@@ -98,8 +98,9 @@ msgContBatches :: SndMessage -> [MsgBatch]
 
 -- Library/Internal.hs: the agent request of a batch, for one connection
 msgBatchReq :: Connection -> MsgFlags -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
--- the continuations of a message sent alone, right after it
-deliverMsgConts :: Connection -> MsgFlags -> SndMessage -> CM ()
+-- the continuations of messages sent alone, after their heads;
+-- failed requests and an exception are reported as chat errors, never thrown
+deliverMsgConts :: NonEmpty ChatMsgReq -> CM ()
 
 -- Library/Subscriber.hs, local in processAgentMessageConn
 continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM ()
@@ -177,19 +178,28 @@ It is not marked "edited" and adds no version; its parts are still set, as for a
 text over 16,000 characters (a new message or an edit; not a note)
   SELargeMsg
 createSndMessages: the event encoded once, as on master
-  it fits one block
+  the limit: maxEncodedMsgLength; maxSignedMsgLength for a signed event, with room for its signature
+  it fits
     stored and sent as on master
   too large, splitLongMsg: Nothing
     SELargeMsg, as on master
   too large, splitLongMsg: a head and continuations
     the head and its continuations stored in the same transaction
     a channel with a relay below msgContVersion
-      SELargeMsg for the whole send
-    a batched send, or rows pending for a member
+      SELargeMsg for the whole send; the stored rows stay until the cleanup of messages after 30 days
+    a batched send
       the head ends its batch; each continuation follows in its own batch, in order
+      a continuation that fails is reported as a chat error; the item keeps its head's result
+    rows pending for a member
+      the rows of the continuations follow the head's row; they are sent in the order of the rows
+      the middle continuations then request a notification, as every pending message does
     a message sent alone
       the head, then deliverMsgConts
+      a continuation that fails, or an exception, is reported as a chat error; nothing is thrown
 ```
+
+The first message of `x.grp.direct.inv` and of `x.contact` is not split, as on master.
+A text between one block and 16,000 characters is refused there by the core, while the apps allow it.
 
 ### 2.3. Continuations at any time (D25)
 
@@ -238,6 +248,7 @@ sequenceDiagram
 
 A message sent alone, such as an edit to a contact, is delivered as on master.
 `sendDirectMessage_` then delivers its continuations with `deliverMsgConts`.
+A broadcast delivers the continuations of all its messages in one call, after it creates the items.
 
 ### 3.2. Receiving
 
@@ -387,8 +398,9 @@ Design choices of the build:
 10. `createSndMessages` creates the continuations without signing: `x.msg.cont` is never signed.
 11. History sends each batch in its own agent call, as on master.
 12. A message with continuations ends its batch, and each continuation is a batch of its own.
-    So the continuations follow their head in every batched send and in the rows pending for a member.
-    The item's result is its head's; the result of a continuation does not change it.
+    So the continuations follow their head in every batched send.
+    The rows pending for a member keep that order by their order in the table.
+    The item's result is its head's; a continuation that fails is reported as a chat error.
 13. An edit of a partial item replaces its start and its parts (2.1).
     The continuations of the earlier text then match no part and are dropped.
 14. A relay requests a notification for the last continuation only when its sender requested one.
@@ -397,8 +409,12 @@ Design choices of the build:
 15. A continuation of an item without text, such as a rejected or moderated head, is dropped and not forwarded.
 16. The relay version check of D5 is in `sendGroupSignedMessages_`, where the recipients are known.
     It refuses the whole send before its messages are delivered.
+    The rows of that send are already stored; the cleanup of messages deletes them after 30 days.
 17. Every sender of `x.msg.new` and `x.msg.update` through `createSndMessages` splits a message that is too large.
     The first message to a prepared contact and a broadcast now check 16,000 characters too (R10).
+18. A signed event is encoded with the limit `maxSignedMsgLength`, which leaves room for its signature.
+    So a signed message that fits one block only without its signature is split; on master it was not delivered.
+19. `assertMsgTextLength` counts characters only for a text over 16,000 bytes in UTF-8.
 
 `Protocol.hs` (section 1.1 and section 4):
 - the types and tags;
@@ -420,15 +436,20 @@ Design choices of the build:
   - It applies to the first message to a prepared contact and to a broadcast.
   - It does not apply to notes or forwards.
 - The send and edit call sites are as on master: the split is in `createSndMessages` (D27).
-- `SendMessageBroadcast`: `deliverMsgConts` after each head.
+- `SendMessageBroadcast`: `deliverMsgConts` for all continuations, after the items are created.
 
 `Library/Internal.hs`:
-- `createSndMessages`: on `SELargeMsg`, `splitLongMsg`, then the head and its continuations (D27);
-- `batchSendConnMessagesB`: requests by `msgBatchReq`;
+- `createSndMessages`:
+  - the limit of a signed event: `maxSignedMsgLength`;
+  - on `SELargeMsg`, `splitLongMsg`, then the head and its continuations (D27);
+- `batchSendConnMessagesB`:
+  - requests by `msgBatchReq`;
+  - the continuations that fail are reported as chat errors;
 - `sendGroupSignedMessages_`:
   - requests by `msgBatchReq`;
   - the relay version check (D5);
   - pending rows for the continuations, after their head;
+  - the continuations that fail are reported as chat errors;
 - `sendDirectMessage_`: `deliverMsgConts` after the head;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is;
 - `quoteContent`: the quoted text cut to 1,000 characters;
@@ -478,12 +499,17 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - 16,000 characters in 2 blocks;
   - 12,000 Chinese characters beside an image in 4 blocks;
   - 15,000 emoji in 4 blocks;
-  - 16,000 emoji left as they are, for `SELargeMsg`;
-  - a message of one block left as it is.
+  - 16,000 emoji not split, so refused with `SELargeMsg`;
+  - a message of one block not split.
   - In each: the head lists the length and hash of each continuation;
     every block fits with room for a signature; the start and the continuations join into the text.
 - `moreParts` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse.
 - `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
+
+`MessageBatching.hs`:
+- "sends continuations right after their message, the last one with the notification" (D17 and D27):
+  - a long message between two short ones, in JSON batches and in binary batches;
+  - the head shares the first batch; each continuation is its own batch, only the last one notifies.
 
 `Direct.hs`:
 - "send, quote and edit long message" (R1, R3, R4, R8, R10):
@@ -491,7 +517,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - 17,000 refused with `SELargeMsg`;
   - a reply quotes 1,000 characters;
   - an edit sends the whole new text.
-- "send long message in a batch of several" (R2, D27):
+- "send long message in a batch of several" (R2 and D27):
   - three messages in one send arrive in order, the long one between two short ones;
   - the long one arrives whole.
 - "forward long message" (R5): received whole after a forward.
@@ -532,6 +558,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - 15,000 emoji in 4 blocks, with the signed head;
   - the notification with the first and the last block, from the owner and from the relay;
   - the history of a signed item: the stored head and the continuations cut from the text.
+- "should split signed channel post that fits one block only without its signature" (R1 and R7):
+  - the relay receives the whole post, between `maxSignedMsgLength` and `maxEncodedMsgLength` bytes of JSON.
 - "should notify the last block of an as-new edit of long channel post" (R2, D17, choice 14):
   - the relay forwards the head and the last block of the edit with a notification.
 - "should refuse long channel post with an older relay" (R6, D5): `SELargeMsg`.
