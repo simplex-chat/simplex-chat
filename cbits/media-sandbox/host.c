@@ -15,6 +15,7 @@
 #include <unistd.h>
 #endif
 #ifdef __linux__
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #endif
 #ifdef __ANDROID__
@@ -75,6 +76,7 @@ struct worker {
   atomic_int sending;
 #elif defined(__linux__)
   pid_t tid;
+  int nice;
 #endif
 };
 
@@ -1237,6 +1239,8 @@ static void serve(worker *w)
     unlock_worker(w);
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
+#elif defined(__linux__)
+    setpriority(PRIO_PROCESS, 0, w->nice);
 #endif
 #ifdef __ANDROID__
     clamp_utilization(w->session->call != CALL_PREPARE && !w->session->frame_read ? MAX_UTILIZATION : 0);
@@ -1317,6 +1321,8 @@ int host_guarded(sandbox *session, Call call, void *argument)
   w->argument = argument;
 #ifdef __APPLE__
   w->qos = qos_class_self();
+#elif defined(__linux__)
+  w->nice = getpriority(PRIO_PROCESS, 0);
 #endif
   w->running = 1;
   wake_worker(w);

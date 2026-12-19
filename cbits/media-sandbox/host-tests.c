@@ -4,6 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include "host.h"
+#ifdef __linux__
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 typedef struct {
   uint32_t argument, value;
@@ -263,4 +268,47 @@ int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char 
   sigaction(signal, &saved, NULL);
   return status;
 #endif
+}
+
+typedef struct {
+  int nice;
+  int tid;
+} Priority;
+
+static void read_priority(sandbox *session, void *argument)
+{
+  Priority *priority = argument;
+
+  (void)session;
+#ifdef __linux__
+  priority->nice = getpriority(PRIO_PROCESS, 0);
+  priority->tid = (int)syscall(SYS_gettid);
+#else
+  (void)priority;
+#endif
+}
+
+int sandbox_call_priority(const sandbox_limits *limits, int raise, int *caller, int *worker, int *tid, int *lowered, char *message)
+{
+  Priority priority = {0, 0};
+  int status;
+#ifdef __linux__
+  const int before = getpriority(PRIO_PROCESS, 0);
+
+  if (raise && setpriority(PRIO_PROCESS, 0, before + raise) != 0)
+    return SANDBOX_INVALID_ARGUMENT;
+  *caller = getpriority(PRIO_PROCESS, 0);
+#else
+  (void)raise;
+  *caller = 0;
+#endif
+  status = run_test(limits, 0, read_priority, &priority, message);
+  *worker = priority.nice;
+  *tid = priority.tid;
+#ifdef __linux__
+  *lowered = raise && setpriority(PRIO_PROCESS, 0, before) == 0;
+#else
+  *lowered = 0;
+#endif
+  return status;
 }

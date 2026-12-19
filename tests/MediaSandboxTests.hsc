@@ -14,7 +14,7 @@ import qualified Codec.Picture.JPEGTurbo as JPEGTurbo
 import Codec.Picture.Jpg (decodeJpeg, encodeDirectJpegAtQualityWithMetadata)
 import Codec.Picture.Png (decodePng, encodeDynamicPng, encodePng)
 import Codec.Picture.Tiff (encodeTiff)
-import Control.Concurrent (forkIO, getNumCapabilities, threadDelay)
+import Control.Concurrent (forkIO, forkOS, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (isEmptyMVar, newEmptyMVar, putMVar, readMVar, takeMVar)
 import Control.Exception (bracket)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, void, when)
@@ -88,6 +88,8 @@ mediaSandboxTests = do
     it "should refuse calls without a deadline" testCallsWithoutDeadline
     it "should fail calls while another handler replaces a signal handler of the host" $
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
+    it "should run each call at its caller's nice on the same host thread" $
+      if os == "linux" then alone "testCallerPriority" else pendingWith "the host sets the nice of its threads on Linux and Android, and the QoS class on Apple platforms"
     it "should decode and trap in concurrent calls" testConcurrent
   describe "frames" $ do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA and into rows longer than its width, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
@@ -117,7 +119,8 @@ aloneTests =
     ("testSmallBesideLarge", testSmallBesideLarge),
     ("testHeaderBesideDecodes", testHeaderBesideDecodes),
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
-    ("testReplacedHandlers", testReplacedHandlers)
+    ("testReplacedHandlers", testReplacedHandlers),
+    ("testCallerPriority", testCallerPriority)
   ]
 
 alone :: String -> Expectation
@@ -602,6 +605,27 @@ testReplacedHandlers = do
   loadSandboxByte small 0 `shouldReturn` Right 0
   where
     small = defaultLimits {memoryMB = 16}
+
+testCallerPriority :: IO ()
+testCallerPriority = do
+  Right (base, first, worker, _) <- onOwnThread $ callPriority 0
+  first `shouldBe` base
+  Right (raised, second, sameWorker, lowered) <- onOwnThread $ callPriority 10
+  (sameWorker, second) `shouldBe` (worker, raised)
+  Right (_, third, lastWorker, _) <- onOwnThread $ callPriority 0
+  lastWorker `shouldBe` worker
+  if lowered
+    then third `shouldBe` base
+    else putStrLn $ "A thread may not lower its nice here, so the host thread stays at " <> show third <> " after the call from nice " <> show base
+  where
+    onOwnThread action = do
+      done <- newEmptyMVar
+      _ <- forkOS $ putMVar done =<< action
+      takeMVar done
+    callPriority :: CInt -> IO (Either Failure (CInt, CInt, CInt, Bool))
+    callPriority raise = with 0 \caller -> with 0 \nice -> with 0 \tid -> with 0 \lowered -> do
+      r <- testCall defaultLimits {memoryMB = 16} \l message -> sandboxCallPriority l raise caller nice tid lowered message
+      traverse (const $ (,,,) <$> peek caller <*> peek nice <*> peek tid <*> ((/= 0) <$> peek lowered)) r
 
 testConcurrent :: IO ()
 testConcurrent = do
@@ -1327,6 +1351,8 @@ readSandboxPrepared limits count maxSize address bytes = BU.unsafeUseAsCStringLe
 foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_load_replaced" sandboxLoadReplaced :: Ptr () -> Word32 -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_call_priority" sandboxCallPriority :: Ptr () -> CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_spin" sandboxSpin :: Ptr () -> CString -> IO CInt
 
