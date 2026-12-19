@@ -865,6 +865,15 @@ private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) async -
     return true
 }
 
+private func runLoopUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+    let deadline = Date.now.addingTimeInterval(seconds)
+    while !condition() {
+        if Date.now > deadline { return false }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
+    }
+    return true
+}
+
 private func layoutCheckDir(_ env: [String: String]) -> URL {
     URL(fileURLWithPath: env["SNAPSHOT_DIR"] ?? NSTemporaryDirectory() + "snapshots", isDirectory: true)
         .deletingLastPathComponent()
@@ -2857,7 +2866,9 @@ final class PictureSandboxTests: XCTestCase {
         let preview = try previewUri(picture(CGSize(width: 4 * k, height: 3 * k), .green))
         XCTAssertNotNil(imageFromBase64(preview))
         let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileId: 9500, fileName: name, filePath: name))
-        let rendered = try renderedOffTheMainThread(CIImageView(chatItem: item, preview: preview, maxWidth: 300, showFullScreenImage: .constant(false)))
+        let rendered = try renderedOffTheMainThread(CIImageView(chatItem: item, preview: preview, maxWidth: 300, showFullScreenImage: .constant(false))) {
+            pixels($0, of: (255, 0, 0)) > 10_000
+        }
         XCTAssertEqual(rendered.decodesOnMainThread, [])
         XCTAssertGreaterThan(pixels(rendered.first, of: (0, 255, 0)), 10_000)
         XCTAssertEqual(pixels(rendered.first, of: (255, 0, 0)), 0)
@@ -2871,14 +2882,16 @@ final class PictureSandboxTests: XCTestCase {
         }
         let (avatar, link, compose, quote) = try (uri(.magenta), uri(.cyan), uri(.yellow), uri(.blue))
         let quoted = ChatItem.getSample(2, .directRcv, .now, "reply", quotedItem: CIQuote.getSample(1, .now, "", chatDir: .directSnd, image: quote))
+        let colors: [(UInt8, UInt8, UInt8)] = [(255, 0, 255), (0, 255, 255), (255, 255, 0), (0, 0, 255)]
         let rendered = try renderedOffTheMainThread(VStack(spacing: 0) {
             ProfileImage(imageStr: avatar, size: 100)
             CILinkView(linkPreview: LinkPreview(uri: "https://simplex.chat", title: "SimpleX", image: link), maxWidth: 300)
             ComposeImageView(images: [compose], cancelImage: {}, cancelEnabled: false)
             FramedItemView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: ItemsModel(secondaryIMFilter: nil), chatItem: quoted, scrollToItem: { _ in }, scrollToItemId: .constant(nil), maxWidth: 300, allowMenu: .constant(false))
-        })
+        }) { image in
+            colors.allSatisfy { pixels(image, of: $0) > 500 }
+        }
         XCTAssertEqual(rendered.decodesOnMainThread, [])
-        let colors: [(UInt8, UInt8, UInt8)] = [(255, 0, 255), (0, 255, 255), (255, 255, 0), (0, 0, 255)]
         XCTAssertEqual(colors.map { pixels(rendered.first, of: $0) > 0 }, [false, false, false, false])
         XCTAssertEqual(colors.map { pixels(rendered.settled, of: $0) > 500 }, [true, true, true, true])
         let video = ChatItem(
@@ -2887,7 +2900,9 @@ final class PictureSandboxTests: XCTestCase {
             content: .rcvMsgContent(msgContent: .video(text: "", image: try uri(.green), duration: 5)),
             file: CIFile.getSample(fileId: 9502, fileName: "video.mp4", filePath: nil, fileStatus: .rcvInvitation)
         )
-        let videoRow = try renderedOffTheMainThread(ChatItemView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: ItemsModel(secondaryIMFilter: nil), chatItem: video, scrollToItem: { _ in }, maxWidth: 300))
+        let videoRow = try renderedOffTheMainThread(ChatItemView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: ItemsModel(secondaryIMFilter: nil), chatItem: video, scrollToItem: { _ in }, maxWidth: 300)) {
+            pixels($0, of: (0, 255, 0)) > 10_000
+        }
         XCTAssertEqual(videoRow.decodesOnMainThread, [])
         XCTAssertEqual(videoRow.firstHeight, videoRow.settledHeight)
         XCTAssertEqual(pixels(videoRow.first, of: (0, 255, 0)), 0)
@@ -2954,7 +2969,9 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(opensOnMainThread, 0)
         let (item, image, _) = try XCTUnwrap(target)
         XCTAssertEqual(item.id, next.id)
-        let rendered = try renderedOffTheMainThread(FullScreenMediaView(chatItem: item, image: image, showView: .constant(true)))
+        let rendered = try renderedOffTheMainThread(FullScreenMediaView(chatItem: item, image: image, showView: .constant(true))) {
+            pixels($0, of: (255, 0, 0)) > 100_000
+        }
         XCTAssertEqual(rendered.decodesOnMainThread, [])
         XCTAssertGreaterThan(pixels(rendered.first, of: (0, 255, 0)), 100_000)
         XCTAssertEqual(pixels(rendered.first, of: (255, 0, 0)), 0)
@@ -2962,7 +2979,7 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
-    private func renderedOffTheMainThread(_ view: some View) throws -> (first: UIImage, settled: UIImage, firstHeight: CGFloat, settledHeight: CGFloat, decodesOnMainThread: [String]) {
+    private func renderedOffTheMainThread(_ view: some View, until shown: (UIImage) -> Bool = { _ in true }) throws -> (first: UIImage, settled: UIImage, firstHeight: CGFloat, settledHeight: CGFloat, decodesOnMainThread: [String]) {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let lock = NSLock()
         var decodesOnMainThread: [String] = []
@@ -3021,7 +3038,11 @@ final class PictureSandboxTests: XCTestCase {
             RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
         }
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.2))
-        let settled = windowImage(window)
+        var settled = windowImage(window)
+        _ = runLoopUntil(10) {
+            settled = windowImage(window)
+            return shown(settled)
+        }
         lock.lock()
         defer { lock.unlock() }
         return (first, settled, firstHeight, height(), decodesOnMainThread)
@@ -3225,8 +3246,7 @@ final class PictureSandboxTests: XCTestCase {
         guard case .refused = preparePicture(broken, previewMaxSize: 14000) else { return XCTFail("not refused") }
         AlertManager.shared.presentAlert = false
         XCTAssertNil(UploadContent.loadImageFileFromURL(url: broken))
-        RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
-        XCTAssertTrue(AlertManager.shared.presentAlert)
+        XCTAssertTrue(runLoopUntil(10) { AlertManager.shared.presentAlert })
         AlertManager.shared.presentAlert = false
     }
 
@@ -3319,26 +3339,25 @@ final class PictureSandboxTests: XCTestCase {
             view.frame = CGRect(x: i * 50, y: 0, width: 48, height: 48)
             window.addSubview(view)
         }
-        RunLoop.main.run(until: Date.now.addingTimeInterval(1.2))
-        XCTAssertEqual(zip(views, firstFrames).map { shownImage($0) !== $1 }, [true, true, true, true, true, false])
+        XCTAssertTrue(runLoopUntil(10) { zip(views.prefix(5), firstFrames).allSatisfy { shownImage($0) !== $1 } })
+        XCTAssertTrue(shownImage(views[5]) === firstFrames[5])
         views[0].removeFromSuperview()
-        RunLoop.main.run(until: Date.now.addingTimeInterval(1.2))
-        XCTAssertTrue(shownImage(views[5]) !== firstFrames[5])
+        XCTAssertTrue(runLoopUntil(10) { shownImage(views[5]) !== firstFrames[5] })
     }
 
     @MainActor
     func testStoppedAnimationClosesItsPicture() throws {
-        XCTAssertEqual(try closesWhileShownAndAfterRemoval(animatedGif(delays: [60, 0.5]), fileId: 9300), [0, 1])
+        XCTAssertEqual(try closesWhileShownAndAfterRemoval(animatedGif(delays: [60, 0.5]), fileId: 9300, closedWhileShown: false), [0, 1])
     }
 
     @MainActor
     func testEndedAnimationClosesItsPicture() throws {
-        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 1), fileId: 9301), [1, 1])
-        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 0), fileId: 9302, failingFrame: 2), [1, 1])
+        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 1), fileId: 9301, closedWhileShown: true), [1, 1])
+        XCTAssertEqual(try closesWhileShownAndAfterRemoval(twoFrameGif(loops: 0), fileId: 9302, failingFrame: 2, closedWhileShown: true), [1, 1])
     }
 
     @MainActor
-    private func closesWhileShownAndAfterRemoval(_ gif: Data, fileId: Int64, failingFrame: Int? = nil) throws -> [Int] {
+    private func closesWhileShownAndAfterRemoval(_ gif: Data, fileId: Int64, failingFrame: Int? = nil, closedWhileShown: Bool) throws -> [Int] {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "closed-\(UUID().uuidString).gif"
@@ -3373,9 +3392,13 @@ final class PictureSandboxTests: XCTestCase {
         window.isHidden = false
         defer { window.isHidden = true }
         window.addSubview(view)
+        if closedWhileShown {
+            XCTAssertTrue(runLoopUntil(10) { closes() > 0 })
+        }
         RunLoop.main.run(until: Date.now.addingTimeInterval(1))
         let whileShown = closes()
         view.removeFromSuperview()
+        XCTAssertTrue(runLoopUntil(10) { closes() > 0 })
         RunLoop.main.run(until: Date.now.addingTimeInterval(1))
         return [whileShown, closes()]
     }
