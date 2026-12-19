@@ -1229,7 +1229,8 @@ data SndMessage = SndMessage
   { msgId :: MessageId,
     sharedMsgId :: SharedMsgId,
     msgBody :: MsgBody,
-    signedMsg_ :: Maybe SignedMsg
+    signedMsg_ :: Maybe SignedMsg,
+    msgConts :: [SndMessage]
   }
   deriving (Show)
 

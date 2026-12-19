@@ -16803,7 +16803,7 @@ testChannelLongPostBadHash ps =
             relays <- withStore' $ \db -> getGroupRelayMembers db cxt user gInfo
             (sent, _) <- sendGroupMessages_ user g relays True (XMsgNew (msgHead "start" [" rest"]) :| [])
             case sent of
-              Right (SndMessage _ headMsgId _ _) :| [] -> forM_ [" forged", " rest"] $ \t -> sendGroupMessages_ user g relays False (XMsgCont headMsgId t :| [])
+              Right (SndMessage _ headMsgId _ _ _) :| [] -> forM_ [" forged", " rest"] $ \t -> sendGroupMessages_ user g relays False (XMsgCont headMsgId t :| [])
               _ -> fail "signed head not sent"
       runExceptT sendHeadAndContinuation `runReaderT` chatController alice >>= either (fail . show) pure
     relay <# "#team alice> start (signed)"

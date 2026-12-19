@@ -53,25 +53,25 @@ longMsgTests = describe "Long messages" $ do
   it "splits 15,000 emoji in 4 blocks, and leaves 16,000 as they are" $ do
     splitsInBlocks 4 $ MCText $ T.replicate 15000 "😀"
     let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
-    splitLongMsg supportedChatVRange evt `shouldBe` (evt, [])
+    splitLongMsg supportedChatVRange evt `shouldBe` Nothing
   it "leaves a message of one block as it is" $ do
     let evt = XMsgNew $ mcSimple $ MCText "hello"
-    splitLongMsg supportedChatVRange evt `shouldBe` (evt, [])
+    splitLongMsg supportedChatVRange evt `shouldBe` Nothing
   it "counts an update with the whole text of the item as unchanged" $
     updateChanged (L.nonEmpty [msgPart " rest"]) (MCText "start") (MCText "start rest") `shouldBe` False
   it "counts an update that extends the item at a part boundary as changed" $
     updateChanged (L.nonEmpty [msgPart " more"]) (MCText "start") (MCText "start") `shouldBe` True
   where
     splitsInBlocks n mc = do
-      let (headEvt, conts) = splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
-          itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
+      Just (headEvt, conts) <- pure $ splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
+      let itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
           fits evt = case encodeChatMessage (maxEncodedMsgLength - 69) (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
             ECMEncoded _ -> True
             ECMLarge -> False
       length conts + 1 `shouldBe` n
-      eventMoreParts headEvt `shouldBe` L.nonEmpty (map msgPart conts)
-      all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
-      (\(headText, _, _) -> headText <> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
+      eventMoreParts headEvt `shouldBe` Just (L.map msgPart conts)
+      all fits (headEvt : map (XMsgCont itemMsgId) (L.toList conts)) `shouldBe` True
+      (\(headText, _, _) -> headText <> T.concat (L.toList conts)) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $

@@ -101,6 +101,7 @@ chatDirectTests = do
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
     it "send, quote and edit long message" testLongMessage
+    it "send long message in a batch of several" testLongMessageInBatch
     it "complete long message with its reactions and links" testLongMessageContinued
     it "forward long message" testForwardLongMessage
 #if !defined(dbPostgres)
@@ -1262,6 +1263,17 @@ testLongMessage =
       bob #$> ("/_get chat @2 count=1", chat', [((1, "all read"), Just (0, replicate 999 'a' <> "\n"))])
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
       receiveMultiline bob "alice> [edited] " 'b' 16 ""
+
+testLongMessageInBatch :: HasCallStack => TestParams -> IO ()
+testLongMessageInBatch =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      let cm t = "{\"msgContent\": {\"type\": \"text\", \"text\": \"" <> t <> "\"}}"
+      Right _ <- sendChatCmdStr (chatController alice) ("/_send @2 json [" <> cm "first" <> ", " <> cm (intercalate "\\n" $ replicate 16 $ replicate 999 'a') <> ", " <> cm "last" <> "]")
+      bob <# "alice> first"
+      receiveMultiline bob "alice> " 'a' 16 ""
+      bob <# "alice> last"
 
 testLongMessageContinued :: HasCallStack => TestParams -> IO ()
 testLongMessageContinued ps = do

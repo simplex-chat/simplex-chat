@@ -1122,16 +1122,14 @@ headStart ev = fromMaybe ev $ do
   (t, parts@(Just _), setText) <- eventText ev
   (`setText` parts) <$> T.stripSuffix olderAppsLine t
 
-splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> (ChatMsgEvent 'Json, [Text])
-splitLongMsg vr evt = fromMaybe (evt, []) $ do
-  guard $ eventSize evt > maxEncodedMsgLength
+splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, L.NonEmpty Text)
+splitLongMsg vr evt = do
   (t, _, setText) <- eventText evt
   let headRoom = maxBlockLength - eventSize (setText olderAppsLine $ Just maxParts)
       (start, rest) = lineCut $ takeSize headRoom t
   guard $ headRoom >= 0
-  conts <- contTexts maxMoreParts rest
-  parts <- L.nonEmpty $ map msgPart conts
-  pure (setText (start <> olderAppsLine) (Just parts), conts)
+  conts <- L.nonEmpty =<< contTexts maxMoreParts rest
+  pure (setText (start <> olderAppsLine) (Just $ L.map msgPart conts), conts)
   where
     maxBlockLength = maxEncodedMsgLength - 69
     contRoom = maxBlockLength - eventSize (XMsgCont placeholderMsgId "")
