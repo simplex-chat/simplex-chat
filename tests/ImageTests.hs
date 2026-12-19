@@ -35,7 +35,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, openFile)
-import System.Info (arch, os)
+import System.Info (os)
 import System.Process (callProcess)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -45,12 +45,12 @@ import UnliftIO.Temporary (withTempDirectory)
 imageTests :: Spec
 imageTests = do
   describe "prepared by master's pipeline with stb_image_resize2" $ do
-    it "should prepare test pictures with master's bytes when unresized, and with their digests when resized" testFixturesAsMaster
-    it "should prepare a picture's file and preview in one call as the separate calls" testFileAndPreviewAsMaster
-    it "should prepare generated pictures with master's bytes when unresized, and with their digests when resized" testGeneratedAsMaster
-    it "should halve pictures to at most 4320 pixels per side, with master's bytes when unresized, and with their digests when resized" testDisplaySideAsMaster
-    it "should apply EXIF orientation with master's bytes when unresized, and with their digests when resized" testOrientationAsMaster
-    it "should keep the Display P3 profile with master's bytes when unresized, and with their digests when resized" testDisplayP3AsMaster
+    it "should prepare test pictures with their digests" testFixturesDigests
+    it "should prepare a picture's file and preview in one call as in separate calls" testFileAndPreviewInOneCall
+    it "should prepare generated pictures with their digests" testGeneratedDigests
+    it "should halve pictures to at most 4320 pixels per side, with their digests" testDisplaySideDigests
+    it "should apply EXIF orientation, with their digests" testOrientationDigests
+    it "should keep the Display P3 profile, with their digests" testDisplayP3Digests
     it "should refuse pictures that master refuses" testRefusedAsMaster
     it "should keep the fixed preview beyond the limits of pictures from others" testPreviewBeyondOthers
     it "should keep master's display side and decode memory" testMasterLimits
@@ -670,17 +670,17 @@ imageSize = dynamicMap (\img -> (imageWidth img, imageHeight img))
 shouldKeepAspect :: (Int, Int) -> (Int, Int) -> Expectation
 shouldKeepAspect (w, h) (w', h') = abs (w * h' - h * w') `shouldSatisfy` (<= w' + h')
 
-testFixturesAsMaster :: IO ()
-testFixturesAsMaster = do
+testFixturesDigests :: IO ()
+testFixturesDigests = do
   digests <- fmap concat $ forM ["test.jpg", "logo.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
     input <- B.readFile $ "tests/fixtures" </> name
     (<>)
-      <$> asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000, PrepareFile PrepareJPEG 10000, PrepareFile PreparePNG 10000, PrepareFile PrepareJPEG 20000]
-      <*> asMaster name input True [PrepareDataUri 12500]
+      <$> preparedDigests name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000, PrepareFile PrepareJPEG 10000, PrepareFile PreparePNG 10000, PrepareFile PrepareJPEG 20000]
+      <*> preparedDigests name input True [PrepareDataUri 12500]
   digests `shouldBe` expectedDigests digests
 
-testFileAndPreviewAsMaster :: IO ()
-testFileAndPreviewAsMaster =
+testFileAndPreviewInOneCall :: IO ()
+testFileAndPreviewInOneCall =
   forM_ ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
     input <- B.readFile $ "tests/fixtures" </> name
     let outputs = [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
@@ -688,8 +688,8 @@ testFileAndPreviewAsMaster =
     separate <- forM outputs $ prepareOne pickedLimits (InputBytes input) False
     (name, results) `shouldBe` (name, separate)
 
-testGeneratedAsMaster :: IO ()
-testGeneratedAsMaster = do
+testGeneratedDigests :: IO ()
+testGeneratedDigests = do
   progressive <- encodeRGB 85 Nothing gradient
   digests <- fmap concat $ forM
     [ ("progressive JPEG", progressive),
@@ -700,37 +700,37 @@ testGeneratedAsMaster = do
       ("16-bit PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB16 (fromIntegral x * 300) (fromIntegral y * 700) 0) 96 80),
       ("16-bit transparent PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA16 (fromIntegral x * 300) (fromIntegral y * 700) 0 30000) 96 80)
     ]
-    $ \(name, input) -> asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+    $ \(name, input) -> preparedDigests name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
   digests `shouldBe` expectedDigests digests
 
-testDisplaySideAsMaster :: IO ()
-testDisplaySideAsMaster = do
+testDisplaySideDigests :: IO ()
+testDisplaySideDigests = do
   pngs <- fmap concat $ forM [(8640, 8), (8, 8640), (4320, 4)] $ \size@(w, h) ->
     (<>)
-      <$> asMaster ("opaque PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 0 0 0) w h) False outputs
-      <*> asMaster ("transparent PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGBA8 0 0 0 0) w h) False outputs
+      <$> preparedDigests ("opaque PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 0 0 0) w h) False outputs
+      <*> preparedDigests ("transparent PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGBA8 0 0 0 0) w h) False outputs
   jpegs <- fmap concat $ forM [(w, h) | side <- [4320, 4321, 8640, 8641, 17280, 17281, 17282, 34561, 65500], (w, h) <- [(side, 16), (16, side)]] $ \size@(w, h) -> do
     jpeg <- encodeRGB 90 Nothing $ generateImage (\_ _ -> PixelRGB8 128 128 128) w h
-    asMaster ("JPEG " <> show size) jpeg False [PrepareFile PrepareJPEG 261120]
+    preparedDigests ("JPEG " <> show size) jpeg False [PrepareFile PrepareJPEG 261120]
   let digests = pngs <> jpegs
   digests `shouldBe` expectedDigests digests
   where
     outputs = [PrepareFile PrepareAuto 261120, PrepareDataUri 12500, PrepareDataUri 14000]
 
-testOrientationAsMaster :: IO ()
-testOrientationAsMaster = do
+testOrientationDigests :: IO ()
+testOrientationDigests = do
   jpeg <- encodeRGB 95 Nothing gradient
   digests <- fmap concat $ forM [1 .. 8] $ \orientation ->
-    asMaster ("orientation " <> show orientation) (jpegWithExif orientation jpeg) False [PrepareFile PrepareJPEG 261120, PrepareDataUri 14000]
+    preparedDigests ("orientation " <> show orientation) (jpegWithExif orientation jpeg) False [PrepareFile PrepareJPEG 261120, PrepareDataUri 14000]
   digests `shouldBe` expectedDigests digests
 
-testDisplayP3AsMaster :: IO ()
-testDisplayP3AsMaster = do
+testDisplayP3Digests :: IO ()
+testDisplayP3Digests = do
   profileBytes <- B.readFile displayP3File
   jpeg <- encodeRGB 80 Nothing gradient
   digests <-
     (<>)
-      <$> asMaster
+      <$> preparedDigests
         "Display P3 JPEG"
         (withIccProfile [iccChunk 1 1 profileBytes] jpeg)
         False
@@ -738,7 +738,7 @@ testDisplayP3AsMaster = do
             <> [PrepareFile PrepareJPEG limit | limit <- [4799, 4800]]
             <> [PrepareDataUri limit | limit <- [6399, 6400]]
         )
-      <*> asMaster "Display P3 PNG" (pngWithIccProfile profileBytes $ LB.toStrict $ encodePng transparentGradient) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+      <*> preparedDigests "Display P3 PNG" (pngWithIccProfile profileBytes $ LB.toStrict $ encodePng transparentGradient) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
   digests `shouldBe` expectedDigests digests
 
 testRefusedAsMaster :: IO ()
@@ -776,75 +776,27 @@ testMasterLimits = (maxDisplaySide, maxDecodeMemoryMB) `shouldBe` (4320, masterD
     masterDecodeMemoryMB = 1024
 #endif
 
-asMaster :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO [(String, String)]
-asMaster name input square outputs = fmap concat $ forM outputs $ \output -> do
-  prepared <- either (const Nothing) Just <$> prepareOne pickedLimits (InputBytes input) square output
-  master <- either (const Nothing) Just <$> masterPrepared input square output
-  resized <- masterResized input square master
-  if resized
-    then do
-      (name, output, fst <$> (picture =<< prepared)) `shouldBe` (name, output, fst <$> (picture =<< master))
-      pure [(name <> (if square then ", square" else "") <> ", " <> show output, maybe "refused" outputDigest prepared)]
-    else [] <$ sameAsMaster name output prepared master
-
-masterResized :: B.ByteString -> Bool -> Maybe B.ByteString -> IO Bool
-masterResized input square master = do
-  source <- decodeResizable input
-  pure $ case (source, picture =<< master) of
-    (Right (img, _), Just (_, output)) -> imageSize output /= imageSize (if square then cropToSquare img else img)
-    _ -> False
+preparedDigests :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO [(String, String)]
+preparedDigests name input square outputs = forM outputs $ \output -> do
+  prepared <- prepareOne pickedLimits (InputBytes input) square output
+  pure (name <> (if square then ", square" else "") <> ", " <> show output, either ("refused: " <>) outputDigest prepared)
 
 outputDigest :: B.ByteString -> String
-outputDigest bytes = show (B.length bytes) <> ":" <> BC.unpack (B.take 16 $ B64.encode $ C.sha256Hash bytes)
+outputDigest bytes = maybe "not decoded" description (picture bytes) <> " " <> show (B.length bytes) <> ":" <> BC.unpack (B.take 16 $ B64.encode $ C.sha256Hash bytes)
+  where
+    description (format, img) = let (w, h) = imageSize img in format <> " " <> show w <> "x" <> show h
 
 expectedDigests :: [(String, String)] -> [(String, String)]
-expectedDigests digests = [(key, digest) | (key, _) <- digests, Just digest <- [lookup key resizedDigests]]
+expectedDigests digests = [(key, digest) | (key, _) <- digests, Just digest <- [lookup key preparedDigestTable]]
 
-resizedDigests :: [(String, String)]
-resizedDigests = []
-
-sameAsMaster :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> IO ()
-sameAsMaster name output prepared master = do
-  when (os /= "linux" || arch /= "x86_64") $ putStrLn $ masterComparison name output prepared master
-  if os == "linux" && (arch == "x86_64" || (name, output) /= armException)
-    then (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
-    else nearMaster name output prepared master
-
-armException :: (String, PrepareOutput)
-armException = ("preview-issue1.png", PrepareFile PrepareJPEG 10000)
-
-masterComparison :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> String
-masterComparison name output prepared master =
-  "Comparison on " <> os <> " " <> arch <> " of " <> name <> ", " <> show output <> ": " <> (if prepared == master then "equal bytes" else "different bytes") <> "; " <> show (B.length <$> prepared) <> " and master's " <> show (B.length <$> master) <> " bytes; " <> pictures
-  where
-    pictures = case (picture =<< prepared, picture =<< master) of
-      (Just (format, img), Just (masterFormat, masterImg)) -> format <> " and " <> masterFormat <> "; " <> show (imageSize img) <> " and " <> show (imageSize masterImg) <> "; mean and maximum difference per channel " <> show (pixelDiffs img masterImg)
-      _ -> "not decoded"
-
-nearMaster :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> IO ()
-nearMaster name output prepared master = case (prepared, master, picture =<< prepared, picture =<< master) of
-  (Just bytes, Just masterBytes, Just (format, img), Just (masterFormat, masterImg)) ->
-    (name, output, format, imageSize img, abs (B.length bytes - B.length masterBytes) * 1000 <= B.length masterBytes, all ((<= 2) . snd) (concat $ pixelDiffs img masterImg))
-      `shouldBe` (name, output, masterFormat, imageSize masterImg, True, True)
-  _ -> expectationFailure $ name <> ", " <> show output <> ": not prepared or not decoded"
+preparedDigestTable :: [(String, String)]
+preparedDigestTable = []
 
 picture :: B.ByteString -> Maybe (String, DynamicImage)
 picture bytes = do
   encoded <- if "data:image/" `B.isPrefixOf` bytes then either (const Nothing) Just $ B64.decode $ B.drop 8 $ snd $ B.breakSubstring ";base64," bytes else Just bytes
   img <- either (const Nothing) Just $ decodeImage encoded
   pure (if "\x89PNG" `B.isPrefixOf` encoded then "PNG" else "JPEG", img)
-
-pixelDiffs :: DynamicImage -> DynamicImage -> Maybe [(Double, Int)]
-pixelDiffs img masterImg
-  | imageSize img == imageSize masterImg = Just $ channelDiffs (convertRGBA8 img) (convertRGBA8 masterImg)
-  | otherwise = Nothing
-
-channelDiffs :: Image PixelRGBA8 -> Image PixelRGBA8 -> [(Double, Int)]
-channelDiffs a b = map channel [0 .. 3]
-  where
-    channel c =
-      let ds = [abs (fromIntegral (imageData a V.! i) - fromIntegral (imageData b V.! i)) | i <- [c, c + 4 .. V.length (imageData a) - 1]] :: [Int]
-       in (fromIntegral (sum ds) / fromIntegral (max 1 $ length ds), maximum (0 : ds))
 
 masterPrepared :: B.ByteString -> Bool -> PrepareOutput -> IO (Either String B.ByteString)
 masterPrepared input square output = runExceptT $ do

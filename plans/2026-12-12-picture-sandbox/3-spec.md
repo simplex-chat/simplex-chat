@@ -277,8 +277,8 @@ library's `c-sources` (simplexmq.cabal:348-371).
 | Path | Contents |
 |---|---|
 | `cbits/media-sandbox/<library>` | the submodules of the table below, with the nested ones of hs-jpeg-turbo and wabt |
-| `cbits/media-sandbox/patches/<library>/*.patch` | patches of mozjpeg, stb and hs-jpeg-turbo with a measurable gain (D11), applied by `generate.sh` to copies of the libraries in its work directory; `SANDBOX_PATCHES` selects them for the A/B of `picture-bench`, all when unset; stb's 0005 (a resize from and into rows) and libwebp's 0001 and 0002 (the rows of a lossy and of a lossless picture), whose functions the module calls, applied with any `SANDBOX_PATCHES` |
-| `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), mozjpeg's jsimd functions in WebAssembly SIMD (`jsimd.c`, `*-wasm.c`, used with the patch of hs-jpeg-turbo's `jconfigint.h`), the area scaling of PNG rows (`decode.c`) with its sums of four channels and of 64-bit rows in WebAssembly SIMD, equal to the sums of its scalar code, the entries `probe`, `start`, `next`, `prepare`, `error` and `oversize`, and the test entries `load`, `spin`, `tree` and `grow`, which only the host's test calls reach |
+| `cbits/media-sandbox/patches/<library>/*.patch` | patches of mozjpeg and hs-jpeg-turbo with a measurable gain (D11), applied by `generate.sh` to copies of the libraries in its work directory; `SANDBOX_PATCHES` selects them for the A/B of `picture-bench`, all when unset; libwebp's 0001 and 0002 (the rows of a lossy and of a lossless picture), whose functions the module calls, applied with any `SANDBOX_PATCHES` |
+| `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C with stb_image_resize2 as its resizer (resize, sharpen, size and quality search, encode); a JPEG still resized as it is decoded, through stb_image_resize2's input and output callbacks, in one column slice (`stbir_l2_cache_size_override`), so that its rows are read and written in order; the build fails unless stb_image_resize2 takes its WebAssembly SIMD path; mozjpeg's jsimd functions in WebAssembly SIMD (`jsimd.c`, `*-wasm.c`, used with the patch of hs-jpeg-turbo's `jconfigint.h`), the area scaling of PNG rows (`decode.c`) with its sums of four channels and of 64-bit rows in WebAssembly SIMD, equal to the sums of its scalar code, the entries `probe`, `start`, `next`, `prepare`, `error` and `oversize`, and the test entries `load`, `spin`, `tree` and `grow`, which only the host's test calls reach |
 | `cbits/media-sandbox/tools/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
 | `cbits/media-sandbox/tools/prepare.sh` | the step each build runs before the core is compiled: wasi-sdk of `tools/wasi-sdk.txt` downloaded and checked by its hash, wasm2c built from the wabt submodule with `patches/wabt`, then `generate.sh`, skipped when cbits/media-sandbox has no uncommitted change and its committed tree, `SANDBOX_PATCHES` and the tools are those of the last generation (`generated/inputs`), so that a library build after the CLI's in one job generates nothing |
 | `cbits/media-sandbox/tools/sources.json`, `sources.py` | the commit and the hash of each submodule, for nix, whose flake builds see no submodules; checked equal to the submodules' commits by `sources.py` in each generation where the submodules are git checkouts (CI, the desktop, iOS and reproduction scripts, the CLI and relay images); skipped where they are copied without `.git`: nix's generation and the images of the store service and the bots; `sources.py` also checks cabal.project's hs-jpeg-turbo tag against `sources.json` where cabal.project is present |
@@ -295,7 +295,7 @@ Submodules:
 | hs-jpeg-turbo | `d0a4d954`, master's | master's encode.c, mozjpeg's configuration headers with the patch of `jconfigint.h`, and the files of mozjpeg's 12- and 16-bit functions (`jpeg-turbo/cbits/wrapper/j*.c`); its submodules are the module's mozjpeg, libspng and miniz, so that their versions are master's |
 | mozjpeg | `08265790`, the submodule `jpeg-turbo/cbits/mozjpeg` of hs-jpeg-turbo | JPEG decode and master's encoder |
 | libspng, miniz | `fb768002`, `77d0dce8`, the submodules `JuicyPixels-spng/cbits/libspng` and `miniz` of hs-jpeg-turbo | PNG decode and master's encoder |
-| stb | `1ee679ca`, master's (JuicyPixels-stbir `e0090e14`) | master's resize |
+| stb_image_resize | `a4f303e3`, v2.51, the latest of nothings/stb_image_resize, without patches | stb_image_resize2, the resize of master's pipeline, in place of master's stb_image_resize 0.97 (JuicyPixels-stbir `e0090e14`) |
 | libwebp | `68dd1c30`, Chrome 158 and 159, from the fork simplex-chat/libwebp (D29) | WebP stills and animations |
 | Wuffs | `3bbda65f`, 0.3.6, Chrome 158's | GIF and BMP |
 | libtiff, zlib | `d01a94be` (4.7.2), from the copy simplex-chat/libtiff, `99623ef7` | TIFF |
@@ -325,11 +325,6 @@ otherwise. mozjpeg/0003, 0005, 0011 and 0017 were measured in these steps and re
 | mozjpeg/0015 | 0006 to 0014 | -0.7% faster | -0.8% faster | -0.6% faster | 0.0% mixed | -2.9% faster | 0.0% mixed | -1.0% mixed |
 | mozjpeg/0016 | 0006 to 0015 | -1.1% faster | -2.0% faster | -0.7% faster | -0.1% mixed | -3.2% faster | -0.3% mixed | -2.9% faster |
 | mozjpeg/0006 to 0009, 0013 to 0016 | none | -13.6% faster | -20.2% faster | -12.5% faster | -0.2% mixed | -32.4% faster | 0.0% mixed | -30.6% faster |
-| stb/0001, the prerequisite of 0002 to 0004 | none | +25.1% slower | +14.9% slower | +30.7% slower | -1.9% faster | +2.2% slower | -7.3% faster | +4.3% slower |
-| stb/0002 | 0001 | -5.7% faster | -7.7% faster | -2.4% faster | +0.3% mixed | -1.3% faster | -3.4% faster | -3.0% faster |
-| stb/0003 | 0001, 0002 | -13.9% faster | -7.2% faster | -17.8% faster | -0.2% mixed | -0.4% mixed | -0.4% mixed | -1.5% faster |
-| stb/0004 | 0001 to 0003 | 0.0% mixed | +0.4% slower | -0.7% faster | -0.4% faster | -0.1% mixed | 0.0% mixed | -0.2% mixed |
-| stb/0001 to 0004 | none | +1.6% slower | -1.2% faster | +4.1% slower | -2.2% faster | +0.3% mixed | -10.8% faster | -0.5% mixed |
 | mozjpeg/0004, the current series | all other patches | -0.3% faster | -0.3% mixed | -0.1% mixed | +0.3% slower | -0.9% faster | +2.5% slower | -0.6% faster |
 | mozjpeg/0010, the current series | all other patches | -1.0% faster | -1.6% faster | -0.8% faster | 0.0% mixed | -2.9% faster | +0.4% mixed | -3.0% mixed |
 
@@ -339,7 +334,7 @@ The branch's send against master's differed between these two runners: with all 
 and 0.84 for the screenshot PNG on part 0, and 1.01 and 1.07 on part 1, or 1.03 and 1.09 without 0010.
 The phone benchmarks of parts 4 and 5 decide D11 for these sends.
 
-The stb patches are kept as one unit until the phone benchmarks of part 4, which decide whether they stay.
+The five patches of stb_image_resize 0.97 went with it, when stb_image_resize2 replaced it (ep, 19 Dec).
 
 The phone benchmark of part 5, on 16 Dec: a Samsung Galaxy A34 (Dimensity 1080, Android 13) in Device Farm,
 one session, android-emu's `android-bench-apps` of run 49735962601 in this order: all patches, without stb's,
@@ -355,7 +350,7 @@ all patches with `-O3` in simplex-chat's C options (`bench_cc`), all patches aga
 
 Against the mean of the two rounds with all patches, which differ by up to 1.4%, the sends without stb's patches
 change by -1.8%, -1.6% and +0.3%, and with `-O3` by +0.1%, -0.5% and 0.0%.
-So the stb patches stay, for their gain in the x86-64 sends above, and Android's C stays at -O2.
+So Android's C stays at -O2.
 
 Memory added by animations shown at once, 480 × 360, 30 frames, in MB, master's player against the core's:
 
@@ -399,7 +394,7 @@ Readers, by the signature of the bytes:
 
 | Format | Reads | Decode size | Behaviour |
 |---|---|---|---|
-| JPEG | in parts, 64 KiB at a time | the smallest DCT scale, 1/8 to 1, that covers the box in the EXIF orientation, then fitted to the box by master's resize (stb's default filter) | past libjpeg-turbo's warnings; missing blocks grey; refused before the first scan; at most 500 scans; Adobe CMYK inverted, other CMYK as Chrome (D26) |
+| JPEG | in parts, 64 KiB at a time | the smallest DCT scale, 1/8 to 1, that covers the box in the EXIF orientation, then fitted to the box by stb_image_resize2's default filter, as the rows are decoded | past libjpeg-turbo's warnings; missing blocks grey; refused before the first scan; at most 500 scans; Adobe CMYK inverted, other CMYK as Chrome (D26) |
 | PNG | in parts | fitted to the box | a PNG cut off after its pixels is shown; one cut off within them is refused (D26) |
 | WebP | whole | covering the box in either orientation | EXIF orientation as Android's decoder; animations by libwebp's animation decoder |
 | GIF, BMP | whole | fitted to the box | |
@@ -407,10 +402,10 @@ Readers, by the signature of the bytes:
 | Any | | | ICC profiles other than sRGB and Display P3 converted to sRGB or Display P3 (D27); a PNG profile over 8,000,000 bytes, or one that does not fit in the memory beside the pixels, ignored; a frame after the first that fails written as the last frame decoded |
 
 `prepare` with `HalvedWithin` decodes the picture as Image.hs decodes it (Image.hs:69-104), halved until both sides are
-within 4320, then fits each output as `fitImage` (Image.hs:222-308): master's bytes. With `FittedWithin 2000`,
-the picture
+within 4320, then fits each output as `fitImage` (Image.hs:222-308), with stb_image_resize2 in place of master's resize.
+With `FittedWithin 2000`, the picture
 is decoded at the smallest DCT scale, or size, that covers it within twice the box and fits in the memory limit, down to
-the largest scale M/8 whose phases fit, and resized by stb's Catmull-Rom filter, as ImageIO's thumbnail.
+the largest scale M/8 whose phases fit, and resized by stb_image_resize2's Catmull-Rom filter, as ImageIO's thumbnail.
 
 Host:
 
@@ -505,7 +500,7 @@ Host:
 |---|---|
 | R1 | sandbox tests: every reader on valid, truncated and altered inputs returns a picture, a refusal or "unsupported"; a module trap, a guard-page fault and a recursion past the call depth limit return a refusal; sanitizers; iOS `check-picture-decoders.py` and Kotlin `PlatformDecodersTest`: the platform decodes only at the sites of part 1, section 8 |
 | R2 | app tests: the funnels draw pixels from the core and a refusal shows the placeholder, on replaced core functions in desktopTest (`ReceivedPicturesTest`, `PickedPicturesTest`), and on the core in desktop-linux's JVM and android-emu's app process (`PictureSandboxTest`) |
-| R3 | `/Image resize/`: `prepare` equals master's pipeline byte for byte, with master's packages as the reference, on tests/fixtures pictures and on generated ones, the largest output 1280 × 720: on x86-64, and on Linux aarch64, where GCC builds master's packages with Neon, except one output, preview-issue1.png as a JPEG within 10000 bytes, measured 1 byte smaller with a pixel difference of at most 2, and asserted within 0.1% of master's size and a pixel difference of 2; on other platforms, macOS aarch64 in the full matrix included, every output is asserted within these bounds and its comparison printed, until the first full-matrix run measures it, and then the assertion is tightened; master's packages built by Apple clang and the Android NDK, as in the phones' cores, are not measured, a condition of readiness with R8; `/Mobile API Tests/` for each export and status |
+| R3 | picture-bench `--quality` (dispatch input `bench_quality`): the pictures of scripts/ci/picture-quality.tsv prepared by master's pipeline and by the module, scored with SSIMULACRA 2 against the source resized by Lanczos, at the same output size and at the sizes the search reaches, with the bytes of each output; `/Image resize/`: the digest of each output of `prepare` on tests/fixtures pictures and on generated ones, the same on every platform, as a regression test of the module's own output, and one call with a file and a preview equal to separate calls; `/Mobile API Tests/` for each export and status |
 | R4 | `testSharedPictureOverMemoryLeft` of PictureSandboxTests, with the share extension's ShareModel.swift compiled into SimpleX Snapshots: a picture over the memory left gives the alert and its file to send as a file, and within it the picture and its preview; the chats listed before their pictures are decoded: ShareModel publishes the chats as the core returns them, and each row of ShareView decodes its picture when it is shown |
 | R5 | sandbox tests: an endless loop ends at its deadline and an allocation over the limit is refused, on every CI platform, the core's Android and iOS compilers included |
 | R6 | app tests: a refused key is not decoded again while its chat stays open; it is decoded again in another chat, when its chat opens again, after the foreground or the wake, and in the chat list after a switch to another profile and back; a key that the chat list and a chat request together is refused in both sets, and decoded again in neither while they stay open; a notification's picture is decoded once, off the thread that posts the notification, in a box of 256 × 256, and not again after its refusal; a notification that waits for its picture is shown once, with the picture decoded within the limit, else at the limit without it; an animation refused at its open or at a frame is not opened again in its set, and is opened again in another; a picture or an animation that fails transiently twice is not opened again in a set where failures recur (32-bit Android), and is opened again in a set where they do not |
