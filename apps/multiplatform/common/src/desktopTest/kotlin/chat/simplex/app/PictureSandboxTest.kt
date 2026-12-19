@@ -11,6 +11,8 @@ import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
 import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
 import chat.simplex.common.views.helpers.UploadContent
+import chat.simplex.common.views.helpers.removeWallpaperFile
+import chat.simplex.common.views.helpers.savePickedWallpaper
 import com.sun.jna.Memory
 import com.sun.jna.NativeLibrary
 import com.sun.jna.Platform
@@ -152,6 +154,22 @@ class PictureSandboxTest {
     val (images, content) = pickMedia(wbmp)
     assertTrue(images.single().startsWith("data:image/"))
     assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(wbmp.toURI())), content)
+  }
+
+  @Test
+  fun aPickedWallpaperIsStoredAsJpegOrPngAlsoWhenThePlatformConvertsIt() = withTempDir { dir ->
+    val jpeg = File(dir.toFile(), "picked.jpg").apply { writeBytes(File(TEST_JPG).readBytes()) }
+    val wbmp = File(dir.toFile(), "picked.png").apply { ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_BYTE_BINARY), "wbmp", this) }
+    for ((picked, size) in listOf(jpeg to IntSize(1280, 720), wbmp to IntSize(8, 8))) {
+      val saved = assertNotNull(runBlocking { savePickedWallpaper(picked.toURI()) })
+      try {
+        val stored = File(getWallpaperFilePath(saved)).readBytes()
+        assertTrue(ImageFileType.JPEG.matches(stored) || ImageFileType.PNG.matches(stored), "${picked.name} stored in another format")
+        assertEquals(size, pictureSize(getWallpaperFilePath(saved), null))
+      } finally {
+        removeWallpaperFile(saved)
+      }
+    }
   }
 
   @Test

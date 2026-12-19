@@ -451,6 +451,20 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aWallpaperTheSandboxReportsUnsupportedIsNotShown() {
+    val file = File(wallpapersDir, "test-wallpaper-${UUID.randomUUID()}.png").apply { parentFile.mkdirs(); writeBytes(png(java.awt.Color.RED)) }
+    val pictures = FakePictures { 1 }
+    try {
+      assertNull(WallpaperType.Image(file.name, null, null).image)
+      assertEquals(1, pictures.opened.size)
+    } finally {
+      pictures.close()
+      WallpaperType.cachedImages.remove(file.name)
+      file.delete()
+    }
+  }
+
+  @Test
   fun previewsAreDecodedFirstARequestedDecodeIsSharedAndOneLeftUnstartedIsDropped() = runBlocking {
     awaitDecodes()
     val id = UUID.randomUUID()

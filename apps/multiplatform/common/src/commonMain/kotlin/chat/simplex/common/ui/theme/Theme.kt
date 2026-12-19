@@ -21,6 +21,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import chat.simplex.res.*
 import kotlinx.serialization.Transient
+import java.io.File
 import java.util.UUID
 
 // Spec: spec/services/theme.md#DefaultTheme
@@ -222,6 +223,8 @@ data class ThemeColors(
 
 // Spec: spec/services/theme.md#ThemeWallpaper
 @Serializable
+private fun wallpaperFileName(path: String): String? = File(path).name.takeUnless { it in listOf("", ".", "..") }
+
 data class ThemeWallpaper (
   val preset: String? = null,
   val scale: Float? = null,
@@ -278,7 +281,7 @@ data class ThemeWallpaper (
        Log.e(TAG, "Error while parsing/copying the image: ${e.stackTraceToString()}")
        ThemeWallpaper()
      }
-   } else this
+   } else copy(imageFile = imageFile?.let(::wallpaperFileName))
 
   companion object {
     fun from(type: WallpaperType, background: String?, tint: String?): ThemeWallpaper {

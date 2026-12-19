@@ -537,14 +537,16 @@ object AppearanceScope {
     }
 
     val onImport = { to: URI ->
-      val filename = saveWallpaperFile(to)
-      if (filename != null) {
-        if (themeUserDestination.value == null) {
-          removeWallpaperFile((currentTheme.wallpaper.type as? WallpaperType.Image)?.filename)
-        } else {
-          removeWallpaperFile((perUserTheme.value.type as? WallpaperType.Image)?.filename)
+      withApi {
+        val filename = savePickedWallpaper(to)
+        if (filename != null) {
+          if (themeUserDestination.value == null) {
+            removeWallpaperFile((currentTheme.wallpaper.type as? WallpaperType.Image)?.filename)
+          } else {
+            removeWallpaperFile((perUserTheme.value.type as? WallpaperType.Image)?.filename)
+          }
+          onTypeChange(WallpaperType.Image(filename, 1f, WallpaperScaleType.FILL))
         }
-        onTypeChange(WallpaperType.Image(filename, 1f, WallpaperScaleType.FILL))
       }
     }
 

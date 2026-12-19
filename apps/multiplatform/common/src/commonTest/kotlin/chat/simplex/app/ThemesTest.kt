@@ -35,4 +35,13 @@ class ThemesTest {
       )
     )
   }
+
+  @Test
+  fun testImportedThemeKeepsTheWallpaperFileName() {
+    val names = listOf("../files/received.jpg", "wallpaper.jpg", "a/b/c.png", "..", ".", "", "/", "../..")
+    assertEquals(
+      listOf("received.jpg", "wallpaper.jpg", "c.png", null, null, null, null, null),
+      names.map { ThemeWallpaper(imageFile = it).importFromString().imageFile }
+    )
+  }
 }

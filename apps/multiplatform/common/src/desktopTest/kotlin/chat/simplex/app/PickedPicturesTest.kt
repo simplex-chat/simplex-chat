@@ -3,6 +3,7 @@ package chat.simplex.app
 import androidx.compose.runtime.mutableStateOf
 import chat.simplex.common.platform.DIB_EXTENSION
 import chat.simplex.common.platform.chatPrepareImage
+import chat.simplex.common.platform.getWallpaperFilePath
 import chat.simplex.common.platform.mapPictureFormatsToBytes
 import chat.simplex.common.platform.offersPicture
 import chat.simplex.common.platform.offersPictureWithoutText
@@ -13,6 +14,8 @@ import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
 import chat.simplex.common.views.helpers.UploadContent
 import chat.simplex.common.views.helpers.profileImageFromUri
+import chat.simplex.common.views.helpers.removeWallpaperFile
+import chat.simplex.common.views.helpers.savePickedWallpaper
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import java.awt.datatransfer.DataFlavor
@@ -80,6 +83,25 @@ class PickedPicturesTest {
   fun aProfilePictureIsTheSquarePreviewThatTheCorePrepared() = withPicked { picked ->
     assertEquals(preview, profileImageFromUri(picked.toURI()))
     assertEquals(Json.parseToJsonElement("""{"picked": true, "square": true, "previewMaxSize": 12500}"""), Json.parseToJsonElement(options.single()))
+  }
+
+  @Test
+  fun aPickedWallpaperIsStoredAsThePictureThatTheCorePreparedAndAnAnimationAsItsFile() = withPicked { picked ->
+    val picture = assertNotNull(runBlocking { savePickedWallpaper(picked.toURI()) })
+    prepared = """{"type": "animation", "preview": "$preview"}"""
+    val animation = assertNotNull(runBlocking { savePickedWallpaper(picked.toURI()) })
+    try {
+      assertTrue(picture.endsWith(".png"))
+      assertContentEquals(png, File(getWallpaperFilePath(picture)).readBytes())
+      assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(animation)).readBytes())
+      assertEquals(
+        List(2) { Json.parseToJsonElement("""{"picked": true, "square": false, "picture": {"maxSize": 5000000, "format": "auto"}, "previewMaxSize": 14000}""") },
+        options.map { Json.parseToJsonElement(it) }
+      )
+    } finally {
+      removeWallpaperFile(picture)
+      removeWallpaperFile(animation)
+    }
   }
 
   @Test

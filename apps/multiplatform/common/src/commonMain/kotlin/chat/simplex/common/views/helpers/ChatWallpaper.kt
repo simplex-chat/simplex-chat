@@ -291,7 +291,6 @@ sealed class WallpaperType {
           val file = File(getWallpaperFilePath(filename))
           when (val picture = decodePicture(file.absolutePath, null, picked = true, pictureBox)) {
             is PictureResult.Opened -> picture.value.first
-            PictureResult.Unsupported -> getBitmapFromUri(file.toURI(), withAlertOnException = false)
             else -> null
           }
         } catch (e: Exception) {
