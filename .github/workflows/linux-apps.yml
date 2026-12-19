@@ -7,6 +7,10 @@ on:
         description: The Kotlin tests and the desktop snapshots
         type: boolean
         default: false
+      r8:
+        description: R8 on the release builds of both Android flavors
+        type: boolean
+        default: false
       desktop:
         description: The desktop app, its OpenGL check and its smoke test
         type: boolean
@@ -40,7 +44,7 @@ env:
   DESKTOP_CORE_PKG: desktop-core-linux-x86_64.tar.gz
   CORE_PKG: android-core-arm64-v8a.tar.gz
   BACKEND_PKG: desktop-linux-backend.tar.gz
-  APK: android-foss-arm64-v8a-debug.apk
+  APK: android-foss-arm64-v8a-release.apk
 
 jobs:
   apps:
@@ -151,6 +155,12 @@ jobs:
         id: snapshots
         if: ${{ !cancelled() && steps.kotlin.outcome != 'skipped' }}
         run: python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots "$RUNNER_TEMP/snapshots" "$RUNNER_TEMP/snapshots-diff"
+
+      - name: Shrink and obfuscate the Android app
+        if: ${{ !cancelled() && inputs.r8 }}
+        timeout-minutes: 60
+        working-directory: apps/multiplatform
+        run: ./gradlew --no-daemon --console=plain --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets ${{ !inputs.android && ':android:minifyFossReleaseWithR8' || '' }} :android:minifyGoogleReleaseWithR8
 
       - name: Find Android core
         id: core
@@ -336,9 +346,12 @@ jobs:
         if: ${{ !cancelled() && steps.android-core.outcome == 'success' }}
         working-directory: apps/multiplatform
         run: |
-          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug
+          ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease
           mkdir -p "$RUNNER_TEMP/apk"
-          cp "android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass cicicici -keypass cicicici -alias ci \
+            -keyalg RSA -keysize 2048 -validity 30 -dname CN=ci > /dev/null
+          "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)" sign --ks "$RUNNER_TEMP/ci.jks" --ks-pass pass:cicicici \
+            --out "$RUNNER_TEMP/apk/$APK" android/build/intermediates/apk/foss/release/android-foss-arm64-v8a-release-unsigned.apk
           ls -la "$RUNNER_TEMP/apk"
           unzip -l "$RUNNER_TEMP/apk/$APK" | grep -E ' lib/'
 
@@ -358,6 +371,15 @@ jobs:
           name: android-app
           path: ${{ runner.temp }}/apk/${{ env.APK }}
           compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload R8 mapping
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-mapping
+          path: apps/multiplatform/android/build/outputs/mapping/fossRelease/mapping.txt
           retention-days: 14
           if-no-files-found: error
 

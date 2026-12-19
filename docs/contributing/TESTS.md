@@ -294,7 +294,7 @@ The app built from a branch, its core included, driven on a device by scripts an
 |---|---|---|---|---|
 | `ios-sim` | iOS app in an iPhone simulator | onboarding<br>images sent in a group<br>snapshot tests of a running chat | device-test-plan.md, cases per layout in claude-scope | [ios-sim](../../scripts/ci/ios-sim/README.md) |
 | `desktop-linux` | desktop app on a virtual display, Ubuntu | two starts with OpenGL on Debian 13<br>desktopTest with snapshots<br>onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [desktop-linux](../../scripts/ci/desktop-linux/README.md) |
-| `android-emu` | debug APK in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent<br>the armeabi-v7a app on API 30: the same without images | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
+| `android-emu` | release APK, shrunk and obfuscated by R8, in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent<br>the armeabi-v7a debug APK on API 30: the same without images | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
 
 - Write: a scripted case in the workflow's `smoke-test.sh`, with its `ui` driver; a Claude plan in the files of the table, with `backend: yes` in claude-scope when the cases use the test backend.
 - Run: by hand, on any branch: [CI guide, Starting a run](../../scripts/ci/README.md#starting-a-run); build.yml runs the jobs of these workflows for the pull requests of their scopes: [CI guide, app workflows](../../scripts/ci/README.md#app-workflows). Each run uploads the app for manual tests.
