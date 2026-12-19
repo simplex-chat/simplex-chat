@@ -9430,6 +9430,10 @@ Query: UPDATE delivery_jobs SET job_status = ?, job_err_reason = ?, updated_at =
 Plan:
 SEARCH delivery_jobs USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: UPDATE delivery_tasks SET failed = 1 where delivery_task_id = ?
+Plan:
+SEARCH delivery_tasks USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: UPDATE delivery_tasks SET task_status = ?, task_err_reason = ?, updated_at = ? WHERE delivery_task_id = ?
 Plan:
 SEARCH delivery_tasks USING INTEGER PRIMARY KEY (rowid=?)
