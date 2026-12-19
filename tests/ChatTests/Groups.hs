@@ -16729,7 +16729,7 @@ testChannelSignedPostAtBlockLimit ps =
     relay <## "updated group preferences:"
     relay <## "Sign messages: on"
     let envelope = B.length $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "0123456789abcdef") (XMsgNew (mcSimple (MCText "") :: MsgContainer) {asGroup = Just True})
-        text = replicate (maxEncodedMsgLength - 34 - envelope) 'a'
+        text = intercalate "\n" $ replicate 15 (replicate 999 'a') <> [replicate (maxEncodedMsgLength - 34 - envelope - 15 * 1001) 'a']
     Right _ <- sendChatCmdStr (chatController alice) ("#team " <> text)
     receiveLongText relay "#team> " "" text
 
