@@ -4,6 +4,8 @@
 #include <wasm_simd128.h>
 #include "png_rows.h"
 
+_Static_assert(SANDBOX_MAX_SIDE <= UINT16_MAX, "a scaled width fits the 16-bit weights of add_pixels4");
+
 struct span {
   uint32_t first;
   uint32_t weight;
@@ -159,7 +161,7 @@ int png_scaled_rows(spng_ctx *ctx, int fmt, unsigned char *out, uint32_t width, 
   if (rc)
     return rc;
   s.channels = fmt == SPNG_FMT_RGBA8 ? 4 : fmt == SPNG_FMT_RGB8 ? 3 : 0;
-  if (!s.channels || width < 1 || height < 1 || width > ihdr.width || height > ihdr.height)
+  if (!s.channels || width < 1 || height < 1 || width > ihdr.width || height > ihdr.height || width > SANDBOX_MAX_SIDE)
     return SPNG_EINVAL;
   if (width == ihdr.width && height == ihdr.height)
     return rows ? unscaled_rows(ctx, &ihdr, fmt, out, (size_t)width * s.channels, rows, context)
