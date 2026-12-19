@@ -97,7 +97,7 @@ BUILD_CHANGES = {
         "cabal.project",
     ],
     "desktop-linux": [".github/workflows/desktop-linux.yml", ".github/workflows/linux-apps.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
-    "ios-sim": [".github/workflows/ios-sim.yml", ".github/workflows/ios.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
+    "ios-sim": [".github/workflows/ios-sim.yml", ".github/workflows/ios.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md", "cbits/media-sandbox/**"],
     "vlc": [
         "scripts/desktop/*vlc*",
         "scripts/ci/vlc-test.py",

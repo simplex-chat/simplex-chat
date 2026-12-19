@@ -224,7 +224,7 @@ and armv7a for android.
 
 #### app workflows
 
-- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file, the reusable workflow of its job and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which the Android steps run, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
+- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file, the reusable workflow of its job and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which the Android steps run, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)); for ios-sim also cbits/media-sandbox/**, the picture sandbox, whose `PictureSandboxTests` run in the app's process only in the snapshots of the ios-sim scope.
 - CI: build.yml runs each app job as a reusable workflow on one runner, with the inputs off;
   each reuses the cores and backends of earlier runs of the branch, also of a pull request from a fork.
 
