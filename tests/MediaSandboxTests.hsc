@@ -24,6 +24,7 @@ import Data.Bits (complement, shiftR)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
+import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
@@ -37,6 +38,7 @@ import Foreign (Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, nullPt
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
+import qualified Simplex.Messaging.Crypto as C
 import System.Directory (listDirectory)
 import System.Environment (getEnvironment, getExecutablePath)
 import System.Exit (ExitCode (..), die, exitSuccess)
@@ -92,6 +94,7 @@ mediaSandboxTests = do
     it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
+    it "should write the frames of each path and orientation as before streaming" testFramesAsBefore
     it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
     it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
   describe "prepare" $ do
@@ -737,6 +740,138 @@ testOrientedFrames = do
       (False, True) -> PixelRGB8 0 255 0
       (True, False) -> PixelRGB8 0 0 255
       (False, False) -> PixelRGB8 255 255 255
+
+testFramesAsBefore :: IO ()
+testFramesAsBefore = do
+  cases <- frameCases
+  map (\(name, _, _) -> name) cases `shouldBe` map fst frameDigestsBefore
+  forM_ (zip cases frameDigestsBefore) \((name, input, box), (_, before)) -> do
+    digests <- forM [PremultipliedRGBA, PremultipliedBGRA] (frameDigest input box)
+    (name, unwords digests) `shouldBe` (name, before)
+
+frameCases :: IO [(String, ByteString, (Int, Int))]
+frameCases = do
+  jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  pngs <- forM ["basn6a08.png", "basi2c08.png", "basi6a08.png", "basn2c16.png"] \file -> (file,) <$> B.readFile (pngDir </> file)
+  webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  animated <- B.readFile "tests/fixtures/webp/animated.webp"
+  let baseline = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty $ photo (136, 72)
+      cmyk = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty $ generateImage (\x y -> PixelCMYK8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) 0 (fromIntegral $ x + y)) 40 30
+      jpegBoxes = [("whole", wholeBox), ("half", (68, 36)), ("fit", (100, 100)), ("small", (50, 50))]
+      scaledBoxes = [("whole", wholeBox), ("scaled", (16, 16))]
+      gif = BL.toStrict $ encodeGifImage (generateImage (\x y -> fromIntegral (x * 3 + y * 5)) 37 70 :: Image Pixel8)
+  pure $
+    [("jpeg " <> b, jpeg, box) | (b, box) <- jpegBoxes]
+      <> [("baseline " <> b, baseline, box) | (b, box) <- jpegBoxes]
+      <> [("jpeg orientation " <> show o <> " " <> b, jpegWithExif o jpeg, box) | o <- [1 .. 8], (b, box) <- [("whole", wholeBox), ("fit", (100, 100))]]
+      <> [("jpeg rec709 " <> b, jpegWithIcc rec709 jpeg, box) | (b, box) <- jpegBoxes]
+      <> [("cmyk " <> b, cmyk, box) | (b, box) <- [("whole", wholeBox), ("fit", (30, 30))]]
+      <> [("png gradient " <> b, BL.toStrict $ encodePng $ gradient (37, 70), box) | (b, box) <- scaledBoxes]
+      <> [("png photo " <> b, BL.toStrict $ encodePng $ photo (37, 70), box) | (b, box) <- scaledBoxes]
+      <> [(file <> " " <> b, png, box) | (file, png) <- pngs, (b, box) <- scaledBoxes]
+      <> [("tiff " <> b, BL.toStrict $ encodeTiff $ photo (37, 70), box) | (b, box) <- scaledBoxes]
+      <> [("tiff orientation " <> show o <> " " <> b, greyTiff o (37, 70), box) | o <- [1 .. 8], (b, box) <- scaledBoxes]
+      <> [("tiff float", rgbFloatTiff True Nothing [0.25, 0.5, 0.125, 0.5, 1, 0, 0, 1], wholeBox)]
+      <> [("webp " <> b, webp, box) | (b, box) <- [("whole", wholeBox), ("scaled", (64, 64))]]
+      <> [("webp orientation " <> show o, webpWithExif o webp, wholeBox) | o <- [1 .. 8]]
+      <> [("webp first frame in a wide canvas " <> b, webpWithCanvas (4320, 4320) animated, box) | (b, box) <- [("fit", (100, 100)), ("larger", (300, 300))]]
+      <> [("gif " <> b, gif, box) | (b, box) <- scaledBoxes]
+      <> [("bmp " <> b, BL.toStrict $ encodeBitmap $ photo (37, 70), box) | (b, box) <- scaledBoxes]
+      <> [("bmp alpha " <> b, BL.toStrict $ encodeBitmap $ gradient (37, 70), box) | (b, box) <- scaledBoxes]
+
+frameDigest :: ByteString -> (Int, Int) -> PixelFormat -> IO String
+frameDigest input box pixelFormat =
+  open defaultLimits (InputBytes input) box >>= \case
+    Left e -> pure $ "open:" <> show e
+    Right (_, frames) -> do
+      let size@(w, h) = framesSize frames
+      frame <- readFrame frames pixelFormat size
+      closeFrames frames
+      pure $ show w <> "x" <> show h <> ":" <> either (const "failed") (BC.unpack . B.take 16 . B64.encode . C.sha256Hash . B.pack . V.toList . fst) frame
+
+frameDigestsBefore :: [(String, String)]
+frameDigestsBefore =
+  [ ("jpeg whole", "136x72:BqPEUKhSvQaZUvjZ 136x72:Wq4Kfa9lat9rY+bC"),
+    ("jpeg half", "68x36:BRuP8B0uOYyHvJkJ 68x36:LtQBtYQH9KGxkSr8"),
+    ("jpeg fit", "100x53:Zlw+eVSTOO9Qf/rx 100x53:lVkDzeFiovkbj6lD"),
+    ("jpeg small", "50x26:7na8O4n6lM1qwHDC 50x26:+vWRF+nrVc8J/tBg"),
+    ("baseline whole", "136x72:Dr+V5I+3YXEXKPdN 136x72:a65jt4U2q4BUSxrP"),
+    ("baseline half", "68x36:PXVUGze6UxadtZ2v 68x36:PBIfMr6RJWLiGChk"),
+    ("baseline fit", "100x53:X46rsffk90nbZrMP 100x53:S7bjBug3j4tdboST"),
+    ("baseline small", "50x26:R2nZaHy7hh750ajO 50x26:yijK3G0lRwsGtkmo"),
+    ("jpeg orientation 1 whole", "136x72:BqPEUKhSvQaZUvjZ 136x72:Wq4Kfa9lat9rY+bC"),
+    ("jpeg orientation 1 fit", "100x53:Zlw+eVSTOO9Qf/rx 100x53:lVkDzeFiovkbj6lD"),
+    ("jpeg orientation 2 whole", "136x72:vdmQXW4WgzHnFXwn 136x72:wPxjxToMe0Ccxc4i"),
+    ("jpeg orientation 2 fit", "100x53:s878tm20qJoyPY0R 100x53:Cvk6K8ntEQzdqmAo"),
+    ("jpeg orientation 3 whole", "136x72:TKbuacV4ATDazwZv 136x72:/2vV+VbAq/zpqwKo"),
+    ("jpeg orientation 3 fit", "100x53:5JoWa/YJZk3GJ89Z 100x53:w0+/WfeNL93tAbtI"),
+    ("jpeg orientation 4 whole", "136x72:U46TlxEYSLOCbnHW 136x72:NcoEBT633abwKF0b"),
+    ("jpeg orientation 4 fit", "100x53:CORoIYzkozzsdNat 100x53:SxlQYvnC1PAwiZyj"),
+    ("jpeg orientation 5 whole", "72x136:xV3bG3wGbqYoYdKx 72x136:PxV9IYwYUlJX4M6R"),
+    ("jpeg orientation 5 fit", "53x100:OhCMQ+Mnm+IlzkRP 53x100:uCCDDDpQRjUO8XHx"),
+    ("jpeg orientation 6 whole", "72x136:XAeJB7mPqd+1dFgH 72x136:6UZ9tI/vB51rxD6y"),
+    ("jpeg orientation 6 fit", "53x100:lAm1SXVMBouzzLx9 53x100:rdatvyYJTWtVIdF0"),
+    ("jpeg orientation 7 whole", "72x136:iiXjDi3RPZ/vohEQ 72x136:9ZENhL3ObowRSXQd"),
+    ("jpeg orientation 7 fit", "53x100:rI0lyd2IhyNF0oSc 53x100:Huu3ReVTCzuTuFTB"),
+    ("jpeg orientation 8 whole", "72x136:tz6c/XEkbKMIQruT 72x136:F7TUkHO5LTX40j58"),
+    ("jpeg orientation 8 fit", "53x100:2cSGfeLvgepCCEjp 53x100:jlxVhoZ+/Z9m2VJn"),
+    ("jpeg rec709 whole", "136x72:axLiMAv09WAH9eIy 136x72:b8i/ABmTYuiirISR"),
+    ("jpeg rec709 half", "68x36:tIPoIg6TtGlMutV6 68x36:wiqLnR4TG2ufRcKx"),
+    ("jpeg rec709 fit", "100x53:puZ5vtm/Slppmtgt 100x53:efAJ57FURD1kHL8L"),
+    ("jpeg rec709 small", "50x26:6BdC318ozcbfbMl7 50x26:Ox0AQQhACnyWpsIN"),
+    ("cmyk whole", "40x30:mkY0ODiSzOwkkKcq 40x30:1dn/AcYjcaKfadEU"),
+    ("cmyk fit", "30x23:PRSsG/Cd5QGQ+m7k 30x23:DMKn7WkDRnJpHnts"),
+    ("png gradient whole", "37x70:1l/JgP+859g7isim 37x70:aFU1oEXGrNVHAdv/"),
+    ("png gradient scaled", "8x16:Tca8v/olo9K7uEO3 8x16:ktiYceuxNImdzVH0"),
+    ("png photo whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
+    ("png photo scaled", "8x16:CzZ8HeyBiN8Ba+jL 8x16:15lP4yhoL3siPAdO"),
+    ("basn6a08.png whole", "32x32:bIi6lDIFHqY6DnXm 32x32:eFDl0pSZwpHXvfZN"),
+    ("basn6a08.png scaled", "16x16:z2V3lkY5Fohj4p40 16x16:GUhkejTB4ZHrE9Ud"),
+    ("basi2c08.png whole", "32x32:I6U8Z07FDVpeucP2 32x32:xBbup+D3Fu/emThD"),
+    ("basi2c08.png scaled", "16x16:gRRp8BHQEWxkE5FY 16x16:+sEkUIIgJ8MvOa2B"),
+    ("basi6a08.png whole", "32x32:bIi6lDIFHqY6DnXm 32x32:eFDl0pSZwpHXvfZN"),
+    ("basi6a08.png scaled", "16x16:z2V3lkY5Fohj4p40 16x16:GUhkejTB4ZHrE9Ud"),
+    ("basn2c16.png whole", "32x32:fEtz6CnwJ5NUm0SA 32x32:yle2SIccyMPc3XLN"),
+    ("basn2c16.png scaled", "16x16:9sHA0yx8Wx5KLfGy 16x16:QhaPlTTvZWVgwZby"),
+    ("tiff whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
+    ("tiff scaled", "8x16:CNwGgoB76V65/0GJ 8x16:QeY3FyUC1cog0rHQ"),
+    ("tiff orientation 1 whole", "37x70:UlB8fOCqSCqj8Hov 37x70:UlB8fOCqSCqj8Hov"),
+    ("tiff orientation 1 scaled", "8x16:IdUtRVROJtK6N+8L 8x16:IdUtRVROJtK6N+8L"),
+    ("tiff orientation 2 whole", "37x70:/bZhAK73s10OVI/V 37x70:/bZhAK73s10OVI/V"),
+    ("tiff orientation 2 scaled", "8x16:gCR1DEZog5a+mpwx 8x16:gCR1DEZog5a+mpwx"),
+    ("tiff orientation 3 whole", "37x70:bq6T3aUs4npRpGK8 37x70:bq6T3aUs4npRpGK8"),
+    ("tiff orientation 3 scaled", "8x16:zfnhd/z/4HR+Mo3d 8x16:zfnhd/z/4HR+Mo3d"),
+    ("tiff orientation 4 whole", "37x70:GJhLe3HHvu8wUjbk 37x70:GJhLe3HHvu8wUjbk"),
+    ("tiff orientation 4 scaled", "8x16:WVYuhqtKQWK1TrOL 8x16:WVYuhqtKQWK1TrOL"),
+    ("tiff orientation 5 whole", "70x37:aZkf3Fc4A3zi8+9b 70x37:aZkf3Fc4A3zi8+9b"),
+    ("tiff orientation 5 scaled", "16x8:9FUVO4d2uRHPrH+d 16x8:9FUVO4d2uRHPrH+d"),
+    ("tiff orientation 6 whole", "70x37:cZ63KexdeEW35wu2 70x37:cZ63KexdeEW35wu2"),
+    ("tiff orientation 6 scaled", "16x8:ZKFOQeGNk7godah6 16x8:ZKFOQeGNk7godah6"),
+    ("tiff orientation 7 whole", "70x37:of2EhR9hwuOveo4a 70x37:of2EhR9hwuOveo4a"),
+    ("tiff orientation 7 scaled", "16x8:ex5u8aCXCTuG543w 16x8:ex5u8aCXCTuG543w"),
+    ("tiff orientation 8 whole", "70x37:I5g8x2MMfyLyx9OQ 70x37:I5g8x2MMfyLyx9OQ"),
+    ("tiff orientation 8 scaled", "16x8:6FzHQ9MgxsgmUnr0 16x8:6FzHQ9MgxsgmUnr0"),
+    ("tiff float", "2x1:a7M1WQYV2K4JNm+d 2x1:3eiXoOom4pI5r6BR"),
+    ("webp whole", "128x128:K8FV0swPSRxp0dyg 128x128:E3mJ1MTTHSIeGyke"),
+    ("webp scaled", "64x64:JR4OpAIv4J7GmqkJ 64x64:oknQhUztMZ3Br8jK"),
+    ("webp orientation 1", "128x128:K8FV0swPSRxp0dyg 128x128:E3mJ1MTTHSIeGyke"),
+    ("webp orientation 2", "128x128:vtJ9xuaLy0H9BE0l 128x128:BCFOtdZZDtZGNUME"),
+    ("webp orientation 3", "128x128:Ag/Cgevc+b4y6+pJ 128x128:o1k82Uu2pWPs3aCd"),
+    ("webp orientation 4", "128x128:8P9o+LWDejgvOcDI 128x128:G72R3cbpO5vAaM48"),
+    ("webp orientation 5", "128x128:tmKGm3b9yCVTKGLC 128x128:Yjr4p+o9useV/Gtk"),
+    ("webp orientation 6", "128x128:3PRCJizDBbfD0qum 128x128:xxyUCzQYyZxrNsLX"),
+    ("webp orientation 7", "128x128:DZr1PjqOX6zZlbmz 128x128:rqat7ElqEeb5AG+v"),
+    ("webp orientation 8", "128x128:lvDtY4siaPkF6qbS 128x128:J+b5cVrCpNdGgO8D"),
+    ("webp first frame in a wide canvas fit", "100x100:ZAGfXBNG5/5O8M1t 100x100:3uMomppg2v2z6Siq"),
+    ("webp first frame in a wide canvas larger", "300x300:CYvrCImRvbT3DDT6 300x300:D/mNdGrfOuQIhpbs"),
+    ("gif whole", "37x70:DD/zzkuT4hUv/7Kr 37x70:DD/zzkuT4hUv/7Kr"),
+    ("gif scaled", "8x16:nmcHWOuQT39TN2HI 8x16:nmcHWOuQT39TN2HI"),
+    ("bmp whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
+    ("bmp scaled", "8x16:CNwGgoB76V65/0GJ 8x16:QeY3FyUC1cog0rHQ"),
+    ("bmp alpha whole", "37x70:1l/JgP+859g7isim 37x70:aFU1oEXGrNVHAdv/"),
+    ("bmp alpha scaled", "8x16:DQrKOb1eEP0XdSCJ 8x16:OMenhHB4vrenCwxz")
+  ]
 
 testStillPeaks :: IO ()
 testStillPeaks = do
