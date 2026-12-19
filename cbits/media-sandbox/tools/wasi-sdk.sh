@@ -2,6 +2,14 @@
 
 set -euo pipefail
 
+sha256() {
+  if command -v sha256sum > /dev/null; then
+    sha256sum "$@"
+  else
+    shasum -a 256 "$@"
+  fi
+}
+
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=$1
 case "$(uname -s)-$(uname -m)" in
@@ -17,6 +25,6 @@ sha=$(sed -n "s/^$host //p" "$root/tools/wasi-sdk.txt")
 archive=wasi-sdk-$version-$host.tar.gz
 mkdir -p "$dir"
 curl -fsSL -o "$dir/$archive" "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${version%%.*}/$archive"
-echo "$sha  $dir/$archive" | sha256sum -c -
+echo "$sha  $dir/$archive" | sha256 -c -
 tar -xzf "$dir/$archive" -C "$dir" --strip-components=1
 rm "$dir/$archive"
