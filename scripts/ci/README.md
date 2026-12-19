@@ -118,7 +118,9 @@ and armv7a for android.
   fails the job, and the renders and diffs are uploaded as `desktop-snapshots`.
   On a push to master or stable, the job runs these steps alone.
 - CI, R8: step "Shrink and obfuscate the Android app" runs R8 on the release builds of both flavors,
-  as releases are built, and fails on an R8 error.
+  as releases are built, and fails on an R8 error;
+  when the job also builds the Android app, the step runs it on the google flavor only,
+  as the app's release APK runs it on foss.
   On a `v*` tag, which runs no Linux apps job, build-linux runs a step of the same name,
   and its step "Upload Android mappings" adds R8's mapping of each flavor to the release:
 
