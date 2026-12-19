@@ -82,6 +82,7 @@ mediaSandboxTests = do
     it "should refuse a frame larger than its box, except a WebP still covering the box in either orientation" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
+    it "should stop a header read of an input up to 64 KiB at 50 ms, and a larger one at its deadline" $ alone "testHeaderDeadline"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
@@ -122,6 +123,7 @@ mediaSandboxTests = do
 aloneTests :: [(String, IO ())]
 aloneTests =
   [ ("testNeverEnding", testNeverEnding),
+    ("testHeaderDeadline", testHeaderDeadline),
     ("testDeadlinesOfConcurrentCalls", testDeadlinesOfConcurrentCalls),
     ("testWaitingCalls", testWaitingCalls),
     ("testDisplayBesidePrepares", testDisplayBesidePrepares),
@@ -490,6 +492,17 @@ testNeverEnding = do
   (recursionDeadline, t2) <- timed $ treeSandbox defaultLimits {timeoutMs = 100} 30
   recursionDeadline `shouldBe` Left (FRefused "deadline exceeded")
   t2 `shouldSatisfy` \t -> t >= 0.1 && t < 1
+
+testHeaderDeadline :: IO ()
+testHeaderDeadline = do
+  (small, t1) <- timed $ headerSpin 65536
+  small `shouldBe` Left (FRefused "deadline exceeded")
+  t1 `shouldSatisfy` \t -> t >= 0.05 && t < 1
+  (large, t2) <- timed $ headerSpin 65537
+  large `shouldBe` Left (FRefused "deadline exceeded")
+  t2 `shouldSatisfy` \t -> t >= 2 && t < 3
+  where
+    headerSpin size = testCallAs CallHeader defaultLimits {timeoutMs = 2000} \l -> sandboxSpin l size
 
 testDeadlinesOfConcurrentCalls :: IO ()
 testDeadlinesOfConcurrentCalls = do
@@ -1424,7 +1437,10 @@ swapRedBlue :: V.Vector Word8 -> V.Vector Word8
 swapRedBlue rgba = V.imap (\i _ -> rgba V.! (i - i `mod` 4 + [2, 1, 0, 3] !! (i `mod` 4))) rgba
 
 testCall :: Limits -> (Ptr () -> CString -> IO CInt) -> IO (Either Failure ())
-testCall limits call = withCallLimits CallDisplay limits \l -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
+testCall = testCallAs CallDisplay
+
+testCallAs :: CallKind -> Limits -> (Ptr () -> CString -> IO CInt) -> IO (Either Failure ())
+testCallAs kind limits call = withCallLimits kind limits \l -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
   status <- call l message
   if status == 0 then pure (Right ()) else Left . statusFailure status <$> peekCAString message
 
@@ -1437,7 +1453,7 @@ loadSandboxReplaced :: Limits -> Word32 -> IO (Either Failure ())
 loadSandboxReplaced limits replaced = testCall limits \l message -> sandboxLoadReplaced l replaced message
 
 spinSandbox :: Limits -> IO (Either Failure ())
-spinSandbox limits = testCall limits sandboxSpin
+spinSandbox limits = testCall limits \l -> sandboxSpin l 0
 
 treeSandbox :: Limits -> Word32 -> IO (Either Failure Word32)
 treeSandbox limits depth = with 0 \value -> do
@@ -1480,7 +1496,7 @@ foreign import ccall unsafe "host_fail_next_worker_set" failNextWorkerSet :: IO 
 
 foreign import ccall safe "sandbox_call_priority" sandboxCallPriority :: Ptr () -> CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
 
-foreign import ccall safe "sandbox_spin" sandboxSpin :: Ptr () -> CString -> IO CInt
+foreign import ccall safe "sandbox_spin" sandboxSpin :: Ptr () -> CSize -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_tree" sandboxTree :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 

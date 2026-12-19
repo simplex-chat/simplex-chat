@@ -85,11 +85,11 @@ int sandbox_load(const sandbox_limits *limits, uint32_t address, uint32_t *value
   return status;
 }
 
-int sandbox_spin(const sandbox_limits *limits, char *message)
+int sandbox_spin(const sandbox_limits *limits, size_t size, char *message)
 {
   Test test = {0, 0};
 
-  return run_test(limits, 0, spin, &test, message);
+  return run_test(limits, size, spin, &test, message);
 }
 
 int sandbox_tree(const sandbox_limits *limits, uint32_t depth, uint32_t *value, char *message)
