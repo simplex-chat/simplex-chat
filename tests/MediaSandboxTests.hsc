@@ -76,6 +76,7 @@ mediaSandboxTests = do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
     it "should refuse a module trap, an access out of bounds after a message and a recursion past the call depth limit" testTraps
     it "should refuse invalid outputs of the module" testModuleOutputChecks
+    it "should refuse a frame larger than its box, except a WebP still covering the box in either orientation" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
@@ -401,10 +402,31 @@ testModuleOutputChecks = do
     jpeg = "\xFF\xD8\xFF" <> B.replicate 29 0
     png = "\x89PNG\r\n\x1a\n"
     header fields text = readSandboxHeader small at (words32 fields <> text)
-    start fields text = readSandboxStart small (2, 3) at (words32 fields <> text)
+    start fields text = readSandboxStart small #{const FORMAT_JPEG} (2, 3) 1 (2, 3) #{const PLAYBACK_STILL} at (words32 fields <> text)
     frame size fields text = readSandboxFrame small size at (words32 fields <> text)
     prepared count fields bytes = readSandboxPrepared small count 16 at (words32 fields <> bytes)
     words32 = foldMap (le 4 . fromIntegral)
+
+testFrameBoxes :: IO ()
+testFrameBoxes =
+  forM_
+    [ (jpeg, still, (40, 60), 1, (2, 3), (2, 3), True),
+      (jpeg, still, (40, 60), 1, (2, 3), (3, 3), False),
+      (jpeg, still, (40, 60), 1, (2, 3), (2, 4), False),
+      (jpeg, still, (40, 60), 6, (3, 2), (3, 2), True),
+      (jpeg, still, (40, 60), 6, (2, 3), (3, 2), False),
+      (gif, animation, (40, 60), 1, (2, 3), (3, 3), False),
+      (webp, still, (40, 60), 1, (2, 3), (3, 3), True),
+      (webp, still, (40, 60), 1, (2, 3), (4, 3), False),
+      (webp, still, (1024, 60), 1, (2, 3), (4, 3), True),
+      (webp, animation, (40, 60), 1, (2, 3), (3, 3), False)
+    ]
+    \(kind, playback, sides, rotation, box, (w, h), accepted) -> do
+      started <- readSandboxStart defaultLimits {memoryMB = 16} kind sides rotation box playback 65536 (foldMap (le 4 . fromIntegral) ([0, 0, 0, w, h] :: [Word32]))
+      (kind, playback, sides, rotation, box, (w, h), isRight started) `shouldBe` (kind, playback, sides, rotation, box, (w, h), accepted)
+  where
+    (jpeg, gif, webp) = (#{const FORMAT_JPEG}, #{const FORMAT_GIF}, #{const FORMAT_WEBP}) :: (Word32, Word32, Word32)
+    (still, animation) = (#{const PLAYBACK_STILL}, #{const PLAYBACK_ANIMATION}) :: (Word32, Word32)
 
 testStripChecks :: IO ()
 testStripChecks = do
@@ -1334,9 +1356,9 @@ readSandboxHeader limits address bytes = BU.unsafeUseAsCStringLen bytes \(buf, l
   r <- testCall limits \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
   either (pure . Left) (const $ peekHeader header) r
 
-readSandboxStart :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
-readSandboxStart limits (w, h) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
-  testCall limits \l message -> sandboxReadStart l w h address (castPtr buf) (fromIntegral len) message
+readSandboxStart :: Limits -> Word32 -> (Word32, Word32) -> Word32 -> (Word32, Word32) -> Word32 -> Word32 -> ByteString -> IO (Either Failure ())
+readSandboxStart limits format (w, h) orientation (boxWidth, boxHeight) playback address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
+  testCall limits \l message -> sandboxReadStart l format w h orientation boxWidth boxHeight playback address (castPtr buf) (fromIntegral len) message
 
 readSandboxFrame :: Limits -> (Word32, Word32) -> Word32 -> ByteString -> IO (Either Failure ())
 readSandboxFrame limits (w, h) address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
@@ -1364,7 +1386,7 @@ foreign import ccall safe "sandbox_trap_after_failures" sandboxTrapAfterFailures
 
 foreign import ccall safe "sandbox_read_header" sandboxReadHeader :: Ptr () -> Word32 -> Ptr Word8 -> Word32 -> Ptr () -> CString -> IO CInt
 
-foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
+foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_frame" sandboxReadFrame :: Ptr () -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 

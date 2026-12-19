@@ -39,6 +39,7 @@ _Static_assert(sizeof(sandbox_module_frame) == 20, "the module's frame record");
 _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED, "the module's prepared record");
 
 #define MAX_SIDE 65535
+#define WEBP_MAX_SCALE_DOWN 256
 #define MAX_LOOPS (1u << 16)
 #define MAX_DURATION_MS ((1u << 24) - 1)
 #define INTERRUPT_INTERVAL_NS 50000000u
@@ -1529,17 +1530,37 @@ static void start_frames(sandbox *session, void *argument)
   call->record = w2c_image_start(&session->instance, session->size, call->box_width, call->box_height, session->memory_mb, call->playback);
 }
 
-int host_read_start(sandbox *session, uint32_t address, sandbox_frames *frames)
+static uint32_t covered_side(uint32_t cover, uint32_t side)
+{
+  const uint32_t smallest = side / WEBP_MAX_SCALE_DOWN + (side % WEBP_MAX_SCALE_DOWN != 0);
+
+  return cover > smallest ? cover : smallest;
+}
+
+static int within_box(const sandbox *session, uint32_t width, uint32_t height, uint32_t box_width, uint32_t box_height, uint32_t playback)
+{
+  const int swapped = session->header.orientation >= 5;
+  const uint32_t cover = box_width > box_height ? box_width : box_height;
+
+  if (session->header.format == FORMAT_WEBP && playback == PLAYBACK_STILL)
+    return width <= covered_side(cover, session->header.width) && height <= covered_side(cover, session->header.height);
+  return width <= (swapped ? box_height : box_width) && height <= (swapped ? box_width : box_height);
+}
+
+int host_read_start(sandbox *session, uint32_t address, uint32_t box_width, uint32_t box_height, uint32_t playback, sandbox_frames *frames)
 {
   const int swapped = session->header.orientation >= 5;
   sandbox_module_start record;
+  uint32_t width, height;
 
   if (!read_record(session, address, &record, sizeof(record)))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   if (record.message != 0)
     return decoder_failure(session, record.message);
-  if (record.frames.alpha > 1 || record.frames.profile > 1 ||
-      !within_header(session, swapped ? record.frames.height : record.frames.width, swapped ? record.frames.width : record.frames.height))
+  width = swapped ? record.frames.height : record.frames.width;
+  height = swapped ? record.frames.width : record.frames.height;
+  if (record.frames.alpha > 1 || record.frames.profile > 1 || !within_header(session, width, height) ||
+      !within_box(session, width, height, box_width, box_height, playback))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   *frames = record.frames;
   return 0;
@@ -1559,7 +1580,7 @@ int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uin
   status = host_guarded(session, start_frames, &call);
   if (playback == PLAYBACK_ANIMATION)
     session->reader = NULL;
-  if (status != 0 || (status = host_read_start(session, call.record, frames)) != 0)
+  if (status != 0 || (status = host_read_start(session, call.record, box_width, box_height, playback, frames)) != 0)
     return stop_frames(session, status);
   session->frame_width = frames->width;
   session->frame_height = frames->height;

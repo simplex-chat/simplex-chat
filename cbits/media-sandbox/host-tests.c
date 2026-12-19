@@ -135,24 +135,32 @@ int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const ui
   return status ? status : placed.status;
 }
 
+typedef struct {
+  Placed placed;
+  uint32_t orientation, box_width, box_height, playback;
+} Started;
+
 static void read_placed_start(sandbox *session, void *argument)
 {
-  Placed *placed = argument;
+  Started *started = argument;
   sandbox_frames frames = {0};
 
-  place(session, placed);
-  session->header.width = placed->width;
-  session->header.height = placed->height;
-  placed->status = host_read_start(session, placed->address, &frames);
+  place(session, &started->placed);
+  session->header.format = started->placed.format;
+  session->header.width = started->placed.width;
+  session->header.height = started->placed.height;
+  session->header.orientation = started->orientation;
+  started->placed.status = host_read_start(session, started->placed.address, started->box_width, started->box_height, started->playback, &frames);
 }
 
-int sandbox_read_start(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
-                       char *message)
+int sandbox_read_start(const sandbox_limits *limits, uint32_t format, uint32_t width, uint32_t height, uint32_t orientation, uint32_t box_width,
+                       uint32_t box_height, uint32_t playback, uint32_t address, const uint8_t *data, uint32_t length, char *message)
 {
-  Placed placed = {.address = address, .length = length, .width = width, .height = height, .data = data};
-  int status = run_test(limits, 0, read_placed_start, &placed, message);
+  Started started = {{.address = address, .length = length, .format = format, .width = width, .height = height, .data = data}, orientation, box_width,
+                     box_height, playback};
+  int status = run_test(limits, 0, read_placed_start, &started, message);
 
-  return status ? status : placed.status;
+  return status ? status : started.placed.status;
 }
 
 static void read_placed_frame(sandbox *session, void *argument)

@@ -89,7 +89,7 @@ SANDBOX_HIDDEN int host_read_header(sandbox *session, uint32_t address, sandbox_
 
 SANDBOX_HIDDEN int host_read_memory(void *context, uint64_t offset, uint8_t *bytes, uint32_t size);
 
-SANDBOX_HIDDEN int host_read_start(sandbox *session, uint32_t address, sandbox_frames *frames);
+SANDBOX_HIDDEN int host_read_start(sandbox *session, uint32_t address, uint32_t box_width, uint32_t box_height, uint32_t playback, sandbox_frames *frames);
 
 SANDBOX_HIDDEN int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t *duration);
 
