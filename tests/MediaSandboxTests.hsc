@@ -39,15 +39,18 @@ import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
 import qualified Simplex.Messaging.Crypto as C
-import System.Directory (listDirectory)
+import System.Directory (canonicalizePath, doesDirectoryExist, getSymbolicLinkTarget, listDirectory)
 import System.Environment (getEnvironment, getExecutablePath)
 import System.Exit (ExitCode (..), die, exitSuccess)
 import System.FilePath ((</>))
+import System.IO.Error (tryIOError)
 import System.Info (os)
+import System.Mem (performMajorGC)
 import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import qualified System.Timeout as T
 import Test.Hspec
 import qualified TurboJPEG2 as TJ2
+import UnliftIO.Temporary (withSystemTempDirectory)
 
 #include "sandbox.h"
 
@@ -97,6 +100,7 @@ mediaSandboxTests = do
     it "should write the frames of each path and orientation as before streaming" testFramesAsBefore
     it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
     it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
+    it "should close a picture's file when its frames are closed, collected, or started as an animation" testInputFileClosed
   describe "prepare" $ do
     it "should prepare pictures fitted within a box, oriented and cropped to a square" testPrepareFitted
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
@@ -944,6 +948,39 @@ testInputLifetime = do
     countedReader input = do
       readCount <- newIORef (0 :: Int)
       pure (readCount, readerInput input \offset p n -> modifyIORef' readCount (+ 1) >> bytesReader input offset p n)
+
+testInputFileClosed :: IO ()
+testInputFileClosed = do
+  descriptors <- doesDirectoryExist "/proc/self/fd"
+  unless descriptors $ pendingWith "open descriptors are read from /proc/self/fd, on Linux"
+  jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
+  gif <- B.readFile "tests/fixtures/gif/animated.gif"
+  withSystemTempDirectory "input-file" \dir -> do
+    B.writeFile (dir </> "still.jpg") jpeg
+    B.writeFile (dir </> "animated.gif") gif
+    still <- canonicalizePath $ dir </> "still.jpg"
+    animation <- canonicalizePath $ dir </> "animated.gif"
+    (_, frames) <- either (fail . show) pure =<< open defaultLimits (InputFile still) wholeBox
+    isOpen still `shouldReturn` True
+    closeFrames frames
+    isOpen still `shouldReturn` False
+    void $ either (fail . show) pure =<< open defaultLimits (InputFile still) wholeBox
+    isOpen still `shouldReturn` True
+    closedAfterCollection still (50 :: Int)
+    (_, played) <- either (fail . show) pure =<< open defaultLimits (InputFile animation) wholeBox
+    isOpen animation `shouldReturn` False
+    closeFrames played
+  where
+    isOpen path = do
+      fds <- listDirectory "/proc/self/fd"
+      targets <- mapM (\fd -> either (const "") id <$> tryIOError (getSymbolicLinkTarget $ "/proc/self/fd" </> fd)) fds
+      pure $ path `elem` targets
+    closedAfterCollection path attempts = do
+      performMajorGC
+      threadDelay 100000
+      stillOpen <- isOpen path
+      when stillOpen $
+        if attempts > 1 then closedAfterCollection path (attempts - 1) else expectationFailure $ path <> " is open after its frames were collected"
 
 testPrepareFitted :: IO ()
 testPrepareFitted = do
