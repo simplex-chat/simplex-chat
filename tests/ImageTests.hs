@@ -12,7 +12,7 @@ import qualified Codec.Compression.Zlib as Z
 import Control.Exception (bracket)
 import Control.Monad (forM, forM_, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
-import Data.Bits (complement, setBit, shiftR, testBit, xor)
+import Data.Bits (complement, setBit, shiftR, testBit, xor, (.&.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
@@ -25,10 +25,10 @@ import qualified Data.Sequence as Seq
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
 import Data.Word (Word32, Word8)
-import MediaSandboxTests (jpegOfSize, jpegWithExif, pixelsOf, pngDir, premultipliedImage, premultipliedSamples)
+import MediaSandboxTests (defaultLimits, framesOf, jpegOfSize, jpegWithExif, pixelsOf, pngDir, premultipliedImage, premultipliedSamples, sandboxInitialMemory, stillPeak, wholeBox)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
-import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
+import Simplex.Chat.Picture (Failure (..), Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
@@ -83,6 +83,7 @@ imageTests = do
   describe "PNG decoding" $ do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
+    it "should skip an ancillary chunk of 32 MiB without holding it, and refuse a critical chunk over 8 MB" testLargePngChunks
     it "should inflate PNG pixels in the sandbox as zlib does: literals, runs, and matches at distances 1 to 40 of lengths 3 to 258" testSandboxInflate
     it "should defilter PNG rows of each filter type in the sandbox, at bit depths 8 and 16 with 1 to 4 channels" testSandboxDefilter
     it "should decode libspng's filter and 8-bit test images in the sandbox as JuicyPixels does" testLibraryFilterImages
@@ -320,6 +321,18 @@ testPngRefused =
         (LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 16 16, "unsupported image format")
       ]
 
+testLargePngChunks :: IO ()
+testLargePngChunks = do
+  let png = LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 48
+      withPrivate = B.take 33 png <> pngChunk "prVt" (B.replicate (32 * 1048576) 0) <> B.drop 33 png
+      withCritical = B.take 33 png <> bigEndian 4 9000000 <> "PRVT" <> B.drop 33 png
+  initial <- sandboxInitialMemory
+  expected <- framesOf defaultLimits wholeBox (InputBytes png)
+  framesOf defaultLimits wholeBox (InputBytes withPrivate) `shouldReturn` expected
+  peak <- either (fail . show) (pure . snd) =<< stillPeak withPrivate wholeBox
+  peak - initial `shouldSatisfy` (< 8 * 1048576)
+  either Just (const Nothing) <$> framesOf defaultLimits wholeBox (InputBytes withCritical) `shouldReturn` Just (FRefused "PNG chunk is too large")
+
 pngShortImageData :: B.ByteString
 pngShortImageData = pngWithSides 2048 2048 $ blankPng 2048 1
 
@@ -513,7 +526,10 @@ pngChunk :: B.ByteString -> B.ByteString -> B.ByteString
 pngChunk name body = bigEndian 4 (B.length body) <> name <> body <> bigEndian 4 (fromIntegral $ crc32 $ name <> body)
 
 crc32 :: B.ByteString -> Word32
-crc32 = complement . B.foldl' (\c b -> iterate step (c `xor` fromIntegral b) !! 8) 0xffffffff
+crc32 = complement . B.foldl' (\c b -> crcTable V.! fromIntegral ((c `xor` fromIntegral b) .&. 0xff) `xor` shiftR c 8) 0xffffffff
+
+crcTable :: V.Vector Word32
+crcTable = V.generate 256 $ \n -> iterate step (fromIntegral n) !! 8
   where
     step c = if testBit c 0 then 0xedb88320 `xor` shiftR c 1 else shiftR c 1
 
@@ -825,25 +841,25 @@ preparedDigestTable =
   [ ("test.jpg, PrepareFile PrepareAuto 261120", "JPEG 1280x720 158657:hZCoPmvl1rbqzT30"),
     ("test.jpg, PrepareDataUri 14000", "JPEG 518x291 13910:cBML3rVK1xt9KoHF"),
     ("test.jpg, PrepareFile PrepareJPEG 10000", "JPEG 298x168 9917:Qe0qeOlqYAmlaHl0"),
-    ("test.jpg, PrepareFile PreparePNG 10000", "PNG 97x55 9990:+1gnzU5LKJ5TrjXS"),
+    ("test.jpg, PrepareFile PreparePNG 10000", "PNG 97x55 9971:MmoaDx74QHiaX8zD"),
     ("test.jpg, PrepareFile PrepareJPEG 20000", "JPEG 486x273 19716:E6teBdfAZTeXrEpD"),
     ("test.jpg, square, PrepareDataUri 12500", "JPEG 379x379 12294:cJmv22FxJC6iAIgB"),
     ("logo.jpg, PrepareFile PrepareAuto 261120", "JPEG 200x200 9595:YKVs2rcrCOzTBoeL"),
     ("logo.jpg, PrepareDataUri 14000", "JPEG 200x200 12818:6su4OpvwiHVebcdb"),
     ("logo.jpg, PrepareFile PrepareJPEG 10000", "JPEG 200x200 9595:YKVs2rcrCOzTBoeL"),
-    ("logo.jpg, PrepareFile PreparePNG 10000", "PNG 142x142 9719:LD204TfkDatY1cyg"),
+    ("logo.jpg, PrepareFile PreparePNG 10000", "PNG 143x143 9603:cxKw5UjJSRNVpUNx"),
     ("logo.jpg, PrepareFile PrepareJPEG 20000", "JPEG 200x200 9595:YKVs2rcrCOzTBoeL"),
     ("logo.jpg, square, PrepareDataUri 12500", "JPEG 200x200 12066:jnhvufW6zhXJI079"),
-    ("logo-large-rgba.png, PrepareFile PrepareAuto 261120", "PNG 1630x466 23613:eHeO6T9bkiR9mbyT"),
-    ("logo-large-rgba.png, PrepareDataUri 14000", "PNG 539x154 12438:R5YusAMkNK9M3Xyb"),
+    ("logo-large-rgba.png, PrepareFile PrepareAuto 261120", "PNG 1630x466 21575:sN+UWgpw+7vEFybu"),
+    ("logo-large-rgba.png, PrepareDataUri 14000", "PNG 549x157 12106:y4Y6xDCbvP/xPPDQ"),
     ("logo-large-rgba.png, PrepareFile PrepareJPEG 10000", "JPEG 888x254 9819:K3yKZJkO15Yle6xn"),
-    ("logo-large-rgba.png, PrepareFile PreparePNG 10000", "PNG 529x151 9728:Zho1a63hJX2atJ86"),
+    ("logo-large-rgba.png, PrepareFile PreparePNG 10000", "PNG 517x148 9623:J4FCzbjH6zE9BNcX"),
     ("logo-large-rgba.png, PrepareFile PrepareJPEG 20000", "JPEG 1630x466 19894:/nnrG5DVVOQe+qWC"),
-    ("logo-large-rgba.png, square, PrepareDataUri 12500", "PNG 466x466 5050:4Rokit3EPV9QY6DR"),
+    ("logo-large-rgba.png, square, PrepareDataUri 12500", "PNG 466x466 4670:JaOyGPqki/b9iRyy"),
     ("preview-issue1.png, PrepareFile PrepareAuto 261120", "JPEG 1200x600 64294:4pfdzF6M6rDtNeQA"),
     ("preview-issue1.png, PrepareDataUri 14000", "JPEG 922x461 13642:H/Vx0FJLmeoBIpin"),
     ("preview-issue1.png, PrepareFile PrepareJPEG 10000", "JPEG 531x266 9837:DJPPq+LRAmrEmoBN"),
-    ("preview-issue1.png, PrepareFile PreparePNG 10000", "PNG 192x96 9905:/1dVcMVUgYRLftIo"),
+    ("preview-issue1.png, PrepareFile PreparePNG 10000", "PNG 192x96 9832:FwlgbbGjSqHMiwKa"),
     ("preview-issue1.png, PrepareFile PrepareJPEG 20000", "JPEG 891x446 19478:FnbE6f8nCcrkB9vX"),
     ("preview-issue1.png, square, PrepareDataUri 12500", "JPEG 600x600 12214:2XYyiyTBwkpKwfjC"),
     ("progressive JPEG, PrepareFile PrepareAuto 261120", "JPEG 64x48 621:IC81NZoDzf5iZS60"),
@@ -854,30 +870,30 @@ preparedDigestTable =
     ("grey JPEG, PrepareDataUri 14000", "JPEG 64x48 690:JVldpShFqt4qTVyL"),
     ("opaque PNG, PrepareFile PrepareAuto 261120", "JPEG 64x48 651:puIe6ndUwl7Tgus1"),
     ("opaque PNG, PrepareDataUri 14000", "JPEG 64x48 890:4x+F7WK1JCVGVkZs"),
-    ("transparent PNG, PrepareFile PrepareAuto 261120", "PNG 64x48 143:TB8QGg9M4rgT+Shr"),
-    ("transparent PNG, PrepareDataUri 14000", "PNG 64x48 214:MEeLMbsEWAhcC4wS"),
+    ("transparent PNG, PrepareFile PrepareAuto 261120", "PNG 64x48 143:hExIffEnGTCudES9"),
+    ("transparent PNG, PrepareDataUri 14000", "PNG 64x48 214:iHcN94vAFBgWKsbg"),
     ("16-bit PNG, PrepareFile PrepareAuto 261120", "JPEG 96x80 907:uwmIeEzvh5OaPUEL"),
     ("16-bit PNG, PrepareDataUri 14000", "JPEG 96x80 1234:GT+rq7ngoubgPvft"),
-    ("16-bit transparent PNG, PrepareFile PrepareAuto 261120", "PNG 96x80 270:w5N0o3010TzCC26m"),
-    ("16-bit transparent PNG, PrepareDataUri 14000", "PNG 96x80 382:PG5s96Cpv276/IVt"),
+    ("16-bit transparent PNG, PrepareFile PrepareAuto 261120", "PNG 96x80 239:bTEZ3/Ctn1PZov0s"),
+    ("16-bit transparent PNG, PrepareDataUri 14000", "PNG 96x80 342:0h0ErHxSeYAuiN3R"),
     ("opaque PNG (8640,8), PrepareFile PrepareAuto 261120", "JPEG 4320x4 536:jQDyQ/8EQp8UqYWG"),
     ("opaque PNG (8640,8), PrepareDataUri 12500", "JPEG 4320x4 738:olfOUAn9MZ/EmmHN"),
     ("opaque PNG (8640,8), PrepareDataUri 14000", "JPEG 4320x4 738:olfOUAn9MZ/EmmHN"),
-    ("transparent PNG (8640,8), PrepareFile PrepareAuto 261120", "PNG 4320x4 146:ryz2DKpyDaEVFVtK"),
-    ("transparent PNG (8640,8), PrepareDataUri 12500", "PNG 4320x4 218:xfhOLsHZcfDGBlSl"),
-    ("transparent PNG (8640,8), PrepareDataUri 14000", "PNG 4320x4 218:xfhOLsHZcfDGBlSl"),
+    ("transparent PNG (8640,8), PrepareFile PrepareAuto 261120", "PNG 4320x4 146:17uq+rxtE+RRjkMo"),
+    ("transparent PNG (8640,8), PrepareDataUri 12500", "PNG 4320x4 218:853bz53FLh6JLOXm"),
+    ("transparent PNG (8640,8), PrepareDataUri 14000", "PNG 4320x4 218:853bz53FLh6JLOXm"),
     ("opaque PNG (8,8640), PrepareFile PrepareAuto 261120", "JPEG 4x4320 536:vIQZbBCL7eHAya4I"),
     ("opaque PNG (8,8640), PrepareDataUri 12500", "JPEG 4x4320 738:g1iPC+ghWdrPYRJr"),
     ("opaque PNG (8,8640), PrepareDataUri 14000", "JPEG 4x4320 738:g1iPC+ghWdrPYRJr"),
-    ("transparent PNG (8,8640), PrepareFile PrepareAuto 261120", "PNG 4x4320 151:2MH2Stzh72jp6X7T"),
-    ("transparent PNG (8,8640), PrepareDataUri 12500", "PNG 4x4320 226:8i6kT0l0rldcx8V6"),
-    ("transparent PNG (8,8640), PrepareDataUri 14000", "PNG 4x4320 226:8i6kT0l0rldcx8V6"),
+    ("transparent PNG (8,8640), PrepareFile PrepareAuto 261120", "PNG 4x4320 151:lXB5NopLxdZ7VC+t"),
+    ("transparent PNG (8,8640), PrepareDataUri 12500", "PNG 4x4320 226:EbaES0Eu2xYWCK2b"),
+    ("transparent PNG (8,8640), PrepareDataUri 14000", "PNG 4x4320 226:EbaES0Eu2xYWCK2b"),
     ("opaque PNG (4320,4), PrepareFile PrepareAuto 261120", "JPEG 4320x4 536:jQDyQ/8EQp8UqYWG"),
     ("opaque PNG (4320,4), PrepareDataUri 12500", "JPEG 4320x4 738:olfOUAn9MZ/EmmHN"),
     ("opaque PNG (4320,4), PrepareDataUri 14000", "JPEG 4320x4 738:olfOUAn9MZ/EmmHN"),
-    ("transparent PNG (4320,4), PrepareFile PrepareAuto 261120", "PNG 4320x4 146:ryz2DKpyDaEVFVtK"),
-    ("transparent PNG (4320,4), PrepareDataUri 12500", "PNG 4320x4 218:xfhOLsHZcfDGBlSl"),
-    ("transparent PNG (4320,4), PrepareDataUri 14000", "PNG 4320x4 218:xfhOLsHZcfDGBlSl"),
+    ("transparent PNG (4320,4), PrepareFile PrepareAuto 261120", "PNG 4320x4 146:17uq+rxtE+RRjkMo"),
+    ("transparent PNG (4320,4), PrepareDataUri 12500", "PNG 4320x4 218:853bz53FLh6JLOXm"),
+    ("transparent PNG (4320,4), PrepareDataUri 14000", "PNG 4320x4 218:853bz53FLh6JLOXm"),
     ("JPEG (4320,16), PrepareFile PrepareJPEG 261120", "JPEG 4320x16 534:01unCSUAyodSREws"),
     ("JPEG (16,4320), PrepareFile PrepareJPEG 261120", "JPEG 16x4320 534:vJl5VMAya31VJllK"),
     ("JPEG (4321,16), PrepareFile PrepareJPEG 261120", "JPEG 2160x8 431:VZPBtZsQ7sGL45BV"),
@@ -913,14 +929,14 @@ preparedDigestTable =
     ("orientation 8, PrepareFile PrepareJPEG 261120", "JPEG 48x64 667:fdYHZJOYWr/jmV9/"),
     ("orientation 8, PrepareDataUri 14000", "JPEG 48x64 914:erKeVkEepfwhp6Ja"),
     ("Display P3 JPEG, PrepareFile PrepareJPEG 261120", "JPEG 64x48 1111:4ihLoCNWztNtb6UD"),
-    ("Display P3 JPEG, PrepareFile PreparePNG 261120", "PNG 64x48 3727:dOBGdDZP0PrFQLBq"),
+    ("Display P3 JPEG, PrepareFile PreparePNG 261120", "PNG 64x48 3710:8hZhqMFUk7bWnTIz"),
     ("Display P3 JPEG, PrepareDataUri 14000", "JPEG 64x48 1506:ulDjDS8/cQkaZqPk"),
     ("Display P3 JPEG, PrepareFile PrepareJPEG 4799", "JPEG 64x48 613:pBHFKb0fWU1P3/Rf"),
     ("Display P3 JPEG, PrepareFile PrepareJPEG 4800", "JPEG 64x48 1111:4ihLoCNWztNtb6UD"),
     ("Display P3 JPEG, PrepareDataUri 6399", "JPEG 64x48 842:y7WHS53ylQGiyKTu"),
     ("Display P3 JPEG, PrepareDataUri 6400", "JPEG 64x48 1506:ulDjDS8/cQkaZqPk"),
-    ("Display P3 PNG, PrepareFile PrepareAuto 261120", "PNG 64x48 488:hWTi75BiBHv7Lxvh"),
-    ("Display P3 PNG, PrepareDataUri 14000", "PNG 64x48 674:I2TiM1pvAACrBFea"),
+    ("Display P3 PNG, PrepareFile PrepareAuto 261120", "PNG 64x48 482:yfkfvxjDV5n/10a7"),
+    ("Display P3 PNG, PrepareDataUri 14000", "PNG 64x48 666:qnhElntxArvsYHFo"),
     ("basi0g01.png", "ZhmF6D+UpWlRDe1D JPEG 32x32 881:mnJv5/eD/VM/lI5q"),
     ("basi0g02.png", "FmvWg3exGbXpPnPv JPEG 32x32 632:3f5Th78fm5Jkbdik"),
     ("basi0g04.png", "sFpLyOcHnIqg5JEI JPEG 32x32 459:7Igm1E1BgsrSV8Yz"),
@@ -1078,15 +1094,15 @@ preparedDigestTable =
     ("tp0n2c08.png", "E0IeHBaa+useEXDt JPEG 32x32 1162:ZdOnhzpIrDGTH9Kv"),
     ("tp0n3p08.png", "/P08avf8/D87zKL+ JPEG 32x32 1164:vG++31AwyeC86UfP"),
     ("tp1n3p08.png", "JYEDg6F3k24ILr2g PNG 32x32 pixels:REQD5EGST80DbIW6"),
-    ("xc1n0g08.png", "FRefused \"invalid color type\" refused: invalid color type"),
-    ("xc9n2c08.png", "FRefused \"invalid color type\" refused: invalid color type"),
+    ("xc1n0g08.png", "FRefused \"Invalid IHDR data\" refused: Invalid IHDR data"),
+    ("xc9n2c08.png", "FRefused \"Invalid IHDR data\" refused: Invalid IHDR data"),
     ("xcrn0g04.png", "FUnsupported refused: unsupported image format"),
-    ("xcsn0g01.png", "FRefused \"invalid chunk checksum\" refused: invalid chunk checksum"),
-    ("xd0n2c08.png", "FRefused \"invalid bit depth\" refused: invalid bit depth"),
-    ("xd3n2c08.png", "FRefused \"invalid bit depth\" refused: invalid bit depth"),
-    ("xd9n2c08.png", "FRefused \"invalid bit depth\" refused: invalid bit depth"),
-    ("xdtn0g01.png", "FRefused \"invalid chunk position\" refused: invalid chunk position"),
-    ("xhdn0g08.png", "FRefused \"invalid chunk checksum\" refused: invalid chunk checksum"),
+    ("xcsn0g01.png", "FRefused \"IDAT: CRC error\" refused: IDAT: CRC error"),
+    ("xd0n2c08.png", "FRefused \"Invalid IHDR data\" refused: Invalid IHDR data"),
+    ("xd3n2c08.png", "FRefused \"Invalid IHDR data\" refused: Invalid IHDR data"),
+    ("xd9n2c08.png", "FRefused \"Invalid IHDR data\" refused: Invalid IHDR data"),
+    ("xdtn0g01.png", "FRefused \"IEND: out of place\" refused: IEND: out of place"),
+    ("xhdn0g08.png", "FRefused \"IHDR: CRC error\" refused: IHDR: CRC error"),
     ("xlfn0g04.png", "FUnsupported refused: unsupported image format"),
     ("xs1n0g01.png", "FUnsupported refused: unsupported image format"),
     ("xs2n0g01.png", "FUnsupported refused: unsupported image format"),
@@ -1099,7 +1115,7 @@ preparedDigestTable =
     ("Rec709 RGB PNG", "aJuf2AQU0txEiu0c JPEG 64x48 758:mLbCBsiLByOPvUGV"),
     ("Display P3 RGBA PNG", "0vJw2ERM7Cp73uuz PNG 64x48 pixels:lWGvdY2lHD5vENYk"),
     ("sGrey grey PNG", "iW0iWIM48GIF2LZY JPEG 64x48 536:YBQD+HCeHgV+exLC"),
-    ("Rec709 grey PNG", "NDe4atyXSKypRRPg JPEG 64x48 539:/uv8hMScmHM8Y5da"),
+    ("Rec709 grey PNG", "iW0iWIM48GIF2LZY JPEG 64x48 536:YBQD+HCeHgV+exLC"),
     ("sGrey RGB PNG", "0VBs0y+ZEXj9Cu0s JPEG 64x48 651:puIe6ndUwl7Tgus1")
   ]
 

@@ -61,7 +61,7 @@ mediaSandboxTests :: Spec
 mediaSandboxTests = do
   describe "readers" $ do
     it "should decode JPEG, PNG, GIF, BMP and TIFF as JuicyPixels does" testSameAsJuicyPixels
-    it "should decode or refuse every test image of mozjpeg, libspng and libtiff" testLibraryImages
+    it "should decode or refuse every test image of mozjpeg, libspng, libpng and libtiff" testLibraryImages
     it "should decode JPEG at the DCT scale, 1/8 to 1, that covers the box, then fit it to the box" testJpegScales
     it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale that divides its sides" testSameAsJpegTurbo
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
@@ -182,7 +182,7 @@ testSameAsJuicyPixels = do
 
 testLibraryImages :: IO ()
 testLibraryImages = do
-  files <- concat <$> sequence [testFiles jpegDir ".jpg", testFiles pngDir ".png", testFiles tiffDir ".tiff", testFiles tiffDir ".tif"]
+  files <- concat <$> sequence ([testFiles jpegDir ".jpg", testFiles pngDir ".png", testFiles tiffDir ".tiff", testFiles tiffDir ".tif"] <> [testFiles ("cbits/media-sandbox/libpng/contrib" </> dir) ".png" | dir <- ["pngsuite", "pngsuite/interlaced", "testpngs", "testpngs/badpal", "testpngs/crashers"]])
   length files `shouldSatisfy` (> 100)
   forM_ files \file -> do
     result <- pixelsOf =<< B.readFile file
@@ -233,9 +233,10 @@ testCutOff = do
   map (row received) [0 .. 7] `shouldBe` map (row full) [0 .. 7]
   row received 63 `shouldBe` V.fromList (concat $ replicate 64 [128, 128, 128, 255])
   fullPng <- pixelsOf png >>= either (fail . show) pure
-  forM_ [0 .. B.length png - 1] \n -> do
-    cut <- pixelsOf $ B.take n png
-    if n < pngPixelsEnd png then cut `shouldSatisfy` isLeft else cut `shouldBe` Right fullPng
+  cuts <- forM [0 .. B.length png - 1] \n -> pixelsOf $ B.take n png
+  let shownFrom = length $ takeWhile isLeft cuts
+  shownFrom `shouldSatisfy` \n -> n > pngPixelsEnd png - 8 && n <= pngPixelsEnd png
+  drop shownFrom cuts `shouldSatisfy` all (== Right fullPng)
 
 testMalformed :: IO ()
 testMalformed = do
@@ -373,7 +374,7 @@ testTraps = do
   loadSandboxByte small maxBound `shouldReturn` Left (FRefused "sandbox trap 1")
   treeSandbox small 200 `shouldReturn` Left (FRefused "sandbox trap 10")
   let png = BL.toStrict $ encodePng (generateImage (\_ _ -> 0) 16 16 :: Image Pixel8)
-  trapAfterFailures small (flipByte 32 png) `shouldReturn` Left (FRefused "sandbox trap 1")
+  trapAfterFailures small (flipByte 0 png) `shouldReturn` Left (FRefused "sandbox trap 1")
   where
     small = defaultLimits {memoryMB = 16}
 

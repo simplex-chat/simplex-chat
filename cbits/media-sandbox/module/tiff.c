@@ -5,7 +5,6 @@
 #include "guest.h"
 #include "tiffiop.h"
 #include "jpeglib.h"
-#include "zlib.h"
 
 #define PHOTOMETRIC_LINEARRAW 34892
 
@@ -108,42 +107,6 @@ int TIFFFlushData1(TIFF *tif)
 int TIFFSetupStrips(TIFF *tif)
 {
   (void)tif;
-  __builtin_trap();
-}
-
-int deflateInit_(z_streamp stream, int level, const char *version, int size)
-{
-  (void)stream;
-  (void)level;
-  (void)version;
-  (void)size;
-  __builtin_trap();
-}
-
-int deflate(z_streamp stream, int flush)
-{
-  (void)stream;
-  (void)flush;
-  __builtin_trap();
-}
-
-int deflateEnd(z_streamp stream)
-{
-  (void)stream;
-  __builtin_trap();
-}
-
-int deflateReset(z_streamp stream)
-{
-  (void)stream;
-  __builtin_trap();
-}
-
-int deflateParams(z_streamp stream, int level, int strategy)
-{
-  (void)stream;
-  (void)level;
-  (void)strategy;
   __builtin_trap();
 }
 

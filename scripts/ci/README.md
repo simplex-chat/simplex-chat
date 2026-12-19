@@ -42,7 +42,8 @@ without wabt's testsuite, gtest, ply, wasm-c-api and uvwasi and simde's munit, w
 and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them,
 all from GitHub:
 libwebp, libtiff and skcms from their copies in simplex-chat,
-and mozjpeg, libspng and miniz as the submodules of hs-jpeg-turbo.
+and mozjpeg as the submodule of hs-jpeg-turbo;
+the jobs also check out its libspng, whose test images the test suite reads, and its miniz.
 
 ### Dispatch
 

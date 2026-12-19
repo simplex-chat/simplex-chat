@@ -1,4 +1,0 @@
-hs-jpeg-turbo/JuicyPixels-spng/cbits/libspng/spng/spng.c
-hs-jpeg-turbo/JuicyPixels-spng/cbits/miniz/miniz.c
-hs-jpeg-turbo/JuicyPixels-spng/cbits/miniz/miniz_tdef.c
-hs-jpeg-turbo/JuicyPixels-spng/cbits/miniz/miniz_tinfl.c

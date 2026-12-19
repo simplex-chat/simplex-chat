@@ -4,7 +4,6 @@
 #include <string.h>
 #include "guest.h"
 #include "jpeglib.h"
-#include "spng.h"
 #include "stb_image_resize2.h"
 #include "turbojpeg.h"
 #ifdef __wasm_simd128__
@@ -699,41 +698,11 @@ static const char *encode_jpeg(Fit *fit, const uint8_t *rgb, Size size, int qual
 
 static const char *encode_png(const Fit *fit, const uint8_t *rgba, Size size, int filtering, Encoded *encoded)
 {
-  spng_ctx *ctx = spng_ctx_new(SPNG_CTX_ENCODER);
-  struct spng_ihdr ihdr;
-  struct spng_iccp iccp;
-  void *png;
-  size_t png_size;
-  int rc;
+  const char *error = png_encode(rgba, (uint32_t)size.width, (uint32_t)size.height, filtering, fit->icc, fit->icc_size, &encoded->bytes, &encoded->size);
 
-  if (!ctx)
-    return "out of memory";
-  memset(&ihdr, 0, sizeof(ihdr));
-  ihdr.width = (uint32_t)size.width;
-  ihdr.height = (uint32_t)size.height;
-  ihdr.bit_depth = 8;
-  ihdr.color_type = SPNG_COLOR_TYPE_TRUECOLOR_ALPHA;
-  if (!(rc = spng_set_option(ctx, SPNG_ENCODE_TO_BUFFER, 1)) && !(rc = spng_set_option(ctx, SPNG_IMG_COMPRESSION_LEVEL, 9)) &&
-      (filtering || !(rc = spng_set_option(ctx, SPNG_FILTER_CHOICE, SPNG_DISABLE_FILTERING))) && !(rc = spng_set_ihdr(ctx, &ihdr))) {
-    if (fit->icc) {
-      memset(&iccp, 0, sizeof(iccp));
-      memcpy(iccp.profile_name, "ICC Profile", 11);
-      iccp.profile_len = fit->icc_size;
-      iccp.profile = (char *)fit->icc;
-      rc = spng_set_iccp(ctx, &iccp);
-    }
-    if (!rc)
-      rc = spng_encode_image(ctx, rgba, (size_t)size.width * size.height * 4, SPNG_FMT_PNG, SPNG_ENCODE_FINALIZE);
-  }
-  if (rc || !(png = spng_get_png_buffer(ctx, &png_size, &rc))) {
-    spng_ctx_free(ctx);
-    return spng_strerror(rc);
-  }
-  spng_ctx_free(ctx);
-  encoded->bytes = png;
-  encoded->size = png_size;
-  encoded->length = output_length(fit, png_size);
-  return NULL;
+  if (!error)
+    encoded->length = output_length(fit, encoded->size);
+  return error;
 }
 
 static void forget(Encoded *encoded)

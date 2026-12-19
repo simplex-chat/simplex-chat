@@ -8,6 +8,9 @@
 [submodule "cbits/media-sandbox/stb_image_resize"]
 	path = cbits/media-sandbox/stb_image_resize
 	url = https://github.com/nothings/stb_image_resize
+[submodule "cbits/media-sandbox/libpng"]
+	path = cbits/media-sandbox/libpng
+	url = https://github.com/pnggroup/libpng
 [submodule "cbits/media-sandbox/libwebp"]
 	path = cbits/media-sandbox/libwebp
 	url = https://github.com/simplex-chat/libwebp

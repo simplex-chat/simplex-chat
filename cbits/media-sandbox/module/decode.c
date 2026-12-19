@@ -94,7 +94,7 @@ static void add_weighted(uint64_t *sums, const uint32_t *row_sums, size_t sample
     sums[i] += (uint64_t)weight * row_sums[i];
 }
 
-static void add_row(struct scaler *s, const unsigned char *row, uint32_t y)
+void png_scaler_row(struct scaler *s, const unsigned char *row, uint32_t y)
 {
   size_t samples = (size_t)s->scaled_width * s->channels;
   struct span rows = span_of(y, s->height, s->scaled_height);
@@ -124,87 +124,47 @@ static void add_row(struct scaler *s, const unsigned char *row, uint32_t y)
     add_weighted(s->next_sums, s->row_sums, samples, s->scaled_height - rows.weight);
 }
 
-static int unscaled_rows(spng_ctx *ctx, const struct spng_ihdr *ihdr, int fmt, unsigned char *out, size_t row_size, PngRows rows, void *context)
+void png_scaler_finish(struct scaler *s)
 {
-  unsigned char *pixels;
-  uint32_t y;
-  int rc;
-
-  if (ihdr->interlace_method) {
-    if (!(pixels = malloc(row_size * ihdr->height)))
-      return SPNG_EMEM;
-    if (!(rc = spng_decode_image(ctx, pixels, row_size * ihdr->height, fmt, SPNG_DECODE_TRNS)))
-      rows(context, pixels, ihdr->height);
-    free(pixels);
-    return rc;
-  }
-  rc = spng_decode_image(ctx, NULL, 0, fmt, SPNG_DECODE_TRNS | SPNG_DECODE_PROGRESSIVE);
-  for (y = 0; !rc && y < ihdr->height; y++) {
-    rc = spng_decode_row(ctx, out + (size_t)(y % STRIP_ROWS) * row_size, row_size);
-    if (rc == SPNG_EOI && y + 1 == ihdr->height)
-      rc = 0;
-    if (!rc && ((y + 1) % STRIP_ROWS == 0 || y + 1 == ihdr->height))
-      rows(context, out, y % STRIP_ROWS + 1);
-  }
-  return rc;
+  write_row(s);
 }
 
-int png_scaled_rows(spng_ctx *ctx, int fmt, unsigned char *out, uint32_t width, uint32_t height, PngRows rows, void *context)
+void png_scaler_free(struct scaler *s)
 {
-  struct spng_ihdr ihdr;
-  struct scaler s = {0};
-  unsigned char *pixels;
-  size_t row_size;
-  uint32_t x, y;
-  int rc = spng_get_ihdr(ctx, &ihdr);
+  if (!s)
+    return;
+  free(s->next_sums);
+  free(s->sums);
+  free(s->row_sums);
+  free(s->columns);
+  free(s);
+}
 
-  if (rc)
-    return rc;
-  s.channels = fmt == SPNG_FMT_RGBA8 ? 4 : fmt == SPNG_FMT_RGB8 ? 3 : 0;
-  if (!s.channels || width < 1 || height < 1 || width > ihdr.width || height > ihdr.height || width > SANDBOX_MAX_SIDE)
-    return SPNG_EINVAL;
-  if (width == ihdr.width && height == ihdr.height)
-    return rows ? unscaled_rows(ctx, &ihdr, fmt, out, (size_t)width * s.channels, rows, context)
-                : spng_decode_image(ctx, out, (size_t)width * height * s.channels, fmt, SPNG_DECODE_TRNS);
-  if ((uint64_t)ihdr.width * 255 * 255 > UINT32_MAX)
-    return SPNG_EOVERFLOW;
-  s.width = ihdr.width;
-  s.height = ihdr.height;
-  s.scaled_width = width;
-  s.scaled_height = height;
-  s.out = out;
-  s.rows = rows;
-  s.context = context;
-  row_size = (size_t)ihdr.width * s.channels;
-  s.columns = malloc((size_t)ihdr.width * sizeof(struct span));
-  s.row_sums = malloc((size_t)width * s.channels * sizeof(uint32_t));
-  s.sums = calloc((size_t)width * s.channels, sizeof(uint64_t));
-  s.next_sums = calloc((size_t)width * s.channels, sizeof(uint64_t));
-  pixels = malloc(ihdr.interlace_method ? row_size * ihdr.height : row_size);
-  if (!s.columns || !s.row_sums || !s.sums || !s.next_sums || !pixels)
-    rc = SPNG_EMEM;
-  for (x = 0; !rc && x < ihdr.width; x++)
-    s.columns[x] = span_of(x, ihdr.width, width);
-  if (!rc && ihdr.interlace_method) {
-    rc = spng_decode_image(ctx, pixels, row_size * ihdr.height, fmt, SPNG_DECODE_TRNS);
-    for (y = 0; !rc && y < ihdr.height; y++)
-      add_row(&s, pixels + y * row_size, y);
-  } else if (!rc) {
-    rc = spng_decode_image(ctx, NULL, 0, fmt, SPNG_DECODE_TRNS | SPNG_DECODE_PROGRESSIVE);
-    for (y = 0; !rc && y < ihdr.height; y++) {
-      rc = spng_decode_row(ctx, pixels, row_size);
-      if (rc == SPNG_EOI && y + 1 == ihdr.height)
-        rc = 0;
-      if (!rc)
-        add_row(&s, pixels, y);
-    }
+struct scaler *png_scaler(uint32_t width, uint32_t height, int channels, uint32_t scaled_width, uint32_t scaled_height, unsigned char *out, PngRows rows,
+                          void *context)
+{
+  struct scaler *s;
+  uint32_t x;
+
+  if (scaled_width > SANDBOX_MAX_SIDE || (uint64_t)width * 255 * 255 > UINT32_MAX || !(s = calloc(1, sizeof(*s))))
+    return NULL;
+  s->width = width;
+  s->height = height;
+  s->scaled_width = scaled_width;
+  s->scaled_height = scaled_height;
+  s->channels = channels;
+  s->out = out;
+  s->rows = rows;
+  s->context = context;
+  s->columns = malloc((size_t)width * sizeof(struct span));
+  s->row_sums = malloc((size_t)scaled_width * channels * sizeof(uint32_t));
+  s->sums = calloc((size_t)scaled_width * channels, sizeof(uint64_t));
+  s->next_sums = calloc((size_t)scaled_width * channels, sizeof(uint64_t));
+  if (!s->columns || !s->row_sums || !s->sums || !s->next_sums) {
+    png_scaler_free(s);
+    return NULL;
   }
-  if (!rc)
-    write_row(&s);
-  free(pixels);
-  free(s.next_sums);
-  free(s.sums);
-  free(s.row_sums);
-  free(s.columns);
-  return rc;
+  for (x = 0; x < width; x++)
+    s->columns[x] = span_of(x, width, scaled_width);
+  return s;
 }

@@ -56,22 +56,26 @@ sources() {
 
 python3 -I "$root/tools/sources.py" "$root"
 rm -rf "$work" "$gen/profiles.h"
-mkdir -p "$src"
+mkdir -p "$src" "$work/libpng"
 "$WASI_SDK/bin/clang" --version | sed -n 1p
 "$WASM2C" --version
 patch_library mozjpeg hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg
 patch_library hs-jpeg-turbo hs-jpeg-turbo
 patch_library libwebp libwebp
-spng=$(path hs-jpeg-turbo/JuicyPixels-spng/cbits)
 webp_flags="-DNDEBUG -I $(path libwebp)"
-spng_flags="-DSPNG_STATIC -DSPNG_USE_MINIZ -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -I $spng -I $spng/libspng/spng -I $spng/miniz -I $root/wabt/third_party/simde"
+png_flags="-I $work/libpng -I $root/libpng -I $root/zlib"
+awk -f "$root/libpng/scripts/options.awk" out="$work/libpng/pnglibconf.pre" version=search "$root/libpng/pngconf.h" "$root/libpng/scripts/pnglibconf.dfa" "$module/libpng.dfa"
+awk -f "$root/libpng/scripts/options.awk" out="$work/libpng/pnglibconf.dfn" "$work/libpng/pnglibconf.pre"
+echo '#include "pnglibconf.dfn"' > "$work/libpng/pnglibconf.c"
+$cc -E -I "$work/libpng" -I "$root/zlib" "$work/libpng/pnglibconf.c" > "$work/libpng/pnglibconf.out"
+awk -f "$root/libpng/scripts/dfn.awk" out="$work/libpng/pnglibconf.h" "$work/libpng/pnglibconf.out"
 jpeg_flags="-DNO_GETENV -DNO_PUTENV -I $(path hs-jpeg-turbo/jpeg-turbo/cbits) -I $(path hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg)"
 tiff_flags="-I $root/libtiff/libtiff -I $root/zlib $jpeg_flags"
 skcms_flags="-DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -fno-exceptions -fno-rtti -I $root/skcms"
 python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$gen/profiles.h"
 {
   compile "$webp_flags" $(sources libwebp.txt) "$module/webp.c" "$module/frames.c"
-  compile "$spng_flags" $(sources libspng.txt) "$module/decode.c" "$module/png.c"
+  compile "$png_flags" $(sources libpng.txt) "$module/decode.c" "$module/png.c"
   compile "$jpeg_flags" $(sources mozjpeg.txt) "$(path hs-jpeg-turbo/jpeg-turbo/cbits/wrapper)"/j*.c "$module/jpeg.c" "$(path hs-jpeg-turbo/jpeg-turbo/cbits/encode.c)" \
     "$module/jsimd.c" "$module/jccolor-wasm.c" "$module/jcsample-wasm.c" "$module/jfdctint-wasm.c" "$module/jquanti-wasm.c" "$module/jdcolor-wasm.c" \
     "$module/jdsample-wasm.c" "$module/jidctint-wasm.c"
@@ -80,7 +84,7 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
   compile "$skcms_flags" $(sources skcms.txt)
   compile "-I $root/skcms" "$module/colour.c"
   compile "-I $root/stb_image_resize" "$module/stbir.c"
-  compile "$spng_flags $jpeg_flags -I $root/stb_image_resize" "$module/prepare.c"
+  compile "$jpeg_flags -I $root/stb_image_resize" "$module/prepare.c"
   compile "" "$module/wuffs.c" "$module/gif.c" "$module/bmp.c" "$module/guest.c"
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"

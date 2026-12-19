@@ -1,147 +1,329 @@
 #include <stdlib.h>
 #include <string.h>
 #include "guest.h"
+#include "png.h"
 #include "png_rows.h"
 
-#define MAX_PROFILE_SIZE 8000000
+#define MAX_CHUNK_SIZE 8000000
+#define INPUT_CHUNK 65536
+#define SIGNATURE_SIZE 8
+#define CHUNK_HEADER_SIZE 8
+#define CHUNK_OVERHEAD 12
+#define IHDR_END 33
 
-static const char *spng_error(int rc)
-{
-  return rc == SPNG_EUSER_WIDTH || rc == SPNG_EUSER_HEIGHT ? guest_too_large : guest_message(spng_strerror(rc));
-}
+static const char truncated[] = "PNG image is truncated";
 
 typedef struct {
-  uint64_t offset, size;
-} Stream;
+  png_structp png;
+  png_infop info;
+  uint64_t offset, size, chunk_end;
+  int skipping;
+  int stopped;
+  uint32_t width, height;
+  int four_channels, streamed, converted, done;
+  size_t row_size;
+  uint8_t *whole;
+  struct scaler *scaler;
+  Image *image;
+} Png;
 
-static int read_stream(spng_ctx *ctx, void *user, void *destination, size_t length)
+typedef struct {
+  uint8_t *bytes;
+  size_t size, capacity;
+} Written;
+
+static _Noreturn void failed(png_structp png, png_const_charp message)
 {
-  Stream *stream = user;
-
-  (void)ctx;
-  if (stream->offset >= stream->size || length > stream->size - stream->offset)
-    return SPNG_IO_EOF;
-  input_read(stream->offset, destination, (uint32_t)length);
-  stream->offset += length;
-  return 0;
+  (void)png;
+  guest_message(message);
+  __builtin_trap();
 }
 
-static const char *open_decoder(Stream *stream, spng_ctx **ctx, struct spng_ihdr *ihdr)
+static void stop(png_structp png, png_infop info)
 {
-  int rc;
+  (void)info;
+  ((Png *)png_get_progressive_ptr(png))->stopped = 1;
+}
 
-  if (!(*ctx = spng_ctx_new(0)))
+static const char *open_png(Png *p, png_progressive_info_ptr info, png_progressive_row_ptr row)
+{
+  if (!(p->png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, failed, NULL)) || !(p->info = png_create_info_struct(p->png)))
     return "out of memory";
-  if ((rc = spng_set_png_stream(*ctx, read_stream, stream)) || (rc = spng_set_image_limits(*ctx, SANDBOX_MAX_SIDE, SANDBOX_MAX_SIDE)) ||
-      (rc = spng_set_chunk_limits(*ctx, 64 * 1048576, 64 * 1048576)) || (rc = spng_get_ihdr(*ctx, ihdr)))
-    return spng_error(rc);
+  png_set_chunk_malloc_max(p->png, MAX_CHUNK_SIZE);
+  png_set_progressive_read_fn(p->png, p, info, row, stop);
   return NULL;
+}
+
+static uint32_t big_endian(const uint8_t *bytes)
+{
+  return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 | (uint32_t)bytes[2] << 8 | bytes[3];
+}
+
+static int chunk_type(const uint8_t *type)
+{
+  int i;
+
+  for (i = 0; i < 4; i++)
+    if (!((type[i] >= 'A' && type[i] <= 'Z') || (type[i] >= 'a' && type[i] <= 'z')))
+      return 0;
+  return 1;
+}
+
+static const char *next_chunk(Png *p, const uint8_t *block, uint64_t start, uint64_t end, uint64_t at)
+{
+  uint8_t header[CHUNK_HEADER_SIZE];
+  uint32_t length;
+
+  p->skipping = 0;
+  if (at < SIGNATURE_SIZE || p->size - at < CHUNK_HEADER_SIZE) {
+    p->chunk_end = at < SIGNATURE_SIZE ? SIGNATURE_SIZE : p->size;
+    return NULL;
+  }
+  if (end - at >= CHUNK_HEADER_SIZE)
+    memcpy(header, block + (at - start), CHUNK_HEADER_SIZE);
+  else
+    input_read(at, header, CHUNK_HEADER_SIZE);
+  length = big_endian(header);
+  p->chunk_end = at + CHUNK_OVERHEAD + length;
+  if (length > PNG_UINT_31_MAX || !chunk_type(header + 4))
+    return NULL;
+  if (at > SIGNATURE_SIZE && (header[4] & 0x20))
+    p->skipping = length > MAX_CHUNK_SIZE || (memcmp(header + 4, "tRNS", 4) && memcmp(header + 4, "iCCP", 4));
+  else if (length > MAX_CHUNK_SIZE && memcmp(header + 4, "IDAT", 4))
+    return "PNG chunk is too large";
+  return NULL;
+}
+
+static const char *pass_chunks(Png *p, uint8_t *block, uint32_t n)
+{
+  const uint64_t start = p->offset, end = start + n;
+  uint64_t at = start, until;
+  const char *error;
+
+  while (at < end && !p->stopped) {
+    if (at == p->chunk_end && (error = next_chunk(p, block, start, end, at)))
+      return error;
+    until = p->chunk_end < end ? p->chunk_end : end;
+    if (!p->skipping)
+      png_process_data(p->png, p->info, block + (at - start), (size_t)(until - at));
+    at = until;
+  }
+  p->offset = p->skipping && p->chunk_end > end ? p->chunk_end : end;
+  return NULL;
+}
+
+static const char *feed(Png *p)
+{
+  const uint32_t capacity = p->size < INPUT_CHUNK ? (uint32_t)p->size : INPUT_CHUNK;
+  uint8_t *buffer = malloc(capacity);
+  const char *error = NULL;
+  uint32_t n;
+
+  if (!buffer)
+    return "out of memory";
+  while (!error && !p->stopped && p->offset < p->size) {
+    n = p->size - p->offset < capacity ? (uint32_t)(p->size - p->offset) : capacity;
+    input_read(p->offset, buffer, n);
+    error = pass_chunks(p, buffer, n);
+  }
+  free(buffer);
+  return error;
+}
+
+static int has_alpha(const Png *p)
+{
+  return (png_get_color_type(p->png, p->info) & PNG_COLOR_MASK_ALPHA) || png_get_valid(p->png, p->info, PNG_INFO_tRNS);
+}
+
+static void read_icc_profile(const Png *p, Image *image)
+{
+  png_charp name;
+  png_bytep profile;
+  png_uint_32 length;
+  uint8_t *copy;
+
+  if (!png_get_iCCP(p->png, p->info, &name, NULL, &profile, &length) || !(copy = malloc(length)))
+    return;
+  memcpy(copy, profile, length);
+  image->icc = copy;
+  image->icc_size = length;
 }
 
 const char *png_header(size_t size, uint32_t *width, uint32_t *height, DecodeMemory *memory)
 {
-  Stream stream = {0, size};
-  spng_ctx *ctx;
-  struct spng_ihdr ihdr;
-  const char *error = open_decoder(&stream, &ctx, &ihdr);
+  Png p = {.size = size < IHDR_END ? size : IHDR_END};
+  const char *error = open_png(&p, NULL, NULL);
+  uint32_t w = 0, h = 0;
 
+  if (!error && !(error = feed(&p))) {
+    w = png_get_image_width(p.png, p.info);
+    h = png_get_image_height(p.png, p.info);
+    error = !w ? truncated : w > SANDBOX_MAX_SIDE || h > SANDBOX_MAX_SIDE ? guest_too_large : NULL;
+  }
   if (!error) {
-    *width = ihdr.width;
-    *height = ihdr.height;
-    memory->held = ihdr.interlace_method ? (uint64_t)ihdr.width * ihdr.height * 4 : 0;
+    *width = w;
+    *height = h;
+    memory->held = png_get_interlace_type(p.png, p.info) != PNG_INTERLACE_NONE ? (uint64_t)w * h * 4 : 0;
     memory->layout = LAYOUT_RGBA8;
   }
-  spng_ctx_free(ctx);
+  png_destroy_read_struct(&p.png, &p.info, NULL);
   return error;
 }
 
-static void read_icc_profile(const struct spng_iccp *iccp, Image *image)
+static void colour_info(png_structp png, png_infop info)
 {
-  uint8_t *profile;
-
-  if (!iccp->profile || iccp->profile_len > MAX_PROFILE_SIZE || !(profile = malloc(iccp->profile_len)))
-    return;
-  memcpy(profile, iccp->profile, iccp->profile_len);
-  image->icc = profile;
-  image->icc_size = iccp->profile_len;
-}
-
-static const char *read_colour(spng_ctx *ctx, const struct spng_ihdr *ihdr, int four_channels, Image *image, struct spng_iccp *iccp)
-{
-  struct spng_trns trns;
-  int rc = spng_get_trns(ctx, &trns), alpha;
-
-  if (rc && rc != SPNG_ECHUNKAVAIL)
-    return spng_error(rc);
-  alpha = rc != SPNG_ECHUNKAVAIL || ihdr->color_type == SPNG_COLOR_TYPE_GRAYSCALE_ALPHA || ihdr->color_type == SPNG_COLOR_TYPE_TRUECOLOR_ALPHA;
-  image->layout = alpha ? LAYOUT_RGBA8 : four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
-  if ((rc = spng_get_iccp(ctx, iccp)) && rc != SPNG_ECHUNKAVAIL)
-    return spng_error(rc);
-  return NULL;
+  (void)info;
+  ((Png *)png_get_progressive_ptr(png))->stopped = 1;
+  png_process_data_pause(png, 0);
 }
 
 const char *png_colour(size_t size, Image *image)
 {
-  Stream stream = {0, size};
-  spng_ctx *ctx;
-  struct spng_ihdr ihdr;
-  struct spng_iccp iccp = {0};
-  const char *error = open_decoder(&stream, &ctx, &ihdr);
+  Png p = {.size = size};
+  const char *error = open_png(&p, colour_info, NULL);
 
-  if (!error && !(error = read_colour(ctx, &ihdr, 1, image, &iccp))) {
-    read_icc_profile(&iccp, image);
+  if (!error && !(error = feed(&p)) && !p.stopped)
+    error = truncated;
+  if (!error) {
+    image->layout = has_alpha(&p) ? LAYOUT_RGBA8 : LAYOUT_RGBX8;
+    read_icc_profile(&p, image);
     colour_prepare(image, image->layout);
   }
-  spng_ctx_free(ctx);
+  png_destroy_read_struct(&p.png, &p.info, NULL);
   return error;
 }
 
-typedef struct {
-  uint32_t width;
-  uint32_t layout;
-  int converted;
-} Strip;
-
 static void emit_strip(void *context, unsigned char *rows, uint32_t count)
 {
-  const Strip *strip = context;
+  const Png *p = context;
 
-  if (strip->converted)
-    colour_apply(rows, (size_t)strip->width * count);
-  still_rows(rows, count, strip->layout);
+  if (p->converted)
+    colour_apply(rows, (size_t)p->width * count);
+  still_rows(rows, count, p->image->layout);
+}
+
+static void output_row(Png *p, const uint8_t *row, uint32_t y)
+{
+  const uint32_t strip_rows = y % STRIP_ROWS + 1;
+  uint8_t *pixels;
+
+  if (p->scaler) {
+    png_scaler_row(p->scaler, row, y);
+    return;
+  }
+  pixels = p->image->pixels + (size_t)(p->streamed ? strip_rows - 1 : y) * p->row_size;
+  if (pixels != row)
+    memcpy(pixels, row, p->row_size);
+  if (p->streamed && (strip_rows == STRIP_ROWS || y + 1 == p->height))
+    emit_strip(p, p->image->pixels, strip_rows);
+}
+
+static void decode_info(png_structp png, png_infop info)
+{
+  Png *p = png_get_progressive_ptr(png);
+  const uint32_t width = png_get_image_width(png, info), height = png_get_image_height(png, info);
+  const int alpha = has_alpha(p), unscaled = p->width == width && p->height == height;
+  int channels;
+
+  if (p->width < 1 || p->width > width || p->height < 1 || p->height > height)
+    png_error(png, "invalid decode options");
+  p->image->layout = alpha ? LAYOUT_RGBA8 : p->four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
+  channels = p->image->layout == LAYOUT_RGB8 ? 3 : 4;
+  read_icc_profile(p, p->image);
+  if (p->streamed)
+    p->converted = colour_prepare(p->image, p->image->layout);
+  png_set_expand(png);
+  png_set_strip_16(png);
+  png_set_gray_to_rgb(png);
+  if (!alpha && channels == 4)
+    png_set_filler(png, 0xff, PNG_FILLER_AFTER);
+  png_set_interlace_handling(png);
+  png_read_update_info(png, info);
+  p->row_size = (size_t)width * channels;
+  if (!(p->image->pixels = malloc((size_t)p->width * (p->streamed ? STRIP_ROWS : p->height) * channels)) ||
+      (!unscaled && !(p->scaler = png_scaler(width, height, channels, p->width, p->height, p->image->pixels, p->streamed ? emit_strip : NULL, p))) ||
+      (png_get_interlace_type(png, info) != PNG_INTERLACE_NONE &&
+       !(p->whole = unscaled && !p->streamed ? p->image->pixels : malloc(p->row_size * height))))
+    png_error(png, guest_too_large);
+}
+
+static void decode_row(png_structp png, png_bytep row, png_uint_32 y, int pass)
+{
+  Png *p = png_get_progressive_ptr(png);
+  const uint32_t height = png_get_image_height(png, p->info);
+  uint32_t i;
+
+  if (!p->whole) {
+    output_row(p, row, y);
+  } else {
+    png_progressive_combine_row(png, p->whole + (size_t)y * p->row_size, row);
+    if (pass == 6 && y + 1 == height)
+      for (i = 0; i < height; i++)
+        output_row(p, p->whole + (size_t)i * p->row_size, i);
+  }
+  p->done = y + 1 == height && (!p->whole || pass == 6);
 }
 
 const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed)
 {
-  Stream stream = {0, size};
-  spng_ctx *ctx;
-  struct spng_ihdr ihdr;
-  struct spng_iccp iccp = {0};
-  Strip strip = {width, 0, 0};
-  int rc;
-  size_t channels;
-  const char *error = open_decoder(&stream, &ctx, &ihdr);
+  Png p = {.size = size, .width = width, .height = height, .four_channels = four_channels, .streamed = streamed, .image = image};
+  const char *error = open_png(&p, decode_info, decode_row);
 
-  if (!error && (width < 1 || width > ihdr.width || height < 1 || height > ihdr.height))
-    error = "invalid decode options";
-  if (!error)
-    error = read_colour(ctx, &ihdr, four_channels, image, &iccp);
-  channels = image->layout == LAYOUT_RGB8 ? 3 : 4;
-  if (!error && streamed) {
-    read_icc_profile(&iccp, image);
-    strip.layout = image->layout;
-    strip.converted = colour_prepare(image, image->layout);
-  }
-  if (!error && !(image->pixels = malloc((size_t)width * (streamed ? STRIP_ROWS : height) * channels)))
-    error = "image is too large";
-  if (!error && ((rc = png_scaled_rows(ctx, channels == 3 ? SPNG_FMT_RGB8 : SPNG_FMT_RGBA8, image->pixels, width, height, streamed ? emit_strip : NULL,
-                                       &strip)) ||
-                 ((rc = spng_decode_chunks(ctx)) && rc != SPNG_IO_EOF)))
-    error = spng_error(rc);
-  if (!error && !streamed)
-    read_icc_profile(&iccp, image);
-  spng_ctx_free(ctx);
+  if (!error && !(error = feed(&p)) && !p.done)
+    error = truncated;
+  if (!error && p.scaler)
+    png_scaler_finish(p.scaler);
+  png_scaler_free(p.scaler);
+  if (p.whole != image->pixels)
+    free(p.whole);
+  png_destroy_read_struct(&p.png, &p.info, NULL);
   if (!error && !streamed)
     colour_convert(image, (size_t)width * height);
   return error;
+}
+
+static void append_bytes(png_structp png, png_bytep data, size_t length)
+{
+  Written *written = png_get_io_ptr(png);
+  size_t capacity = written->capacity;
+  uint8_t *bytes;
+
+  while (capacity - written->size < length)
+    capacity = capacity ? capacity * 2 : length;
+  if (capacity != written->capacity) {
+    if (!(bytes = realloc(written->bytes, capacity)))
+      png_error(png, "out of memory");
+    written->bytes = bytes;
+    written->capacity = capacity;
+  }
+  memcpy(written->bytes + written->size, data, length);
+  written->size += length;
+}
+
+const char *png_encode(const uint8_t *rgba, uint32_t width, uint32_t height, int filtering, const uint8_t *icc, size_t icc_size, uint8_t **bytes,
+                       size_t *size)
+{
+  Written written = {0};
+  png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, failed, NULL);
+  png_infop info = png ? png_create_info_struct(png) : NULL;
+  uint32_t y;
+
+  if (!info) {
+    png_destroy_write_struct(&png, NULL);
+    return "out of memory";
+  }
+  png_set_write_fn(png, &written, append_bytes, NULL);
+  png_set_compression_level(png, 9);
+  png_set_filter(png, PNG_FILTER_TYPE_BASE, filtering ? PNG_ALL_FILTERS : PNG_FILTER_NONE);
+  png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGB_ALPHA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
+  if (icc)
+    png_set_iCCP(png, info, "ICC Profile", PNG_COMPRESSION_TYPE_BASE, icc, (png_uint_32)icc_size);
+  png_write_info(png, info);
+  for (y = 0; y < height; y++)
+    png_write_row(png, rgba + (size_t)y * width * 4);
+  png_write_end(png, NULL);
+  png_destroy_write_struct(&png, &info);
+  *bytes = written.bytes;
+  *size = written.size;
+  return NULL;
 }
