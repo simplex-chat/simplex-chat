@@ -3403,6 +3403,84 @@ final class PictureSandboxTests: XCTestCase {
         return [whileShown, closes()]
     }
 
+    @MainActor
+    func testRefusedAnimationIsNotOpenedAgain() throws {
+        XCTAssertEqual(try animationOpens(status: 5, fileId: 9303), 2)
+        XCTAssertEqual(try animationOpens(status: 2, fileId: 9304), 1)
+    }
+
+    @MainActor
+    private func animationOpens(status: Int32, fileId: Int64) throws -> Int {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "refused-\(UUID().uuidString).gif"
+        try animatedGif().write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: fileId, fileName: name, filePath: name)))
+        let lock = NSLock()
+        var opens = 0
+        func opened() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return opens
+        }
+        let open = chatImageOpen
+        chatImageOpen = { _, _, _, _, _, _, info in
+            lock.lock()
+            opens += 1
+            lock.unlock()
+            info?.pointee.status = status
+            return nil
+        }
+        defer { chatImageOpen = open }
+        let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit, scope: PictureScope())
+        let window = UIWindow(windowScene: windowScene)
+        window.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.addSubview(view)
+        XCTAssertTrue(runLoopUntil(10) { opened() == 1 })
+        view.removeFromSuperview()
+        window.addSubview(view)
+        _ = runLoopUntil(1) { opened() > 1 }
+        view.removeFromSuperview()
+        return opened()
+    }
+
+    func testMarkdownPicturesCountAttempts() throws {
+        let large = try XCTUnwrap(picture(CGSize(width: 2000, height: 1000), .orange).jpegData(compressionQuality: 0.5))
+        let small = try XCTUnwrap(picture(CGSize(width: 8, height: 8), .orange).jpegData(compressionQuality: 0.5))
+        func markdown(_ jpeg: Data, _ count: Int) -> String {
+            String(repeating: "![p](data:image/jpeg;base64,\(jpeg.base64EncodedString()))\n\n", count: count)
+        }
+        var opens = 0
+        var frames = 0
+        let open = chatImageOpen
+        let next = chatImageNextFrame
+        defer {
+            chatImageOpen = open
+            chatImageNextFrame = next
+        }
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            opens += 1
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        chatImageNextFrame = { _, _, _, _, _ in
+            frames += 1
+            return -1
+        }
+        _ = htmlShowingTagsAsText(markdown(large, 8))
+        XCTAssertEqual([opens, frames], [8, 4])
+        opens = 0
+        chatImageOpen = { _, _, _, _, _, _, info in
+            opens += 1
+            info?.pointee.status = 2
+            return nil
+        }
+        _ = htmlShowingTagsAsText(markdown(small, 150))
+        XCTAssertEqual(opens, 100)
+    }
+
     func testReplacedSignalHandler() throws {
         let jpeg = try file("handler.jpg", XCTUnwrap(picture(CGSize(width: 8, height: 8), .red).jpegData(compressionQuality: 0.9)))
         XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)

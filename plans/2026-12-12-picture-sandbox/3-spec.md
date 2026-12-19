@@ -97,6 +97,8 @@ stateDiagram-v2
 
 A refused picture in a funnel (R6): the funnel keeps the key (data URI, or file and box)
 in the set of the chat or screen that shows the picture; a key in the set returns the error placeholder without a call.
+An animation's playback keeps its own key (its data URI or file) in the same set when the sandbox refuses its open or
+a frame, or the picture is not animated; the picture then shows its first frame without opening again.
 Each chat and screen has its own set, new when it opens: a chat's, each time the chat opens;
 the chat list's, new for each profile; each modal screen's, the full screen included;
 on Android also the ongoing call's notification's; notifications of messages and call invitations,

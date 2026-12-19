@@ -59,7 +59,7 @@ private func replacingControlChar(_ s: Unicode.Scalar) -> Unicode.Scalar {
 // decodedText replaces control characters, so the text has no U+0001 of its own
 private let lessThanStandIn = "\u{1}"
 
-private func htmlShowingTagsAsText(_ text: String) -> String {
+func htmlShowingTagsAsText(_ text: String) -> String {
     MarkdownParser(modifiers: [imagesWithinBudget()])
         .html(from: text.replacingOccurrences(of: "<", with: lessThanStandIn, options: .literal))
         .replacingOccurrences(of: lessThanStandIn, with: "&lt;", options: .literal)
@@ -122,14 +122,16 @@ private func imagesWithinBudget() -> Modifier {
               parts.count == 2,
               parts[0].hasSuffix(";base64"),
               let data = Data(base64Encoded: String(parts[1])),
-              ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data),
-              case let .opened(frames) = openPicture(.dataUri(String(src))),
-              frames.width * frames.height <= pixels,
-              let frame = frames.nextFrame(),
-              let encoded = frames.hasAlpha ? UIImage(cgImage: frame.image).pngData() : UIImage(cgImage: frame.image).jpegData(compressionQuality: 0.85)
+              ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data)
         else { return "" }
         images -= 1
+        guard case let .opened(frames) = openPicture(.dataUri(String(src))),
+              frames.width * frames.height <= pixels
+        else { return "" }
         pixels -= frames.width * frames.height
+        guard let frame = frames.nextFrame(),
+              let encoded = frames.hasAlpha ? UIImage(cgImage: frame.image).pngData() : UIImage(cgImage: frame.image).jpegData(compressionQuality: 0.85)
+        else { return "" }
         return "<img src=\"data:image/\(frames.hasAlpha ? "png" : "jpeg");base64,\(encoded.base64EncodedString())\"/>"
     }
 }

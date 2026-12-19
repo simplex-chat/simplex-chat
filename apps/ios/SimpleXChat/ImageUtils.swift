@@ -324,6 +324,7 @@ public final class PictureFrames {
     public let animated: Bool
     public let hasAlpha: Bool
     public private(set) var failedTransiently = false
+    fileprivate var refused: (() -> Void)?
     private let handle: UnsafeMutableRawPointer
     private let colourSpace: CGColorSpace
 
@@ -348,6 +349,7 @@ public final class PictureFrames {
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
         let duration = chatImageNextFrame(handle, pixels, Int32(rowBytes), Int32(height), 1)
         failedTransiently = duration == -2
+        if duration == -1 { refused?() }
         guard duration >= 0,
               let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
         else {
@@ -501,6 +503,17 @@ private func openedPicture<T>(_ source: PictureSource, key: String, box: CGSize?
     }
     scope.refuse(key, wakesBefore: wakes)
     return nil
+}
+
+public func openAnimation(_ source: PictureSource, in scope: PictureScope) -> PictureFrames? {
+    let key = switch source {
+    case let .dataUri(uri): "animation \(uri)"
+    case let .file(path, _): "animation \(path)"
+    }
+    let wakes = currentPictureWakes()
+    let frames = openedPicture(source, key: key, scope: scope) { $0.animated ? $0 : nil }
+    frames?.refused = { scope.refuse(key, wakesBefore: wakes) }
+    return frames
 }
 
 public func loadPickedImage(_ path: String) -> UIImage? {

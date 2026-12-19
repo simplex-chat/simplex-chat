@@ -12,11 +12,13 @@ import SimpleXChat
 class AnimatedImageView: UIView {
     private let imageView = UIImageView()
     private var picture: LoadedPicture
+    private var scope: PictureScope
     private var playback: AnimationPlayback?
     private var observers: [NSObjectProtocol] = []
 
-    init(picture: LoadedPicture, contentMode: UIView.ContentMode) {
+    init(picture: LoadedPicture, contentMode: UIView.ContentMode, scope: PictureScope = appPictureScope) {
         self.picture = picture
+        self.scope = scope
         super.init(frame: .zero)
         imageView.image = picture.image
         imageView.contentMode = contentMode
@@ -53,8 +55,9 @@ class AnimatedImageView: UIView {
         }
     }
 
-    func update(_ picture: LoadedPicture, contentMode: UIView.ContentMode) {
+    func update(_ picture: LoadedPicture, contentMode: UIView.ContentMode, scope: PictureScope) {
         imageView.contentMode = contentMode
+        self.scope = scope
         if picture.source != self.picture.source {
             stop()
             self.picture = picture
@@ -70,7 +73,7 @@ class AnimatedImageView: UIView {
     }
 
     fileprivate func play() {
-        let playback = AnimationPlayback(picture.source)
+        let playback = AnimationPlayback(picture.source, scope)
         self.playback = playback
         playback.start(show: { [weak self] image in
             self?.imageView.image = image
@@ -138,19 +141,21 @@ private let MAX_SLOW_FRAME_DEBT = 4
 
 private final class AnimationPlayback {
     private let source: PictureSource
+    private let scope: PictureScope
     private let queue = DispatchQueue(label: "chat.simplex.app.animation", qos: .userInitiated)
     private let lock = NSLock()
     private var cancelled = false
     private var frames: PictureFrames?
     private var pending: DispatchWorkItem?
 
-    init(_ source: PictureSource) {
+    init(_ source: PictureSource, _ scope: PictureScope) {
         self.source = source
+        self.scope = scope
     }
 
     func start(show: @escaping (UIImage) -> Void, ended: @escaping () -> Void) {
         queue.async { [self] in
-            guard !isCancelled, case let .opened(opened) = openPicture(source), opened.animated else {
+            guard !isCancelled, let opened = openAnimation(source, in: scope) else {
                 DispatchQueue.main.async(execute: ended)
                 return
             }
@@ -235,10 +240,10 @@ struct AnimatedPictureView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> AnimatedImageView {
-        AnimatedImageView(picture: picture, contentMode: contentMode)
+        AnimatedImageView(picture: picture, contentMode: contentMode, scope: context.environment.pictureScope)
     }
 
     func updateUIView(_ imageView: AnimatedImageView, context: Context) {
-        imageView.update(picture, contentMode: contentMode)
+        imageView.update(picture, contentMode: contentMode, scope: context.environment.pictureScope)
     }
 }
