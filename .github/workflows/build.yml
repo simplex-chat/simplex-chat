@@ -788,6 +788,27 @@ jobs:
           name: generated-files-ubuntu-${{ matrix.os }}-ghc${{ matrix.ghc }}${{ matrix.postgres && '-postgres' || '' }}
           path: ${{ runner.temp }}/generated-files.patch
 
+      - name: Shrink and obfuscate the Android app
+        id: r8
+        if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && matrix.should_run == true && matrix.os == '22.04' && matrix.arch == 'x86_64' }}
+        timeout-minutes: 60
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          cd apps/multiplatform
+          ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets :android:minifyFossReleaseWithR8 :android:minifyGoogleReleaseWithR8
+          mkdir -p ../../release-mappings
+          for flavor in foss google; do
+            gzip -9nc "android/build/outputs/mapping/${flavor}Release/mapping.txt" > "../../release-mappings/simplex-android-$flavor-mapping.txt.gz"
+          done
+          sha256sum android/build/outputs/mapping/*Release/mapping.txt ../../release-mappings/*
+
+      - name: Upload Android mappings
+        if: ${{ !cancelled() && steps.r8.outcome == 'success' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" release-mappings/*.gz --clobber --repo "$GITHUB_REPOSITORY"
+
       - name: Setup Node.js
         id: setup-node
         if: ${{ !cancelled() && (matrix.packages == true || matrix.scope_tests == true || (matrix.should_run == true && matrix.libs && (((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.maybe-release.outputs.reduced != 'true') || needs.maybe-release.outputs.addon_draft || needs.maybe-release.outputs.publish))) }}
@@ -1502,6 +1523,7 @@ jobs:
     uses: ./.github/workflows/linux-apps.yml
     with:
       kotlin: true
+      r8: ${{ needs.maybe-release.outputs.kotlin == 'true' }}
       desktop: ${{ github.event_name != 'push' }}
       android: ${{ github.event_name != 'push' }}
       wait-for-core: ${{ needs.maybe-release.outputs.core_changed == 'true' }}

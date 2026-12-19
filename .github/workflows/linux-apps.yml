@@ -7,6 +7,10 @@ on:
         description: The Kotlin tests and the desktop snapshots
         type: boolean
         default: false
+      r8:
+        description: R8 on the release builds of both Android flavors
+        type: boolean
+        default: false
       desktop:
         description: The desktop app, its OpenGL check and its smoke test
         type: boolean
@@ -50,7 +54,8 @@ env:
   DESKTOP_CORE_PKG: desktop-core-linux-x86_64.tar.gz
   CORE_PKG: android-core-arm64-v8a.tar.gz
   BACKEND_PKG: desktop-linux-backend.tar.gz
-  APK: android-foss-arm64-v8a-debug.apk
+  APK: android-foss-arm64-v8a-release.apk
+  DEBUG_APK: android-foss-arm64-v8a-debug.apk
 
 jobs:
   apps:
@@ -163,6 +168,12 @@ jobs:
         id: snapshots
         if: ${{ !cancelled() && steps.kotlin.outcome != 'skipped' }}
         run: python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots "$RUNNER_TEMP/snapshots" "$RUNNER_TEMP/snapshots-diff"
+
+      - name: Shrink and obfuscate the Android app
+        if: ${{ !cancelled() && inputs.r8 }}
+        timeout-minutes: 60
+        working-directory: apps/multiplatform
+        run: ./gradlew --no-daemon --console=plain --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets :android:minifyFossReleaseWithR8 :android:minifyGoogleReleaseWithR8
 
       - name: Find Android core
         id: core
@@ -379,10 +390,14 @@ jobs:
         if: ${{ !cancelled() && steps.android-core.outcome == 'success' }}
         working-directory: apps/multiplatform
         run: |
-          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug :android:assembleFossDebugAndroidTest
+          ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease :android:assembleFossDebug :android:assembleFossDebugAndroidTest
           echo "android-home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/apk"
-          cp "android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass cicicici -keypass cicicici -alias ci \
+            -keyalg RSA -keysize 2048 -validity 30 -dname CN=ci > /dev/null
+          "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)" sign --ks "$RUNNER_TEMP/ci.jks" --ks-pass pass:cicicici \
+            --out "$RUNNER_TEMP/apk/$APK" android/build/intermediates/apk/foss/release/android-foss-arm64-v8a-release-unsigned.apk
+          cp "android/build/intermediates/apk/foss/debug/$DEBUG_APK" "$RUNNER_TEMP/apk"
           find android/build -name '*-androidTest.apk' -exec cp {} "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \;
           ls -la "$RUNNER_TEMP/apk"
           unzip -l "$RUNNER_TEMP/apk/$APK" | grep -E ' lib/'
@@ -403,6 +418,15 @@ jobs:
           name: android-app
           path: ${{ runner.temp }}/apk/${{ env.APK }}
           compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload R8 mapping
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-mapping
+          path: apps/multiplatform/android/build/outputs/mapping/fossRelease/mapping.txt
           retention-days: 14
           if-no-files-found: error
 
@@ -505,7 +529,8 @@ jobs:
         if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' }}
         timeout-minutes: 20
         run: |
-          adb install -r -t "$RUNNER_TEMP/apk/$APK"
+          adb uninstall chat.simplex.app || true
+          adb install -r -t "$RUNNER_TEMP/apk/$DEBUG_APK"
           adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
           adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
           grep -q "^OK (" "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"

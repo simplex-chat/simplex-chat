@@ -22,10 +22,10 @@ git submodule update --init --recursive
 ./gradlew assembleFossDebug
 
 # Android release APK, distributed via F-Droid and GitHub
-./gradlew assembleFossRelease
+./gradlew -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" assembleFossRelease
 
 # Android app bundle, distributed via Google Play, includes Play Billing
-./gradlew bundleGoogleRelease
+./gradlew -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" bundleGoogleRelease
 
 # Always name the flavor for releases. The aggregate tasks (build, assemble, assembleRelease,
 # bundle, bundleRelease) fail on purpose: they would package a release APK with Play Billing,

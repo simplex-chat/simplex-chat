@@ -255,6 +255,15 @@ jobs:
             ios-sim-core-ghc${{ env.GHC_VER }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}-
             ios-sim-core-ghc${{ env.GHC_VER }}-
 
+      - name: Clean source repositories restored for other pins
+        if: ${{ !cancelled() && env.BUILD_CORE == 'true' && steps.core-cache.outputs.cache-matched-key != '' && steps.core-cache.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: |
+          for repo in dist-newstyle/src/*/; do
+            [ -e "$repo/.git" ] || continue
+            git -c safe.directory='*' -C "$repo" clean -ffdx || echo "::warning title=Source clean failed::$repo"
+          done
+
       - name: Build core library
         id: build-core
         if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}

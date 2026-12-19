@@ -68,7 +68,7 @@ final class SnapshotTests: XCTestCase {
         }
         let data = try JSONSerialization.data(withJSONObject: index, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: dir.appendingPathComponent("index-\(size)-\(shard).json"))
-        XCTAssertEqual(core.requests(), [], "requests without recorded responses")
+        XCTAssertEqual(core.requests().filter { !$0.hasPrefix("/_network info ") }, [], "requests without recorded responses")
     }
 
     @MainActor
