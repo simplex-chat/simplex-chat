@@ -18,6 +18,7 @@ import Control.Monad.Except (runExceptT)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Key as JK
 import qualified Data.Aeson.KeyMap as JM
+import Data.Aeson.Types (Pair)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Char8 as B
@@ -1015,15 +1016,23 @@ bansFixture :: String -> TestCC -> [String] -> IO ()
 bansFixture fixture cc cmds = apiFixture ("bans/" <> fixture) cc [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = cmds}
 
 apiFixture :: String -> TestCC -> [(String, String)] -> FixtureRequests -> IO ()
-apiFixture fixture tc@TestCC {chatController = cc} placeholders FixtureRequests {frMarkdown, frUris, frCommands} = do
+apiFixture fixture tc@TestCC {chatController = cc} placeholders requests = do
   waitSettled tc
+  writeApiFixture fixture placeholders =<< fixtureResponses cc requests
+
+fixtureResponses :: ChatController -> FixtureRequests -> IO [Pair]
+fixtureResponses cc FixtureRequests {frMarkdown, frUris, frCommands} = do
   responses <- mapM (\cmd -> (JK.fromString cmd J..=) <$> (decodeJSON =<< chatSendCmd cc (B.pack cmd))) frCommands
   parses <- mapM (\text -> (JK.fromString text J..=) <$> decodeJSON (chatParseMarkdown $ B.pack text)) frMarkdown
   uris <- mapM (\uri -> (JK.fromString uri J..=) <$> decodeJSON (chatParseUri False $ B.pack uri)) frUris
-  writeFixture ("api/" <> fixture) . withPlaceholders . stableJSON $ J.object ["commands" J..= J.object responses, "markdown" J..= J.object parses, "uris" J..= J.object uris]
+  pure ["commands" J..= J.object responses, "markdown" J..= J.object parses, "uris" J..= J.object uris]
   where
     decodeJSON :: LB.ByteString -> IO J.Value
     decodeJSON = either fail pure . J.eitherDecode
+
+writeApiFixture :: String -> [(String, String)] -> [Pair] -> IO ()
+writeApiFixture fixture placeholders = writeFixture ("api/" <> fixture) . withPlaceholders . stableJSON . J.object
+  where
     withPlaceholders = \case
       J.Object o -> J.Object $ JM.fromList [(JK.fromText $ replaced $ JK.toText k, withPlaceholders v) | (k, v) <- JM.toList o]
       J.Array a -> J.Array $ fmap withPlaceholders a
@@ -1096,7 +1105,7 @@ stableJSON value = stable value
       v -> v
     stableField k v
       | k `elem` ["itemTs", "itemVersionTs"], J.String ts <- v = J.String $ "1970-01-01T00:00:00" <> secondFraction ts
-      | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "deletedTs", "fileExpires"] = J.String "1970-01-01T00:00:00Z"
+      | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "deletedTs", "fileExpires", "acceptedAt"] = J.String "1970-01-01T00:00:00Z"
       | k == "expiresAt", J.String _ <- v = J.String "2099-01-01T12:00:00Z"
       | k `elem` memberIdKeys, J.String s <- v = J.String $ maybe (JK.toText k) (\i -> "memberId" <> T.pack (show i)) (elemIndex s memberIds)
       | k `elem` ["agentConnId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "simplexUri", "memberPubKey", "publicGroupId", "groupLinkId", "relayLink", "itemSharedMsgId", "fileDescrText"], J.String _ <- v = J.String $ JK.toText k

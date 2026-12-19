@@ -15,13 +15,17 @@ MIN_IOS=15.0
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# The linker resolves symbols by name only, so the stub signatures are not checked.
-sed -n 's/^extern [^(]*[ *]\([a-z_]*\)(.*/\1/p' "$IOS_DIR/SimpleXChat/SimpleX.h" "$IOS_DIR/SimpleXChat/hs_init.c" \
-    | sort -u | sed -E -e 's/^(chat_migrate_init|chat_migrate_init_key|chat_prepare_image)$/void *calloc(unsigned long, unsigned long); char *\1(void) { return calloc(1, 1); }/' -e t \
-        -e 's/^chat_image_open$/void *chat_image_open(void) { return 0; }/' -e t -e 's/.*/void &(void) {}/' > "$tmp/stubs.c"
+{
+    printf '#include <stdint.h>\n#include <stdlib.h>\ntypedef void *chat_ctrl;\ntypedef struct chat_image_info chat_image_info;\n'
+    sed -n -e 's/^extern \(char \*chat_migrate_init_key(.*)\);$/\1 { *ctrl = calloc(1, 1); return calloc(1, 1); }/p' -e t \
+        -e 's/^extern \(char \*.*\);$/\1 { return calloc(1, 1); }/p' -e t \
+        -e 's/^extern \(int .*\);$/\1 { return 0; }/p' -e t \
+        -e 's/^extern \(void \*.*\);$/\1 { return 0; }/p' -e t \
+        -e 's/^extern \(void .*\);$/\1 {}/p' "$IOS_DIR/SimpleXChat/SimpleX.h" "$IOS_DIR/SimpleXChat/hs_init.c"
+} > "$tmp/stubs.c"
 
-if [ ! -s "$tmp/stubs.c" ]; then
-    echo "Error: no extern functions found in SimpleX.h and hs_init.c" >&2
+if ! grep -q chat_migrate_init_key "$tmp/stubs.c"; then
+    echo "Error: no chat_migrate_init_key in SimpleX.h" >&2
     exit 1
 fi
 
