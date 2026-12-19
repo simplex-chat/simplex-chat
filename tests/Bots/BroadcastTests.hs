@@ -103,6 +103,9 @@ testBroadcastLongMessage ps = do
         bob `connectVia` botLink
         Right _ <- sendChatCmdStr (chatController alice) ("@broadcast_bot " <> multilineText 'a' 16)
         receiveMultiline bob "broadcast_bot> " 'a' 16 ""
+        receiveMultiline alice "broadcast_bot> " 'a' 16 ""
+        alice <# ("broadcast_bot> > " <> replicate 120 'a' <> "...")
+        alice <## "      Forwarded to 2 contact(s), 0 errors"
 
 connectVia :: HasCallStack => TestCC -> String -> IO ()
 cc `connectVia` botLink = do
