@@ -105,7 +105,7 @@ mediaSandboxTests = do
     it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
-    it "should write the frames of each path and orientation as before streaming" testFramesAsBefore
+    it "should write the frames of each path and orientation with their digests: as before streaming, and resized JPEGs by stb_image_resize2" testFramesAsBefore
     it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
     it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
     it "should close a picture's file when its frames are closed, collected, or started as an animation" testInputFileClosed
@@ -838,10 +838,8 @@ testOrientedFrames = do
 testFramesAsBefore :: IO ()
 testFramesAsBefore = do
   cases <- frameCases
-  map (\(name, _, _) -> name) cases `shouldBe` map fst frameDigestsBefore
-  forM_ (zip cases frameDigestsBefore) \((name, input, box), (_, expected)) -> do
-    digests <- forM [PremultipliedRGBA, PremultipliedBGRA] (frameDigest input box)
-    (name, unwords digests) `shouldBe` (name, expected)
+  digests <- forM cases \(name, input, box) -> (name,) . unwords <$> forM [PremultipliedRGBA, PremultipliedBGRA] (frameDigest input box)
+  digests `shouldBe` frameDigestsBefore
 
 frameCases :: IO [(String, ByteString, (Int, Int))]
 frameCases = do

@@ -64,6 +64,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 | `bench_macos` | `false` | with `bench`: also picture-bench in build-macos on macos-latest aarch64, which uses paid minutes, without the macos-15-intel build and the macOS tests |
 | `bench_patches` | empty | with `bench`: the module variants that picture-bench runs one after another, one `SANDBOX_PATCHES` value per line (`\n` in JSON); empty: all patches |
 | `bench_arm` | empty | a JSON array of `bench_patches` values: the job picture-bench-arm builds at -O2 and runs picture-bench on one ubuntu-24.04-arm runner per value; maybe-release skips the check of changes, so the dispatch runs no other build or test job |
+| `bench_quality` | false | with `bench_arm`: in place of the sends, picture-bench prepares the pictures of scripts/ci/picture-quality.tsv, downloaded from Wikimedia Commons and checked by SHA-1, with master's pipeline and the branch's: the largest picture without a size limit, the picture sent within 261120 bytes and the preview within 14000 characters; scripts/ci/picture-quality.py scores each against the source resized by Lanczos with SSIMULACRA 2 of libjxl v0.11.1, and writes the tables and the bytes to the job summary |
 | `bench_cc` | empty | with `bench` or `bench_arm`: C options, such as `-O3`, for one more run with all patches after the variants; each becomes an `-optc` option in simplex-chat's `ghc-options` in cabal.project.local, after the package's own `cc-options`; module.c is touched, as Cabal recompiles a C source only when it is newer than its object, and the job prints the `-optc-O` options of its compile, and the sizes of module.o and of the library's archive before and after |
 
 A newer dispatch on the same branch cancels the unfinished jobs of the older one.
@@ -95,10 +96,10 @@ The table is written to the job summary, after the line "Patches:" with the vari
 The A/B of a patch compares tables of one runner, with `none` or the patches before it among its variants,
 as the runners of one label differ in speed.
 
-The module's patches are cbits/media-sandbox/patches/<library>/*.patch for mozjpeg, stb, hs-jpeg-turbo and libwebp.
+The module's patches are cbits/media-sandbox/patches/<library>/*.patch for mozjpeg, hs-jpeg-turbo and libwebp.
 generate.sh copies a patched library into its work directory and applies the patches there with `patch -p1 -F0`.
 `SANDBOX_PATCHES` selects them: shell patterns of `<library>/<file>`, separated by spaces, `*` when unset.
-stb's 0005 and libwebp's patches, whose functions the module calls, are applied with any value,
+libwebp's patches, whose functions the module calls, are applied with any value,
 so that `none` applies them alone, and `mozjpeg/0001-*` the first patch of mozjpeg with them.
 
 Local, after `cbits/media-sandbox/tools/prepare.sh`: `cabal bench picture-bench`, which writes picture-bench.md;
@@ -438,7 +439,7 @@ with inputs that are off by default and combine.
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), with the scripted test on API 30, without images, then the picture sandbox tests in the same emulator |
 | `bench` | — | also the time and memory of pictures shown through the core against master's decoders, in the job summary | also the time and memory of pictures shown through the core against master's decoders, in the job summary |
 | `profile` | — | also the core's open, frame and close of a preview and of test.jpg at its full size timed, and of the preview profiled with perf and bpftrace, in the job summary | also the same calls timed in the emulator, also pinned to its fastest and slowest CPUs, with simpleperf; the harness and the core as the artifact `android-picture-profile`, and the app with its test APK as `android-bench-apps`, for a device |
-| `bench_patches` | — | — | with `bench`: also a core for each line, a `SANDBOX_PATCHES` value (`\n` in JSON), such as `hs-jpeg-turbo/* mozjpeg/*` for all patches but stb's 0001 to 0004; the times of sending and showing pictures with each, after the default's, in the same emulator; the APKs as the artifact `android-bench-apps` |
+| `bench_patches` | — | — | with `bench`: also a core for each line, a `SANDBOX_PATCHES` value (`\n` in JSON), such as `hs-jpeg-turbo/*` for all patches but mozjpeg's; the times of sending and showing pictures with each, after the default's, in the same emulator; the APKs as the artifact `android-bench-apps` |
 | `bench_cc` | — | — | with `bench`: also a core with these C options for simplex-chat, such as `-O3`, and all patches, measured as a `bench_patches` value |
 | `previews` | also the app with stub libraries, its unit tests and the previews | — | — |
 

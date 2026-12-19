@@ -5,7 +5,7 @@
 #include "guest.h"
 #include "jpeglib.h"
 #include "spng.h"
-#include "stb_image_resize.h"
+#include "stb_image_resize2.h"
 #include "turbojpeg.h"
 #ifdef __wasm_simd128__
 #include <wasm_simd128.h>
@@ -237,10 +237,10 @@ static uint8_t *to_rgba(const Image *image, uint32_t width, uint32_t height)
   return rgba;
 }
 
-static int resize(const uint8_t *input, Size from, uint8_t *output, Size to, int components, int alpha, int flags, stbir_filter filter)
+static int resize(const uint8_t *input, Size from, uint8_t *output, Size to, stbir_pixel_layout layout, stbir_filter filter)
 {
-  return stbir_resize_region(input, (int)from.width, (int)from.height, 0, output, (int)to.width, (int)to.height, 0, STBIR_TYPE_UINT8, components,
-                             alpha, flags, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP, filter, filter, STBIR_COLORSPACE_LINEAR, NULL, 0, 0, 1, 1);
+  return stbir_resize(input, (int)from.width, (int)from.height, 0, output, (int)to.width, (int)to.height, 0, layout, STBIR_TYPE_UINT8, STBIR_EDGE_CLAMP,
+                      filter) != NULL;
 }
 
 static const char *resize_to_size(Image *image, uint32_t *width, uint32_t *height, uint32_t display_width, uint32_t display_height, stbir_filter filter)
@@ -259,7 +259,7 @@ static const char *resize_to_size(Image *image, uint32_t *width, uint32_t *heigh
       free(pixels);
     return "out of memory";
   }
-  resized = resize(pixels, from, output, to, n, alpha ? 3 : STBIR_ALPHA_CHANNEL_NONE, 0, filter);
+  resized = resize(pixels, from, output, to, alpha ? STBIR_RGBA : STBIR_RGB, filter);
   if (pixels != image->pixels)
     free(pixels);
   if (!resized) {
@@ -277,32 +277,47 @@ static const char *resize_to_size(Image *image, uint32_t *width, uint32_t *heigh
 typedef struct {
   RowSource source;
   void *context;
+  int y;
+  uint8_t *row;
 } Resized;
 
-static const void *resized_input(void *context, int y)
+static const void *resized_input(void *optional_output, const void *input_ptr, int num_pixels, int x, int y, void *context)
 {
-  const Resized *resized = context;
+  Resized *resized = context;
   uint32_t count;
 
-  return resized->source(resized->context, (uint32_t)y, &count);
+  (void)optional_output;
+  (void)input_ptr;
+  (void)num_pixels;
+  return resized->source(resized->context, (uint32_t)y, &count) + (size_t)x * 4;
 }
 
-static void *resized_output(void *context, int y)
+static void resized_output(const void *output_ptr, int num_pixels, int x, int y, void *context)
 {
-  (void)context;
-  (void)y;
-  return still_row();
+  Resized *resized = context;
+
+  if (y != resized->y) {
+    resized->row = still_row();
+    resized->y = y;
+  }
+  memcpy(resized->row + (size_t)x * 4, output_ptr, (size_t)num_pixels * 4);
 }
 
 const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, RowSource source, void *context)
 {
-  Resized resized = {source, context};
+  Resized resized = {source, context, -1, NULL};
+  STBIR_RESIZE request;
+  int done;
 
-  if (!stbir_resize_rows(resized_input, (int)width, (int)height, resized_output, (int)resized_width, (int)resized_height, &resized, STBIR_TYPE_UINT8, 4, 3,
-                         STBIR_FLAG_ALPHA_PREMULTIPLIED, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT,
-                         STBIR_COLORSPACE_LINEAR, NULL))
-    return "Codec.Picture.STBIR.resize returned an error";
-  return NULL;
+  stbir_resize_init(&request, NULL, (int)width, (int)height, 0, NULL, (int)resized_width, (int)resized_height, STBIR_RGBA_PM, STBIR_TYPE_UINT8);
+  stbir_set_edgemodes(&request, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP);
+  stbir_set_filters(&request, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT);
+  stbir_set_pixel_callbacks(&request, resized_input, resized_output);
+  stbir_set_user_data(&request, &resized);
+  resize_whole_rows(1);
+  done = stbir_resize_extended(&request);
+  resize_whole_rows(0);
+  return done ? NULL : "Codec.Picture.STBIR.resize returned an error";
 }
 
 static int field(const uint8_t *tiff, size_t size, int little_endian, uint64_t at, int n, uint64_t *value)
@@ -622,7 +637,7 @@ static uint8_t *scale_rgb8(const uint8_t *rgb, Size from, Size to)
 
   if (!output)
     return NULL;
-  if (!resize(rgb, from, output, to, 3, STBIR_ALPHA_CHANNEL_NONE, 0, STBIR_FILTER_CATMULLROM) || !sharpen(output, to, 3)) {
+  if (!resize(rgb, from, output, to, STBIR_RGB, STBIR_FILTER_CATMULLROM) || !sharpen(output, to, 3)) {
     free(output);
     return NULL;
   }
@@ -648,7 +663,7 @@ static uint8_t *scale_rgba8(Fit *fit, Size to)
   }
   if (!(output = malloc((size_t)to.width * to.height * 4 + 1)))
     return NULL;
-  if (!resize(fit->premultiplied, fit->size, output, to, 4, 3, STBIR_FLAG_ALPHA_PREMULTIPLIED, STBIR_FILTER_CATMULLROM) || !sharpen(output, to, 4)) {
+  if (!resize(fit->premultiplied, fit->size, output, to, STBIR_RGBA_PM, STBIR_FILTER_CATMULLROM) || !sharpen(output, to, 4)) {
     free(output);
     return NULL;
   }

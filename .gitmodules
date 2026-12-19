@@ -5,9 +5,9 @@
 	path = apps/simplex-domains
 	url = https://github.com/simplex-chat/simplex.domains
 	branch = names
-[submodule "cbits/media-sandbox/stb"]
-	path = cbits/media-sandbox/stb
-	url = https://github.com/nothings/stb
+[submodule "cbits/media-sandbox/stb_image_resize"]
+	path = cbits/media-sandbox/stb_image_resize
+	url = https://github.com/nothings/stb_image_resize
 [submodule "cbits/media-sandbox/libwebp"]
 	path = cbits/media-sandbox/libwebp
 	url = https://github.com/simplex-chat/libwebp

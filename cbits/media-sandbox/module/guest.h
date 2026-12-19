@@ -143,6 +143,8 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
 
 const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, RowSource source, void *context);
 
+void resize_whole_rows(int whole);
+
 void still_begin(uint32_t width, uint32_t height);
 
 void still_rows(uint8_t *rows, uint32_t count, uint32_t layout);

@@ -12,7 +12,7 @@ work=$gen/work
 src=$work/src
 cc="$WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -msimd128 -ffile-prefix-map=$root=."
 link="-mexec-model=reactor -Wl,--import-memory -Wl,--stack-first -Wl,-z,stack-size=1048576"
-read -ra selected <<< "${SANDBOX_PATCHES-*} stb/0005-* libwebp/*"
+read -ra selected <<< "${SANDBOX_PATCHES-*} libwebp/*"
 
 patch_library() {
   local name=$1 dir=$2 patch pattern
@@ -60,7 +60,6 @@ mkdir -p "$src"
 "$WASI_SDK/bin/clang" --version | sed -n 1p
 "$WASM2C" --version
 patch_library mozjpeg hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg
-patch_library stb stb
 patch_library hs-jpeg-turbo hs-jpeg-turbo
 patch_library libwebp libwebp
 spng=$(path hs-jpeg-turbo/JuicyPixels-spng/cbits)
@@ -80,8 +79,8 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
   compile "-DNO_GZIP" $(sources zlib.txt)
   compile "$skcms_flags" $(sources skcms.txt)
   compile "-I $root/skcms" "$module/colour.c"
-  compile "-I $(path stb)" "$module/stbir.c"
-  compile "$spng_flags $jpeg_flags -I $(path stb)" "$module/prepare.c"
+  compile "-I $root/stb_image_resize" "$module/stbir.c"
+  compile "$spng_flags $jpeg_flags -I $root/stb_image_resize" "$module/prepare.c"
   compile "" "$module/wuffs.c" "$module/gif.c" "$module/bmp.c" "$module/guest.c"
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"
