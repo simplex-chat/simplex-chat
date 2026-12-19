@@ -373,7 +373,7 @@ startReceiveUserFiles :: User -> CM ()
 startReceiveUserFiles user = do
   filesToReceive <- withStore' (`getRcvFilesToReceive` user)
   forM_ filesToReceive $ \ft@RcvFileTransfer {fileId} ->
-    flip catchAllErrors eToView $ withFileLock "startReceiveUserFiles" fileId $
+    flip catchAllErrors eToView $ withFileChatLock "startReceiveUserFiles" fileId $
       toView =<< receiveFileEvt' user ft False Nothing Nothing
 
 restoreCalls :: CM' ()
@@ -639,7 +639,9 @@ processChatCommand cxt nm = \case
     chatWriteVar chatActivated False
     lift $ setAllExpireCIFlags False
     stopRemoteCtrl
-    lift $ withAgent' (`suspendAgent` t)
+    ChatController {chatActivated, openStoreTxs} <- ask
+    suspend <- atomically $ ifM (readTVar chatActivated) (pure False) (True <$ (readTVar openStoreTxs >>= checkSTM . (0 ==)))
+    when suspend $ lift $ withAgent' (`suspendAgent` t)
     ok_
   ShowConnectionsDiff showIds -> do
     users <- withFastStore' getUsers
@@ -3652,19 +3654,19 @@ processChatCommand cxt nm = \case
   SendFileDescription _chatName _f -> throwCmdError "TODO"
   -- TODO to use priority transactions we need a parameter that differentiates manual and automatic acceptance
   ReceiveFile fileId userApprovedRelays encrypted_ rcvInline_ filePath_ -> withUser $ \_ ->
-    withFileLock "receiveFile" fileId $ do
+    withFileChatLock "receiveFile" fileId $ do
       (user, ft@RcvFileTransfer {fileStatus}) <- withStore (`getRcvFileTransferById` fileId)
       encrypt <- (`fromMaybe` encrypted_) <$> chatReadVar encryptLocalFiles
       ft' <- (if encrypt && fileStatus == RFSNew then setFileToEncrypt else pure) ft
       receiveFile' user ft' userApprovedRelays rcvInline_ filePath_
   SetFileToReceive fileId userApprovedRelays encrypted_ -> withUser $ \_ -> do
-    withFileLock "setFileToReceive" fileId $ do
+    withFileChatLock "setFileToReceive" fileId $ do
       encrypt <- (`fromMaybe` encrypted_) <$> chatReadVar encryptLocalFiles
       cfArgs <- if encrypt then Just <$> (atomically . CF.randomArgs =<< asks random) else pure Nothing
       withStore' $ \db -> setRcvFileToReceive db fileId userApprovedRelays cfArgs
       ok_
   CancelFile fileId -> withUser $ \user@User {userId} ->
-    withFileLock "cancelFile" fileId $
+    withFileChatLock "cancelFile" fileId $
       withFastStore (\db -> getFileTransfer db user fileId) >>= \case
         FTSnd ftm@FileTransferMeta {xftpSndFile, cancelled} fts
           | cancelled -> throwChatError $ CEFileCancel fileId "file already cancelled"
@@ -6739,6 +6741,7 @@ cleanupManager = do
       ts <- liftIO getCurrentTime
       let cutoffTs = addUTCTime (-(30 * nominalDay)) ts
       withStore' (`deleteOldMessages` cutoffTs)
+      withStore' (`deleteOldHandledRcvMsgs` cutoffTs)
     cleanupDeliveryTasks = do
       ts <- liftIO getCurrentTime
       let cutoffTs = addUTCTime (-(7 * nominalDay)) ts

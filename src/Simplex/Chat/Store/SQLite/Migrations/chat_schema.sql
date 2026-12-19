@@ -1032,6 +1032,13 @@ CREATE TABLE link_notices(
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 ) STRICT;
+CREATE TABLE handled_rcv_msgs(
+  connection_id INTEGER NOT NULL REFERENCES connections ON DELETE CASCADE,
+  agent_msg_id INTEGER NOT NULL,
+  rcpt INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(connection_id, agent_msg_id)
+) STRICT;
 CREATE INDEX contact_profiles_index ON contact_profiles(
   display_name,
   full_name

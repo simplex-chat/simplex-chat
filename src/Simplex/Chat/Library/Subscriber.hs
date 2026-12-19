@@ -230,7 +230,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
     Left SESndFileNotFoundXFTP {} -> unless sndFileEnded deleteAgentFile
     Left e -> throwError $ ChatErrorStore e
     Right (cRef_, fileId) ->
-      withEntityLock_ cRef_ . withFileLock "processAgentMsgSndFile" fileId $
+      withChatFileLock "processAgentMsgSndFile" cRef_ fileId $
         withStore' (`getUserByASndFileId` AgentSndFileId aFileId) >>= \case
           Just user -> process user fileId `catchAllErrors` eToView
           _ -> do
@@ -244,11 +244,6 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
       _ -> False
     deleteAgentFile :: CM ()
     deleteAgentFile = lift $ withAgent' (`xftpDeleteSndFileInternal` aFileId)
-    withEntityLock_ :: Maybe ChatRef -> CM a -> CM a
-    withEntityLock_ = \case
-      Just (ChatRef CTDirect contactId _) -> withContactLock "processAgentMsgSndFile" contactId
-      Just (ChatRef CTGroup groupId _scope) -> withGroupLock "processAgentMsgSndFile" groupId
-      _ -> id
     process :: User -> FileTransferId -> CM ()
     process user fileId = do
       (ft@FileTransferMeta {xftpRedirectFor, cancelled}, sfts) <- withStore $ \db -> getSndFileTransfer db user fileId
@@ -389,19 +384,14 @@ agentFileError = \case
 processAgentMsgRcvFile :: ACorrId -> RcvFileId -> AEvent 'AERcvFile -> CM ()
 processAgentMsgRcvFile _corrId aFileId msg =
   withStore' (\db -> runExceptT $ getXFTPRcvFileDBIds db $ AgentRcvFileId aFileId) >>= \case
-    Left SERcvFileNotFoundXFTP {} -> pure ()
+    Left SERcvFileNotFoundXFTP {} -> lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
     Left e -> throwError $ ChatErrorStore e
     Right (cRef_, fileId) ->
-      withEntityLock_ cRef_ . withFileLock "processAgentMsgRcvFile" fileId $
+      withChatFileLock "processAgentMsgRcvFile" cRef_ fileId $
         withStore' (`getUserByARcvFileId` AgentRcvFileId aFileId) >>= \case
           Just user -> process user fileId `catchAllErrors` eToView
           _ -> lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
   where
-    withEntityLock_ :: Maybe ChatRef -> CM a -> CM a
-    withEntityLock_ = \case
-      Just (ChatRef CTDirect contactId _) -> withContactLock "processAgentMsgRcvFile" contactId
-      Just (ChatRef CTGroup groupId _scope) -> withGroupLock "processAgentMsgRcvFile" groupId
-      _ -> id
     process :: User -> FileTransferId -> CM ()
     process user fileId = do
       ft <- withStore $ \db -> getRcvFileTransfer db user fileId
@@ -1143,9 +1133,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               BFileChunk sharedMsgId chunk -> Nothing <$ bFileChunkGroup (GIK gInfo' gks) m'' sharedMsgId chunk msgMeta
               _ -> Nothing <$ messageError ("unsupported message: " <> tshow event)
             forM (if memberStatus m'' == GSMemPendingApproval then Nothing else deliveryTaskContext_) $ \taskContext -> do
-              let contentChanged :: CM ()
+              let contentChanged :: CM' ()
                   contentChanged = atomically $ channelContentChanged cc groupId
-              case event of
+              lift . afterCommit $ case event of
                 XMsgNew {} -> contentChanged
                 XMsgUpdate {} -> contentChanged
                 XMsgDel {} -> contentChanged
@@ -1188,7 +1178,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   deleteGroupDeliveryJobs db gInfo'
                   createMsgDeliveryTask db gInfo' m' relayRemovedTask
                 pure [relayRemovedTask]
-            lift $ forM_ (uniqueWorkerScopes createdDeliveryTasks) $ \workerScope ->
+            lift . afterCommit . forM_ (uniqueWorkerScopes createdDeliveryTasks) $ \workerScope ->
               getDeliveryTaskWorker True (gId, workerScope)
             pure $ isJust relayRemovedTask_
             where
@@ -1849,7 +1839,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       withAckMessage label cId msgMeta False Nothing $ \_ -> action $> (False, False)
 
     withAckMessage :: Text -> ConnId -> MsgMeta -> Bool -> Maybe (TVar [Text]) -> (Text -> CM (Bool, ShouldDeleteGroupConns)) -> CM ()
-    withAckMessage label cId msgMeta showCritical tags action = do
+    withAckMessage label cId msgMeta@MsgMeta {recipient = (aMsgId, _), redelivered} showCritical tags action = do
       -- [async agent commands] command should be asynchronous
       -- TODO catching error and sending ACK after an error, particularly if it is a database error, will result in the message not processed (and no notification to the user).
       -- Possible solutions are:
@@ -1858,16 +1848,31 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       -- 3) show screen of death to the user asking to restart
       eInfo <- eventInfo
       logInfo $ label <> ": " <> eInfo
-      tryAllErrors (action eInfo) >>= \case
-        Right (withRcpt, shouldDelConns) ->
+      tryAllErrors (withStoreTx criticalErr $ handleOnce eInfo) >>= \case
+        Right (Right (withRcpt, shouldDelConns)) ->
           unless shouldDelConns $ withLog (eInfo <> " ok") $ ackMsg msgMeta $ if withRcpt then Just "" else Nothing
+        Right (Left e) -> ackError eInfo e
         -- If showCritical is True, then these errors don't result in ACK and show user visible alert
         -- This prevents losing the message that failed to be processed.
         Left (ChatErrorStore SEDBBusyError {message}) | showCritical -> throwError $ chatErrorAgent $ CRITICAL True message
-        Left e -> do
+        Left (ChatErrorStore SEDBException {message}) | showCritical -> throwError $ chatErrorAgent $ CRITICAL True message
+        Left e -> ackError eInfo e
+      where
+        Connection {connId = handledConnId} = entityConnection entity
+        criticalErr = \case
+          ChatErrorStore SEDBBusyError {} -> showCritical
+          _ -> False
+        handleOnce eInfo =
+          (if redelivered then withStore' (\db -> getHandledRcvMsg db handledConnId aMsgId) else pure Nothing) >>= \case
+            Just handledRcpt -> pure (handledRcpt, False)
+            Nothing -> do
+              withStore' $ \db -> createHandledRcvMsg db handledConnId aMsgId
+              r@(withRcpt, _) <- liftEither =<< tryAllErrors (action eInfo)
+              when withRcpt $ withStore' $ \db -> setHandledRcvMsgRcpt db handledConnId aMsgId
+              pure r
+        ackError eInfo e = do
           withLog (eInfo <> " error: " <> tshow e) $ ackMsg msgMeta Nothing
           throwError e
-      where
         eventInfo = do
           v <- asks eventSeq
           eId <- atomically $ stateTVar' v $ \i -> (i + 1, i + 1)
@@ -2054,7 +2059,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             _ -> messageError "x.msg.file.descr: invalid file description part" $> Nothing
 
     processFDMessage :: Maybe ByteString -> FileTransferId -> AChatItem -> FileDescr -> Maybe UTCTime -> Maybe BadgeProof -> CM ()
-    processFDMessage binding_ fileId aci fileDescr fileExpires fileBadge = withFileLock "processFDMessage" fileId $ do
+    processFDMessage binding_ fileId aci fileDescr fileExpires fileBadge = withNestedFileLock "processFDMessage" fileId $ do
       ft <- withStore $ \db -> getRcvFileTransfer db user fileId
       unless (rcvFileCompleteOrCancelled ft) $ do
         (rfd@RcvFileDescr {fileDescrComplete}, ft'@RcvFileTransfer {fileStatus, xftpRcvFile, cryptoArgs, fileProhibited, fileInvitation = FileInvitation {fileSize}}) <- withStore $ \db -> do
@@ -3439,7 +3444,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       void $ withStore $ \db -> do
                         reMember <- createIntroReMember db cxt user gInfo memInfo (memberInfoPresHeader gInfo memInfo) memRestrictions
                         createIntroReMemberConn db user m reMember chatV memInfo groupConnIds subMode
-                      withAgent $ \a -> createConnectionAsync a (aCorrId cmdId) connId (chatHasNtfs chatSettings) SCMInvitation CR.IKPQOff True subMode
+                      afterCommitE $ withAgent $ \a -> createConnectionAsync a (aCorrId cmdId) connId (chatHasNtfs chatSettings) SCMInvitation CR.IKPQOff True subMode
         _ -> messageError "x.grp.mem.intro can be only sent by host member"
 
     sendXGrpMemInv :: Int64 -> XGrpMemIntroCont -> CM ()

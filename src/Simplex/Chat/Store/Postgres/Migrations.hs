@@ -62,6 +62,7 @@ import Simplex.Chat.Store.Postgres.Migrations.M20261021_badge_subscriptions
 import Simplex.Chat.Store.Postgres.Migrations.M20261107_link_notices
 import Simplex.Chat.Store.Postgres.Migrations.M20261113_item_priority
 import Simplex.Chat.Store.Postgres.Migrations.M20261124_chat_list_indexes
+import Simplex.Chat.Store.Postgres.Migrations.M20261215_handled_rcv_msgs
 import Simplex.Messaging.Agent.Store.Shared (Migration (..))
 
 schemaMigrations :: [(String, Text, Maybe Text)]
@@ -123,7 +124,8 @@ schemaMigrations =
     ("20261021_badge_subscriptions", m20261021_badge_subscriptions, Just down_m20261021_badge_subscriptions),
     ("20261107_link_notices", m20261107_link_notices, Just down_m20261107_link_notices),
     ("20261113_item_priority", m20261113_item_priority, Just down_m20261113_item_priority),
-    ("20261124_chat_list_indexes", m20261124_chat_list_indexes, Just down_m20261124_chat_list_indexes)
+    ("20261124_chat_list_indexes", m20261124_chat_list_indexes, Just down_m20261124_chat_list_indexes),
+    ("20261215_handled_rcv_msgs", m20261215_handled_rcv_msgs, Just down_m20261215_handled_rcv_msgs)
   ]
 
 -- | The list of migrations in ascending order by date
