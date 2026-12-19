@@ -1,6 +1,7 @@
 {-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
@@ -50,7 +51,7 @@ where
 import Control.Concurrent (rtsSupportsBoundThreads)
 import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVar_, newMVar, withMVar)
 import Control.Exception (SomeException, bracketOnError, try)
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (forM, forM_, unless, void, when)
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import qualified Data.Aeson.TH as JQ
@@ -59,9 +60,9 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Internal as BI
-import qualified Data.ByteString.Lazy as LB
 import Data.Char (toLower)
 import Data.Int (Int64)
+import Data.Maybe (fromMaybe)
 import Data.Word (Word32, Word64, Word8)
 import Foreign (ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, touchForeignPtr, with, withForeignPtr)
 import qualified Foreign.Concurrent as FC
@@ -69,8 +70,10 @@ import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt (..), CSize (..))
 import Foreign.ForeignPtr.Unsafe (unsafeForeignPtrToPtr)
 import Simplex.Messaging.Parsers (dropPrefix, enumJSON)
-import System.IO (Handle, IOMode (..), SeekMode (..), hClose, hGetBuf, hSeek, openBinaryFile)
+import System.Directory (getTemporaryDirectory, removeFile)
+import System.IO (Handle, IOMode (..), SeekMode (..), hClose, hGetBuf, hSeek, openBinaryFile, openBinaryTempFile)
 import System.IO.Unsafe (unsafePerformIO)
+import System.Timeout (timeout)
 import UnliftIO (hFileSize, tryIO)
 
 #include "sandbox.h"
@@ -156,7 +159,7 @@ shareBox = FittedWithin 2000
 open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Frames))
 open limits input (boxWidth, boxHeight)
   | any (\side -> side < 1 || toInteger side > toInteger (maxBound :: Word32)) [boxWidth, boxHeight] = pure $ Left $ FRefused "invalid picture box"
-  | otherwise = oneLargeAtATime limits $ withSession CallDisplay limits input \session header fileBytes stepMs releaseInput -> do
+  | otherwise = withSession CallDisplay limits input \session header fileBytes stepMs releaseInput -> do
       let opened = openedAs fileBytes header
       (opened,) <$> startFrames session header stepMs (opened /= OpenedAnimation) releaseInput
   where
@@ -186,7 +189,7 @@ open limits input (boxWidth, boxHeight)
           }
 
 openHeader :: Limits -> Input -> IO (Either Failure (Opened, ImageHeader))
-openHeader limits input = oneLargeAtATime limits $ withSession CallHeader limits input \session header fileBytes _ _ ->
+openHeader limits input = withSession CallHeader limits input \session header fileBytes _ _ ->
   (openedAs fileBytes header, header) <$ liftIO (finalizeForeignPtr session)
 
 openedAs :: Int64 -> ImageHeader -> Opened
@@ -218,7 +221,7 @@ closeFrames :: Frames -> IO ()
 closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ finalizeForeignPtr session
 
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString]))
-prepare limits input box square outputs = oneLargeAtATime limits $ withSession CallPrepare limits input \session header fileBytes stepMs _ -> do
+prepare limits input box square outputs = withSession CallPrepare limits input \session header fileBytes stepMs _ -> do
   let opened = openedAs fileBytes header
       requested = outputs opened
       count = length requested
@@ -281,7 +284,7 @@ failureText = \case
 
 withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Int -> IO () -> ExceptT Failure IO a) -> IO (Either Failure a)
 withSession call limits@Limits {maxPixels, timeoutMs} input action =
-  withInput limits input \fileBytes openSandbox releaseInput -> withCallLimits call limits \l ->
+  withInput limits input \fileBytes openSandbox releaseInput -> oneLargeAtATime limits $ withCallLimits call limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracketOnError (openSandbox l sessionPtr header >>= \status -> (status,) <$> (peek sessionPtr >>= \s -> FC.newForeignPtr s (sandboxClose s >> releaseInput))) (finalizeForeignPtr . snd) \(status, session) -> do
         r <- runExceptT do
@@ -310,7 +313,7 @@ withInput limits@Limits {maxFileBytes} input action = case input of
     fromHandle h close =
       tryIO (hFileSize h) >>= \case
         Right size -> fromReader (fromInteger size) (\offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n) close
-        Left _ -> fromBytes . LB.toStrict =<< (LB.hGet h (fromIntegral maxFileBytes + 1) <* close)
+        Left _ -> withCopy limits h close fromHandle
     fromBytes bytes = within (fromIntegral $ B.length bytes) (pure ()) \fileBytes -> do
       let (buf, len) = BI.toForeignPtr0 bytes
       runOnce (touchForeignPtr buf) >>= action fileBytes (sandboxOpen (unsafeForeignPtrToPtr buf) (fromIntegral len))
@@ -318,6 +321,23 @@ withInput limits@Limits {maxFileBytes} input action = case input of
     within fileBytes close run
       | fileBytes > maxFileBytes = Left FTooLarge <$ close
       | otherwise = run fileBytes
+
+withCopy :: Limits -> Handle -> IO () -> (Handle -> IO () -> IO (Either Failure a)) -> IO (Either Failure a)
+withCopy Limits {maxFileBytes, timeoutMs} h close action = do
+  dir <- getTemporaryDirectory
+  bracketOnError (openBinaryTempFile dir "picture") remove \file@(_, copy) -> do
+    copied <- fromMaybe (Left $ FTransient "deadline exceeded") <$> timeout (timeoutMs * 1000) (copyTo copy 0)
+    close
+    either (\e -> Left e <$ remove file) (\_ -> action copy $ remove file) copied
+  where
+    remove (path, copy) = hClose copy >> void (tryIO $ removeFile path)
+    copyTo copy copied = do
+      chunk <- B.hGetSome h 65536
+      let total = copied + fromIntegral (B.length chunk)
+      if
+        | B.null chunk -> pure $ Right ()
+        | total > maxFileBytes -> pure $ Left FTooLarge
+        | otherwise -> B.hPut copy chunk >> copyTo copy total
 
 withReader :: Word64 -> ReadAt -> IO () -> (Opener -> IO () -> IO a) -> IO a
 withReader size readAt close action

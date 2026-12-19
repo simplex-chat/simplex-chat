@@ -7,6 +7,7 @@ import chat.simplex.common.platform.Log
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.*
+import android.system.Os
 import android.view.View
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.Composable
@@ -73,6 +74,7 @@ class SimplexApp: Application(), LifecycleEventObserver {
       }
     }
     context = this
+    Os.setenv("TMPDIR", cacheDir.absolutePath, true)
     initHaskell(packageName)
     initMultiplatform()
     reconfigureBroadcastReceivers()

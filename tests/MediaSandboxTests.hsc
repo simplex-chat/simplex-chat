@@ -40,13 +40,14 @@ import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
 import qualified Simplex.Messaging.Crypto as C
 import System.Directory (canonicalizePath, doesDirectoryExist, getSymbolicLinkTarget, listDirectory)
-import System.Environment (getEnvironment, getExecutablePath)
+import System.Environment (getEnvironment, getExecutablePath, setEnv)
 import System.Exit (ExitCode (..), die, exitSuccess)
 import System.FilePath ((</>))
+import System.IO (hClose)
 import System.IO.Error (tryIOError)
 import System.Info (os)
 import System.Mem (performMajorGC)
-import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
+import System.Process (CreateProcess (..), createPipe, proc, readCreateProcessWithExitCode)
 import qualified System.Timeout as T
 import Test.Hspec
 import qualified TurboJPEG2 as TJ2
@@ -109,6 +110,9 @@ mediaSandboxTests = do
     it "should prepare pictures fitted within a box, oriented and cropped to a square" testPrepareFitted
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
     it "should fail without a refusal when a read fails" testReaderFailures
+    it "should read a pipe through a temporary file, and refuse a pipe over maxFileBytes" $ alone "testPipeInputs"
+    it "should fail a stalled pipe at its deadline, while other picked calls run" $
+      if os == "mingw32" then pendingWith "a read of a pipe on Windows ends only when it returns" else alone "testStalledPipe"
   describe "bitmap file header" $
     it "should read a DIB with a core, info or V5 header, with and without a colour table, as its BMP file" testDib
 
@@ -123,7 +127,9 @@ aloneTests =
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
     ("testReplacedHandlers", testReplacedHandlers),
     ("testWorkerNotStored", testWorkerNotStored),
-    ("testCallerPriority", testCallerPriority)
+    ("testCallerPriority", testCallerPriority),
+    ("testPipeInputs", testPipeInputs),
+    ("testStalledPipe", testStalledPipe)
   ]
 
 alone :: String -> Expectation
@@ -1072,6 +1078,44 @@ testReaderFailures = do
         throwing = readerInput input \offset p n -> if toInteger offset + toInteger n > toInteger cut then fail "read failed" else bytesReader input offset p n
     void <$> framesOf defaultLimits wholeBox failing `shouldReturn` Left (FTransient "input read error")
     void <$> framesOf defaultLimits wholeBox throwing `shouldReturn` Left (FTransient "input read error")
+
+testPipeInputs :: IO ()
+testPipeInputs = withCopiesChecked do
+  jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
+  fromBytes <- framesOf pickedTest wholeBox (InputBytes jpeg)
+  piped jpeg \r -> framesOf pickedTest wholeBox (InputHandle r) `shouldReturn` fromBytes
+  piped (B.replicate 4097 0) \r -> void <$> framesOf pickedTest {maxFileBytes = 4096} wholeBox (InputHandle r) `shouldReturn` Left FTooLarge
+  where
+    piped bytes run = do
+      (r, w) <- createPipe
+      _ <- forkIO $ B.hPut w bytes >> hClose w
+      run r <* hClose r
+
+testStalledPipe :: IO ()
+testStalledPipe = withCopiesChecked do
+  jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
+  fromBytes <- framesOf pickedTest wholeBox (InputBytes jpeg)
+  (r, w) <- createPipe
+  stalled <- newEmptyMVar
+  _ <- forkIO $ putMVar stalled =<< timed (void <$> framesOf pickedTest {timeoutMs = 2000} wholeBox (InputHandle r))
+  threadDelay 200000
+  T.timeout 1000000 (framesOf pickedTest wholeBox (InputBytes jpeg)) `shouldReturn` Just fromBytes
+  isEmptyMVar stalled `shouldReturn` True
+  (result, waited) <- takeMVar stalled
+  result `shouldBe` Left (FTransient "deadline exceeded")
+  waited `shouldSatisfy` \s -> s > 1.5 && s < 4
+  hClose w
+  hClose r
+
+withCopiesChecked :: IO () -> IO ()
+withCopiesChecked run = withSystemTempDirectory "picture-copies" \dir -> do
+  setEnv "TMPDIR" dir
+  setEnv "TMP" dir
+  run
+  listDirectory dir `shouldReturn` []
+
+pickedTest :: Limits
+pickedTest = defaultLimits {memoryMB = 256}
 
 testDib :: IO ()
 testDib = do
