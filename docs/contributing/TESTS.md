@@ -266,7 +266,8 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
 - Checked: each `PreviewProvider` of apps/ios, rendered in the light and dark themes, equals its reference in [References](../../apps/ios/SimpleX%20Snapshots/References), within 8 of 255 per colour channel; previews marked `allSizes` are rendered at three content sizes. [SnapshotTests.swift](../../apps/ios/SimpleX%20Snapshots/SnapshotTests.swift) also contains assertion tests of layout functions, calls and VoIP pushes; the VoIP push tests require a running chat (`waitUntilChatActive`).
 - Write: a new `PreviewProvider` is added to `previewScenes()`, or to `EXCLUDED` of [check-previews.py](../../apps/ios/SimpleX%20Snapshots/check-previews.py) when its renders differ between runs; check-previews.py fails on a `#Preview`. A preview uses `previewDate` in place of the current time.
   `testPreviews` answers the previews' core requests from tests/fixtures/api/previews.json
-  and fails on a request without a recording, naming it;
+  and fails on a request without a recording, naming it,
+  except `/_network info`, which the app sends when the simulator's network changes;
   a new request is added to the recording test `/previews recorded for the apps/`
   (`testPreviewsFixture` in [MobileTests.hs](../../tests/MobileTests.hs)).
 - Record and check: `scripts/ci/snapshots-remote.py ios record|check`, as for [desktop](#desktop-snapshots).
