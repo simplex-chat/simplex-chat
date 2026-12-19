@@ -136,8 +136,8 @@ sequenceDiagram
   V->>V: cache hit: the bitmap shown at once
   V->>F: miss: the preview's header, chat_image_open in a box of 0 x 0, for the layout
   V->>V: placeholder: the preview for a picture, the default for an avatar or a link preview
-  V->>D: request by key, previews before pictures
-  D->>F: one decode per key, for all its requesters
+  V->>D: request by key and the screen's refused set, previews before pictures
+  D->>F: one decode per key and set, for all its requesters, its refusal kept in that set
   F-->>D: bitmap
   D-->>V: state set, recomposition
   V->>D: left the composition: an unstarted decode without requesters dropped
@@ -484,7 +484,7 @@ Host:
 | R3 | `/Image resize/`: `prepare` equals master's pipeline byte for byte, with master's packages as the reference, on tests/fixtures pictures and on generated ones, the largest output 1280 × 720: on x86-64, and on Linux aarch64, where GCC builds master's packages with Neon, except one output, preview-issue1.png as a JPEG within 10000 bytes, measured 1 byte smaller with a pixel difference of at most 2, and asserted within 0.1% of master's size and a pixel difference of 2; on other platforms, macOS aarch64 in the full matrix included, every output is asserted within these bounds and its comparison printed, until the first full-matrix run measures it, and then the assertion is tightened; master's packages built by Apple clang and the Android NDK, as in the phones' cores, are not measured, a condition of readiness with R8; `/Mobile API Tests/` for each export and status |
 | R4 | `testSharedPictureOverMemoryLeft` of PictureSandboxTests, with the share extension's ShareModel.swift compiled into SimpleX Snapshots: a picture over the memory left gives the alert and its file to send as a file, and within it the picture and its preview; the chats listed before their pictures are decoded: ShareModel publishes the chats as the core returns them, and each row of ShareView decodes its picture when it is shown |
 | R5 | sandbox tests: an endless loop ends at its deadline and an allocation over the limit is refused, on every CI platform, the core's Android and iOS compilers included |
-| R6 | app tests: a refused key is not decoded again while its chat stays open; it is decoded again in another chat, when its chat opens again, after the foreground or the wake, and in the chat list after a switch to another profile and back |
+| R6 | app tests: a refused key is not decoded again while its chat stays open; it is decoded again in another chat, when its chat opens again, after the foreground or the wake, and in the chat list after a switch to another profile and back; a key that the chat list and a chat request together is refused in both sets, and decoded again in neither while they stay open |
 | R7 | desktopTest and SimpleX Unit Tests: a sixth animation shows its first frame; the timing of section 2 |
 | R8 | `picture-bench` (tests/PictureBench.hs), on a dispatch of build.yml with input `bench`, at -O2, on Linux x86-64, Linux aarch64 and macOS aarch64: master's send, two decodes and resizes by master's code in tests/Simplex/Chat/Image.hs, against one `chat_prepare_image`, alternating on one runner, with the peak RSS of each in a child process, and the time of `chat_image_open` with its frame; its job summary is linked in the pull request's description; library patches each with their own A/B; the display against the platforms' decoders, and the NDK's clang, in parts 4 and 5; memory of 10, 20 and 40 animations on desktop and Android |
 | R11 | `/Mobile API Tests/`: both limit sets, the pixel limit of pictures from others in every format, picked animations beyond othersLimits opened as status 3 |

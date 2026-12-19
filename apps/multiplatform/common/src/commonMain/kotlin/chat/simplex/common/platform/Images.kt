@@ -177,19 +177,21 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
 fun decodeBase64Image(dataUri: String, width: Int): ImageBitmap? =
   (decodePicture(dataUri, null, picked = false, IntSize(width, MAX_PICTURE_SIDE)) as? PictureResult.Opened)?.value?.first
 
+data class PictureKey(val picture: String, val scope: PictureScope)
+
 class PictureLane<T> {
   internal val waiting = ArrayDeque<PictureRequest<T>>()
-  internal val requests = HashMap<String, PictureRequest<T>>()
+  internal val requests = HashMap<PictureKey, PictureRequest<T>>()
 }
 
-class PictureRequest<T> internal constructor(internal val key: String, private val decode: suspend () -> T) {
+class PictureRequest<T> internal constructor(internal val key: PictureKey, private val decode: suspend (PictureScope) -> T) {
   internal val result = CompletableDeferred<T>()
   internal var requesters = 1
   internal var started = false
 
   internal suspend fun run() {
     try {
-      result.complete(decode())
+      result.complete(decode(key.scope))
     } catch (e: Throwable) {
       result.completeExceptionally(e)
     }
@@ -217,7 +219,8 @@ object PictureDecoder {
     }
   }
 
-  suspend fun <T> decoded(lane: PictureLane<T>, key: String, decode: suspend () -> T): T {
+  suspend fun <T> decoded(lane: PictureLane<T>, picture: String, scope: PictureScope, decode: suspend (PictureScope) -> T): T {
+    val key = PictureKey(picture, scope)
     val request = synchronized(this) {
       lane.requests[key]?.also { it.requesters++ } ?: PictureRequest(key, decode).also {
         lane.requests[key] = it
@@ -247,7 +250,7 @@ fun rememberPreview(dataUri: String): ImageBitmap? {
   if (preview.value == null) {
     val scope = LocalPictureScope.current
     LaunchedEffect(dataUri) {
-      preview.value = PictureDecoder.decoded(PictureDecoder.previews, dataUri) { base64ToBitmap(dataUri, scope) }
+      preview.value = PictureDecoder.decoded(PictureDecoder.previews, dataUri, scope) { base64ToBitmap(dataUri, it) }
     }
   }
   return preview.value
@@ -256,7 +259,7 @@ fun rememberPreview(dataUri: String): ImageBitmap? {
 fun cachedPreviewOrDecode(dataUri: String, scope: PictureScope, onDecoded: () -> Unit): ImageBitmap? =
   cachedBase64Bitmap(dataUri) ?: null.also {
     withApi {
-      PictureDecoder.decoded(PictureDecoder.previews, dataUri) { base64ToBitmap(dataUri, scope) }
+      PictureDecoder.decoded(PictureDecoder.previews, dataUri, scope) { base64ToBitmap(dataUri, it) }
       if (cachedBase64Bitmap(dataUri) != null) onDecoded()
     }
   }

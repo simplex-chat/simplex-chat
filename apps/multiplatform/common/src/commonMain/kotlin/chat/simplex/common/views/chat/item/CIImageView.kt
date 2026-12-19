@@ -182,7 +182,7 @@ fun CIImageView(
 
   suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
     val filePath = getLoadedFilePath(file) ?: return null
-    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath") { getLoadedImage(file, shownSize, pictureScope) })
+    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath", pictureScope) { getLoadedImage(file, shownSize, it) })
   }
 
   val view = LocalMultiplatformView()

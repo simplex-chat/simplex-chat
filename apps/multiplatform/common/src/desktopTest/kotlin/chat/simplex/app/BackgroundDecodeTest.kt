@@ -284,6 +284,49 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aPreviewRefusedWhileTheChatListAndAChatRequestItTogetherIsKeptInBoth() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val decoded = Collections.synchronizedList(mutableListOf<String>())
+    val requested = CountDownLatch(1)
+    val shown = mutableStateOf(true)
+    val chatList = PictureScope()
+    val chat = PictureScope()
+    val pictures = FakePictures { source -> if (source == preview) 2 else null }
+    try {
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+        if (maxWidth != 0 || maxHeight != 0) {
+          decoded += source
+          requested.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+        }
+        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      }
+      ImageComposeScene(width = 100, height = 100, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        if (shown.value) {
+          CompositionLocalProvider(LocalPictureScope provides chatList) { ProfileImage(40.dp, preview) }
+          CompositionLocalProvider(LocalPictureScope provides chat) { ProfileImage(40.dp, preview) }
+        }
+      }.use { scene ->
+        until { synchronized(PictureDecoder) { PictureDecoder.previews.requests.values.sumOf { it.requesters } == 2 } }
+        requested.countDown()
+        scene.renderDecoded(0)
+        assertEquals(2, decoded.size, "not opened once for each screen")
+        shown.value = false
+        Snapshot.sendApplyNotifications()
+        scene.renderDecoded(0)
+        shown.value = true
+        Snapshot.sendApplyNotifications()
+        scene.renderDecoded(0)
+        assertEquals(2, decoded.size, "opened again while both screens stay open")
+      }
+    } finally {
+      requested.countDown()
+      pictures.close()
+    }
+  }
+
+  @Test
   fun aPreviewTheUiThreadMissesIsDecodedOffItAndReportedOnIt() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
@@ -328,9 +371,11 @@ class BackgroundDecodeTest {
     val id = UUID.randomUUID()
     val started = Collections.synchronizedList(mutableListOf<String>())
     val slots = listOf(CountDownLatch(1), CountDownLatch(1))
-    fun <T> request(lane: PictureLane<T>, key: String, value: T, slot: CountDownLatch? = null) = async(Dispatchers.Default) {
-      PictureDecoder.decoded(lane, "$id $key") {
-        started += key
+    val scope = PictureScope()
+    fun key(picture: String) = PictureKey("$id $picture", scope)
+    fun <T> request(lane: PictureLane<T>, picture: String, value: T, slot: CountDownLatch? = null) = async(Dispatchers.Default) {
+      PictureDecoder.decoded(lane, "$id $picture", scope) {
+        started += picture
         slot?.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
         value
       }
@@ -343,11 +388,11 @@ class BackgroundDecodeTest {
     val dropped = request(PictureDecoder.previews, "dropped", emptyPicture)
     until {
       synchronized(PictureDecoder) {
-        PictureDecoder.previews.requests["$id preview"]?.requesters == 2 && "$id dropped" in PictureDecoder.previews.requests && "$id picture" in PictureDecoder.pictures.requests
+        PictureDecoder.previews.requests[key("preview")]?.requesters == 2 && key("dropped") in PictureDecoder.previews.requests && key("picture") in PictureDecoder.pictures.requests
       }
     }
     dropped.cancelAndJoin()
-    assertFalse(synchronized(PictureDecoder) { "$id dropped" in PictureDecoder.previews.requests })
+    assertFalse(synchronized(PictureDecoder) { key("dropped") in PictureDecoder.previews.requests })
     slots[0].countDown()
     preview.await()
     slots[1].countDown()
