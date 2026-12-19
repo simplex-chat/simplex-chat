@@ -1,3 +1,4 @@
+{-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -13,17 +14,19 @@ import Control.Monad (forM, replicateM, replicateM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (shiftR, xor, (.&.))
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy as LB
-import Data.List (sort)
+import Data.List (intercalate, sort)
 import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
 import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory)
+import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, prepareOne)
+import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
 import System.Environment (getArgs, getExecutablePath)
-import System.FilePath ((</>))
+import System.FilePath (takeBaseName, (</>))
 import System.Info (arch, os)
 import System.Process (readProcess)
 import Text.Printf (printf)
@@ -36,6 +39,7 @@ main :: IO ()
 main =
   getArgs >>= \case
     ["--memory", variant, path] -> peakAfter variant path >>= print
+    ["--quality", corpus, out] -> quality corpus out
     [report] -> benchmark report
     _ -> benchmark "picture-bench.md"
 
@@ -73,6 +77,41 @@ benchmark report = do
 rounds, warmups :: Int
 rounds = 7
 warmups = 2
+
+quality :: FilePath -> FilePath -> IO ()
+quality corpus out = do
+  names <- sort <$> listDirectory corpus
+  rows <- fmap concat $ forM names \source -> do
+    input <- B.readFile $ corpus </> source
+    let name = takeBaseName source
+    createDirectoryIfMissing True $ out </> name
+    fmap concat $ forM qualityOutputs \(kind, output) -> forM [("master", masterOutput), ("branch", branchOutput)] \(pipeline, prepared) ->
+      prepared input output >>= \case
+        Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", "", e]
+        Right bytes -> case encodedBytes bytes of
+          Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", show (B.length bytes), e]
+          Right encoded -> do
+            let path = out </> name </> pipeline <> "-" <> kind <> (if "\x89PNG" `B.isPrefixOf` encoded then ".png" else ".jpg")
+            B.writeFile path encoded
+            pure $ intercalate "\t" [name, pipeline, kind, path, show (B.length bytes), ""]
+  writeFile (out </> "outputs.tsv") $ unlines rows
+  where
+    encodedBytes bytes
+      | "data:image/" `B.isPrefixOf` bytes = B64.decode $ B.drop 1 $ snd $ B.breakSubstring "," bytes
+      | otherwise = Right bytes
+
+qualityOutputs :: [(String, PrepareOutput)]
+qualityOutputs = [("largest", PrepareFile PrepareAuto 67108864), ("image", PrepareFile PrepareAuto 261120), ("preview", PrepareDataUri 14000)]
+
+masterOutput :: B.ByteString -> PrepareOutput -> IO (Either String B.ByteString)
+masterOutput input output = runExceptT $ do
+  (img, profile) <- ExceptT $ decodeResizable input
+  fmap LB.toStrict $ ExceptT $ case output of
+    PrepareDataUri maxSize -> resizeImageDataUri (fromIntegral maxSize) img profile
+    PrepareFile _ maxSize -> resizeImage (imageFormat img) (fromIntegral maxSize) img profile
+
+branchOutput :: B.ByteString -> PrepareOutput -> IO (Either String B.ByteString)
+branchOutput input = prepareOne pickedLimits (InputBytes input) False
 
 generated :: FilePath -> IO [Workload]
 generated dir = do
