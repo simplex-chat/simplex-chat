@@ -171,10 +171,10 @@ and armv7a for android.
   |---|---|---|
   | `linux-apps` (ubuntu-24.04) | kotlin, android, desktop-linux, a core change (`CORE_SOURCES`) | Kotlin tests and desktop snapshots; the desktop app with its OpenGL check and smoke test; the Android arm64 core and app in the emulator; on a push to master or stable, Kotlin alone |
   | `android-armv7a` (ubuntu-24.04) | android; a core change in the full matrix | the 32-bit core and app on the API 30 emulator |
-  | `ios` (macos-26) | ios, ios-sim; ios-core on a dispatch or a push; a core change in the full matrix; a push to master or stable | [ios](#ios) for ios; the simulator core, the app and its smoke test with images, for ios-sim, a core change and a push; the previews for ios-sim; the Nix iOS cores for ios-core |
+  | `ios` (macos-26) | ios, ios-sim; ios-core on a dispatch or a push; a core change in the full matrix; a push to master or stable | [ios](#ios) for ios; the simulator core, the app, its smoke test with images and the snapshot tests other than the previews, for ios-sim, a core change and a push; the Nix iOS cores for ios-core |
 
   The desktop core library comes from the cache that build-linux saves; for a core change, linux-apps waits for it.
-  The simulator core is built at -O0 from the cabal store and build directory that a push to master or stable saves.
+  The simulator core is built at -O0 with the GHC, cabal store and build directory that a push to master or stable saves.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
 #### packages
@@ -360,6 +360,7 @@ with inputs that are off by default and combine.
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), with the scripted test on API 30, without images |
+| `previews` | also the app with stub libraries, its unit tests and the previews | — | — |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 

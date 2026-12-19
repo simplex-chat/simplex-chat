@@ -11,6 +11,10 @@ on:
         description: Start the test backend
         type: boolean
         default: false
+      previews:
+        description: Also render the previews with stub libraries
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +28,7 @@ jobs:
   ios:
     uses: ./.github/workflows/ios.yml
     with:
+      stubs: ${{ inputs.previews }}
       core: true
-      previews: true
       claude: ${{ inputs.claude }}
       backend: ${{ inputs.backend }}
