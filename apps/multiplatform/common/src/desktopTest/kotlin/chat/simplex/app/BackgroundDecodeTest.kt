@@ -327,6 +327,42 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aNotificationIconIsDecodedOnceOffItsCallersThreadAtTheSizeOfAnIconAndItsRefusalKept() {
+    awaitDecodes()
+    val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 600, 400))
+    val refused = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.BLUE))
+    val cached = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN))
+    val opens = Collections.synchronizedList(mutableListOf<Pair<String, IntSize>>())
+    val pictures = FakePictures { source -> if (source == refused) 2 else null }
+    try {
+      val decodes = recordDecodes(emptyMap())
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+        opens += source to IntSize(maxWidth, maxHeight)
+        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      }
+      val scope = PictureScope()
+      val (decoded, caller) = runBlocking { notificationIcon(icon, scope) to Thread.currentThread() }
+      assertEquals(256 to 171, decoded?.let { it.width to it.height })
+      assertEquals(listOf(icon to IntSize(256, 256)), opens.toList())
+      assertTrue(decodes.isNotEmpty())
+      assertTrue(decodes.none { it == caller }, "decoded on its caller's thread")
+      assertEquals(decoded, runBlocking { notificationIcon(icon, scope) })
+      assertEquals(decoded, cachedNotificationIcon(icon))
+      assertEquals(1, opens.size, "a decoded icon decoded again")
+      assertNull(runBlocking { notificationIcon(refused, scope) })
+      assertNull(runBlocking { notificationIcon(refused, scope) })
+      assertEquals(1, opens.count { it.first == refused }, "opened again after its refusal")
+      base64ToBitmap(cached, scope)
+      val opened = opens.size
+      assertNotNull(runBlocking { notificationIcon(cached, scope) })
+      assertEquals(opened, opens.size, "a cached preview decoded again")
+    } finally {
+      pictures.close()
+    }
+  }
+
+  @Test
   fun aPreviewTheUiThreadMissesIsDecodedOffItAndReportedOnIt() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))

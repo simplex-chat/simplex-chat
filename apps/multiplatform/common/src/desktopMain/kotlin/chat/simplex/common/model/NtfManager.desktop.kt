@@ -11,10 +11,13 @@ import com.sshtools.twoslices.*
 import com.sshtools.twoslices.impl.NotificationCenterToaster
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.*
 import java.awt.TrayIcon.MessageType
 import java.io.File
 import javax.imageio.ImageIO
+
+private const val NOTIFICATION_ICON_WAIT_MS = 1_000L
 
 object NtfManager {
   private val prevNtfs = arrayListOf<Pair<Pair<Long, ChatId>, Slice>>()
@@ -38,17 +41,15 @@ object NtfManager {
       generalGetString(MR.strings.notification_preview_somebody)
     else
       invitation.contact.displayName
-    val largeIcon = if (image == null || previewMode == NotificationPreviewMode.HIDDEN.name)
-      MR.images.icon_foreground_common.image.toComposeImageBitmap()
-    else
-      base64ToBitmap(image, PictureScope())
-
     val actions = listOf(
       generalGetString(MR.strings.accept) to { ntfManager.acceptCallAction(invitation.contact.id) },
       generalGetString(MR.strings.reject) to { ChatModel.callManager.endCall(invitation = invitation) }
     )
-    displayNotificationViaLib(invitation.user.userId, contactId, title, text, prepareIconPath(largeIcon), actions) {
-      ntfManager.openChatAction(invitation.user.userId, contactId)
+    withNotificationIcon(image.takeIf { previewMode != NotificationPreviewMode.HIDDEN.name }) { icon ->
+      val largeIcon = icon ?: MR.images.icon_foreground_common.image.toComposeImageBitmap()
+      displayNotificationViaLib(invitation.user.userId, contactId, title, text, prepareIconPath(largeIcon), actions) {
+        ntfManager.openChatAction(invitation.user.userId, contactId)
+      }
     }
     return true
   }
@@ -102,14 +103,20 @@ object NtfManager {
     val previewMode = appPreferences.notificationPreviewMode.get()
     val title = if (previewMode == NotificationPreviewMode.HIDDEN.name) generalGetString(MR.strings.notification_preview_somebody) else displayName
     val content = if (previewMode != NotificationPreviewMode.MESSAGE.name) generalGetString(MR.strings.notification_preview_new_message) else msgText
-    val largeIcon = when {
-      actions.isEmpty() -> null
-      image == null || previewMode == NotificationPreviewMode.HIDDEN.name -> MR.images.icon_foreground_common.image.toComposeImageBitmap()
-      else -> base64ToBitmap(image, appPictureScope)
+    withNotificationIcon(image.takeIf { actions.isNotEmpty() && previewMode != NotificationPreviewMode.HIDDEN.name }) { icon ->
+      val largeIcon = if (actions.isEmpty()) null else icon ?: MR.images.icon_foreground_common.image.toComposeImageBitmap()
+      displayNotificationViaLib(user.userId, chatId, title, content, prepareIconPath(largeIcon), actions.map { it.first.name to it.second }) {
+        ntfManager.openChatAction(user.userId, chatId)
+      }
     }
+  }
 
-    displayNotificationViaLib(user.userId, chatId, title, content, prepareIconPath(largeIcon), actions.map { it.first.name to it.second }) {
-      ntfManager.openChatAction(user.userId, chatId)
+  private fun withNotificationIcon(image: String?, display: (ImageBitmap?) -> Unit) {
+    val cached = image?.let(::cachedNotificationIcon)
+    if (image == null || cached != null) {
+      display(cached)
+    } else {
+      withBGApi { display(withTimeoutOrNull(NOTIFICATION_ICON_WAIT_MS) { notificationIcon(image, appPictureScope) }) }
     }
   }
 

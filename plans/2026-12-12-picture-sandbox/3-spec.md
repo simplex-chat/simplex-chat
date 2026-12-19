@@ -99,7 +99,8 @@ A refused picture in a funnel (R6): the funnel keeps the key (data URI, or file 
 in the set of the chat or screen that shows the picture; a key in the set returns the error placeholder without a call.
 Each chat and screen has its own set, new when it opens: a chat's, each time the chat opens;
 the chat list's, new for each profile; each modal screen's, the full screen included;
-on Android and desktop also a call notification's, and message notifications and other pictures use the app's set.
+on Android also the ongoing call's notification's; notifications of messages and call invitations,
+and other pictures, use the app's set.
 All sets are cleared when the app returns to the foreground (Android, iOS) and when the system wakes (desktop);
 a refusal during a decode across a sleep is not kept.
 On Android and desktop, a set is a `PictureScope`, which a screen provides as `LocalPictureScope`.
@@ -141,6 +142,23 @@ sequenceDiagram
   F-->>D: bitmap
   D-->>V: state set, recomposition
   V->>D: left the composition: an unstarted decode without requesters dropped
+```
+
+The picture of a notification, Android and desktop:
+
+```mermaid
+sequenceDiagram
+  participant L as Receive loop
+  participant N as NtfManager
+  participant D as PictureDecoder, 2 workers
+  participant S as System
+  L->>N: message or call invitation
+  N->>N: cache hit: the sender's picture, else the app icon
+  N->>S: Android: posted at once
+  N->>D: miss: decode in a box of 256 x 256, its refusal kept in the app's set
+  D-->>N: icon, kept with the last 16
+  N->>S: Android: posted again without an alert, unless cancelled, dismissed or replaced
+  N->>S: desktop: posted with the icon, or after 1 s with the app icon
 ```
 
 Sending, picked, pasted, dropped, camera or shared:
@@ -447,6 +465,7 @@ Host:
 | `androidMain/.../item/CIImageView.android.kt`, `ImageFullScreenView.android.kt` | Coil's painters (:36-60; :29-35) replaced by the player of `AnimatedImage.kt` |
 | `commonMain/.../platform/Images.kt`, `commonMain/.../item/CIImageView.kt`, `CIVideoView.kt`, `FramedItemView.kt`, `ImageFullScreenView.kt`, `commonMain/.../chatlist/ChatPreviewView.kt`, `commonMain/.../helpers/ChatInfoImage.kt`, `LinkPreviews.kt`, `commonMain/.../chat/ComposeImageView.kt` | previews and chat pictures decoded off the UI thread, as the flow "Display in a Kotlin view": `rememberPreview`, `previewSize` through `pictureSize`, which reads only the header (a box of 0 × 0), `cachedLoadedImage`, and `PictureDecoder` on `Dispatchers.IO`; `Base64AsyncImage` and the `async` parameter of `ProfileImage` removed; a video's player composed once its preview is decoded |
 | `android/.../app/CallService.kt`, `commonMain/.../usersettings/Appearance.kt`, `commonMain/.../helpers/ThemeModeEditor.kt`, `ChatWallpaper.kt` | the call's notification shows the contact's cached picture, else the app icon until `cachedPreviewOrDecode` decodes the picture and the notification is posted again; a theme's wallpaper decoded for export and import, and a custom wallpaper read when its type is chosen, in coroutines off the UI thread (`WallpaperType.loadImage`); the color editor's wallpaper through `loadedImage` |
+| `android/.../model/NtfManager.android.kt`, `desktopMain/.../model/NtfManager.desktop.kt`, `commonMain/.../platform/Images.kt` | a notification of a message or a call invitation shows the sender's cached picture, else the app icon, without a decode on the thread that posts it: `notificationIcon` decodes the picture in a box of 256 × 256 on `PictureDecoder`, keeping its refusal in the app's set and the last 16 icons; on Android the notification is posted at once and posted again with the picture, without a second alert, unless it was cancelled, dismissed or replaced; on desktop, whose notifications cannot be changed, it is posted once the picture is decoded, or after 1 s with the app icon |
 | `commonMain/.../chat/ChatView.kt`, `commonMain/.../item/ImageFullScreenView.kt` | the gallery's picture (`getMedia`, :3696) found without a decode; the full screen shows the chat's cached picture, else the preview, until its own decode at full size off the UI thread, which a cached picture of the header's size replaces; a picture that does not decode keeps the chat's picture, else its page is dropped, as when `getMedia` returns null |
 | `desktopMain/.../platform/Images.desktop.kt`, `desktopMain/.../helpers/Utils.desktop.kt` | the caches bounded by bytes: 64 MiB of previews in place of 200, 128 MiB of pictures in place of 30 |
 | `desktopMain/.../platform/AnimatedImage.desktop.kt` | renamed to `commonMain/.../platform/AnimatedImage.kt`, a file rename (D15); frames from the core in place of Skia's `Codec` (:76); at most five playing |
@@ -485,7 +504,7 @@ Host:
 | R3 | `/Image resize/`: `prepare` equals master's pipeline byte for byte, with master's packages as the reference, on tests/fixtures pictures and on generated ones, the largest output 1280 × 720: on x86-64, and on Linux aarch64, where GCC builds master's packages with Neon, except one output, preview-issue1.png as a JPEG within 10000 bytes, measured 1 byte smaller with a pixel difference of at most 2, and asserted within 0.1% of master's size and a pixel difference of 2; on other platforms, macOS aarch64 in the full matrix included, every output is asserted within these bounds and its comparison printed, until the first full-matrix run measures it, and then the assertion is tightened; master's packages built by Apple clang and the Android NDK, as in the phones' cores, are not measured, a condition of readiness with R8; `/Mobile API Tests/` for each export and status |
 | R4 | `testSharedPictureOverMemoryLeft` of PictureSandboxTests, with the share extension's ShareModel.swift compiled into SimpleX Snapshots: a picture over the memory left gives the alert and its file to send as a file, and within it the picture and its preview; the chats listed before their pictures are decoded: ShareModel publishes the chats as the core returns them, and each row of ShareView decodes its picture when it is shown |
 | R5 | sandbox tests: an endless loop ends at its deadline and an allocation over the limit is refused, on every CI platform, the core's Android and iOS compilers included |
-| R6 | app tests: a refused key is not decoded again while its chat stays open; it is decoded again in another chat, when its chat opens again, after the foreground or the wake, and in the chat list after a switch to another profile and back; a key that the chat list and a chat request together is refused in both sets, and decoded again in neither while they stay open |
+| R6 | app tests: a refused key is not decoded again while its chat stays open; it is decoded again in another chat, when its chat opens again, after the foreground or the wake, and in the chat list after a switch to another profile and back; a key that the chat list and a chat request together is refused in both sets, and decoded again in neither while they stay open; a notification's picture is decoded once, off the thread that posts the notification, in a box of 256 × 256, and not again after its refusal |
 | R7 | desktopTest and SimpleX Unit Tests: a sixth animation shows its first frame; the timing of section 2 |
 | R8 | `picture-bench` (tests/PictureBench.hs), on a dispatch of build.yml with input `bench`, at -O2, on Linux x86-64, Linux aarch64 and macOS aarch64: master's send, two decodes and resizes by master's code in tests/Simplex/Chat/Image.hs, against one `chat_prepare_image`, alternating on one runner, with the peak RSS of each in a child process, and the time of `chat_image_open` with its frame; its job summary is linked in the pull request's description; library patches each with their own A/B; the display against the platforms' decoders, and the NDK's clang, in parts 4 and 5; memory of 10, 20 and 40 animations on desktop and Android |
 | R11 | `/Mobile API Tests/`: both limit sets, the pixel limit of pictures from others in every format, picked animations beyond othersLimits opened as status 3 |

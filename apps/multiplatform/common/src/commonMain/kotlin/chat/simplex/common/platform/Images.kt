@@ -52,9 +52,13 @@ const val MAX_PICTURE_SIDE = 4320
 
 private const val MAX_SOURCE_SIDE = 16384
 
+private const val NOTIFICATION_ICON_SIDE = 256
+
 val pictureBox = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
 
 val sourceBox = IntSize(MAX_SOURCE_SIDE, MAX_SOURCE_SIDE)
+
+private val iconBox = IntSize(NOTIFICATION_ICON_SIDE, NOTIFICATION_ICON_SIDE)
 
 fun coverBox(side: Int, shown: IntSize): IntSize =
   if (shown.width >= shown.height) IntSize(MAX_SOURCE_SIDE, side) else IntSize(side, MAX_SOURCE_SIDE)
@@ -267,6 +271,17 @@ fun cachedPreviewOrDecode(dataUri: String, scope: PictureScope, onDecoded: () ->
       if (cachedBase64Bitmap(dataUri) != null) onDecoded()
     }
   }
+
+private val notificationIcons: MutableMap<String, ImageBitmap> = Collections.synchronizedMap(object : LinkedHashMap<String, ImageBitmap>(16, 0.75f, true) {
+  override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>): Boolean = size > 16
+})
+
+fun cachedNotificationIcon(dataUri: String): ImageBitmap? = cachedBase64Bitmap(dataUri) ?: notificationIcons[dataUri]
+
+suspend fun notificationIcon(dataUri: String, scope: PictureScope): ImageBitmap? =
+  cachedNotificationIcon(dataUri) ?: PictureDecoder.decoded(PictureDecoder.pictures, "icon $dataUri", scope) {
+    decodeReceivedPicture(dataUri, dataUri, null, iconBox, it)?.also { (icon) -> notificationIcons[dataUri] = icon }
+  }?.first
 
 private val previewSizes: MutableMap<String, IntSize> = Collections.synchronizedMap(object : LinkedHashMap<String, IntSize>(1000, 0.75f, true) {
   override fun removeEldestEntry(eldest: Map.Entry<String, IntSize>): Boolean = size > 1000

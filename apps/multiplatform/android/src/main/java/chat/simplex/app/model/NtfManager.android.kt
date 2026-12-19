@@ -23,6 +23,7 @@ import chat.simplex.common.views.call.CallMediaType
 import chat.simplex.common.views.call.RcvCallInvitation
 import kotlinx.datetime.Clock
 import chat.simplex.res.*
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
 object NtfManager {
@@ -52,6 +53,7 @@ object NtfManager {
   // (UserId, ChatId) -> Time
   private var prevNtfTime = ConcurrentHashMap<Pair<Long, ChatId>, Long>()
   private val msgNtfTimeoutMs = 30000L
+  private val iconUpdates: MutableMap<Int, NotificationCompat.Builder> = Collections.synchronizedMap(HashMap())
 
   init {
     if (areNotificationsEnabledInSystem()) createNtfChannelsMaybeShowAlert()
@@ -75,6 +77,7 @@ object NtfManager {
 
   fun cancelNotificationsForChat(chatId: String) {
     prevNtfTime.keys.firstOrNull { it.second == chatId }?.let { prevNtfTime.remove(it) }
+    iconUpdates.remove(chatId.hashCode())
     manager.cancel(chatId.hashCode())
     val msgNtfs = manager.activeNotifications.filter { ntf ->
       ntf.notification.channelId == MessageChannel
@@ -88,6 +91,7 @@ object NtfManager {
   fun cancelNotificationsForUser(userId: Long) {
     prevNtfTime.keys.filter { it.first == userId }.forEach {
       prevNtfTime.remove(it)
+      iconUpdates.remove(it.second.hashCode())
       manager.cancel(it.second.hashCode())
     }
     val msgNtfs = manager.activeNotifications.filter { ntf ->
@@ -108,11 +112,9 @@ object NtfManager {
     val previewMode = appPreferences.notificationPreviewMode.get()
     val title = if (previewMode == NotificationPreviewMode.HIDDEN.name) generalGetString(MR.strings.notification_preview_somebody) else displayName
     val content = if (previewMode != NotificationPreviewMode.MESSAGE.name) generalGetString(MR.strings.notification_preview_new_message) else msgText
-    val largeIcon = when {
-      actions.isEmpty() -> null
-      image == null || previewMode == NotificationPreviewMode.HIDDEN.name -> BitmapFactory.decodeResource(context.resources, R.drawable.icon)
-      else -> base64ToBitmap(image, appPictureScope).asAndroidBitmap()
-    }
+    val iconImage = image.takeIf { actions.isNotEmpty() && previewMode != NotificationPreviewMode.HIDDEN.name }
+    val cachedIcon = iconImage?.let(::cachedNotificationIcon)
+    val largeIcon = if (actions.isEmpty()) null else cachedIcon?.asAndroidBitmap() ?: BitmapFactory.decodeResource(context.resources, R.drawable.icon)
     val builder = NotificationCompat.Builder(context, MessageChannel)
       .setContentTitle(title)
       .setContentText(content)
@@ -148,6 +150,7 @@ object NtfManager {
       .setContentIntent(chatPendingIntent(ShowChatsAction, null))
       .build()
 
+    if (iconImage != null && cachedIcon == null) iconUpdates[chatId.hashCode()] = builder else iconUpdates.remove(chatId.hashCode())
     with(NotificationManagerCompat.from(context)) {
       // using cInfo.id only shows one notification per chat and updates it when the message arrives
       if (ActivityCompat.checkSelfPermission(SimplexApp.context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
@@ -155,6 +158,7 @@ object NtfManager {
         notify(0, summary)
       }
     }
+    if (iconImage != null && cachedIcon == null) updateLargeIcon(chatId.hashCode(), builder, iconImage, 0)
   }
 
   fun notifyCallInvitation(invitation: RcvCallInvitation): Boolean {
@@ -200,10 +204,9 @@ object NtfManager {
       generalGetString(MR.strings.notification_preview_somebody)
     else
       invitation.contact.displayName
-    val largeIcon = if (image == null || previewMode == NotificationPreviewMode.HIDDEN.name)
-      BitmapFactory.decodeResource(context.resources, R.drawable.icon)
-    else
-      base64ToBitmap(image, PictureScope()).asAndroidBitmap()
+    val iconImage = image.takeIf { previewMode != NotificationPreviewMode.HIDDEN.name }
+    val cachedIcon = iconImage?.let(::cachedNotificationIcon)
+    val largeIcon = cachedIcon?.asAndroidBitmap() ?: BitmapFactory.decodeResource(context.resources, R.drawable.icon)
 
     ntfBuilder = ntfBuilder
       .setContentTitle(title)
@@ -217,12 +220,27 @@ object NtfManager {
     val notification = ntfBuilder.build()
     // This makes notification sound and vibration repeat endlessly
     notification.flags = notification.flags or NotificationCompat.FLAG_INSISTENT
+    if (iconImage != null && cachedIcon == null) iconUpdates[CallNotificationId] = ntfBuilder else iconUpdates.remove(CallNotificationId)
     with(NotificationManagerCompat.from(context)) {
       if (ActivityCompat.checkSelfPermission(SimplexApp.context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
         notify(CallNotificationId, notification)
       }
     }
+    if (iconImage != null && cachedIcon == null) updateLargeIcon(CallNotificationId, ntfBuilder, iconImage, NotificationCompat.FLAG_INSISTENT)
     return true
+  }
+
+  private fun updateLargeIcon(id: Int, builder: NotificationCompat.Builder, image: String, flags: Int) {
+    withBGApi {
+      val icon = notificationIcon(image, appPictureScope)
+      synchronized(iconUpdates) {
+        if (iconUpdates.remove(id, builder) && icon != null && manager.activeNotifications.any { it.id == id } && ActivityCompat.checkSelfPermission(SimplexApp.context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+          val notification = builder.setLargeIcon(icon.asAndroidBitmap()).setOnlyAlertOnce(true).build()
+          notification.flags = notification.flags or flags
+          NotificationManagerCompat.from(context).notify(id, notification)
+        }
+      }
+    }
   }
 
   fun showMessage(title: String, text: String) {
@@ -258,10 +276,12 @@ object NtfManager {
   }
 
   fun cancelCallNotification() {
+    iconUpdates.remove(CallNotificationId)
     manager.cancel(CallNotificationId)
   }
 
   fun cancelAllNotifications() {
+    iconUpdates.clear()
     manager.cancelAll()
   }
 
