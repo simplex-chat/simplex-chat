@@ -462,12 +462,14 @@ static int unsupported(sandbox *session, uint32_t address)
 
 static int trapped(sandbox *session)
 {
+  char too_large[SANDBOX_MESSAGE_SIZE];
+
   if (session->env.stopped)
     return failure(session, session->env.stopped);
   if (session->grow_failed)
     return failure(session, session->grow_failed);
   if (session->trap == WASM_RT_TRAP_UNREACHABLE && session->instantiated && copy_guest_message(session, session->message_address))
-    return strcmp(session->message, sandbox_status_message(SANDBOX_MEMORY_LIMIT)) ? SANDBOX_DECODER : SANDBOX_MEMORY_LIMIT;
+    return copy_guest_text(session, session->too_large_address, too_large) && !strcmp(session->message, too_large) ? SANDBOX_MEMORY_LIMIT : SANDBOX_DECODER;
   return failure(session, SANDBOX_TRAP);
 }
 
