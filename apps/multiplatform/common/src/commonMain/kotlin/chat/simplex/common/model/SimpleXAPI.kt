@@ -2314,8 +2314,9 @@ object ChatController {
     return if (r is API.Result && r.res is CR.SndStandaloneFileCreated) {
       r.res.fileTransferMeta to null
     } else {
-      Log.e(TAG, "uploadStandaloneFile error: $r")
-      null to r.toString()
+      val errMsg = "${r.responseType}: ${r.details}"
+      Log.e(TAG, "uploadStandaloneFile error: $errMsg")
+      null to errMsg
     }
   }
 
@@ -2324,8 +2325,9 @@ object ChatController {
     return if (r is API.Result && r.res is CR.RcvStandaloneFileCreated) {
       r.res.rcvFileTransfer to null
     } else {
-      Log.e(TAG, "downloadStandaloneFile error: $r")
-      null to r.toString()
+      val errMsg = "${r.responseType}: ${r.details}"
+      Log.e(TAG, "downloadStandaloneFile error: $errMsg")
+      null to errMsg
     }
   }
 
@@ -2334,7 +2336,7 @@ object ChatController {
     return if (r is API.Result && r.res is CR.StandaloneFileInfo) {
       r.res.fileMeta
     } else {
-      Log.e(TAG, "standaloneFileInfo error: $r")
+      Log.e(TAG, "standaloneFileInfo error: ${r.responseType}: ${r.details}")
       null
     }
   }
@@ -7322,7 +7324,7 @@ sealed class CR {
     is ChatTags -> withUser(user, "userTags: ${json.encodeToString(userTags)}")
     is ApiChatItemInfo -> withUser(user, "chatItem: ${json.encodeToString(chatItem)}\n${json.encodeToString(chatItemInfo)}")
     is ServerTestResult -> withUser(user, "server: $testServer\nresult: ${json.encodeToString(testFailure)}")
-    is ChatRelayTestResult -> withUser(user, "relayProfile: $relayProfile\ntestFailure: $relayTestFailure")
+    is ChatRelayTestResult -> withUser(user, "relayProfile: $relayProfile\ntestFailure: ${json.encodeToString(relayTestFailure)}")
     is ServerOperatorConditions -> "conditions: ${json.encodeToString(conditions)}"
     is UserServers -> withUser(user, "userServers: ${json.encodeToString(userServers)}")
     is UserServersValidation -> withUser(user, "serverErrors: ${json.encodeToString(serverErrors)}")
@@ -7384,7 +7386,7 @@ sealed class CR {
     is ContactUpdated -> withUser(user, json.encodeToString(toContact))
     is NameMoved -> withUser(user, "contactIds: $contactIds\ngroupIds: $groupIds")
     is GroupMemberUpdated -> withUser(user, "groupInfo: $groupInfo\nfromMember: $fromMember\ntoMember: $toMember")
-    is SubscriptionStatusEvt -> "subscriptionStatus $subscriptionStatus\nconnections: $connections"
+    is SubscriptionStatusEvt -> "subscriptionStatus ${json.encodeToString(subscriptionStatus)}\nconnections: $connections"
     is ChatInfoUpdated -> withUser(user, json.encodeToString(chatInfo))
     is NewChatItems -> withUser(user, chatItems.joinToString("\n") { json.encodeToString(it) })
     is ChatMsgContent -> withUser(user, msgContent.toString())
@@ -7398,10 +7400,10 @@ sealed class CR {
     is ForwardPlan -> withUser(user, "itemsCount: $itemsCount\nchatItemIds: ${json.encodeToString(chatItemIds)}\nforwardConfirmation: ${json.encodeToString(forwardConfirmation)}")
     is GroupCreated -> withUser(user, json.encodeToString(groupInfo))
     is PublicGroupCreated -> withUser(user, "groupInfo: $groupInfo\ngroupLink: $groupLink\ngroupRelays: $groupRelays")
-    is PublicGroupCreationFailed -> withUser(user, "addRelayResults: $addRelayResults")
+    is PublicGroupCreationFailed -> withUser(user, "addRelayResults: ${json.encodeToString(addRelayResults)}")
     is GroupRelays -> withUser(user, "groupInfo: $groupInfo\ngroupRelays: $groupRelays")
     is GroupRelaysAdded -> withUser(user, "groupInfo: $groupInfo\ngroupLink: $groupLink\ngroupRelays: $groupRelays")
-    is GroupRelaysAddFailed -> withUser(user, "addRelayResults: $addRelayResults")
+    is GroupRelaysAddFailed -> withUser(user, "addRelayResults: ${json.encodeToString(addRelayResults)}")
     is SentGroupInvitation -> withUser(user, "groupInfo: $groupInfo\ncontact: $contact\nmember: $member")
     is UserAcceptedGroupSent -> json.encodeToString(groupInfo)
     is GroupLinkConnecting -> withUser(user, "groupInfo: $groupInfo\nhostMember: $hostMember")
@@ -7499,7 +7501,7 @@ sealed class CR {
           (if (remoteCtrl_ == null) "null" else json.encodeToString(remoteCtrl_)) +
           "\nsessionCode: $sessionCode"
     is RemoteCtrlConnected -> json.encodeToString(remoteCtrl)
-    is RemoteCtrlStopped -> "rcsState: $rcsState\nrcsStopReason: $rcStopReason"
+    is RemoteCtrlStopped -> "rcsState: ${json.encodeToString(rcsState)}\nrcsStopReason: ${json.encodeToString(rcStopReason)}"
     is ContactPQAllowed -> withUser(user, "contact: ${contact.id}\npqEncryption: $pqEncryption")
     is ContactPQEnabled -> withUser(user, "contact: ${contact.id}\npqEnabled: $pqEnabled")
     is AgentSubsTotal -> withUser(user, "subsTotal: ${subsTotal}\nhasSession: $hasSession")
@@ -8752,9 +8754,9 @@ sealed class XFTPErrorType {
 @Serializable
 sealed class ProxyClientError {
   val string: String get() = when (this) {
-    is ProxyProtocolError -> "ProxyProtocolError $protocolErr"
+    is ProxyProtocolError -> "ProxyProtocolError ${protocolErr.string}"
     is ProxyUnexpectedResponse -> "ProxyUnexpectedResponse $responseStr"
-    is ProxyResponseError -> "ProxyResponseError $responseErr"
+    is ProxyResponseError -> "ProxyResponseError ${responseErr.string}"
   }
   @Serializable @SerialName("protocolError") class ProxyProtocolError(val protocolErr: SMPErrorType): ProxyClientError()
   @Serializable @SerialName("unexpectedResponse") class ProxyUnexpectedResponse(val responseStr: String): ProxyClientError()
@@ -8770,7 +8772,7 @@ sealed class RCErrorType {
     is NEW_CONTROLLER -> "NEW_CONTROLLER"
     is NOT_DISCOVERED -> "NOT_DISCOVERED"
     is TLS_START_FAILED -> "TLS_START_FAILED"
-    is EXCEPTION -> "EXCEPTION $EXCEPTION"
+    is EXCEPTION -> "EXCEPTION $exception"
     is CTRL_AUTH -> "CTRL_AUTH"
     is CTRL_NOT_FOUND -> "CTRL_NOT_FOUND"
     is CTRL_ERROR -> "CTRL_ERROR $ctrlErr"

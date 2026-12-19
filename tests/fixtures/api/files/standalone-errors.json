@@ -1,0 +1,25 @@
+{
+  "commands": {
+    "/_download 2 simplex:/file#/?desc=DESCRIPTION ./tests/tmp/logo.jpg": {
+      "error": {
+        "errorType": {
+          "activeUserId": 1,
+          "commandUserId": 2,
+          "type": "differentActiveUser"
+        },
+        "type": "error"
+      }
+    },
+    "/_upload 1 ./tests/fixtures/missing.jpg": {
+      "error": {
+        "errorType": {
+          "message": "./tests/fixtures/missing.jpg: getFileSize:getFileStatus: does not exist (No such file or directory)",
+          "type": "exception"
+        },
+        "type": "error"
+      }
+    }
+  },
+  "markdown": {},
+  "uris": {}
+}

@@ -10,6 +10,7 @@ import chat.simplex.common.views.helpers.DatabaseUtils.randomDatabasePassword
 import chat.simplex.common.views.onboarding.OnboardingStage
 import chat.simplex.res.*
 import kotlinx.coroutines.*
+import kotlinx.serialization.encodeToString
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -125,7 +126,7 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
     chatModel.chatDbEncrypted.value = dbKey != ""
     chatModel.chatDbStatus.value = res
     if (res != DBMigrationResult.OK) {
-      Log.d(TAG, "Unable to migrate successfully: $res")
+      Log.d(TAG, "Unable to migrate successfully: ${json.encodeToString(res)}")
       if (!appPrefs.newDatabaseInitialized.get() && DatabaseUtils.hasOnlyOneDatabase(dataDir.absolutePath)) {
         if (chatModel.incompleteInitializedDbRemoved.value) {
           Log.d(TAG, "Incomplete initialized databases were removed but after repeated migration only one database exists again, not trying to remove again")
