@@ -1402,7 +1402,7 @@ jobs:
       contents: read
       actions: read
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-ios
+      group: ${{ github.workflow }}-${{ github.ref }}-ios${{ needs.maybe-release.outputs.ios-core == 'true' && format('-{0}', github.sha) || '' }}
       cancel-in-progress: ${{ github.event_name != 'push' }}
     uses: ./.github/workflows/ios.yml
     with:
