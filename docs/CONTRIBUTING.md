@@ -50,11 +50,11 @@ You will have to add `/opt/homebrew/opt/openssl@3.0/bin` to your PATH in order t
 
 - `stable` - stable release of the apps, can be used for updates to the previous stable release (GHC 9.6.3).
 
-- `master` - branch for beta version releases (compatible with both GHC 9.6.3 and 8.10.7). Nix builds Android armv7a core library with GHC 8.10.7 and all other core libraries with GHC 9.6.3.
+- `master` - branch for beta version releases (compatible with GHC 9.14.2). Nix builds the core libraries with GHC 9.14.2.
 
 **In simplexmq repo**
 
-- `master` - compatible with both GHC 9.6.3 and 8.10.7.
+- `master` - compatible with GHC 9.14.2.
 
 ## Development & release process
 
@@ -89,51 +89,19 @@ For some complex features we create feature branches that will be merged once re
 
 ## Pull requests and CI
 
-1. Open a pull request to `master` as a draft. On a draft, CI runs the reduced build: one Linux job that builds and tests the changed scopes, one Linux job that runs the core tests on PostgreSQL when core code changed, one macOS job only when iOS code changed, and the app workflows whose CI files changed, android-emu also for the Nix files and cabal.project (CI guide: scripts/ci/README.md).
+1. Open a pull request to `master` as a draft. On a draft, CI runs the reduced build, one job per runner:
+   Linux for the changed scopes, PostgreSQL for a core change, macOS for iOS code,
+   Linux apps for the core, the Kotlin apps or their CI files,
+   and armv7a for its CI files, the Nix files or cabal.project (CI guide: scripts/ci/README.md).
+   The Nix iOS cores are built after the merge, and before it by a dispatch of build.yml (CI guide: "Dispatch").
 2. Select the core tests in a `ci-tests` block in the description, one hspec match pattern per line. `/` runs all tests; without a block, the reduced build runs no core tests.
 3. Push further changes to the same branch; on a draft, each push runs the reduced build.
-4. Mark the pull request ready for review once it is ready. CI then runs the full matrix on each push, and the code owners are requested for review.
+4. Mark the pull request ready for review once it is ready: CI runs the full matrix on each push,
+   except the jobs that run after the merge, and the code owners are requested for review.
 5. Mark it as a draft again when more work is needed. After the approval, the pull request is merged by squash once CI passes.
 6. A change to a scope without CI tests adds its build and tests to CI in the same pull request.
 7. A change of the apps' code adds, in the same pull request, app tests of all its changes on the core's real responses: core tests record the responses and events in tests/fixtures/api, and the Kotlin and iOS tests run the app code on them, with any platform service the code calls mocked (CI guide: "App test fixtures").
 8. Files that tests generate (schema dumps, query plans, API docs) are committed as CI generates them: when a test changes one, the step "Check generated files" fails, and the run's artifact `generated-files-<job>` holds the change as a patch.
-
-## Differences between GHC 8.10.7 and GHC 9.6.3
-
-1. The main difference is related to `DuplicateRecordFields` extension.
-
-It is no longer possible in GHC 9.6.3 to specify type when using selectors, instead OverloadedRecordDot extension and syntax are used that need to be removed in GHC 8.10.7:
-
-```haskell
-{-# LANGUAGE DuplicateRecordFields #-}
--- use this in GHC 9.6.3 when needed
-{-# LANGUAGE OverloadedRecordDot #-}
-
--- GHC 9.6.3 syntax
-let x = record.field
-
--- GHC 8.10.7 syntax removed in GHC 9.6.3
-let x = field (record :: Record)
-```
-
-It is still possible to specify type when using record update syntax, use this pragma to suppress compiler warning:
-
-```haskell
--- use this in GHC 9.6.3 when needed
-{-# OPTIONS_GHC -fno-warn-ambiguous-fields #-}
-
-let r' = (record :: Record) {field = value}
-```
-
-2. Most monad functions now have to be imported from `Control.Monad`, and not from specific monad modules (e.g. `Control.Monad.Except`).
-
-```haskell
--- use this in GHC 9.6.3 when needed
-import Control.Monad
-```
-
-[This PR](https://github.com/simplex-chat/simplex-chat/pull/2975/files) has all the differences.
-
 
 ## Improving compatibility between versions for remote desktop connection
 

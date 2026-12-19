@@ -392,6 +392,16 @@ fun ChatItemView(
             }
 
             @Composable
+            fun FullScreenItemAction() {
+              if (LocalItemContext.current.longText?.value == true) {
+                ItemAction(stringResource(MR.strings.full_screen_view), painterResource(MR.images.ic_article), onClick = {
+                  showFullMessage(chatsCtx, chat, cItem)
+                  showMenu.value = false
+                })
+              }
+            }
+
+            @Composable
             fun MsgContentItemDropdownMenu() {
               val saveFileLauncher = rememberSaveFileLauncher(ciFile = cItem.file)
               when {
@@ -401,6 +411,7 @@ fun ChatItemView(
                     if (cItem.chatDir !is CIDirection.GroupSnd && cInfo.groupInfo.membership.memberRole >= GroupMemberRole.Moderator) {
                       ArchiveReportItemAction(cItem.id, cInfo.groupInfo.membership.memberActive, showMenu, archiveReports)
                     }
+                    FullScreenItemAction()
                     DeleteItemAction(chatsCtx, cInfo, cItem, revealed, showMenu, questionText = deleteMessageQuestionText(), deleteMessage, deleteMessages, buttonText = stringResource(MR.strings.delete_report))
                     Divider()
                     SelectItemAction(showMenu, selectChatItem)
@@ -454,6 +465,7 @@ fun ChatItemView(
                         showMenu.value = false
                       })
                     }
+                    FullScreenItemAction()
                     if (cItem.file != null && (getLoadedFilePath(cItem.file) != null || (chatModel.connectedToRemote() && cachedRemoteReqs[cItem.file.fileSource] != false && cItem.file.loaded))) {
                       SaveContentItemAction(cItem, saveFileLauncher, showMenu)
                     } else if (cItem.file != null && cItem.file.fileStatus is CIFileStatus.RcvInvitation && fileSizeValid(cItem.file)) {

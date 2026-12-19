@@ -87,6 +87,9 @@ To reproduce the build you must have:
 - `x86-64` architecture
 - Installed `docker`, `curl` and `git`
 
+Each script takes the release tag. To reproduce a tag of a fork, pass the GitHub account of the fork as the second argument;
+the Android script also takes the SHA-256 fingerprint of the fork's signing key as the third argument.
+
 ### Server binaries
 
 1. Download script:

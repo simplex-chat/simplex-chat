@@ -1,6 +1,6 @@
 # SimpleX names in the store service: architecture and flows
 
-> With the names part of the SimpleX store service, added by [PR 7979](https://github.com/simplex-chat/simplex-chat/pull/7979), SimpleX names are sold on simplex.domains and registered on chain. A name is paid by card (Stripe), by Bitcoin or Monero (BTCPay), or with a prepaid code. Each order is checked against the names contracts; the service then commits the order's commitment, relays the owner's acceptance of the terms and registers the name. Every transaction is signed with the service's registrar key, and the owner signs messages that the service verifies. One process per database runs the web API, the payment poller, the names worker, the transaction sender, the record edits lane and the chat core. The badge sale existed before this PR and is shown only where parts are shared with it.
+> With the names part of the SimpleX store service, added by [PR 7979](https://github.com/simplex-chat/simplex-chat/pull/7979), SimpleX names are registered on simplex.domains and on chain. An order is paid by card (Stripe), by Bitcoin or Monero (BTCPay), or with a prepaid code. Each order is checked against the names contracts; the service then commits the order's commitment, relays the owner's acceptance of the terms and registers the name. Every transaction is signed with the service's registrar key, and the owner signs messages that the service verifies. One process per database runs the web API, the payment poller, the names worker, the transaction sender, the record edits lane and the chat core. The badge sale existed before this PR and is shown only where parts are shared with it.
 >
 > Related docs: [README](../README.md) | [Names overview](../../../docs/protocol/names-overview.md) | [Deployment](../../../scripts/store-service/README.md)
 
@@ -37,6 +37,7 @@
 flowchart LR
   ops["Operators<br/>support, group admins"]
   page["Names page<br/>simplex.domains in the browser"]
+  dapp["Names dApp<br/>app.simplex.domains in the browser"]
   pay["BTCPay and Stripe"]
   subgraph proc["simplex-store-service: one process per database"]
     web["Web API<br/>/api, /webhooks, site files"]
@@ -53,6 +54,7 @@ flowchart LR
   git["git.simplex.chat or GitHub<br/>terms texts"]
 
   page -->|"/api calls"| web
+  dapp -->|"POST /api/name/check"| web
   page -.->|"card or crypto payment"| pay
   pay -->|"signed webhooks"| web
   web -->|"create, cancel invoice"| pay
@@ -77,7 +79,7 @@ flowchart LR
 
 How a request flows:
 
-1. The page calls `/api/*` on its own origin. The API and both webhooks are answered on every listener port. The template sets `serve_webapp = off`, and Caddy serves both sites from `./webapps`; with `serve_webapp = on`, the names site is also served on the names port, as built: the page reads the mode and the Stripe key from `GET /api/config`. Caddy proxies each domain to its port and is configured outside this repository ([`Web/Server.hs:124-151`](../src/StoreService/Web/Server.hs#L124-L151), [`Config.hs:505-514`](../src/StoreService/Config.hs#L505-L514), [`store_service.ini.example:8-11`](../../../scripts/store-service/store_service.ini.example#L8-L11), [`README.md:702-795`](../README.md#L702-L795)).
+1. The page calls `/api/*` on api.simplex.domains. The API and both webhooks are answered on every listener port. The template sets `serve_webapp = off`; Caddy serves the badges site from `./webapps`, and GitHub Pages the names site; with `serve_webapp = on`, the names site is also served on the names port, as built: the page reads the mode and the Stripe key from `GET /api/config`. Caddy proxies each domain to its port and is configured outside this repository ([`Web/Server.hs:124-151`](../src/StoreService/Web/Server.hs#L124-L151), [`Config.hs:505-514`](../src/StoreService/Config.hs#L505-L514), [`store_service.ini.example`](../../../scripts/store-service/store_service.ini.example), [`README.md`, Caddy](../README.md#caddy)).
 2. A route is matched, its method checked, one token of its per-client limit taken (webhooks and site files take none), then its handler run ([`Web/Names.hs:46-51`](../src/StoreService/Web/Names.hs#L46-L51), [`Web/Http.hs:209-222`](../src/StoreService/Web/Http.hs#L209-L222)).
 3. An order is checked against the contracts with `eth_call`, a provider invoice is created, and the order is written with its invoice in one transaction ([`Web/Names/Orders.hs:86-173`](../src/StoreService/Web/Names/Orders.hs#L86-L173)).
 4. On a webhook only a read is queued. The poller reads the provider and settles the invoice in one transaction; a paid order is moved from `unpaid` to `queued` ([`Web/Server.hs:500-554`](../src/StoreService/Web/Server.hs#L500-L554), [`Poller.hs:248-263`](../src/StoreService/Poller.hs#L248-L263), [`Orders.hs:95-213`](../src/StoreService/Orders.hs#L95-L213)).
@@ -96,7 +98,7 @@ How a request flows:
 | Part | Role | Source |
 |---|---|---|
 | Startup | `store_service.ini` is parsed, the database lock taken, and the node's chain id and the issuer key checked; then the chat core is started. In its callback the providers, the names environment and the web environment are built, the managed group resolved, and all lanes started together. Without `--service-config` only the chat side and the badge request lanes run. | [`Main.hs:16-29`](../Main.hs#L16-L29), [`Service.hs:259-347`](../src/StoreService/Service.hs#L259-L347) |
-| Web API | Warp listeners on `[listener] host`: `badges_port` (8080) always, `names_port` (8081) with `[names]` and `serve_webapp = on`; with `metrics_port`, a listener on `127.0.0.1` for `/metrics` alone. `/api/*` and both webhooks are answered on every port but the metrics one. Per-client limits a minute, each counting one IPv4 /24 or IPv6 /48 network: names 240, read 120, config 120, search 60, session 50, preview 40, code 20, create 20, records 20, find 10. Checkouts that reach a provider: 5 a minute per network, and 60 card and 30 BTCPay a minute for all clients together. At most 1000 long polls are held at once, each up to 30 s. | [`Web/Server.hs:121-151`](../src/StoreService/Web/Server.hs#L121-L151), [`Web/Server.hs:563-586`](../src/StoreService/Web/Server.hs#L563-L586), [`Config.hs:511-520`](../src/StoreService/Config.hs#L511-L520), [`Web/Names.hs:28-51`](../src/StoreService/Web/Names.hs#L28-L51), [`Web/Http.hs:111-161`](../src/StoreService/Web/Http.hs#L111-L161), [`Web/Http.hs:227-230`](../src/StoreService/Web/Http.hs#L227-L230) |
+| Web API | Warp listeners on `[listener] host`: `badges_port` (8080) always, `names_port` (8081) with `[names]` and `serve_webapp = on`; with `metrics_port`, a listener on `127.0.0.1` for `/metrics` alone. `/api/*` and both webhooks are answered on every port but the metrics one. Per-client limits a minute, each counting one IPv4 /24 or IPv6 /48 network: names 240, read 120, config 120, search 60, check 60, session 50, preview 40, code 20, create 20, records 20, find 10. Checkouts that reach a provider: 5 a minute per network, and 60 card and 30 BTCPay a minute for all clients together. At most 1000 long polls are held at once, each up to 30 s. | [`Web/Server.hs:121-151`](../src/StoreService/Web/Server.hs#L121-L151), [`Web/Server.hs:563-586`](../src/StoreService/Web/Server.hs#L563-L586), [`Config.hs:511-520`](../src/StoreService/Config.hs#L511-L520), [`Web/Names.hs:28-51`](../src/StoreService/Web/Names.hs#L28-L51), [`Web/Http.hs:111-161`](../src/StoreService/Web/Http.hs#L111-L161), [`Web/Http.hs:227-230`](../src/StoreService/Web/Http.hs#L227-L230) |
 | Order handlers | An order is placed in one of two ways: a paid invoice or a prepaid code. The owner's signature and the timestamp are checked before its handler is called; then the owner address is screened against the sanctions list, then the duration, the terms and an available name are checked, then the chain price for a paid order, then the owner's signed registration and terms acceptance. The order is written with them in one transaction, in which the same wallet's overdue orders for that name are closed. With `[names] sale_start`, a paid order waits without an invoice while it may not have one yet (3.14). | [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `legacyNameInvoiceHandler`, `nameInvoiceHandler`, `legacyCodeOrderHandler`, `codeOrderHandler`, [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs) `placeOrder` |
 | Invoice queue | With `codes_only` off, and `[names] sale_start` or waiting orders at start: one loop. Each pass takes the earliest waiting orders that may have invoices, `invoices_at_once` of them, past the ones whose invoice was not made in the last minute, and makes their invoices together, within the 60 card and 30 BTCPay invoices a minute for all clients. A pass follows at once after progress, after 1 s when no order may have an invoice yet, after 5 s when nothing moved, and after the ceiling's wait when an invoice meets it. | [`Web/Names/Queue.hs`](../src/StoreService/Web/Names/Queue.hs) `runInvoiceQueue`, [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `invoiceWaiting` |
 | Registration and owner handlers | The registration view, held on its version; the reveal; `/retry`; find by the owner's signature; the selection of a name after a reset. | [`Web/Names/Registration.hs:45-140`](../src/StoreService/Web/Names/Registration.hs#L45-L140), [`Web/Names/Owner.hs:44-152`](../src/StoreService/Web/Names/Owner.hs#L44-L152), [`Names/Reveal.hs:103-145`](../src/StoreService/Names/Reveal.hs#L103-L145), [`Names/View.hs:81-176`](../src/StoreService/Names/View.hs#L81-L176) |
@@ -113,10 +115,11 @@ How a request flows:
 | Group lane | With `[group]`: one managed group. `/issue`, `/issue name` included, and `/bulk` are taken from moderators, `/revoke` from admins, `/balance`, `/record_refund`, `/close` and `/sale` from owners; `/bulk` issues badge codes only. A name code command is refused once the name codes the group issued in the last 24 hours would pass 10. `/balance`, `/record_refund` and `/close` run the console's handlers in the service's locks, with the console's chain client. Once the first promotion was attempted, every joiner waits for a moderator's review, decided when the join request arrives. | [`Group.hs:91-346`](../src/StoreService/Group.hs#L91-L346), [`Group/Command.hs:65-90`](../src/StoreService/Group/Command.hs#L65-L90), [`Group/Command.hs:275-282`](../src/StoreService/Group/Command.hs#L275-L282), [`Service.hs:414-418`](../src/StoreService/Service.hs#L414-L418) |
 | Console | The same binary under `--run-cli`, or `--execute` for one command, while the service is stopped: the terminal chat and the badge request lanes only, with `//issue`, `//issue name`, `//revoke`, `//balance`, `//record_refund` and `//close`. They are read by the group's grammar, with a payment status in place of `uses`, and run by the group's dispatch, without its tracker and its daily cap; `//issue name` and `//close` are refused without `[names]`. `//close` reads the chain through a client of its own, made at start with `[names]`. | [`Main.hs:23-29`](../Main.hs#L23-L29), [`Service.hs:365-418`](../src/StoreService/Service.hs#L365-L418), [`Group/Command.hs:72-118`](../src/StoreService/Group/Command.hs#L72-L118), [`Group.hs:324-346`](../src/StoreService/Group.hs#L324-L346) |
 | PostgreSQL | One database (`BADGE_DB_CONN`) with the chat core's schema and the `sx_badge_service_` tables. Names tables: prepaid codes, registrations, balances, name invoices, late credits, record edits and their changes, transactions, terms texts; the one names migration also adds the product and the provider reference to the generic invoices. A registration's primary key is an integer, `name_registration_id`, by which orders of one second are told apart, newest first; its public id `registration_id` is unique, and the other tables reference it. Partial unique indexes admit one active order (`live = 1`) per commitment and per owner and label hash. | [`Store/Postgres/Migrations.hs:276-506`](../src/StoreService/Store/Postgres/Migrations.hs#L276-L506), [`compose.yml:16`](../../../scripts/store-service/compose.yml#L16) |
-| Names page | simplex.domains, in the submodule `apps/simplex-domains`, outside this checkout. `/api/*` is called on its own origin, and the owner's EIP-191 and EIP-712 signatures are sent from it. | [`.gitmodules:4-7`](../../../.gitmodules#L4-L7), [`Web/Names.hs:28-44`](../src/StoreService/Web/Names.hs#L28-L44) |
+| Names page | simplex.domains, in the submodule `apps/simplex-domains`, outside this checkout. `/api/*` is called on api.simplex.domains, and the owner's EIP-191 and EIP-712 signatures are sent from it. | [`.gitmodules:4-7`](../../../.gitmodules#L4-L7), [`Web/Names.hs:28-44`](../src/StoreService/Web/Names.hs#L28-L44) |
+| Names dApp | app.simplex.domains, from simplex-chat/simplex-domains-app-v3, outside this repository. On the register page and before the commit and the register, the label and the name's owner are sent to `POST /api/name/check`, the only route whose answers have a CORS header, which answers whether the unavailable list or a paid order holds the label, or it is over 63 characters, and whether the owner is on the sanctions lists. | [`Web/Names.hs`](../src/StoreService/Web/Names.hs) `nameCheckApp` |
 | BTCPay | Name orders use the store of `[names_btcpay]`, badge orders that of `[btcpay]`, each with its own webhook route and secret. Bitcoin and Monero invoices through Greenfield: create, read, list, cancel (status `Invalid`), store rates; webhooks signed with `BTCPay-Sig`. Each call, its body read included, fails after 10 s, 30 s when it creates an invoice; the host-name lookup is outside that bound. An invoice whose address cannot be read after it was created is cancelled. | [`Providers/BTCPay.hs:269-371`](../src/StoreService/Providers/BTCPay.hs#L269-L371), [`Providers/BTCPay.hs:529-543`](../src/StoreService/Providers/BTCPay.hs#L529-L543), [`Providers/BTCPay.hs:560-583`](../src/StoreService/Providers/BTCPay.hs#L560-L583), [`Providers/BTCPay.hs:585-623`](../src/StoreService/Providers/BTCPay.hs#L585-L623) |
 | Stripe | Name orders use the account of `[names_stripe]`, badge orders that of `[stripe]`. Card PaymentIntents: create with an `Idempotency-Key`, read, list, cancel, also after 3 declined charges; webhooks signed with `Stripe-Signature`, within 15 minutes. Each call, its body read included, fails after 10 s, 30 s when it creates a payment; the host-name lookup is outside that bound. | [`Providers/Stripe.hs:103-304`](../src/StoreService/Providers/Stripe.hs#L103-L304), [`Providers/Stripe.hs:378-424`](../src/StoreService/Providers/Stripe.hs#L378-L424) |
-| Ethereum node and names contracts | `[chain] rpc_url`: https, or http to a node on loopback. Controller, sponsor, base registrar and resolver are set in `[chain]`; the registry is read from `ens()`, the name policy from `namePolicy()`. The registrar key's USD allowance on the sponsor is raised outside the service with `setRegistrarAllowance`; on an `InsufficientAllowance` revert the order waits and an error is logged. | [`Config.hs:186-198`](../src/StoreService/Config.hs#L186-L198), [`Config.hs:698-703`](../src/StoreService/Config.hs#L698-L703), [`Names/Contracts.hs:150-220`](../src/StoreService/Names/Contracts.hs#L150-L220), [`Names/Worker.hs:341`](../src/StoreService/Names/Worker.hs#L341) |
+| Ethereum node and names contracts | `[chain] rpc_url`: https, or http to a node on loopback. Controller, sponsor, base registrar and resolver are set in `[chain]`; the registry is read from `ens()`, the name policy from `namePolicy()`. The registrar key's credits on the sponsor, one per name-year, are raised outside the service with `setRegistrarCredits`, and its USD allowance on a sponsor not yet upgraded to credits with `setRegistrarAllowance`; on an `InsufficientCredits` or `InsufficientAllowance` revert the order waits and an error is logged. | [`Config.hs:186-198`](../src/StoreService/Config.hs#L186-L198), [`Config.hs:698-703`](../src/StoreService/Config.hs#L698-L703), [`Names/Contracts.hs:150-220`](../src/StoreService/Names/Contracts.hs#L150-L220), [`Names/Worker.hs:341`](../src/StoreService/Names/Worker.hs#L341) |
 | SMP servers and proxy | Hold the bot address, the group's queues and the data of buyers' short links. Private routing for unknown servers, with a protected fallback, is preset by `terminalChatConfig`. | [`Chat/Terminal.hs:41-63`](../../../src/Simplex/Chat/Terminal.hs#L41-L63), [`Chat/Library/Internal.hs:1723-1726`](../../../src/Simplex/Chat/Library/Internal.hs#L1723-L1726) |
 | git.simplex.chat or raw.githubusercontent.com | Hosts the terms files the name policy links to, at a fixed commit, optionally with the sha256 in the link. A loopback link, always with the sha256, is taken only on chain 31337. | [`Names/Contracts.hs:292-324`](../src/StoreService/Names/Contracts.hs#L292-L324) |
 
@@ -174,7 +177,7 @@ sequenceDiagram
   P->>W: POST /api/invoice: kind name, method, price, signed order, reveal
   W->>W: owner's EIP-191 signature checked, name lock taken
   W->>D: identical earlier order looked up
-  W->>E: eth_call: terms of the name's kind, name status, rentPriceUSD
+  W->>E: eth_call: terms of the name's kind, name status, resolutionPriceUSD
   W->>E: reveal, checked over the method's disputeDays: sponsor nonce, current terms, policy nonce
   W->>V: create invoice for the price
   W->>D: one transaction: invoice open, registration unpaid with its reveal
@@ -249,7 +252,14 @@ sequenceDiagram
 
 Notes:
 
-- Every transaction here is sent through the sender as the commit is, with value 0 and its gas paid by the registrar key; a failed commit, acceptance or register is stored as an attempt and judged by its reason, as 3.5 says (`submitTransactionIf` in [`Names/Sender.hs`](../src/StoreService/Names/Sender.hs), `failedAttempt` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)). By the code comments and the log line of an `InsufficientAllowance` revert, the rent is spent from the registrar key's allowance on the sponsor ([`Names/Contracts.hs:179-181`](../src/StoreService/Names/Contracts.hs#L179-L181), [`Names/Worker.hs:351`](../src/StoreService/Names/Worker.hs#L351)).
+- Every transaction here is sent through the sender, as the commit is: with value 0, its gas paid by the registrar key.
+  A failed commit, acceptance or register is stored as an attempt and judged by its reason, as 3.5 says
+  (`submitTransactionIf` in [`Names/Sender.hs`](../src/StoreService/Names/Sender.hs),
+  `failedAttempt` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)).
+- A register spends the registrar key's credits on the sponsor, one per whole year of its duration; a sponsor not yet
+  upgraded to credits spends the resolution price from the key's allowance instead. The log line of an
+  `InsufficientAllowance` or `InsufficientCredits` revert names the guardian's call that raises them
+  ([`Names/Worker.hs:222-223`](../src/StoreService/Names/Worker.hs#L222-L223)).
 - `RegisterName` is signed in the EIP-712 domain `SimplexSponsor`, the acceptance in `SimplexNamePolicy`, as `AcceptGeneralTerms` or `AcceptCommunityTerms` ([`Names/Registration.hs:80-111`](../src/StoreService/Names/Registration.hs#L80-L111)).
 - `RegisterName` covers the order's dispute days, set when the order is made: 120 for a card payment, 14 for a BTCPay payment and for a code; a name selected after a reset keeps the order's days. The view gives them as `disputeDays`, and a reveal signed over other days is refused as not the owner's signature (`methodDisputeDays` in [`Names/Registration.hs`](../src/StoreService/Names/Registration.hs), `orderChecked` in [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs); README, Dispute days).
 - The registered phase gives `disputeUntil`, the registrar's `disputeUntil(id)` read with the expiry at the confirmed block, absent for a registration without a dispute period. A register whose block is above the confirmed block is checked again later, and an order whose `disputeUntil(id)` there is not the end its register set, its block's time plus its days, is set `ended` instead, as T28 says (`checkLanded` in [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs)).
@@ -331,7 +341,7 @@ sequenceDiagram
   W->>D: a paid order holding this label hash?
   W->>E: within 10 s: nameExpires, communityNames, then owner or reservedNames
   alt available
-    W->>E: rentPriceUSD, generalTermsLink, communityTermsLink
+    W->>E: resolutionPriceUSD, generalTermsLink, communityTermsLink
     W->>D: terms text stored for the hash, sha256 checked when the link has one
     W->>G: terms text when none is stored, once per hash, sha256 checked when the link has one, then stored
     W-->>P: found available: price, years, terms#59; community
@@ -351,7 +361,9 @@ Notes:
 
 - Only the label's hash and length are sent ([`Web/Names/Search.hs:53-57`](../src/StoreService/Web/Names/Search.hs#L53-L57)). 60 a minute per client network are allowed for searches and terms reads together; chain reads are run for at most 16 searches at once, for all clients together, and a 17th is answered `429` ([`Web/Names.hs:34-36`](../src/StoreService/Web/Names.hs#L34-L36), [`Web/Http.hs:128-149`](../src/StoreService/Web/Http.hs#L128-L149)).
 - The owner and resolver are read from the registry for a name registered or in its grace period (`nameExpires` plus `GRACE_PERIOD` not before the latest block's time); for any other name `reservedNames` is read ([`Names/Contracts.hs:149-162`](../src/StoreService/Names/Contracts.hs#L149-L162)).
-- An available name's price is `rentPriceUSD` for its paid years; a price under `min_price_cents_per_year` times those years fails the search with `503 provider_unavailable` ([`Names/Contracts.hs:190-202`](../src/StoreService/Names/Contracts.hs#L190-L202)).
+- An available name's price is `resolutionPriceUSD` for its paid years. When that price is under
+  `min_price_cents_per_year` times those years, the search is answered `503 provider_unavailable`
+  ([`Names/Contracts.hs:230-239`](../src/StoreService/Names/Contracts.hs#L230-L239)).
 - A name shown available on chain while an order here holds it, its register in flight included, is answered `taken`, without a price, owner or records; a reserved name is answered `reserved` ([`Web/Names/Search.hs:66-72`](../src/StoreService/Web/Names/Search.hs#L66-L72), [`Web/Names/Search.hs:97-98`](../src/StoreService/Web/Names/Search.hs#L97-L98)).
 - Records, their nonce and the edits left are read only for a name on the default resolver, and at most 5 links of each record ([`Names/Contracts.hs:164-177`](../src/StoreService/Names/Contracts.hs#L164-L177), [`Web/Names/Search.hs:99-130`](../src/StoreService/Web/Names/Search.hs#L99-L130)).
 - A link whose host is, or resolves to, a non-public address is refused before it is read, and each DNS lookup is run in a thread of its own. Profiles are kept 600 s; 4 fetch slots are used by searches and 2 by previews ([`Names/Profiles.hs:98-110`](../src/StoreService/Names/Profiles.hs#L98-L110), [`Names/Profiles.hs:287-338`](../src/StoreService/Names/Profiles.hs#L287-L338)).
@@ -391,7 +403,7 @@ sequenceDiagram
     K->>D: attempt stored, counted#59; phase committed with its reveal, sent again#59; failed at max_sent_failures
   else name available, dry run reverted for a permanent reason
     K->>D: attempt stored, counted#59; retried every 15 s#59; failed at max_dry_run_failures
-  else name available, dry run reverted for any other reason, InsufficientAllowance included
+  else name available, dry run reverted for any other reason, InsufficientCredits and InsufficientAllowance included
     K->>D: attempt stored, uncounted#59; retried every 15 s, logged once, reported after 10 minutes of failures in a row
   end
 ```
@@ -399,13 +411,27 @@ sequenceDiagram
 Notes:
 
 - Whether the name was registered after all is checked first: on a register mined with status 1, or with the name held by the owner at the confirmation depth, the order is set `registered`, or `ended` when the registrar's `disputeUntil` at the confirmed block is not the end set by its register ([`Names/Orders.hs:365-400`](../src/StoreService/Names/Orders.hs#L365-L400), [`Names/Worker.hs:329-336`](../src/StoreService/Names/Worker.hs#L329-L336)).
-- An `InsufficientAllowance` revert waits for the registrar key's allowance on the sponsor to be raised outside the service, also past the commitment's lapse, as the sponsor checks the allowance before the commitment. The reveal is cleared once its intent's deadline passes, and the page signs again ([`Names/Worker.hs:359`](../src/StoreService/Names/Worker.hs#L359), [`Names/Worker.hs:307-321`](../src/StoreService/Names/Worker.hs#L307-L321)).
+- An `InsufficientCredits` or `InsufficientAllowance` revert waits for the registrar key's credits or allowance on
+  the sponsor to be raised outside the service, also past the commitment's lapse, as the sponsor checks them before
+  the commitment. The reveal is cleared once its intent's deadline passes, and the page signs again
+  ([`Names/Worker.hs:359`](../src/StoreService/Names/Worker.hs#L359),
+  [`Names/Worker.hs:307-321`](../src/StoreService/Names/Worker.hs#L307-L321)).
 - A stored intent within its deadline that no longer verifies, as after a change of `[chain] chain_id`, `sponsor` or `resolver`, or of `[names] tld`, fails the order with the reason `signatureRefused` before its acceptance relay or its register is sent, logged as an error and reported in the managed group (`intentRefused` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)). No name is selected for such an order: `POST /api/registration/ID/name` with other fields answers `400 bad_request`, as for any order that is not `taken`, and support settles it.
-- `CommitmentTooOld` is reverted only after the intent's and the allowance's checks. The order is set `committing` with its reveal kept, or, while `revealBefore` has not passed by the service's clock, the dry run is tried again a second later; the commit is sent again, and the register follows once it has aged, with no new signature while the signature's week lasts (3.2) ([`Names/Worker.hs:356-358`](../src/StoreService/Names/Worker.hs#L356-L358), [`Names/Worker.hs:199-215`](../src/StoreService/Names/Worker.hs#L199-L215)).
+- `CommitmentTooOld` is reverted only after the checks of the intent and of the credits or allowance. The order is
+  set `committing` with its reveal kept, or, while `revealBefore` has not passed by the service's clock, the dry run
+  is tried again a second later; the commit is sent again, and the register follows once it has aged, with no new
+  signature while the signature's week lasts (3.2)
+  ([`Names/Worker.hs:356-358`](../src/StoreService/Names/Worker.hs#L356-L358),
+  [`Names/Worker.hs:199-215`](../src/StoreService/Names/Worker.hs#L199-L215)).
 - On `CommitmentTooNew` the register is retried 1 s later. While the name is taken only above the confirmation depth, or is reported gone by the dry run while `available(label)` is true, the order is retried every 15 s ([`Names/Worker.hs:340-352`](../src/StoreService/Names/Worker.hs#L340-L352)).
 - A code order reset to `taken` keeps its code reserved, and no balance is credited ([`Names/Worker.hs:361-368`](../src/StoreService/Names/Worker.hs#L361-L368)).
 - The permanent reasons are `InvalidSignature`, `DurationTooLong`, `DurationTooShort`, `ResolverRequiredWhenDataSupplied`, `ReverseRecordNotSupported`, `NameTooShort`, `LabelTooLong` and `ReentrantCall`. Both caps count per commitment, so they start again at a selection of a name; at a cap the order fails with the reason `registryRefused`, logged as an error and reported in the managed group (`revertClass` and `failedAttempt` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)).
-- A failure after which the order's phase is kept is logged at the first time of its reason in a row. It is reported once, with the latest reason, after 10 minutes of consecutive temporary failures of any reasons, such as an unanswered node read, funds, the fee cap, the allowance, an unexpected revert or an exception in the step; progress ends the streak, and a permanent failure is never reported this way. A step that throws is run again as after such a failure, in 15 s (`failureNotice` and `follow` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)).
+- A failure after which the order's phase is kept is logged at the first time of its reason in a row. It is reported
+  once, with the latest reason, after 10 minutes of consecutive temporary failures of any reasons, such as an
+  unanswered node read, funds, the fee cap, the credits or the allowance, an unexpected revert or an exception in the
+  step; progress ends the streak, and a permanent failure is never reported this way. A step that throws is run
+  again as after such a failure, in 15 s (`failureNotice` and `follow` in
+  [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs)).
 - The order's row keeps the last failed attempt of its commitment, its transaction, stage, reason and time, for the caps, the logs and the reports; the order's view does not show it. A failure that is not counted is written only when its transaction, stage or reason differs from the stored one (`failedAttempt` in [`Names/Worker.hs`](../src/StoreService/Names/Worker.hs), `recordAttempt` in [`Names/Store.hs`](../src/StoreService/Names/Store.hs)).
 
 ---
@@ -429,7 +455,7 @@ sequenceDiagram
     W->>W: signature and timestamp checked, the signer compared with the order's owner, both names' locks taken
     W->>D: the live orders the fields meet, as a new order meets them
     W->>E: terms, name available
-    W->>E: a paid order's rentPriceUSD at least the floor and equal to its price
+    W->>E: a paid order's resolutionPriceUSD at least the floor and equal to its price
     W->>E: reveal: sponsor nonce, current terms, policy nonce
     W->>D: one transaction: overdue orders of the same wallet and name closed, the name queued with its reveal and selected_at, a paid order's price spent from its balance in the balance's lock, or a code order's code checked and reserved in the code's lock
     W-->>P: 200 the order's view
@@ -737,6 +763,7 @@ Notes:
 - `/unavailable <name>` closes at once the waiting orders of the names it matches, `closedBy` `unavailable`, and publishes their versions; its reply lists the sold names apart from the waiting orders it closed (`closeUnavailableWaiting` in [`Names/Orders.hs`](../src/StoreService/Names/Orders.hs)).
 - The answer to a waiting order is `{"registrationId": ...}`, as to a code order, and an exact resend answers it again. Its view's phase is `{"type": "waiting", "place": n, "waiting": m}`, its place counted among all waiting orders in the order they were placed (`phaseView` in [`Names/View.hs`](../src/StoreService/Names/View.hs)). A view's `payment` gives `invoiceId` once the order has an invoice (`paidWith`).
 - `GET /api/config` answers `names.sale`: `presaleAt`, `opensAt`, `open`, and the count of waiting orders `waiting`, read from the queue's last pass with the orders placed since, under its own limit, 120 a minute per network (`siteConfig` in [`Web/Server.hs`](../src/StoreService/Web/Server.hs)).
+- `GET /api/config` answers `names.methods`, the payment methods whose provider is configured: `card` with `[names_stripe]`, `btc` and `xmr` with `[names_btcpay]` (`siteConfig` in [`Web/Server.hs`](../src/StoreService/Web/Server.hs)).
 
 ---
 

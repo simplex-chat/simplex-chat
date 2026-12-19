@@ -254,6 +254,16 @@ class BuildPlanTest(unittest.TestCase):
         self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "all-ok"))
         self.assertEqual(len(needs), len(set(needs)), "duplicate needs of all-ok in build.yml")
 
+    def test_pull_request_target_workflows_run_no_code_or_text_of_the_pull_request(self):
+        whole_values = re.compile(r"(?:- )?(?!run\b)[\w-]+ *: \$\{\{[^}]*\}\}")
+        for path in sorted((packages_release.ROOT / ".github/workflows").glob("*.yml")):
+            workflow = path.read_text()
+            if "pull_request_target" in workflow:
+                with self.subTest(path.name):
+                    self.assertNotIn("actions/checkout", workflow)
+                    expressions = [line.strip() for line in workflow.splitlines() if "${{" in line]
+                    self.assertEqual([line for line in expressions if not whole_values.fullmatch(line)], [])
+
     def test_matrix_names_the_runner_of_each_platform(self):
         self.assertEqual(
             build_matrix(["linux-x86_64", "windows-x86_64"]),
@@ -484,6 +494,9 @@ class ChangesTest(GitRepoTest):
     def test_ios_stub_script_builds_only_ios(self):
         self.assertEqual(self.builds("scripts/ci/ios-stub-libs.sh"), {"ios"})
 
+    def test_ios_snapshot_script_builds_ios_and_runs_the_ios_workflow(self):
+        self.assertEqual(self.builds("scripts/ci/ios-sim/snapshots.sh"), {"ios", "ios-sim"})
+
     def test_other_ci_script_builds_the_core(self):
         self.assertEqual(self.builds("scripts/ci/prune-old-builds.sh"), {"haskell"})
 
@@ -496,14 +509,26 @@ class ChangesTest(GitRepoTest):
     def test_app_workflow_changes_run_their_workflows(self):
         self.assertEqual(self.builds(".github/workflows/desktop-linux.yml", ".github/workflows/ios-sim.yml"), {"desktop-linux", "ios-sim"})
 
+    def test_linux_apps_job_change_runs_the_desktop_android_and_kotlin_steps(self):
+        self.assertEqual(self.builds(".github/workflows/linux-apps.yml"), {"kotlin", "android", "desktop-linux"})
+
+    def test_android_armv7a_job_change_runs_the_android_jobs(self):
+        self.assertEqual(self.builds(".github/workflows/android-armv7a.yml"), {"android"})
+
+    def test_ios_job_change_runs_both_ios_paths(self):
+        self.assertEqual(self.builds(".github/workflows/ios.yml"), {"ios", "ios-sim"})
+
     def test_shared_earlier_run_script_runs_desktop_and_android_workflows(self):
         self.assertEqual(self.builds("scripts/ci/desktop-linux/earlier-run.sh"), {"desktop-linux", "android"})
 
-    def test_nix_change_runs_the_android_workflow(self):
-        self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android"})
+    def test_nix_change_runs_the_android_workflow_and_builds_the_ios_core(self):
+        self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android", "ios-core"})
 
-    def test_dependency_change_builds_the_core_and_runs_the_android_workflow(self):
-        self.assertEqual(self.builds("cabal.project"), {"haskell", "android", "store-service"})
+    def test_dependency_change_builds_the_core_and_runs_the_android_and_desktop_workflows(self):
+        self.assertEqual(self.builds("cabal.project"), {"haskell", "android", "desktop-linux", "store-service", "ios-core"})
+
+    def test_package_file_change_builds_the_core_and_the_ios_core(self):
+        self.assertEqual(self.builds("simplex-chat.cabal"), {"haskell", "store-service", "ios-core"})
 
     def test_app_test_docs_and_shared_ci_files_build_nothing(self):
         self.assertEqual(self.builds("scripts/ci/android/README.md", "scripts/ci/desktop-linux/README.md", "scripts/ci/ios-sim/README.md", "scripts/ci/snapshots-compare.py", "scripts/ci/README.md"), set())
@@ -526,8 +551,8 @@ class ChangesTest(GitRepoTest):
     def test_other_desktop_script_does_not_test_the_vlc_bundles(self):
         self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell"})
 
-    def test_build_image_change_builds_the_core_and_kotlin(self):
-        self.assertEqual(self.builds("Dockerfile.build"), {"haskell", "kotlin"})
+    def test_build_image_change_builds_only_the_core(self):
+        self.assertEqual(self.builds("Dockerfile.build"), {"haskell"})
 
     def test_workflow_change_builds_the_core_and_kotlin(self):
         self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin", "store-service"})

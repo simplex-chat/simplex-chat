@@ -14,7 +14,6 @@ import Control.Monad.Except
 import Data.Text (Text)
 import qualified Data.Text as T
 import Simplex.Chat.Controller
-import Simplex.Chat.Types
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Util (catchOwn')

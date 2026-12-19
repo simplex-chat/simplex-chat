@@ -39,13 +39,15 @@ import qualified Data.Aeson.Encoding as JE
 import qualified Data.Aeson.TH as JQ
 import qualified Data.Attoparsec.ByteString.Char8 as A
 import qualified Data.ByteString.Base64 as B64
-import Data.ByteString.Char8 (ByteString, pack, unpack)
+import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as LB
+import qualified Data.ByteString.Short as SB
 import Data.Functor (($>))
 import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
@@ -65,11 +67,11 @@ import Simplex.Messaging.Agent.Protocol (ACorrId, ACreatedConnLink, AConnectionL
 import Simplex.Messaging.Agent.Store.DB (Binary (..), blobFieldDecoder, fromTextField_)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
-import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, pattern PQEncOff)
+import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, data PQEncOff)
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, sumTypeJSON)
-import Simplex.Messaging.Util (decodeJSON, encodeJSON, safeDecodeUtf8)
+import Simplex.Messaging.Util (decodeJSON, encodeJSON, safeDecodeUtf8, unpackShort)
 import Simplex.Messaging.Version
 import Simplex.Messaging.Version.Internal
 #if defined(dbPostgres)
@@ -1739,7 +1741,7 @@ instance ToField AgentConnId where toField (AgentConnId m) = toField $ Binary m
 instance StrEncoding AgentConnId where
   strEncode (AgentConnId connId) = strEncode connId
   strDecode s = AgentConnId <$> strDecode s
-  strP = AgentConnId <$> (strP <|> pure B.empty)
+  strP = AgentConnId <$> (strP <|> pure SB.empty)
 
 instance FromJSON AgentConnId where
   parseJSON = strParseJSON "AgentConnId"
@@ -2140,10 +2142,10 @@ instance TextEncoding ConnType where
 type CommandId = Int64
 
 aCorrId :: CommandId -> ACorrId
-aCorrId = pack . show
+aCorrId = fromString . show
 
 commandId :: ACorrId -> String
-commandId = unpack
+commandId = unpackShort
 
 data CommandStatus
   = CSCreated

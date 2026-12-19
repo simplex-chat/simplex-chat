@@ -1446,6 +1446,7 @@
     <string name="you_can_change_it_later">Mật khẩu ngẫu nhiên được lưu trong cài đặt dưới dạng văn bản thuần túy.\nBạn có thể thay đổi nó sau.</string>
     <string name="servers_info_proxied_servers_section_header">Các máy chủ được proxy</string>
     <string name="whats_new_read_more">Đọc thêm</string>
+    <string name="whats_new_learn_more">Tìm hiểu thêm.</string>
     <string name="one_hand_ui">Thanh công cụ ứng dụng trong tầm</string>
     <string name="or_to_share_privately">Hoặc chia sẻ một cách riêng tư</string>
     <string name="operator">Bên vận hành</string>
@@ -2441,7 +2442,7 @@
     <string name="simplex_name_no_valid_link">Không có đường dẫn hợp lệ</string>
     <string name="simplex_name_no_valid_link_desc">Tên SimpleX %1$s đã được đăng ký nhưng không có đường dẫn hợp lệ.</string>
     <string name="simplex_name_unconfirmed">Tên chưa được xác nhận</string>
-    <string name="simplex_name_unconfirmed_desc">Tên SimpleX %1$s đã được đăng ký nhưng chưa được thêm vào hồ sơ. Nếu bạn là chủ sở hữu, vui lòng thêm tên vào hồ sơ địa chỉ hoặc hồ sơ kênh của bạn.</string>
+    <string name="simplex_name_unconfirmed_desc">Tên SimpleX %1$s đã được đăng ký nhưng chưa được thêm vào hồ sơ. Nếu bạn đã đăng ký tên này, vui lòng thêm tên vào hồ sơ địa chỉ hoặc hồ sơ kênh của bạn.</string>
     <string name="badge_unknown_key_title">Không thể xác nhận huy hiệu</string>
     <string name="why_built_p7">Vì chúng ta đã loại bỏ hoàn toàn khả năng nhận biết bạn là ai. Để quyền lực của bạn không bao giờ bị tước đoạt.</string>
     <string name="onboarding_be_free">Hãy tự do\ntrong mạng lưới của bạn</string>
@@ -2452,14 +2453,9 @@
     <string name="compose_view_broadcast">Phát sóng</string>
     <string name="channel_no_active_relays_try_later">Kênh hiện không có máy chủ chuyển tiếp nào đang hoạt động. Vui lòng thử tham gia lại sau.</string>
     <string name="save_simplex_name_question">Lưu tên SimpleX?</string>
-    <string name="get_simplex_name_beta">Nhận tên SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Nhận tên SimpleX</string>
     <string name="channel_simplex_name">Tên SimpleX của kênh</string>
-    <string name="register_test_name">Cách đăng ký tên thử nghiệm</string>
-    <string name="simplex_name_sales">Đợt bán tên SimpleX bắt đầu sau</string>
-    <string name="until_register_simplex_domain">cho đến khi bạn có thể đăng ký tên miền SimpleX</string>
-    <string name="update_app_register_simplex_domain">Cập nhật ứng dụng để đăng ký tên miền SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d giờ %2$02d phút %3$02d giây</string>
-    <string name="simplex_name_sales_footer">Nhà đầu tư gây quỹ cộng đồng có thể đặt trước tên trước khi đợt bán bắt đầu:</string>
+    <string name="names_registered_at">Có thể đăng ký tên tại</string>
     <string name="remove_name">Xóa tên</string>
     <string name="supporter_badge">huy hiệu người ủng hộ</string>
     <string name="legend_badge">huy hiệu huyền thoại</string>
@@ -2666,7 +2662,8 @@
     <string name="v7_1_supporter_badge_get">Hỗ trợ SimpleX và nhận huy hiệu.</string>
     <string name="v7_1_supporter_badge_have">Bạn đã có huy hiệu!</string>
     <string name="v7_1_simplex_names">Tên công khai SimpleX</string>
-    <string name="v7_1_simplex_names_descr">Đợt bán bắt đầu vào ngày 12 tháng 12.</string>
+    <string name="v7_1_simplex_names_descr">Mở đăng ký vào ngày 12 tháng 12.</string>
+    <string name="v7_1_simplex_names_open_descr">Đã mở đăng ký.</string>
     <string name="v7_1_channels">Kênh an toàn hơn</string>
     <string name="v7_1_channels_descr">Thêm kiểm duyệt viên và ký mọi tin nhắn.</string>
     <string name="v7_1_flat_layout">Bố cục phẳng và markdown</string>

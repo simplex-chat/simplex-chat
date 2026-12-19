@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="874" height="734" viewBox="0 0 874 734">
+<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000" stop-opacity="0.1"/></linearGradient></defs>
+<rect width="874" height="734" fill="#ffffff"/>
+<text x="20.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">Android and desktop app</text><text x="452.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">iOS app</text>
+<rect x="20" y="44" width="402" height="612" rx="8" fill="#ffffff" stroke="#D6D9E0"/><rect x="452" y="44" width="402" height="612" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<text x="36.00" y="74.00" font-size="20" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" font-weight="700">History</text>
+<rect x="36" y="90" width="262" height="384" rx="13.5" fill="#F5F5F6"/>
+<text x="48.00" y="112.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="48.00" y="134.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.1 test</text>
+<text x="48.00" y="156.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="48.00" y="178.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="48.00" y="200.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="48.00" y="222.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/links.test.ts</text>
+<text x="48.00" y="244.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="48.00" y="266.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards messages</text>
+<text x="48.00" y="288.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">  in the order received</text>
+<text x="48.00" y="310.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">expect(order).toEqual(sent)</text>
+<text x="48.00" y="332.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="48.00" y="354.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: [2, 4, 3]</text>
+<text x="48.00" y="376.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at relay.test.ts:142:9</text>
+<text x="48.00" y="398.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/history.test.ts</text>
+<text x="48.00" y="420.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● history › sends 100 items</text>
+<text x="48.00" y="442.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="url(#fade)" xml:space="preserve">Expected: 100</text>
+<text x="48.00" y="464.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="48.00" y="489.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786">12/13/26, 10:45 AM (current)</text>
+<rect x="36" y="505" width="262" height="120" rx="13.5" fill="#F5F5F6"/>
+<text x="48.00" y="527.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="48.00" y="549.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="48.00" y="571.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; jest --ci</text>
+<text x="48.00" y="593.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Tests: 2 failed, 41 passed</text>
+<text x="48.00" y="615.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 12.4 s</text>
+<text x="48.00" y="640.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786">12/13/26, 10:40 AM</text>
+<text x="468.00" y="74.00" font-size="22" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" font-weight="700">History</text>
+<rect x="468" y="90" width="262" height="384" rx="13.5" fill="#F5F5F6"/>
+<text x="480.00" y="112.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="480.00" y="134.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.1 test</text>
+<text x="480.00" y="156.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="480.00" y="178.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="480.00" y="200.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="480.00" y="222.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/links.test.ts</text>
+<text x="480.00" y="244.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="480.00" y="266.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards messages</text>
+<text x="480.00" y="288.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">  in the order received</text>
+<text x="480.00" y="310.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">expect(order).toEqual(sent)</text>
+<text x="480.00" y="332.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="480.00" y="354.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: [2, 4, 3]</text>
+<text x="480.00" y="376.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at relay.test.ts:142:9</text>
+<text x="480.00" y="398.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/history.test.ts</text>
+<text x="480.00" y="420.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● history › sends 100 items</text>
+<text x="480.00" y="442.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="url(#fade)" xml:space="preserve">Expected: 100</text>
+<text x="480.00" y="464.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="480.00" y="489.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786">12/13/26, 10:45 AM (current)</text>
+<rect x="468" y="505" width="262" height="120" rx="13.5" fill="#F5F5F6"/>
+<text x="480.00" y="527.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="480.00" y="549.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="480.00" y="571.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; jest --ci</text>
+<text x="480.00" y="593.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Tests: 2 failed, 41 passed</text>
+<text x="480.00" y="615.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 12.4 s</text>
+<text x="480.00" y="640.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786">12/13/26, 10:40 AM</text>
+<text x="20.00" y="682.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Item info of a received message edited once: the current version, a log of 30 lines, folded to its first 16 lines, fading, with "Read more";</text><text x="20.00" y="700.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">the earlier version, of 5 lines, drawn whole. "Read more" shows a version whole in place, until item info is closed (R8, D11).</text><text x="20.00" y="718.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Copy and Share in a version's menu give its whole text. Light theme; spacing approximate; iOS drawn with a substitute for SF Pro.</text>
+</svg>

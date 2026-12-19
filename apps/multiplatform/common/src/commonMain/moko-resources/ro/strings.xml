@@ -1569,6 +1569,7 @@
     <string name="v6_0_chat_list_media">Redă din lista de conversații.</string>
     <string name="please_try_later">Vă rugăm să încercați mai târziu.</string>
     <string name="whats_new_read_more">Citeşte mai mult</string>
+    <string name="whats_new_learn_more">Află mai multe.</string>
     <string name="error_parsing_uri_desc">Te rog să verifici dacă linkul SimpleX este corect.</string>
     <string name="observer_cant_send_message_desc">Vă rugăm să contactați administratorul grupului.</string>
     <string name="migrate_from_device_database_init">Se pregătește încărcarea</string>
@@ -2431,7 +2432,7 @@
     <string name="simplex_name_no_valid_link">Niciun link valid</string>
     <string name="simplex_name_no_valid_link_desc">Numele SimpleX %1$s este înregistrat, dar nu are un link valid.</string>
     <string name="simplex_name_unconfirmed">Nume neconfirmat</string>
-    <string name="simplex_name_unconfirmed_desc">Numele SimpleX %1$s este înregistrat, dar nu este adăugat în profil. Dacă ești proprietarul, te rugăm să-l adaugi în profilul adresei sau al canalului tău.</string>
+    <string name="simplex_name_unconfirmed_desc">Numele SimpleX %1$s este înregistrat, dar nu este adăugat în profil. Dacă l-ai înregistrat tu, te rugăm să-l adaugi în profilul adresei sau al canalului tău.</string>
     <string name="relay_bar_active">%1$d/%2$d relee active</string>
     <string name="relay_bar_active_with_errors">%1$d/%2$d relee active, %3$d erori</string>
     <string name="relay_bar_active_with_failures">%1$d/%2$d relee active, %3$d eșuate</string>
@@ -2466,14 +2467,9 @@
     <string name="snd_channel_event_channel_profile_updated">profilul canalului a fost actualizat</string>
     <string name="channel_temporarily_unavailable">Canalul este momentan inactiv</string>
     <string name="save_simplex_name_question">Salvezi numele SimpleX?</string>
-    <string name="get_simplex_name_beta">Obține un nume SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obține un nume SimpleX</string>
     <string name="channel_simplex_name">Numele SimpleX al canalului</string>
-    <string name="register_test_name">Cum să înregistrezi un nume de test</string>
-    <string name="simplex_name_sales">Vânzarea numelor SimpleX începe peste</string>
-    <string name="until_register_simplex_domain">până când vei putea înregistra un domeniu SimpleX</string>
-    <string name="update_app_register_simplex_domain">Actualizează aplicația pentru a înregistra un domeniu SimpleX</string>
-    <string name="countdown_hrs_min_sec">%1$02d ore %2$02d min %3$02d sec</string>
-    <string name="simplex_name_sales_footer">Investitorii din campania de crowdfunding pot rezerva nume înainte de începerea vânzării:</string>
+    <string name="names_registered_at">Numele pot fi înregistrate pe</string>
     <string name="remove_name">Elimină numele</string>
     <string name="supporter_badge">insignă de susținător</string>
     <string name="legend_badge">insignă de legendă</string>
@@ -2680,7 +2676,8 @@
     <string name="v7_1_supporter_badge_get">Susține SimpleX și primește o insignă.</string>
     <string name="v7_1_supporter_badge_have">Ai deja o insignă!</string>
     <string name="v7_1_simplex_names">Nume publice SimpleX</string>
-    <string name="v7_1_simplex_names_descr">Vânzarea începe pe 12 decembrie.</string>
+    <string name="v7_1_simplex_names_descr">Înregistrarea începe pe 12 decembrie.</string>
+    <string name="v7_1_simplex_names_open_descr">Înregistrarea este deschisă.</string>
     <string name="v7_1_channels">Canale mai sigure</string>
     <string name="v7_1_channels_descr">Adaugă moderatori și semnează fiecare mesaj.</string>
     <string name="v7_1_flat_layout">Aspect plat și marcare</string>

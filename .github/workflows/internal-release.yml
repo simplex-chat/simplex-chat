@@ -16,8 +16,8 @@ concurrency:
   group: internal-release
 
 env:
-  GHC_VER: 9.6.3
-  CABAL_VER: 3.10.2.0
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
 
 jobs:
   start:
@@ -114,8 +114,18 @@ jobs:
           run-id: ${{ steps.approved.outputs.run-id }}
           github-token: ${{ github.token }}
 
+      - name: Restore Nix store from cache
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/nix-cache
+          key: nix-android-${{ env.CORE_ARCH }}-${{ hashFiles('flake.nix', 'flake.lock', 'cabal.project', 'scripts/nix/**') }}
+          restore-keys: nix-android-${{ env.CORE_ARCH }}-
+
       - name: Build core library
         if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        env:
+          NIX_CACHE_DIR: /home/runner/nix-cache
         run: scripts/ci/android/build-core.sh "$RUNNER_TEMP/core/android-core-$CORE_ABI.tar.gz" "$CORE_ARCH"
 
       - name: Upload core library
@@ -150,23 +160,28 @@ jobs:
     name: Android app tests
     needs: [start, android-core-arm64]
     if: needs.start.outputs.release == 'true'
-    uses: ./.github/workflows/android-emu.yml
+    uses: ./.github/workflows/linux-apps.yml
     with:
-      core: ${{ needs.android-core-arm64.outputs.name }}
+      android: true
+      android-core: ${{ needs.android-core-arm64.outputs.name }}
 
   test-desktop:
     name: Desktop app tests
     needs: start
     if: needs.start.outputs.release == 'true'
-    uses: ./.github/workflows/desktop-linux.yml
+    uses: ./.github/workflows/linux-apps.yml
+    with:
+      kotlin: true
+      desktop: true
 
   test-ios:
     name: iOS app tests
     needs: start
     if: needs.start.outputs.release == 'true'
-    uses: ./.github/workflows/ios-sim.yml
+    uses: ./.github/workflows/ios.yml
     with:
-      app-timeout: 210
+      core: true
+      timeout: 210
 
   desktop-linux:
     name: Desktop Ubuntu ${{ matrix.os }} ${{ matrix.arch }}

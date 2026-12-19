@@ -135,8 +135,8 @@ export async function settled(): Promise<void> {
   for (let i = 0; i < 10; i++) await Promise.resolve()
 }
 
-export async function until(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 5))
+export async function until(condition: () => boolean, tries = 200): Promise<void> {
+  for (let i = 0; i < tries && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 5))
   expect(condition()).toBe(true)
 }
 
@@ -176,6 +176,7 @@ export class FakeChat {
   replies: string[] = []
   deleted: {chatType: T.ChatType; chatId: number; mode?: T.ChatDeleteMode}[] = []
   deletedItems: {chatType: T.ChatType; chatId: number; itemIds: number[]; deleteMode: T.CIDeleteMode}[] = []
+  moderated: {groupId: number; itemIds: number[]}[] = []
   left: number[] = []
   customData: {chat: string; customData?: object}[] = []
   profiles: {groupId: number; groupProfile: T.GroupProfile}[] = []
@@ -239,6 +240,11 @@ export class FakeChat {
 
   async apiDeleteChatItems(chatType: T.ChatType, chatId: number, itemIds: number[], deleteMode: T.CIDeleteMode): Promise<T.ChatItemDeletion[]> {
     this.deletedItems.push({chatType, chatId, itemIds, deleteMode})
+    return []
+  }
+
+  async apiDeleteMemberChatItem(groupId: number, itemIds: number[]): Promise<T.ChatItemDeletion[]> {
+    this.moderated.push({groupId, itemIds})
     return []
   }
 
