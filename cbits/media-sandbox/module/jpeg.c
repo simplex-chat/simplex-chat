@@ -40,7 +40,7 @@ static void error_exit(j_common_ptr cinfo)
   char message[JMSG_LENGTH_MAX];
 
   (*cinfo->err->format_message)(cinfo, message);
-  ((ErrorManager *)cinfo->err)->message = cinfo->err->msg_code == JERR_NO_BACKING_STORE ? guest_too_large : guest_message(message);
+  ((ErrorManager *)cinfo->err)->message = guest_message(cinfo->err->msg_code == JERR_NO_BACKING_STORE ? guest_too_large : message);
   longjmp(((ErrorManager *)cinfo->err)->jump, 1);
 }
 
