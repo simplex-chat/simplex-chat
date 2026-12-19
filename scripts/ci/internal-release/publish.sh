@@ -50,6 +50,10 @@ elif [ -n "${ANDROID_TEST_KEYSTORE:-}" ]; then
 else
   echo "::notice title=Android test APKs::ANDROID_TEST_KEYSTORE is not set: the release has no APKs"
 fi
+for file in "$android"/simplex-android-*-mapping.txt.gz; do
+  [ -e "$file" ] || continue
+  cp "$file" "$release"
+done
 
 numbers=$(jq . <<< "$NUMBERS")
 tag=$(jq -r '"\(.desktop.version_name)-\(.desktop.version_code)"' <<< "$numbers")
