@@ -517,11 +517,8 @@ public func openAnimation(_ source: PictureSource, in scope: PictureScope) -> Pi
 }
 
 public func loadPickedImage(_ path: String) -> UIImage? {
-    switch openPicture(.file(path, nil), picked: true) {
-    case let .opened(frames): frames.nextFrame().map { UIImage(cgImage: $0.image) }
-    case .unsupported: UIImage(contentsOfFile: path)
-    case .refused, .failed: nil
-    }
+    guard case let .opened(frames) = openPicture(.file(path, nil), picked: true) else { return nil }
+    return frames.nextFrame().map { UIImage(cgImage: $0.image) }
 }
 
 public enum ImageFileType: CaseIterable {

@@ -3294,6 +3294,22 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(loadPickedImage(getWallpaperFilePath(frame).path)?.size, CGSize(width: 32, height: 32))
     }
 
+    func testWallpaperOfAnUnsupportedFormatIsNotShown() throws {
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let name = "unsupported-\(UUID().uuidString).heic"
+        let path = getWallpaperFilePath(name)
+        try heicData(picture(CGSize(width: 64, height: 48), .green)).write(to: path)
+        defer { removeWallpaperFile(fileName: name) }
+        XCTAssertNotNil(UIImage(contentsOfFile: path.path))
+        guard case .unsupported = openPicture(.file(path.path, nil), picked: true) else { return XCTFail("not unsupported") }
+        XCTAssertNil(loadPickedImage(path.path))
+    }
+
+    func testImportedThemeKeepsTheWallpaperFileName() {
+        let names = ["../files/received.jpg", "wallpaper.jpg", "a/b/c.png", "..", ".", "", "/", "../.."]
+        XCTAssertEqual(names.map { ThemeWallpaper(imageFile: $0).importFromString().imageFile }, ["received.jpg", "wallpaper.jpg", "c.png", nil, nil, nil, nil, nil])
+    }
+
     @MainActor
     func testWallpaperLoadsOffTheMainThread() throws {
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)

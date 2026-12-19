@@ -103,6 +103,11 @@ func reactOnDarkThemeChanges(_ inDarkNow: Bool) {
     }
 }
 
+private func wallpaperFileName(_ path: String) -> String? {
+    let name = (path as NSString).lastPathComponent
+    return ["", ".", "..", "/"].contains(name) ? nil : name
+}
+
 extension ThemeWallpaper {
     public func importFromString() -> ThemeWallpaper {
         if preset == nil, let image {
@@ -117,7 +122,9 @@ extension ThemeWallpaper {
                 return ThemeWallpaper()
             }
         } else {
-            return self
+            var copy = self
+            copy.imageFile = imageFile.flatMap(wallpaperFileName)
+            return copy
         }
     }
 
