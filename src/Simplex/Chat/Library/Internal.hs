@@ -2865,7 +2865,9 @@ sendGroupSignedMessages_ gInfo@GroupInfo {groupId} recipientMembers msgFlags sig
   -- Zip for easier access to results
   let sentTo = zipWith3 (\mId mReq r -> (mId, fmap (\(_, _, (_, msgIds)) -> msgIds) mReq, r)) sendToMemIds msgReqs delivered
       pending = zipWith3 (\mId pReq r -> (mId, fmap snd pReq, r)) pendingMemIds pendingReqs stored
-      contErrs = [e | (_, Right msgIds, Left e) <- sentTo, any (`elem` contMsgIds) msgIds]
+      contErrs =
+        [e | (_, Right msgIds, Left e) <- sentTo, any (`elem` contMsgIds) msgIds]
+          <> [e | (_, Right msgId, Left e) <- pending, msgId `elem` contMsgIds]
   unless (null contMsgIds || null contErrs) $ toView $ CEvtChatErrors contErrs
   pure (sndMsgs_, GroupSndResult {sentTo, pending, forwarded})
   where

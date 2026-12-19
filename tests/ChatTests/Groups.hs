@@ -10243,11 +10243,11 @@ testGroupMemberInactive ps = do
       alice <## "[#team bob] connection is marked as inactive"
       -- 4 and 5 will be sent to bob as pending messages
       alice #> "#team 4"
-      alice #> "#team 5"
+      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
 
       pgmCount <- withCCTransaction alice $ \db ->
         DB.query_ db "SELECT count(1) FROM pending_group_messages" :: IO [[Int]]
-      pgmCount `shouldBe` [[2]]
+      pgmCount `shouldBe` [[3]]
 
       threadDelay 1500000
 
@@ -10261,7 +10261,7 @@ testGroupMemberInactive ps = do
         alice <## "[#team bob] inactive connection is marked as active"
 
         bob <# "#team alice> 4"
-        bob <# "#team alice> 5"
+        receiveMultiline bob "#team alice> " 'a' 16 ""
 
         pgmCount' <- withCCTransaction alice $ \db ->
           DB.query_ db "SELECT count(1) FROM pending_group_messages" :: IO [[Int]]
