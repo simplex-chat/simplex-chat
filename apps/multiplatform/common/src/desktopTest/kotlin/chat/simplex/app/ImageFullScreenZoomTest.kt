@@ -15,15 +15,26 @@ import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.WindowState
+import chat.simplex.common.model.CIFile
+import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.CryptoFile
+import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.platform.PictureScope
+import chat.simplex.common.platform.chatImageOpen
+import chat.simplex.common.platform.getAppFilePath
+import chat.simplex.common.platform.sourceBox
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.chat.item.pinchZooms
+import chat.simplex.common.views.helpers.cachedLoadedImage
+import chat.simplex.common.views.helpers.clearImageCaches
+import chat.simplex.common.views.helpers.getLoadedImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
@@ -32,6 +43,9 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlin.math.pow
 import kotlin.test.Test
@@ -41,16 +55,16 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
 class ImageFullScreenZoomTest {
-  private fun quadrants(width: Int, height: Int): ByteArray {
+  private fun quadrants(width: Int, height: Int, colors: List<java.awt.Color> = listOf(java.awt.Color.RED, java.awt.Color.BLUE, java.awt.Color.GREEN, java.awt.Color.YELLOW)): ByteArray {
     val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
     image.createGraphics().apply {
-      color = java.awt.Color.RED
+      color = colors[0]
       fillRect(0, 0, width / 2, height / 2)
-      color = java.awt.Color.BLUE
+      color = colors[1]
       fillRect(width / 2, 0, width / 2, height / 2)
-      color = java.awt.Color.GREEN
+      color = colors[2]
       fillRect(0, height / 2, width / 2, height / 2)
-      color = java.awt.Color.YELLOW
+      color = colors[3]
       fillRect(width / 2, height / 2, width / 2, height / 2)
       dispose()
     }
@@ -124,6 +138,77 @@ class ImageFullScreenZoomTest {
         }
       }
     }
+  }
+
+  private fun ImageComposeScene.assertFits(topLeft: Shown, bottomRight: Shown) =
+    assertEquals(listOf(Shown.BACKGROUND, topLeft, bottomRight, Shown.BACKGROUND), listOf(shownAt(10, 95), shownAt(10, 105), shownAt(790, 495), shownAt(790, 505)))
+
+  private fun chatPictureThenFull(test: ImageComposeScene.(arrive: () -> Unit) -> Unit) {
+    val name = "picture-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(quadrants(2400, 1200)) }
+    val ciFile = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(quadrants(40, 20))
+    val provider = object : ImageGalleryProvider {
+      override val initialIndex = 0
+      override val totalMediaSize = mutableStateOf(1)
+      override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), ciFile, preview) else null
+      override fun currentPageChanged(index: Int) {}
+      override fun scrollToStart() {}
+      override fun onDismiss(index: Int) {}
+    }
+    val started = CountDownLatch(1)
+    val full = CountDownLatch(1)
+    simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
+    try {
+      FakePictures().use {
+        runBlocking { getLoadedImage(ciFile, IntSize(2400, 1200), PictureScope()) }
+        assertEquals(2000 to 1000, cachedLoadedImage(ciFile)?.first?.let { it.width to it.height })
+        picture.writeBytes(quadrants(2400, 1200, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN)))
+        val open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+          if (source == path && IntSize(maxWidth, maxHeight) == sourceBox) {
+            started.countDown()
+            full.await(10, TimeUnit.SECONDS)
+          }
+          open(source, key, nonce, picked, maxWidth, maxHeight, info)
+        }
+        runBlocking(Dispatchers.Swing) {
+          ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
+            ImageFullScreenView({ provider }) {}
+          }.use { scene ->
+            scene.render()
+            scene.test {
+              assertTrue(started.await(10, TimeUnit.SECONDS))
+              full.countDown()
+              scene.renderDecoded(0)
+            }
+          }
+        }
+      }
+    } finally {
+      full.countDown()
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun testTheFullPictureFitsAsTheChatsSmallerPictureDidAndAfterAZoomAndItsReset() = chatPictureThenFull { arrive ->
+    assertFits(Shown.RED, Shown.YELLOW)
+    arrive()
+    assertFits(Shown.BLUE, Shown.GREEN)
+    wheel(400f, -3f)
+    wheel(400f, 10f)
+    assertFits(Shown.BLUE, Shown.GREEN)
+  }
+
+  @Test
+  fun testAZoomOfTheChatsPictureResetAfterTheFullPictureArrivedFits() = chatPictureThenFull { arrive ->
+    wheel(400f, -3f)
+    arrive()
+    wheel(400f, 10f)
+    assertFits(Shown.BLUE, Shown.GREEN)
   }
 
   @Test
