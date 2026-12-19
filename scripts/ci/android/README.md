@@ -14,9 +14,9 @@ Every run builds the core library, and the backend when it's asked for, from the
 |---|---|---|
 | `plan` | reads the inputs, finds earlier core and backend builds | 10 s |
 | `core` | `build-core.sh`: `lib:simplex-chat` and `lib:support` for aarch64-android with Nix, as `scripts/android/build-android.sh` builds them | skipped when reused, about 27 min not |
-| `app` | the debug APK (`:android:assembleFossDebug` for arm64-v8a only), `check-imports.py`, the emulator, `smoke-test.sh` | about 13 min: APK 7–8, emulator 1.5, smoke test 3.5 (4 with the backend case, after 2.5 to start the backend) |
+| `app` | the debug APK (`:android:assembleFossDebug` for arm64-v8a only), `check-imports.py`, the emulator, `smoke-test.sh` | about 13 min: APK 7–8, emulator 1.5, smoke test 3.5 (4 with the backend case, after about 4 to start the backend) |
 | `claude` (opt-in) | after `app` passed: its APK in a new emulator at the first screen, then Claude Code drives it | about 5 min, Claude 2.5 |
-| `backend` (opt-in) | desktop-linux's `build-backend.sh` | about 30 min, skipped when reused |
+| `backend` (opt-in) | desktop-linux's `build-backend.sh` | about 40 min, skipped when reused |
 | `release` (opt-in) | the latest release's arm64 APK, its signer checked against SimpleX's key, onboarding only | about 4 min |
 | `core-armv7a` (opt-in) | `build-core.sh` with `armv7a`: `lib:simplex-chat` and `lib:support` for armv7a-android, with GHC 8.10.7; the emulator uses only arm64 | skipped when reused, about 75–85 min not |
 | `app-armv7a` (opt-in) | after `core-armv7a`: the debug APK for armeabi-v7a only, as `chat.simplex.app.debug` named SimpleX Debug, so that it installs beside the released app; uploaded without a test | about 7 min |

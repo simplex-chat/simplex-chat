@@ -143,11 +143,14 @@ fun BadgeStoreFooter(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun BadgeInvestorOffer(level: BadgeLevel, shown: Boolean = true) {
+fun BadgeInvestorOffer(level: BadgeLevel, shown: Boolean = true) = InvestorOffer(stringResource(level.investorOffer), shown)
+
+@Composable
+fun InvestorOffer(offer: String, shown: Boolean = true) {
   val uriHandler = LocalUriHandler.current
   Column(Modifier.alpha(if (shown) 1f else 0f), horizontalAlignment = Alignment.CenterHorizontally) {
     Text(
-      stringResource(level.investorOffer),
+      offer,
       style = MaterialTheme.typography.body2,
       textAlign = TextAlign.Center
     )

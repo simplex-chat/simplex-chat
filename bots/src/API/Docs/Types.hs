@@ -38,6 +38,8 @@ import Simplex.Messaging.Agent.Store.Entity (DBStored (..))
 import Simplex.Chat.Badges
 import Simplex.Chat.StoreService
 import Simplex.Chat.Names
+import Simplex.Chat.Names.Service (CodeState (..))
+import Simplex.Chat.Names.Types (NameOrderError (..))
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
@@ -261,6 +263,7 @@ chatTypesDocsData =
     (sti @CIReactionCount, STRecord, "", [], "", ""),
     (sti @CITimed, STRecord, "", [], "", ""),
     (sti @ClientNotice, STRecord, "", [], "", ""),
+    (sti @CodeState, STEnum, "CS", ["CSUnknown"], "", ""),
     (sti @CtrlAppInfo, STRecord, "", [], "", "Remote controller application info."),
     (sti @Color, STEnum, "", [], "", ""),
     (sti @CommandError, STUnion, "", [], "", ""),
@@ -353,6 +356,7 @@ chatTypesDocsData =
     (sti @MsgVerified, STUnion, "MV", [], "", ""),
     (sti @NameChange, STUnion, "NC", [], "", ""),
     (sti @NameErrorType, STUnion, "", [], "", ""),
+    (sti @NameOrderError, STUnion, "NOE", [], "", ""),
     (sti @NamePrice, STRecord, "", [], "", ""),
     (sti @NameWarning, STUnion, "NW", [], "", ""),
     (sti @NetworkConfig, STRecord, "", [], "", ""),
@@ -525,6 +529,7 @@ deriving instance Generic CIMentionMember
 deriving instance Generic CIReactionCount
 deriving instance Generic CITimed
 deriving instance Generic ClientNotice
+deriving instance Generic CodeState
 deriving instance Generic CtrlAppInfo
 deriving instance Generic Color
 deriving instance Generic CommandError
@@ -624,6 +629,7 @@ deriving instance Generic MsgSigStatus
 deriving instance Generic MsgVerified
 deriving instance Generic NameChange
 deriving instance Generic NameErrorType
+deriving instance Generic NameOrderError
 deriving instance Generic NamePrice
 deriving instance Generic NameWarning
 deriving instance Generic NetworkConfig

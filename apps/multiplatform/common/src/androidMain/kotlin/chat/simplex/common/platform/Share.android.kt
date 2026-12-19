@@ -5,6 +5,8 @@ import android.content.*
 import android.content.Intent.FLAG_ACTIVITY_NEW_TASK
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.ImageBitmap
@@ -46,6 +48,14 @@ actual fun ClipboardManager.shareText(text: String) {
       text = text.substring(0, min(i * 1000, text.length))
     }
   }
+}
+
+actual fun ClipboardManager.copyPrivateText(text: String) {
+  val clip = ClipData.newPlainText(null, text)
+  clip.description.extras = PersistableBundle().apply {
+    putBoolean(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true)
+  }
+  (androidAppContext.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(clip)
 }
 
 actual fun copyToPrimarySelection(text: String) {}

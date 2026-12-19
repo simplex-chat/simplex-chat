@@ -37,18 +37,21 @@ final class SnapshotTests: XCTestCase {
             for scene in previewScenes() where scene.allSizes || size == "large" {
                 let themeName = dark ? "dark" : "light"
                 let file = "\(scene.name)-\(themeName)-\(size).png"
-                let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
-                try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
-                index.append([
-                    "scene": scene.name,
-                    "theme": themeName,
-                    "size": size,
-                    "file": file,
-                    "width": Int((image.size.width * image.scale).rounded()),
-                    "height": Int((image.size.height * image.scale).rounded()),
-                    "scale": image.scale,
-                    "contentSizeCategory": UIApplication.shared.preferredContentSizeCategory.rawValue
-                ])
+                let entry: [String: Any] = try autoreleasepool {
+                    let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
+                    try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
+                    return [
+                        "scene": scene.name,
+                        "theme": themeName,
+                        "size": size,
+                        "file": file,
+                        "width": Int((image.size.width * image.scale).rounded()),
+                        "height": Int((image.size.height * image.scale).rounded()),
+                        "scale": image.scale,
+                        "contentSizeCategory": UIApplication.shared.preferredContentSizeCategory.rawValue
+                    ]
+                }
+                index.append(entry)
             }
         }
         let data = try JSONSerialization.data(withJSONObject: index, options: [.prettyPrinted, .sortedKeys])
@@ -675,6 +678,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(BanMemberDialog_Owner_Previews.self),
         SnapshotScene(BanSubscriberDialog_Moderator_Previews.self),
         SnapshotScene(BanSubscriberDialog_Owner_Previews.self),
+        SnapshotScene(BringInNameLayout_Previews.self, device: true),
         SnapshotScene(CallSettings_Previews.self, device: true),
         SnapshotScene(ChannelMembersView_Previews.self),
         SnapshotScene(ChannelRelaysView_Previews.self),
@@ -775,6 +779,19 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(MigrateToDevice_Previews.self, device: true),
         SnapshotScene(MigrateToGroupView_Previews.self),
         SnapshotScene(MsgContentView_Previews.self, allSizes: true),
+        SnapshotScene(KeyCreatedLayout_Previews.self, device: true),
+        SnapshotScene(NameCodeLayout_Previews.self, device: true),
+        SnapshotScene(NameConditionsView_Previews.self, device: true),
+        SnapshotScene(NameMoveCodeLayout_Previews.self, device: true),
+        SnapshotScene(NameMovedLayout_Previews.self, device: true),
+        SnapshotScene(NameMovingLayout_Previews.self, device: true),
+        SnapshotScene(NameOrderLayout_Previews.self, device: true),
+        SnapshotScene(NamePaidWaitingLayout_Previews.self, device: true),
+        SnapshotScene(NameRegisteredLayout_Previews.self, device: true),
+        SnapshotScene(NameRegisteringLayout_Previews.self, device: true),
+        SnapshotScene(NameSearchLayout_Previews.self, device: true),
+        SnapshotScene(NameTakenLayout_Previews.self, device: true),
+        SnapshotScene(NamesWelcomeLayout_Previews.self, device: true),
         SnapshotScene(NativeTextEditor_Previews.self),
         SnapshotScene(NetworkServersView_Previews.self),
         SnapshotScene(NewChatMenuButton_Previews.self),
@@ -808,9 +825,13 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(SendMessageView_Previews.self),
         SnapshotScene(SetAppPasscodeView_Previews.self),
         SnapshotScene(SetDeliveryReceiptsView_Previews.self),
+        SnapshotScene(SetUpKeyLayout_Previews.self, device: true),
         SnapshotScene(SettingsView_Previews.self, device: true),
         SnapshotScene(ShowMessagesAlert_Previews.self, alert: true),
         SnapshotScene(SimpleXInfo_Previews.self, device: true),
+        SnapshotScene(SimplexNameLayout_Previews.self, device: true),
+        SnapshotScene(HandSetNameLayout_Previews.self, device: true),
+        SnapshotScene(SimplexNamesLayout_Previews.self, device: true),
         SnapshotScene(SmallLinkPreview_Previews.self),
         SnapshotScene(SupportSimpleXBanner_Previews.self),
         SnapshotScene(TagListView_Previews.self),
@@ -835,6 +856,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(VerifyCodeView_Previews.self, device: true),
         SnapshotScene(VersionView_Previews.self),
         SnapshotScene(WhySimpleX_Previews.self),
+        SnapshotScene(YourRecoveryKeyLayout_Previews.self, device: true),
         SnapshotScene(YourServersView_Previews.self)
     ]
 }

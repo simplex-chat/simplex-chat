@@ -208,6 +208,7 @@ undocumentedEvents =
     "CEvtGroupMemberSwitch",
     "CEvtServiceSubStatus",
     "CEvtNameMoved",
+    "CEvtNameOrderChanged",
     "CEvtNewRemoteHost",
     "CEvtNoMemberContactCreating",
     "CEvtNtfMessage",

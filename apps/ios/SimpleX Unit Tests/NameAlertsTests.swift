@@ -8,6 +8,7 @@ class RecordedAPITestCase: XCTestCase {
     private let sendCmd = sendSimpleXCmdStr
     private let parseMarkdown = parseSimpleXMarkdownText
     private let parseUri = parseSanitizeUri
+    private let nameBought = UserDefaults.standard.bool(forKey: DEFAULT_SIMPLEX_NAME_BOUGHT)
     private let lock = NSLock()
     private var unrecorded: [String] = []
     private var commands: [String: Any] = [:]
@@ -18,6 +19,7 @@ class RecordedAPITestCase: XCTestCase {
     override func setUp() async throws {
         NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "UTC"))
         ChatModel.shared.currentUser = User.sampleData
+        UserDefaults.standard.set(true, forKey: DEFAULT_SIMPLEX_NAME_BOUGHT)
         try await dismissPresented()
     }
 
@@ -31,6 +33,7 @@ class RecordedAPITestCase: XCTestCase {
         sendSimpleXCmdStr = sendCmd
         parseSimpleXMarkdownText = parseMarkdown
         parseSanitizeUri = parseUri
+        UserDefaults.standard.set(nameBought, forKey: DEFAULT_SIMPLEX_NAME_BOUGHT)
         XCTAssertEqual(requests(), [], "requests without recorded responses")
     }
 }
@@ -65,7 +68,7 @@ final class NameAlertsTests: RecordedAPITestCase {
         try await assertTexts(["Name no longer registered", "alice.simplex is available for registration for $20 for 2 years.", "Register", "Open chat", "Ok"])
         XCTAssertEqual(shownLocalChats, ["@2"])
         try await press("Register")
-        try await assertTexts(["Open link?", "https://simplex.domains/#testing", "Cancel", "Open"])
+        try await assertRequested(["/_name search 1 alice.simplex"])
     }
 
     @MainActor
@@ -74,7 +77,7 @@ final class NameAlertsTests: RecordedAPITestCase {
         connect("@alice.simplex")
         try await assertTexts(["Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration for $20 for 2 years.", "Re-register", "Ok"])
         try await press("Re-register")
-        try await assertTexts(["Open link?", "https://simplex.domains/#testing", "Cancel", "Open"])
+        try await assertRequested(["/_name search 1 alice.simplex"])
     }
 
     @MainActor

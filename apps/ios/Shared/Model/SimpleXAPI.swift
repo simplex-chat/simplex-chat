@@ -2351,6 +2351,182 @@ func apiGetBadgeLedger(_ userId: Int64, _ badgePurchaseId: Int64) async throws -
     throw r.unexpected
 }
 
+func apiGetWallet(_ userId: Int64) async throws -> WalletInfo? {
+    let r: APIResult<ChatResponse2> = await chatApiSendCmd(.apiGetWallet(userId: userId))
+    switch r {
+    case let .result(.wallet(_, walletInfo)): return walletInfo
+    case .error(.errorStore(storeError: .walletNotFound)): return nil
+    default: throw r.unexpected
+    }
+}
+
+func apiCreateWallet() async throws -> WalletInfo {
+    let r: ChatResponse2 = try await chatSendCmd(.apiCreateWallet)
+    if case let .wallet(_, walletInfo) = r { return walletInfo }
+    throw r.unexpected
+}
+
+func apiExportWalletMnemonic() async throws -> String {
+    let r: ChatResponse2 = try await chatSendCmd(.apiExportWalletMnemonic, log: false)
+    if case let .walletMnemonic(_, mnemonic) = r { return mnemonic }
+    throw r.unexpected
+}
+
+func apiCheckNameCode(_ userId: Int64, _ code: String) async throws -> CheckedNameCode {
+    let r: ChatResponse2 = try await chatSendCmd(.apiCheckNameCode(userId: userId, code: code))
+    switch r {
+    case let .nameCodeCheck(_, check): return .prepaid(check: check)
+    case let .nameMoveCheck(_, check): return .owner(check: check)
+    default: throw r.unexpected
+    }
+}
+
+func apiSearchName(_ userId: Int64, _ name: String) async throws -> NameSearch {
+    let r: ChatResponse2 = try await chatSendCmd(.apiSearchName(userId: userId, name: name))
+    if case let .nameSearch(_, nameSearch) = r { return nameSearch }
+    throw r.unexpected
+}
+
+func apiNameOpensChat(_ userId: Int64, _ name: String, _ opens: NameOpens) async -> Bool {
+    let target: String
+    switch opens {
+    case .address: target = "@\(name)"
+    case .channel: target = "#\(name)"
+    case .channelDeleted, .nothing: return false
+    }
+    let r: APIResult<ChatResponse1> = await chatApiSendCmd(.apiConnectPlan(userId: userId, connLink: target, resolveMode: .unknown, linkOwnerSig: nil))
+    switch (r, opens) {
+    case (.result(.connectionPlan(_, _, _, _, .contactAddress(.ownLink, _))), .address): return true
+    case let (.result(.connectionPlan(_, _, _, _, .groupLink(.ownLink(groupInfo), _))), .channel(groupId)): return groupInfo.groupId == groupId
+    default: return false
+    }
+}
+
+func apiCreateNameOrder(_ userId: Int64, _ name: String, _ opens: NameOpens, _ code: String?) async throws -> NameOrder {
+    try await nameOrderResult(.apiCreateNameOrder(userId: userId, name: name, opens: opens, code: code)).nameOrder
+}
+
+func apiRegisterNameWithCode(_ userId: Int64, _ nameOrderId: Int64, _ termsHash: String) async throws -> NameOrder {
+    try await nameOrderResult(.apiRegisterNameWithCode(userId: userId, nameOrderId: nameOrderId, termsHash: termsHash)).nameOrder
+}
+
+func apiPayNameInBrowser(_ userId: Int64, _ nameOrderId: Int64, _ termsHash: String) async throws -> (nameOrder: NameOrder, browserOrder: String) {
+    let r: ChatResponse2 = try await chatSendCmd(.apiPayNameInBrowser(userId: userId, nameOrderId: nameOrderId, termsHash: termsHash), log: false)
+    if case let .nameBrowserOrder(_, nameOrder, browserOrder) = r { return (nameOrder, browserOrder) }
+    throw r.unexpected
+}
+
+func apiDeleteNameOrder(_ userId: Int64, _ nameOrderId: Int64) async throws {
+    let r: ChatResponse2 = try await chatSendCmd(.apiDeleteNameOrder(userId: userId, nameOrderId: nameOrderId))
+    if case .cmdOk = r { return }
+    throw r.unexpected
+}
+
+func apiGetNameTerms(_ userId: Int64, _ name: String) async throws -> NameTermsText {
+    let r: ChatResponse2 = try await chatSendCmd(.apiGetNameTerms(userId: userId, name: name))
+    if case let .nameTerms(_, termsOfName) = r { return termsOfName }
+    throw r.unexpected
+}
+
+func apiSelectOrderName(_ userId: Int64, _ nameOrderId: Int64, _ name: String, _ opens: NameOpens, _ termsHash: String) async throws -> NameOrder {
+    try await nameOrderResult(.apiSelectOrderName(userId: userId, nameOrderId: nameOrderId, name: name, opens: opens, termsHash: termsHash)).nameOrder
+}
+
+func apiSignNameOrder(_ userId: Int64, _ nameOrderId: Int64, _ termsHash: String) async throws -> NameOrder {
+    try await nameOrderResult(.apiSignNameOrder(userId: userId, nameOrderId: nameOrderId, termsHash: termsHash)).nameOrder
+}
+
+func apiRemoveOrderName(_ userId: Int64, _ nameOrderId: Int64) async throws -> (user: User, nameOrder: NameOrder) {
+    try await nameOrderResult(.apiRemoveOrderName(userId: userId, nameOrderId: nameOrderId))
+}
+
+func apiMoveName(_ userId: Int64, _ code: String, _ termsHash: String) async throws -> NameOrder {
+    try await nameOrderResult(.apiMoveName(userId: userId, code: code, termsHash: termsHash)).nameOrder
+}
+
+private func nameOrderResult(_ cmd: ChatCommand) async throws -> (user: User, nameOrder: NameOrder) {
+    let r: ChatResponse2 = try await chatSendCmd(cmd)
+    if case let .nameOrder(user, nameOrder) = r { return (user, nameOrder) }
+    throw r.unexpected
+}
+
+func apiGetNameOrders(_ userId: Int64) async throws -> (nameOrders: [NameOrder], wordsShown: Bool) {
+    let r: ChatResponse2 = try await chatSendCmd(.apiGetNameOrders(userId: userId))
+    if case let .nameOrders(_, nameOrders, wordsShown) = r { return (nameOrders, wordsShown) }
+    throw r.unexpected
+}
+
+func nameErrorText(_ error: Error) -> String {
+    if case let .error(.nameOrderError(e)) = error as? ChatError {
+        switch e {
+        case .serviceNotConfigured: return NSLocalizedString("This app has no SimpleX names service set up.", comment: "alert message")
+        case .hiddenProfile: return NSLocalizedString("A hidden profile cannot register a name.", comment: "alert message")
+        case .nameNotOrderable: return NSLocalizedString("This name cannot be registered.", comment: "alert message")
+        case .noAddressLink: return NSLocalizedString("Add a short link to your address first.", comment: "alert message")
+        case .invalidCode: return NSLocalizedString("This is not a name code.", comment: "alert message")
+        case let .codeNotUsable(state): return nameCodeStateText(state)
+        case let .codeNotCovering(minLength): return String.localizedStringWithFormat(NSLocalizedString("This code is for names of %d or more characters.", comment: "alert message"), minLength)
+        case .termsNotCurrent: return NSLocalizedString("The conditions changed. Search the name again.", comment: "alert message")
+        case .deploymentNotPinned: return NSLocalizedString("The service uses a registry this app does not know. Update the app.", comment: "alert message")
+        case .orderNotDraft: return NSLocalizedString("This order is placed already.", comment: "alert message")
+        case .orderNotTaken: return NSLocalizedString("This order's name was not taken.", comment: "alert message")
+        case .nameNotShown: return NSLocalizedString("This name is not shown on your address.", comment: "alert message")
+        case .orderNotPaidInBrowser: return NSLocalizedString("This order is paid with a code.", comment: "alert message")
+        case .orderPaid: return NSLocalizedString("This order is paid. It completes without the app.", comment: "alert message")
+        case .signatureNotAsked: return NSLocalizedString("These conditions are no longer the ones to accept. Open the order again.", comment: "alert message")
+        case .nameCodeHoldsNoName: return NSLocalizedString("This name key holds no registered name.", comment: "alert message")
+        case .nameOpensNoOwnChat: return NSLocalizedString("Set your address or channel on the name at simplex.domains first. Saved links reach the app within a few minutes.", comment: "alert message")
+        case .notPublicChannel: return NSLocalizedString("A name opens only a public channel you own.", comment: "alert message")
+        case let .serviceRefused(refusal, _): return nameRefusalText(refusal)
+        case let .invalidResponse(message): return String.localizedStringWithFormat(NSLocalizedString("Invalid service response: %@", comment: "alert message"), message)
+        }
+    }
+    return String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: "alert message"), responseError(error))
+}
+
+func nameCodeStateText(_ state: NameCodeState) -> String {
+    switch state {
+    case .unused: NSLocalizedString("This code is not used yet.", comment: "name code state")
+    case .reserved: NSLocalizedString("This code is held by another order.", comment: "name code state")
+    case .used: NSLocalizedString("This code was used already.", comment: "name code state")
+    case .revoked: NSLocalizedString("This code was revoked.", comment: "name code state")
+    case .expired: NSLocalizedString("This code has expired.", comment: "name code state")
+    case .unpaid: NSLocalizedString("This code is not paid yet.", comment: "name code state")
+    case let .unknown(s): String.localizedStringWithFormat(NSLocalizedString("This code cannot be used now: %@.", comment: "name code state"), s)
+    }
+}
+
+func nameRefusalText(_ refusal: String) -> String {
+    switch refusal {
+    case "code_invalid": NSLocalizedString("This is not a name code.", comment: "alert message")
+    case "code_used": nameCodeStateText(.used)
+    case "code_reserved": nameCodeStateText(.reserved)
+    case "code_expired": nameCodeStateText(.expired)
+    case "code_not_covering": NSLocalizedString("This code does not cover this name.", comment: "alert message")
+    case "payment_pending": nameCodeStateText(.unpaid)
+    case "name_taken": NSLocalizedString("This name is taken.", comment: "alert message")
+    case "invalid_name": NSLocalizedString("This name cannot be registered.", comment: "alert message")
+    case "invalid_link": NSLocalizedString("Add a short link to your address first.", comment: "alert message")
+    case "terms_changed": NSLocalizedString("The conditions changed. Search the name again.", comment: "alert message")
+    case "rate_limited": NSLocalizedString("Too many requests. Try again in a minute.", comment: "alert message")
+    case "owned_by_other": NSLocalizedString("The name is registered, and the name lookup gives it another owner.", comment: "alert message")
+    default: String.localizedStringWithFormat(NSLocalizedString("The service refused the order: %@", comment: "alert message"), refusal)
+    }
+}
+
+func notRegisteredText(_ reason: NotRegisteredReason) -> String {
+    switch reason {
+    case let .failed(failReason):
+        switch failReason {
+        case "registryRefused": NSLocalizedString("the registry refused it", comment: "name not registered reason")
+        case "signatureRefused": NSLocalizedString("the registry refused its signature", comment: "name not registered reason")
+        case "monthEnded": NSLocalizedString("the order expired", comment: "name not registered reason")
+        default: failReason
+        }
+    case .closed: NSLocalizedString("the order ended", comment: "name not registered reason")
+    }
+}
+
 func apiAckBadgeAlert(_ userId: Int64, _ badgePurchaseId: Int64, _ alertKind: BadgeAlertKind, snooze: Bool, episode: String) async throws -> BadgeState? {
     let r: ChatResponse2 = try await chatSendCmd(.apiAckBadgeAlert(userId: userId, badgePurchaseId: badgePurchaseId, alertKind: alertKind, snooze: snooze, episode: episode))
     if case let .badgeState(_, badgeState, _) = r { return badgeState }
@@ -2734,6 +2910,11 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 let cInfo = ChatInfo.direct(contact: toContact)
                 m.updateChatInfo(cInfo)
             }
+        }
+    case let .nameOrderChanged(user, nameOrder):
+        await MainActor.run {
+            m.updateUser(user)
+            NamesModel.shared.update(userId: user.userId, order: nameOrder)
         }
     case let .nameMoved(user, contactIds, groupIds):
         if active(user) {

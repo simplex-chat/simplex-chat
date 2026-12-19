@@ -26,6 +26,7 @@
    11. [Service start](#311-service-start)
    12. [A card dispute or a refund](#312-a-card-dispute-or-a-refund)
    13. [A request of the new form](#313-a-request-of-the-new-form)
+   14. [A name ordered by an app over SMP](#314-a-name-ordered-by-an-app-over-smp)
 4. [The life of an order](#4-the-life-of-an-order)
 
 ---
@@ -701,7 +702,33 @@ Notes:
 - Every request takes one token of the route's limit, 240 a minute per client network, before its body is read; for a malformed request, the parser's message is logged, cut to 120 characters and escaped ([`Web/Http.hs`](../src/StoreService/Web/Http.hs) `namesLimit`).
 - `command` is tagged by `type`: `order`, `codeOrder`, `find`, `readRegistration`, `readInvoice`, `selectName`, `reveal`, `retry`, `cancel`. Each takes the rate limit and the handler of its old request; a read's `wait` is an invoice status, and another value is answered `400 bad_request`; a command about an order of another owner is answered `404 not_found`, as an unknown id ([`Web/Names.hs`](../src/StoreService/Web/Names.hs) `nameRequest`, [`Web/Server.hs`](../src/StoreService/Web/Server.hs) `namesHandler`, [`Web/Names/Orders.hs`](../src/StoreService/Web/Names/Orders.hs) `ownedBy`).
 
----
+### 3.14 A name ordered by an app over SMP
+
+The app's chat core sends the names commands to the service's chat address as service requests ([badges-rpc.md](../../../docs/protocol/badges-rpc.md), "Names"). The service answers them on its names lane, apart from the badge lanes.
+
+```mermaid
+sequenceDiagram
+  participant C as App's chat core
+  participant S as Service, names lane
+  participant H as Handlers
+  C->>S: checkNameCode, getNamesConfig, getNameTerms
+  S-->>C: nameCode, namesConfig, nameTerms
+  C->>S: getNameToSign: label hash, owner
+  S-->>C: nameToSign: the intent nonce and the terms to accept
+  C->>S: nameRequest codeOrder, signed by the request key the binding names
+  S->>H: the code order of the binding's owner
+  H-->>C: nameOrdered: registration id
+  loop the app's worker
+    C->>S: nameRequest readRegistration, reveal or retry
+    S-->>C: nameRegistration
+  end
+```
+
+Notes:
+
+- `checkNameCode`, `getNamesConfig`, `getNameToSign` and `getNameTerms` are unsigned. `nameRequest` carries a binding and a command as `POST /api/names` does, and its request key is the request's `purchaseKey`, which the agent verified as the signer; another key is answered `bad_request`. Over SMP the service answers `codeOrder`, `readRegistration`, `reveal`, `retry` and `selectName`; a read is answered at once, and other commands `bad_request` ([`Service.hs`](../src/StoreService/Service.hs) `nameRequestResponse`, `nameCommandResponse`).
+- Every names request takes one token of `smp names`, 600 a minute for all clients, and a `nameRequest` one more of its command's limit for the binding's owner; a request without a token is answered `rate_limited` (`limitedName`).
+- A refusal is answered `nameRefused` with the refusal of the web API; a `codeOrder` sent again with the same fields is answered with the same registration id (`existingOrder`).
 
 ## 4. The life of an order
 

@@ -22,7 +22,8 @@ schemaMigrations =
     ("20260918_badge_group_ops", m20260918_badge_group_ops, Just down_m20260918_badge_group_ops),
     ("20260925_badge_store_receipts", m20260925_badge_store_receipts, Just down_m20260925_badge_store_receipts),
     ("20261012_badge_subscriptions", m20261012_badge_subscriptions, Just down_m20261012_badge_subscriptions),
-    ("20261013_names", m20261013_names, Just down_m20261013_names)
+    ("20261013_names", m20261013_names, Just down_m20261013_names),
+    ("20261215_name_moves", m20261215_name_moves, Just down_m20261215_name_moves)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -555,6 +556,110 @@ UPDATE @name_prepaid_codes SET reserved_by = NULL;
 DROP TABLE @name_registrations;
 
 DROP TABLE @name_prepaid_codes;
+|]
+
+-- A move's three intents are relayed in order, each a transaction of the move, so the transactions table
+-- gains a third owner; SQLite changes no CHECK in place, so the table is copied into a new one.
+m20261215_name_moves :: Query
+m20261215_name_moves =
+  withPrefix
+    servicePrefix
+    [sql|
+CREATE TABLE @name_moves(
+  name_move_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label_hash BLOB NOT NULL,
+  from_address BLOB NOT NULL,
+  to_address BLOB NOT NULL,
+  move TEXT NOT NULL,
+  body_hash BLOB NOT NULL,
+  step TEXT NOT NULL,
+  state TEXT NOT NULL,
+  revert TEXT,
+  mined_tx BLOB,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(body_hash)
+) STRICT;
+
+CREATE INDEX @idx_name_moves_state ON @name_moves(state);
+
+CREATE TABLE @name_transactions_new(
+  name_transaction_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  registration_id TEXT REFERENCES @name_registrations(registration_id),
+  name_record_edit_id INTEGER REFERENCES @name_record_edits(name_record_edit_id),
+  name_move_id INTEGER REFERENCES @name_moves(name_move_id),
+  kind TEXT NOT NULL,
+  raw BLOB NOT NULL,
+  tx_hash BLOB NOT NULL,
+  registrar_nonce INTEGER NOT NULL,
+  sent_at TEXT NOT NULL,
+  mined_block INTEGER,
+  status TEXT NOT NULL,
+  CHECK ((registration_id IS NOT NULL) + (name_record_edit_id IS NOT NULL) + (name_move_id IS NOT NULL) = 1),
+  UNIQUE(tx_hash)
+) STRICT;
+
+INSERT INTO @name_transactions_new
+  (name_transaction_id, registration_id, name_record_edit_id, kind, raw, tx_hash, registrar_nonce, sent_at, mined_block, status)
+SELECT name_transaction_id, registration_id, name_record_edit_id, kind, raw, tx_hash, registrar_nonce, sent_at, mined_block, status
+FROM @name_transactions;
+
+DROP INDEX @idx_name_transactions_status;
+DROP INDEX @idx_name_transactions_edit;
+DROP INDEX @idx_name_transactions_registration;
+DROP TABLE @name_transactions;
+ALTER TABLE @name_transactions_new RENAME TO @name_transactions;
+
+CREATE INDEX @idx_name_transactions_registration ON @name_transactions(registration_id);
+
+CREATE INDEX @idx_name_transactions_edit ON @name_transactions(name_record_edit_id);
+
+CREATE INDEX @idx_name_transactions_move ON @name_transactions(name_move_id);
+
+CREATE INDEX @idx_name_transactions_status ON @name_transactions(status, registrar_nonce);
+|]
+
+down_m20261215_name_moves :: Query
+down_m20261215_name_moves =
+  withPrefix
+    servicePrefix
+    [sql|
+CREATE TABLE @name_transactions_old(
+  name_transaction_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  registration_id TEXT REFERENCES @name_registrations(registration_id),
+  name_record_edit_id INTEGER REFERENCES @name_record_edits(name_record_edit_id),
+  kind TEXT NOT NULL,
+  raw BLOB NOT NULL,
+  tx_hash BLOB NOT NULL,
+  registrar_nonce INTEGER NOT NULL,
+  sent_at TEXT NOT NULL,
+  mined_block INTEGER,
+  status TEXT NOT NULL,
+  CHECK ((registration_id IS NULL) <> (name_record_edit_id IS NULL)),
+  UNIQUE(tx_hash)
+) STRICT;
+
+INSERT INTO @name_transactions_old
+  (name_transaction_id, registration_id, name_record_edit_id, kind, raw, tx_hash, registrar_nonce, sent_at, mined_block, status)
+SELECT name_transaction_id, registration_id, name_record_edit_id, kind, raw, tx_hash, registrar_nonce, sent_at, mined_block, status
+FROM @name_transactions
+WHERE name_move_id IS NULL;
+
+DROP INDEX @idx_name_transactions_status;
+DROP INDEX @idx_name_transactions_move;
+DROP INDEX @idx_name_transactions_edit;
+DROP INDEX @idx_name_transactions_registration;
+DROP TABLE @name_transactions;
+ALTER TABLE @name_transactions_old RENAME TO @name_transactions;
+
+CREATE INDEX @idx_name_transactions_registration ON @name_transactions(registration_id);
+
+CREATE INDEX @idx_name_transactions_edit ON @name_transactions(name_record_edit_id);
+
+CREATE INDEX @idx_name_transactions_status ON @name_transactions(status, registrar_nonce);
+
+DROP INDEX @idx_name_moves_state;
+DROP TABLE @name_moves;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

@@ -2,7 +2,7 @@
 
 Part 3 of the plan, for the agents who implement the work and for code reviewers. Rules: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md). Request signing, which this work follows: [../2026-11-29-names-request-signing/](../2026-11-29-names-request-signing/) (RS below; RS D10: "This work comes before names in the apps"; RS D18: "the app follows").
 
-Draft for the owner's review. Written against `app-names` at a593a5c8a: master with request signing merged (#8379, ffbb3fa66; #8376, fa1ddc0e0) and the wallet of #7684 restored (2c48cea2f, f3c2b06ce, migration `20261207_wallet_seeds`). Open matters are in [the questions draft](names-app-3-spec-questions.md), Q33 onward; the work below follows each recommendation until it is answered, and nothing that depends on an open principle (Q47, Q35, Q33, Q34, Q36, Q55, Q48, Q49) is merged before its answer. Recovery from the 24 words (D71, Q31) is a later release and is specified only as a marked step.
+Draft for the owner's review. Written against `app-names` at a593a5c8a: master with request signing merged (#8379, ffbb3fa66; #8376, fa1ddc0e0) and the wallet of #7684 restored (2c48cea2f, f3c2b06ce, migration `20261207_wallet_seeds`). Open matters are in [the questions](questions.md), Q33 onward; the work below follows each recommendation until it is answered, and nothing that depends on an open principle (Q47, Q35, Q33, Q34, Q36, Q55, Q48, Q49) is merged before its answer. Recovery from the 24 words (D71, Q31) is a later release and is specified only as a marked step.
 
 Every item names its precedent. A citation is a file and line of `app-names` unless another repository is named. The names page is cited at simplex.domains 6524c1a7, the head of its branch `names` and the commit `apps/simplex-domains` pins.
 
@@ -57,14 +57,14 @@ data StoreServiceResponse
   = ...
   | STPNameOrdered {registrationId :: RegistrationId} -- codeOrder, storeOrder: the HTTP answer {"registrationId"} (Web/Names/Orders.hs:236-237)
   | STPNameRegistration {registration :: RegistrationView} -- readRegistration, selectName, retry
-  | STPNameOrders {registrations :: [FoundOrder]} -- find
+  | STPNameOrders {orders :: [FoundOrder]} -- find
   | STPNameRevealed -- reveal: the HTTP answer {} (Web/Names/Registration.hs:105)
   | STPNameRefused {refusal :: NameRefusal} -- Q54
   | STPNameCode {minLength :: Int, years :: Int, state :: CodeState} -- the HTTP answer of the code check (Web/Names/Codes.hs:44-46)
   | STPNamesConfig
       { now :: UTCTime, -- the service's clock (Q51)
         deployment :: NamesDeployment, -- the values the service uses; the core signs only for a deployment its build pins (Q47)
-        termStart :: SystemSeconds,
+        termStart :: UTCTime,
         years :: Int,
         communityYears :: Int,
         disputeDays :: NameDisputeDays,
@@ -72,7 +72,7 @@ data StoreServiceResponse
       }
   | STPNameToSign {toSign :: ToSign}
   | STPNameTerms {community :: Bool, terms :: TermsLink, text :: Text}
-  | STPNameMoveToSign {toSign :: MoveToSign} -- PR20
+  | STPNameMoveToSign {moveToSign :: MoveToSign} -- PR20; its own field name, as STPNameToSign's toSign is a ToSign
   | STPNameMoved {move :: NameMoveView} -- PR20
 
 data NameDisputeDays = NameDisputeDays {card :: DisputeDays, crypto :: DisputeDays, code :: DisputeDays, store :: Maybe DisputeDays} -- store from PR25 (Q44)
@@ -145,7 +145,8 @@ data NameOrder = NameOrder
     account :: WalletAddress, -- Wallet.hs:27-31: one account, one order (R1, D9)
     kind :: NameOrderKind,
     stage :: NameOrderStage,
-    until :: Maybe UTCTime, -- the term's end: from the order's duration, then the chain's expiry
+    termEnds :: UTCTime, -- the term's end, from the signed duration; the chain's expiry is in RGRegistered
+    terms :: NameTermsText, -- the terms 2·3 shows, which the account signs (P4)
     createdAt :: UTCTime
   }
 
@@ -157,16 +158,19 @@ data NameOpens
 
 -- a code is no payment (D7, P3): an order is registered with a code, or paid
 data NameOrderKind
-  = NOKCode {codeShown :: Text, years :: Int} -- R2: no price; the code as 2·3 and 2·4 show it, its middle replaced by "…"; the code itself stays in the core
-  | NOKPaid {price :: NamePrice} -- NamePrice: Controller.hs:1211
+  = NOKCode {codeShown :: Text, minLength :: Int, years :: Int} -- R2: no price; the code as 2·3 and 2·4 show it, its middle replaced by "…"; the code itself stays in the core; minLength for 2·2 after a take
+  | NOKPaid {price :: USDCents, years :: Int} -- the search's price for the term's years
+  | NOKMoved {codeShown :: Text} -- PR21: a name bought on simplex.domains and moved in with its name code; nothing paid or ordered here
 
 data NameOrderStage
   = NOSDraft -- the account made at Register (images/3-03, D16); nothing sent
+  | NOSSending -- signed and sent, not answered yet: the worker sends the same SentFields again until answered (R6)
   | NOSBrowser {linkExpiresAt :: UTCTime} -- 4·2 waiting: the link is with the page
   | NOSStorePurchase {invoiceId :: Text} -- phase 3: recorded before the store's sheet, as APICreateBadgeInvoice (Commands.hs:3723-3731)
   | NOSReceiptHeld {invoiceId :: Text} -- phase 3: held until answered (R4)
-  | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage}
-  | NOSRefused {refusal :: Text} -- a refusal that ends the order: a receipt refused (phase 3), a code refused
+  | NOSMoving {progress :: NameMoveProgress} -- PR21: the move relayed by the service (section 2.4); the worker sends the same NameMove again, which the service answers from its row; NameMoveProgress = NMPReleased | NMPMoving | NMPMoved, as the core converts the service's NameMoveStage
+  | NOSPlaced {registrationId :: RegistrationId, registration :: RegistrationStage} -- a moved name: the site order's registration ID, RGRegistered once the lookup names the account
+  | NOSRefused {reference :: Maybe RegistrationId, refusal :: Text} -- a refusal that ends the order: a receipt refused (phase 3), a code refused, a refusal a resend can't change; the reference for support when the service named one (R19)
 
 -- D59's stages, derived in the core from the service's PhaseView (section 2)
 data RegistrationStage
@@ -174,9 +178,9 @@ data RegistrationStage
   | RGWaiting {registerAfter :: UTCTime} -- committed, signed, before revealAfter
   | RGRegistering -- committed after revealAfter, registering, or registered before the two-way check (R13)
   | RGRegistered {expiresAt :: UTCTime, shownOn :: NameShownOn} -- the two-way check passed once (D60)
-  | RGSignAgain {terms :: Maybe NameTermsText} -- committed and awaiting, or failed unread: the order waits for a signature (T12, T21, T22; Q40)
+  | RGSignAgain {terms :: NameTermsText} -- committed and awaiting, or failed unread, under terms other than those signed: the order waits for the person to accept the asked terms (T12, T21, T22; Q40 a)
   | RGTaken -- the payment or code is kept (R7)
-  | RGNotRegistered {reason :: Text} -- failed for another reason
+  | RGNotRegistered {reason :: NotRegisteredReason} -- failed for another reason: RNFailed {failReason :: FailReason}, or RNClosed {closedBy :: InvoiceClose} for an order with a code
   | RGCancelled -- ended, or closed reversed (R18)
 
 -- what the address or channel names now, read from the profile's claim (5·2, 1·11; Q48)
@@ -188,24 +192,40 @@ data NameShownOn
 data NameSearch = NameSearch {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, availability :: NameAvailability}
 
 data NameAvailability
-  = NAAvailable {price :: NamePrice, terms :: Maybe NameTermsText} -- the lookup's NRAvailable (simplexmq Names/Record.hs:96-101, NamePricing, NameTerms)
+  = NAAvailable {price :: USDCents, years :: Int, terms :: Maybe NameTermsText} -- the lookup's NRAvailable (simplexmq Names/Record.hs:96-101, NamePricing, NameTerms)
   | NARegistered {expiresAt :: Maybe UTCTime}
   | NAReserved
   | NATooShort {minLength :: Int}
 
-data NameTermsText = NameTermsText {community :: Bool, link :: Text, termsHash :: Text, text :: Text} -- the file from termsZstd; termsHash is keccak256 of it
+data NameTermsText = NameTermsText {community :: Bool, link :: Text, termsHash :: Hex32, text :: Text} -- the file from termsZstd; termsHash is keccak256 of the link, whose #sha256= is the file's digest (Contracts.hs:299-302)
 
-data NameCodeCheck
-  = NCCPrepaid {minLength :: Int, years :: Int, state :: Text} -- STPNameCode; the code is not echoed; state is CodeState's text
-  | NCCNameCode {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, until :: UTCTime, opens :: Text} -- PR21: a name code from simplex.domains (D25, 3·1)
+data NameCodeCheck = NameCodeCheck {codeShown :: Text, minLength :: Int, years :: Int, state :: CodeState} -- STPNameCode; the code as 2·2 shows it, its middle replaced by "…": the core parses codes, and the code itself is not echoed
 
-data NewNameOrder = NewNameOrder {simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, opens :: NameOpens, code :: Maybe Text} -- APICreateNameOrder's JSON
+-- PR21: the answer of APICheckNameCode for a name code from simplex.domains (D25, 3·1), as CRNameMoveCheck: its order found under the code's key (NCFind) and unsealed, the name's owner and records read from the lookup;
+-- a response of its own, so a prepaid code's answer and its recordings stay as they are
+data NameMoveCheck = NameMoveCheck {codeShown :: Text, simplexDomain :: StrJSON "SimplexDomain" SimplexDomain, termEnds :: UTCTime, opens :: NameCodeOpens, registrationId :: RegistrationId, terms :: NameTermsText}
+
+data NameCodeOpens = NCOAddress | NCOChannel {groupId :: Int64} | NCOAnotherAddress | NCOAnotherChannel | NCONothing -- 3·1's Opens: a contact link of the record as the profile's address, its first channel link as a channel the user owns (Bring in A: the move sets the name there), or another chat or no link (Q63 a, Bring in B: Move into this app off, Edit links opens https://simplex.domains/#/edit/<registrationId>)
+
+-- APICreateNameOrder {userId, simplexName, opens, nameCode :: Maybe Text}: the fields the order is drafted from; a channel's group ID comes with NOChannel (PR11)
 
 data NameOrderError -- as BadgeRedeemError (Controller.hs:1549-1559)
   = NOEServiceNotConfigured
   | NOEHiddenProfile -- D67
   | NOENoShortLink -- the address or channel has no short link with data, which APISetUserDomain requires (Commands.hs:1683-1689)
+  | NOENameNotOrderable -- a subdomain, or a TLD other than the deployment's
   | NOEInvalidCode
+  | NOECodeNotUsable {state :: CodeState} -- the code check answered a state other than unused
+  | NOECodeNotCovering {minLength :: Int} -- the name is shorter than the code allows
+  | NOEOrderNotDraft -- the order was sent already
+  | NOEOrderNotTaken -- another name selected for an order whose name was not taken
+  | NOENameNotShown -- Remove name on a name the address does not show
+  | NOEOrderNotPaidInBrowser -- Pay in browser on an order with a code
+  | NOEOrderPaid -- Remove order on an order the page paid (Q43 a)
+  | NOESignatureNotAsked -- APISignNameOrder on an order that waits for no signature, or under other asked terms
+  | NOENameCodeHoldsNoName -- PR21: the name code finds no registered order whose name the lookup gives the code's address
+  | NOENameOpensNoOwnChat -- PR21: Move into this app for a name whose record opens neither the address nor a channel of the user (Q63 a, Bring in B)
+  | NOENotPublicChannel -- NOChannel for a group that is not a public channel the user owns, or NOChannelDeleted
   | NOETermsNotCurrent -- the accepted terms are not the ones the service reads now (P4)
   | NOEDeploymentNotPinned -- the service's deployment is not one this build pins: the app shows an update request (Q47)
   | NOEServiceRefused {refusal :: Text, retryAfter :: Maybe Int} -- NameRefusal's tag, bounded as boundedServiceText bounds an unknown code (Commands.hs:5803-5807)
@@ -218,22 +238,28 @@ The client's signatures (PR4), new module `Simplex.Chat.Names.Sign`: the page's 
 
 ```haskell
 -- in Simplex.Chat.Names.Service (PR1), as STPNamesConfig answers it and Names.Sign signs for it
-data NamesDeployment = NamesDeployment {chainId :: Word64, tld :: SimplexTLD, sponsor :: Address, resolver :: Address, namePolicy :: Address} -- D62; the page holds the same five (hardening plan 3.1)
+data NamesDeployment = NamesDeployment {chainId :: Word64, tld :: SimplexTLD, sponsor :: Address, resolver :: Address, namePolicy :: Address, registrar :: Address} -- D62; the page holds the first five (hardening plan 3.1); registrar (PR20): the domain of the move's release and claim, baseRegistrar of the hardening plan's 3.2, 0x4c0589dbC22862Babb25EB72D11bBA49d84AAbE8 on mainnet
 
 data SealedOrder = SealedOrder {label :: Text, contact :: Text, channel :: Text} -- the page's SealedOrder (crypto/seal.ts); simplex.domains#33 adds the method (hardening plan 5.2): Q35
 
 deriveAccountKey :: TVar ChaChaDRG -> WalletEntropy -> AccountIndex -> IO (Either String (Secp256k1PrivateKey, Address)) -- Wallet.hs:46-52 without discarding the key
 
+data NameAccount = NameAccount {accountKey :: Secp256k1PrivateKey, account :: WalletAddress, accountSeed :: ScrubbedBytes}
+
 data NameRequestKey = NameRequestKey {privateKey :: C.PrivateKeyEd25519, binding :: RequestKeyBinding}
 
-bindRequestKey :: TVar ChaChaDRG -> Secp256k1PrivateKey -> Address -> [NameCommandTag] -> UTCTime -> IO (Either String NameRequestKey) -- RS D13, D37; the time is the service's (Q51)
-signReveal :: TVar ChaChaDRG -> NamesDeployment -> Secp256k1PrivateKey -> Registration -> DisputeDays -> ToSign -> UTCTime -> IO (Either String RevealRequest) -- flow.ts:100-112
-commitmentSecret :: ByteString -> Text -> Hex32 -- crypto/registration.ts:30-32: HMAC-SHA256 (seed, "simplex.domains commitment " <> label)
-sealOrder :: TVar ChaChaDRG -> ByteString -> SealedOrder -> IO Text -- crypto/seal.ts: AES-GCM, key HMAC-SHA256 (seed, "simplex.domains sealed"), 12-byte IV
+nameAccount :: TVar ChaChaDRG -> WalletEntropy -> AccountIndex -> IO (Either String NameAccount) -- the key of deriveAccountKey; the seed of Q39's recommendation b: HMAC-SHA256 (the BIP-39 seed, "SimpleX names account " <> the index)
+bindRequestKey :: TVar ChaChaDRG -> NameAccount -> SystemSeconds -> IO (Either String NameRequestKey) -- RS D13, D37; scope [], the time the service's (Q51)
+nameRegistration :: NamesDeployment -> NameAccount -> Text -> RevealLinks -> Word64 -> Registration -- the commitment secret: HMAC-SHA256 (the account seed, "simplex.domains commitment " <> label), crypto/registration.ts:30-32
+orderFields :: TVar ChaChaDRG -> NameAccount -> Registration -> AgreedTerms -> IO (Either String SentFields) -- sealed with sealOrder under the account seed
+signReveal :: TVar ChaChaDRG -> NamesDeployment -> NameAccount -> Registration -> DisputeDays -> Word64 -> AcceptanceAsked -> SystemSeconds -> IO (Either String RevealRequest) -- flow.ts:100-112: the intent and the terms acceptance
+sealOrder :: TVar ChaChaDRG -> ScrubbedBytes -> SealedOrder -> IO (Either String Text) -- crypto/seal.ts: AES-GCM, key HMAC-SHA256 (seed, "simplex.domains sealed"), 12-byte IV
 unsealOrder :: ByteString -> Text -> Maybe SealedOrder -- for a name code's order (PR21)
+codeAccount :: NameCodeWallet -> NameAccount -- the name code's key, address and seed (Simplex.Chat.Names.Code), for its binding and its release (PR21)
+signMove :: TVar ChaChaDRG -> NamesDeployment -> NameAccount -> NameAccount -> LabelHash -> MoveToSign -> SystemSeconds -> IO (Either String NameMove) -- PR21: the release by the code's key (ApproveName, the registrar's "SimplexNames" 1 domain, no announcement), the acceptance (Accept…TermsForClaim, the policy's domain) and the claim (ClaimName) by the new account's key
 ```
 
-The seed of `commitmentSecret` and `sealOrder` is Q39.
+The seed of the commitment secret and of `sealOrder` follows Q39's recommendation b.
 
 `signReveal` signs for a `NamesDeployment` that equals the service's `STPNamesConfig.deployment` and is one of `ChatConfig`'s `namesDeployments :: [NamesDeployment]` (PR6), pinned in the build as `badgePublicKeys` pins the badge keys the service may switch between (Chat.hs:73; PRIVACY.md:154); otherwise nothing is signed, and the command is refused with `NOEDeploymentNotPinned` (Q47). The acceptance is signed only when `AcceptanceAsked.policy` (Community.hs:80) equals the deployment's `namePolicy`, as the hardened page compares it with `SITE.namePolicy` (hardening plan 4.1).
 
@@ -303,6 +329,7 @@ flowchart LR
   RH -- "NCStoreOrder" --> Q
   RH -- "receipt refused" --> RF
   D -- "code refused" --> RF
+  P -- "registered; the lookup names another owner, with its expiry (Q61 a)" --> RF
   U -- "paid (T3)" --> Q
   Q --> C
   C --> R
@@ -329,13 +356,15 @@ The stage is read from the row's last values: `stage`, `last_view` (the service'
 | unpaid, queued, committing | | `RGOrdering` | 1 Ordering |
 | committed | signed, now < revealAfter | `RGWaiting {registerAfter = revealAfter}` | 2 Waiting, the countdown |
 | committed | signed, now ≥ revealAfter | `RGRegistering` | 3 Registering |
-| committed | awaiting | `RGSignAgain` | Q40 |
+| committed | awaiting, the asked terms and policy those the account signed | `RGRegistering`, the worker signs the reveal again and sends `NCReveal` (T12; Q40 a) | 3 Registering |
+| committed | awaiting, the asked terms changed | `RGSignAgain {terms}`: the worker reads the asked terms by the lookup or the service, checks them against the asked hash and stores them in `asked_terms`; `APISignNameOrder` makes them the order's terms and sends the reveal (Q40 a) | 1·5a again |
+| committed | awaiting, the asked name policy not the pinned deployment's | `RGRegistering`; read again (Q47) | 3 Registering |
 | committed | lapsed | `RGRegistering`, the worker sends `NCRetry` (T13) | 3 Registering |
 | registering | | `RGRegistering` | 3 Registering |
-| registered | `shown = 0` | `RGRegistering` | 3 Registering |
+| registered | `shown = 0`: the lookup names no record, another owner with another expiry, or a resolver no pinned deployment has | `RGRegistering` | 3 Registering |
 | registered | `shown = 1` | `RGRegistered {expiresAt, shownOn}`, `shownOn` from the profile's claim of the address, or the channel's (Q48) | Registered, 1·8; 5·2 "Replaced by" for `NSOAnother` |
 | taken | | `RGTaken` | Taken, 1·7 Taken or 2·4 |
-| failed | reason unread (T21) | `RGSignAgain`; `NCReveal` queues it again (T22; the `OFailed _ FRUnread` arm of `revealHandler`, Web/Names/Registration.hs:92) | Q40 |
+| failed | reason unread (T21) | as committed and awaiting: `NCReveal` queues it again (T22; the `OFailed _ FRUnread` arm of `revealHandler`, Web/Names/Registration.hs:92) | as committed and awaiting |
 | failed | another reason | `RGNotRegistered` | contact support with the reference (R19) |
 | ended; closed reversed | | `RGCancelled` | Cancelled (images/3-03) |
 | closed expired, closed cancelled | the order was paid in the browser | `stage` set to `browser`; the next link has new `SentFields` (flow.ts:80-82, `draftAgain`) | 4·2 waiting |
@@ -346,24 +375,28 @@ The order's transitions, with the actor of each:
 | State | Event | Actor | Next | Precedent |
 |---|---|---|---|---|
 | none | Register on 1·2 (paid: `NOKPaid`, the search's price) or on 2·2 (`NOKCode`, the code checked again) | person | draft, with a new account (`createAccount`, Store/Wallets.hs:77-88); on the device's first Register, after 1·4 Create a new key (`APICreateWallet`) | images/3-03; D16; D51; D68 |
-| draft | Register on another name | person | draft, the same account: it has served no name (R1) | |
-| draft | Register with your code (2·3) | person | placed, after `STPNameOrdered`; refused after a terminal code refusal | `redeemBadgeCode` (Commands.hs:5535-5563) |
+| draft | Register on the same name | person | draft, the same account | |
+| draft | Register on another name | person | a new draft with a new account; the earlier draft deleted, as its signing read may have named its account with its label to the service (R1) | |
+| draft | Register with your code (2·3) | person | sending, from the signature; placed after `STPNameOrdered`; refused after a refusal that a resend can't change, keeping the registration id as the reference | `redeemBadgeCode` (Commands.hs:5535-5563) |
+| sending | due | worker | the same `SentFields` sent again; refused `bad_request` with a duration other than the current one, signed and sent again with the current one; rate limits, unavailable reads, an expired session or nonce, internal errors and refusals the core does not know leave it sending (R6) | |
 | draft | Pay in browser | person | browser, `SentFields` stored | D63 |
 | draft | Pay (phase 3) | person | store_purchase, invoice id made | `APICreateBadgeInvoice` (Commands.hs:3723-3731) |
-| browser | `NCFind` lists an order of this account | worker | placed | flow.ts:246-264 `newerOrder` |
+| browser | Pay in browser | person | browser; the stored `SentFields` again, so that the service answers the same invoice; new `SentFields` when the service's order of them is closed | UX review P1 |
+| browser | `NCFind` lists the order of the stored `SentFields`, paid: neither unpaid nor closed | worker | placed | flow.ts:246-264 `newerOrder`; UX review P2 |
 | browser | Remove order | person | deleted (Q43) | |
 | store_purchase | the store's sheet dismissed (1·6) | person | store_purchase; 1·5 again, nothing charged | `BadgePurchaseOutcome.Cancelled` (BadgeStore.kt:122, 419) |
 | store_purchase | the store reports the purchase pending | store | store_purchase; "Waiting for the store" (images/3-03) | `waitingForApproval` (BadgeStore.kt:172, 184, 418) |
 | store_purchase | the receipt handed over | app | receipt_held | `handOverStoreReceipt` (Commands.hs:5565) |
 | receipt_held | `STPNameOrdered` | worker | placed; the app consumes or finishes the purchase (D69) | `runStoreReceiptWorker` (Commands.hs:5923); `CEvtStorePurchaseCredited` (Controller.hs:1028) |
 | receipt_held | `receipt_invalid`, `receipt_used`, `test_purchase` | worker | refused; the purchase finished | `storeReceiptRefused` (Commands.hs:5658-5666) |
-| placed | a read, at once, at `revealAfter`, then at the badge worker's intervals | worker | placed, `last_view` written | `runBadgeWorker`; `badgeRetryInterval` (Chat.hs:76); `heldFor` (Web/Names/Registration.hs:151) |
-| placed, registered, `shown = 0`, the profile active | the name resolves to the link, the claim is set, the link's data names it | worker | `shown = 1` | `APISetUserDomain` (Commands.hs:1675-1693), `APISetPublicGroupAccess` (:3446-3455), `verifyEntityDomain` (:5405-5429); the profile not active: Q58 |
+| placed | a read, at once, at `revealAfter`, 10 s after a change, then at twice its last delay, up to 60 s (`nameOrderReadInterval`, `nameOrderIdleInterval` in `ChatConfig`) | worker | placed, `last_view` written | `runBadgeWorker`; `heldFor` (Web/Names/Registration.hs:151) |
+| placed, registered, `shown = 0`, the profile active | the lookup names the order's account as the owner and the resolver of a pinned deployment; the claim is set; the link's data names the name | worker | `shown = 1` | `APISetUserDomain` (Commands.hs:1675-1693), `APISetPublicGroupAccess` (:3446-3455), `verifyEntityDomain` (:5405-5429); the profile not active: Q58 |
+| placed, registered, `shown = 0` | the lookup names another owner, with the registered expiry (Q61 a) | worker | refused `owned_by_other`: Not registered, contact support with the reference and the name address | R19 |
 | placed, registered, `shown = 1` | Remove name on 1·11 | person | the claim unset; `shownOn = NSONone` (Q48) | `APISetUserDomain` with no domain (Commands.hs:1675-1693); `APISetPublicGroupAccess` with no claim (:3446-3455) |
-| placed, taken | Choose another name, Register | person | placed, the same account and payment or code (T24) | D10, D11 |
+| placed, taken | Choose another name, Register | person | sending, then placed: the same account and payment or code (T24); a code's name within its length, a paid order's name at a price its payment covers, signed with the dispute days of its registration's view | D10, D11 |
 | placed, awaiting or failed unread | Q40 | person or worker | placed | T12, T22 |
 
-The worker is per profile and is started by `APIGetNameOrders` and at chat start, as `startBadgeWork` is started by `APIGetBadgeState` (Commands.hs:3732-3735) and at chat start (:286, :636); each change is sent as `CEvtNameOrderChanged`, as `CEvtBadgeChanged` (Controller.hs:1026).
+The worker is per profile and is started by `APIGetNameOrders` and at chat start, as `startBadgeWork` is started by `APIGetBadgeState` (Commands.hs:3732-3735) and at chat start (:286, :636), and by an order sent and the profile's activation; each change is sent as `CEvtNameOrderChanged`, as `CEvtBadgeChanged` (Controller.hs:1026). It waits while the agent is suspended or offline, keeps its schedule in memory, and reads every active order at its start. An update of a profile writes the active user only when it is that profile, so that a claim does not change the active profile (Q58 a). The wallet is not deleted while it holds an order's account.
 
 ### 2.3 The app's request key, per order, in memory
 
@@ -381,10 +414,22 @@ The page's machine (RS 3-spec section 2), with times by the service's clock, by 
 | State | Event | Next |
 |---|---|---|
 | none | Move into this app (3·1): `STCGetNameMove` read | to sign |
-| to sign | the name code's key signs the release; a new account's key signs the acceptance and the claim | released, sent as one `STCMoveName` |
+| to sign | the name code's key signs the release; the key of the wallet's next account signs the acceptance and the claim; that account is created at its index with the order (`createAccountAt`), so a move refused before the row leaves no account | released, sent as one `STCMoveName` |
 | released | the service's approve transaction mined | moving |
 | moving | the acceptance and the claim mined | moved, after the two-way check (3·3) |
 | any | a refusal of the chain or the service | refused, nothing moved |
+
+The service relays the three intents in order, each after the one before it mined, as `Names/Records.hs` relays an edit: table `@name_moves` keeps the signed move and its step, `@name_transactions` names the move (`TxMove MoveStep MoveId`), and an identical `STCMoveName` is answered from its row (its body hash), so the core reads the move's progress by sending it again. The service refuses a move whose signatures do not recover to `from` and `to`, whose `from` does not own the name, or whose deadline is less than `editDeadlineMargin` past the latest block.
+
+The core's row (section 5.1), stage by stage:
+
+| `name_orders.stage` | `NameOrderStage` | 3·2 and 3·3 |
+|---|---|---|
+| `moving`, `move_progress` `released` | `NOSMoving NMPReleased` | Released running |
+| `moving`, `moving` | `NOSMoving NMPMoving` | Released done, Moving running |
+| `moving`, `moved` | `NOSMoving NMPMoved` | Moved done, Shown running: the worker waits for the lookup to name the account |
+| `placed` | `NOSPlaced {registration = RGRegistered}` | Shown done: the two-way check passed and the claim set on the address (D60, Q63 a) |
+| `refused` | `NOSRefused` | the service's or the chain's refusal |
 
 ## 3. Flows
 
@@ -507,19 +552,22 @@ Badge and wallet commands are listed in `undocumentedCommands` and `undocumented
 | `APIExportWalletMnemonic` | `/_wallet export master` | `CRWalletMnemonic`; records `wordsShown` | PR6 | Commands.hs:1574-1575 |
 | `APISearchName {userId, simplexDomain}` | `/_name search <userId> <name>` | `CRNameSearch {user, nameSearch}` | PR3 | `nameRecordOrWarning` (Commands.hs:5390-5403) |
 | `APICheckNameCode {userId, code}` | `/_name code <userId> <code>` | `CRNameCodeCheck {user, nameCodeCheck}` | PR6 | `APIRedeemBadgeCode` (Commands.hs:3720) |
-| `APICreateNameOrder {userId, newNameOrder}` | `/_name order <userId> json <NewNameOrder>` | `CRNameOrder {user, nameOrder}` | PR6 | `APICreateBadgeInvoice` (Commands.hs:3723-3731) |
+| `APICreateNameOrder {userId, simplexName, opens, nameCode}` | `/_name order <userId> <name> <address\|nothing> [<code>]` | `CRNameOrder {user, nameOrder}` | PR6 | `APICreateBadgeInvoice` (Commands.hs:3723-3731) |
 | `APIRegisterNameWithCode {userId, nameOrderId, termsHash}` | `/_name register <userId> <nameOrderId> <termsHash>` | `CRNameOrder` | PR6 | `redeemBadgeCode` (Commands.hs:5535-5563) |
 | `APIGetNameOrders {userId}` | `/_name orders <userId>` | `CRNameOrders {user, nameOrders, wordsShown}` | PR6 | `APIGetBadgeState` (Commands.hs:3732-3735) |
+| `APIGetNameTerms {userId, simplexName}` | `/_name terms <userId> <name>` | `CRNameTerms {user, termsOfName}` | PR8 | the terms 2·3 shows for another name of a taken order, before `APISelectOrderName` |
 | `APISelectOrderName {userId, nameOrderId, simplexDomain, opens, termsHash}` | `/_name select <userId> <nameOrderId> json <…>` | `CRNameOrder` | PR8 | T24 |
 | `APISignNameOrder {userId, nameOrderId, termsHash}` | `/_name sign <userId> <nameOrderId> <termsHash>` | `CRNameOrder` | PR8 | Q40 |
 | `APIRemoveOrderName {userId, nameOrderId}` | `/_name remove <userId> <nameOrderId>` | `CRNameOrder` | PR8 | Q48; `APISetUserDomain` with no domain |
 | `APIPayNameInBrowser {userId, nameOrderId, termsHash}` | `/_name browser <userId> <nameOrderId> <termsHash>` | `CRNameBrowserOrder {user, nameOrder, browserOrder :: Text}` | PR15 | `badgePageUrl` (BadgeStore.kt:52-57) |
 | `APIDeleteNameOrder {userId, nameOrderId}` | `/_name delete <userId> <nameOrderId>` | `CRCmdOk` | PR15 | Q43 |
-| `APIMoveName {userId, code, opens, termsHash}` | `/_name move <userId> json <…>` | `CRNameOrder` | PR21 | flow 4 |
+| `APIMoveName {userId, code, termsHash}` | `/_name move <userId> <code> <termsHash>` | `CRNameOrder` | PR21 | flow 4: the name keeps what its records open (D72); the claim on the address is set when they open it (Q63 a) |
 | `APICreateNameInvoice {userId, nameOrderId, termsHash}` | `/_name invoice <userId> <nameOrderId> <termsHash>` | `CRNameOrder`: store_purchase | PR26 | `APICreateBadgeInvoice` |
 | `APIPurchaseName {userId, echoedInvoiceId, payment :: ServicePayment}` | `/_name purchase <userId> [invoice=<id>] <json>` | `CRNameOrder` | PR26 | `APIPurchaseBadge` (Commands.hs:3721) |
 
-`APICreateNameOrder` takes `NOAddress`, `NOChannel` or `NONothing`, and is refused for a hidden profile (`viewPwdHash`, Types.hs:142; D67) and for a link without a short link with data (Commands.hs:1683-1689); with a code, the code is checked again (`STCCheckNameCode`), so the draft holds the code's years. For `APIRegisterNameWithCode`, `APIPayNameInBrowser` and `APICreateNameInvoice`, the core signs only when `termsHash` is the hash of the terms the service reads for the order (`NOETermsNotCurrent` otherwise; P4) and the service's deployment is pinned (Q47).
+The CLI forms of the active profile: `/name code <code>`, `/name search <name>`, `/name register <name> <code> [nothing] [terms=<hash>]` (without `terms=`, the draft with its terms text and their hash), `/name orders` (PR6).
+
+`APICreateNameOrder` takes `NOAddress`, `NOChannel` or `NONothing`, and is refused for a hidden profile (`viewPwdHash`, Types.hs:142; D67) and for a link without a short link with data (Commands.hs:1683-1689); with a code, the code is checked again (`STCCheckNameCode`), so the draft holds the code's years. For `APIRegisterNameWithCode`, `APIPayNameInBrowser` and `APICreateNameInvoice`, the core signs only when `termsHash` is the hash of the terms the service reads for the order (`NOETermsNotCurrent` otherwise; P4) and the service's deployment is pinned (Q47). A terms text is shown only when its link is a `.md` file of the SimpleX repository at a commit, on git.simplex.chat or raw.githubusercontent.com, the terms hash is the keccak256 of the link, and the link's `#sha256=` is the digest of the text; a link on 127.0.0.1 is read for the local chain 31337 only.
 
 Secrets stay out of the terminal view, where the apps add every event (SimpleXAPI.swift:2636): no response or event contains a code or a key. An order's JSON contains `codeShown`, and `NCCPrepaid` no code. `APICheckNameCode`, `APICreateNameOrder` with a code, `APIMoveName` and `APIPayNameInBrowser`, whose response contains the link's request key, are sent with `log: false` and are obfuscated in the command log, as `apiRedeemBadgeCode` (SimpleXAPI.swift:2252-2255; AppAPITypes.swift:680-682).
 
@@ -578,21 +626,28 @@ CREATE TABLE name_orders (
   name_order_id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
   wallet_account_id INTEGER NOT NULL REFERENCES wallet_accounts(wallet_account_id) ON DELETE CASCADE,
-  label TEXT NOT NULL,
-  tld TEXT NOT NULL,
+  address BLOB NOT NULL,
+  simplex_domain TEXT NOT NULL,
   opens TEXT NOT NULL,
   group_id INTEGER REFERENCES groups(group_id) ON DELETE SET NULL,
+  contact_link TEXT,
+  channel_link TEXT,
   code TEXT,
   price INTEGER,
   years INTEGER NOT NULL,
+  term_ends TEXT NOT NULL,
+  terms TEXT NOT NULL,
+  asked_terms TEXT,
   sent_order TEXT,
+  move TEXT,
+  move_progress TEXT,
+  code_shown TEXT,
   stage TEXT NOT NULL,
   registration_id TEXT,
   invoice_id TEXT,
   link_expires_at TEXT,
   last_view TEXT,
   shown INTEGER NOT NULL DEFAULT 0,
-  next_read_at TEXT,
   refusal TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -603,15 +658,16 @@ CREATE UNIQUE INDEX idx_name_orders_registration_id ON name_orders(registration_
 CREATE UNIQUE INDEX idx_name_orders_invoice_id ON name_orders(invoice_id);
 CREATE INDEX idx_name_orders_user_id ON name_orders(user_id);
 CREATE INDEX idx_name_orders_group_id ON name_orders(group_id);
-CREATE INDEX idx_name_orders_next_read_at ON name_orders(next_read_at);
 
 ALTER TABLE wallet_seeds ADD COLUMN words_shown_at TEXT;
 ```
 
 - `wallet_account_id` unique: one account, one order (R1, D9). The wallet's own rows are unchanged (M20261207_wallet_seeds.hs).
 - `user_id` `SET NULL`, as `wallet_accounts.user_id` (M20261207_wallet_seeds.hs:22): an account outlives its profile.
-- `code` is set for an order registered with a code, `price` for a paid order: exactly one of them, read into `NameOrderKind`; a row with both or neither is a store error. `years` is the code's years (`STPNameCode`), or the price's.
-- `opens` is `address`, `channel` or `nothing`; a `channel` row whose `group_id` was set to NULL by the channel's deletion reads `NOChannelDeleted` (Q57).
+- `code` is set for an order registered with a code, `price` for a paid order, `move` for a name moved in (PR21): exactly one of them, read into `NameOrderKind`; a row with none or more is a store error. `years` is the code's years (`STPNameCode`), or the price's; 0 for a moved name, whose `term_ends` is the name's expiry from the lookup.
+- `move` (PR21, migration `20261215_name_moves`): the JSON of the signed `NameMove`, sent again unchanged until the service answers it moved or refused; `move_progress`: `released`, `moving` or `moved`, from its last answer; `code_shown`: the name code as 3·1 shows it, its middle replaced by "…". The name code itself is not stored.
+- `address`: the account's address, which the signing read, the binding and the ownership check name; `contact_link`: the address's short link, signed into the reveal; `term_ends` and `terms`: the term and the terms text that 2·3 shows and the account signs (P4).
+- `opens` is `address`, `channel` or `nothing`; a `channel` row whose `group_id` was set to NULL by the channel's deletion reads `NOChannelDeleted` (Q57). `group_id` and `channel_link` come with migration `20261216_name_order_channels`; `channel_link` is the channel's short link, signed into the reveal as `RevealLinks.channel`; the claim on a channel is its public group access's domain claim (`APISetPublicGroupAccess`), and "shown" compares the order's name with the channel profile's `group_domain`.
 - `sent_order`: the JSON of `SentFields`, written once when the order is first sent, so a resend matches its order hash (`existingOrder`, Names/Orders.hs:216-220), as the page stores `request` (flow.ts:117-121) and the badge stash keeps its keys for a retry (Store/Badges.hs:100-101).
 - `last_view`: the JSON of the service's last `RegistrationView`, read by `APIGetNameOrders` without a request.
 - `shown`: 1 once the two-way check passed (D60); the worker sets the claim only while it is 0, so Remove name is not undone (Q48).
@@ -619,7 +675,34 @@ ALTER TABLE wallet_seeds ADD COLUMN words_shown_at TEXT;
 - Phase 3 (PR26) adds the held receipt's columns, as `badge_store_receipts` holds them (chat_schema.sql:1007-1024): `provider`, `transaction_ref`, `store_payment`, `retry_delay`, `retry_count`, `credit_error`, with `UNIQUE (provider, transaction_ref)`.
 - Checked by the schema dumps, down migrations, the lint and the query plans (docs/contributing/TESTS.md:110-119).
 
-### 5.2 Store service (PR25, phase 3)
+### 5.2 Store service
+
+The move (PR20), migration `20261215_name_moves` in both migration lists of the service:
+
+```sql
+CREATE TABLE @name_moves(
+  name_move_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label_hash BLOB NOT NULL,
+  from_address BLOB NOT NULL,
+  to_address BLOB NOT NULL,
+  move TEXT NOT NULL,
+  body_hash BLOB NOT NULL,
+  step TEXT NOT NULL,
+  state TEXT NOT NULL,
+  revert TEXT,
+  mined_tx BLOB,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(body_hash)
+) STRICT;
+-- @name_transactions gains name_move_id INTEGER REFERENCES @name_moves(name_move_id),
+-- and its CHECK names exactly one of registration_id, name_record_edit_id, name_move_id:
+-- SQLite copies the table into a new one, PostgreSQL replaces the constraint
+```
+
+- `move`: the JSON of `NameMove`; `step`: `release`, `accept` or `claim`, the intent sent or to send next; `state`: `pending`, `mined` (the claim mined, `mined_tx` its hash) or `reverted` (`revert` the revert's name when known), as `@name_record_edits` keeps an edit's.
+
+Phase 3 (PR25):
 
 In both migration lists of the service (Store/SQLite/Migrations.hs:21-25, the Postgres list), after `20261013_names`, and after the hardening's migration when #8344's rework merges first (Q35):
 
@@ -673,8 +756,8 @@ The store payment is a row of the generic `@payments`, whose `(provider, provide
 | PR | Module | Change |
 |---|---|---|
 | PR9 | `scripts/ci/desktop-linux/backend.sh`, `scripts/ci/ios-sim/backend.sh`, `names-resolver.py`, `scripts/ci/*/README.md` | continues #8249: the names chain and the store service in the app test backend |
-| PR10 | `src/Simplex/Chat/Controller.hs`, `Library/Commands.hs` | continues #8223: a test build points at a dev store service |
-| PR11, PR12 | Kotlin `views/names/*.kt` (new), `model/SimpleXAPI.kt`, `UserAddressView.kt`, `GroupChatInfoView.kt`, `ConnectPlan.kt`, `SettingsView.kt`, `strings.xml`, `SnapshotTest.kt`, `NamesTest.kt` (new); iOS `Views/Names/*.swift` (new), `AppAPITypes.swift`, `SimpleXAPI.swift`, `UserAddressView.swift`, `GroupChatInfoView.swift`, `NewChatView.swift`, `SettingsView.swift`, `project.pbxproj`, `SnapshotTests.swift`, `NamesTests.swift` (new); `docs/guide/register-simplex-name.md` | Welcome, the address and channel rows, 1·2, 1·4, 1·4a, 2·1 to 2·3, 1·7 to 1·9; the alerts' Register and Re-register open 1·2 (D49) in place of simplex.domains/#testing (NewChatView.swift:1380; ConnectPlan.kt:142); the update alert for `NOEDeploymentNotPinned` (Q47) |
+| PR10 | `src/Simplex/Chat/Controller.hs`, `Library/Commands.hs`, both apps' names views | continues #8223: a test build points at a dev store service (`storeServiceDev`, `/_store service`), names requests included; `namesTestBuild` in both apps offers Register and Pay in browser in every store (D70); the test apps' branch turns both on in a commit that is never merged |
+| PR11, PR12 | Kotlin `views/names/*.kt` (new), `model/SimpleXAPI.kt`, `UserAddressView.kt`, `GroupChatInfoView.kt`, `ConnectPlan.kt`, `SettingsView.kt`, `strings.xml`, `SnapshotTest.kt`, `NamesTest.kt` (new); iOS `Views/Names/*.swift` (new), `AppAPITypes.swift`, `SimpleXAPI.swift`, `UserAddressView.swift`, `GroupChatInfoView.swift`, `NewChatView.swift`, `SettingsView.swift`, `project.pbxproj`, `SnapshotTests.swift`, `NamesTests.swift` (new); `docs/guide/register-simplex-name.md` | on iOS the flow is one app sheet (`showAppSheet`, AppSheet.swift:35) holding a stack of screens, as the Kotlin flow stacks its modals, with 2·1 and 1·5a as sheets over it; Welcome, the address and channel rows, 1·2, 1·4, 1·4a, 2·1 to 2·3, 1·7 to 1·9; the alerts' Register and Re-register open 1·2 (D49) with the name in place of simplex.domains/#testing (NewChatView.swift:1380; ConnectPlan.kt:142), for a contact name of the deployment's TLD; a channel name's alert keeps the how-to, as it names no channel of the user to order the name for; the update alert for `NOEDeploymentNotPinned` (Q47) |
 | PR13, PR14 | the same files | 5·1 to 5·3, 1·10, 1·11 with Remove name, 5·2's Replaced by (Q48), 2·4, 1·7 Taken, sign again |
 | PR15 | `Library/Commands.hs`, `Names/Sign.hs`, `Names/Types.hs` | `BrowserOrder`; `APIPayNameInBrowser`; the worker's `NCFind`; `APIDeleteNameOrder`; recordings `names/order-browser*.json` |
 | PR16 | simplex.domains `webapp/` | the page opened with a `BrowserOrder`: the fragment removed from the address at load with `history.replaceState`, as the search replaces its query (views/search.ts:87); 4·3; 4·4's Open in SimpleX as `simplexchat:/name/order`, as the badge page's `simplexchat:/badge/code/` (apps/simplex-store-service/web/src/routing.ts:24); nothing stored (D65) |
@@ -683,7 +766,7 @@ The store payment is a row of the generic `@payments`, whose `(provider, provide
 | PR20 | `StoreService.hs`, `Service.hs`, `Names/Records.hs` or a module beside it | `STCGetNameMove`, `STCMoveName`, relayed as the record edits (`relayEdit`, Names/Records.hs:166) |
 | PR21 | `Library/Commands.hs`, `Names/Sign.hs` | `APIMoveName`; a name code parsed into its wallet, as `WebUIMock.hs:74-102` does in tests; its order found with `NCFind` under the code's key and unsealed (flow.ts:187-199) |
 | PR22 | simplex.domains `webapp/` | 3·0: Open in SimpleX with the name code, as `simplexchat:/name/code/<code>` |
-| PR23, PR24 | the apps | 3·1 to 3·3; `simplexchat:/name/code/` opens 3·1, as `/badge/code/` opens the badge code (ContentView.swift:504-530; ChatListView.kt:817-838) |
+| PR23, PR24 | the apps | 3·1 to 3·3; 2·1 answers a name code with "Name code of X." and Continue to 3·1; the first move passes through 1·4 and 1·4a (Q62 a), as the first order; `simplexchat:/name/code/` opens 3·1, as `/badge/code/` opens the badge code (ContentView.swift:504-530; ChatListView.kt:817-838), and 2·2 for a prepaid code |
 | PR31 | `apps/simplex-domains` | the pin moved to PR16's merge, as step 8 of the hardening plan 3.6 moves it, so that names-page and names-e2e test the service with that page |
 | PR32 | `apps/simplex-domains` | the pin moved to PR22's merge |
 
@@ -719,7 +802,7 @@ The store payment is a row of the generic `@payments`, whose `(provider, provide
 | R7 | Core: the order read as taken; another name selected with the same code and registered (Q53) | PR8 |
 | R8 | Core: the search reads the resolver alone; an order of a name on the restricted list is refused `name_taken` (`unavailableName`, Web/Names/Orders.hs:302) | PR3, PR6 |
 | R9 | Apps: snapshots of 1·5 in a US store build, 1·5 elsewhere and 4·2; no other link to the site | PR17, PR18 |
-| R10 | Core: signatures under a pinned deployment only, and none for a deployment the build does not pin or an acceptance for another name policy (Q47); the signed terms hash is the keccak256 of the shown text; dispute days from `STPNamesConfig` | PR4, PR6 |
+| R10 | Core: signatures under a pinned deployment only, and none for a deployment the build does not pin or an acceptance for another name policy (Q47); the signed terms hash is the keccak256 of the link whose `#sha256=` is the digest of the shown text; dispute days from `STPNamesConfig` | PR4, PR6 |
 | R11 (as RS changes it) | Service over SMP: a request whose verified key is not the binding's is refused; a request under a binding of another owner is answered `not_found`. Core: every request's binding names the order's account | PR5, PR6 |
 | R12 | Core: `wordsShown` false until `APIExportWalletMnemonic`. Apps: the reminder on 1·8 and 5·2 from `names/wallet-*.json`; Reveal only after the device's check | PR6, PR13, PR14 |
 | R13 | Core: registered on chain, with link data that does not name it, the order is read as Registering; after the claim, as Registered (Q53) | PR7 |
@@ -765,6 +848,14 @@ Every new preview is listed in `previewScenes` (SnapshotTest.kt:60; SnapshotTest
 ### 8.1 Pull requests
 
 D70 sets one pull request per phase; Q33 is whether each phase lands as the pull requests below. Under D70 as it stands, each row is a commit of its phase's pull request, tested on its own, and the streams are branches merged into the phase branch in the fork. Android with desktop and iOS are built at once, the command line first (phase 1), in place of Q21's default order of the platforms: Q34. "Into" follows Q35's recommendation: PR1 and PR2 into master, as #8379 went into master before #8376 (RS 3-spec section 8); the others into app-names. "After" lists what a PR needs to compile and test; within a stream, PRs are merged in the order of 8.4.
+
+Built so far, as one pull request, #8439, the first shippable chunk (EP, 16 December; #8558, phase 1, closed into it):
+
+| Part of #8439 | Rows of this table |
+|---|---|
+| The core, the store service and the command line | PR1 to PR8; PR15's core part (the browser order, its find and its cancel) and PR21's name code and its wallet (`Simplex.Chat.Names.Code`) |
+| The apps | PR9 and PR10, taken over from #8249 and #8223; PR11, PR13, PR17 and PR23 for Android and desktop; PR12, PR14, PR18 and PR24 for iOS; PR15's app part; PR20 and PR21; the channel entry point |
+| Elsewhere or not made | PR16 and PR22 are simplex.domains#75, on the page's master; PR31 and PR32 follow its merge; PR19 is not made (Q65); PR33 to PR36 give way to attach and detach after the store payment chunk (Q48) |
 
 | PR | Title | Stream | Phase | Into | After | Continues |
 |---|---|---|---|---|---|---|

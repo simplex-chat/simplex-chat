@@ -21,7 +21,8 @@ schemaMigrations =
     ("20260918_badge_group_ops", m20260918_badge_group_ops, Just down_m20260918_badge_group_ops),
     ("20260925_badge_store_receipts", m20260925_badge_store_receipts, Just down_m20260925_badge_store_receipts),
     ("20261012_badge_subscriptions", m20261012_badge_subscriptions, Just down_m20261012_badge_subscriptions),
-    ("20261013_names", m20261013_names, Just down_m20261013_names)
+    ("20261013_names", m20261013_names, Just down_m20261013_names),
+    ("20261215_name_moves", m20261215_name_moves, Just down_m20261215_name_moves)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -554,6 +555,59 @@ ALTER TABLE @name_prepaid_codes DROP COLUMN reserved_by;
 DROP TABLE @name_registrations;
 
 DROP TABLE @name_prepaid_codes;
+|]
+
+-- A move's three intents are relayed in order, each a transaction of the move, so the transactions table gains a third owner.
+m20261215_name_moves :: Text
+m20261215_name_moves =
+  withPrefix
+    servicePrefix
+    [r|
+CREATE TABLE @name_moves(
+  name_move_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  label_hash BYTEA NOT NULL,
+  from_address BYTEA NOT NULL,
+  to_address BYTEA NOT NULL,
+  move TEXT NOT NULL,
+  body_hash BYTEA NOT NULL,
+  step TEXT NOT NULL,
+  state TEXT NOT NULL,
+  revert TEXT,
+  mined_tx BYTEA,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  UNIQUE(body_hash)
+);
+
+CREATE INDEX @idx_name_moves_state ON @name_moves(state);
+
+ALTER TABLE @name_transactions ADD COLUMN name_move_id BIGINT REFERENCES @name_moves(name_move_id);
+
+ALTER TABLE @name_transactions DROP CONSTRAINT @name_transactions_check;
+
+ALTER TABLE @name_transactions ADD CONSTRAINT @name_transactions_check CHECK (num_nonnulls(registration_id, name_record_edit_id, name_move_id) = 1);
+
+CREATE INDEX @idx_name_transactions_move ON @name_transactions(name_move_id);
+|]
+
+down_m20261215_name_moves :: Text
+down_m20261215_name_moves =
+  withPrefix
+    servicePrefix
+    [r|
+DELETE FROM @name_transactions WHERE name_move_id IS NOT NULL;
+
+DROP INDEX @idx_name_transactions_move;
+
+ALTER TABLE @name_transactions DROP CONSTRAINT @name_transactions_check;
+
+ALTER TABLE @name_transactions ADD CONSTRAINT @name_transactions_check CHECK ((registration_id IS NULL) <> (name_record_edit_id IS NULL));
+
+ALTER TABLE @name_transactions DROP COLUMN name_move_id;
+
+DROP INDEX @idx_name_moves_state;
+
+DROP TABLE @name_moves;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

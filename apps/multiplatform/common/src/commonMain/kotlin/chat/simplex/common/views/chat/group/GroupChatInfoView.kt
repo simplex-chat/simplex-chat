@@ -42,6 +42,7 @@ import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.helpers.*
+import chat.simplex.common.views.names.showChannelNames
 import chat.simplex.common.views.usersettings.*
 import chat.simplex.common.model.GroupInfo
 import chat.simplex.common.platform.*
@@ -187,8 +188,9 @@ fun ModalData.GroupChatInfoView(
           ModalManager.end.showCustomModal { close -> ChannelWebPageView(rhId, groupInfo, chatModel, close) }
       },
       setSimplexName = {
+        val domain = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.shortName
+        val setNameByHand = {
           ModalManager.end.showCustomModal { close ->
-            val domain = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.shortName
             SetSimplexDomainView(
               title = generalGetString(MR.strings.set_simplex_name),
               footer = generalGetString(MR.strings.set_channel_simplex_name_footer),
@@ -206,6 +208,10 @@ fun ModalData.GroupChatInfoView(
               close = close
             )
           }
+        }
+        val user = chatModel.currentUser.value
+        val claimedName = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.domain
+        if (user == null) setNameByHand() else showChannelNames(user, groupInfo.groupId, claimedName = claimedName, setNameByHand = { setNameByHand() })
       },
       onSearchClicked = onSearchClicked,
       deletingItems = deletingItems

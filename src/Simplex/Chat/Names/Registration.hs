@@ -8,7 +8,7 @@
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TypeApplications #-}
 
-module StoreService.Names.Registration
+module Simplex.Chat.Names.Registration
   ( Registration (..),
     RegisterIntent (..),
     DisputeDays,
@@ -18,11 +18,15 @@ module StoreService.Names.Registration
     minDisputeDays,
     maxDisputeDays,
     methodDisputeDays,
+    cardDisputeDays,
+    cryptoDisputeDays,
     codeDisputeDays,
     Commitment,
     TermsHash,
     TermsAcceptance (..),
     CommunityName,
+    communityYears,
+    yearsFor,
     termsKindText,
     TermsKind (..),
     termsKind,
@@ -51,6 +55,14 @@ module StoreService.Names.Registration
     setTextDigest,
     setTextWithSigCalldata,
     multicallCalldata,
+    registrarDomain,
+    approveNameDigest,
+    approveWithSigCalldata,
+    claimNameDigest,
+    claimWithSigCalldata,
+    claimTermsKind,
+    claimAcceptanceDigest,
+    claimAcceptCalldata,
   )
 where
 
@@ -66,6 +78,7 @@ import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
+import Simplex.Chat.Names.Abi (AbiValue (..), Hex32 (..), abiArray, abiBytes, abiTuple, addressWord, selector, uint256)
 import Simplex.Chat.PaymentService.Types (ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Protocol (ConnShortLink (..), ConnectionMode (..), ContactConnType (..))
 import Simplex.Messaging.Crypto (keccak256)
@@ -77,8 +90,6 @@ import Simplex.Messaging.Eth.EIP712 (Eip712Domain (..), Eip712Value (..), hashTy
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
-import StoreService.Names.Abi (AbiValue (..), abiArray, abiBytes, abiTuple, addressWord, selector, uint256)
-import StoreService.Names.Chain (Hex32 (..))
 
 data Registration = Registration
   { rLabel :: Text,
@@ -143,6 +154,9 @@ newtype DisputeDays = DisputeDays Int
   deriving (Eq, Ord, Show)
   deriving newtype (J.ToJSON)
 
+instance J.FromJSON DisputeDays where
+  parseJSON v = J.parseJSON v >>= maybe (fail "dispute days outside the contract's bounds") pure . mkDisputeDays
+
 mkDisputeDays :: Int -> Maybe DisputeDays
 mkDisputeDays n
   | minDisputeDays <= days && days <= maxDisputeDays = Just days
@@ -182,6 +196,10 @@ policyDomain :: Word64 -> Address -> Eip712Domain
 policyDomain edChainId edVerifyingContract = Eip712Domain {edName = "SimplexNamePolicy", edVersion = "1", edChainId, edVerifyingContract}
 {-# INLINE policyDomain #-}
 
+registrarDomain :: Word64 -> Address -> Eip712Domain
+registrarDomain edChainId edVerifyingContract = Eip712Domain {edName = "SimplexNames", edVersion = "1", edChainId, edVerifyingContract}
+{-# INLINE registrarDomain #-}
+
 -- | The owner's acceptance of the terms of the name's kind for a commitment, relayed to the name policy before the register.
 -- Its deadline is the reveal's.
 data TermsAcceptance = TermsAcceptance
@@ -192,6 +210,13 @@ data TermsAcceptance = TermsAcceptance
   deriving (Eq, Show)
 
 type CommunityName = Bool
+
+-- | The paid years of a community name, whatever years its code or [names] years gives.
+communityYears :: Int
+communityYears = 2
+
+yearsFor :: CommunityName -> Int -> Int
+yearsFor community years = if community then communityYears else years
 
 termsKindText :: CommunityName -> Text
 termsKindText community = if community then "community" else "general"
@@ -300,6 +325,83 @@ setTextWithSigCalldata (Node node) kind value nonce deadline sig =
 multicallCalldata :: [ByteString] -> ByteString
 multicallCalldata calls = selector "multicall(bytes[])" <> abiTuple [Dynamic $ abiArray $ map abiBytes calls]
 
+-- | The owner's offer of the name to the recipient, without an announcement: an empty ephemeral key and a zero view tag.
+approveNameDigest :: Eip712Domain -> Address -> Address -> LabelHash -> Word64 -> SystemSeconds -> ByteString
+approveNameDigest domain from to (LabelHash lh) nonce deadline =
+  hashTypedData
+    domain
+    "ApproveName(address from,address to,uint256 tokenId,bytes ephemeralPubKey,bytes1 viewTag,uint256 nonce,uint256 deadline)"
+    [VAddress from, VAddress to, bytes32 lh, VBytes "", VUint 0, VUint $ fromIntegral nonce, VUint $ fromIntegral $ roundedSeconds deadline]
+
+approveWithSigCalldata :: Address -> Address -> LabelHash -> Word64 -> SystemSeconds -> RecoverableSignature -> ByteString
+approveWithSigCalldata from to (LabelHash lh) nonce deadline sig =
+  selector "approveWithSig(address,address,uint256,uint256,uint256,bytes,bytes,bytes1)"
+    <> abiTuple
+      [ Static $ addressWord from,
+        Static $ addressWord to,
+        Static lh,
+        Static $ uint256 nonce,
+        Static $ uint256 $ roundedSeconds deadline,
+        Dynamic $ abiBytes $ smpEncode sig,
+        Dynamic $ abiBytes "",
+        Static $ B.replicate 32 0
+      ]
+
+claimNameDigest :: Eip712Domain -> Address -> Address -> LabelHash -> Word64 -> Word64 -> SystemSeconds -> ByteString
+claimNameDigest domain from to (LabelHash lh) offer nonce deadline =
+  hashTypedData
+    domain
+    "ClaimName(address from,address to,uint256 tokenId,uint256 offer,uint256 nonce,uint256 deadline)"
+    [VAddress from, VAddress to, bytes32 lh, VUint $ fromIntegral offer, VUint $ fromIntegral nonce, VUint $ fromIntegral $ roundedSeconds deadline]
+
+claimWithSigCalldata :: Address -> Address -> LabelHash -> Word64 -> Word64 -> SystemSeconds -> RecoverableSignature -> ByteString
+claimWithSigCalldata from to (LabelHash lh) offer nonce deadline sig =
+  selector "claimWithSig(address,address,uint256,uint256,uint256,uint256,bytes)"
+    <> abiTuple
+      [ Static $ addressWord from,
+        Static $ addressWord to,
+        Static lh,
+        Static $ uint256 offer,
+        Static $ uint256 nonce,
+        Static $ uint256 $ roundedSeconds deadline,
+        Dynamic $ abiBytes $ smpEncode sig
+      ]
+
+-- | The recipient's acceptance of the terms of the name's kind for the claim of one offer.
+claimTermsKind :: CommunityName -> TermsKind
+claimTermsKind community
+  | community =
+      TermsKind
+        { tkAcceptType = "AcceptCommunityTermsForClaim(uint256 tokenId,address from,uint256 offer,bytes32 termsHash,uint256 nonce,uint256 deadline)",
+          tkRelayFunction = "acceptCommunityTermsForClaimWithSig(uint256,address,uint256,bytes32,address,uint256,uint256,bytes)"
+        }
+  | otherwise =
+      TermsKind
+        { tkAcceptType = "AcceptGeneralTermsForClaim(uint256 tokenId,address from,uint256 offer,bytes32 termsHash,uint256 nonce,uint256 deadline)",
+          tkRelayFunction = "acceptGeneralTermsForClaimWithSig(uint256,address,uint256,bytes32,address,uint256,uint256,bytes)"
+        }
+
+claimAcceptanceDigest :: Eip712Domain -> TermsKind -> LabelHash -> Address -> Word64 -> TermsHash -> Word64 -> SystemSeconds -> ByteString
+claimAcceptanceDigest domain TermsKind {tkAcceptType} (LabelHash lh) from offer (Hex32 termsHash) nonce deadline =
+  hashTypedData
+    domain
+    tkAcceptType
+    [bytes32 lh, VAddress from, VUint $ fromIntegral offer, bytes32 termsHash, VUint $ fromIntegral nonce, VUint $ fromIntegral $ roundedSeconds deadline]
+
+claimAcceptCalldata :: TermsKind -> LabelHash -> Address -> Word64 -> Address -> SystemSeconds -> TermsAcceptance -> ByteString
+claimAcceptCalldata TermsKind {tkRelayFunction} (LabelHash lh) from offer recipient deadline TermsAcceptance {termsHash = Hex32 termsHash, nonce, signature} =
+  selector tkRelayFunction
+    <> abiTuple
+      [ Static lh,
+        Static $ addressWord from,
+        Static $ uint256 offer,
+        Static termsHash,
+        Static $ addressWord recipient,
+        Static $ uint256 nonce,
+        Static $ uint256 $ roundedSeconds deadline,
+        Dynamic $ abiBytes $ smpEncode signature
+      ]
+
 bytes32 :: ByteString -> Eip712Value
 bytes32 b = VUint $ fromInteger $ os2ip b
 {-# INLINE bytes32 #-}
@@ -347,4 +449,4 @@ tldLabel TLDWeb = ""
 
 $(JQ.deriveJSON (enumJSON $ dropPrefix "LK") ''LinkKind)
 
-$(JQ.deriveFromJSON defaultJSON ''TermsAcceptance)
+$(JQ.deriveJSON defaultJSON ''TermsAcceptance)

@@ -774,7 +774,7 @@ fun ConditionsTextView(
 expect fun ConditionsBox(modifier: Modifier, scrollState: ScrollState, content: @Composable() (BoxScope.() -> Unit))
 
 @Composable
-private fun ConditionsMarkdown(text: String) {
+fun ConditionsMarkdown(text: String) {
   val style = documentMarkdownStyle()
   Markdown(text,
     style.colors,
@@ -878,7 +878,7 @@ fun ConditionsLinkButton() {
   }
 }
 
-private fun internalUriHandler(parentUriHandler: UriHandler): UriHandler = object: UriHandler {
+fun internalUriHandler(parentUriHandler: UriHandler): UriHandler = object: UriHandler {
   override fun openUri(uri: String) {
     parentUriHandler.openExternalLink(uri)
   }

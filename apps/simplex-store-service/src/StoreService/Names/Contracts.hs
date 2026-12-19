@@ -37,6 +37,8 @@ module StoreService.Names.Contracts
     confirmedTag,
     ownerOfToken,
     nameExpires,
+    registrarNonce,
+    nameOffer,
     disputeUntil,
     commitmentTime,
     controllerAvailable,
@@ -90,9 +92,10 @@ import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util (catchOwn', catchThrow, eitherToMaybe, tshow)
 import StoreService.Config (ChainConfig (..), boundedDecimal, localChainId)
-import StoreService.Names.Abi (AbiError (..), AbiValue (..), abiBytes, abiTuple, abiWordSize, addressWord, decodeAddress, decodeBool, decodeBytes32, decodeSeconds, decodeString, decodeUint256, decodeWord64, lowerHexP, parseText, selector, uint256)
+import Simplex.Chat.Names.Abi (AbiError (..), AbiValue (..), abiBytes, abiTuple, abiWordSize, addressWord, decodeAddress, decodeBool, decodeBytes32, decodeSeconds, decodeString, decodeUint256, decodeWord64, lowerHexP, parseText, selector, uint256)
 import StoreService.Names.Chain (Block (..), BlockTag (..), ChainClient (..), ChainError (..), Hex32 (..), confirmedNumber, ethCallAt, httpFailure, latestBlock, registrarBalance)
-import StoreService.Names.Registration (Commitment, CommunityName, LinkKind (..), TermsHash, labelNode, nodeBytes, recordKey, termsKindText)
+import Simplex.Chat.Names.Registration (Commitment, CommunityName, LinkKind (..), TermsHash, labelNode, nodeBytes, recordKey, termsKindText)
+import Simplex.Chat.Names.Service (maxTermsBytes)
 import StoreService.Names.Revert (RevertReason (..))
 import StoreService.Names.Store (getTermsText, setTermsText)
 import System.Timeout (timeout)
@@ -164,9 +167,6 @@ termsBackoffSeconds = 30
 
 maxTermsBackoffSeconds :: Int
 maxTermsBackoffSeconds = 3600
-
-maxTermsBytes :: Int
-maxTermsBytes = 256 * 1024
 
 termsFetchInterval :: Int
 termsFetchInterval = 3600 * 1000000
@@ -418,6 +418,16 @@ ownerOfToken ct tag lh =
 nameExpires :: Contracts -> BlockTag -> LabelHash -> IO (Either ChainError SystemSeconds)
 nameExpires ct tag lh = callAt ct tag (baseRegistrar ct) ("nameExpires(uint256)", labelHashArg lh) decodeSeconds
 {-# INLINE nameExpires #-}
+
+-- | The registrar's next nonce for the signer of an approve or a claim.
+registrarNonce :: Contracts -> Address -> IO (Either ChainError Word64)
+registrarNonce ct a = callAt ct Latest (baseRegistrar ct) ("nonces(address)", addressWord a) decodeWord64
+{-# INLINE registrarNonce #-}
+
+-- | The number of the name's current offer; an approve makes the next one.
+nameOffer :: Contracts -> LabelHash -> IO (Either ChainError Word64)
+nameOffer ct lh = callAt ct Latest (baseRegistrar ct) ("offers(uint256)", labelHashArg lh) decodeWord64
+{-# INLINE nameOffer #-}
 
 disputeUntil :: Contracts -> BlockTag -> LabelHash -> IO (Either ChainError (Maybe SystemSeconds))
 disputeUntil ct tag lh = fmap nonZero <$> callAt ct tag (baseRegistrar ct) ("disputeUntil(uint256)", labelHashArg lh) decodeSeconds

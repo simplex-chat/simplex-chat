@@ -9,9 +9,11 @@ module NameResolver
   ( NameRegistry,
     withNameResolver,
     registerName,
+    registerNameUntil,
     registerExpiredName,
     registerExpiredName',
     registerReservedName,
+    registerAvailableName,
     unregisterName,
     failNameResolution,
     emptyRecord,
@@ -64,6 +66,10 @@ registerName :: NameRegistry -> SimplexNameInfo -> NameRecord -> IO ()
 registerName reg ni nameRecord =
   registerAnswer reg ni $ AnswerRegistration NRRegistered {expires = Nothing, graceUntil = Nothing, reservedReason_ = Nothing, nameRecord}
 
+registerNameUntil :: NameRegistry -> SimplexNameInfo -> SystemSeconds -> NameRecord -> IO ()
+registerNameUntil reg ni expires nameRecord =
+  registerAnswer reg ni $ AnswerRegistration NRRegistered {expires = Just expires, graceUntil = Nothing, reservedReason_ = Nothing, nameRecord}
+
 registerAnswer :: NameRegistry -> SimplexNameInfo -> TestNameAnswer -> IO ()
 registerAnswer reg ni a = atomically $ modifyTVar' reg $ M.insert (registryKey ni) a
 
@@ -76,6 +82,9 @@ registerExpiredName' reg ni graceUntil nameRecord =
 
 registerReservedName :: NameRegistry -> SimplexNameInfo -> NameReservedReason -> IO ()
 registerReservedName reg ni reservedReason = registerAnswer reg ni $ AnswerRegistration NRReserved {reservedReason}
+
+registerAvailableName :: NameRegistry -> SimplexNameInfo -> NamePricing -> IO ()
+registerAvailableName reg ni pricing = registerAnswer reg ni $ AnswerRegistration NRAvailable {pricing, nameTerms = Nothing}
 
 failNameResolution :: NameRegistry -> SimplexNameInfo -> IO ()
 failNameResolution reg ni = registerAnswer reg ni AnswerFails

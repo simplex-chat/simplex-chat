@@ -277,10 +277,30 @@ CREATE TABLE sx_badge_service_name_record_changes(
   signature BLOB NOT NULL,
   PRIMARY KEY(name_record_edit_id, nonce)
 ) STRICT;
-CREATE TABLE sx_badge_service_name_transactions(
+CREATE TABLE sx_badge_service_name_terms(
+  terms_hash BLOB NOT NULL PRIMARY KEY,
+  terms_text BLOB NOT NULL
+) STRICT;
+CREATE TABLE sx_badge_service_name_moves(
+  name_move_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label_hash BLOB NOT NULL,
+  from_address BLOB NOT NULL,
+  to_address BLOB NOT NULL,
+  move TEXT NOT NULL,
+  body_hash BLOB NOT NULL,
+  step TEXT NOT NULL,
+  state TEXT NOT NULL,
+  revert TEXT,
+  mined_tx BLOB,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(body_hash)
+) STRICT;
+CREATE TABLE IF NOT EXISTS "sx_badge_service_name_transactions"(
   name_transaction_id INTEGER PRIMARY KEY AUTOINCREMENT,
   registration_id TEXT REFERENCES sx_badge_service_name_registrations(registration_id),
   name_record_edit_id INTEGER REFERENCES sx_badge_service_name_record_edits(name_record_edit_id),
+  name_move_id INTEGER REFERENCES sx_badge_service_name_moves(name_move_id),
   kind TEXT NOT NULL,
   raw BLOB NOT NULL,
   tx_hash BLOB NOT NULL,
@@ -288,12 +308,8 @@ CREATE TABLE sx_badge_service_name_transactions(
   sent_at TEXT NOT NULL,
   mined_block INTEGER,
   status TEXT NOT NULL,
-  CHECK((registration_id IS NULL) <>(name_record_edit_id IS NULL)),
+  CHECK((registration_id IS NOT NULL) +(name_record_edit_id IS NOT NULL) +(name_move_id IS NOT NULL) = 1),
   UNIQUE(tx_hash)
-) STRICT;
-CREATE TABLE sx_badge_service_name_terms(
-  terms_hash BLOB NOT NULL PRIMARY KEY,
-  terms_text BLOB NOT NULL
 ) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id
@@ -412,16 +428,22 @@ CREATE INDEX sx_badge_service_idx_name_record_edits_label_created ON sx_badge_se
   label_hash,
   created_at
 );
+CREATE UNIQUE INDEX sx_badge_service_idx_invoices_provider_ref ON sx_badge_service_invoices(
+  provider_ref
+);
+CREATE INDEX sx_badge_service_idx_name_moves_state ON sx_badge_service_name_moves(
+  state
+);
 CREATE INDEX sx_badge_service_idx_name_transactions_registration ON sx_badge_service_name_transactions(
   registration_id
 );
 CREATE INDEX sx_badge_service_idx_name_transactions_edit ON sx_badge_service_name_transactions(
   name_record_edit_id
 );
+CREATE INDEX sx_badge_service_idx_name_transactions_move ON sx_badge_service_name_transactions(
+  name_move_id
+);
 CREATE INDEX sx_badge_service_idx_name_transactions_status ON sx_badge_service_name_transactions(
   status,
   registrar_nonce
-);
-CREATE UNIQUE INDEX sx_badge_service_idx_invoices_provider_ref ON sx_badge_service_invoices(
-  provider_ref
 );

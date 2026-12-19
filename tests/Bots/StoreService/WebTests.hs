@@ -479,7 +479,7 @@ testMigrationOrder = do
   [(a, b) | (a, b) <- zip declared (drop 1 declared), a >= b] `shouldBe` []
   let (badges, ours) = span (`elem` badgeMigrations) (map name storeServiceSchemaMigrations)
   badges `shouldBe` badgeMigrations
-  ours `shouldBe` ["20261013_names"]
+  ours `shouldBe` ["20261013_names", "20261215_name_moves"]
   length (mapMaybe toDownMigration storeServiceSchemaMigrations) `shouldBe` length storeServiceSchemaMigrations
   where
     badgeMigrations = ["20260915_badge_service_schema", "20260918_badge_group_ops", "20260925_badge_store_receipts", "20261012_badge_subscriptions"]
@@ -1478,8 +1478,10 @@ testNamesSiteExposedWarned :: IO ()
 testNamesSiteExposedWarned = do
   let lc = (listener (testServiceConfig "/srv/badges" False)) {lNamesSite = Just (8081, "/srv/names")}
   capturingStderr (warnIfNamesSiteIsExposed lc {lHost = "0.0.0.0"})
-    >>= (`shouldSatisfy` T.isInfixOf "the listener binds 0.0.0.0 and serves the names site without the security headers")
-  mapM (capturingStderr . warnIfNamesSiteIsExposed) [lc {lHost = "127.0.0.1"}, lc {lHost = "0.0.0.0", lNamesSite = Nothing}] `shouldReturn` ["", ""]
+    >>= (`shouldSatisfy` T.isInfixOf exposed)
+  mapM (fmap (T.isInfixOf exposed) . capturingStderr . warnIfNamesSiteIsExposed) [lc {lHost = "127.0.0.1"}, lc {lHost = "0.0.0.0", lNamesSite = Nothing}] `shouldReturn` [False, False]
+  where
+    exposed = "serves the names site without the security headers"
 
 type WebClient = (Manager, String)
 

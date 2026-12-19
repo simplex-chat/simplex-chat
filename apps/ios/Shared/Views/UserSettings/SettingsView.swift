@@ -63,6 +63,7 @@ let DEFAULT_ONE_HAND_UI_CARD_SHOWN = "oneHandUICardShown"
 let DEFAULT_ADDRESS_CREATION_CARD_SHOWN = "addressCreationCardShown"
 let DEFAULT_SUPPORTER_BANNER_SHOWN = "supporterBannerShown"
 let DEFAULT_SUPPORTER_BANNER_TAPPED = "supporterBannerTapped"
+let DEFAULT_SIMPLEX_NAME_BOUGHT = "simplexNameBought"
 let DEFAULT_GET_STAKE_BANNER_TAPPED = "getStakeBannerTapped"
 let DEFAULT_GET_STAKE_BANNER_DISMISSED = "getStakeBannerDismissed"
 let DEFAULT_TOOLBAR_MATERIAL = "toolbarMaterial"
@@ -132,6 +133,7 @@ let appDefaults: [String: Any] = [
     DEFAULT_ADDRESS_CREATION_CARD_SHOWN: false,
     DEFAULT_SUPPORTER_BANNER_SHOWN: false,
     DEFAULT_SUPPORTER_BANNER_TAPPED: false,
+    DEFAULT_SIMPLEX_NAME_BOUGHT: false,
     DEFAULT_GET_STAKE_BANNER_TAPPED: false,
     DEFAULT_GET_STAKE_BANNER_DISMISSED: false,
     DEFAULT_TOOLBAR_MATERIAL: ToolbarMaterial.defaultMaterial,
@@ -169,6 +171,7 @@ let hintDefaults = [
     DEFAULT_ADDRESS_CREATION_CARD_SHOWN,
     DEFAULT_SUPPORTER_BANNER_SHOWN,
     DEFAULT_SUPPORTER_BANNER_TAPPED,
+    DEFAULT_SIMPLEX_NAME_BOUGHT,
     DEFAULT_GET_STAKE_BANNER_TAPPED,
     DEFAULT_GET_STAKE_BANNER_DISMISSED,
     DEFAULT_LIVE_MESSAGE_ALERT_SHOWN,
@@ -412,6 +415,21 @@ struct SettingsView: View {
                 } label: {
                     let (icon, color) = notificationsIcon()
                     settingsRow(icon, color: color) { Text("Notifications") }
+                }
+                .disabled(chatModel.chatRunning != true)
+
+                Button {
+                    if let user = chatModel.currentUser { showSimplexNames(user) }
+                } label: {
+                    settingsRow("at", color: theme.colors.secondary) {
+                        HStack {
+                            Text("SimpleX names").foregroundColor(chatModel.chatRunning == true ? theme.colors.onBackground : theme.colors.secondary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundColor(Color(uiColor: .tertiaryLabel))
+                        }
+                    }
                 }
                 .disabled(chatModel.chatRunning != true)
 

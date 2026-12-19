@@ -65,6 +65,7 @@ chatNamesTests = do
     it "no local chat, resolved on every call" testPlanNameResolvedEveryCall
     it "own name, expired" testPlanOwnNameExpired
     it "own name, now available" testPlanOwnNameAvailable
+    it "own address and channel, the name not shown on them" testPlanOwnChatsNameNotShown
     it "the request failed" testPlanNameResolverFailed
     it "resolve=never: local hit and miss" testPlanNameResolveNever
   describe "name warnings" $ do
@@ -740,6 +741,22 @@ testPlanOwnNameAvailable = withAliceName $ \reg _r alice _bob -> do
   alice <## "contact address: own address"
   alice <## "your SimpleX name alice.simplex is no longer registered, available: $20 for 2 years"
   apiFixture "names/plan-own-available" alice [] FixtureRequests {frMarkdown = ["@alice.simplex"], frUris = [nameHowToUri], frCommands = ["/_connect plan 1 @alice.simplex"]}
+
+testPlanOwnChatsNameNotShown :: HasCallStack => TestParams -> IO ()
+testPlanOwnChatsNameNotShown = withChannelChats $ \reg alice cath bob -> do
+  (channelLink, _) <- prepareChannel1Relay "team" alice cath
+  alice ##> "/ad"
+  (contactLink, _) <- getContactLinks alice True
+  registerName reg teamSimplexName (contactAndChannelNameRecord "team.simplex" (T.pack contactLink) (T.pack channelLink))
+  alice ##> "/_name search 1 team.simplex"
+  alice <## "team.simplex is registered"
+  alice ##> "/_connect plan 1 @team.simplex"
+  alice <## "contact address: own address"
+  alice ##> "/_connect plan 1 #team.simplex"
+  alice <## "group link: own link for group #team"
+  apiFixture "names/plan-own-not-shown" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_name search 1 team.simplex", "/_connect plan 1 @team.simplex", "/_connect plan 1 #team.simplex"]}
+  bob ##> "/_connect plan 1 #team.simplex"
+  bob <## "SimpleX name team.simplex is not included in the connection link's profile"
 
 testPlanNameResolveNever :: HasCallStack => TestParams -> IO ()
 testPlanNameResolveNever = withAliceName $ \reg _r alice bob -> do

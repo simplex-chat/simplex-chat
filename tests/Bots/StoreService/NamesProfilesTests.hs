@@ -41,7 +41,7 @@ import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (BrokerErrorType (TIMEOUT), ErrorType (AUTH), SMPServer)
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import StoreService.Names.Profiles hiding (preview)
-import StoreService.Names.Registration (LinkKind (..))
+import Simplex.Chat.Names.Registration (LinkKind (..))
 import Test.Hspec
 
 namesProfilesTests :: Spec

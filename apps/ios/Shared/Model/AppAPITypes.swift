@@ -199,6 +199,21 @@ enum ChatCommand: ChatCmdProtocol {
     case apiGetBadgeState(userId: Int64)
     case apiGetBadgeLedger(userId: Int64, badgePurchaseId: Int64)
     case apiAckBadgeAlert(userId: Int64, badgePurchaseId: Int64, alertKind: BadgeAlertKind, snooze: Bool, episode: String)
+    case apiGetWallet(userId: Int64)
+    case apiCreateWallet
+    case apiExportWalletMnemonic
+    case apiCheckNameCode(userId: Int64, code: String)
+    case apiSearchName(userId: Int64, name: String)
+    case apiCreateNameOrder(userId: Int64, name: String, opens: NameOpens, code: String?)
+    case apiRegisterNameWithCode(userId: Int64, nameOrderId: Int64, termsHash: String)
+    case apiPayNameInBrowser(userId: Int64, nameOrderId: Int64, termsHash: String)
+    case apiDeleteNameOrder(userId: Int64, nameOrderId: Int64)
+    case apiGetNameTerms(userId: Int64, name: String)
+    case apiSelectOrderName(userId: Int64, nameOrderId: Int64, name: String, opens: NameOpens, termsHash: String)
+    case apiSignNameOrder(userId: Int64, nameOrderId: Int64, termsHash: String)
+    case apiRemoveOrderName(userId: Int64, nameOrderId: Int64)
+    case apiMoveName(userId: Int64, code: String, termsHash: String)
+    case apiGetNameOrders(userId: Int64)
     // misc
     case showVersion
     case getAgentSubsTotal(userId: Int64)
@@ -430,6 +445,21 @@ enum ChatCommand: ChatCmdProtocol {
             case let .apiGetBadgeLedger(userId, badgePurchaseId): return "/_badge ledger \(userId) \(badgePurchaseId)"
             case let .apiAckBadgeAlert(userId, badgePurchaseId, alertKind, snooze, episode):
                 return "/_badge ack \(userId) \(badgePurchaseId) \(badgeAlertKindParam(alertKind)) \(onOff(snooze)) \(episode)"
+            case let .apiGetWallet(userId): return "/_wallet \(userId)"
+            case .apiCreateWallet: return "/_wallet create new"
+            case .apiExportWalletMnemonic: return "/_wallet export master"
+            case let .apiCheckNameCode(userId, code): return "/_name code \(userId) \(code)"
+            case let .apiSearchName(userId, name): return "/_name search \(userId) \(name)"
+            case let .apiCreateNameOrder(userId, name, opens, code): return "/_name order \(userId) \(name) \(opens.cmdString)" + (code.map { " " + $0 } ?? "")
+            case let .apiRegisterNameWithCode(userId, nameOrderId, termsHash): return "/_name register \(userId) \(nameOrderId) \(termsHash)"
+            case let .apiPayNameInBrowser(userId, nameOrderId, termsHash): return "/_name browser \(userId) \(nameOrderId) \(termsHash)"
+            case let .apiDeleteNameOrder(userId, nameOrderId): return "/_name delete \(userId) \(nameOrderId)"
+            case let .apiGetNameTerms(userId, name): return "/_name terms \(userId) \(name)"
+            case let .apiSelectOrderName(userId, nameOrderId, name, opens, termsHash): return "/_name select \(userId) \(nameOrderId) \(name) \(opens.cmdString) \(termsHash)"
+            case let .apiSignNameOrder(userId, nameOrderId, termsHash): return "/_name sign \(userId) \(nameOrderId) \(termsHash)"
+            case let .apiRemoveOrderName(userId, nameOrderId): return "/_name remove \(userId) \(nameOrderId)"
+            case let .apiMoveName(userId, code, termsHash): return "/_name move \(userId) \(code) \(termsHash)"
+            case let .apiGetNameOrders(userId): return "/_name orders \(userId)"
             case .showVersion: return "/version"
             case let .getAgentSubsTotal(userId): return "/get subs total \(userId)"
             case let .getAgentServersSummary(userId): return "/get servers summary \(userId)"
@@ -624,6 +654,21 @@ enum ChatCommand: ChatCmdProtocol {
             case .apiGetBadgeState: return "apiGetBadgeState"
             case .apiGetBadgeLedger: return "apiGetBadgeLedger"
             case .apiAckBadgeAlert: return "apiAckBadgeAlert"
+            case .apiGetWallet: return "apiGetWallet"
+            case .apiCreateWallet: return "apiCreateWallet"
+            case .apiExportWalletMnemonic: return "apiExportWalletMnemonic"
+            case .apiCheckNameCode: return "apiCheckNameCode"
+            case .apiSearchName: return "apiSearchName"
+            case .apiCreateNameOrder: return "apiCreateNameOrder"
+            case .apiRegisterNameWithCode: return "apiRegisterNameWithCode"
+            case .apiPayNameInBrowser: return "apiPayNameInBrowser"
+            case .apiDeleteNameOrder: return "apiDeleteNameOrder"
+            case .apiGetNameTerms: return "apiGetNameTerms"
+            case .apiSelectOrderName: return "apiSelectOrderName"
+            case .apiSignNameOrder: return "apiSignNameOrder"
+            case .apiRemoveOrderName: return "apiRemoveOrderName"
+            case .apiMoveName: return "apiMoveName"
+            case .apiGetNameOrders: return "apiGetNameOrders"
             case .showVersion: return "showVersion"
             case .getAgentSubsTotal: return "getAgentSubsTotal"
             case .getAgentServersSummary: return "getAgentServersSummary"
@@ -684,6 +729,12 @@ enum ChatCommand: ChatCmdProtocol {
             return .apiPurchaseBadge(userId: userId, echoedInvoiceId: echoedInvoiceId, origin: origin, payment: .apple(jws: obfuscate(jws)))
         case let .apiSetBadgeSubscriptionStatus(status, .apple(jws)):
             return .apiSetBadgeSubscriptionStatus(status: status, payment: .apple(jws: obfuscate(jws)))
+        case let .apiCheckNameCode(userId, code):
+            return .apiCheckNameCode(userId: userId, code: obfuscate(code))
+        case let .apiCreateNameOrder(userId, name, opens, code):
+            return .apiCreateNameOrder(userId: userId, name: name, opens: opens, code: obfuscate(code))
+        case let .apiMoveName(userId, code, termsHash):
+            return .apiMoveName(userId: userId, code: obfuscate(code), termsHash: termsHash)
         default: return self
         }
     }
@@ -1110,6 +1161,15 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
     case storeReceiptNotRecorded(user: UserRef)
     case badgeState(user: UserRef, badgeState: BadgeState?, storePurchases: [OpenStorePurchase]?)
     case badgeLedger(user: UserRef, badgeLedger: [StatementEntry])
+    case wallet(user: UserRef, walletInfo: WalletInfo)
+    case walletMnemonic(user: UserRef, mnemonic: String)
+    case nameCodeCheck(user: UserRef, nameCodeCheck: NameCodeCheck)
+    case nameMoveCheck(user: UserRef, nameMoveCheck: NameMoveCheck)
+    case nameSearch(user: UserRef, nameSearch: NameSearch)
+    case nameOrder(user: User, nameOrder: NameOrder)
+    case nameOrders(user: UserRef, nameOrders: [NameOrder], wordsShown: Bool)
+    case nameTerms(user: UserRef, termsOfName: NameTermsText)
+    case nameBrowserOrder(user: UserRef, nameOrder: NameOrder, browserOrder: String)
 
     var responseType: String {
         switch self {
@@ -1166,6 +1226,15 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
         case .storeReceiptNotRecorded: "storeReceiptNotRecorded"
         case .badgeState: "badgeState"
         case .badgeLedger: "badgeLedger"
+        case .wallet: "wallet"
+        case .walletMnemonic: "walletMnemonic"
+        case .nameCodeCheck: "nameCodeCheck"
+        case .nameMoveCheck: "nameMoveCheck"
+        case .nameSearch: "nameSearch"
+        case .nameOrder: "nameOrder"
+        case .nameOrders: "nameOrders"
+        case .nameTerms: "nameTerms"
+        case .nameBrowserOrder: "nameBrowserOrder"
         }
     }
 
@@ -1224,6 +1293,15 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
         case let .storeReceiptNotRecorded(u): return withUser(u, "")
         case let .badgeState(u, badgeState, storePurchases): return withUser(u, "\(String(describing: badgeState))\nstorePurchases: \(String(describing: storePurchases ?? []))")
         case let .badgeLedger(u, badgeLedger): return withUser(u, String(describing: badgeLedger))
+        case let .wallet(u, walletInfo): return withUser(u, String(describing: walletInfo))
+        case let .walletMnemonic(u, _): return withUser(u, "")
+        case let .nameCodeCheck(u, nameCodeCheck): return withUser(u, String(describing: nameCodeCheck))
+        case let .nameMoveCheck(u, nameMoveCheck): return withUser(u, String(describing: nameMoveCheck))
+        case let .nameSearch(u, nameSearch): return withUser(u, String(describing: nameSearch))
+        case let .nameOrder(u, nameOrder): return withUser(u, String(describing: nameOrder))
+        case let .nameOrders(u, nameOrders, wordsShown): return withUser(u, "nameOrders: \(String(describing: nameOrders))\nwordsShown: \(wordsShown)")
+        case let .nameTerms(u, termsOfName): return withUser(u, String(describing: termsOfName))
+        case let .nameBrowserOrder(u, nameOrder, _): return withUser(u, String(describing: nameOrder))
         }
     }
 }
@@ -1242,6 +1320,7 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
     case receivedContactRequest(user: UserRef, contactRequest: UserContactRequest, chat_: ChatData?)
     case contactUpdated(user: UserRef, toContact: Contact)
     case nameMoved(user: UserRef, contactIds: [Int64], groupIds: [Int64])
+    case nameOrderChanged(user: User, nameOrder: NameOrder)
     case groupMemberUpdated(user: UserRef, groupInfo: GroupInfo, fromMember: GroupMember, toMember: GroupMember)
     case subscriptionStatus(subscriptionStatus: SubscriptionStatus, connections: [String])
     case chatInfoUpdated(user: UserRef, chatInfo: ChatInfo)
@@ -1328,6 +1407,7 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
         case .receivedContactRequest: "receivedContactRequest"
         case .contactUpdated: "contactUpdated"
         case .nameMoved: "nameMoved"
+        case .nameOrderChanged: "nameOrderChanged"
         case .groupMemberUpdated: "groupMemberUpdated"
         case .subscriptionStatus: "subscriptionStatus"
         case .chatInfoUpdated: "chatInfoUpdated"
@@ -1408,6 +1488,7 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
         case let .receivedContactRequest(u, contactRequest, chat_): return withUser(u, "contactRequest: \(String(describing: contactRequest))\nchat_: \(String(describing: chat_))")
         case let .contactUpdated(u, toContact): return withUser(u, String(describing: toContact))
         case let .nameMoved(u, contactIds, groupIds): return withUser(u, "contactIds: \(contactIds)\ngroupIds: \(groupIds)")
+        case let .nameOrderChanged(u, nameOrder): return withUser(u, String(describing: nameOrder))
         case let .groupMemberUpdated(u, groupInfo, fromMember, toMember): return withUser(u, "groupInfo: \(groupInfo)\nfromMember: \(fromMember)\ntoMember: \(toMember)")
         case let .subscriptionStatus(status, conns): return "subscriptionStatus: \(String(describing: status))\nconnections: \(String(describing: conns))"
         case let .chatInfoUpdated(u, chatInfo): return withUser(u, String(describing: chatInfo))

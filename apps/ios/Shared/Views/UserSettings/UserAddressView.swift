@@ -26,6 +26,7 @@ struct UserAddressView: View {
     @State private var alert: UserAddressAlert?
     @State private var progressIndicator = false
     @State private var showShareViaChat = false
+    @ObservedObject private var names = NamesModel.shared
 
     private enum UserAddressAlert: Identifiable {
         case deleteAddress
@@ -69,6 +70,33 @@ struct UserAddressView: View {
             if chatModel.userAddress == nil, autoCreate {
                 createAddress()
             }
+        }
+        .task(id: chatModel.currentUser?.userId) {
+            if let user = chatModel.currentUser, !user.hidden { await loadNameOrders(user) }
+        }
+    }
+
+    private func setNameByHandLink(_ label: some View) -> some View {
+        NavigationLink {
+            let simplexName = if let d = chatModel.currentUser?.profile.contactDomain?.domain { "@\(d)" } else { "" }
+            SetSimplexDomainView(
+                title: "Your SimpleX name",
+                footer: "Let people connect to you via name registered with your SimpleX address.",
+                prompt: "@yourname.simplex",
+                simplexName: simplexName,
+                broadcastWarning: NSLocalizedString("Profile update will be sent to your SimpleX contacts.", comment: "alert title"),
+                save: { simplexDomain in
+                    do {
+                        let u = try await apiSetUserDomain(simplexDomain)
+                        await MainActor.run { chatModel.updateUser(u) }
+                        return true
+                    } catch {
+                        return false
+                    }
+                }
+            )
+        } label: {
+            label
         }
     }
 
@@ -193,35 +221,43 @@ struct UserAddressView: View {
             }
         }
 
+        let user = chatModel.currentUser
+        let domain = user?.profile.contactDomain?.domain
+        let userNames = user != nil && names.userId == user?.userId
+        let nameOrder = userNames ? names.current : nil
+        let shownName = userNames ? names.orders.first { order in
+            if order.simplexDomain == domain, case .registered(_, .this) = order.registration { true } else { false }
+        } : nil
         Section {
-            NavigationLink {
-                let simplexName = if let d = chatModel.currentUser?.profile.contactDomain?.domain { "@\(d)" } else { "" }
-                SetSimplexDomainView(
-                    title: "Your SimpleX name",
-                    footer: "Let people connect to you via name registered with your SimpleX address.",
-                    prompt: "@yourname.simplex",
-                    simplexName: simplexName,
-                    broadcastWarning: NSLocalizedString("Profile update will be sent to your SimpleX contacts.", comment: "alert title"),
-                    save: { simplexDomain in
-                        do {
-                            let u = try await apiSetUserDomain(simplexDomain)
-                            await MainActor.run { chatModel.updateUser(u) }
-                            return true
-                        } catch {
-                            return false
-                        }
-                    }
-                )
-            } label: {
-                if let d = chatModel.currentUser?.profile.contactDomain?.domain {
-                    Label("\(d)", systemImage: "at")
-                } else {
+            if let user, let shownName {
+                Button { showNames(user, .name(nameOrderId: shownName.nameOrderId)) } label: {
+                    Label(shownName.simplexDomain, systemImage: "at")
+                }
+            } else if let domain, let user, !user.hidden {
+                Button { showNames(user, .handSet(name: domain, setByHand: nil)) } label: {
+                    Label(domain, systemImage: "at")
+                }
+            } else if let domain {
+                setNameByHandLink(Label("\(domain)", systemImage: "at"))
+            } else if let user, let nameOrder {
+                Button { showNames(user, .registration(nameOrderId: nameOrder.nameOrderId)) } label: {
+                    NameOrderRow(profileName: user.displayName, order: nameOrder)
+                }
+            } else if let user, !user.hidden {
+                Button { showNames(user, getNameScreen()) } label: {
                     Label("Get SimpleX name (BETA)", systemImage: "at")
                 }
+            } else {
+                setNameByHandLink(Label("Get SimpleX name (BETA)", systemImage: "at"))
             }
         } header: {
-            if chatModel.currentUser?.profile.contactDomain?.domain != nil {
+            if domain != nil || nameOrder != nil {
                 Text("Your SimpleX name").foregroundColor(theme.colors.secondary)
+            }
+        } footer: {
+            if let shownName, case let .registered(expiresAt, _) = shownName.registration {
+                Text(String.localizedStringWithFormat(NSLocalizedString("Registered until %@.", comment: "names text"), localDate(expiresAt)))
+                    .foregroundColor(theme.colors.secondary)
             }
         }
 

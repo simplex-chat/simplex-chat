@@ -1367,7 +1367,8 @@ func showNameWarningAlert(
     warning: NameWarning,
     own: Bool,
     openExistingChat: (() -> Void)?,
-    cleanup: (() -> Void)?
+    cleanup: (() -> Void)?,
+    nameType: SimplexNameType? = nil
 ) {
     let nameStr = domain.fullDomainName
     func alert(_ title: String, _ message: String, action: (title: String, handler: () -> Void)? = nil) {
@@ -1378,6 +1379,13 @@ func showNameWarningAlert(
         ].compactMap { $0 }})
     }
     let openHowTo = { openBrowserAlert(uri: "https://simplex.domains/#testing") }
+    let registerInApp = {
+        if let user = ChatModel.shared.currentUser, !user.hidden, nameType != .publicGroup, domain.nameTLD == .simplex, domain.subDomain.isEmpty {
+            showNames(user, getNameScreen(label: domain.domain))
+        } else {
+            openHowTo()
+        }
+    }
     switch warning {
     case let .expired(expiredAt, graceUntil) where !own:
         let message = if let graceUntil {
@@ -1397,13 +1405,13 @@ func showNameWarningAlert(
         alert(
             openExistingChat == nil ? NSLocalizedString("Name not registered", comment: "alert title") : NSLocalizedString("Name no longer registered", comment: "alert title"),
             String.localizedStringWithFormat(NSLocalizedString("%1$@ is available for registration for %2$@.", comment: "alert message"), nameStr, namePrice(price)),
-            action: (NSLocalizedString("Register", comment: "alert action"), openHowTo)
+            action: (NSLocalizedString("Register", comment: "alert action"), registerInApp)
         )
     case let .available(price):
         alert(
             NSLocalizedString("Your name has expired", comment: "alert title"),
             String.localizedStringWithFormat(NSLocalizedString("Your name %1$@ is no longer registered. It is available for registration for %2$@.", comment: "alert message"), nameStr, namePrice(price)),
-            action: (NSLocalizedString("Re-register", comment: "alert action"), openHowTo)
+            action: (NSLocalizedString("Re-register", comment: "alert action"), registerInApp)
         )
     case .reservedForCommunity:
         alert(
@@ -1485,7 +1493,7 @@ func planAndConnect(
                 if case let .some(.lapsed(nameWarning)) = connectionPlan.nameChange, let nameDomain = planSimplexName?.nameDomain {
                     let openExisting: (() -> Void)? = connectionPlan.planChat.map { chatInfo in { openKnownChat(chatInfo.id, dismiss: dismiss, cleanup: cleanup, onOpen: onOpen) } }
                     await MainActor.run {
-                        showNameWarningAlert(domain: nameDomain, warning: nameWarning, own: connectionPlan.isOwnLink, openExistingChat: openExisting, cleanup: cleanup)
+                        showNameWarningAlert(domain: nameDomain, warning: nameWarning, own: connectionPlan.isOwnLink, openExistingChat: openExisting, cleanup: cleanup, nameType: planSimplexName?.nameType)
                     }
                     return
                 }

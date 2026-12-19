@@ -82,7 +82,7 @@ testCodeStates = do
   let stateOf = codeState tNow
       held = baseCode {pcReservedBy = Just r1, pcReservedAt = Just tNow}
       revoked = Just tNow
-  map textEncode [minBound .. maxBound :: CodeState] `shouldBe` (["unused", "reserved", "used", "revoked", "expired", "unpaid"] :: [Text])
+  map textEncode [CSUnused, CSReserved, CSUsed, CSRevoked, CSExpired, CSUnpaid] `shouldBe` (["unused", "reserved", "used", "revoked", "expired", "unpaid"] :: [Text])
   map textDecode ["unused", "unpaid", "spent"] `shouldBe` [Just CSUnused, Just CSUnpaid, Nothing]
   stateOf baseCode `shouldBe` CSUnused
   stateOf baseCode {pcPaymentStatus = CPSFree, pcExpiresAt = Just (addUTCTime 1 tNow)} `shouldBe` CSUnused

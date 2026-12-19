@@ -32,7 +32,7 @@ import Simplex.Messaging.SimplexName (labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Registration (LinkKind (..), TermsAcceptance (TermsAcceptance), minDisputeDays, unDisputeDays)
+import Simplex.Chat.Names.Registration (LinkKind (..), TermsAcceptance (TermsAcceptance), minDisputeDays, unDisputeDays)
 import StoreService.Names.Revert (RevertName (..))
 import StoreService.Names.Signatures (AgreedTerms (..), OrderFields (..), communityTermsPrefix, parseSignature)
 import StoreService.Names.Store
@@ -52,7 +52,7 @@ import StoreService.Store.SQLite.Migrations (storeServiceSchemaMigrations)
 namesStoreTests :: Spec
 namesStoreTests = describe "StoreService names: store" $ do
   describe "migration" $ do
-    it "rolls back and re-applies only the names migration, with rows in it, leaving the badge tables and paid invoices as they were and moving the badge invoices' provider refs into invoices and back" testNamesDownUp
+    it "rolls back and re-applies only the names migrations, with rows in them, leaving the badge tables and paid invoices as they were and moving the badge invoices' provider refs into invoices and back" testNamesDownUp
     it "names each invoice's product, badge for a badge invoice and name for a name invoice, keeps each provider ref in invoices only, and reads a name row marked badge as no product" testInvoiceProduct
     it "refuses a stored reveal whose acceptance columns are unset or set only in part" testPartialAcceptance
     it "refuses a stored commitment, secret or accepted terms hash that is not 32 bytes" testShortHashes
@@ -188,7 +188,7 @@ write :: DBStore -> NameRegistrationOrder -> IO VersionWrite
 write st r = withTransaction st $ \db -> updateRegistration db r (at 1)
 
 namesTables :: [Text]
-namesTables = map ("sx_badge_service_name_" <>) ["prepaid_codes", "registrations", "invoices", "record_edits", "record_changes", "transactions", "balances", "late_credits", "terms"]
+namesTables = map ("sx_badge_service_name_" <>) ["prepaid_codes", "registrations", "invoices", "record_edits", "record_changes", "transactions", "balances", "late_credits", "terms", "moves"]
 
 -- | Added to the badge tables' payments by the names migrations.
 balancePaymentColumns :: [Text]
@@ -204,7 +204,7 @@ testNamesDownUp :: IO ()
 testNamesDownUp = withServiceStore $ \st -> do
   let names = dropWhile ((/= "20261013_names") . name) storeServiceSchemaMigrations
       badgeColumns = mapM (fmap sort . columnsOf st) badgeTables
-  map name names `shouldBe` ["20261013_names"]
+  map name names `shouldBe` ["20261013_names", "20261215_name_moves"]
   seedBadgePrice st "price1"
   createInvoiceRows st sampleInvoice `shouldReturn` Right ()
   let NewInvoice {niInvoiceId = InvoiceId badgeInvoice, niProviderRef = badgeRef} = sampleInvoice
@@ -270,7 +270,7 @@ testStoredTags = do
   roundTrip [minBound .. maxBound :: InvoiceClose]
   roundTrip [minBound .. maxBound :: FailReason]
   roundTrip [minBound .. maxBound :: LatePending]
-  roundTrip [minBound .. maxBound :: LateWait]
+  roundTrip [LWConfirming, LWCrediting, LWSupport]
   roundTrip [LSUncreditable UCHighSpeed, LSUncreditable UCUncounted, LSUncreditable UCNoConfirmationShown, LSRateFloor, LSUnconfirmed]
   roundTrip [minBound .. maxBound :: RegistrationTx]
   roundTrip [minBound .. maxBound :: TxStatus]

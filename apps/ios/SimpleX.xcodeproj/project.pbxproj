@@ -287,6 +287,9 @@
 		E5DCF9842C5902CE007928CC /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = E5DCF9822C5902CE007928CC /* Localizable.strings */; };
 		E5DCF9982C5906FF007928CC /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = E5DCF9962C5906FF007928CC /* InfoPlist.strings */; };
 		E5DDBE6E2DC4106800A0EFF0 /* AppAPITypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DDBE6D2DC4106200A0EFF0 /* AppAPITypes.swift */; };
+		4E57A1E7000000000000A002 /* Names.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E7000000000000A001 /* Names.swift */; };
+		4E57A1E7000000000000A004 /* NamesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E7000000000000A003 /* NamesViews.swift */; };
+		4E57A1E7000000000000A007 /* NamesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E7000000000000A006 /* NamesTests.swift */; };
 		E5DDBE702DC4217900A0EFF0 /* NSEAPITypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DDBE6F2DC4217900A0EFF0 /* NSEAPITypes.swift */; };
 		E5E418012F83D2CA00252B9E /* OnboardingCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E418002F83D2CA00252B9E /* OnboardingCards.swift */; };
 		E5E418022F83D2CA00252B9E /* ChannelWebAccessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E418032F83D2CA00252B9E /* ChannelWebAccessView.swift */; };
@@ -754,6 +757,9 @@
 		E5DCF9A72C590732007928CC /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		E5DCF9A82C590732007928CC /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = uk; path = uk.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		E5DDBE6D2DC4106200A0EFF0 /* AppAPITypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAPITypes.swift; sourceTree = "<group>"; };
+		4E57A1E7000000000000A001 /* Names.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Names.swift; sourceTree = "<group>"; };
+		4E57A1E7000000000000A003 /* NamesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NamesViews.swift; sourceTree = "<group>"; };
+		4E57A1E7000000000000A006 /* NamesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NamesTests.swift; sourceTree = "<group>"; };
 		E5DDBE6F2DC4217900A0EFF0 /* NSEAPITypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NSEAPITypes.swift; sourceTree = "<group>"; };
 		E5E418002F83D2CA00252B9E /* OnboardingCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingCards.swift; sourceTree = "<group>"; };
 		E5E418032F83D2CA00252B9E /* ChannelWebAccessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelWebAccessView.swift; sourceTree = "<group>"; };
@@ -854,6 +860,7 @@
 			isa = PBXGroup;
 			children = (
 				64C03BF8302F423300072BDE /* Badges */,
+				4E57A1E7000000000000A005 /* Names */,
 				B76E6C2F2C5C41C300EC11AA /* Contacts */,
 				5CB0BA8C282711BC00B3292C /* Onboarding */,
 				3C714775281C080100CB4D4B /* Call */,
@@ -926,6 +933,7 @@
 			isa = PBXGroup;
 			children = (
 				E5DDBE6D2DC4106200A0EFF0 /* AppAPITypes.swift */,
+				4E57A1E7000000000000A001 /* Names.swift */,
 				5C764E88279CBCB3000C6508 /* ChatModel.swift */,
 				5C2E260627A2941F00F70299 /* SimpleXAPI.swift */,
 				5C35CFC727B2782E00FB6C6D /* BGManager.swift */,
@@ -1047,6 +1055,7 @@
 			isa = PBXGroup;
 			children = (
 				4E57A1E70000000000000005 /* NameAlertsTests.swift */,
+				4E57A1E7000000000000A006 /* NamesTests.swift */,
 				4E57A1E70000000000000022 /* ModerationTests.swift */,
 				4E57A1E70000000000000013 /* ChatItemUpdateTests.swift */,
 				4E57A1E70000000000000018 /* FileUploadTests.swift */,
@@ -1317,6 +1326,14 @@
 				64EB8A98305405C60089FFDF /* BadgesYourBadgeView.swift */,
 			);
 			path = Badges;
+			sourceTree = "<group>";
+		};
+		4E57A1E7000000000000A005 /* Names */ = {
+			isa = PBXGroup;
+			children = (
+				4E57A1E7000000000000A003 /* NamesViews.swift */,
+			);
+			path = Names;
 			sourceTree = "<group>";
 		};
 		8C74C3E92C1B909200039E77 /* Theme */ = {
@@ -1846,6 +1863,8 @@
 				64D0C2C029F9688300B38D5F /* UserAddressView.swift in Sources */,
 				6448BBB628FA9D56000D2AB9 /* GroupLinkView.swift in Sources */,
 				E5DDBE6E2DC4106800A0EFF0 /* AppAPITypes.swift in Sources */,
+				4E57A1E7000000000000A002 /* Names.swift in Sources */,
+				4E57A1E7000000000000A004 /* NamesViews.swift in Sources */,
 				8C9BC2652C240D5200875A27 /* ThemeModeEditor.swift in Sources */,
 				647B15E82F4C8D2500EB431E /* AddChannelView.swift in Sources */,
 				6495D7062F48CFFD0060512B /* ChannelRelaysView.swift in Sources */,
@@ -1940,6 +1959,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4E57A1E70000000000000006 /* NameAlertsTests.swift in Sources */,
+				4E57A1E7000000000000A007 /* NamesTests.swift in Sources */,
 				4E57A1E70000000000000023 /* ModerationTests.swift in Sources */,
 				4E57A1E70000000000000014 /* ChatItemUpdateTests.swift in Sources */,
 				4E57A1E70000000000000019 /* FileUploadTests.swift in Sources */,

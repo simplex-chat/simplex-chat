@@ -9,6 +9,7 @@ import Simplex.Messaging.Agent.Store.Common (DBStore)
 import StoreService.Config (NamesConfig (..))
 import StoreService.Names.Chain (newChainClient)
 import StoreService.Names.Contracts (Contracts, newContracts)
+import StoreService.Names.Moves (Moves, newMoves)
 import StoreService.Names.Phases (Phases, newPhases)
 import StoreService.Names.Profiles (Profiles, chatProfile, defaultProfileLimits, monotonicSeconds, newProfiles, systemResolver)
 import StoreService.Names.Records (Records, newRecords)
@@ -30,6 +31,7 @@ data NamesEnv = NamesEnv
     neProfiles :: Profiles,
     neSender :: Sender,
     neRecords :: Records,
+    neMoves :: Moves,
     neWaiters :: Waiters,
     neProviders :: [Provider],
     neReport :: Text -> IO (),
@@ -44,4 +46,5 @@ newNamesEnv neChat@ChatController {random} neUser neConfig@NamesConfig {nTLD, nC
   neProfiles <- newProfiles defaultProfileLimits monotonicSeconds (chatProfile neChat neUser) systemResolver
   neSender <- newSender random chain neStore currentSecond
   neRecords <- newRecords neStore neTurns neContracts neSender nTLD nRecordEditsPerYear currentSecond
-  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neWaiters, neProviders, neReport, neUnavailable}
+  neMoves <- newMoves neStore neContracts neSender currentSecond
+  pure NamesEnv {neChat, neUser, neConfig, neStore, nePhases, neTurns, neContracts, neProfiles, neSender, neRecords, neMoves, neWaiters, neProviders, neReport, neUnavailable}

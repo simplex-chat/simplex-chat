@@ -2,9 +2,8 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TemplateHaskell #-}
 
-module StoreService.Web.Names (Route (..), namesRoutes, namesApp, NameRequest (..), NameCommand (..), sessionHandler, nameRequest) where
+module StoreService.Web.Names (Route (..), namesRoutes, namesApp, NameRequest (..), NameCommand (..), sessionHandler, nameRequest, commandScope) where
 
 import Control.Logger.Simple (logNote)
 import Control.Monad (unless)
@@ -12,25 +11,21 @@ import Control.Monad.Except (ExceptT, runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
-import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Lazy as LB
-import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text.Encoding (decodeLatin1)
 import Data.Time.Clock (UTCTime)
-import Data.Word (Word32)
 import Network.HTTP.Types (Method, status200)
 import Network.Wai (Request, ResponseReceived, pathInfo, rawPathInfo, requestHeaders)
-import Simplex.Chat.PaymentService.Types (InvoiceId, InvoiceStatus, ServicePaymentMethod)
+import Simplex.Chat.Names.Service (NameCommand (..), NameRequest (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjectJSON)
+import Simplex.Messaging.Parsers (parseAll)
 import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Names.Env (NamesEnv (..))
-import StoreService.Names.Orders (SentFields, ordersEnv)
+import StoreService.Names.Orders (ordersEnv)
 import StoreService.Names.Phases (RegistrationId (..))
-import StoreService.Names.Reveal (RevealRequest)
 import StoreService.Names.Signatures (NameCommandTag (..), RequestKeyBinding (..), checkBinding, requestMessage)
 import StoreService.Store.Invoices (currentSecond)
 import StoreService.Names.View (NameRefusal (..))
@@ -75,26 +70,6 @@ namesApp http routes req respond = serve <$> routes (pathInfo req)
 
 sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
 sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (strEncode session)]
-
-data NameRequest = NameRequest
-  { binding :: RequestKeyBinding,
-    command :: NameCommand
-  }
-
-data NameCommand
-  = NCOrder {order :: SentFields, method :: ServicePaymentMethod, price :: Word32, reveal :: RevealRequest}
-  | NCCodeOrder {order :: SentFields, code :: Text, reveal :: RevealRequest}
-  | NCFind
-  | NCReadRegistration {registrationId :: RegistrationId, seenVersion :: Maybe Int64}
-  | NCReadInvoice {invoiceId :: InvoiceId, wait :: Maybe InvoiceStatus, seenVersion :: Maybe Int64, seenPaid :: Maybe Text, seenFull :: Maybe Bool}
-  | NCSelectName {registrationId :: RegistrationId, order :: SentFields, reveal :: RevealRequest}
-  | NCReveal {registrationId :: RegistrationId, reveal :: RevealRequest}
-  | NCRetry {registrationId :: RegistrationId}
-  | NCCancel {invoiceId :: InvoiceId}
-
-$(JQ.deriveFromJSON (taggedObjectJSON $ dropPrefix "NC") ''NameCommand)
-
-$(JQ.deriveFromJSON defaultJSON ''NameRequest)
 
 commandScope :: NameCommand -> (NameCommandTag, Limit)
 commandScope = \case

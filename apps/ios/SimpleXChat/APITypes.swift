@@ -815,6 +815,7 @@ public enum ChatErrorType: Decodable, Hashable {
     case agentNoSubResult(agentConnId: String)
     case commandError(message: String)
     case badgeRedeemError(badgeRedeemError: BadgeRedeemError)
+    case nameOrderError(nameOrderError: NameOrderError)
     case serverProtocol
     case agentCommandError(message: String)
     case invalidFileDescription(message: String)
@@ -824,6 +825,52 @@ public enum ChatErrorType: Decodable, Hashable {
     case relayTestError(message: String)
     case internalError(message: String)
     case exception(message: String)
+}
+
+public enum NameOrderError: Decodable, Hashable {
+    case serviceNotConfigured
+    case hiddenProfile
+    case nameNotOrderable
+    case noAddressLink
+    case invalidCode
+    case codeNotUsable(state: NameCodeState)
+    case codeNotCovering(minLength: Int)
+    case termsNotCurrent
+    case deploymentNotPinned
+    case orderNotDraft
+    case orderNotTaken
+    case nameNotShown
+    case orderNotPaidInBrowser
+    case orderPaid
+    case signatureNotAsked
+    case nameCodeHoldsNoName
+    case nameOpensNoOwnChat
+    case notPublicChannel
+    case serviceRefused(refusal: String, retryAfter: Int?)
+    case invalidResponse(message: String)
+}
+
+public enum NameCodeState: Decodable, Hashable {
+    case unused
+    case reserved
+    case used
+    case revoked
+    case expired
+    case unpaid
+    case unknown(String)
+
+    public init(from decoder: Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        self = switch s {
+        case "unused": .unused
+        case "reserved": .reserved
+        case "used": .used
+        case "revoked": .revoked
+        case "expired": .expired
+        case "unpaid": .unpaid
+        default: .unknown(s)
+        }
+    }
 }
 
 public enum BadgeRedeemError: Decodable, Hashable {
@@ -1002,6 +1049,8 @@ public enum StoreError: Decodable, Hashable {
     case userChatRelayNotFound(chatRelayId: Int64)
     case groupRelayNotFound(groupRelayId: Int64)
     case groupRelayNotFoundByMemberId(groupMemberId: Int64)
+    case walletNotFound
+    case duplicateWallet
     case dBException(message: String)
 }
 

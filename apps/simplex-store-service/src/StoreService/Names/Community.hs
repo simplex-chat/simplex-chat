@@ -1,7 +1,6 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TemplateHaskell #-}
 
 module StoreService.Names.Community
   ( Community (..),
@@ -19,29 +18,16 @@ module StoreService.Names.Community
 where
 
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
-import qualified Data.Aeson.TH as JQ
 import Data.Bifunctor (bimap)
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
-import Data.Word (Word64)
+import Simplex.Chat.Names.Registration (CommunityName, communityYears, yearsFor)
+import Simplex.Chat.Names.Service (AcceptanceAsked (..), AgreedTerms (AgreedTerms), Community (..), TermsLink (..))
 import Simplex.Messaging.Eth.Address (Address)
-import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.SimplexName (LabelHash)
 import StoreService.Config (NamesConfig (..))
 import StoreService.Names.Chain (ChainError (..))
 import StoreService.Names.Contracts (Contracts, Terms (..), TermsRefusal (..), communityName, concurrent, kindTerms, namePolicy, policyNonce, termsLinks, termsText, together)
-import StoreService.Names.Registration (CommunityName, TermsHash)
-import StoreService.Names.Signatures (AgreedTerms (AgreedTerms))
-
-data Community = Community {for :: Maybe Text, years :: Int}
-  deriving (Eq, Show)
-
-data TermsLink = TermsLink {link :: Text, hash :: TermsHash}
-  deriving (Eq, Show)
-
-$(JQ.deriveToJSON defaultJSON ''Community)
-
-$(JQ.deriveToJSON defaultJSON ''TermsLink)
 
 communityFor :: NamesConfig -> LabelHash -> Maybe Text
 communityFor NamesConfig {nCommunity} lh = M.lookup lh nCommunity
@@ -54,13 +40,6 @@ termsFor community Terms {tmHash} = AgreedTerms community tmHash
 -- | Nothing for plain terms.
 communityOf :: NamesConfig -> LabelHash -> CommunityName -> Maybe Community
 communityOf cfg lh community = if community then Just Community {for = communityFor cfg lh, years = communityYears} else Nothing
-
--- | The paid years of a community name, whatever years its code or [names] years gives.
-communityYears :: Int
-communityYears = 2
-
-yearsFor :: CommunityName -> Int -> Int
-yearsFor community years = if community then communityYears else years
 
 termsLink :: Terms -> TermsLink
 termsLink Terms {tmLink, tmHash} = TermsLink {link = tmLink, hash = tmHash}
@@ -76,10 +55,6 @@ readableTerms ct = maybe (pure $ Left Nothing) $ \t -> bimap waitOf (const t) <$
   where
     waitOf (TRWait seconds) = Just seconds
 
--- | What the page signs to accept the terms of the name's kind.
-data AcceptanceAsked = AcceptanceAsked {community :: CommunityName, policy :: Address, termsHash :: TermsHash, nonce :: Word64}
-  deriving (Eq, Show)
-
 currentAcceptance :: Contracts -> LabelHash -> Address -> IO (Either ChainError AcceptanceAsked)
 currentAcceptance ct lh owner = runExceptT $ do
   (community, terms) <- ExceptT $ nameTerms ct lh
@@ -87,5 +62,3 @@ currentAcceptance ct lh owner = runExceptT $ do
   policy <- ExceptT $ namePolicy ct
   nonce <- ExceptT $ policyNonce ct owner
   pure AcceptanceAsked {community, policy, termsHash, nonce}
-
-$(JQ.deriveToJSON defaultJSON ''AcceptanceAsked)

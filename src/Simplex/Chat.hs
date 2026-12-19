@@ -31,6 +31,7 @@ import Data.Time.Clock (getCurrentTime, nominalDay)
 import Simplex.Chat.Badges (badgeServerCredential, defaultFileSizeLimits)
 import Simplex.Chat.Call (supportedCallVRange)
 import Simplex.Chat.Controller
+import Simplex.Chat.Names.Service (NamesDeployment (..))
 import Simplex.Chat.Library.Commands
 import Simplex.Chat.Operators
 import Simplex.Chat.Operators.Presets
@@ -72,11 +73,24 @@ defaultChatConfig =
       callVRange = supportedCallVRange,
       badgePublicKeys = M.mapKeys fromIntegral entitlementIssuerKeys,
       storeServiceAddress = Just $ either error id $ strDecode "https://smp5.simplex.im/a#ooSNWlEZTO2RPE0Ff5ZoybAs5zEhWLMlQrXesnhaZHM",
+      storeServiceDev = False,
       badgeCurrentTime = getCurrentTime,
       badgeRetryInterval = RetryInterval {initialInterval = 30_000000, increaseAfter = 0, maxInterval = 3600_000000},
       badgeConsecutiveRetries = 3,
       badgeDevRequests = False,
       badgeDevRequestInterval = Nothing,
+      namesDeployments =
+        [ NamesDeployment
+            { chainId = 1,
+              tld = TLDSimplex,
+              sponsor = either error id $ strDecode "0xeC9a522C756e46FB3E44d3405FFDd9368501Eb78",
+              resolver = either error id $ strDecode "0x9BDa37F19b59Cbc58BA75932B3c598947fD88B0A",
+              namePolicy = either error id $ strDecode "0x5147b65F547b766DBaf520127e8f59834475021E",
+              registrar = either error id $ strDecode "0x4c0589dbC22862Babb25EB72D11bBA49d84AAbE8"
+            }
+        ],
+      nameOrderReadInterval = 10,
+      nameOrderIdleInterval = 60,
       confirmMigrations = MCConsole,
       -- this property should NOT use operator = Nothing
       -- non-operator servers can be passed via options
@@ -158,7 +172,7 @@ newChatController :: ChatDatabase -> Maybe User -> ChatConfig -> ChatOpts -> Boo
 newChatController
   ChatDatabase {chatStore, agentStore}
   user
-  cfg@ChatConfig {agentConfig = aCfg, presetServers, inlineFiles, deviceNameForRemote, confirmMigrations}
+  cfg@ChatConfig {agentConfig = aCfg, presetServers, inlineFiles, deviceNameForRemote, confirmMigrations, storeServiceAddress}
   ChatOpts {coreOptions = CoreChatOpts {smpServers, xftpServers, simpleNetCfg, logLevel, logConnections, logServerHosts, logFile, tbqSize, maxChats, deviceName, webPreviewConfig, highlyAvailable, yesToUpMigrations}, optFilesFolder, optTempDirectory, showReactions, showFullLinks, allowInstantFiles, autoAcceptFileSize}
   backgroundMode = do
     let inlineFiles' = if allowInstantFiles || autoAcceptFileSize > 0 then inlineFiles else inlineFiles {sendChunks = 0, receiveInstant = False}
@@ -203,7 +217,11 @@ newChatController
         relayRequestWorkers <- TM.emptyIO
         badgeWorkers <- TM.emptyIO
         storeReceiptWorkers <- TM.emptyIO
+        nameOrderWorkers <- TM.emptyIO
+        nameRequestKeys <- TM.emptyIO
+        namesClockOffset <- newTVarIO Nothing
         badgeSeq <- newTVarIO 0
+        currentStoreService <- newTVarIO storeServiceAddress
         relayGroupLinkChecksAsync <- newTVarIO Nothing
         webPreviewState <- forM webPreviewConfig $ \_ -> newWebPreviewState
         chatRelayTests <- TM.emptyIO
@@ -252,7 +270,11 @@ newChatController
               relayRequestWorkers,
               badgeWorkers,
               storeReceiptWorkers,
+              nameOrderWorkers,
+              nameRequestKeys,
+              namesClockOffset,
               badgeSeq,
+              currentStoreService,
               relayGroupLinkChecksAsync,
               webPreviewState,
               chatRelayTests,

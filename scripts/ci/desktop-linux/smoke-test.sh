@@ -323,11 +323,11 @@ use_names_server() {
   back_to_chat_list || fail "no chat list after saving the servers"
 }
 
-# A bare name in the search field is offered with the .testing domain; the test SMP server resolves it to ci_contact's
+# A .testing name in the search field is offered as typed; the test SMP server resolves it to ci_contact's
 # address, and the app shows that profile before connecting.
 connect_by_name() {
   "$ui" click-text "Search or paste SimpleX link"
-  "$ui" type "$name_label"
+  "$ui" type "$name_label.testing"
   "$ui" wait "Connect to $name_label.testing" 15
   "$ui" shot name-typed
   "$ui" click-text "Connect to $name_label.testing"
@@ -401,7 +401,7 @@ send_images() {
 
 # private routing to unknown servers only: the preset servers that would proxy name lookups can't reach the test SMP
 # server on 127.0.0.1; developer tools at the debug level put the app's debug log in app.log
-"$ui" start "$app_dir" NetworkSMPProxyMode=Unknown DeveloperTools=true LogLevel=DEBUG
+"$ui" start "$app_dir" NetworkSMPProxyMode=Never DeveloperTools=true LogLevel=DEBUG
 
 # onboarding to the chat list
 "$ui" wait "Create your profile" 180

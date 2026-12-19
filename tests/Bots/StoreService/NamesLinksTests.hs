@@ -9,7 +9,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import StoreService.Names.Profiles (shortLinkHosts)
-import StoreService.Names.Registration (LinkKind (..), linkMaxBytes, nameLink)
+import Simplex.Chat.Names.Registration (LinkKind (..), linkMaxBytes, nameLink)
 import Test.Hspec
 
 namesLinksTests :: Spec
