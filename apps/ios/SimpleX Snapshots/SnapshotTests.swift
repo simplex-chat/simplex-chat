@@ -3294,6 +3294,18 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(loadPickedImage(getWallpaperFilePath(frame).path)?.size, CGSize(width: 32, height: 32))
     }
 
+    func testWallpaperOfAPickedHeicIsShown() throws {
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let heic = try file("wallpaper.heic", heicData(picture(CGSize(width: 64, height: 48), .green)))
+        let picked = try XCTUnwrap(UploadContent.loadImageFileFromURL(url: heic, maxSize: MAX_WALLPAPER_SIZE))
+        guard case .simpleImage = picked else { return XCTFail("not converted by the platform") }
+        let saved = try XCTUnwrap(saveWallpaper(picked))
+        defer { removeWallpaperFile(fileName: saved) }
+        let stored = try Data(contentsOf: getWallpaperFilePath(saved))
+        XCTAssertTrue(ImageFileType.jpeg.matches(stored) || ImageFileType.png.matches(stored))
+        XCTAssertEqual(loadPickedImage(getWallpaperFilePath(saved).path)?.size, CGSize(width: 64, height: 48))
+    }
+
     func testWallpaperOfAnUnsupportedFormatIsNotShown() throws {
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
         let name = "unsupported-\(UUID().uuidString).heic"
