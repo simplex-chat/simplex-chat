@@ -745,9 +745,9 @@ testFramesAsBefore :: IO ()
 testFramesAsBefore = do
   cases <- frameCases
   map (\(name, _, _) -> name) cases `shouldBe` map fst frameDigestsBefore
-  forM_ (zip cases frameDigestsBefore) \((name, input, box), (_, before)) -> do
+  forM_ (zip cases frameDigestsBefore) \((name, input, box), (_, expected)) -> do
     digests <- forM [PremultipliedRGBA, PremultipliedBGRA] (frameDigest input box)
-    (name, unwords digests) `shouldBe` (name, before)
+    (name, unwords digests) `shouldBe` (name, expected)
 
 frameCases :: IO [(String, ByteString, (Int, Int))]
 frameCases = do
