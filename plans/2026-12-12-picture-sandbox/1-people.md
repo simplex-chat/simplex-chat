@@ -93,7 +93,7 @@ sequenceDiagram
 |---|---|
 | R1 (U1–U11) | The bytes of a picture that the app did not make are parsed only inside the sandbox, except picked files in formats the sandbox does not decode (R12). |
 | R2 (U1, U2, U3, U6, U9) | The apps draw these pictures from the pixels and frames that the core returns. |
-| R3 (U4, U5, U7, U11) | A sent picture and its preview are the bytes that master's pipeline produces, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. |
+| R3 (U4, U5, U7, U11) | A sent picture and its preview are at least the quality of master's at the same byte size, measured with SSIMULACRA 2, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. |
 | R4 (U5) | The share extension passes the memory it has left; a picture that does not fit is refused, and the extension offers to send it as a file. |
 | R5 (U6) | Each sandbox call has a memory limit and a deadline in proportion to the picture's pixels; a call over either is refused. |
 | R6 (U6) | A refused picture is not decoded again at the same size while its chat or screen stays open; it is decoded again after the chat or screen opens again, or the app returns to the foreground (on desktop, after the system wakes). |
