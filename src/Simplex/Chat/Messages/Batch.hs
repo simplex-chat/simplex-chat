@@ -64,7 +64,7 @@ batchMessages mode maxLen = addBatch . foldr addToBatch ([], [], [], 0, 0)
     addToBatch :: Either ChatError SndMessage -> ([Either ChatError MsgBatch], [ByteString], [SndMessage], Int, Int) -> ([Either ChatError MsgBatch], [ByteString], [SndMessage], Int, Int)
     addToBatch (Left err) acc = (Left err : addBatch acc, [], [], 0, 0) -- step over original error
     addToBatch (Right msg@SndMessage {msgBody, signedMsg_, msgConts}) acc@(batches, bodies, msgs, len, n)
-      | not (null msgConts) = (map Right (msgContBatches msg) <> addBatch acc, [body], [msg], msgLen, 1)
+      | not (null msgConts) && msgLen <= maxLen = (map Right (msgContBatches msg) <> addBatch acc, [body], [msg], msgLen, 1)
       | n' <= maxBatchElementCount && batchLen mode len' n' <= maxLen = (batches, body : bodies, msg : msgs, len', n')
       | msgLen <= maxLen = (addBatch acc, [body], [msg], msgLen, 1)
       | otherwise = (errLarge msg : addBatch acc, [], [], 0, 0)

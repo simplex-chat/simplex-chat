@@ -46,7 +46,7 @@ import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), 
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgCont, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgScope (MSMember), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, msgPart, olderAppsLine, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgCont, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgScope (MSMember), VerifiedMsg (VMUnsigned), chatMsgToBody, maxEncodedMsgLength, mcSimple, msgContentText, msgPart, olderAppsLine, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
 import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId, SELargeMsg), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
@@ -507,6 +507,7 @@ chatGroupTests = do
       it "should delete member message in channel" testChannelMemberMessageDelete
       it "should send long channel post and its history" testChannelLongPost
       it "should send signed long channel post and its history" testChannelLongPostSigned
+      it "should split signed channel post that fits one block only without its signature" testChannelSignedPostAtBlockLimit
       it "should notify the last block of an as-new edit of long channel post" testChannelLongPostAsNew
       it "should refuse long channel post with an older relay" testChannelLongPostOlderRelay
       it "should show long channel post at once and complete it with each block" testChannelLongPostEachBlock
@@ -16716,6 +16717,21 @@ testChannelLongPostSigned ps =
       lastSndMsgFlags relay bobConnId 4 `shouldReturn` ["T", "F", "F", "T"]
       memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
       receiveLongText cath "#team> " " [>>]" text
+
+testChannelSignedPostAtBlockLimit :: HasCallStack => TestParams -> IO ()
+testChannelSignedPostAtBlockLimit ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice -> withRelay ps $ \relay -> do
+    _ <- prepareChannel1Relay "team" alice relay
+    alice ##> "/set signatures #team on"
+    alice <## "updated group preferences:"
+    alice <## "Sign messages: on"
+    relay <## "alice updated group #team: (signed)"
+    relay <## "updated group preferences:"
+    relay <## "Sign messages: on"
+    let envelope = B.length $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "0123456789abcdef") (XMsgNew (mcSimple (MCText "") :: MsgContainer) {asGroup = Just True})
+        text = replicate (maxEncodedMsgLength - 34 - envelope) 'a'
+    Right _ <- sendChatCmdStr (chatController alice) ("#team " <> text)
+    receiveLongText relay "#team> " "" text
 
 testChannelLongPostAsNew :: HasCallStack => TestParams -> IO ()
 testChannelLongPostAsNew ps =

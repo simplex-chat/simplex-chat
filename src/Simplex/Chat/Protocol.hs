@@ -1014,6 +1014,9 @@ $(JQ.deriveJSON defaultJSON ''MsgContainer)
 maxEncodedMsgLength :: Int
 maxEncodedMsgLength = 15602
 
+maxSignedMsgLength :: Int
+maxSignedMsgLength = maxEncodedMsgLength - 69
+
 maxForwardBatchLength :: Int
 maxForwardBatchLength = maxEncodedMsgLength + 161
 
@@ -1125,14 +1128,13 @@ headStart ev = fromMaybe ev $ do
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, L.NonEmpty Text)
 splitLongMsg vr evt = do
   (t, _, setText) <- eventText evt
-  let headRoom = maxBlockLength - eventSize (setText olderAppsLine $ Just maxParts)
+  let headRoom = maxSignedMsgLength - eventSize (setText olderAppsLine $ Just maxParts)
       (start, rest) = lineCut $ takeSize headRoom t
   guard $ headRoom >= 0
   conts <- L.nonEmpty =<< contTexts maxMoreParts rest
   pure (setText (start <> olderAppsLine) (Just $ L.map msgPart conts), conts)
   where
-    maxBlockLength = maxEncodedMsgLength - 69
-    contRoom = maxBlockLength - eventSize (XMsgCont placeholderMsgId "")
+    contRoom = maxSignedMsgLength - eventSize (XMsgCont placeholderMsgId "")
     maxParts = placeholderPart L.:| replicate (maxMoreParts - 1) placeholderPart
     placeholderPart = MsgPart {partLength = maxEncodedMsgLength, partHash = B64UrlByteString $ B.replicate 32 '0'}
     placeholderMsgId = SharedMsgId $ B.replicate 16 '0'

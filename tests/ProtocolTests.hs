@@ -50,11 +50,11 @@ longMsgTests = describe "Long messages" $ do
     splitsInBlocks 2 $ MCText $ T.replicate 16000 "a"
   it "splits 12,000 Chinese characters beside an image in 4 blocks" $
     splitsInBlocks 4 $ MCImage (T.replicate 12000 "中") $ ImageData $ "data:image/jpg;base64,/9j/" <> T.replicate 13974 "A"
-  it "splits 15,000 emoji in 4 blocks, and leaves 16,000 as they are" $ do
+  it "splits 15,000 emoji in 4 blocks, and does not split 16,000" $ do
     splitsInBlocks 4 $ MCText $ T.replicate 15000 "😀"
     let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
     splitLongMsg supportedChatVRange evt `shouldBe` Nothing
-  it "leaves a message of one block as it is" $ do
+  it "does not split a message of one block" $ do
     let evt = XMsgNew $ mcSimple $ MCText "hello"
     splitLongMsg supportedChatVRange evt `shouldBe` Nothing
   it "counts an update with the whole text of the item as unchanged" $
@@ -65,7 +65,7 @@ longMsgTests = describe "Long messages" $ do
     splitsInBlocks n mc = do
       Just (headEvt, conts) <- pure $ splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
       let itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
-          fits evt = case encodeChatMessage (maxEncodedMsgLength - 69) (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
+          fits evt = case encodeChatMessage maxSignedMsgLength (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
             ECMEncoded _ -> True
             ECMLarge -> False
       length conts + 1 `shouldBe` n

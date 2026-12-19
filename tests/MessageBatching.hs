@@ -10,7 +10,7 @@ import Crypto.Number.Serialize (os2ip)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import Data.ByteString.Internal (c2w)
-import Data.Either (partitionEithers)
+import Data.Either (partitionEithers, rights)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.String (IsString (..))
@@ -48,6 +48,7 @@ batchingTests = describe "message batching tests" $ do
   testBinaryBatchingCorrectness
   it "image x.msg.new and x.msg.file.descr should fit into single batch" testImageFitsSingleBatch
   it "splits a batch that exceeds the element count limit" testBatchElementCountLimit
+  it "sends continuations right after their message, the last one with the notification" testBatchContinuations
   it "does not create a relay delivery body when every task is oversized" testRelayBatchAllLarge
   it "classifies a task that fits raw but not as a framed singleton as large" testRelayBatchSingletonOverflow
   it "stops a relay delivery batch at the first task that does not fit" testRelayBatchKeepsOrder
@@ -161,6 +162,18 @@ testBatchElementCountLimit =
   runBatcherTest' BMJson maxEncodedMsgLength (replicate (maxBatchElementCount + 1) "a") [] ["a", batched]
   where
     batched = "[" <> B.intercalate "," (replicate maxBatchElementCount "a") <> "]"
+
+testBatchContinuations :: IO ()
+testBatchContinuations = do
+  let msgs = map Right ["a", ("hhhh" :: SndMessage) {msgConts = ["c1", "c2"]}, "b"]
+      batches mode maxLen = map batchView $ rights $ batchMessages mode maxLen msgs
+      batchView = \case
+        MsgBatch batchBody _ -> (batchBody, Nothing)
+        MsgContBatch lastCont SndMessage {msgBody} -> (msgBody, Just lastCont)
+  (batches BMJson 8, batches BMBinary 12)
+    `shouldBe` ( [("[a,hhhh]", Nothing), ("c1", Just False), ("c2", Just True), ("b", Nothing)],
+                 [(binaryBatch ["a", "hhhh"], Nothing), ("c1", Just False), ("c2", Just True), ("b", Nothing)]
+               )
 
 testRelayBatchAllLarge :: IO ()
 testRelayBatchAllLarge = do

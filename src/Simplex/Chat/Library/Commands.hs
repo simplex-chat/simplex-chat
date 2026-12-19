@@ -50,6 +50,7 @@ import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
+import Data.Text.Foreign (lengthWord8)
 import Data.Time (NominalDiffTime, addUTCTime, defaultTimeLocale, formatTime)
 import Data.Word (Word32)
 import Data.Time.Clock (UTCTime, diffUTCTime, getCurrentTime, nominalDay)
@@ -74,7 +75,7 @@ import Simplex.Chat.Files
 import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
-import Simplex.Chat.Messages.Batch (encodeBatchElement)
+import Simplex.Chat.Messages.Batch (encodeBatchElement, msgContBatches)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Operators
@@ -2762,12 +2763,12 @@ processChatCommand cxt nm = \case
           -- Then all recipients could refer to broadcast message using same sharedMsgId.
           sndMsgs <- lift $ createSndMessages idsEvts
           let msgReqs_ :: NonEmpty (Either ChatError ChatMsgReq) = L.zipWith (fmap . ctMsgReq) ctConns sndMsgs
-          (errs, ctSndMsgs :: [(Contact, SndMessage)]) <-
+          (errs, ctSndMsgs :: [((Contact, Connection), SndMessage)]) <-
             partitionEithers . L.toList . zipWith3' combineResults ctConns sndMsgs <$> deliverMessagesB msgReqs_
-          forM_ ctSndMsgs $ \(ct, msg) -> forM_ (contactConn ct) $ \conn -> deliverMsgConts conn MsgFlags {notification = hasNotification XMsgNew_} msg
           timestamp <- liftIO getCurrentTime
           let hasLink = msgContentHasLink mc $ parseMaybeMarkdownList $ msgContentText mc
           lift . void $ withStoreBatch' $ \db -> map (createCI db user hasLink timestamp) ctSndMsgs
+          forM_ (L.nonEmpty [msgBatchReq conn MsgFlags {notification = hasNotification XMsgNew_} vrValue b | ((_, conn), msg) <- ctSndMsgs, b <- msgContBatches msg]) deliverMsgConts
           pure CRBroadcastSent {user, msgContent = mc, successes = length ctSndMsgs, failures = length errs, timestamp}
     where
       addContactConn :: Contact -> [(Contact, Connection)] -> [(Contact, Connection)]
@@ -2778,12 +2779,12 @@ processChatCommand cxt nm = \case
       ctSndEvent (_, Connection {connId}) = (ConnectionId connId, Nothing, XMsgNew $ mcSimple mc)
       ctMsgReq :: (Contact, Connection) -> SndMessage -> ChatMsgReq
       ctMsgReq (_, conn) SndMessage {msgId, msgBody} = (conn, MsgFlags {notification = hasNotification XMsgNew_}, (vrValue msgBody, [msgId]))
-      combineResults :: (Contact, Connection) -> Either ChatError SndMessage -> Either ChatError ([Int64], PQEncryption) -> Either ChatError (Contact, SndMessage)
-      combineResults (ct, _) (Right msg') (Right _) = Right (ct, msg')
+      combineResults :: (Contact, Connection) -> Either ChatError SndMessage -> Either ChatError ([Int64], PQEncryption) -> Either ChatError ((Contact, Connection), SndMessage)
+      combineResults ctConn (Right msg') (Right _) = Right (ctConn, msg')
       combineResults _ (Left e) _ = Left e
       combineResults _ _ (Left e) = Left e
-      createCI :: DB.Connection -> User -> Bool -> UTCTime -> (Contact, SndMessage) -> IO ()
-      createCI db user hasLink createdAt (ct, sndMsg) =
+      createCI :: DB.Connection -> User -> Bool -> UTCTime -> ((Contact, Connection), SndMessage) -> IO ()
+      createCI db user hasLink createdAt ((ct, _), sndMsg) =
         void $ createNewSndChatItem db user (CDDirectSnd ct) False sndMsg (CISndMsgContent mc) Nothing Nothing Nothing False MPNormal hasLink (roundDownToSecond createdAt) createdAt
   SendMessageQuote cName (AMsgDirection msgDir) quotedMsg msg -> withUser $ \user@User {userId} -> do
     contactId <- withFastStore $ \db -> getContactIdByName db user cName
@@ -5061,8 +5062,9 @@ processChatCommand cxt nm = \case
       MCReport {} -> throwCmdError "sending reports via this API is not supported"
       _ -> pure ()
     assertMsgTextLength :: MsgContent -> CM ()
-    assertMsgTextLength mc = when (T.length (msgContentText mc) > maxTextLength) $ throwError $ ChatErrorStore SELargeMsg
+    assertMsgTextLength mc = when (lengthWord8 t > maxTextLength && T.length t > maxTextLength) $ throwError $ ChatErrorStore SELargeMsg
       where
+        t = msgContentText mc
         maxTextLength = 16000
     assertAllowedContent' :: ComposedMessage -> CM ()
     assertAllowedContent' ComposedMessage {msgContent} = assertAllowedContent msgContent
