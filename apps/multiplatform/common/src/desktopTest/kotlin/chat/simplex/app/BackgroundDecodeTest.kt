@@ -10,6 +10,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
@@ -50,6 +51,7 @@ import java.util.Base64
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlin.random.Random
@@ -358,6 +360,37 @@ class BackgroundDecodeTest {
       assertNotNull(runBlocking { notificationIcon(cached, scope) })
       assertEquals(opened, opens.size, "a cached preview decoded again")
     } finally {
+      pictures.close()
+    }
+  }
+
+  @Test
+  fun aNotificationIsShownOnceAfterItsIconIsDecodedOrAtTheLimitWithoutIt() {
+    awaitDecodes()
+    val quick = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val slow = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.BLUE))
+    val slowDecode = CountDownLatch(1)
+    val shown = LinkedBlockingQueue<Pair<ImageBitmap?, Long>>()
+    val pictures = FakePictures()
+    try {
+      val decodes = recordDecodes(mapOf(slow to slowDecode))
+      withNotificationIcon(quick, TimeUnit.SECONDS.toMillis(DECODE_WAIT_SECONDS)) { shown.add(it to System.nanoTime()) }
+      assertEquals(40 to 30, shown.poll(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)?.first?.let { it.width to it.height })
+      assertTrue(decodes.isNotEmpty())
+      val posted = System.nanoTime()
+      withNotificationIcon(slow, 250) { shown.add(it to System.nanoTime()) }
+      val (icon, at) = assertNotNull(shown.poll(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
+      assertNull(icon)
+      assertTrue(TimeUnit.NANOSECONDS.toMillis(at - posted) in 250L until 2_000L, "shown ${TimeUnit.NANOSECONDS.toMillis(at - posted)} ms after it was posted")
+      slowDecode.countDown()
+      awaitDecodes()
+      assertNull(shown.poll(100, TimeUnit.MILLISECONDS), "shown again")
+      assertNotNull(cachedNotificationIcon(slow))
+      var shownOn: Thread? = null
+      withNotificationIcon(slow, 250) { shownOn = Thread.currentThread() }
+      assertEquals(Thread.currentThread(), shownOn)
+    } finally {
+      slowDecode.countDown()
       pictures.close()
     }
   }

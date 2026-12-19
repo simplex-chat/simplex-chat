@@ -12,12 +12,14 @@ import boofcv.struct.image.GrayU8
 import chat.simplex.common.model.CryptoFileArgs
 import chat.simplex.common.model.json
 import chat.simplex.common.views.helpers.withApi
+import chat.simplex.common.views.helpers.withLongRunningApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayOutputStream
@@ -282,6 +284,15 @@ suspend fun notificationIcon(dataUri: String, scope: PictureScope): ImageBitmap?
   cachedNotificationIcon(dataUri) ?: PictureDecoder.decoded(PictureDecoder.pictures, "icon $dataUri", scope) {
     decodeReceivedPicture(dataUri, dataUri, null, iconBox, it)?.also { (icon) -> notificationIcons[dataUri] = icon }
   }?.first
+
+fun withNotificationIcon(dataUri: String?, waitMs: Long, show: (ImageBitmap?) -> Unit) {
+  val cached = dataUri?.let(::cachedNotificationIcon)
+  if (dataUri == null || cached != null) {
+    show(cached)
+  } else {
+    withLongRunningApi { show(withTimeoutOrNull(waitMs) { notificationIcon(dataUri, appPictureScope) }) }
+  }
+}
 
 private val previewSizes: MutableMap<String, IntSize> = Collections.synchronizedMap(object : LinkedHashMap<String, IntSize>(1000, 0.75f, true) {
   override fun removeEldestEntry(eldest: Map.Entry<String, IntSize>): Boolean = size > 1000

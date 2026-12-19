@@ -26,6 +26,8 @@ import chat.simplex.res.*
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
+private const val CALL_ICON_WAIT_MS = 250L
+
 object NtfManager {
   const val MessageChannel: String = "chat.simplex.app.MESSAGE_NOTIFICATION"
   const val MessageGroup: String = "chat.simplex.app.MESSAGE_NOTIFICATION"
@@ -204,10 +206,6 @@ object NtfManager {
       generalGetString(MR.strings.notification_preview_somebody)
     else
       invitation.contact.displayName
-    val largeIcon = if (image == null || previewMode == NotificationPreviewMode.HIDDEN.name)
-      BitmapFactory.decodeResource(context.resources, R.drawable.icon)
-    else
-      cachedNotificationIcon(image)?.asAndroidBitmap() ?: BitmapFactory.decodeResource(context.resources, R.drawable.icon)
 
     ntfBuilder = ntfBuilder
       .setContentTitle(title)
@@ -215,15 +213,17 @@ object NtfManager {
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setSmallIcon(R.drawable.ntf_icon)
-      .setLargeIcon(largeIcon)
       .setColor(0x88FFFF)
       .setAutoCancel(true)
-    val notification = ntfBuilder.build()
-    // This makes notification sound and vibration repeat endlessly
-    notification.flags = notification.flags or NotificationCompat.FLAG_INSISTENT
-    with(NotificationManagerCompat.from(context)) {
-      if (ActivityCompat.checkSelfPermission(SimplexApp.context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-        notify(CallNotificationId, notification)
+    iconUpdates[CallNotificationId] = ntfBuilder
+    withNotificationIcon(image.takeIf { previewMode != NotificationPreviewMode.HIDDEN.name }, CALL_ICON_WAIT_MS) { icon ->
+      val notification = ntfBuilder.setLargeIcon(icon?.asAndroidBitmap() ?: BitmapFactory.decodeResource(context.resources, R.drawable.icon)).build()
+      // This makes notification sound and vibration repeat endlessly
+      notification.flags = notification.flags or NotificationCompat.FLAG_INSISTENT
+      synchronized(iconUpdates) {
+        if (iconUpdates.remove(CallNotificationId, ntfBuilder) && ActivityCompat.checkSelfPermission(SimplexApp.context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+          NotificationManagerCompat.from(context).notify(CallNotificationId, notification)
+        }
       }
     }
     return true
@@ -273,6 +273,7 @@ object NtfManager {
   }
 
   fun cancelCallNotification() {
+    iconUpdates.remove(CallNotificationId)
     manager.cancel(CallNotificationId)
   }
 
