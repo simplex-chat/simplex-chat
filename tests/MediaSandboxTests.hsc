@@ -756,6 +756,7 @@ frameCases = do
   pngs <- forM ["basn6a08.png", "basi2c08.png", "basi6a08.png", "basn2c16.png"] \file -> (file,) <$> B.readFile (pngDir </> file)
   webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
   animated <- B.readFile "tests/fixtures/webp/animated.webp"
+  lossless <- B.readFile "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"
   let baseline = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty $ photo (136, 72)
       cmyk = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty $ generateImage (\x y -> PixelCMYK8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) 0 (fromIntegral $ x + y)) 40 30
       jpegBoxes = [("whole", wholeBox), ("half", (68, 36)), ("fit", (100, 100)), ("small", (50, 50))]
@@ -776,6 +777,7 @@ frameCases = do
       <> [("webp " <> b, webp, box) | (b, box) <- [("whole", wholeBox), ("scaled", (64, 64))]]
       <> [("webp orientation " <> show o, webpWithExif o webp, wholeBox) | o <- [1 .. 8]]
       <> [("webp first frame in a wide canvas " <> b, webpWithCanvas (4320, 4320) animated, box) | (b, box) <- [("fit", (100, 100)), ("larger", (300, 300))]]
+      <> [("webp lossless " <> b, lossless, box) | (b, box) <- [("whole", wholeBox), ("scaled", (512, 512))]]
       <> [("gif " <> b, gif, box) | (b, box) <- scaledBoxes]
       <> [("bmp " <> b, BL.toStrict $ encodeBitmap $ photo (37, 70), box) | (b, box) <- scaledBoxes]
       <> [("bmp alpha " <> b, BL.toStrict $ encodeBitmap $ gradient (37, 70), box) | (b, box) <- scaledBoxes]
@@ -865,6 +867,8 @@ frameDigestsBefore =
     ("webp orientation 8", "128x128:lvDtY4siaPkF6qbS 128x128:J+b5cVrCpNdGgO8D"),
     ("webp first frame in a wide canvas fit", "100x100:ZAGfXBNG5/5O8M1t 100x100:3uMomppg2v2z6Siq"),
     ("webp first frame in a wide canvas larger", "300x300:CYvrCImRvbT3DDT6 300x300:D/mNdGrfOuQIhpbs"),
+    ("webp lossless whole", "2048x396:uMlyWYLrEoZRrnqm 2048x396:+aJiRNXSPOrg3tDK"),
+    ("webp lossless scaled", "512x99:nGo2aYmR0rW80WeN 512x99:zg+hjCZAaJmmWw1B"),
     ("gif whole", "37x70:DD/zzkuT4hUv/7Kr 37x70:DD/zzkuT4hUv/7Kr"),
     ("gif scaled", "8x16:nmcHWOuQT39TN2HI 8x16:nmcHWOuQT39TN2HI"),
     ("bmp whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
@@ -880,6 +884,7 @@ testStillPeaks = do
       png = BL.toStrict $ encodePng $ photo size
       striped = stripedTiff size 16
   progressive <- encodeRGB 90 Nothing $ photo size
+  lossless <- losslessWebpOfSize size <$> B.readFile "tests/fixtures/webp/lossless-alpha-9000x9000.webp"
   initial <- sandboxInitialMemory
   forM_
     [ ("JPEG baseline" :: String, baseline, wholeBox, True),
@@ -890,6 +895,8 @@ testStillPeaks = do
       ("PNG scaled", png, (1000, 1000), True),
       ("TIFF in strips", striped, wholeBox, True),
       ("TIFF in strips scaled", striped, (1000, 1000), True),
+      ("WebP lossless", lossless, wholeBox, True),
+      ("WebP lossless scaled", lossless, (1000, 1000), True),
       ("GIF", BL.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 2048 1536 :: Image Pixel8), wholeBox, False),
       ("BMP", BL.toStrict $ encodeBitmap $ photo size, wholeBox, False)
     ]
@@ -1126,6 +1133,11 @@ webpWithExif orientation webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <
 
 webpWithCanvas :: (Int, Int) -> ByteString -> ByteString
 webpWithCanvas (w, h) webp = B.take 24 webp <> le 3 (w - 1) <> le 3 (h - 1) <> B.drop 30 webp
+
+losslessWebpOfSize :: (Int, Int) -> ByteString -> ByteString
+losslessWebpOfSize (w, h) webp = B.take 21 webp <> le 4 (w - 1 + (h - 1) * 16384 + header `div` 268435456 * 268435456) <> B.drop 25 webp
+  where
+    header = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 4 $ B.drop 21 webp)
 
 tiffWith :: [(Int, Int, Int)] -> ByteString
 tiffWith entries = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap (\(tag, kind, value) -> le 2 tag <> le 2 kind <> le 4 1 <> le 4 value) entries <> le 4 0

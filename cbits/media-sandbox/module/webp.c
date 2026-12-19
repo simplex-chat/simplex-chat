@@ -241,19 +241,12 @@ static const char *stream_frame(const WebPIterator *iter, uint32_t canvas_width,
   return NULL;
 }
 
-static int lossy_frame(const WebPIterator *iter)
-{
-  WebPBitstreamFeatures features;
-
-  return WebPGetFeatures(iter->fragment.bytes, iter->fragment.size, &features) == VP8_STATUS_OK && features.format == 1;
-}
-
 const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed)
 {
   WebPDemuxer *demux;
   WebPIterator iter;
   uint32_t canvas_width, canvas_height;
-  int animated, lossy = 0;
+  int animated;
   const char *error = open_demuxer(data, size, &demux, &canvas_width, &canvas_height);
 
   if (!error && ((uint64_t)width * MAX_SCALE_DOWN < canvas_width || width > canvas_width || (uint64_t)height * MAX_SCALE_DOWN < canvas_height ||
@@ -265,17 +258,13 @@ const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32
     if (!WebPDemuxGetFrame(demux, 1, &iter)) {
       error = "invalid WebP container";
     } else {
-      lossy = streamed && lossy_frame(&iter);
-      error = lossy ? stream_frame(&iter, canvas_width, canvas_height, width, height, animated, image)
-                    : decode_frame(&iter, canvas_width, canvas_height, width, height, animated, four_channels, image);
+      error = streamed ? stream_frame(&iter, canvas_width, canvas_height, width, height, animated, image)
+                       : decode_frame(&iter, canvas_width, canvas_height, width, height, animated, four_channels, image);
       WebPDemuxReleaseIterator(&iter);
     }
   }
-  if (!error && !lossy) {
+  if (!error && !streamed)
     colour_convert(image, (size_t)width * height);
-    if (streamed)
-      still_rows(image->pixels, height, image->layout);
-  }
   WebPDemuxDelete(demux);
   return error;
 }
