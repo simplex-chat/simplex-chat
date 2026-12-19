@@ -914,7 +914,7 @@ testFakeOversizeAnswer = withProvider $ \fake p -> do
     Left e -> expectationFailure ("the next read must recover, and got " <> show e)
 
 testFakeStalledAnswer :: IO ()
-testFakeStalledAnswer = withProviderConfigured (\cfg -> cfg {bTimeoutMicros = 300000, bCheckoutTimeoutMicros = 900000}) $ \fake p -> do
+testFakeStalledAnswer = withProviderConfigured (\cfg -> cfg {bTimeoutMicros = 3000000, bCheckoutTimeoutMicros = 6000000}) $ \fake p -> do
   ProviderInvoice {piProviderRef = invRef} <- createdInvoice p (SPMCrypto CCBtc)
   answerStalled fake True
   start <- getCurrentTime
@@ -922,9 +922,9 @@ testFakeStalledAnswer = withProviderConfigured (\cfg -> cfg {bTimeoutMicros = 30
   readEnd <- getCurrentTime
   pCreateInvoice p (SPMCrypto CCBtc) fiftyFourDollars >>= (`shouldSatisfy` namesInError "create invoice failed: timed out")
   createEnd <- getCurrentTime
-  diffUTCTime readEnd start `shouldSatisfy` (< 0.9)
-  diffUTCTime createEnd readEnd `shouldSatisfy` (>= 0.9)
-  diffUTCTime createEnd start `shouldSatisfy` (< 3)
+  diffUTCTime readEnd start `shouldSatisfy` (< 6)
+  diffUTCTime createEnd readEnd `shouldSatisfy` (>= 6)
+  diffUTCTime createEnd start `shouldSatisfy` (< 15)
   answerStalled fake False
   pReadInvoice p invRef >>= \case
     Right _ -> pure ()

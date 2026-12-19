@@ -717,7 +717,7 @@ struct GroupChatInfoView: View {
             if let d = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.shortName {
                 Label("\(d)", systemImage: "number")
             } else {
-                Label("Get SimpleX name (BETA)", systemImage: "number")
+                Label("Get SimpleX name", systemImage: "number")
             }
         }
     }

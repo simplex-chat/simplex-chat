@@ -35,6 +35,7 @@ private fun startUi(args: Array<String>) {
   try {
     val link = linkFromArgs(args)
     if (!acquireSingleInstance(link)) return
+    if (desktopPlatform.isLinux()) rejectWebFonts(dataDir)
     link?.let { chatModel.appOpenUrl.value = null to it }
     // started after the launch link is stored, so a link it forwards later is not overwritten
     if (singleInstanceLock) startShowFileWatcher()

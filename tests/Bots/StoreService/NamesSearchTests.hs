@@ -19,9 +19,9 @@ import Bots.StoreService.NamesContractsTests
     now,
     otherResolver,
     registrarOf,
-    rentPriceAnswer,
-    rentPriceCall,
     reservedNamesCall,
+    resolutionPriceAnswer,
+    resolutionPriceCall,
     resolverOf,
     withContracts,
     year,
@@ -30,7 +30,7 @@ import Bots.StoreService.NamesOrdersTests (communityEntry, ownerAText, termsEntr
 import Bots.StoreService.NamesProfilesTests (bakeryLink, channelData, contactData, jpeg, linkDataProfile, newsLink, parsed)
 import Bots.StoreService.NamesStoreTests (atNonce, commitFixture, hashFixture, issue, newEdit, order, ownerA, placeCode, setChannel, t0, usable)
 import Bots.StoreService.WebTests (answerOf, refusedWith, responseFixture, withServiceStore, withApp)
-import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (wait)
 import Control.Concurrent.STM
 import Control.Monad (forM_)
 import Crypto.Random (ChaChaDRG)
@@ -310,8 +310,8 @@ setPhase st phase = withTransaction st $ \db -> do
 testAvailable :: TVar ChaChaDRG -> IO ()
 testAvailable g = withSearch g id id $ \s@Search {node} -> do
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
-  answerCall node fakeController (rentPriceCall 6) $ Returns $ rentPriceAnswer 40000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 6) $ Returns $ resolutionPriceAnswer 40000
   searchFixture "search-available" s 12 `shouldReturn` availableAnswer 10000
   searchAlice s 6 `shouldReturn` availableAnswer 40000
 
@@ -327,10 +327,10 @@ testTaken g = withSearch g id id $ \s@Search {node, store} -> do
   setPhase store $ OFailed t0 FRRegistryRefused
   searchAlice s 12 `shouldReturn` takenAnswer
   setPhase store $ OFailed t0 FRMonthEnded
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   searchAlice s 12 `shouldReturn` availableAnswer 10000
   setPhase store $ ORegistered (RoundedSystemTime 1861833600) Nothing t0
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   searchAlice s 12 `shouldReturn` availableAnswer 10000
 
 testRegistered :: TVar ChaChaDRG -> IO ()
@@ -355,7 +355,7 @@ testSearchSlot g = withSearch g id id $ \s@Search {node, searches, searchesAtFet
 testCommunity :: TVar ChaChaDRG -> IO ()
 testCommunity g = withSearch g listAlice id $ \s@Search {node, store} -> do
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   -- an ini line for a name the policy does not list: a plain name
   searchAlice s 12 `shouldReturn` availableAnswer 10000
   listCommunityName node alice
@@ -381,7 +381,7 @@ testCommunity g = withSearch g listAlice id $ \s@Search {node, store} -> do
 testTermsUnavailable :: TVar ChaChaDRG -> IO ()
 testTermsUnavailable g = withSearch g listAlice id $ \s@Search {node} -> do
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   setGeneralTerms node ""
   searchFixture "search-available-without-terms" s 12 `shouldReturn` withTerms Nothing (availableAnswer 10000)
   listCommunityName node alice
@@ -430,7 +430,7 @@ testCommunityWithoutText :: TVar ChaChaDRG -> IO ()
 testCommunityWithoutText g = withSearch g id id $ \s@Search {node} -> do
   listCommunityName node alice
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   answer <- searchAlice s 12
   (snd answer >>= JT.parseMaybe (J..: "community")) `shouldBe` Just (communityEntry Nothing)
 
@@ -438,7 +438,7 @@ testCommunityYears :: TVar ChaChaDRG -> IO ()
 testCommunityYears g = withSearch g threeYears id $ \s@Search {node} -> do
   listCommunityName node alice
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   answer <- searchAlice s 12
   (snd answer >>= JT.parseMaybe (\o -> (,,) <$> (o J..: "found" >>= (J..: "years")) <*> (o J..: "found" >>= (J..: "price")) <*> (o J..: "community" >>= (J..: "years")))) `shouldBe` Just (2 :: Int, 10000 :: Int, 2 :: Int)
 
@@ -476,9 +476,9 @@ testFailedReads g = withSearch g id id $ \s@Search {node} -> do
   let unavailable = refusedWith 503 "provider_unavailable"
   available node
   searchFixture "search-provider-unavailable" s 12 `shouldReturn` unavailable
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 9999
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 9999
   searchAlice s 12 `shouldReturn` unavailable
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
   searchAlice s 12 `shouldReturn` availableAnswer 10000
   setFault node "eth_getBlockByNumber" HttpFailure
   searchAlice s 12 `shouldReturn` unavailable
@@ -502,29 +502,30 @@ testOneDeadline g = withSearch g id (\ct -> ct {ctDeadline = deadline}) $ \s@Sea
   registeredWith node bakeryLink newsLink
   -- reads the registrar's constants, which a running service has read once
   fst <$> searchAlice s 12 `shouldReturn` 200
-  forM_ ["eth_call", "eth_getBlockByNumber"] $ \m -> setFault node m $ Slow $ deadline * 2 `div` 7
+  forM_ slowMethods $ \m -> setFault node m $ Slow $ deadline * 2 `div` 7
   (answer, elapsed) <- timed $ searchAlice s 12
   answer `shouldBe` refusedWith 503 "provider_unavailable"
-  elapsed `shouldSatisfy` (< 3)
+  elapsed `shouldSatisfy` (< 6)
+  forM_ slowMethods $ clearFault node
   answerRegistered node otherResolver
   searchFixture "search-registered-other" s 12 `shouldReturn` registeredAnswer [] otherRecords otherResolverText
   where
-    deadline = 2000000
+    deadline = 4000000
+    slowMethods = ["eth_call", "eth_getBlockByNumber"]
 
 testSlowTerms :: TVar ChaChaDRG -> IO ()
 testSlowTerms g = withSearch g id (\ct -> ct {ctDeadline = deadline}) $ \s@Search {node} -> do
   available node
-  answerCall node fakeController (rentPriceCall 12) $ Returns $ rentPriceAnswer 10000
-  setFault node "GET" $ Slow $ deadline * 3 `div` 2
-  (answer, elapsed) <- timed $ searchAlice s 12
+  answerCall node fakeController (resolutionPriceCall 12) $ Returns $ resolutionPriceAnswer 10000
+  (searching, gate) <- pausedAt node "GET" $ timed $ searchAlice s 12
+  (answer, elapsed) <- wait searching
   answer `shouldBe` refusedWith 503 "provider_unavailable"
-  elapsed `shouldSatisfy` (< 2)
-  clearFault node "GET"
-  threadDelay deadline
+  elapsed `shouldSatisfy` (< 4)
+  releaseGate gate
   searchAlice s 12 `shouldReturn` availableAnswer 10000
   fetchedTexts node `shouldReturn` [fakeTermsPath fakeGeneralTermsText]
   where
-    deadline = 1000000
+    deadline = 2000000
 
 testBadHash :: TVar ChaChaDRG -> IO ()
 testBadHash g = withSearch g id id $ \s -> do

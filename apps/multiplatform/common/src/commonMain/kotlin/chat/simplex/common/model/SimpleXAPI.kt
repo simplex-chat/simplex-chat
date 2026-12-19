@@ -36,6 +36,7 @@ import chat.simplex.common.views.chat.item.showContentBlockedAlert
 import chat.simplex.common.views.chat.item.showQuotedItemDoesNotExistAlert
 import chat.simplex.common.views.chatlist.openGroupChat
 import chat.simplex.common.views.database.deleteDatabaseBackups
+import chat.simplex.common.views.database.deleteOldDatabaseBackups
 import chat.simplex.common.views.migration.MigrationFileLinkData
 import chat.simplex.common.views.newchat.LinkNoticeTarget
 import chat.simplex.common.views.newchat.showLinkNoticeAlert
@@ -66,6 +67,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.*
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
@@ -763,6 +765,7 @@ object ChatController {
         deleteDatabaseBackups()
         appPrefs.shouldDeleteDatabaseBackups.set(false)
       }
+      deleteOldDatabaseBackups()
     } catch (e: Throwable) {
       Log.e(TAG, "failed starting chat $e")
       throw e
@@ -1792,9 +1795,10 @@ object ChatController {
             buttons = {
               Column {
                 val uriHandler = LocalUriHandler.current
+                val clipboard = LocalClipboardManager.current
                 SectionItemView({
                   AlertManager.shared.hideAlert()
-                  openBrowserAlert("https://simplex.domains", uriHandler)
+                  openBrowserAlert("https://simplex.domains", uriHandler, clipboard)
                 }) {
                   Text(stringResource(MR.strings.open_simplex_domains), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
                 }
@@ -7821,7 +7825,7 @@ abstract class TerminalItem {
   val date: Instant = Clock.System.now()
   abstract val label: String
   abstract val details: String
-  val createdAtNanos: Long = System.nanoTime()
+  val key: Long = keys.incrementAndGet()
 
   class Cmd(override val id: Long, override val remoteHostId: Long?, val cmd: CC): TerminalItem() {
     override val label get() = "> ${cmd.cmdString}"
@@ -7834,6 +7838,8 @@ abstract class TerminalItem {
   }
 
   companion object {
+    private val keys = AtomicLong()
+
     val sampleData = listOf(
         Cmd(0, null, CC.ShowActiveUser()),
         Resp(1, null, API.Result(null, CR.ActiveUser(User.sampleData)))

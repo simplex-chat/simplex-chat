@@ -1,21 +1,21 @@
-import {constants, mkdirSync, rmSync} from "fs"
+import {constants, existsSync, mkdirSync, rmSync} from "fs"
 import {open} from "fs/promises"
 import {dirname, join} from "path"
 import {CEvt, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {Action, Actions, HostTexts, Mode, NewAction, PlanAction, QuestionAction, ToolError, isDecided, maxPending} from "./actions"
-import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardText, journalPath, workflowAgentTranscript} from "./agents"
-import {AccountReader, TranscriptReader, TranscriptState, lastApiError, lastUsage} from "./claude-code"
+import {Agent, Agents, Card, Workflow, agentsLine, applyJournal, cardState, cardText, journalPath, workflowAgentTranscript} from "./agents"
+import {AccountReader, QuotaLimit, SignIn, SignInEnd, SignInLink, TranscriptReader, TranscriptState, lastApiError, lastUsage, signInCode, tailLines} from "./claude-code"
 import {Config} from "./config"
-import {Control, GoalCommand, canSend, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
+import {Control, GoalCommand, canSend, codeSpan, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
 import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
-import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, followedByOthers, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, validName, viewName} from "./messages"
-import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, LimitWindow, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
+import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, followedByOthers, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, utcMinutes, validName, viewName} from "./messages"
+import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
-import {Machine, limitParts, machineParts, machineState} from "./status-line"
+import {Machine, machineParts, machineState, weekParts} from "./status-line"
 import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
 import {User, userContact} from "./user"
 
@@ -49,6 +49,8 @@ const noteRefused = "Claude's note was not posted"
 const maxFinished = 100
 // spec: spec/api.md#session-groups
 const stepCheckMs = 60_000
+// spec: spec/api.md#session-groups
+const stepPostMs = 10_000
 // spec: spec/architecture.md#hub-constants
 const textUpdateMs = 3_000
 // spec: spec/architecture.md#hub-constants
@@ -84,15 +86,26 @@ const claudeStates = new Map<string, [string, string]>([
 // spec: spec/api.md#session-board
 const workingStates = [claudeStates.get("busy"), claudeStates.get("agents")]
 // spec: spec/api.md#session-board
-const attentionEmoji = ["⛔️", "🟠", "🔴", "⚪"]
+const attentionEmoji = ["⛔️", "🟠", "⏱️", "🔴", "⚪"]
+// spec: spec/api.md#list-of-sessions
+const limitNames = new Map<string, string>([
+  ["five_hour", "session limit"],
+  ["seven_day", "weekly limit"],
+  ["seven_day_opus", "Opus limit"],
+  ["seven_day_sonnet", "Sonnet limit"],
+  ["seven_day_overage_included", "Fable limit"],
+  ["overage", "usage credit limit"],
+])
+// spec: spec/api.md#list-of-sessions
+const accountLimits = ["five_hour", "seven_day", "overage"]
 // spec: spec/api.md#list-of-sessions
 const unknownState: [string, string] = ["▶️", "running"]
 // spec: spec/api.md#session-board
 const stoppedState: [string, string] = ["⚪", "stopped"]
 // spec: spec/api.md#session-group-profile
 const profileEveryMs = 60_000
-// spec: spec/api.md#agent-messages
-const cardEditMs = 30_000
+// spec: spec/api.md#named-agents
+const claudeRecipients = ["team-lead", "main"]
 // spec: spec/architecture.md#hub-hub-stop
 const lastEditsWaitMs = 10_000
 // spec: spec/api.md#goals
@@ -119,6 +132,36 @@ const ownGoalRefusal = "Claude Code's own goal is set; clear it in its terminal 
 const confirmEmoji = "✅"
 // spec: spec/api.md#goals
 const checkInWaits = [30 * 60_000, 60 * 60_000, 2 * 60 * 60_000]
+// spec: spec/api.md#sign-in
+const signInCodeMs = 10 * 60_000
+// spec: spec/api.md#sign-in
+const signInCheckMs = 60_000
+// spec: spec/api.md#sign-in
+const defaultConfigDir = "~/.claude"
+// spec: spec/api.md#waiting-lines
+const usagePages = {personal: "https://claude.ai/settings/usage", organization: "https://claude.ai/admin-settings/usage"}
+// spec: spec/api.md#sign-in
+const signInTexts = {
+  link: (url: string, configDir: string, others: number[]) =>
+    `🔑 [Sign in](${url}), then paste the code here.\nAll sessions of ${codeSpan(configDir)} switch${others.length === 0 ? "" : `, ${numbersText(others)} too`}.`,
+  signedIn: (email: string | undefined) => (email === undefined ? "✅ Signed in." : `✅ Signed in as *${email}*.`),
+  failed: (error: string) => `❌ ${error}`,
+  exited: (exit: string) => `❌ claude auth login ended with ${exit}.`,
+  missing: "❌ claude is not on the service's PATH.",
+  missingProject: (project: string) => `❌ The project folder ${codeSpan(project)} is missing.`,
+  timedOut: "⏹️ Sign-in timed out.",
+  replaced: "⏹️ Replaced by a newer /login.",
+  stopped: "⏹️ Service stopped.",
+  ownersOnly: "Only owners can use /login.",
+  finishing: "Another sign-in is finishing.",
+}
+// spec: spec/api.md#waiting-lines
+const limitTexts = {
+  lifted: (usage: string) => `Send a message after the reset, or after [more usage](${usage}) or /login.`,
+  menu: "Press Esc in its terminal to close the usage menu first.",
+  autoContinue: (usage: string) => `Continues at the reset; sooner after [more usage](${usage}) or /login and a message.`,
+  signIn: "Send /login, then a message here.",
+}
 
 // spec: spec/architecture.md#hub-hubtexts
 export const hubTexts: HostTexts = {lost: "The group of this session is lost. Start a new Claude Code session.", stopping: "The SimpleX service is stopping.", pending: `${maxPending} actions are pending; wait for the approvers' decisions.`}
@@ -161,6 +204,20 @@ interface RecordStatus {
   since?: number
 }
 
+// spec: spec/architecture.md#hub-session-readrecord
+type SessionLimit = QuotaLimit & ({of: "claude"} | {of: "agents"; count: number})
+
+// spec: spec/architecture.md#hub-signinrun
+interface SignInRun {
+  session: Session
+  starter: number
+  command: number
+  process: SignIn
+  shown: Promise<void>
+  timer?: NodeJS.Timeout
+  stage: {kind: "starting"} | {kind: "waiting"; link: number; state: string} | {kind: "checking"; link: number}
+}
+
 interface Part {
   text: string
   priority?: number
@@ -169,8 +226,9 @@ interface Part {
 interface LiveStep {
   at: number
   text: string
-  item: Promise<number | undefined>
+  item?: Promise<number | undefined>
   sentAt: number
+  timer: NodeJS.Timeout
 }
 
 interface LiveText {
@@ -213,14 +271,18 @@ export class Session {
   open = false
   record?: string
   globalConfig?: string
+  configDir?: string
   transcript?: string
   readonly actions: Actions
   readonly tools: AgentTools
   readonly control: Control
   readonly number: number
   private name: string
+  project: string
   private readonly pushed: {text: string; item: T.ChatItem; at: number; quoted?: boolean}[] = []
   private readonly prompted = new Map<number, string>()
+  private readonly newest = new Map<number, number>()
+  private readonly deleted = new Set<number>()
   private readonly liveItems = new Map<number, T.AChatItem>()
   private readonly receiving = new Map<number, {resolve: () => void; reject: (error: Error) => void}>()
   private description: {model?: string; effort?: string}
@@ -229,6 +291,7 @@ export class Session {
   private statusLineReports = false
   private turns: {at: number; item: T.ChatItem | null; added?: true}[] = []
   private answeredAt = -Infinity
+  private answerRequestAt = -Infinity
   private steppedAt = -Infinity
   private requested?: Mode
   private hostDeclined: boolean
@@ -262,6 +325,7 @@ export class Session {
   private profileShown?: string
   private profileAt = -Infinity
   private profileTimer?: NodeJS.Timeout
+  private claudeLimit?: QuotaLimit
 
   constructor(
     private readonly hub: Hub,
@@ -271,9 +335,10 @@ export class Session {
     private data: SessionGroupData,
   ) {
     const {chat, profile: user, root} = hub
-    const {number, name, model, effort, hostDeclined = false, account, transcript, goal, recap, title} = stored
+    const {number, name, project, model, effort, hostDeclined = false, account, transcript, goal, recap, title} = stored
     this.number = number
     this.name = name
+    this.project = project
     this.description = {model, effort}
     this.transcript = transcript
     this.claude = {account, goal, recap, title}
@@ -341,7 +406,7 @@ export class Session {
       this.claudeStatus = undefined
       return
     }
-    this.recordRead ??= Promise.all([this.readStatus(), this.readClaudeCode(), this.readAgents()])
+    this.recordRead ??= Promise.all([this.readStatus(), this.readClaudeCode(), this.readAgents(), this.readLimit()])
       .then(() => this.followReminder())
       .finally(() => (this.recordRead = undefined))
     await withinTime(this.recordRead, recordReadMs)
@@ -361,6 +426,19 @@ export class Session {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") this.claudeStatus = undefined
       },
     )
+  }
+
+  // spec: spec/architecture.md#hub-session-readrecord
+  private async readLimit(): Promise<void> {
+    this.claudeLimit = this.transcript === undefined ? undefined : lastApiError(await tailLines(this.transcript))?.limit
+  }
+
+  // spec: spec/architecture.md#hub-session-readrecord
+  private get reachedLimit(): SessionLimit | undefined {
+    const agents = this.agents.live().flatMap(card =>
+      card.kind === "agent" ? [card.limit] : [...card.journal.values()].filter(({state}) => state === "started").map(({agentId}) => card.limits.get(agentId)),
+    )
+    return sessionLimit(this.claudeLimit, agents, Date.now(), this.answerRequestAt)
   }
 
   // spec: spec/architecture.md#hub-session-readrecord
@@ -401,12 +479,14 @@ export class Session {
   }
 
   // spec: spec/api.md#session-board
-  boardSession(): BoardSession {
+  boardSession(sessions: Session[]): BoardSession {
     const state = this.state()
     const [emoji, text] = state ?? stoppedState
-    const {title, recap} = this.claude
-    const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `*${title}*`
-    const lines = [`${emoji} ${this.displayName}: ${text}`, titled, this.details(this.goalParts().board) || undefined, agentsLine(this.agents.all(), Date.now()), recap]
+    const {account, title, recap} = this.claude
+    const titled = title === undefined || title === this.name ? undefined : title.includes("*") ? title : `**${title}**`
+    const {week} = sessions.reduce((newest, session) => (account !== undefined && session.claude.account === account && session.limits.at > newest.at ? session.limits : newest), this.limits)
+    const smallLines = [agentsLine(this.agents.all(), Date.now()), this.details(this.goalParts().board, weekParts(week, Date.now() / 1_000)) || undefined]
+    const lines = [`${emoji} ${this.displayName}: ${text}`, titled, recap, ...smallLines.filter(line => line !== undefined).map(small)]
     return {session: this.number, running: state !== undefined, emoji, working: workingStates.includes(state), attention: attentionEmoji.includes(emoji), text: lines.filter(line => line !== undefined).join("\n")}
   }
 
@@ -421,6 +501,9 @@ export class Session {
     if (waiting !== undefined) return ["🟠", `goal ${waiting.state}${cards > 0 ? `, ${approvals}` : ""}`]
     if (cards > 0) return ["🟠", `waiting for you, ${approvals}`]
     if (!this.attached) return undefined
+    const limit = this.reachedLimit
+    const limited = limit !== undefined && (limit.of === "claude" || status !== "waiting")
+    if (limited) return ["⏱️", limitText(limit, this.accountReader.organizationType)]
     return state ?? unknownState
   }
 
@@ -462,15 +545,15 @@ export class Session {
   }
 
   // spec: spec/api.md#session-group-profile
-  private details(goal: string | undefined): string {
+  private details(goal: string | undefined, week: string[]): string {
     const {model, effort} = this.description
     const {account} = this.claude
-    return [account, model, effort === undefined ? undefined : `effort ${effort}`, goal].filter(part => part !== undefined).join(" · ")
+    return [account, ...week, model, effort === undefined ? undefined : `effort ${effort}`, goal].filter(part => part !== undefined).join(" · ")
   }
 
   // spec: spec/api.md#session-group-profile
   private describe(): Promise<void> {
-    const shortDescr = this.details(this.goalParts().profile)
+    const shortDescr = this.details(this.goalParts().profile, [])
     const {recap} = this.claude
     const shown = JSON.stringify([shortDescr, recap])
     if (shown === this.profileShown) return Promise.resolve()
@@ -510,7 +593,11 @@ export class Session {
     if (event !== undefined) this.onAgent(event, at, now)
     const ended = task === undefined ? undefined : this.agents.task(task, at)
     if (ended?.kind === "workflow") void this.readWorkflow(ended).then(() => this.showCard(ended, Date.now()))
-    else if (ended !== undefined) this.showCard(ended, now)
+    else if (ended !== undefined) {
+      if (task?.status !== "completed") this.agents.closeTurn(ended.id, at)
+      this.showCard(ended, now)
+    }
+    this.postReleased()
     return ended !== undefined
   }
 
@@ -538,15 +625,26 @@ export class Session {
       return undefined
     }
     if ("message" in event) {
-      const {toAgent} = event.message
+      const {to, toAgent} = event.message
       if (agent.role !== "subagent" && toAgent !== undefined) this.postBetween(agent.name, toAgent, event.message)
+      else if (claudeRecipients.includes(to)) this.agents.hold(id, event.message.text, at)
       else this.postMarked(id, event.message.text)
       return undefined
     }
     if ("shutdown" in event) return this.agents.shutdown(id, at)
-    if (event.error !== undefined && agent.role === "teammate") return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
-    if (!this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
+    if (event.error !== undefined && agent.role === "teammate") {
+      this.agents.endTurn(id, "", at)
+      this.postReleased()
+      return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
+    }
+    const final = this.agents.endTurn(id, event.stop, at)
+    if (final && !this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
     return this.agents.stop(id, event.stop, at)
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private postReleased(): Promise<void>[] {
+    return this.agents.release().map(({id, text}) => this.postMarked(id, text))
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -563,8 +661,10 @@ export class Session {
   private async failTeammate({name, reason}: TeammateFailure, at: number): Promise<Agent | undefined> {
     const teammate = this.agents.named(name)
     if (teammate?.role !== "teammate") return undefined
+    this.agents.closeTurn(teammate.id, at)
+    this.postReleased()
     if (teammate.run.state === "ended" && teammate.run.end.status === "failed") return teammate
-    const error = await lastApiError(teammate.transcript)
+    const error = lastApiError(await tailLines(teammate.transcript))?.error
     if (error === usageLimit) {
       if (teammate.alerted === true) return teammate
       teammate.alerted = true
@@ -576,11 +676,11 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-readagents
-  private postMarked(id: string, text: string): void {
+  private async postMarked(id: string, text: string): Promise<void> {
     const said = this.agents.newText(id, text)
     if (said === undefined) return
     const mark = `*@${viewName(said.name)}:* `
-    this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
+    await this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -599,8 +699,10 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-readagents
   private async readAgent(agent: Agent): Promise<void> {
-    const tokens = await lastUsage(agent.transcript)
+    const lines = await tailLines(agent.transcript)
+    const tokens = lastUsage(lines)
     if (tokens !== undefined) agent.tokens = tokens
+    agent.limit = lastApiError(lines)?.limit
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -608,8 +710,12 @@ export class Session {
     applyJournal(workflow, await workflow.lines.read(journalPath(workflow)))
     const reads = [...workflow.journal.values()].filter(({state, agentId}) => state === "started" || !workflow.counted.has(agentId))
     await Promise.all(reads.map(async ({state, agentId}) => {
-      const tokens = await lastUsage(workflowAgentTranscript(workflow, agentId))
+      const lines = await tailLines(workflowAgentTranscript(workflow, agentId))
+      const tokens = lastUsage(lines)
       if (tokens !== undefined) workflow.tokens.set(agentId, tokens)
+      const limit = lastApiError(lines)?.limit
+      if (limit === undefined) workflow.limits.delete(agentId)
+      else workflow.limits.set(agentId, limit)
       if (state !== "started") workflow.counted.add(agentId)
     }))
   }
@@ -618,7 +724,6 @@ export class Session {
   private postCard(card: Card): void {
     const text = cardText(card, card.postedAt)
     card.sent = text
-    card.sentAt = card.postedAt
     card.item = this.post([{text, priority: -1}], undefined, true).then(
       ([sent]) => sent?.chatItem.meta.itemId,
       error => {
@@ -631,11 +736,11 @@ export class Session {
   // spec: spec/architecture.md#hub-session-readagents
   private showCard(card: Card, now: number): void {
     const text = cardText(card, now)
-    const {state} = card.run
+    const state = cardState(card, now)
     const live = state !== "ended"
-    if (card.item === undefined || text === card.sent || (state === "working" && now - card.sentAt < cardEditMs)) return
+    if (card.item === undefined || text === card.sent || (live && state === card.sentState)) return
     card.sent = text
-    card.sentAt = now
+    card.sentState = state
     card.edits = card.edits
       .then(async () => {
         const itemId = await card.item
@@ -710,11 +815,20 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-onmessage
   private pass(ci: T.AChatItem, member: T.GroupMember, text: string): void {
+    const run = this.hub.signIn
+    if (run?.session === this && run.stage.kind === "waiting" && run.starter === member.groupMemberId) {
+      const code = signInCode(text, run.stage.state)
+      if (code !== undefined) return this.enterCode(ci, run, run.stage.link, code)
+    }
     if (this.refusesCommand(text, member)) return this.queue(() => this.post([{text: commandsApproversOnly}], ci.chatItem.meta.itemId))
     const goal = parseGoal(text)
     if (goal !== undefined && this.isUser(member)) return
     if (goal !== undefined) return this.queue(() => this.goalCommand(ci, member, text, goal))
-    if (parseCommand(text) !== undefined) return this.control.onMessage(ci)
+    const command = parseCommand(text)
+    if (command?.keyword === "login" && command.params === "" && !this.isUser(member)) {
+      return void this.signInCommand(ci, member).catch(error => logError(`sign-in of session ${this.number}`, error))
+    }
+    if (command !== undefined) return this.control.onMessage(ci)
     const card = this.repliedCard(ci.chatItem.quotedItem?.itemId)
     if (card !== undefined && this.approves(member)) return this.control.reply(member, card, text)
     this.queue(() => this.prompt(ci, text, member, ci.chatItem.file, this.replyTo(ci)))
@@ -858,6 +972,7 @@ export class Session {
     const started = answer === undefined ? undefined : this.turnStart(at ?? Infinity)
     const end = answer === undefined ? undefined : endLine(usage ?? (started === undefined ? undefined : duration((at ?? Date.now()) - started)), this.limits, this.hub.machine())
     const streamed = startsTurn || answer !== undefined ? this.endTexts(at ?? Infinity, answer, started, answer?.trim() === "" ? undefined : end) : undefined
+    if (answer !== undefined) this.answerRequestAt = Math.max(this.answerRequestAt, ...[this.steppedAt, ...this.turns.map(turn => turn.at)].filter(time => time <= (at ?? Date.now())))
     const quoted = answer === undefined ? undefined : this.turnQuote(at ?? Infinity)
     if (answer !== undefined) this.answeredAt = Math.max(this.answeredAt, at ?? Date.now())
     if (step !== undefined) this.steppedAt = Math.max(this.steppedAt, at ?? Date.now())
@@ -917,7 +1032,7 @@ export class Session {
     log(`${new Date().toISOString()} session ${this.number} stop ${failure.error}: ${failure.text} (${repeated ? "repeated" : "posted"})`)
     if (repeated) return item
     this.failedText = failure.text
-    return this.post([{text: failureLine(failure), priority: 1}]).then(
+    return this.post([{text: failureLine(failure, usagePage(this.accountReader.organizationType)), priority: 1}]).then(
       ([sent]) => sent?.chatItem.meta.itemId,
       error => this.postRefusal(error, noteRefused, featureOff).then(() => undefined),
     )
@@ -951,10 +1066,22 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-goal
-  onDeleted({chatItem: {meta}}: T.AChatItem): void {
+  onDeleted(deletion: T.ChatItemDeletion): void {
+    const {meta: {itemId}, file} = deletion.deletedChatItem.chatItem
+    const sender = deletedBySender(deletion)
+    if (sender !== undefined) {
+      bounded(this.deleted.add(itemId))
+      if (file !== undefined) this.fileDone(file.fileId, "deleted")
+    }
     this.queue(async () => {
-      if (meta.itemId === this.data.goal?.item) await this.dropGoal()
+      if (sender !== undefined) this.withdraw(sender, itemId)
+      if (itemId === this.data.goal?.item) await this.dropGoal()
     })
+  }
+
+  // spec: spec/architecture.md#hub-session-withdraw
+  private withdraw({groupMemberId, memberProfile}: T.GroupMember, item: number): void {
+    if (this.newest.get(groupMemberId) === item) this.onLine?.({withdrawn: {item, from: memberProfile.displayName}})
   }
 
   // spec: spec/architecture.md#hub-session-goal
@@ -1117,6 +1244,86 @@ export class Session {
     await this.post([{text: small(text), priority}], goal.item).catch(error => this.postRefusal(error, noteRefused, featureOff))
   }
 
+  // spec: spec/api.md#sign-in
+  private async signInCommand(ci: T.AChatItem, member: T.GroupMember): Promise<void> {
+    const command = ci.chatItem.meta.itemId
+    const running = this.hub.signIn
+    if (member.memberRole !== T.GroupMemberRole.Owner) return void (await this.post([{text: signInTexts.ownersOnly}], command))
+    if (!this.attached) return void (await this.post([{text: sessionNotRunning(this.number), priority: 1}], command))
+    if (running?.stage.kind === "checking") return void (await this.post([{text: signInTexts.finishing}], command))
+    if (!existsSync(this.project)) return void (await this.post([{text: signInTexts.missingProject(this.project)}], command))
+    if (running !== undefined) {
+      this.hub.endSignIn(running, signInTexts.replaced, false).catch(error => logError(`sign-in of session ${this.number}`, error))
+    }
+    const signIn = new SignIn(this.hub.claudeCommand, this.configDir, this.project)
+    const run: SignInRun = {
+      session: this,
+      starter: member.groupMemberId,
+      command,
+      process: signIn,
+      shown: signIn.link.then(link => link && this.showLink(run, link)),
+      stage: {kind: "starting"},
+    }
+    this.hub.signIn = run
+    this.setSignInDeadline(run, signInCodeMs)
+    const text = await this.signInEndText(await signIn.ended)
+    await this.hub.endSignIn(run, text, true)
+  }
+
+  // spec: spec/api.md#sign-in
+  private async showLink(run: SignInRun, {url, state}: SignInLink): Promise<void> {
+    if (this.hub.signIn !== run) return
+    const text = signInTexts.link(url, this.configDir ?? defaultConfigDir, this.hub.sharing(this))
+    const [sent] = await this.post([{text}], run.command).catch(error => (logError(`sign-in of session ${this.number}`, error), []))
+    if (sent !== undefined && run.stage.kind === "starting") run.stage = {kind: "waiting", link: sent.chatItem.meta.itemId, state}
+  }
+
+  // spec: spec/api.md#sign-in
+  private enterCode(ci: T.AChatItem, run: SignInRun, link: number, code: string): void {
+    run.process.enter(code)
+    run.stage = {kind: "checking", link}
+    this.setSignInDeadline(run, signInCheckMs)
+    this.hub.chat
+      .apiDeleteMemberChatItem(this.control.groupId, [ci.chatItem.meta.itemId])
+      .catch(error => logError(`sign-in of session ${this.number}`, error))
+  }
+
+  // spec: spec/api.md#sign-in
+  private setSignInDeadline(run: SignInRun, ms: number): void {
+    clearTimeout(run.timer)
+    run.timer = setTimeout(() => {
+      this.hub.endSignIn(run, signInTexts.timedOut, true).catch(error => logError(`sign-in of session ${this.number}`, error))
+    }, ms).unref()
+  }
+
+  // spec: spec/api.md#sign-in
+  private async signInEndText(end: SignInEnd): Promise<string> {
+    switch (end.outcome) {
+      case "signedIn":
+        return signInTexts.signedIn(this.globalConfig === undefined ? undefined : await this.accountReader.read(this.globalConfig))
+      case "failed":
+        return signInTexts.failed(shortened(end.error))
+      case "exited":
+        return signInTexts.exited(end.exit)
+      case "missing":
+        return signInTexts.missing
+    }
+  }
+
+  // spec: spec/api.md#sign-in
+  async showSignInEnd(run: SignInRun, text: string, asNew: boolean): Promise<void> {
+    await run.shown
+    const {stage} = run
+    if (stage.kind !== "starting") {
+      const updated = await this.updateItem(stage.link, text, false, asNew ? 0 : -1, asNew).then(
+        () => true,
+        error => (logError(`sign-in of session ${this.number}`, error), false),
+      )
+      if (updated) return
+    }
+    await this.post([{text}], run.command)
+  }
+
   // spec: spec/architecture.md#hub-session-endpermissions
   endPermissions(before = Infinity): void {
     for (const action of this.actions.pending()) {
@@ -1156,8 +1363,10 @@ export class Session {
     this.endSteps()
     this.closeOpenings(() => true)
     const now = Date.now()
+    this.agents.closeTurns(now)
+    const posts = this.postReleased()
     for (const card of this.agents.endAll(now)) this.showCard(card, now)
-    return Promise.all([this.endTexts(Infinity), ...this.agents.all().map(({edits}) => edits)]).then(() => this.finalizing)
+    return Promise.all([this.endTexts(Infinity), ...posts, ...this.agents.all().map(({edits}) => edits)]).then(() => this.finalizing)
   }
 
   // spec: spec/architecture.md#hub-session-endpermissions
@@ -1203,17 +1412,19 @@ export class Session {
     if (this.onLine === undefined && left > 0) await nextChange(this.attaching, new AbortController().signal, left)
     const {chatItem} = ci
     const file = this.onLine === undefined || ciFile === undefined ? undefined : await this.receive(ciFile).catch(async error => {
-      await this.post([{text: `The file of this message was not received: ${oneLine(errorText(error))}`}], chatItem.meta.itemId)
+      if (!this.deleted.has(chatItem.meta.itemId)) await this.post([{text: `The file of this message was not received: ${oneLine(errorText(error))}`}], chatItem.meta.itemId)
       return undefined
     })
+    if (this.deleted.has(chatItem.meta.itemId)) return false
     if (this.onLine === undefined) {
-      await this.post([{text: `Session ${this.number} is not running.`, priority: 1}], chatItem.meta.itemId)
+      await this.post([{text: sessionNotRunning(this.number), priority: 1}], chatItem.meta.itemId)
       return false
     }
     const promptText = replyTo === undefined ? text : `${quoteLine(replyTo)}\n${text}`
     if (this.pushed.push({text: promptText, item: chatItem, at: Date.now()}) > maxPushed) this.pushed.shift()
     this.onLine({prompt: {text: promptText, from: member.memberProfile.displayName, item: chatItem.meta.itemId, ...(file === undefined ? {} : {file}), ...(replyTo === undefined ? {} : {replyTo: {item: replyTo.item, from: replyTo.from}}), ...(kind === "edit" ? {edited: true} : {})}})
     if (kind === "reaction") return true
+    if (kind === "message") this.newest.set(member.groupMemberId, chatItem.meta.itemId)
     this.prompted.delete(chatItem.meta.itemId)
     bounded(this.prompted.set(chatItem.meta.itemId, text))
     return true
@@ -1282,19 +1493,27 @@ export class Session {
     const started = this.steps.get(id)
     if (end !== true) {
       const sentAt = this.openingFor(at)?.sentAt ?? Date.now()
-      const item = this.queueLive(async () => {
-        await this.endComplete()
-        return this.startLine(text, at, stepLines)
-      })
-      this.steps.set(id, {at, text, item, sentAt})
+      const step: LiveStep = {at, text, sentAt, timer: setTimeout(() => this.showStep(step), stepPostMs).unref()}
+      this.steps.set(id, step)
       this.watchLive()
-      await item
+      await this.queueLive(() => this.endComplete())
     } else if (started === undefined) {
       this.remember(id)
       await this.post([{text, priority: -1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
     } else {
       await this.endStep(id, started, text)
     }
+  }
+
+  // spec: spec/architecture.md#hub-session-step
+  private showSteps(before: number): void {
+    for (const step of this.steps.values()) if (step.item === undefined && step.at < before) this.showStep(step)
+  }
+
+  // spec: spec/architecture.md#hub-session-step
+  private showStep(step: LiveStep): void {
+    clearTimeout(step.timer)
+    step.item = this.queueLive(() => this.startLine(step.text, step.at, stepLines))
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -1386,6 +1605,7 @@ export class Session {
   // spec: spec/architecture.md#hub-session-text
   private text(batch: TextBatch, at: number): void {
     const answeredAt = this.answeredAt
+    this.showSteps(at)
     void this.queueLive(() => this.addBatch(batch, at, answeredAt))
   }
 
@@ -1552,10 +1772,12 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-step
-  private endStep(id: string, {item}: LiveStep, text: string): Promise<void> {
+  private async endStep(id: string, {at, item, timer}: LiveStep, text: string): Promise<void> {
+    clearTimeout(timer)
     this.steps.delete(id)
     this.watchLive()
-    return this.finalize(item, text, stepLines)
+    if (item === undefined) await this.queueLive(() => this.startLine(text, at, stepLines, false))
+    else await this.finalize(item, text, stepLines)
   }
 
   // spec: spec/architecture.md#hub-session-step
@@ -1684,6 +1906,8 @@ export class Hub implements SessionGroups {
   machine = (): Machine | undefined => machineState(this.root)
   profileMs = profileEveryMs
   lastEditsMs = lastEditsWaitMs
+  claudeCommand = ["claude"]
+  signIn?: SignInRun
   private readonly sessions = new Map<number, Session>()
   stopped = false
   private controlEvents: Promise<void> = Promise.resolve()
@@ -1793,7 +2017,10 @@ export class Hub implements SessionGroups {
   // spec: spec/architecture.md#hub-hub-showsessions
   showSessions(): Promise<void> {
     this.listing ??= Promise.all([...this.sessions.values()].map(session => session.readRecord()))
-      .then(() => this.main.showBoard([...this.sessions.values()].sort((a, b) => a.number - b.number).map(session => session.boardSession())))
+      .then(() => {
+        const sessions = [...this.sessions.values()].sort((a, b) => a.number - b.number)
+        return this.main.showBoard(sessions.map(session => session.boardSession(sessions)))
+      })
       .catch(error => logError("board of sessions", error))
       .finally(() => (this.listing = undefined))
     return this.listing
@@ -1824,10 +2051,32 @@ export class Hub implements SessionGroups {
     for (const {actions} of this.sessions.values()) actions.expireDue()
   }
 
+  // spec: spec/api.md#sign-in
+  sharing(session: Session): number[] {
+    return [...this.sessions.values()]
+      .filter(other => other !== session && other.onLine !== undefined && other.configDir === session.configDir)
+      .map(({number}) => number)
+      .sort((a, b) => a - b)
+  }
+
+  // spec: spec/api.md#sign-in
+  endSignIn(run: SignInRun, text: string, asNew: boolean): Promise<void> {
+    if (this.signIn !== run) return Promise.resolve()
+    this.signIn = undefined
+    clearTimeout(run.timer)
+    run.process.stop()
+    return run.session.showSignInEnd(run, text, asNew)
+  }
+
   // spec: spec/architecture.md#hub-hub-stop
   async stop(): Promise<Action[]> {
     this.stopped = true
     clearInterval(this.listTimer)
+    const {signIn} = this
+    if (signIn !== undefined) {
+      const ended = this.endSignIn(signIn, signInTexts.stopped, true).catch(error => logError("sign-in", error))
+      await withinTime(ended, this.lastEditsMs)
+    }
     const sessions = [...this.sessions.values()]
     const stopped = await Promise.all(sessions.map(async ({actions}) => ({lost: actions.lost, cancelled: await actions.stop()})))
     await this.controlEvents
@@ -1877,7 +2126,7 @@ export class Hub implements SessionGroups {
     if (event.type === "chatItemReaction") sessions.find(({control}) => isGroupMessage(event.reaction, control.groupId))?.onReaction(event)
     if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItemUpdate, control.groupId))?.onUpdate(event.chatItemUpdate)
     if (event.type === "chatItemsDeleted") {
-      for (const {deletedChatItem} of event.chatItemDeletions) sessions.find(({control}) => isGroupMessage(deletedChatItem, control.groupId))?.onDeleted(deletedChatItem)
+      for (const deletion of event.chatItemDeletions) sessions.find(({control}) => isGroupMessage(deletion.deletedChatItem, control.groupId))?.onDeleted(deletion)
     }
     const {file} = event.type === "rcvFileComplete" ? event.chatItem.chatItem : {}
     if (file !== undefined) sessions.forEach(session => session.fileDone(file.fileId))
@@ -1902,13 +2151,27 @@ export class Hub implements SessionGroups {
 }
 
 // spec: spec/api.md#waiting-lines
-function failureLine({error, text, autoContinue, menu}: Failure): string {
-  const lifted = "Send a message here when the limit is lifted."
-  const menuLine = "Claude Code shows its usage menu in its terminal. It holds messages from this group until someone closes the menu there."
+function failureLine({error, text, autoContinue, menu}: Failure, usage: string): string {
+  const lifted = limitTexts.lifted(usage)
   const next = error === usageLimit
-    ? autoContinue ? "Claude Code continues by itself at the reset. When the limit is lifted earlier, send a message here." : menu ? `${lifted}\n${menuLine}` : lifted
-    : error === "authentication_failed" ? "Sign in again in a terminal on this computer, with `/login` in Claude Code or with `claude auth login`, then send a message here." : "Send a message here to try again."
+    ? autoContinue ? limitTexts.autoContinue(usage) : menu ? `${lifted}\n${limitTexts.menu}` : lifted
+    : error === "authentication_failed" ? limitTexts.signIn : "Send a message here to try again."
   return `⛔ Claude Code stopped: ${text === "" ? error : text}\n${next}`
+}
+
+// spec: spec/api.md#waiting-lines
+function usagePage(organizationType: string | undefined): string {
+  return organizationType === "claude_team" || organizationType === "claude_enterprise" ? usagePages.organization : usagePages.personal
+}
+
+// spec: spec/api.md#session-groups
+function sessionNotRunning(number: number): string {
+  return `Session ${number} is not running.`
+}
+
+// spec: spec/api.md#sign-in
+function numbersText(numbers: number[]): string {
+  return numbers.length === 1 ? String(numbers[0]) : `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`
 }
 
 // spec: spec/architecture.md#hub-session-ask
@@ -1930,7 +2193,7 @@ function notAllowedForUser(feature: string): string {
 }
 
 // spec: spec/architecture.md#hub-session-onupdate
-function bounded(known: Map<number, unknown>): void {
+function bounded(known: Map<number, unknown> | Set<number>): void {
   for (const key of known.keys()) {
     if (known.size <= maxPrompted) return
     known.delete(key)
@@ -1965,6 +2228,28 @@ async function withinTime(work: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined
   await Promise.race([work, new Promise<void>(resolve => (timer = setTimeout(resolve, ms)))])
   clearTimeout(timer)
+}
+
+// spec: spec/architecture.md#hub-session-readrecord
+function sessionLimit(claude: QuotaLimit | undefined, agents: (QuotaLimit | undefined)[], now: number, answerRequestAt: number): SessionLimit | undefined {
+  if (claude !== undefined && claude.resetsAt > now) return {...claude, of: "claude"}
+  const answered = (limit: QuotaLimit): boolean => limit.kind !== undefined && accountLimits.includes(limit.kind) && limit.at < answerRequestAt
+  const limited = agents.filter((limit): limit is QuotaLimit => limit !== undefined && limit.resetsAt > now && !answered(limit))
+  if (limited.length === 0) return undefined
+  const earliest = limited.reduce((first, limit) => (limit.resetsAt < first.resetsAt ? limit : first))
+  return {...earliest, of: "agents", count: limited.length}
+}
+
+// spec: spec/api.md#list-of-sessions
+function limitText(limit: SessionLimit, organizationType: string | undefined): string {
+  const of = limit.of === "agents" ? ` of ${limit.count} agent${limit.count === 1 ? "" : "s"}` : ""
+  return `${limitName(limit.kind, organizationType)}${of} until ${utcMinutes(limit.resetsAt)}`
+}
+
+// spec: spec/api.md#list-of-sessions
+function limitName(kind: string | undefined, organizationType: string | undefined): string {
+  if (kind === "seven_day_sonnet" && (organizationType === "claude_pro" || organizationType === "claude_enterprise")) return "weekly limit"
+  return (kind === undefined ? undefined : limitNames.get(kind)) ?? "usage limit"
 }
 
 // spec: spec/api.md#list-of-sessions
@@ -2005,10 +2290,8 @@ function quoteOf(quoted: T.ChatItem | undefined, text: string): Parameters<typeo
 }
 
 // spec: spec/architecture.md#hub-quoteof
-function endLine(figures: string | undefined, {fiveHour, week}: Limits, machine: Machine | undefined): string {
-  const now = Date.now() / 1_000
-  const current = (window: LimitWindow | undefined): LimitWindow | undefined => (window !== undefined && window.resetsAt > now ? window : undefined)
-  return small([`Done${figures === undefined ? "" : ` in ${figures}`}`, ...limitParts({fiveHour: current(fiveHour), week: current(week)}), ...machineParts(machine)].join(" · "))
+function endLine(figures: string | undefined, {week}: Limits, machine: Machine | undefined): string {
+  return small([`Done${figures === undefined ? "" : ` in ${figures}`}`, ...weekParts(week, Date.now() / 1_000), ...machineParts(machine)].join(" · "))
 }
 
 // spec: spec/architecture.md#hub-quoteof
@@ -2071,6 +2354,15 @@ function goalOf(value: unknown): Goal | undefined {
 function isReport(value: unknown): value is GoalReport {
   const {status, reason} = (value ?? {}) as {status?: unknown; reason?: unknown}
   return (status === "completed" || status === "blocked" || status === "failed") && (reason === undefined || typeof reason === "string")
+}
+
+// spec: spec/architecture.md#hub-session-withdraw
+function deletedBySender({deletedChatItem: {chatItem}, toChatItem}: T.ChatItemDeletion): T.GroupMember | undefined {
+  const {chatDir} = chatItem
+  if (chatDir.type !== "groupRcv") return undefined
+  const mark = toChatItem?.chatItem.meta.itemDeleted
+  const bySender = mark === undefined || mark.type === "deleted" || (mark.type === "moderated" && mark.byGroupMember.groupMemberId === chatDir.groupMember.groupMemberId)
+  return bySender ? chatDir.groupMember : undefined
 }
 
 // spec: spec/architecture.md#hub-session-goal

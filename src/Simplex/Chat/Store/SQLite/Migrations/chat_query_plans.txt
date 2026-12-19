@@ -9062,6 +9062,14 @@ Query: SELECT user_contact_link_id, conn_req_contact, short_link_contact, short_
 Plan:
 SEARCH user_contact_links USING INDEX idx_user_contact_links_group_id (group_id=?)
 
+Query: SELECT user_id FROM contacts WHERE send_rcpts IS NOT NULL
+Plan:
+SCAN contacts
+
+Query: SELECT user_id FROM groups WHERE send_rcpts IS NOT NULL
+Plan:
+SCAN groups
+
 Query: SELECT user_id FROM users WHERE local_display_name = ?
 Plan:
 SEARCH users USING COVERING INDEX sqlite_autoindex_users_2 (local_display_name=?)
@@ -9341,6 +9349,10 @@ SEARCH contacts USING INTEGER PRIMARY KEY (rowid=?)
 Query: UPDATE contacts SET send_rcpts = NULL
 Plan:
 SCAN contacts
+
+Query: UPDATE contacts SET send_rcpts = NULL WHERE user_id = ?
+Plan:
+SEARCH contacts USING INDEX sqlite_autoindex_contacts_2 (user_id=?)
 
 Query: UPDATE contacts SET ui_themes = ?, updated_at = ? WHERE user_id = ? AND contact_id = ?
 Plan:
@@ -9623,6 +9635,10 @@ SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 Query: UPDATE groups SET send_rcpts = NULL
 Plan:
 SCAN groups
+
+Query: UPDATE groups SET send_rcpts = NULL WHERE user_id = ?
+Plan:
+SEARCH groups USING INDEX sqlite_autoindex_groups_2 (user_id=?)
 
 Query: UPDATE groups SET silently_removed = 1, updated_at = ? WHERE group_id = ?
 Plan:

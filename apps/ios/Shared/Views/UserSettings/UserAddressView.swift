@@ -216,7 +216,7 @@ struct UserAddressView: View {
                 if let d = chatModel.currentUser?.profile.contactDomain?.domain {
                     Label("\(d)", systemImage: "at")
                 } else {
-                    Label("Get SimpleX name (BETA)", systemImage: "at")
+                    Label("Get SimpleX name", systemImage: "at")
                 }
             }
         } header: {
