@@ -37,6 +37,8 @@ msgPart :: Text -> MsgPart
 -- the continuations only when there are at most maxMoreParts
 eventText ::
   ChatMsgEvent e -> Maybe (Text, Maybe (NonEmpty MsgPart), Text -> Maybe (NonEmpty MsgPart) -> ChatMsgEvent e)
+-- moreParts = Just _ in x.msg.new or x.msg.update: a pattern match, checked before eventText
+hasMoreParts :: ChatMsgEvent e -> Bool
 eventMoreParts :: ChatMsgEvent e -> Maybe (NonEmpty MsgPart)
 -- the texts after the start that match the parts, in order, up to the first that does not match
 partsAfter :: Text -> NonEmpty MsgPart -> Text -> [Text]
@@ -363,6 +365,11 @@ Bots:
 - The directory bot reads a new item as a command (`apps/simplex-directory-service/src/Directory/Events.hs`).
   - It ignores updates.
   - Its commands fit one block.
+- The broadcast bot holds a publisher's item with `itemPartial` in memory, by its item id and its content.
+  - It broadcasts the item at its `chatItemUpdated` without `itemPartial`, with the whole text.
+  - The publisher's next new message broadcasts the held item first, as it is (D26).
+  - An item without `itemPartial` is broadcast as before.
+  - Code: `apps/simplex-broadcast-bot/src/Broadcast/Bot.hs`, `broadcastBot`.
 
 ## 5. Database
 
@@ -415,6 +422,8 @@ Design choices of the build:
 18. A signed event is encoded with the limit `maxSignedMsgLength`, which leaves room for its signature.
     So a signed message that fits one block only without its signature is split; on master it was not delivered.
 19. `assertMsgTextLength` counts characters only for a text over 16,000 bytes in UTF-8.
+20. `headStart` and `eventMoreParts` call `eventText` only for an event with `moreParts`.
+    For a received message without them, both return at a pattern match and build nothing.
 
 `Protocol.hs` (section 1.1 and section 4):
 - the types and tags;
@@ -479,6 +488,10 @@ Plugin `src/messages.ts`:
 Support bot `src/bot.ts`, `src/index.ts`:
 - `onGrokNewChatItems`, `onGrokChatItemUpdated`: Grok's items with `itemPartial` held until their update without it;
   the customer's next message in the group drops them (section 4).
+
+Broadcast bot `apps/simplex-broadcast-bot/src/Broadcast/Bot.hs`:
+- `broadcastBot`: a publisher's item with `itemPartial` held until its update without it (section 4).
+  The publisher's next new message broadcasts the held item first.
 
 `bots/src/API/Docs/Types.hs`:
 - `CIMeta`: the description of `itemPartial`.
@@ -586,6 +599,8 @@ Bots (U4, D20, D26):
 - support bot `bot.test.ts`:
   - "long message: Grok answers once, at the update with its whole text";
   - "long message whose rest never comes: Grok answers the customer's next message with its start in history".
+- broadcast bot `tests/Bots/BroadcastTests.hs`:
+  - "should broadcast long message whole": a subscriber receives the publisher's 15,999 characters whole.
 
 Apps:
 - R11, D15, D16: the same title, text and buttons for an image in both apps; Send as file calls its action.
