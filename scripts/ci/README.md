@@ -112,14 +112,28 @@ and armv7a for android.
 #### kotlin
 
 - Globs: `BUILD_CHANGES["kotlin"]` in packages_release.py.
-- CI: the Linux apps job, steps "Build and test Kotlin apps" and "Compare desktop snapshots";
+- CI: the Linux apps job, steps "Build and test Kotlin apps", "Compare desktop snapshots"
+  and "Shrink and obfuscate the Android app";
   a render that differs from its reference ([desktop snapshots](../../docs/contributing/TESTS.md#desktop-snapshots))
   fails the job, and the renders and diffs are uploaded as `desktop-snapshots`.
   On a push to master or stable, the job runs these steps alone.
+- CI, R8: step "Shrink and obfuscate the Android app" runs R8 on the release builds of both flavors,
+  as releases are built, and fails on an R8 error.
+  On a `v*` tag, which runs no Linux apps job, build-linux runs a step of the same name,
+  and its step "Upload Android mappings" adds R8's mapping of each flavor to the release:
+
+  | Asset | Decodes |
+  |---|---|
+  | `simplex-android-foss-mapping.txt.gz` | the release's APKs and F-Droid's APKs, of both ABIs |
+  | `simplex-android-google-mapping.txt.gz` | the app from Google Play; the bundle also contains it for Play Console |
+
+  The mapping decodes a stack trace of its build: `retrace <mapping.txt> <trace>`,
+  with retrace of the Android SDK's command-line tools.
 - Local:
   ```sh
   cd apps/multiplatform
   ./gradlew --no-daemon --max-workers=1 -Psimplex.assets.dir=../../assets :common:desktopTest :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy :android:compileGoogleDebugKotlin :android:testFossDebugUnitTest
+  ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets :android:minifyFossReleaseWithR8 :android:minifyGoogleReleaseWithR8
   ```
   JDK 17 and an Android SDK in ANDROID_HOME are required, and on Linux fontconfig's `fc-cache` for `FallbackFontTest`
   and, for the snapshots, the fonts of the step "Install tools" of the Linux apps job.
@@ -373,7 +387,7 @@ gh workflow run android-emu.yml --ref <branch> -f claude=true
 
 A newer run of a workflow on the same branch cancels the older one.
 
-Each run uploads the app it built, for manual tests, as an artifact kept 14 days: `ios-sim-app` (SimpleX.app.tar.gz, for the iOS simulator on an Apple-silicon Mac), `desktop-app` (desktop-app.tar.gz, for Linux x86-64) and `android-app` (the debug APK, arm64-v8a only), with `armv7a` also `android-app-armeabi-v7a` (the debug APK, armeabi-v7a only, installed beside the released app as SimpleX Debug). The run's page lists it under Artifacts; `gh run download <run id> -n <artifact>` downloads it.
+Each run uploads the app it built, for manual tests, as an artifact kept 14 days: `ios-sim-app` (SimpleX.app.tar.gz, for the iOS simulator on an Apple-silicon Mac), `desktop-app` (desktop-app.tar.gz, for Linux x86-64) and `android-app` (the release APK, shrunk and obfuscated by R8 and signed with a key made for the run, arm64-v8a only), with `armv7a` also `android-app-armeabi-v7a` (the debug APK, armeabi-v7a only, installed beside the released app as SimpleX Debug). The run's page lists it under Artifacts; `gh run download <run id> -n <artifact>` downloads it.
 
 `scripts/ci/wait-runs.py [<commit>]` waits until every run for a commit, HEAD by default, has completed, then prints each run and the jobs that did not succeed. If the commit has no runs, it waits for the first one, without a time limit.
 
@@ -383,7 +397,7 @@ An agent that runs these workflows in a fork follows [app-tests-agent.md](app-te
 
 | Run | iOS | Desktop | Android |
 |---|---|---|---|
-| Scripted test, builds reused | about 25 min, plus the wait for a macOS runner, which the team's builds share (minutes to an hour) | about 15 min | about 11 min |
+| Scripted test, builds reused | about 25 min, plus the wait for a macOS runner, which the team's builds share (minutes to an hour) | about 15 min | about 15 min |
 | The core rebuilt, after Haskell changes | 30–45 min more | about 25 min more | about 27 min more |
 | With the test backend | 20–45 min more when it is rebuilt, then about 10 min to start | about 30 min more when it is rebuilt, then a few minutes to start | as desktop, whose backend it shares |
 | With Claude on the smoke plan | 10–15 min more | about 4 min more | about 5 min more |
