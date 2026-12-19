@@ -158,7 +158,7 @@ object NtfManager {
         notify(0, summary)
       }
     }
-    if (iconImage != null && cachedIcon == null) updateLargeIcon(chatId.hashCode(), builder, iconImage, 0)
+    if (iconImage != null && cachedIcon == null) updateLargeIcon(chatId.hashCode(), builder, iconImage)
   }
 
   fun notifyCallInvitation(invitation: RcvCallInvitation): Boolean {
@@ -204,9 +204,10 @@ object NtfManager {
       generalGetString(MR.strings.notification_preview_somebody)
     else
       invitation.contact.displayName
-    val iconImage = image.takeIf { previewMode != NotificationPreviewMode.HIDDEN.name }
-    val cachedIcon = iconImage?.let(::cachedNotificationIcon)
-    val largeIcon = cachedIcon?.asAndroidBitmap() ?: BitmapFactory.decodeResource(context.resources, R.drawable.icon)
+    val largeIcon = if (image == null || previewMode == NotificationPreviewMode.HIDDEN.name)
+      BitmapFactory.decodeResource(context.resources, R.drawable.icon)
+    else
+      cachedNotificationIcon(image)?.asAndroidBitmap() ?: BitmapFactory.decodeResource(context.resources, R.drawable.icon)
 
     ntfBuilder = ntfBuilder
       .setContentTitle(title)
@@ -220,24 +221,20 @@ object NtfManager {
     val notification = ntfBuilder.build()
     // This makes notification sound and vibration repeat endlessly
     notification.flags = notification.flags or NotificationCompat.FLAG_INSISTENT
-    if (iconImage != null && cachedIcon == null) iconUpdates[CallNotificationId] = ntfBuilder else iconUpdates.remove(CallNotificationId)
     with(NotificationManagerCompat.from(context)) {
       if (ActivityCompat.checkSelfPermission(SimplexApp.context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
         notify(CallNotificationId, notification)
       }
     }
-    if (iconImage != null && cachedIcon == null) updateLargeIcon(CallNotificationId, ntfBuilder, iconImage, NotificationCompat.FLAG_INSISTENT)
     return true
   }
 
-  private fun updateLargeIcon(id: Int, builder: NotificationCompat.Builder, image: String, flags: Int) {
+  private fun updateLargeIcon(id: Int, builder: NotificationCompat.Builder, image: String) {
     withBGApi {
       val icon = notificationIcon(image, appPictureScope)
       synchronized(iconUpdates) {
         if (iconUpdates.remove(id, builder) && icon != null && manager.activeNotifications.any { it.id == id } && ActivityCompat.checkSelfPermission(SimplexApp.context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-          val notification = builder.setLargeIcon(icon.asAndroidBitmap()).setOnlyAlertOnce(true).build()
-          notification.flags = notification.flags or flags
-          NotificationManagerCompat.from(context).notify(id, notification)
+          NotificationManagerCompat.from(context).notify(id, builder.setLargeIcon(icon.asAndroidBitmap()).setOnlyAlertOnce(true).build())
         }
       }
     }
@@ -276,7 +273,6 @@ object NtfManager {
   }
 
   fun cancelCallNotification() {
-    iconUpdates.remove(CallNotificationId)
     manager.cancel(CallNotificationId)
   }
 
