@@ -5,7 +5,7 @@
 # Screenshots, trees and a log of every command (steps.log) go to UI_OUT, and logcat to UI_OUT/app.log.
 #
 #   ui start <apk> [<setting>=<value>...]
-#                                 install the app, give a debug build the settings (OneHandUI, NetworkSMPProxyMode,
+#                                 install the app, give it the settings (OneHandUI, NetworkSMPProxyMode,
 #                                 DeveloperTools, LogLevel), and start it with logcat
 #   ui shot <name>                save UI_OUT/NN-<name>.png, NN-<name>.xml (the tree) and NN-<name>.txt, and print the text on screen
 #   ui text                       print the text on screen, one element per line after its centre x,y
@@ -35,8 +35,9 @@ unset CLAUDE_CODE_OAUTH_TOKEN
 : "${UI_OUT:?UI_OUT must be the output directory}"
 # Claude Code's Bash tool builds its own PATH, without the SDK that install-sdk.sh put on the job's
 PATH=${ANDROID_HOME:?ANDROID_HOME must be the SDK from install-sdk.sh}/platform-tools:$PATH
-package=chat.simplex.app
-prefs_file=$package.SIMPLEX_APP_PREFS.xml
+package=${APP_PACKAGE:-chat.simplex.app}
+data=/data/data/$package
+prefs_file=chat.simplex.app.SIMPLEX_APP_PREFS.xml
 # the button that opens New chat, in the toolbar or floating, whenever the chat list shows
 chat_list_button="Start new chat"
 state=${UI_STATE:-${RUNNER_TEMP:-/tmp}/ui}
@@ -128,13 +129,15 @@ launch() {
   adb shell am start -W -n "$activity"
 }
 
-# A debug build lets run-as rewrite its preferences while the app is stopped; the file is read back to check the write.
+# adbd runs as root (emulator.sh) and rewrites the preferences while the app is stopped, then gives them back to the
+# app's user; the file is read back to check the write.
 set_prefs() {
+  local prefs=$data/shared_prefs
   adb shell am force-stop "$package"
-  adb shell "run-as $package cat shared_prefs/$prefs_file 2> /dev/null" > "$state/prefs.xml" || true
+  adb shell "cat $prefs/$prefs_file 2> /dev/null" > "$state/prefs.xml" || true
   python3 "$here/prefs.py" "$state/prefs.xml" "$@" > "$state/prefs-new.xml"
-  adb shell "run-as $package sh -c 'mkdir -p shared_prefs && cat > shared_prefs/$prefs_file'" < "$state/prefs-new.xml"
-  if ! adb shell "run-as $package cat shared_prefs/$prefs_file" | cmp -s - "$state/prefs-new.xml"; then
+  adb shell "mkdir -p $prefs && cat > $prefs/$prefs_file && chown -R \$(stat -c %u:%g $data) $prefs && restorecon -RF $prefs" < "$state/prefs-new.xml"
+  if ! adb shell "cat $prefs/$prefs_file" | cmp -s - "$state/prefs-new.xml"; then
     echo "error: the app's preferences are not what was written"
     return 1
   fi
@@ -146,12 +149,7 @@ start() {
   adb install -r -t -g "$apk"
   log "installed in $((SECONDS - started)) s"
   if [ $# -gt 0 ]; then
-    # a release build isn't debuggable, so run-as can't reach its preferences
-    if adb shell run-as "$package" true 2> /dev/null; then
-      set_prefs "$@"
-    else
-      log "start: $package is not debuggable, so it keeps its default settings, not $*"
-    fi
+    set_prefs "$@"
   fi
   adb logcat -c
   setsid adb logcat -v threadtime < /dev/null >> "$UI_OUT/app.log" 2>&1 &

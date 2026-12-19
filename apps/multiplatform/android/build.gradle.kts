@@ -59,7 +59,7 @@ android {
             manifestPlaceholders["provider_authorities"] = "chat.simplex.app${rootProject.extra["application_id.suffix"]}.provider"
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -76,11 +76,6 @@ android {
     externalNativeBuild {
         cmake {
             path(File("../common/src/commonMain/cpp/android/CMakeLists.txt"))
-        }
-    }
-    buildTypes {
-        getByName("release") {
-            isMinifyEnabled = false
         }
     }
     buildFeatures {

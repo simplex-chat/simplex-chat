@@ -1,0 +1,64 @@
+name: nix-cache
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - flake.nix
+      - flake.lock
+      - cabal.project
+      - scripts/nix/**
+      - scripts/ci/android/build-core.sh
+      - .github/workflows/nix-cache.yml
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Nix store of the Android ${{ matrix.arch }} core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, armv7a]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Restore Nix store from cache
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/nix-cache
+          key: nix-android-${{ matrix.arch }}-${{ hashFiles('flake.nix', 'flake.lock', 'cabal.project', 'scripts/nix/**') }}
+          restore-keys: nix-android-${{ matrix.arch }}-
+
+      - name: Build core library
+        if: steps.restore.outputs.cache-hit != 'true'
+        env:
+          NIX_CACHE_DIR: /home/runner/nix-cache
+          NIX_CACHE_SAVE: /home/runner/nix-cache-new
+        run: |
+          scripts/ci/android/build-core.sh ~/core/android-core-${{ matrix.arch }}.tar.gz ${{ matrix.arch }}
+          rm -rf ~/nix-cache
+          mv ~/nix-cache-new ~/nix-cache
+
+      - name: Save Nix store to cache
+        if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/nix-cache
+          key: ${{ steps.restore.outputs.cache-primary-key }}

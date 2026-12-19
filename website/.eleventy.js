@@ -463,7 +463,6 @@ module.exports = function (ty) {
   ty.addPassthroughCopy("src/docs/*.png")
   ty.addPassthroughCopy("src/docs/images")
   ty.addPassthroughCopy("src/docs/guide/images")
-  ty.addPassthroughCopy("src/docs/guide/diagrams")
   ty.addPassthroughCopy("src/docs/themes")
   ty.addPassthroughCopy("src/docs/protocol/diagrams")
   ty.addPassthroughCopy("src/docs/protocol/*.json")

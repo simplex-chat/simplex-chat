@@ -5538,6 +5538,7 @@ sealed class Format {
   @Serializable @SerialName("modal") class Modal(val modalName: String, val text: String): Format() {
     companion object {
       const val Description = "description"
+      const val Message = "message"
     }
   }
   @Serializable @SerialName("email") class Email: Format()

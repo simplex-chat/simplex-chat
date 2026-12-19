@@ -1142,6 +1142,7 @@
     <string name="prohibit_message_reactions">Proibir reações.</string>
     <string name="custom_time_picker_custom">personalizado</string>
     <string name="whats_new_read_more">Ler mais</string>
+    <string name="whats_new_learn_more">Saiba mais.</string>
     <string name="v5_1_self_destruct_passcode_descr">Todos seus dados são apagados quando inserido.</string>
     <string name="v5_1_message_reactions_descr">Finalmente, nós os temos! 🚀</string>
     <string name="v5_1_message_reactions">Reações</string>
@@ -2504,14 +2505,14 @@
     <string name="chat_link_from_owner">(do proprietário)</string>
     <string name="full_link_button_text">Link completo</string>
     <string name="relay_test_step_get_link">Obter link</string>
-    <string name="get_simplex_name_beta">Obter nome SimpleX (BETA)</string>
+    <string name="get_simplex_name_beta">Obter nome SimpleX</string>
     <string name="get_started">Iniciar</string>
     <string name="chat_banner_group">Grupo</string>
     <string name="cant_send_message_group_deleted">o grupo foi excluído</string>
     <string name="chat_link_group">Link do grupo</string>
     <string name="group_webpage">Página web do grupo</string>
     <string name="help_and_support">Ajuda e suporte</string>
-    <string name="register_test_name">Como registrar um nome de teste</string>
+    <string name="names_registered_at">Os nomes podem ser registrados em</string>
     <string name="web_page_url_placeholder">https://</string>
     <string name="close_behavior_dialog_text">Se você escolher Fechar, as mensagens não serão recebidas.\nVocê pode alterar isso posteriormente nas configurações de Aparência.</string>
     <string name="down_migration_warning_chat_relays">Se você entrou ou criou canais, eles deixarão de funcionar permanentemente.</string>
@@ -2738,7 +2739,7 @@
     <string name="unsupported_connection_link">Link de conexão não suportado</string>
     <string name="simplex_name_unconfirmed">Nome não confirmado</string>
     <string name="your_public_address">Seu endereço público</string>
-    <string name="simplex_name_unconfirmed_desc">O nome SimpleX %1$s está registrado, mas não está associado ao perfil. Se você for o proprietário, adicione-o ao perfil do endereço ou canal.</string>
+    <string name="simplex_name_unconfirmed_desc">O nome SimpleX %1$s está registrado, mas não está associado ao perfil. Se você o registrou, adicione-o ao perfil do endereço ou canal.</string>
     <string name="not_connected_to_server_to_receive_messages_no_sub">Você não está conectado ao servidor usado para receber mensagens desta conexão (sem assinatura).</string>
     <string name="link_requires_newer_app_version_please_upgrade">Este link requer uma versão mais recente do aplicativo. Atualize o aplicativo ou peça ao contato um link compatível.</string>
     <string name="group_link_requires_newer_version">Este grupo requer uma versão mais recente do aplicativo. Atualize-o para participar.</string>
@@ -2812,7 +2813,6 @@
     <string name="badge_unverified_desc">Não foi possível verificar este selo, que pode não ser legítimo.</string>
     <string name="badge_unknown_key_desc">O selo é assinado com uma chave que esta versão do aplicativo não reconhece. Atualize o aplicativo para verificar este selo.</string>
     <string name="group_invitations">Convites em grupo</string>
-    <string name="countdown_hrs_min_sec">%1$02d hrs %2$02d min %3$02d seg</string>
     <string name="badges_price_monthly">%1$s/mês</string>
     <string name="badges_price_annual">%1$s/ano</string>
     <string name="badges_period_one_month">1 mês</string>
@@ -2845,7 +2845,6 @@
     <string name="badges_shown_on_your_profile">exibido no seu perfil</string>
     <string name="badges_support_simplex_body">Obtenha um selo para enviar arquivos maiores (2-5 GB) que ficam disponíveis por mais tempo (7-21 dias) e para exibi-lo no seu perfil.</string>
     <string name="badges_how_it_works_p2">Para provar a um contato ou servidor que você possui um selo, o aplicativo gera uma nova prova que revela apenas o tipo de selo e a data de expiração, arredondada para uma semana.</string>
-    <string name="simplex_name_sales_footer">Investidores que apoiam o projeto por meio de financiamento coletivo podem reservar nomes antes do início das vendas:</string>
     <string name="info_row_file_expires">Arquivo disponível até</string>
     <string name="file_expired">Arquivo expirado</string>
     <string name="large_file_incognito">Não é possível enviar arquivos com mais de %1$s em conversas anônimas.</string>
@@ -2860,11 +2859,13 @@
     <string name="badges_remind_me_later">Lembrar mais tarde</string>
     <string name="badges_billing_footer_subscribe">Renova em %1$s. Cancele quando quiser.</string>
     <string name="badges_savings">Economize %1$s</string>
-    <string name="simplex_name_sales">A venda de nomes no SimpleX começa em</string>
     <string name="badges_support_ended">Seu selo expirou</string>
     <string name="badges_level_supporter">Apoiador</string>
     <string name="supporter_badge">selo de apoiador</string>
     <string name="v7_1_supporter_badge_title">Selos de apoiador</string>
+    <string name="v7_1_simplex_names">Nomes públicos SimpleX</string>
+    <string name="v7_1_simplex_names_descr">O registro abre em 12 de dezembro.</string>
+    <string name="v7_1_simplex_names_open_descr">O registro está aberto.</string>
     <string name="supporter_perks">Benefícios para apoiadores</string>
     <string name="badges_support_simplex_title">Apoie o SimpleX</string>
     <string name="badges_banner_title">Apoie o SimpleX</string>
@@ -2881,8 +2882,6 @@
     <string name="badges_error_code_invalid">Este código não foi reconhecido.</string>
     <string name="badges_error_already_active">Este perfil já tem um selo.</string>
     <string name="badges_error_rate_limited">Muitas tentativas. Tente novamente mais tarde.</string>
-    <string name="until_register_simplex_domain">até que você possa registrar um domínio SimpleX</string>
-    <string name="update_app_register_simplex_domain">Atualize o aplicativo para registrar um domínio SimpleX.</string>
     <string name="badges_why_simplex_is_built">Por que o SimpleX foi criado.</string>
     <string name="badges_banner_dismiss_message">Você pode apoiar o SimpleX mais tarde, nas configurações.</string>
     <string name="large_file_requires_badge">Você precisa de %1$s para enviar arquivos com mais de %2$s.</string>
