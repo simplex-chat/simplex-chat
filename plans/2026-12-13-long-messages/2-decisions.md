@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D26 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D27 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -52,6 +52,21 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Date: 2026-12-15.
 - Place: the SimpleX group of the session, the redesign after the review of #8555.
 - Shapes: part 3, sections 2 and 5.
+
+### D27. Split only where the message is too large
+- Decision: a message is split only where its single existing encode finds it too large for one block.
+- This holds for:
+  - sent messages;
+  - edits;
+  - items sent in history.
+- A message that fits one block is encoded once, as before.
+- Continuations stay in the chat protocol.
+  - An SMP extension that sends a large body as several SMP messages was considered and declined.
+- Date: 2026-12-19.
+- Place: the SimpleX group of the session, the owner's review of the cost of #8555.
+- Shapes:
+  - part 3, sections 1.4 and 2.2;
+  - part 3, flows 3.1 and 3.4.
 
 ### D2. Blocks: four sent
 - Decision: a message is sent in at most 4 blocks: a head and up to 3 continuations.

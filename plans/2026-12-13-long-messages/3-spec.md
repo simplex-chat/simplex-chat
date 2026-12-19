@@ -44,9 +44,9 @@ partsAfter :: Text -> NonEmpty MsgPart -> Text -> [Text]
 updateChanged :: Maybe (NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
 -- the head without olderAppsLine
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
--- the event as it is when it fits one block, or when it needs more than maxMoreParts continuations;
--- otherwise the head with the start of the text and moreParts, and the texts of the continuations
-splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> (ChatMsgEvent 'Json, [Text])
+-- for an event that its encode found too large (D27): the head with the start of the text and moreParts,
+-- and the texts of the continuations; Nothing without text to split or over maxMoreParts continuations
+splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, NonEmpty Text)
 splittableText :: MsgContent -> Maybe Text
 ```
 
@@ -62,9 +62,12 @@ splittableText :: MsgContent -> Maybe Text
 ```haskell
 -- Just True while more parts of the text are expected; omitted otherwise (D20)
 data CIMeta c d = CIMeta {..., itemPartial :: Maybe Bool}
+
+-- the continuations of a message that its encode found too large; empty for any other message
+data SndMessage = SndMessage {..., msgConts :: [SndMessage]}
 ```
 
-`SndMessage` and `RcvMessage` are as on master.
+`RcvMessage` is as on master.
 
 ### 1.3. Store, `Store/Messages.hs`
 
@@ -87,12 +90,16 @@ updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
 ### 1.4. Sending and receiving
 
 ```haskell
--- Library/Internal.hs: the continuations of a sent head, each sent on its own, in order;
--- the last with the head's notification, the others silent (D17)
-sendContactMsgConts :: Contact -> Bool -> SharedMsgId -> [Text] -> CM ()
-sendGroupMsgConts :: GroupInfo -> [GroupMember] -> Bool -> SharedMsgId -> [Text] -> CM ()
--- the results of sends to the same members, one after the other
-instance Semigroup GroupSndResult
+-- Messages/Batch.hs: a batch of messages, or one continuation;
+-- the Bool: the last continuation, with the message's notification; the others are silent (D17)
+data MsgBatch = MsgBatch ByteString [SndMessage] | MsgContBatch Bool SndMessage
+-- the continuations of a message, in order
+msgContBatches :: SndMessage -> [MsgBatch]
+
+-- Library/Internal.hs: the agent request of a batch, for one connection
+msgBatchReq :: Connection -> MsgFlags -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
+-- the continuations of a message sent alone, right after it
+deliverMsgConts :: Connection -> MsgFlags -> SndMessage -> CM ()
 
 -- Library/Subscriber.hs, local in processAgentMessageConn
 continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM ()
@@ -169,13 +176,19 @@ It is not marked "edited" and adds no version; its parts are still set, as for a
 ```
 text over 16,000 characters (a new message or an edit; not a note)
   SELargeMsg
-splitLongMsg: no continuations
-  sent as today: an event over one block fails with SELargeMsg, as on master
-splitLongMsg: continuations
-  a channel with a relay below msgContVersion
-    SELargeMsg
-  otherwise
-    each item in turn: its head, then its continuations, each on its own
+createSndMessages: the event encoded once, as on master
+  it fits one block
+    stored and sent as on master
+  too large, splitLongMsg: Nothing
+    SELargeMsg, as on master
+  too large, splitLongMsg: a head and continuations
+    the head and its continuations stored in the same transaction
+    a channel with a relay below msgContVersion
+      SELargeMsg for the whole send
+    a batched send, or rows pending for a member
+      the head ends its batch; each continuation follows in its own batch, in order
+    a message sent alone
+      the head, then deliverMsgConts
 ```
 
 ### 2.3. Continuations at any time (D25)
@@ -211,17 +224,20 @@ otherwise
 sequenceDiagram
   participant C as Library/Commands.hs
   participant I as Library/Internal.hs
+  participant B as Messages/Batch.hs
   participant A as Agent
   C->>C: assertMsgTextLength: text up to 16,000 characters, except notes
-  C->>C: splitLongMsg for each event
-  C->>C: a channel with continuations: assertRelaysMsgConts, or SELargeMsg
-  C->>I: without continuations: the items in one call, as today
-  C->>I: with continuations: for each item, its head with today's call
-  I->>A: the head
-  C->>I: sendContactMsgConts or sendGroupMsgConts
-  I->>A: each continuation on its own; the last with the head's notification
+  C->>I: the items in one call, as on master
+  I->>I: createSndMessages: each event encoded once, as on master
+  I->>I: too large: splitLongMsg; the head and its continuations stored in one transaction
+  I->>I: a channel with continuations and a relay below msgContVersion: SELargeMsg
+  I->>B: batchMessages: the head ends its batch, each continuation in its own batch
+  I->>A: the batches in order; the last continuation with the message's notification
   C->>C: saveSndChatItems: one item for each head, with the whole text
 ```
+
+A message sent alone, such as an edit to a contact, is delivered as on master.
+`sendDirectMessage_` then delivers its continuations with `deliverMsgConts`.
 
 ### 3.2. Receiving
 
@@ -265,8 +281,10 @@ flowchart LR
   I["A history item"] --> S{"A stored signed body?"}
   S -- yes --> H["the stored head, as the author signed it"]
   H --> P["the item's text after the head's start, cut by the head's lengths, while each piece matches"]
-  S -- no --> U["the current content as a new event"]
-  U --> L["splitLongMsg: a new head and its continuations"]
+  S -- no --> U["the current content as a new event, encoded once"]
+  U --> F{"Over the batch limit?"}
+  F -- no --> E["sent as on master"]
+  F -- yes --> L["splitLongMsg: a new head and its continuations"]
 ```
 
 An unsigned item whose rest is expected goes into history with the text received (D26).
@@ -356,8 +374,8 @@ Design choices of the build:
    A continuation that matches a later entry arrived out of order and is dropped with a log.
 3. The JSON keys of `MsgPart` are derived from its fields, `partLength` and `partHash`.
    `len` and `hash` as field names would clash under `-Werror=name-shadowing` (`Types.hs` has `hash`).
-4. `splitLongMsg` is total: an event that fits one block, or needs over 4, is returned as it is.
-   The existing path then refuses an event over one block with `SELargeMsg`, as on master.
+4. `splitLongMsg` runs only where an existing encode found the event too large (D27).
+   An event that needs over 4 blocks gets `Nothing`, so it is refused with `SELargeMsg`, as on master.
 5. A continuation that does not match is dropped with a log, as any other; no "bad signature" item is created.
 6. The mentions of a continuation are resolved with the mentions of the item's latest message, its head.
 7. Each continuation also updates the item's last version, so an edited item's history has the whole text.
@@ -366,16 +384,21 @@ Design choices of the build:
    So its rest from any relay completes it.
 9. A partial item is found only by the continuation that names it, by item id (D26).
    No query looks for an author's partial items, so other messages cost nothing more.
-10. `sendContactMsgConts` and `sendGroupMsgConts` take no signing: `x.msg.cont` is never signed.
+10. `createSndMessages` creates the continuations without signing: `x.msg.cont` is never signed.
 11. History sends each batch in its own agent call, as on master.
-12. A group send of several items, one of them long, sends one item at a time.
-    The results are joined by `Semigroup GroupSndResult`, so the item statuses are created as on master.
+12. A message with continuations ends its batch, and each continuation is a batch of its own.
+    So the continuations follow their head in every batched send and in the rows pending for a member.
+    The item's result is its head's; the result of a continuation does not change it.
 13. An edit of a partial item replaces its start and its parts (2.1).
     The continuations of the earlier text then match no part and are dropped.
 14. A relay requests a notification for the last continuation only when its sender requested one.
     The relay's item does not show whether the head was an edit "as new" or one that raised the priority.
     The relay also requires the last block (D17).
 15. A continuation of an item without text, such as a rejected or moderated head, is dropped and not forwarded.
+16. The relay version check of D5 is in `sendGroupSignedMessages_`, where the recipients are known.
+    It refuses the whole send before its messages are delivered.
+17. Every sender of `x.msg.new` and `x.msg.update` through `createSndMessages` splits a message that is too large.
+    The first message to a prepared contact and a broadcast now check 16,000 characters too (R10).
 
 `Protocol.hs` (section 1.1 and section 4):
 - the types and tags;
@@ -385,17 +408,28 @@ Design choices of the build:
 
 `Messages.hs`:
 - `CIMeta`, `mkCIMeta`: `itemPartial`.
+- `SndMessage`: `msgConts`.
+
+`Messages/Batch.hs`:
+- `MsgContBatch` and `msgContBatches`;
+- `batchMessages`: a message with continuations ends its batch, and its continuations follow it.
 
 `Library/Commands.hs`:
 - `assertMsgTextLength`: a text over 16,000 characters gives `SELargeMsg`.
   - It applies to sent messages and edits to contacts and groups.
+  - It applies to the first message to a prepared contact and to a broadcast.
   - It does not apply to notes or forwards.
-- `sendContactContentMessages`, `sendGroupContentMessages_`: section 2.2.
-- `APIUpdateChatItem`: the head with today's call, then its continuations.
-- `assertRelaysMsgConts`: a channel with a relay below `msgContVersion` gives `SELargeMsg`.
+- The send and edit call sites are as on master: the split is in `createSndMessages` (D27).
+- `SendMessageBroadcast`: `deliverMsgConts` after each head.
 
 `Library/Internal.hs`:
-- `sendContactMsgConts`, `sendGroupMsgConts`;
+- `createSndMessages`: on `SELargeMsg`, `splitLongMsg`, then the head and its continuations (D27);
+- `batchSendConnMessagesB`: requests by `msgBatchReq`;
+- `sendGroupSignedMessages_`:
+  - requests by `msgBatchReq`;
+  - the relay version check (D5);
+  - pending rows for the continuations, after their head;
+- `sendDirectMessage_`: `deliverMsgConts` after the head;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is;
 - `quoteContent`: the quoted text cut to 1,000 characters;
 - `sendHistory`: section 3.4;
@@ -457,6 +491,9 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - 17,000 refused with `SELargeMsg`;
   - a reply quotes 1,000 characters;
   - an edit sends the whole new text.
+- "send long message in a batch of several" (R2, D27):
+  - three messages in one send arrive in order, the long one between two short ones;
+  - the long one arrives whole.
 - "forward long message" (R5): received whole after a forward.
 - "edit of a message without parts does not write its parts" (D26), SQLite only:
   - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
