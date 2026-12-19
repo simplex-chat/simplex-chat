@@ -55,6 +55,14 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
 
+#if WASM_RT_USE_MMAP
+#ifdef _WIN32
+size_t g_native_page_size;
+#else
+__attribute__((visibility("hidden"))) size_t g_native_page_size;
+#endif
+#endif
+
 struct worker {
   sandbox *volatile session;
   Call call;
@@ -89,6 +97,12 @@ static DWORD key = TLS_OUT_OF_INDEXES;
 
 static BOOL CALLBACK create_key(PINIT_ONCE once, PVOID parameter, PVOID *context)
 {
+#if WASM_RT_USE_MMAP
+  SYSTEM_INFO system;
+
+  GetSystemInfo(&system);
+  g_native_page_size = system.dwPageSize;
+#endif
   (void)once;
   (void)parameter;
   (void)context;
@@ -121,6 +135,13 @@ static int key_created;
 
 static void create_key(void)
 {
+#if WASM_RT_USE_MMAP
+  const long page_size = sysconf(_SC_PAGESIZE);
+
+  if (page_size <= 0)
+    return;
+  g_native_page_size = (size_t)page_size;
+#endif
   key_created = pthread_key_create(&key, free) == 0;
 }
 
@@ -335,21 +356,28 @@ void w2c_wasi__snapshot__preview1_proc_exit(struct w2c_wasi__snapshot__preview1 
   wasm_rt_trap(WASM_RT_TRAP_UNREACHABLE);
 }
 
+#if WASM_RT_USE_MMAP
+static size_t reserved_bytes(uint64_t max_pages)
+{
+#if WASM_RT_MEMCHECK_GUARD_PAGES
+  (void)max_pages;
+  return GUARDED_BYTES;
+#else
+  return (size_t)max_pages * WASM_DEFAULT_PAGE_SIZE;
+#endif
+}
+#endif
+
 static int allocate_memory(wasm_rt_memory_t *memory, uint64_t initial_pages, uint64_t max_pages)
 {
   const size_t initial = (size_t)initial_pages * WASM_DEFAULT_PAGE_SIZE;
 #if !WASM_RT_USE_MMAP
-  const size_t reserved = initial;
   uint8_t *data = calloc(initial, 1);
 
   if (!data)
     return 0;
 #else
-#if WASM_RT_MEMCHECK_GUARD_PAGES
-  const size_t reserved = GUARDED_BYTES;
-#else
-  const size_t reserved = (size_t)max_pages * WASM_DEFAULT_PAGE_SIZE;
-#endif
+  const size_t reserved = reserved_bytes(max_pages);
   uint8_t *data;
 
 #ifdef _WIN32
@@ -369,7 +397,6 @@ static int allocate_memory(wasm_rt_memory_t *memory, uint64_t initial_pages, uin
 #endif
 #endif
   memory->data = data;
-  memory->data_end = data + reserved;
   memory->page_size = WASM_DEFAULT_PAGE_SIZE;
   memory->pages = initial_pages;
   memory->max_pages = max_pages;
@@ -385,7 +412,7 @@ static void free_memory(wasm_rt_memory_t *memory)
 #elif defined(_WIN32)
   VirtualFree(memory->data, 0, MEM_RELEASE);
 #else
-  munmap(memory->data, (size_t)(memory->data_end - memory->data));
+  munmap(memory->data, reserved_bytes(memory->max_pages));
 #endif
 }
 
@@ -1068,7 +1095,7 @@ static LONG CALLBACK fault_exception(PEXCEPTION_POINTERS exception)
     return EXCEPTION_CONTINUE_SEARCH;
   session = current();
   address = (const uint8_t *)record->ExceptionInformation[1];
-  if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data_end)
+  if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data + GUARDED_BYTES)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
   return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -1103,7 +1130,7 @@ static void fault_signal(int signal, siginfo_t *info, void *context)
   sandbox *session = current();
   struct sigaction fallback;
 
-  if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data_end)
+  if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data + GUARDED_BYTES)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
   if (previous->sa_handler != SIG_DFL && previous->sa_handler != SIG_IGN) {
     chain(previous, signal, info, context);

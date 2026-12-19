@@ -1,4 +1,4 @@
-{ pkgs, patches ? "" }:
+{ pkgs }:
 let
   lib = pkgs.lib;
   sources = builtins.fromJSON (builtins.readFile ../../cbits/media-sandbox/tools/sources.json);
@@ -37,13 +37,11 @@ let
 
   wasm2c = pkgs.stdenv.mkDerivation {
     pname = "wasm2c";
-    version = "1.0.42";
+    version = "1.0.42-unstable-2026-12-15";
     src = pkgs.runCommand "wabt-source" { } ''
       mkdir -p $out
       ${copyLibraries "$out"}
     '' + "/wabt";
-    patches = lib.filesystem.listFilesRecursive ../../cbits/media-sandbox/patches/wabt;
-    patchFlags = [ "-p1" "-F0" ];
     nativeBuildInputs = [ pkgs.cmake pkgs.python3 ];
     cmakeFlags = [ "-DBUILD_TESTS=OFF" "-DBUILD_LIBWASM=OFF" "-DWITH_WASI=OFF" ];
     buildPhase = "cmake --build . --target wasm2c --parallel $NIX_BUILD_CORES";
@@ -54,7 +52,7 @@ let
     cp -R ${../../cbits/media-sandbox} sandbox
     chmod -R u+w sandbox
     ${copyLibraries "sandbox"}
-    ${lib.optionalString (patches != "") "SANDBOX_PATCHES=${lib.escapeShellArg patches} "}WASI_SDK=${wasiSdk} WASM2C=${wasm2c}/bin/wasm2c bash sandbox/tools/generate.sh
+    WASI_SDK=${wasiSdk} WASM2C=${wasm2c}/bin/wasm2c bash sandbox/tools/generate.sh
     mkdir -p $out
     cp sandbox/generated/image-wasm.c sandbox/generated/image-wasm.h sandbox/generated/profiles.h $out/
   '';

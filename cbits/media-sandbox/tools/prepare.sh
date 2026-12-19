@@ -21,14 +21,14 @@ if [ -z "${WASI_SDK:-}" ]; then
   [ -x "$WASI_SDK/bin/clang" ] || "$root/tools/wasi-sdk.sh" "$WASI_SDK"
 fi
 if [ -z "${WASM2C:-}" ]; then
-  wasm2c=$root/generated/wasm2c-$({ grep '"wabt' "$root/tools/sources.json"; cat "$root"/patches/wabt/*.patch; } | sha256 | cut -c1-16)-$host
+  wasm2c=$root/generated/wasm2c-$(grep '"wabt' "$root/tools/sources.json" | sha256 | cut -c1-16)-$host
   export WASM2C=$wasm2c/out/wasm2c
   [ -x "$WASM2C" ] || "$root/tools/wasm2c.sh" "$wasm2c"
 fi
 inputs=
 if tree=$(git -C "$root" rev-parse HEAD:./ 2> /dev/null) && changes=$(git -C "$root" status --porcelain --ignore-submodules=none -- . 2> /dev/null) &&
   [ -z "$changes" ]; then
-  inputs="$tree ${SANDBOX_PATCHES-*} $WASI_SDK $WASM2C"
+  inputs="$tree $WASI_SDK $WASM2C"
 fi
 if [ -n "$inputs" ] && [ -e "$root/generated/image-wasm.c" ] && [ "$(cat "$root/generated/inputs" 2> /dev/null)" = "$inputs" ]; then
   echo "the module is generated from these sources"

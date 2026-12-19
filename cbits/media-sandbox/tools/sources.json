@@ -1,15 +1,15 @@
 {
-  "hs-jpeg-turbo": {"url": "https://github.com/simplex-chat/hs-jpeg-turbo", "rev": "d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c", "hash": "sha256-uQYgNzK9WChXf+5aZCALXWMHGYZ5+STLQ/ls+qd1Wgc="},
-  "hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg": {"url": "https://github.com/mozilla/mozjpeg", "rev": "08265790774cd0714832c9e675522acbe5581437", "hash": "sha256-MmlvV8FxLIAZ38mNsbAuZxLl6JgX9vJ1SFDw0WSi82s="},
+  "hs-jpeg-turbo": {"url": "https://github.com/simplex-chat/hs-jpeg-turbo", "rev": "27e726dc5deacb2959911c336be6314b61fd0b94", "hash": "sha256-tRIuYSI9KTmoWpZh0syf0kGhpPZMXSuYgm8MjZ4Cs94="},
+  "hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg": {"url": "https://github.com/simplex-chat/mozjpeg", "rev": "adc4256ed1389004a7b301869a5927297ec46b3f", "hash": "sha256-qK8Z61aWYxmmYLtcd0TXbZERFSRMQY4r2cEbNTXqTBE="},
   "libpng": {"url": "https://github.com/pnggroup/libpng", "rev": "ee7100989ae8d66b35ba400ee489d9cfb8d72dc2", "hash": "sha256-DXn2Ojd3sZr8cy9HzRfbnEUwg9IqXObYj3npEEZmnrk="},
   "stb_image_resize": {"url": "https://github.com/nothings/stb_image_resize", "rev": "a4f303e34a92d1410d510cbe85a1781ce4b8c9fd", "hash": "sha256-wXHYmk/Bk1N4Q2RiW747JOU9GlUFrx6secWqE5SwCYw="},
-  "libwebp": {"url": "https://github.com/simplex-chat/libwebp", "rev": "68dd1c3040d500f56fe7ffb754b1813fb64b5887", "hash": "sha256-21V4uixwInU2PPseoo2KW0lBtSRYmzGLo9Smdjz9CJc="},
-  "wuffs": {"url": "https://github.com/google/wuffs-mirror-release-c", "rev": "3bbda65fd6e7266f6cd80bc48f0c7ebce4e8f24b", "hash": "sha256-fsvJf1VgSAyoGSJO+lohFM++q8hHz8l5WG3EoHDphu8="},
+  "libwebp": {"url": "https://github.com/simplex-chat/libwebp", "rev": "de1243810bf6a0b4e67dd2122ea127c1d05e2774", "hash": "sha256-fpamMw0To+rkDkr794DaK5v8YGCcxzuzYoc0HurV35g="},
+  "wuffs": {"url": "https://github.com/google/wuffs-mirror-release-c", "rev": "04a296e3ba98e00bcf0476f23a996e409eddc5c6", "hash": "sha256-vceDhaj7Swq9lA23w6SsAEwiK4gtZ7Cu/bnCOtaHDRg="},
   "libtiff": {"url": "https://github.com/simplex-chat/libtiff", "rev": "d01a94be176f5f6a87f7ee1c0b32e65416aa2b4d", "hash": "sha256-60Lpg5WRfWMzlOoOUA+C6KLlYIZ+3BjXidOVqv4M2GA="},
-  "zlib": {"url": "https://github.com/madler/zlib", "rev": "99623ef7097352da7993ba614161fd6a311e046e", "hash": "sha256-o76Z0bX0K9gEm83ANQaEmlac6WfeBg4hLRzfJESU5sg="},
-  "skcms": {"url": "https://github.com/simplex-chat/skcms", "rev": "f0bbebbebb50851813e4f11d3d4b9edd2878a056", "hash": "sha256-lsubro/Rp65EZpc2b+oHghOuIlP5s6p18PczUhftnP4="},
+  "zlib": {"url": "https://github.com/madler/zlib", "rev": "3a4e51569cbdf19726935cd308e69d395d051935", "hash": "sha256-q7kWQjf/ccytPFWWfe5UyNQ6W2Kxg6DcHkLR1wzsvZk="},
+  "skcms": {"url": "https://skia.googlesource.com/skcms", "rev": "074a8d439d75df5bff2746458306f7760ee74dd8", "hash": "sha256-c7QN8uz5QPHjHnbxFukzO50MHynNZKljr+DirdJAX2E="},
   "compact-icc-profiles": {"url": "https://github.com/saucecontrol/Compact-ICC-Profiles", "rev": "bdd84663061bc4ae95ca70decff54f581e27f702", "hash": "sha256-8Bloor31uNVx71paBe2bmyPVQTXZODbmwlChyg/q45I="},
-  "wabt": {"url": "https://github.com/WebAssembly/wabt", "rev": "ff0ef7e0009402740c805a9744c09b05be063e48", "hash": "sha256-z0y8pCLTpgPc8vkmfuF/bEdjcdcNxSGKlq3RtNzQJlc="},
+  "wabt": {"url": "https://github.com/simplex-chat/wabt", "rev": "e0e3e8f9898ea11e7ad246ee49dc9a3b1777a024", "hash": "sha256-X4h2XoGxE7lvEXmEb+JZR71/l0rDlSpif/Ka+Y2j97I="},
   "wabt/third_party/picosha2": {"url": "https://github.com/okdshin/PicoSHA2", "rev": "27fcf6979298949e8a462e16d09a0351c18fcaf2", "hash": "sha256-Bs8xNiv13Mgb9l6KLMkns8QcZUAl0hllqoKnP/slBL0="},
-  "wabt/third_party/simde": {"url": "https://github.com/simd-everywhere/simde", "rev": "71fd833d9666141edcd1d3c109a80e228303d8d7", "hash": "sha256-igjDHCpKXy6EbA9Mf6peL4OTVRPYTV0Y2jbgYQuWMT4="}
+  "simde": {"url": "https://github.com/simd-everywhere/simde", "rev": "6d38a121f22760860d2afa8dd9a41f1c84e3f9f2", "hash": "sha256-gVV1oIWdBlSZwOp76PO8623Z6vJD71xUjNWu2PMDSLM="}
 }

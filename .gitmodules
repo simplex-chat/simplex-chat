@@ -25,13 +25,16 @@
 	url = https://github.com/madler/zlib
 [submodule "cbits/media-sandbox/skcms"]
 	path = cbits/media-sandbox/skcms
-	url = https://github.com/simplex-chat/skcms
+	url = https://skia.googlesource.com/skcms
 [submodule "cbits/media-sandbox/compact-icc-profiles"]
 	path = cbits/media-sandbox/compact-icc-profiles
 	url = https://github.com/saucecontrol/Compact-ICC-Profiles
 [submodule "cbits/media-sandbox/wabt"]
 	path = cbits/media-sandbox/wabt
-	url = https://github.com/WebAssembly/wabt
+	url = https://github.com/simplex-chat/wabt
 [submodule "cbits/media-sandbox/hs-jpeg-turbo"]
 	path = cbits/media-sandbox/hs-jpeg-turbo
 	url = https://github.com/simplex-chat/hs-jpeg-turbo
+[submodule "cbits/media-sandbox/simde"]
+	path = cbits/media-sandbox/simde
+	url = https://github.com/simd-everywhere/simde

@@ -26,7 +26,7 @@
       }; in
       # `appendOverlays` with a singleton is identical to `extend`.
       let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
-      let mediaSandbox = import ./scripts/nix/media-sandbox.nix { inherit pkgs; patches = builtins.getEnv "SANDBOX_PATCHES"; }; in
+      let mediaSandbox = import ./scripts/nix/media-sandbox.nix { inherit pkgs; }; in
       let sandboxCC = builtins.filter (option: option != "") (pkgs.lib.splitString " " (builtins.getEnv "SANDBOX_CC")); in
       let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc9142", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
