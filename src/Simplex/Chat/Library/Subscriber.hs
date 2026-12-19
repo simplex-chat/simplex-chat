@@ -25,6 +25,7 @@ import Control.Monad.Reader
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.ByteString.Short as SB
 import Data.Either (isLeft, lefts, partitionEithers, rights)
 import Data.Foldable (foldr', foldrM)
 import Data.Functor (($>))
@@ -4544,7 +4545,7 @@ runDeliveryJobWorker a deliveryKey Worker {doWork} = do
                                       | IS.member bid issued = VRRef bid
                                       | otherwise = VRValue (Just bid) msgBody
                                     issued' = IS.insert bid issued
-                                    connId = if k == 0 then aConnId conn else B.empty
+                                    connId = if k == 0 then aConnId conn else SB.empty
                                  in (k + 1, (issued', (connId, PQEncOff, MsgFlags {notification = ntf}, vor) : reqs))
                               recipientBodyPieces r =
                                 [(i, False, b) | (i, (b, ss)) <- overflowWithIds, any missing ss]

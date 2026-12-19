@@ -262,7 +262,7 @@ In apps/ios, SimpleX.xcodeproj:
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
 | SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, macOS job ios, step "Run iOS unit tests" (ios scope) |
-| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports, the app's picture funnels and its animation player, with at most five animations playing, and the refusal of a call while another handler replaces the sandbox's SIGSEGV or deadline handler, in the app's process; the share extension's picture over the memory left, with ShareModel.swift, ShareAPI.swift and SEChatState.swift of SimpleX SE also compiled into this target | SimpleX (iOS) | build.yml, macOS job ios, step "Compare iOS snapshots", `testPreviews` and `VoicePlaybackTests` only (ios scope); ios-sim, after the smoke test |
+| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports, the app's picture funnels and its animation player, with at most five animations playing, and the refusal of a call while another handler replaces the sandbox's SIGSEGV or deadline handler, in the app's process; the share extension's picture over the memory left, with ShareModel.swift, ShareAPI.swift and SEChatState.swift of SimpleX SE also compiled into this target | SimpleX (iOS) | build.yml, macOS job ios, step "Compare iOS snapshots", `testPreviews` and `VoicePlaybackTests` only (ios scope); step "Run snapshot tests with the core", `PictureSandboxTests` and the other tests of SnapshotTests (core change) |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
 A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase.
@@ -300,8 +300,8 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
   with UIKit or ImageIO outside the sites it lists, as other pictures are decoded in the core's picture sandbox,
   then `testPreviews` and `VoicePlaybackTests` on two simulators (step "Compare iOS snapshots"),
   which fails on a difference and uploads the renders and diff images as `ios-snapshots`;
-  ios-sim renders and compares at the end of the smoke test, whose step fails on a difference;
-  the renders and diff images are in its artifact `ios-sim-smoke-test`.
+  with the core, after the smoke test, it runs `PictureSandboxTests` and the other tests of SnapshotTests,
+  without renders (`core-tests.sh`).
 - Details: [ios-sim README](../../scripts/ci/ios-sim/README.md), "Snapshots".
 
 ### Tests iOS
@@ -314,7 +314,7 @@ The app built from a branch, its core included, driven on a device by scripts an
 
 | Workflow | App | Smoke test | Claude plan | README |
 |---|---|---|---|---|
-| `ios-sim` | iOS app in an iPhone simulator | onboarding<br>images sent in a group<br>snapshots | device-test-plan.md, cases per layout in claude-scope | [ios-sim](../../scripts/ci/ios-sim/README.md) |
+| `ios-sim` | iOS app in an iPhone simulator | onboarding<br>images sent in a group<br>snapshot tests of a running chat | device-test-plan.md, cases per layout in claude-scope | [ios-sim](../../scripts/ci/ios-sim/README.md) |
 | `desktop-linux` | desktop app on a virtual display, Ubuntu | two starts with OpenGL on Debian 13<br>desktopTest with snapshots<br>onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [desktop-linux](../../scripts/ci/desktop-linux/README.md) |
 | `android-emu` | debug APK in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent<br>the armeabi-v7a app on API 30: the same without images | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
 

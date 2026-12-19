@@ -58,7 +58,7 @@ import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Messaging.Agent (createConnection, joinConnection, prepareConnectionToJoin, sendMessages, vrValue)
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite
-import Simplex.Messaging.Agent.Protocol (CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
+import Simplex.Messaging.Agent.Protocol (ConnId, CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
 import Simplex.Messaging.Agent.RetryInterval
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -16059,24 +16059,24 @@ memberIdByName cc name = do
     (Only mid : _) -> pure (MemberId mid)
     _ -> fail $ "no member " <> T.unpack name
 
-relayConnIdToMember :: TestCC -> T.Text -> IO ByteString
+relayConnIdToMember :: TestCC -> T.Text -> IO ConnId
 relayConnIdToMember cc name = do
   rows <- withCCTransaction cc $ \db ->
     DB.query
       db
       "SELECT c.agent_conn_id FROM connections c JOIN group_members m ON m.group_member_id = c.group_member_id WHERE m.local_display_name = ?"
       (Only name) ::
-      IO [Only ByteString]
+      IO [Only ConnId]
   case rows of
     (Only connId : _) -> pure connId
     _ -> fail $ "no relay connection to member " <> T.unpack name
 
-agentSendBody :: TestCC -> ByteString -> ByteString -> IO ()
+agentSendBody :: TestCC -> ConnId -> ByteString -> IO ()
 agentSendBody cc connId body = do
   let ChatController {smpAgent} = chatController cc
   runExceptT (sendMessages smpAgent [(connId, PQEncOff, MsgFlags False, vrValue body)]) >>= either (fail . show) (const $ pure ())
 
-lastSndMsgFlags :: TestCC -> ByteString -> Int -> IO [T.Text]
+lastSndMsgFlags :: TestCC -> ConnId -> Int -> IO [T.Text]
 lastSndMsgFlags cc connId n = do
   rows <- withCCAgentTransaction cc $ \db ->
     DB.query
@@ -16149,7 +16149,7 @@ rcvMsgFlags ChatController {chatStore, smpAgent} ciId =
     $>>= \(connId :: ByteString, msgId :: Int64) -> withTransaction (agentClientStore smpAgent) $ \db ->
       maybeFirstRow fromOnly $ DB.query db "SELECT msg_flags FROM messages WHERE conn_id = ? AND internal_id = ?" (connId, msgId)
 
-lastSndMsgId :: TestCC -> ByteString -> IO Int
+lastSndMsgId :: TestCC -> ConnId -> IO Int
 lastSndMsgId cc connId = do
   [Only n] <- withCCAgentTransaction cc $ \db ->
     DB.query db "SELECT last_internal_snd_msg_id FROM connections WHERE conn_id = ?" (Only connId)

@@ -225,7 +225,7 @@ and armv7a for android.
 
 #### app workflows
 
-- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file, the reusable workflow of its job and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which the Android steps run, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)); for ios-sim also cbits/media-sandbox/**, the picture sandbox, whose `PictureSandboxTests` run in the app's process only in the snapshots of the ios-sim scope.
+- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file, the reusable workflow of its job and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which the Android steps run, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)); for ios-sim also cbits/media-sandbox/**, the picture sandbox, whose `PictureSandboxTests` run in the app's process only in the macOS job's snapshot tests with the core.
 - CI: build.yml runs each app job as a reusable workflow on one runner, with the inputs off;
   each reuses the cores and backends of earlier runs of the branch, also of a pull request from a fork.
 
@@ -233,10 +233,10 @@ and armv7a for android.
   |---|---|---|
   | `linux-apps` (ubuntu-24.04) | kotlin, android, desktop-linux, a core change (`CORE_SOURCES`) | Kotlin tests and desktop snapshots; the desktop app with its OpenGL check, the desktop picture tests with the core and the smoke test; the Android arm64 core and app in the emulator, with the picture sandbox tests; on a push to master or stable, Kotlin alone |
   | `android-armv7a` (ubuntu-24.04) | android; a core change in the full matrix | the 32-bit core and app on the API 30 emulator, with the picture sandbox tests |
-  | `ios` (macos-26) | ios, ios-sim; ios-core on a dispatch or a push; a core change in the full matrix; a push to master or stable | [ios](#ios) for ios; the simulator core, the app and its smoke test with images, for ios-sim, a core change and a push; the previews and the other snapshot tests, `PictureSandboxTests` among them, for ios-sim; the Nix iOS cores for ios-core |
+  | `ios` (macos-26) | ios, ios-sim; ios-core on a dispatch or a push; a core change in the full matrix; a push to master or stable | [ios](#ios) for ios; the simulator core, the app, its smoke test with images and the snapshot tests other than the previews, `PictureSandboxTests` among them, for ios-sim, a core change and a push; the Nix iOS cores for ios-core |
 
   The desktop core library comes from the cache that build-linux saves; for a core change, linux-apps waits for it.
-  The simulator core is built at -O0 from the cabal store and build directory that a push to master or stable saves.
+  The simulator core is built at -O0 with the GHC, cabal store and build directory that a push to master or stable saves.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
 #### packages
@@ -426,6 +426,7 @@ with inputs that are off by default and combine.
 | `profile` | — | also the core's open, frame and close of a preview and of test.jpg at its full size timed, and of the preview profiled with perf and bpftrace, in the job summary | also the same calls timed in the emulator, also pinned to its fastest and slowest CPUs, with simpleperf; the harness and the core as the artifact `android-picture-profile`, and the app with its test APK as `android-bench-apps`, for a device |
 | `bench_patches` | — | — | with `bench`: also a core for each line, a `SANDBOX_PATCHES` value (`\n` in JSON), such as `hs-jpeg-turbo/* mozjpeg/*` for all patches but stb's 0001 to 0004; the times of sending and showing pictures with each, after the default's, in the same emulator; the APKs as the artifact `android-bench-apps` |
 | `bench_cc` | — | — | with `bench`: also a core with these C options for simplex-chat, such as `-O3`, and all patches, measured as a `bench_patches` value |
+| `previews` | also the app with stub libraries, its unit tests and the previews | — | — |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 

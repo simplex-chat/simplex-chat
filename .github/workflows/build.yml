@@ -1488,7 +1488,6 @@ jobs:
     with:
       stubs: ${{ needs.maybe-release.outputs.ios == 'true' }}
       core: ${{ (needs.maybe-release.outputs.ios-sim == 'true' || (needs.maybe-release.outputs.reduced != 'true' && (needs.maybe-release.outputs.core_changed == 'true' || github.event_name == 'push'))) && !inputs.bench }}
-      previews: ${{ needs.maybe-release.outputs.ios-sim == 'true' }}
       nix: ${{ needs.maybe-release.outputs.ios-core == 'true' }}
 
   linux-apps:
