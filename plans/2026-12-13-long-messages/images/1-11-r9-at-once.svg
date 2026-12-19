@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="638" viewBox="0 0 868 638">
+<rect width="868" height="638" fill="#ffffff"/>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Shown at once, completed in place (D20, D26)</text>
+<text x="20" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">1. The first part arrived</text>
+<text x="301.3333333333333" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">2. All parts arrived</text>
+<text x="582.6666666666666" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">3. The rest never came</text>
+<text x="20" y="80" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Android and desktop app</text>
+<clipPath id="a0"><rect x="20" y="88" width="265.3333333333333" height="214" rx="8"/></clipPath>
+<g clip-path="url(#a0)">
+<rect x="28" y="104" width="249.33333333333331" height="78" rx="13.5" fill="#F5F5F6"/>
+<text x="42" y="130" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="42" y="152" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="263.3333333333333" y="170" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="20" y="88" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
+<clipPath id="a1"><rect x="301.3333333333333" y="88" width="265.3333333333333" height="214" rx="8"/></clipPath>
+<g clip-path="url(#a1)">
+<rect x="309.3333333333333" y="104" width="249.33333333333331" height="144" rx="13.5" fill="#F5F5F6"/>
+<text x="323.3333333333333" y="130" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="323.3333333333333" y="152" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="323.3333333333333" y="174" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="323.3333333333333" y="196" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="323.3333333333333" y="218" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › order</text>
+<text x="544.6666666666666" y="236" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="301.3333333333333" y="88" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
+<clipPath id="a2"><rect x="582.6666666666666" y="88" width="265.3333333333333" height="214" rx="8"/></clipPath>
+<g clip-path="url(#a2)">
+<rect x="590.6666666666666" y="104" width="249.33333333333331" height="78" rx="13.5" fill="#F5F5F6"/>
+<text x="604.6666666666666" y="130" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="604.6666666666666" y="152" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="826" y="170" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="582.6666666666666" y="88" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="20" y="328" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">iOS app</text>
+<clipPath id="i0"><rect x="20" y="336" width="265.3333333333333" height="214" rx="8"/></clipPath>
+<g clip-path="url(#i0)">
+<rect x="28" y="352" width="249.33333333333331" height="78" rx="13.5" fill="#F5F5F6"/>
+<text x="40" y="378" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="40" y="400" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="265.3333333333333" y="418" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="20" y="336" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
+<clipPath id="i1"><rect x="301.3333333333333" y="336" width="265.3333333333333" height="214" rx="8"/></clipPath>
+<g clip-path="url(#i1)">
+<rect x="309.3333333333333" y="352" width="249.33333333333331" height="144" rx="13.5" fill="#F5F5F6"/>
+<text x="321.3333333333333" y="378" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="321.3333333333333" y="400" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="321.3333333333333" y="422" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="321.3333333333333" y="444" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="321.3333333333333" y="466" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › order</text>
+<text x="546.6666666666666" y="484" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="301.3333333333333" y="336" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
+<clipPath id="i2"><rect x="582.6666666666666" y="336" width="265.3333333333333" height="214" rx="8"/></clipPath>
+<g clip-path="url(#i2)">
+<rect x="590.6666666666666" y="352" width="249.33333333333331" height="78" rx="13.5" fill="#F5F5F6"/>
+<text x="602.6666666666666" y="378" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="602.6666666666666" y="400" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="828" y="418" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="582.6666666666666" y="336" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="20" y="578" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">1: the start shows at once, as an ordinary message. Bots and Claude see it marked itemPartial.</text>
+<text x="20" y="598" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">2: the rest completes it in place, without "edited" and without a notification. 3: the start stays as it is, still itemPartial (D26).</text>
+<text x="20" y="618" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
+</svg>

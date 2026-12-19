@@ -14,6 +14,7 @@ import qualified Data.ByteString.Char8 as B
 import Data.List (isInfixOf)
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (fromMaybe)
+import qualified Data.Text as T
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
 import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData)
@@ -41,6 +42,36 @@ protocolTests = do
   forwardDepthTests
   preferencesJSONTests
   connectTargetTests
+  longMsgTests
+
+longMsgTests :: Spec
+longMsgTests = describe "Long messages" $ do
+  it "splits 16,000 characters in 2 blocks" $
+    splitsInBlocks 2 $ MCText $ T.replicate 16000 "a"
+  it "splits 12,000 Chinese characters beside an image in 4 blocks" $
+    splitsInBlocks 4 $ MCImage (T.replicate 12000 "中") $ ImageData $ "data:image/jpg;base64,/9j/" <> T.replicate 13974 "A"
+  it "splits 15,000 emoji in 4 blocks, and leaves 16,000 as they are" $ do
+    splitsInBlocks 4 $ MCText $ T.replicate 15000 "😀"
+    let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
+    splitLongMsg supportedChatVRange evt `shouldBe` (evt, [])
+  it "leaves a message of one block as it is" $ do
+    let evt = XMsgNew $ mcSimple $ MCText "hello"
+    splitLongMsg supportedChatVRange evt `shouldBe` (evt, [])
+  it "counts an update with the whole text of the item as unchanged" $
+    updateChanged (L.nonEmpty [msgPart " rest"]) (MCText "start") (MCText "start rest") `shouldBe` False
+  it "counts an update that extends the item at a part boundary as changed" $
+    updateChanged (L.nonEmpty [msgPart " more"]) (MCText "start") (MCText "start") `shouldBe` True
+  where
+    splitsInBlocks n mc = do
+      let (headEvt, conts) = splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
+          itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
+          fits evt = case encodeChatMessage (maxEncodedMsgLength - 69) (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
+            ECMEncoded _ -> True
+            ECMLarge -> False
+      length conts + 1 `shouldBe` n
+      eventMoreParts headEvt `shouldBe` L.nonEmpty (map msgPart conts)
+      all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+      (\(headText, _, _) -> headText <> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $
@@ -247,6 +278,9 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
   it "x.msg.new simple text - silent message" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":-1}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {priority = MPSilent})
+  it "x.msg.new simple text - with more parts" $
+    "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"moreParts\":[{\"partLength\":4,\"partHash\":\"AQID\"}]}}"
+      #==# XMsgNew ((mcSimple (MCText "hello")) {moreParts = Just [MsgPart {partLength = 4, partHash = B64UrlByteString "\1\2\3"}]})
   it "x.msg.new simple text - high priority message" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":1}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {priority = MPHigh})
@@ -258,7 +292,7 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
     map (allowedPriority False) priorities `shouldBe` [MPSilent, MPNormal, MPNormal]
     map (allowedPriority True) priorities `shouldBe` priorities
   it "x.msg.update priority sets no notification flag" $ do
-    let msgUpdate p = XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing p Nothing
+    let msgUpdate p = XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing p Nothing Nothing
     map (eventHasNotification . msgUpdate) [MPSilent, MPNormal, MPHigh] `shouldBe` [False, False, False]
   it "x.msg.new simple link" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"https://simplex.chat\",\"type\":\"link\",\"preview\":{\"description\":\"SimpleX Chat\",\"image\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgA\",\"title\":\"SimpleX Chat\",\"uri\":\"https://simplex.chat\"}}}}"
@@ -334,16 +368,22 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
       ##==## ChatMessage chatInitialVRange (Just $ SharedMsgId "\1\2\3\4") (XMsgNew $ (mcForward Nothing (MCText "hello")) {file = Just FileInvitation {fileName = "photo.jpg", fileSize = 12345, fileDigest = Nothing, fileConnReq = Nothing, fileInline = Nothing, fileDescr = Nothing, fileBadge = Nothing}})
   it "x.msg.update" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\", \"content\":{\"text\":\"hello\",\"type\":\"text\"}}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
   it "x.msg.update - high priority" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":1}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPHigh Nothing
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPHigh Nothing Nothing
   it "x.msg.update - as new" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"asNew\":true}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal (Just True)
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal (Just True) Nothing
   it "x.msg.update - silent as new" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":-1,\"asNew\":true}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPSilent (Just True)
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPSilent (Just True) Nothing
+  it "x.msg.update - with more parts" $
+    "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"moreParts\":[{\"partLength\":4,\"partHash\":\"AQID\"}]}}"
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing (Just [MsgPart {partLength = 4, partHash = B64UrlByteString "\1\2\3"}])
+  it "x.msg.cont" $
+    "{\"v\":\"9\",\"event\":\"x.msg.cont\",\"params\":{\"msgId\":\"AQIDBA==\",\"text\":\"rest\"}}"
+      #==# XMsgCont (SharedMsgId "\1\2\3\4") "rest"
   it "x.msg.update priority is encoded as -1, absent or 1" $ do
     let msgUpdate p = "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"}" <> p <> "}}"
         reencoded (p, p') = case parseChatMessages (msgUpdate $ ",\"priority\":" <> p) of

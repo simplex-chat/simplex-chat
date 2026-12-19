@@ -1,0 +1,555 @@
+# Long messages: specification
+
+Part 3, for the agents who implement the work and for code reviewers.
+It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md).
+[questions.md](questions.md) lists the answered questions; none is open.
+The text file of D12, D15 and D16 is built with the texts of Q11 C.
+Paths are as in part 1; this part describes the code as built on `ep/long-messages-2x`.
+
+## 1. Types
+
+### 1.1. Protocol, `Protocol.hs`
+
+```haskell
+-- a continuation, as the head lists it (D22)
+data MsgPart = MsgPart
+  { partLength :: Int, -- the continuation's text, in Unicode code points
+    partHash :: B64UrlByteString -- SHA-256 of the continuation's text in UTF-8
+  }
+
+data MsgContainer = MsgContainer {..., moreParts :: Maybe (NonEmpty MsgPart)}
+
+data ChatMsgEvent (e :: MsgEncoding) where
+  ...
+  XMsgUpdate :: {..., moreParts :: Maybe (NonEmpty MsgPart)} -> ChatMsgEvent 'Json
+  XMsgCont :: {msgId :: SharedMsgId, contText :: Text} -> ChatMsgEvent 'Json
+  -- JSON: "msgId", "text"; msgId is the item's: the head's for x.msg.new, the msgId of x.msg.update
+
+XMsgCont_ :: CMEventTag 'Json -- "x.msg.cont"
+
+msgContVersion = VersionChat 23 -- unreleased (D11)
+maxMoreParts = 3 -- 4 blocks, sent and received (D2, D14)
+olderAppsLine = "\n!- ... (long message, upgrade the app)!" -- the end of every head (D10)
+
+-- the length and SHA-256 of a continuation's text
+msgPart :: Text -> MsgPart
+-- the text and the continuations of x.msg.new and x.msg.update, with the setter of both;
+-- the continuations only when there are at most maxMoreParts
+eventText ::
+  ChatMsgEvent e -> Maybe (Text, Maybe (NonEmpty MsgPart), Text -> Maybe (NonEmpty MsgPart) -> ChatMsgEvent e)
+eventMoreParts :: ChatMsgEvent e -> Maybe (NonEmpty MsgPart)
+-- the texts after the start that match the parts, in order, up to the first that does not match
+partsAfter :: Text -> NonEmpty MsgPart -> Text -> [Text]
+-- an update differs from the item: its start and the item's texts that match its parts against the item's content
+updateChanged :: Maybe (NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
+-- the head without olderAppsLine
+headStart :: ChatMsgEvent e -> ChatMsgEvent e
+-- the event as it is when it fits one block, or when it needs more than maxMoreParts continuations;
+-- otherwise the head with the start of the text and moreParts, and the texts of the continuations
+splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> (ChatMsgEvent 'Json, [Text])
+splittableText :: MsgContent -> Maybe Text
+```
+
+`splitLongMsg` in one pass:
+- each block leaves room for a signature: `maxEncodedMsgLength - 69` bytes;
+- the head's room is reserved for 3 entries, whatever the number of continuations;
+- the size of a character is its size in the JSON string, from aeson;
+- the head's text is the longest start that fits, moved back to a line end within 1,000 characters;
+- each continuation is the longest next piece that fits.
+
+### 1.2. Messages, `Messages.hs`
+
+```haskell
+-- Just True while more parts of the text are expected; omitted otherwise (D20)
+data CIMeta c d = CIMeta {..., itemPartial :: Maybe Bool}
+```
+
+`SndMessage` and `RcvMessage` are as on master.
+
+### 1.3. Store, `Store/Messages.hs`
+
+```haskell
+-- the parts still expected; Nothing when the item is complete;
+-- no write when both the parts and the item's itemPartial are Nothing
+setItemParts :: DB.Connection -> Maybe (NonEmpty MsgPart) -> ChatItem c d -> IO (ChatItem c d)
+getItemParts :: DB.Connection -> ChatItemId -> IO (Maybe (NonEmpty MsgPart))
+-- the mentions of the item's latest message, its head
+getItemHeadMentions :: DB.Connection -> ChatItemId -> IO (Map MemberName MsgMention)
+-- the text of the item's latest version, for an edited item
+updateLastChatItemVersion :: DB.Connection -> ChatItemId -> MsgContent -> IO ()
+-- has_link of the text so far
+updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
+```
+
+`itemPartial` is `parts_expected IS NOT NULL` in the queries of one item.
+`parts_expected` itself is read by item id, only when a continuation arrives.
+
+### 1.4. Sending and receiving
+
+```haskell
+-- Library/Internal.hs: the continuations of a sent head, each sent on its own, in order;
+-- the last with the head's notification, the others silent (D17)
+sendContactMsgConts :: Contact -> Bool -> SharedMsgId -> [Text] -> CM ()
+sendGroupMsgConts :: GroupInfo -> [GroupMember] -> Bool -> SharedMsgId -> [Text] -> CM ()
+-- the results of sends to the same members, one after the other
+instance Semigroup GroupSndResult
+
+-- Library/Subscriber.hs, local in processAgentMessageConn
+continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM ()
+-- the Bool: the notification that the sender requested for the block
+continueGroupMessage ::
+  GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext)
+```
+
+### 1.5. Apps, the text as a file (D12, D15)
+
+```kotlin
+// views/chat/ComposeView.kt
+const val MAX_MSG_TEXT_LENGTH = 16_000
+fun showSendTextAsFileAlert(preview: ComposePreview, sendAsFile: () -> Unit)
+// the composed message without its text, then textFile
+suspend fun sendMessageAsync(..., textFile: CryptoFile? = null): List<ChatItem>?
+// views/helpers/Utils.kt
+fun saveTextFile(text: String): CryptoFile?  // message.md: app files, encrypted as set; tmpDir for a remote host
+```
+
+```swift
+// Shared/Views/Chat/ComposeMessage/ComposeView.swift
+let MAX_MSG_TEXT_LENGTH = 16_000
+// UIAlertController: Cancel, Send as file as preferredAction
+func showSendTextAsFileAlert(_ preview: ComposePreview, _ sendAsFile: @escaping () -> Void)
+private func sendMessageAsync(..., textFile: CryptoFile? = nil) async -> ChatItem?
+// SimpleXChat/ImageUtils.swift
+public func saveTextFile(_ text: String) -> CryptoFile?  // message.md, encrypted as set
+```
+
+## 2. State machines
+
+### 2.1. A received item
+
+```
+state: complete (parts_expected NULL)
+  event: x.msg.new or x.msg.update with moreParts, at most 3 entries
+    the item created or edited with the start of the text (headStart)
+    next: partial {moreParts}
+  event: a head with more than 3 entries
+    the head shown as it is, with olderAppsLine, as older apps show it
+    next: complete
+  event: x.msg.cont
+    dropped with a log
+
+state: partial {p : ps}
+  event: x.msg.cont of the item, its text matches p, at any time (2.3)
+    its text appended in place; mentions, has_link and the last version updated
+    next: partial {ps}, or complete when ps is empty
+    a relay forwards it; the last one with the notification of D17
+  event: x.msg.cont as above, in the main scope, the joined text against the group's rule on SimpleX links
+    dropped with a warning, as such an edit
+  event: x.msg.cont as above, of an item without text, such as a rejected or moderated head
+    dropped with a log, not forwarded
+  event: x.msg.cont whose text does not match p
+    dropped with a log
+  event: x.msg.update of the item, within the edit time limit
+    the item edited with its start (headStart)
+    next: partial {its moreParts}, or complete without them
+  event: any other message of the author, or the author's leaving or removal
+    processed as now; parts_expected is not changed (D26)
+    next: partial {p : ps}
+```
+
+A partial item ends only by its rest or by an edit without continuations.
+When the rest never comes, the item keeps the text received and `itemPartial`.
+
+An update is unchanged (`updateChanged`) when every part it lists matches the item's text after its start,
+and its start with those texts makes the item's content.
+It is not marked "edited" and adds no version; its parts are still set, as for a change of priority.
+
+### 2.2. The sender
+
+```
+text over 16,000 characters (a new message or an edit; not a note)
+  SELargeMsg
+splitLongMsg: no continuations
+  sent as today: an event over one block fails with SELargeMsg, as on master
+splitLongMsg: continuations
+  a channel with a relay below msgContVersion
+    SELargeMsg
+  otherwise
+    each item in turn: its head, then its continuations, each on its own
+```
+
+### 2.3. Continuations at any time (D25)
+
+- A continuation is accepted whenever it arrives; the edit time limit does not apply to it.
+- An item stays partial until its rest arrives (2.1, D26).
+
+### 2.4. Send in the apps
+
+```
+compose state: a new or quoted message to a contact or a group
+  conditions:
+    no live message
+    the text over MAX_MSG_TEXT_LENGTH code points
+    the attachment, one of:
+      none
+      a link
+      images
+      videos
+      a file
+  Send: the alert; nothing is sent
+    Cancel: the composed message stays
+    Send as file: saveTextFile; sendMessageAsync with text "" and textFile
+otherwise
+  Send: sendMessageAsync, as today
+```
+
+## 3. Flows
+
+### 3.1. Sending
+
+```mermaid
+sequenceDiagram
+  participant C as Library/Commands.hs
+  participant I as Library/Internal.hs
+  participant A as Agent
+  C->>C: assertMsgTextLength: text up to 16,000 characters, except notes
+  C->>C: splitLongMsg for each event
+  C->>C: a channel with continuations: assertRelaysMsgConts, or SELargeMsg
+  C->>I: without continuations: the items in one call, as today
+  C->>I: with continuations: for each item, its head with today's call
+  I->>A: the head
+  C->>I: sendContactMsgConts or sendGroupMsgConts
+  I->>A: each continuation on its own; the last with the head's notification
+  C->>C: saveSndChatItems: one item for each head, with the whole text
+```
+
+### 3.2. Receiving
+
+```mermaid
+sequenceDiagram
+  participant N as Agent
+  participant R as Library/Subscriber.hs
+  participant S as Store
+  N->>R: x.msg.new with moreParts [p1, p2]
+  R->>R: headStart; newContentMessage or newGroupContentMessage, as now
+  R->>S: saveRcvChatItem': the item, then setItemParts [p1, p2]
+  N->>R: x.msg.cont, text t1
+  R->>S: the item by its shared msg id and author; getItemParts
+  R->>R: msgPart t1 == p1, at any time
+  R->>S: the text appended; setItemParts [p2]
+  N->>R: x.msg.cont, text t2
+  R->>S: the text appended; setItemParts Nothing: complete
+  Note over R: a relay or an admin creates a delivery task for each block when it arrives
+  Note over R: the head and the last block with the message's notification, the others without
+```
+
+### 3.3. A lost continuation (D9, D26)
+
+```mermaid
+sequenceDiagram
+  participant N as Agent
+  participant R as Library/Subscriber.hs
+  participant B as Plugin or support bot
+  N->>R: x.msg.new with moreParts [p1]
+  R->>B: the item with the start of the text, itemPartial
+  B->>B: the item held in memory
+  N->>R: the author's next message
+  R->>B: the next item; the partial item unchanged
+  B->>B: the held item passed as it is, then the next one
+```
+
+### 3.4. History
+
+```mermaid
+flowchart LR
+  I["A history item"] --> S{"A stored signed body?"}
+  S -- yes --> H["the stored head, as the author signed it"]
+  H --> P["the item's text after the head's start, cut by the head's lengths, while each piece matches"]
+  S -- no --> U["the current content as a new event"]
+  U --> L["splitLongMsg: a new head and its continuations"]
+```
+
+An unsigned item whose rest is expected goes into history with the text received (D26).
+
+The continuations in history have no envelope msgId, as file descriptions there.
+
+### 3.5. The text as a file (D15)
+
+```mermaid
+flowchart LR
+  S["Send"] --> C{"new or quoted, text over 16,000 code points?"}
+  C -- no --> M["sendMessageAsync, as today"]
+  C -- yes --> A["the alert"]
+  A -- Cancel --> K["the composed message stays"]
+  A -- "Send as file" --> F["saveTextFile: message.md"]
+  F --> T["sendMessageAsync: the attachment without its text, then message.md"]
+```
+
+## 4. Protocol and API
+
+```json
+{
+  "v": "9-23",
+  "msgId": "<item>",
+  "event": "x.msg.new",
+  "params": {
+    "content": {"type": "text", "text": "<start>\n!- ... (long message, upgrade the app)!"},
+    "moreParts": [{"partLength": 800, "partHash": "<SHA-256 of the rest, base64url>"}]
+  }
+}
+{"v": "9-23", "msgId": "<own>", "event": "x.msg.cont", "params": {"msgId": "<item>", "text": "<rest>"}}
+```
+
+- `moreParts` is omitted for a message of one block, so such messages are encoded as now.
+- The line for older apps (D10) is a newline and `!- ... (long message, upgrade the app)!`.
+- `msgId` of `x.msg.cont` is the item's: the envelope msgId of `x.msg.new`, or `msgId` of `x.msg.update`.
+- `x.msg.cont` is not signable content, so it is never signed (D22).
+- `XMsgCont_` has no notification or delivery receipt of its own.
+- The head and the last continuation request the message's notification, from the sender and from relays.
+  The continuations between them do not (D17).
+- Relays and admins forward `x.msg.cont` as `x.msg.update`: `isForwardedGroupMsg`.
+- The API:
+  - `itemPartial` is in the item's meta while the rest is expected, also when the rest never comes (D26);
+  - the item's text grows in `chatItemUpdated` events, and the last one has no `itemPartial`;
+  - the completed item is unchanged, with the whole text.
+- Docs:
+  - `docs/protocol/simplex-chat.md` and `docs/protocol/simplex-chat.schema.json`: `moreParts` and `x.msg.cont`;
+  - the bot API types are regenerated by CI.
+
+Bots:
+
+- The Claude plugin holds live items until an update ends them (`packages/simplex-chat-mcp/src/hub.ts`).
+  - `isLive` (`src/messages.ts`) also returns true for `meta.itemPartial === true`.
+    So the plugin holds the start and passes the whole text.
+  - `passLive` passes the member's held items, as they are, before that member's next message.
+    So a start whose rest never comes reaches Claude with the next message (D26).
+  - The plugin builds against the published `@simplex-chat/types` (`package.json`).
+    So `isLive` reads the field through a local type.
+- The support bot holds a customer's item with `itemPartial` in Grok's profile.
+  - Grok answers its `chatItemUpdated` without `itemPartial`, with the whole text.
+  - The customer's next message in that group drops the held item from memory.
+    Grok answers that message; the start is in the chat history that Grok gets (D26).
+  - Code: `apps/simplex-support-bot/src/bot.ts`, `onGrokNewChatItems` and `onGrokChatItemUpdated`.
+  - The field is read through a local type, as in the plugin.
+- The directory bot reads a new item as a command (`apps/simplex-directory-service/src/Directory/Events.hs`).
+  - It ignores updates.
+  - Its commands fit one block.
+
+## 5. Database
+
+Migration `M20261213_long_messages`, SQLite and PostgreSQL:
+
+```sql
+ALTER TABLE chat_items ADD COLUMN parts_expected TEXT;
+```
+
+- `parts_expected`: the JSON of the parts still expected; NULL on a complete item.
+- It is read by item id, so it needs no index (D26).
+- The signed head for history is the item's stored signed body, as on master (`item_msg_body`).
+- `chat_schema.sql` and the query plans are regenerated by CI.
+
+## 6. Changes by module
+
+Design choices of the build:
+1. `x.msg.cont` names the item: an edit's own envelope msgId is not on the item, so the lookup by item needs it.
+2. `x.msg.cont` has no part number: the next part is the first entry still expected.
+   A continuation that matches a later entry arrived out of order and is dropped with a log.
+3. The JSON keys of `MsgPart` are derived from its fields, `partLength` and `partHash`.
+   `len` and `hash` as field names would clash under `-Werror=name-shadowing` (`Types.hs` has `hash`).
+4. `splitLongMsg` is total: an event that fits one block, or needs over 4, is returned as it is.
+   The existing path then refuses an event over one block with `SELargeMsg`, as on master.
+5. A continuation that does not match is dropped with a log, as any other; no "bad signature" item is created.
+6. The mentions of a continuation are resolved with the mentions of the item's latest message, its head.
+7. Each continuation also updates the item's last version, so an edited item's history has the whole text.
+8. A continuation finds its item by the sender's member id, else as a channel post.
+   A channel post is continued by an owner, or by a relay's forward without an author (`validSender`).
+   So its rest from any relay completes it.
+9. A partial item is found only by the continuation that names it, by item id (D26).
+   No query looks for an author's partial items, so other messages cost nothing more.
+10. `sendContactMsgConts` and `sendGroupMsgConts` take no signing: `x.msg.cont` is never signed.
+11. History sends each batch in its own agent call, as on master.
+12. A group send of several items, one of them long, sends one item at a time.
+    The results are joined by `Semigroup GroupSndResult`, so the item statuses are created as on master.
+13. An edit of a partial item replaces its start and its parts (2.1).
+    The continuations of the earlier text then match no part and are dropped.
+14. A relay requests a notification for the last continuation only when its sender requested one.
+    The relay's item does not show whether the head was an edit "as new" or one that raised the priority.
+    The relay also requires the last block (D17).
+15. A continuation of an item without text, such as a rejected or moderated head, is dropped and not forwarded.
+
+`Protocol.hs` (section 1.1 and section 4):
+- the types and tags;
+- parse and encode;
+- the functions of section 1.1;
+- `isForwardedGroupMsg`: `x.msg.cont`.
+
+`Messages.hs`:
+- `CIMeta`, `mkCIMeta`: `itemPartial`.
+
+`Library/Commands.hs`:
+- `assertMsgTextLength`: a text over 16,000 characters gives `SELargeMsg`.
+  - It applies to sent messages and edits to contacts and groups.
+  - It does not apply to notes or forwards.
+- `sendContactContentMessages`, `sendGroupContentMessages_`: section 2.2.
+- `APIUpdateChatItem`: the head with today's call, then its continuations.
+- `assertRelaysMsgConts`: a channel with a relay below `msgContVersion` gives `SELargeMsg`.
+
+`Library/Internal.hs`:
+- `sendContactMsgConts`, `sendGroupMsgConts`;
+- `sendGroupMessageFlags`: the error of the one message is thrown as it is;
+- `quoteContent`: the quoted text cut to 1,000 characters;
+- `sendHistory`: section 3.4;
+- `saveRcvChatItem'`: `setItemParts` for an item created from a head.
+
+`Library/Subscriber.hs`:
+- the dispatch of received messages:
+  - direct messages;
+  - group `processEvent`;
+  - `processForwardedMsg`.
+- In each of them:
+  - `x.msg.cont` goes to `continueDirectMessage` or `continueGroupMessage`;
+  - `x.msg.new` and `x.msg.update` are processed with `headStart`.
+- `continueGroupMessage`: the group's rule on SimpleX links in the main scope, as for the head.
+- `messageUpdate`, `groupMessageUpdate`: `setItemParts` from the update; `updateChanged`.
+
+`View.hs`:
+- `CEvtChatItemUpdated` of an item with `itemPartial`, whose new text extends the old: the added text only.
+  An edit of a partial item shows as an edit.
+
+`Store/Messages.hs` (section 1.3).
+
+Plugin `src/messages.ts`:
+- `isLive`: true for `itemPartial` (section 4).
+
+Support bot `src/bot.ts`, `src/index.ts`:
+- `onGrokNewChatItems`, `onGrokChatItemUpdated`: Grok's items with `itemPartial` held until their update without it;
+  the customer's next message in the group drops them (section 4).
+
+`bots/src/API/Docs/Types.hs`:
+- `CIMeta`: the description of `itemPartial`.
+
+Kotlin `views/chat/ComposeView.kt`, `views/helpers/Utils.kt`:
+- `sendMessage`, `sendMessageAsync` (sections 1.5 and 2.4):
+  - the check on Send;
+  - with `textFile`, no text message: the attachment without its text, then `MCFile("")` with message.md;
+  - a quote goes with the first message.
+
+iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
+- `sendMessage`, `sendMessageAsync`: as Kotlin.
+
+## 7. Tests
+
+`ProtocolTests.hs`:
+- "Long messages" (R1, R3, D13, D22):
+  - 16,000 characters in 2 blocks;
+  - 12,000 Chinese characters beside an image in 4 blocks;
+  - 15,000 emoji in 4 blocks;
+  - 16,000 emoji left as they are, for `SELargeMsg`;
+  - a message of one block left as it is.
+  - In each: the head lists the length and hash of each continuation;
+    every block fits with room for a signature; the start and the continuations join into the text.
+- `moreParts` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse.
+- `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
+
+`Direct.hs`:
+- "send, quote and edit long message" (R1, R3, R4, R8, R10):
+  - 15,999 characters received whole;
+  - 17,000 refused with `SELargeMsg`;
+  - a reply quotes 1,000 characters;
+  - an edit sends the whole new text.
+- "forward long message" (R5): received whole after a forward.
+- "edit of a message without parts does not write its parts" (D26), SQLite only:
+  - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
+- "complete long message with its reactions and links" (R3, D20):
+  - the update of a continuation keeps the reaction to the start;
+  - a link in the continuation is found by the link filter.
+
+`Local.hs`:
+- "notes have no length limit" (R10): a note of 16,999 characters is created and edited.
+
+`Groups.hs`:
+- "send long message" (R2, R3, R4, D24):
+  - two members receive 15,999 characters whole;
+  - the notification with the first and the last block;
+  - then an edit of 15,999 characters.
+- "keep a long message partial with its start when the rest is lost" (R9, D9, D26):
+  - a head without its continuation, then another message;
+  - the start keeps its text, without "edited", with `itemPartial`.
+- "drop continuations with SimpleX links where the group prohibits them, in the main scope only" (R6, 2.1):
+  - in the main scope the continuation is dropped, and the item keeps its start;
+  - in a member support scope it completes the item.
+- "drop continuations that do not match the next part of the long message" (R3, R9, D22):
+  - a continuation without a head;
+  - a continuation of a later part;
+  - a continuation naming another item;
+  - a continuation that matches no part;
+  - a head announcing 4 continuations, shown as received;
+  - no "bad signature" in a group without signatures.
+- "show an edit of a long message at once and complete it in place" (R3, R4, D24):
+  - an edit of a partial item;
+  - the edit's start is shown at once, and its continuation completes it.
+- "should send long channel post and its history" (R5, R6):
+  - through a relay;
+  - to a member who joins later: the history of an unsigned item.
+- "should send signed long channel post and its history" (R2, R5, R6, R7, D22):
+  - 15,000 emoji in 4 blocks, with the signed head;
+  - the notification with the first and the last block, from the owner and from the relay;
+  - the history of a signed item: the stored head and the continuations cut from the text.
+- "should notify the last block of an as-new edit of long channel post" (R2, D17, choice 14):
+  - the relay forwards the head and the last block of the edit with a notification.
+- "should refuse long channel post with an older relay" (R6, D5): `SELargeMsg`.
+- "should show long channel post at once and complete it with each block" (R2, R3, R6, D20):
+  - after the head, the member has the item with the start and `itemPartial`;
+  - its text grows with the next block;
+  - the last block completes it without "edited" and without `itemPartial`;
+  - the relay forwards each block as it arrives.
+- "should complete long channel post with the continuation from another relay" (R9):
+  - a post without an author from one relay, then another relay's message;
+  - that relay's continuation completes it.
+- "should reject continuation that does not match signed long channel post" (R7, D22):
+  - the relay drops it, and the matching continuation completes the item.
+- "should complete long channel post with a continuation after the edit time limit" (R3, 2.3, D25):
+  - a continuation 4 days after its head completes the item.
+- "should send the received start of long channel post in history" (R6, R9, D26):
+  - a member who joins while the rest is expected gets the start;
+  - the member keeps it when the rest arrives.
+
+Bots (U4, D20, D26):
+- plugin `sessions.test.ts`:
+  - "passes a long message once, with its whole text";
+  - "passes the start of a member's long message whose rest never comes before that member's next message".
+- support bot `bot.test.ts`:
+  - "long message: Grok answers once, at the update with its whole text";
+  - "long message whose rest never comes: Grok answers the customer's next message with its start in history".
+
+Apps:
+- R11, D15, D16: the same title, text and buttons for an image in both apps; Send as file calls its action.
+  - Kotlin `LongMessageAlertTest.imageWithTextOverLimit`.
+  - iOS `LongMessageTests.testImageWithTextOverLimit`.
+- R11, D15: Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`, in `ComposeView`:
+  - Send shows the alert;
+  - Send as file sends the image without its text, then message.md, in this order.
+- R11, D15: Kotlin `LongMessageAlertTest.imageWithTextOverLimitCancelled`, in `ComposeView`:
+  - Cancel sends nothing and keeps the text and the image.
+
+Device test plan, for what the unit tests do not reach:
+
+- R11, D15, on an iPhone: a text over 16,000 characters with an image.
+  - Send shows the alert.
+  - Send as file sends the image without its text, then message.md.
+  - Cancel keeps the text and the image.
+  - It is not a unit test:
+    - the send button has no label of its own (`SendMessageView.swift`, `sendMessageButton`);
+    - the unit-test build links the core as stubs (`scripts/ci/ios-stub-libs.sh`), so images are not resized there.
+- R2, R3, D17, D20, on an iPhone, with the app in the background: a long message from a contact and a long channel post.
+  - One notification each, with the start of the text.
+  - The message is whole when opened.
+
+## 8. Order of work
+
+One pull request:
+- the protocol;
+- the core;
+- the text file offer in both apps;
+- the tests;
+- the protocol docs.

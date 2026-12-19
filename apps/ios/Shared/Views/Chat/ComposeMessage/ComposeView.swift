@@ -6,6 +6,7 @@ import SwiftyGif
 import PhotosUI
 
 let MAX_NUMBER_OF_MENTIONS = 3
+let MAX_MSG_TEXT_LENGTH = 16_000
 
 // Spec: spec/client/compose.md#ComposePreview
 enum ComposePreview {
@@ -323,6 +324,23 @@ func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
     default:
         return .noPreview
     }
+}
+
+func showSendTextAsFileAlert(_ preview: ComposePreview, _ sendAsFile: @escaping () -> Void) {
+    let message = switch preview {
+    case let .mediaPreviews(media):
+        if case .video = media.last?.1 {
+            NSLocalizedString("Over 16,000 characters. Send the video, and the text as a file?", comment: "alert message")
+        } else {
+            NSLocalizedString("Over 16,000 characters. Send the image, and the text as a file?", comment: "alert message")
+        }
+    case .filePreview: NSLocalizedString("Over 16,000 characters. Send the file, and the text as a file?", comment: "alert message")
+    default: NSLocalizedString("Over 16,000 characters. Send the text as a file?", comment: "alert message")
+    }
+    let sendAction = UIAlertAction(title: NSLocalizedString("Send as file", comment: "alert action"), style: .default) { _ in sendAsFile() }
+    let alert = alertController(NSLocalizedString("Message is too long", comment: "alert title"), message: message, actions: [cancelAlertAction, sendAction])
+    alert.preferredAction = sendAction
+    getTopViewController()?.present(alert, animated: true)
 }
 
 // Spec: spec/client/compose.md#UploadContent
@@ -1562,6 +1580,21 @@ struct ComposeView: View {
     // Spec: spec/client/compose.md#sendMessage
     private func sendMessage(ttl: Int?, sign: Bool = false) {
         logger.debug("ChatView sendMessage")
+        let attachable = switch composeState.preview {
+        case .noPreview, .linkPreview, .mediaPreviews, .filePreview: true
+        default: false
+        }
+        if chat.chatInfo.chatType != .local && attachable && (composeState.contextItem == .noContextItem || composeState.quoting) && composeState.liveMessage == nil && composeState.message.unicodeScalars.count > MAX_MSG_TEXT_LENGTH {
+            let text = composeState.message
+            showSendTextAsFileAlert(composeState.preview) {
+                Task {
+                    if let textFile = saveTextFile(text) {
+                        _ = await sendMessageAsync("", live: false, ttl: ttl, sign: sign, textFile: textFile)
+                    }
+                }
+            }
+            return
+        }
         Task {
             logger.debug("ChatView sendMessage: in Task")
             _ = await sendMessageAsync(nil, live: false, ttl: ttl, sign: sign)
@@ -1569,7 +1602,7 @@ struct ComposeView: View {
     }
 
     // Spec: spec/client/compose.md#sendMessageAsync
-    private func sendMessageAsync(_ text: String?, live: Bool, ttl: Int?, sign: Bool = false) async -> ChatItem? {
+    private func sendMessageAsync(_ text: String?, live: Bool, ttl: Int?, sign: Bool = false, textFile: CryptoFile? = nil) async -> ChatItem? {
         var sent: ChatItem?
         let msgText = text ?? composeState.message
         let liveMessage = composeState.liveMessage
@@ -1598,9 +1631,13 @@ struct ComposeView: View {
 
             switch (composeState.preview) {
             case .noPreview:
-                sent = await send(.text(msgText), quoted: quoted, live: live, ttl: ttl, mentions: mentions, sign: sign)
+                if textFile == nil {
+                    sent = await send(.text(msgText), quoted: quoted, live: live, ttl: ttl, mentions: mentions, sign: sign)
+                }
             case .linkPreview:
-                sent = await send(checkLinkPreview(), quoted: quoted, live: live, ttl: ttl, mentions: mentions, sign: sign)
+                if textFile == nil {
+                    sent = await send(checkLinkPreview(), quoted: quoted, live: live, ttl: ttl, mentions: mentions, sign: sign)
+                }
             case let .chatLinkPreview(chatLink, ownerSig):
                 let linkStr = chatLink.connLinkStr
                 let text = msgText.isEmpty ? linkStr : msgText + "\n" + linkStr
@@ -1636,6 +1673,9 @@ struct ComposeView: View {
                 if let savedFile = saveFileFromURL(file) {
                     sent = await send(.file(msgText), quoted: quoted, file: savedFile, live: live, ttl: ttl, mentions: mentions, sign: sign)
                 }
+            }
+            if let textFile {
+                sent = await send(.file(""), quoted: sent == nil ? quoted : nil, file: textFile, ttl: ttl, mentions: [:], sign: sign)
             }
         }
         await MainActor.run {

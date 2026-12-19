@@ -200,7 +200,7 @@ export function isNew({meta}: T.ChatItem): boolean {
 }
 
 export function isLive({meta}: T.ChatItem): boolean {
-  return meta.itemLive === true
+  return meta.itemLive === true || (meta as T.CIMeta & {itemPartial?: boolean}).itemPartial === true
 }
 
 // spec: spec/api.md#message-object

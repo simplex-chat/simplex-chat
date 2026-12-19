@@ -379,8 +379,9 @@ quoteContent mc qmc ciFile_
       MCFile _ -> MCFile qTextOrFile
       -- consider same for voice messages
       -- MCVoice _ voice -> MCVoice qTextOrFile voice
-      _ -> qmc
+      _ -> maybe qmc (\t -> qmc {text = T.take maxQuotedLength t} :: MsgContent) $ splittableText qmc
   where
+    maxQuotedLength = 1000
     -- if the message we're quoting with is one of the "large" MsgContents
     -- we replace the quote's content with MCText
     replaceContent = case mc of
@@ -393,7 +394,7 @@ quoteContent mc qmc ciFile_
       MCReport {} -> False
       MCChat {} -> True
       MCUnknown {} -> True
-    qText = msgContentText qmc
+    qText = T.take maxQuotedLength $ msgContentText qmc
     getFileName :: CIFile d -> String
     getFileName CIFile {fileName} = fileName
     qFileName = maybe qText (T.pack . getFileName) ciFile_
@@ -1549,22 +1550,28 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                   fwdSender = maybe FwdChannel (\am -> FwdMember (memberId' am) (memberShortenedName am)) member_
                   fwd = GrpMsgForward {fwdSender, fwdBrokerTs = itemTs}
               -- signed items forward the author's original bytes so the signature stays valid; unsigned re-encode current content
-              contentVM <- case signedMsg_ of
+              (contentVM, conts) <- case signedMsg_ of
                 Just sm@SignedMsg {signedBody}
-                  | Right chatMsg <- (J.eitherDecodeStrict' signedBody :: Either String (ChatMessage 'Json)) ->
-                      pure $ VMSigned MSSVerified sm chatMsg
+                  | Right chatMsg@ChatMessage {chatMsgEvent} <- (J.eitherDecodeStrict' signedBody :: Either String (ChatMessage 'Json)) ->
+                      pure (VMSigned MSSVerified sm chatMsg, receivedConts chatMsgEvent)
                 _ -> do
                   -- TODO [knocking] send history to other scopes too?
                   (chatMsgEvent, _) <- withStore $ \db -> prepareGroupMsg db user gInfo Nothing showGroupAsSender mc' mentions'' quotedItemId_ Nothing fInv_ itemTimed False (allowedPriority False priority)
-                  pure $ VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent}
+                  let (headEvt, conts) = splitLongMsg senderVRange chatMsgEvent
+                  pure (VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent = headEvt}, conts)
               fileDescrEvents <- case (fInvDescr_, itemSharedMsgId) of
                 (Just (_, fileDescrText, fileExpires, descrBadge), Just msgId) -> do
                   partSize <- asks $ xftpDescrPartSize . config
                   let parts = splitFileDescr partSize (maybe partSize (const badgeDescrPartSize) descrBadge) fileDescrText
                   pure . L.toList $ L.map (\fd@FileDescr {fileDescrComplete} -> XMsgFileDescr msgId fd fileExpires (if fileDescrComplete then descrBadge else Nothing)) parts
                 _ -> pure []
-              let fileDescrVMs = map (VMUnsigned . ChatMessage senderVRange Nothing) fileDescrEvents
-              pure $ map ((,) fwd) (contentVM : fileDescrVMs)
+              let contVMs = maybe [] (\sharedMsgId -> map (VMUnsigned . ChatMessage senderVRange Nothing . XMsgCont sharedMsgId) conts) itemSharedMsgId
+                  fileDescrVMs = map (VMUnsigned . ChatMessage senderVRange Nothing) fileDescrEvents
+              pure $ map ((,) fwd) (contentVM : contVMs <> fileDescrVMs)
+          where
+            receivedConts headEvt = case (eventText $ headStart headEvt, splittableText mc) of
+              (Just (start, Just parts, _), Just t) -> partsAfter start parts t
+              _ -> []
 
 memberShortenedName :: GroupMember -> ContactName
 memberShortenedName GroupMember {memberProfile = LocalProfile {displayName}} = fwdMemberName displayName
@@ -2373,6 +2380,13 @@ sendDirectContactMessage user ct chatMsgEvent = do
   void $ createContactPQSndItem user ct conn pqEnc'
   pure (sndMessage, msgDeliveryId)
 
+sendContactMsgConts :: Contact -> Bool -> SharedMsgId -> [Text] -> CM ()
+sendContactMsgConts ct notification sharedMsgId conts = do
+  conn@Connection {connId} <- liftEither $ contactSendConn_ ct
+  forM_ (zip [1 ..] conts) $ \(n, cont) -> do
+    SndMessage {msgId, msgBody} <- createSndMessage (XMsgCont sharedMsgId cont) (ConnectionId connId)
+    void $ deliverMessage' conn MsgFlags {notification = notification && n == length conts} msgBody msgId
+
 contactSendConn_ :: Contact -> Either ChatError Connection
 contactSendConn_ ct@Contact {activeConn} = case activeConn of
   Nothing -> err $ CEContactNotReady ct
@@ -2678,7 +2692,15 @@ sendGroupMessageFlags user gInfo@(GIK g _) gcScope members sign msgFlags chatMsg
   sendGroupProfileUpdate user gInfo gcScope False members
   sendGroupSignedMessages_ g members msgFlags ((groupMsgSigning sign gInfo chatMsgEvent, chatMsgEvent) :| []) >>= \case
     ((Right msg) :| [], _) -> pure msg
+    ((Left e) :| [], _) -> throwError e
     _ -> throwChatError $ CEInternalError "sendGroupMessage: expected 1 message"
+
+sendGroupMsgConts :: GroupInfo -> [GroupMember] -> Bool -> SharedMsgId -> [Text] -> CM ()
+sendGroupMsgConts gInfo members notification sharedMsgId conts =
+  forM_ (zip [1 ..] conts) $ \(n, cont) ->
+    sendGroupSignedMessages_ gInfo members MsgFlags {notification = notification && n == length conts} ((Nothing, XMsgCont sharedMsgId cont) :| []) >>= \case
+      (r :| [], _) -> void $ liftEither r
+      _ -> throwChatError $ CEInternalError "sendGroupMsgConts: expected 1 message"
 
 sendGroupMessage' :: MsgEncodingI e => User -> GroupInfoKeys -> [GroupMember] -> ChatMsgEvent e -> CM SndMessage
 sendGroupMessage' user gInfo members chatMsgEvent =
@@ -2803,6 +2825,9 @@ data GroupSndResult = GroupSndResult
     pending :: [(GroupMemberId, Either ChatError MessageId, Either ChatError ())],
     forwarded :: [GroupMember]
   }
+
+instance Semigroup GroupSndResult where
+  GroupSndResult s p f <> GroupSndResult s' p' _ = GroupSndResult (s <> s') (p <> p') f
 
 sendGroupMessages_ :: MsgEncodingI e => User -> GroupInfoKeys -> [GroupMember] -> Bool -> NonEmpty (ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
 sendGroupMessages_ _user gInfo@(GIK g _) recipientMembers sign events =
@@ -3135,7 +3160,10 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
     ci' <- case toChatInfo cd of
       GroupChat g _ | not (null mentions') -> createGroupCIMentions db g ci mentions'
       _ -> pure ci
-    pure (ci', cInfo')
+    ci'' <- case chatMsgEvent of
+      ACME _ event | parts@(Just _) <- eventMoreParts event -> setItemParts db parts ci'
+      _ -> pure ci'
+    pure (ci'', cInfo')
   where
     groupMentions db g membership = do
       mentions' <- getRcvCIMentions db user g ft_ mentions
@@ -3174,7 +3202,7 @@ mkChatItem_ :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupA
 mkChatItem_ cd showGroupAsSender ciId content (itemText, ParsedMarkdown formattedText markdownBlocks) file quotedItem sharedMsgId itemForwarded itemTimed live userMention priority hasLink_ itemTs forwardedByMember msgVerified currentTs =
   let itemStatus = ciCreateStatus content
       editTimeLimit = userEditTimeLimit $ toChatInfo cd
-      meta = mkCIMeta ciId content itemText itemStatus Nothing sharedMsgId itemForwarded Nothing False itemTimed (justTrue live) userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified currentTs currentTs
+      meta = mkCIMeta ciId content itemText itemStatus Nothing sharedMsgId itemForwarded Nothing False itemTimed (justTrue live) Nothing userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified currentTs currentTs
    in ChatItem {chatDir = toCIDirection cd, meta, content, mentions = M.empty, formattedText, markdownBlocks, quotedItem, reactions = [], file}
 
 ciContentHasLink :: CIContent d -> Maybe MarkdownList -> Bool

@@ -13,11 +13,12 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
+import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, msgHead, rcvItemPrioritiesCfg)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
-import Control.Monad (forM_, void, (>=>))
+import Control.Monad (forM_, replicateM_, void, (>=>))
+import Control.Monad.Except (runExceptT)
 import Data.Aeson (ToJSON)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -31,20 +32,25 @@ import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
-import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Core (sendChatCmdStr)
+import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta, reactions), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgPriority (..), chatMsgToBody, supportedChatVRange)
+import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
+import Simplex.Chat.Types (AgentConnId (..), ContactId, SharedMsgId (..), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
+import Simplex.Messaging.Agent (sendMessages, vrValue)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (NetworkTimeout (..), defaultNetworkConfig)
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Crypto.Ratchet (data PQEncOn)
 import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Protocol (MsgFlags (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
 import Simplex.Messaging.Util (safeDecodeUtf8)
@@ -61,6 +67,7 @@ import Database.SQLite.Simple (Only (..))
 import Simplex.Chat.Options.DB
 import Simplex.Chat.Terminal.Input (updateTermState)
 import Simplex.Chat.Terminal.Output (TerminalState (inputString), mkTermState)
+import Simplex.Messaging.Agent.Store.Common (withConnection)
 import System.Terminal (Key (TabKey))
 #endif
 
@@ -93,6 +100,12 @@ chatDirectTests = do
     it "repeat AUTH errors disable contact" testRepeatAuthErrorsDisableContact
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
+    it "send, quote and edit long message" testLongMessage
+    it "complete long message with its reactions and links" testLongMessageContinued
+    it "forward long message" testForwardLongMessage
+#if !defined(dbPostgres)
+    it "edit of a message without parts does not write its parts" testEditWithoutParts
+#endif
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
     it "initial chat pagination" testChatPaginationInitial
@@ -1231,6 +1244,81 @@ testLargeMessage =
       alice <## "user profile is changed to alice2 (your 1 contacts are notified)"
       bob <## "contact alice changed to alice2"
       bob <## "use @alice2 <message> to send messages"
+
+testLongMessage :: HasCallStack => TestParams -> IO ()
+testLongMessage =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 16)
+      receiveMultiline bob "alice> " 'a' 16 ""
+      longMsgId <- lastItemId alice
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 17)
+      bob `send` "> @alice (aaa) all read"
+      bob <# ("@alice > " <> replicate 120 'a' <> "...")
+      bob <## "      all read"
+      alice <# ("bob> > " <> replicate 120 'a' <> "...")
+      alice <## "      all read"
+      bob #$> ("/_get chat @2 count=1", chat', [((1, "all read"), Just (0, replicate 999 'a' <> "\n"))])
+      Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
+      receiveMultiline bob "alice> [edited] " 'b' 16 ""
+
+testLongMessageContinued :: HasCallStack => TestParams -> IO ()
+testLongMessageContinued ps = do
+  updates <- newTVarIO []
+  let hook _ evt = do
+        case evt of
+          Right (CEvtChatItemUpdated _ (AChatItemUpdate _ _ _ ChatItem {meta = CIMeta {itemText}, reactions} _)) -> atomically $ modifyTVar' updates (<> [(itemText, length reactions)])
+          _ -> pure ()
+        pure evt
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      [Only (AgentConnId bobConnId)] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT agent_conn_id FROM connections"
+      let ChatController {smpAgent} = chatController alice
+          sendBody sharedId evt =
+            runExceptT (sendMessages smpAgent [(bobConnId, PQEncOn, MsgFlags False, vrValue $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt)])
+              >>= either (fail . show) (const $ pure ())
+      sendBody "\1\2\3\4" $ XMsgNew $ msgHead "start" [" https://simplex.chat"]
+      bob <# "alice> start"
+      bob ##> "+1 alice start"
+      bob <## "added 👍"
+      sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " https://simplex.chat"
+      bob <## " https://simplex.chat"
+      readTVarIO updates `shouldReturn` [("start https://simplex.chat", 1)]
+      bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "start https://simplex.chat")])
+
+testForwardLongMessage :: HasCallStack => TestParams -> IO ()
+testForwardLongMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      connectUsers alice bob
+      connectUsers bob cath
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 16)
+      receiveMultiline bob "alice> " 'a' 16 ""
+      longMsgId <- lastItemId bob
+      bob ##> ("/_forward @3 @2 " <> longMsgId)
+      bob <# "@cath <- @alice"
+      bob <## ("      " <> replicate 999 'a')
+      replicateM_ 15 $ bob <## replicate 999 'a'
+      cath <# "bob> -> forwarded"
+      cath <## ("      " <> replicate 999 'a')
+      replicateM_ 15 $ cath <## replicate 999 'a'
+
+#if !defined(dbPostgres)
+testEditWithoutParts :: HasCallStack => TestParams -> IO ()
+testEditWithoutParts =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice #> "@bob hello"
+      bob <# "alice> hello"
+      alice ##> ("/_update item @2 " <> itemId 1 <> " text hey")
+      alice <# "@bob [edited] hey"
+      bob <# "alice> [edited] hey"
+      queries <- withConnection (chatStore $ chatController bob) $ readTVarIO . DB.slow
+      M.member "UPDATE chat_items SET parts_expected = ? WHERE chat_item_id = ?" queries `shouldBe` False
+#endif
 
 testChainAddressesMessage :: HasCallStack => TestParams -> IO ()
 testChainAddressesMessage ps =

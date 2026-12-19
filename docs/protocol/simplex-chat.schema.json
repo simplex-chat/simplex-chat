@@ -279,7 +279,8 @@
           "metadata": {"comment": "reserved for the post that a comment replies to; clients do not send it"}
         },
         "forward": {"type": "boolean"},
-        "forwardLink": {"ref": "forwardLink"}
+        "forwardLink": {"ref": "forwardLink"},
+        "moreParts": {"elements": {"ref": "msgPart"}}
       },
       "metadata": {
         "comment": "clients do not send `quote` and `forward` in the same message"
@@ -313,6 +314,18 @@
       },
       "metadata": {
         "comment": "the channel that the message is forwarded from"
+      }
+    },
+    "msgPart": {
+      "properties": {
+        "partLength": {
+          "type": "int32",
+          "metadata": {"comment": "the length of the continuation's text, in Unicode code points"}
+        },
+        "partHash": {
+          "ref": "base64url",
+          "metadata": {"comment": "SHA-256 of the continuation's text in UTF-8"}
+        }
       }
     },
     "msgContent": {
@@ -958,7 +971,22 @@
             "asNew": {
               "type": "boolean",
               "metadata": {"comment": "move the item to the time of the update"}
-            }
+            },
+            "moreParts": {"elements": {"ref": "msgPart"}}
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.msg.cont": {
+      "properties": {
+        "params": {
+          "properties": {
+            "msgId": {"ref": "base64url"},
+            "text": {"type": "string"}
           }
         }
       },

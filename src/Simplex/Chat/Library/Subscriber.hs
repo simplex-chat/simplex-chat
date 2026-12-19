@@ -53,7 +53,7 @@ import Simplex.Chat.Controller
 import Simplex.Chat.Delivery
 import Simplex.Chat.Files (getChatTempDirectory, safeFileNameStr)
 import Simplex.Chat.Library.Internal
-import Simplex.Chat.Markdown (ParsedMarkdown (..))
+import Simplex.Chat.Markdown (MarkdownList, ParsedMarkdown (..))
 import Simplex.Chat.Web (channelContentChanged, channelProfileUpdated, channelRemoved)
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (batchDeliveryTasks1, batchProfiles, batchProfilesWithBody, encodeBinaryBatch, encodeFwdElement, maxBatchElementSize)
@@ -594,10 +594,11 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               logInfo $ "contact msg=" <> tshow tag <> " " <> eInfo
               (conn'', msg@RcvMessage {chatMsgEvent = ACME _ event}) <- saveDirectRcvMSG conn' msgMeta chatMsg
               let ct'' = ct' {activeConn = Just conn''} :: Contact
-              case event of
+              case headStart event of
                 XMsgNew mc -> newContentMessage ct'' mc msg msgMeta
                 XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> messageFileDescription ct'' sharedMsgId fileDescr fileExpires fileBadge
-                XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
+                XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
+                XMsgCont sharedMsgId contText -> continueDirectMessage ct'' sharedMsgId contText
                 XMsgDel sharedMsgId _ _ _ -> messageDelete ct'' sharedMsgId msg msgMeta
                 XMsgReact sharedMsgId _ _ reaction add -> directMsgReaction ct'' sharedMsgId reaction add msg msgMeta
                 -- TODO discontinue XFile
@@ -779,7 +780,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       where
         sendAutoReply ct mc = \case
           Just UserContactRequest {welcomeSharedMsgId = Just smId} ->
-            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing
+            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
           _ -> do
             (msg, _) <- sendDirectContactMessage user ct $ XMsgNew $ mcSimple mc
             ci <- saveSndChatItem user (CDDirectSnd ct) msg (CISndMsgContent mc)
@@ -1024,7 +1025,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             memberStatus m `elem` ([GSMemRejected, GSMemLeft, GSMemRemoved, GSMemGroupDeleted] :: [GroupMemberStatus])
               || memberStatus membership == GSMemRejected
               || not (relayServesGroup gInfo)
-      MSG msgMeta _msgFlags msgBody -> do
+      MSG msgMeta MsgFlags {notification} msgBody -> do
         tags <- newTVarIO []
         withAckMessage "group msg" agentConnId msgMeta True (Just tags) $ \eInfo -> do
           -- possible improvement is to choose scope based on event (some events specify scope)
@@ -1091,7 +1092,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       messageError "member is not allowed to send as group" $> Nothing
                   | otherwise = a
             -- ! see isForwardedGroupMsg: processing functions should return DeliveryJobScope for same events
-            deliveryTaskContext_ <- case event of
+            deliveryTaskContext_ <- case headStart event of
               XMsgNew mc ->
                 checkSendAsGroup asGroup $
                   memberCanSend (Just m'') scope $ newGroupContentMessage gInfo' (Just m'') mc msg brokerTs False
@@ -1099,10 +1100,11 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   MsgContainer {scope, asGroup} = mc
               -- file description is always allowed, to allow sending files to support scope
               XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> groupMessageFileDescription gInfo' (Just m'') sharedMsgId fileDescr fileExpires fileBadge msg
-              XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
+              XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ _ ->
                 checkSendAsGroup asGroup_ $
                   memberCanSend (Just m'') msgScope $
                     groupMessageUpdate gInfo' (Just m'') sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_
+              XMsgCont sharedMsgId contText -> continueGroupMessage gInfo' (Just m'') msg notification sharedMsgId contText
               XMsgDel sharedMsgId memberId_ scope_ onlyHistory ->
                 groupMessageDelete gInfo' (Just m'') sharedMsgId memberId_ scope_ onlyHistory msg brokerTs
               XMsgReact sharedMsgId memberId scope_ reaction add -> groupMsgReaction gInfo' m'' sharedMsgId memberId scope_ reaction add msg brokerTs
@@ -1148,6 +1150,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               case event of
                 XMsgNew {} -> contentChanged
                 XMsgUpdate {} -> contentChanged
+                XMsgCont {} -> contentChanged
                 XMsgDel {} -> contentChanged
                 XMsgReact {} -> contentChanged
                 XGrpInfo p' -> atomically $ channelProfileUpdated cc groupId p'
@@ -1357,7 +1360,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             _ -> pure Nothing
         sendGroupAutoReply mc = \case
           Just UserContactRequest {welcomeSharedMsgId = Just smId} ->
-            void $ sendGroupMessage' user g [m] $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing
+            void $ sendGroupMessage' user g [m] $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
           _ -> do
             msg <- sendGroupMessage' user g [m] $ XMsgNew $ mcSimple mc
             ci <- saveSndChatItem user (CDGroupSnd gInfo Nothing) msg (CISndMsgContent mc)
@@ -2127,7 +2130,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           pure $ mkValidFileInvitation fInv {fileDescr = fileDescr'}
 
     messageUpdate :: Contact -> SharedMsgId -> MsgContent -> RcvMessage -> MsgMeta -> Maybe Int -> Maybe Bool -> MsgPriority -> CM ()
-    messageUpdate ct@Contact {contactId} sharedMsgId mc msg@RcvMessage {msgId} msgMeta ttl live_ priority_ = do
+    messageUpdate ct@Contact {contactId} sharedMsgId mc msg@RcvMessage {msgId, chatMsgEvent = ACME _ updateEvent} msgMeta ttl live_ priority_ = do
       updateRcvChatItem `catchCINotFound` \_ -> do
         -- This patches initial sharedMsgId into chat item when locally deleted chat item
         -- received an update from the sender, so that it can be referenced later (e.g. by broadcast delete).
@@ -2156,7 +2159,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               | not (withinEditTimeLimit (receiverEditTimeLimit $ contactMsgEditTimeLimit ct sharedMsgId) itemTs brokerTs) ->
                   messageError "x.msg.update: edit too late"
               | isNothing itemForwarded -> do
-                  let changed = mc /= oldMC
+                  let changed = updateChanged (eventMoreParts updateEvent) mc oldMC
                       priority' = allowedPriority False priority_
                   if changed || fromMaybe False itemLive || priority' /= priority
                     then do
@@ -2166,11 +2169,33 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         reactions <- getDirectCIReactions db ct sharedMsgId
                         let ciR = (ci :: ChatItem 'CTDirect 'MDRcv) {reactions}
                             edited = changed && itemLive /= Just True
-                        (ciR,) <$> updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}} content edited live Nothing (Just msgId)
+                        (ciR,) <$> (updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}} content edited live Nothing (Just msgId) >>= setItemParts db (eventMoreParts updateEvent))
                       toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
                       startUpdatedTimedItemThread user (ChatRef CTDirect contactId Nothing) ci ci'
                     else toView $ CEvtChatItemNotChanged user (AChatItem SCTDirect SMDRcv (DirectChat ct) ci)
             _ -> messageError "x.msg.update: contact attempted invalid message update"
+
+    continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM ()
+    continueDirectMessage ct@Contact {contactId} sharedMsgId contText =
+      continueItem `catchCINotFound` \_ -> logInfo "x.msg.cont: no message to continue"
+      where
+        continueItem = do
+          (cci, parts_) <- withStore $ \db -> do
+            cci <- getDirectChatItemBySharedMsgId db user contactId sharedMsgId
+            (cci,) <$> liftIO (getItemParts db $ cChatItemId cci)
+          case (cci, parts_) of
+            (CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemLive}, content = CIRcvMsgContent mc}, Just (part :| parts))
+              | msgPart contText /= part -> messageError "x.msg.cont: continuation does not match the message"
+              | Just t <- splittableText mc -> do
+                  let mc' = mc {text = t <> contText} :: MsgContent
+                      (_, ParsedMarkdown ft_ _) = msgContentTexts mc'
+                  (ciR, ci') <- withStore' $ \db -> do
+                    reactions <- getDirectCIReactions db ct sharedMsgId
+                    let ciR = (ci :: ChatItem 'CTDirect 'MDRcv) {reactions}
+                    updateLastChatItemVersion db (chatItemId' ci) mc'
+                    (ciR,) <$> (updateDirectChatItem' db user contactId ciR (CIRcvMsgContent mc') False (itemLive == Just True) Nothing Nothing >>= updateCIHasLink db (msgContentHasLink mc' ft_) >>= setItemParts db (L.nonEmpty parts))
+                  toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
+            _ -> logInfo "x.msg.cont: no parts expected"
 
     messageDelete :: Contact -> SharedMsgId -> RcvMessage -> MsgMeta -> CM ()
     messageDelete ct@Contact {contactId} sharedMsgId _rcvMessage msgMeta = do
@@ -2373,7 +2398,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           groupMsgToView cInfo ci' {reactions}
 
     groupMessageUpdate :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> MsgContent -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
-    groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_} brokerTs ttl_ live_ asGroup_ priority_ asNew_
+    groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_, chatMsgEvent = ACME _ updateEvent} brokerTs ttl_ live_ asGroup_ priority_ asNew_
       | maybe False (blockedForUser gInfo) m_ = blockedMemberMessage gInfo msgScope_ msg
       | Just m <- m_, prohibitedSimplexLinks gInfo m mc ft_ =
           messageWarning ("x.msg.update ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> Nothing
@@ -2451,7 +2476,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) itemTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
           | otherwise = do
-              let changed = mc /= oldMC
+              let changed = updateChanged (eventMoreParts updateEvent) mc oldMC
                   shown = isNothing itemDeleted && not (maybe False memberBlocked itemMember_)
                   priority' = if isJust itemDeleted then priority else allowedPriority (rcvPriorityAllowed memberBlocked cd) priority_
                   newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
@@ -2465,7 +2490,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
                     ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} content edited live $ Just msgId
                     updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
-                    ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
+                    ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo >>= setItemParts db (eventMoreParts updateEvent)
                     case newTs_ of
                       Just newTs -> do
                         currentTs <- getCurrentTime
@@ -2482,6 +2507,45 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             (scopeInfo, itemMember_, sentAsGroup) = case cd of
               CDGroupRcv _ s m -> (s, Just m, False)
               CDChannelRcv _ s -> (s, Nothing, True)
+
+    continueGroupMessage :: GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext)
+    continueGroupMessage gInfo@GroupInfo {groupId} m_ msg notify sharedMsgId contText
+      | maybe False (blockedForUser gInfo) m_ = blockedMemberMessage gInfo Nothing msg
+      | otherwise = continueItem `catchCINotFound` \_ -> Nothing <$ logInfo "x.msg.cont: no message to continue"
+      where
+        continueItem = do
+          (cci, scopeInfo, parts_) <- withStore $ \db -> do
+            cci <- case m_ of
+              Just m -> getGroupMemberCIBySharedMsgId db user gInfo (memberId' m) sharedMsgId `catchError` \_ -> getGroupChatItemBySharedMsgId db user gInfo Nothing sharedMsgId
+              Nothing -> getGroupChatItemBySharedMsgId db user gInfo Nothing sharedMsgId
+            let itemId = cChatItemId cci
+            (cci,,) <$> getGroupChatScopeInfoForItem db cxt user gInfo itemId <*> liftIO (getItemParts db itemId)
+          case (cci, parts_) of
+            (CChatItem SMDRcv ci@ChatItem {chatDir, meta = CIMeta {itemLive}, content}, Just (part :| parts))
+              | not (validSender m_ chatDir) -> messageError "x.msg.cont: member attempted to continue a message of another member" $> Nothing
+              | msgPart contText /= part -> Nothing <$ logInfo "x.msg.cont: continuation does not match the message"
+              | otherwise -> case continuedContent content of
+                  Nothing -> Nothing <$ logInfo "x.msg.cont: no text to continue"
+                  Just (mc', ft_)
+                    | Just m <- m_, isNothing scopeInfo && prohibitedSimplexLinks gInfo m mc' ft_ ->
+                        messageWarning ("x.msg.cont ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> Nothing
+                    | otherwise -> do
+                        ci' <- withStore' $ \db -> do
+                          mentions <- if maybe False memberBlocked m_ then pure M.empty else getItemHeadMentions db (chatItemId' ci)
+                          ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
+                          updateLastChatItemVersion db (chatItemId' ci) mc'
+                          ci' <- updateGroupChatItem db user groupId ci (CIRcvMsgContent mc') False (itemLive == Just True) Nothing >>= updateCIHasLink db (msgContentHasLink mc' ft_)
+                          updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo >>= setItemParts db (L.nonEmpty parts)
+                        toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci' ci)
+                        pure $ Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && null parts}
+            _ -> Nothing <$ logInfo "x.msg.cont: no parts expected"
+        continuedContent :: CIContent 'MDRcv -> Maybe (MsgContent, Maybe MarkdownList)
+        continuedContent = \case
+          CIRcvMsgContent mc | Just t <- splittableText mc ->
+            let mc' = mc {text = t <> contText} :: MsgContent
+                (_, ParsedMarkdown ft_ _) = msgContentTexts mc'
+             in Just (mc', ft_)
+          _ -> Nothing
 
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =
@@ -4151,15 +4215,16 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         processForwardedMsg :: VerifiedMsg 'Json -> Maybe GroupMember -> CM ()
         processForwardedMsg verifiedMsg author_ = do
           rcvMsg_ <- saveGroupFwdRcvMsg user gInfo m author_ verifiedMsg brokerTs
-          forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case event of
+          forM_ rcvMsg_ $ \rcvMsg@RcvMessage {sharedMsgId_, chatMsgEvent = ACME _ event} -> case headStart event of
             XMsgNew mc ->
               void $ memberCanSend author_ scope $ newGroupContentMessage gInfo author_ mc rcvMsg msgTs True
               where
                 MsgContainer {scope} = mc
             -- file description is always allowed, to allow sending files to support scope
             XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
-            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ ->
+            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ _ ->
               void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
+            XMsgCont sharedMsgId contText -> void $ continueGroupMessage gInfo author_ rcvMsg False sharedMsgId contText
             XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
             XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor XMsgReact_ $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs
             XFileCancel sharedMsgId -> void $ xFileCancelGroup gInfo author_ sharedMsgId
